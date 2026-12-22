@@ -2791,10 +2791,11 @@ function cartNavigation(page: Page) {
 }
 /**
  * Cart repair for a line signed elsewhere (NL), opened in another storefront context. `unsupported`: the shop's
- * Insignia cannot serve this country or Market (a Canada-like Market), so the config read answers 422.
+ * Insignia cannot serve this country or Market (a Canada-like Market), so the config read answers 422. `taken-off`: the
+ * store took customization off the product, so the config read answers 404.
  */
 async function withContextRepair(
-  context: 'unsupported' | 'supported',
+  context: 'unsupported' | 'supported' | 'taken-off',
   run: (input: {
     page: Page;
     ui: FrameLocator;
@@ -2818,7 +2819,13 @@ async function withContextRepair(
     const origin = `http://127.0.0.1:${serverPort(server.httpServer)}`;
     await prepareSelectedPage(page, origin);
     let items: AjaxItem[] = [
-      { key: 'custom', variant_id: 222, quantity: 1, properties: { _insignia_line_v3: v3Carrier('222') } },
+      {
+        key: 'custom',
+        variant_id: 222,
+        quantity: 1,
+        properties: { _insignia_line_v3: v3Carrier('222') },
+        ...(context === 'taken-off' ? { product_title: 'Team shirt', original_price: 1000 } : {}),
+      },
     ];
     let updates = 0;
     const configReads: URLSearchParams[] = [];
@@ -2839,7 +2846,9 @@ async function withContextRepair(
               status: 422,
               json: { code: 'UNSUPPORTED_MARKET', message: 'Storefront Market is unavailable', requestId: 'r' },
             })
-          : route.fulfill({ json: config });
+          : context === 'taken-off'
+            ? route.fulfill({ status: 404, json: { code: 'NOT_FOUND', message: 'Not found', requestId: 'r' } })
+            : route.fulfill({ json: config });
       }
       // Sessions, owned cart state, proposals and acceptances: none may start in an unsupported context.
       otherRequests.push(url.pathname);
@@ -2929,6 +2938,22 @@ test('cart repair in an unsupported country or Market explains it at once and re
     assert.deepEqual(items(), []);
     assert.equal(cartNavigations(), 1, 'the confirmed removal opens the native cart once');
     assert.deepEqual(otherRequests(), [], 'no session, cart-state, proposal or acceptance request');
+  });
+});
+
+test('after the store took customization off, cart repair says so and names what a removal takes out', async () => {
+  await withContextRepair('taken-off', async ({ page, ui, items }) => {
+    await ui.getByRole('heading', { name: 'Unavailable', exact: true }).waitFor(firstLoad);
+    await ui.getByText(/^This store no longer offers customization for this product\./).waitFor();
+    assert.equal(await ui.getByRole('button', { name: 'Retry', exact: true }).count(), 0, 'Retry cannot help');
+    await ui.getByRole('button', { name: 'Review removing all customized items', exact: true }).click();
+    await ui.getByRole('heading', { name: 'To be removed', exact: true }).waitFor();
+    assert.equal(await ui.getByRole('listitem').innerText(), 'Team shirt · 1 item');
+    const navigated = cartNavigation(page);
+    await ui.getByRole('button', { name: 'Confirm cart update', exact: true }).click();
+    await navigated;
+    await page.waitForURL((url) => url.pathname === '/cart');
+    assert.deepEqual(items(), []);
   });
 });
 

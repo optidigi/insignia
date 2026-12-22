@@ -158,7 +158,10 @@ export async function handlePurchaseRequest(
         UUID.test(assetId) &&
         ['download', 'preview'].includes(purpose ?? '')
       ) {
-        const value = await services[purpose as 'download' | 'preview'](actor, id, assetId);
+        const value =
+          purpose === 'download'
+            ? await services.download(actor, id, assetId, url.searchParams.get('name') ?? undefined)
+            : await services.preview(actor, id, assetId);
         if (purpose === 'download' && url.searchParams.get('metadata') === '1')
           return respond(PurchaseOriginalDownloadSchema.parse(value));
         return respond(

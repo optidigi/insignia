@@ -42,12 +42,25 @@ const targetModules = (transform: string, validation: string) => ({
   },
 });
 /** The Wasm the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI Functions suite) fails
- * when the rebuilt Wasm differs. Change it only with a reviewed new build. This one knows every currency Shopify
- * offers (#1230) and, with a new input query, refuses customized lines of a company buyer (Shopify B2B), merged as
- * 353d1b8e (#1231). Staging 16 is the first release that ships it. */
+ * when the rebuilt Wasm differs. Change it only with a reviewed new build. This one only
+ * changes a refusal text: a product that must be customized but was added plain gets its own (#1222). No app version
+ * runs it yet: the first one that does adds its source commit to `functionBuilds`. */
 export const CURRENT_FUNCTION_BUILD = {
-  sourceCommit: '353d1b8e48b6f2fb778823703505baee4474a4f3',
   /** Its extensions' `api_version`. */
+  apiVersion: '2026-10' as const,
+  transform: {
+    inputQuerySha256: 'cabeeee0ec266246d60ee9ceca2a77e8354067785fa40061cbf4d434aec8fe8a',
+    wasmSha256: '175cdb40550b942c865322afa3a7ffd8cbef0f01d8e18dd5efa8738c6765ad78',
+  },
+  validation: {
+    inputQuerySha256: '0d9db52b381ade3c5bfd6afb864e76b0c15b9bcc6c30d64ee196a49a29aa96f5',
+    wasmSha256: '894c9e83b8e3d2f130fc990eb4c29b5023b36226a9cda8789eb6f03c9a10e7bc',
+  },
+};
+/** Knows every currency Shopify offers (#1230) and, with a new input query, refuses customized lines of a company buyer
+ * (Shopify B2B), merged as 353d1b8e (#1231). Staging 16 is the first release that ships it. */
+const COMPANY_REFUSAL_BUILD = {
+  sourceCommit: '353d1b8e48b6f2fb778823703505baee4474a4f3',
   apiVersion: '2026-10' as const,
   transform: {
     inputQuerySha256: 'cabeeee0ec266246d60ee9ceca2a77e8354067785fa40061cbf4d434aec8fe8a',
@@ -84,7 +97,7 @@ const functionBuilds = [
   {
     app: SHOPIFY_APPS.staging,
     functions: {
-      ...CURRENT_FUNCTION_BUILD,
+      ...COMPANY_REFUSAL_BUILD,
       targetModules: targetModules('d29ee1fc-6f65-4b8d-922d-09e9da090590', '7d59257b-4fbb-4b26-9eef-906c0025a1b9'),
     },
   },

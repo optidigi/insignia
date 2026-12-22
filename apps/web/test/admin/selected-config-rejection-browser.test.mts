@@ -392,14 +392,14 @@ const freeTaken = (freeProductTitle = 'Team hoodie') =>
     freeProductTitle,
   }) as const;
 const takenText = (name: string) =>
-  `Free includes one live customizable product, and “${name}” is using the Free spot. To publish this product, choose it for Free or upgrade in Billing.`;
+  `Free covers customization for one product, and that is now “${name}”. To publish this product, choose it for Free or upgrade in Billing.`;
 const freeTakenText = takenText('Team hoodie');
 const unnamedTakenText =
-  'Free includes one live customizable product, and another product is using the Free spot. To publish this product, choose it for Free or upgrade in Billing.';
+  'Free covers customization for one product, and that is now another product. To publish this product, choose it for Free or upgrade in Billing.';
 const chosenText = 'This product is now your Free product. You can publish it.';
 const chooseForFree = (page: Page) => page.getByRole('button', { name: 'Choose this product for Free', exact: true });
 const freeDialog = (page: Page) =>
-  page.locator('s-modal').filter({ hasText: 'Free includes one live customizable product: the one you choose' });
+  page.locator('s-modal').filter({ hasText: 'Free covers customization for one product: the one you choose' });
 /** Opens the confirmation and checks what it says will stop. */
 async function confirmChoice(page: Page, consequence: string, confirm: (button: Locator) => Promise<void>) {
   await chooseForFree(page).click();
@@ -476,7 +476,7 @@ test('Free: a second product says which product holds Free, and choosing this on
   await chooseForFree(f.page).click();
   await freeDialog(f.page)
     .getByText(
-      'Customers won’t be able to buy “Team hoodie” until you choose it for Free again or upgrade your plan.',
+      'If “Team hoodie” still has customization on, customers can’t buy it until you choose it for Free again or upgrade your plan.',
       { exact: true },
     )
     .waitFor();
@@ -486,7 +486,7 @@ test('Free: a second product says which product holds Free, and choosing this on
 
   await confirmChoice(
     f.page,
-    'Customers won’t be able to buy “Team hoodie” until you choose it for Free again or upgrade your plan.',
+    'If “Team hoodie” still has customization on, customers can’t buy it until you choose it for Free again or upgrade your plan.',
     click,
   );
   await f.page.getByText(chosenText, { exact: true }).waitFor();
@@ -532,7 +532,7 @@ test('Free: a publish request refused for the Free product shows the same refusa
   // Without a known holder, the confirmation says so generically; a store live before any choice expects none (null).
   await confirmChoice(
     f.page,
-    'Customers won’t be able to buy the product currently on Free until you choose it again or upgrade your plan.',
+    'If the product now chosen for Free still has customization on, customers can’t buy it until you choose it again or upgrade your plan.',
     click,
   );
   await f.page.getByText(chosenText, { exact: true }).waitFor();
@@ -571,7 +571,7 @@ test('Free: a fast double click on the confirmation sends one choice', { timeout
   await refusedOnFree(f, 'Double click');
   await confirmChoice(
     f.page,
-    'Customers won’t be able to buy “Team hoodie” until you choose it for Free again or upgrade your plan.',
+    'If “Team hoodie” still has customization on, customers can’t buy it until you choose it for Free again or upgrade your plan.',
     (button) =>
       button.evaluate((element: HTMLElement) => {
         element.click();
@@ -591,7 +591,7 @@ test('Free: staff without owner access are told only the store owner can choose'
   await refusedOnFree(f, 'Staff member');
   await confirmChoice(
     f.page,
-    'Customers won’t be able to buy “Team hoodie” until you choose it for Free again or upgrade your plan.',
+    'If “Team hoodie” still has customization on, customers can’t buy it until you choose it for Free again or upgrade your plan.',
     click,
   );
   await f.page.getByText('Only the store owner can choose the Free product.', { exact: true }).waitFor();
@@ -607,7 +607,7 @@ test('Free: any other failure to choose says so and keeps the refusal', { timeou
   await refusedOnFree(f, 'Plan changed');
   await confirmChoice(
     f.page,
-    'Customers won’t be able to buy “Team hoodie” until you choose it for Free again or upgrade your plan.',
+    'If “Team hoodie” still has customization on, customers can’t buy it until you choose it for Free again or upgrade your plan.',
     click,
   );
   await f.page
@@ -634,7 +634,9 @@ test('Free: when another product was chosen meanwhile, nothing changes; the next
   // While Billing and the status are read again, the refusal and its Choose action never leave the page.
   const watching = await f.page.evaluate(() => {
     const present = () =>
-      [...document.querySelectorAll('s-banner')].some((banner) => banner.textContent?.includes('Free includes')) &&
+      [...document.querySelectorAll('s-banner')].some((banner) =>
+        banner.textContent?.includes('Free covers customization'),
+      ) &&
       [...document.querySelectorAll('s-button')].some(
         (button) => button.textContent === 'Choose this product for Free',
       );
@@ -647,7 +649,7 @@ test('Free: when another product was chosen meanwhile, nothing changes; the next
   assert.equal(watching, true, 'The watcher sees the refusal and its action');
   await confirmChoice(
     f.page,
-    'Customers won’t be able to buy “Team hoodie” until you choose it for Free again or upgrade your plan.',
+    'If “Team hoodie” still has customization on, customers can’t buy it until you choose it for Free again or upgrade your plan.',
     click,
   );
   await f.page
@@ -664,7 +666,7 @@ test('Free: when another product was chosen meanwhile, nothing changes; the next
   assert.equal(await f.page.evaluate(() => window.freeRefusalLeft), false, 'No flicker while Billing is read again');
   await confirmChoice(
     f.page,
-    'Customers won’t be able to buy “Cap” until you choose it for Free again or upgrade your plan.',
+    'If “Cap” still has customization on, customers can’t buy it until you choose it for Free again or upgrade your plan.',
     click,
   );
   await f.page.getByText(chosenText, { exact: true }).waitFor();

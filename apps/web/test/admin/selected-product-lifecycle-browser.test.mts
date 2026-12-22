@@ -344,7 +344,9 @@ for (const invalid of ['-1', '1.001'])
     const done = modal.getByRole('button', { name: 'Done', exact: true });
     await done.click();
     await modal
-      .getByText('Enter a price from 0 to 999999999.99, without thousands separators.', { exact: true })
+      .getByText('Enter a price from 0 to 999999999.99 with at most 2 decimals, without thousands separators.', {
+        exact: true,
+      })
       .waitFor();
     await f.page
       .locator('s-button[slot="primary-action"]')

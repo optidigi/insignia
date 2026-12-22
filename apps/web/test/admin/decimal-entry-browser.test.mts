@@ -78,7 +78,7 @@ for (const { currency, typed, amount, keypad, refused, error } of [
     amount: '1.250',
     keypad: 'decimal',
     refused: '1.2505',
-    error: 'Enter a price from 0 to 99999999.999, without thousands separators.',
+    error: 'Enter a price from 0 to 99999999.999 with at most 3 decimals, without thousands separators.',
   },
 ])
   test(`a Method price in ${currency} has that currency’s decimals`, { timeout: 20000 }, async (t) => {
@@ -140,7 +140,9 @@ for (const text of ambiguous)
       .locator('ui-save-bar button[variant="primary"]')
       .evaluate((button: HTMLButtonElement) => button.click());
     await f.page
-      .getByText('Enter a price from 0 to 999999999.99, without thousands separators.', { exact: true })
+      .getByText('Enter a price from 0 to 999999999.99 with at most 2 decimals, without thousands separators.', {
+        exact: true,
+      })
       .waitFor();
     assert.equal(f.writes.length, 0);
   });
@@ -175,7 +177,9 @@ for (const text of ambiguous)
     assert.equal(await price.inputValue(), text);
     await modal.getByRole('button', { name: 'Done', exact: true }).click();
     await modal
-      .getByText('Enter a price from 0 to 999999999.99, without thousands separators.', { exact: true })
+      .getByText('Enter a price from 0 to 999999999.99 with at most 2 decimals, without thousands separators.', {
+        exact: true,
+      })
       .waitFor();
     assert.equal(await modal.isVisible(), true);
     assert.equal(f.mutations.length, 0);
@@ -229,7 +233,9 @@ test('a per-size price save is not possible while the field holds 1.234,5', { ti
   assert.equal(await price.inputValue(), '1.234,5');
   await hostSave(f.page);
   await f.page
-    .getByText('Enter a price from 0 to 999999999.99, without thousands separators.', { exact: true })
+    .getByText('Enter a price from 0 to 999999999.99 with at most 2 decimals, without thousands separators.', {
+      exact: true,
+    })
     .first()
     .waitFor();
   assert.equal(f.mutations.length, 0);

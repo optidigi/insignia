@@ -70,6 +70,21 @@ describe('merchant-only purchased artwork work', () => {
       expiresAt,
       downloadFilename: `artwork-${assetId}.svg`,
     });
+    // The orders page names the file; anything that is no plain file name keeps the general one.
+    for (const [name, filename] of [
+      ['1001-01-T-shirt-P1-Hinten 前', '1001-01-T-shirt-P1-Hinten 前.svg'],
+      ['../secret', `artwork-${assetId}.svg`],
+      ['a"b', `artwork-${assetId}.svg`],
+      ['a\r\nb', `artwork-${assetId}.svg`],
+      ['x'.repeat(400), `artwork-${assetId}.svg`],
+    ]) {
+      await purchaseArtworkDownload(
+        merchant,
+        { purchaseId, assetId, name },
+        { getAuthorizedArtwork, storage: { presignRead }, clock },
+      );
+      expect(presignRead).toHaveBeenLastCalledWith(expect.objectContaining({ downloadFilename: filename }));
+    }
     expect(result).toEqual({
       url: 'https://private.example/signed',
       expiresAt: expiresAt.toISOString(),

@@ -9,6 +9,7 @@ import {
   PUBLISH_ELIGIBILITY_CODES,
 } from '../../../../apps/web/src/shared/config-rejection.ts';
 import {
+  blockedPublicationRejection,
   configRejectionFrom,
   configRejectionNeedsReload,
   configRejectionText,
@@ -241,11 +242,11 @@ test("Free's one-product refusal says another product holds Free, names it when 
   const { t } = createAdminTranslator('en');
   assert.equal(
     configRejectionText({ code: 'FREE_PRODUCT_TAKEN', reason: 'The server reason', path: null }, t),
-    'Free includes one live customizable product, and another product is using the Free spot. To publish this product, choose it for Free or upgrade in Billing.',
+    'Free covers customization for one product, and that is now another product. To publish this product, choose it for Free or upgrade in Billing.',
   );
   assert.equal(
     freeProductTakenText(t, 'Team hoodie'),
-    'Free includes one live customizable product, and “Team hoodie” is using the Free spot. To publish this product, choose it for Free or upgrade in Billing.',
+    'Free covers customization for one product, and that is now “Team hoodie”. To publish this product, choose it for Free or upgrade in Billing.',
   );
   // Each language quotes the product name its own way.
   const quoted = { en: '“X”', nl: '“X”', de: '„X“', fr: '«\u00a0X\u00a0»', es: '«X»', it: '«X»' } as const;
@@ -415,7 +416,7 @@ test('en: each refusal and publication state has its own merchant wording, and t
   assert.equal(blocked(undefined), blocked('FROM_A_NEWER_SERVER'));
   assert.match(
     publishBlockedText('FREE_PRODUCT_TAKEN', t, 'Team hoodie'),
-    /^Free includes one live customizable product, and “Team hoodie” is using the Free spot\./,
+    /^Free covers customization for one product, and that is now “Team hoodie”\./,
   );
   const detail = (state: PublicationState) => publicationDetailText(config(state, { allowed: true, reason: null }), t);
   assert.match(detail('FAILED') ?? '', /^This publish didn’t go through/);
@@ -442,4 +443,30 @@ test('en: each refusal and publication state has its own merchant wording, and t
 
 test('the contract accepts exactly the refusal codes this page words', () => {
   assert.deepEqual([...AdminPublishEligibilityCodeSchema.options].sort(), [...PUBLISH_ELIGIBILITY_CODES].sort());
+});
+
+test('a publish stopped by the server’s own check says the reason it knows, never an unconfirmed change (#1222)', () => {
+  const now = Date.parse('2026-12-21T03:00:00Z');
+  const later = '2026-12-21T03:30:00.000Z';
+  const stopped = (
+    refusalCode: 'PUBLICATION_UNAVAILABLE' | 'FREE_PRODUCT_TAKEN' | 'PLAN_FEATURE_REQUIRED',
+    at?: string,
+  ) =>
+    blockedPublicationRejection(
+      {
+        config: config('DRAFT', { allowed: false, reason: 'Server reason', refusalCode }),
+        ...(at ? { storePreparingUntil: at } : {}),
+      },
+      now,
+    );
+  assert.deepEqual(stopped('PUBLICATION_UNAVAILABLE', later), {
+    code: 'STORE_PREPARING',
+    reason: 'Server reason',
+    path: null,
+    readyAt: later,
+  });
+  assert.equal(stopped('PUBLICATION_UNAVAILABLE', '2026-12-21T02:59:00.000Z')?.code, 'PUBLICATION_UNAVAILABLE');
+  assert.equal(stopped('PUBLICATION_UNAVAILABLE')?.code, 'PUBLICATION_UNAVAILABLE');
+  assert.equal(stopped('FREE_PRODUCT_TAKEN', later)?.code, 'FREE_PRODUCT_TAKEN', 'waiting does not free the choice');
+  assert.equal(stopped('PLAN_FEATURE_REQUIRED', later), null);
 });

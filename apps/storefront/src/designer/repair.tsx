@@ -103,6 +103,25 @@ export function DesignerRepair({
         <div className="dialog-actions">
           {review ? (
             <>
+              {!!review.removed?.length && (
+                <>
+                  <h2>{t('customer:recovery.removedItems')}</h2>
+                  <ul className="removed-items">
+                    {review.removed.map((item) => (
+                      <li key={`${item.label} ${item.detail}`}>
+                        <bdi>{item.label || t('customer:review.customizedProduct')}</bdi>
+                        {item.detail && (
+                          <>
+                            {' · '}
+                            <bdi>{item.detail}</bdi>
+                          </>
+                        )}{' '}
+                        · {t('customer:quantities.quantityCount', itemCount(item.quantity, formatLocale))}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
               {review.groups.length ? (
                 <>
                   <h2>{t('customer:recovery.remainingItems')}</h2>

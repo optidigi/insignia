@@ -84,6 +84,34 @@ const cases: { state: RepairState; view: ReturnType<typeof summary> }[] = [
     },
   },
   {
+    // The store took customization off: Retry can't help, and the items are fine as they are.
+    state: { cause: 'not-offered', canRemoveAll: true, canCheckOut: true },
+    view: {
+      heading: 'customer:chrome.unavailable',
+      label: 'customer:chrome.unavailable',
+      help: 'customer:recovery.notOffered',
+      actions: [removeAll],
+    },
+  },
+  {
+    state: { cause: 'not-offered', canRemoveAll: true, canCheckOut: false },
+    view: {
+      heading: 'customer:chrome.unavailable',
+      label: 'customer:chrome.unavailable',
+      help: 'customer:recovery.notOfferedReview',
+      actions: ['remove-all*:customer:recovery.removeAll'],
+    },
+  },
+  {
+    state: { cause: 'not-offered', canRemoveAll: false, canCheckOut: false },
+    view: {
+      heading: 'customer:chrome.unavailable',
+      label: 'customer:chrome.unavailable',
+      help: 'customer:recovery.unavailableHelp',
+      actions: [],
+    },
+  },
+  {
     // The product changed under the open Designer: say so, and lead with Retry, which keeps the design.
     state: { cause: 'product-changed', canRemoveGroup: false, canRemoveAll: false },
     view: {
@@ -165,6 +193,7 @@ test('every repair cause derives its copy and actions in one place', () => {
     'cart-changed',
     'company-buyer',
     'earlier-session',
+    'not-offered',
     'product-changed',
     'review-required',
     'unavailable',

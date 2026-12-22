@@ -22,6 +22,11 @@ export type RepairState =
    */
   | { cause: 'unavailable'; canRemoveAll: boolean }
   /**
+   * The store took customization off this product, so another try can't help (#1222). Items already in the cart keep
+   * their signed price for a while. `canCheckOut`: that is certain now for all of them.
+   */
+  | { cause: 'not-offered'; canRemoveAll: boolean; canCheckOut: boolean }
+  /**
    * The server refused the cart's customized lines (cart-state `REVIEW_REQUIRED`: a changed, mixed or expired set), so
    * no design can be added beside them: removing them is the remedy and the primary action.
    */
@@ -59,6 +64,8 @@ type RepairCopy =
   | 'customer:recovery.unverifiedHelp'
   | 'customer:recovery.unsupportedMarket'
   | 'customer:recovery.companyBuyer'
+  | 'customer:recovery.notOffered'
+  | 'customer:recovery.notOfferedReview'
   | 'customer:recovery.startNew'
   | 'customer:recovery.reopenFromCart'
   | 'customer:recovery.removeGroup'
@@ -134,6 +141,17 @@ export function repairView(state: RepairState): RepairView {
       );
     case 'unavailable':
       return review(undefined, false, state.canRemoveAll);
+    case 'not-offered':
+      return {
+        heading: 'customer:chrome.unavailable',
+        label: 'customer:chrome.unavailable',
+        help: !state.canRemoveAll
+          ? 'customer:recovery.unavailableHelp'
+          : state.canCheckOut
+            ? 'customer:recovery.notOffered'
+            : 'customer:recovery.notOfferedReview',
+        actions: state.canRemoveAll ? [{ ...removeAll, primary: !state.canCheckOut }] : [],
+      };
     // Removal is the only remedy for these two, so it is the primary action and the help says why it is needed.
     case 'unverified-cart':
       return onlyRemoval('customer:recovery.unverifiedHelp');
@@ -197,6 +215,12 @@ export function parseRepairState(value: unknown): RepairState | undefined {
     case 'unsupported-context':
     case 'company-buyer':
       return canRemoveAll === undefined ? undefined : { cause: value.cause, canRemoveAll };
+    case 'not-offered': {
+      const canCheckOut = flag('canCheckOut');
+      return canRemoveAll === undefined || canCheckOut === undefined
+        ? undefined
+        : { cause: value.cause, canRemoveAll, canCheckOut };
+    }
     case 'earlier-session': {
       const lines = 'lines' in value ? value.lines : undefined;
       return (lines === 'valid' || lines === 'expired') && canRemoveAll !== undefined

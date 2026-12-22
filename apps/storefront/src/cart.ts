@@ -15,6 +15,9 @@ export type CartSnapshot = {
   currency: string;
   attributes: Record<string, string>;
   fingerprint: string;
+  /** By line key, for presentation only: the product's title and the observed unit price in hundredths. Kept apart
+   * from the lines, which are sent to the server as they are. */
+  shown: ReadonlyMap<string, { title?: string; unitPrice?: number }>;
 };
 export type CartApplication = {
   status: 'applied' | 'review_required';
@@ -135,6 +138,15 @@ function snapshot(value: unknown): CartSnapshot {
     };
   });
   if (new Set(items.map((item) => item.key)).size !== items.length) throw new Error('Duplicate cart key');
+  const shown = new Map(
+    value.items.map((item) => [
+      item.key as string,
+      {
+        ...(typeof item.product_title === 'string' && item.product_title ? { title: item.product_title } : {}),
+        ...(typeof item.original_price === 'number' ? { unitPrice: item.original_price } : {}),
+      },
+    ]),
+  );
   const currency = 'currency' in value && typeof value.currency === 'string' ? value.currency : '';
   const attributes = properties('attributes' in value ? value.attributes : {});
   if (attributes[LEGACY_QUOTE] === '') delete attributes[LEGACY_QUOTE];
@@ -145,6 +157,7 @@ function snapshot(value: unknown): CartSnapshot {
     currency,
     attributes,
     fingerprint: JSON.stringify([currency, normalized(items, true), attributes]),
+    shown,
   };
 }
 /**

@@ -114,6 +114,69 @@ for (const viewport of [
   });
 }
 
+test('a wait that becomes known while the publish review is open is said there, and Publish waits', {
+  timeout: 45000,
+}, async (t) => {
+  const f = await fixture(t);
+  await f.page.clock.install();
+  await f.open();
+  await publishButton(f.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  await modal.waitFor();
+  const wait = modal.locator('[data-publish-wait]');
+  assert.equal(await wait.count(), 0);
+  const readyAt = new Date(Date.now() + 35 * 60_000);
+  f.setStorePreparingUntil(readyAt.toISOString());
+  for (let tick = 0; tick < 3 && (await wait.count()) === 0; tick++) {
+    await f.page.clock.runFor(31_000);
+    await wait.waitFor({ timeout: 3000 }).catch(() => undefined);
+  }
+  assert.match(await wait.innerText(), /You can publish from /);
+  const confirm = modal.locator('s-button[slot="primary-action"]');
+  assert.equal(await confirm.evaluate((button: HTMLElementTagNameMap['s-button']) => button.disabled), true);
+  assert.equal(f.mutations.length, 0);
+});
+
+// Staging 16, 21 December 2026: the publish saved the draft, and the saved view said that publishing isn't possible now.
+// Nothing was unconfirmed, but the editor said so in red beside the setup notice, and Publish stayed off until a reload.
+test('a publish that stops after its save because the store is still set up shows only when it can publish', {
+  timeout: 45000,
+}, async (t) => {
+  const readyAt = new Date(Date.now() + 20 * 60_000);
+  const f = await fixture(t);
+  await f.page.route('**/api/admin/products/111/config', async (route) => {
+    if (route.request().method() !== 'GET' || !f.mutations.length) return route.fallback();
+    const read = f.view();
+    return route.fulfill({
+      json: {
+        ...read,
+        storePreparingUntil: readyAt.toISOString(),
+        config: {
+          ...read.config,
+          publishEligibility: { allowed: false, reason: 'Unavailable', refusalCode: 'PUBLICATION_UNAVAILABLE' },
+        },
+      },
+    });
+  });
+  await f.open();
+  await editName(f.page, 'Stopped after the save');
+  await publishButton(f.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  await modal.getByRole('button', { name: 'Publish', exact: true }).click();
+  await modal.waitFor({ state: 'hidden' });
+  await f.page
+    .locator('[data-refusal-notice]')
+    .getByText(/You can publish again from /)
+    .waitFor();
+  assert.deepEqual(
+    f.mutations.map(({ body }) => JSON.parse(body).action),
+    ['save'],
+    'no publish was sent',
+  );
+  assert.deepEqual(await f.page.locator('s-banner[tone="critical"]:visible').allInnerTexts(), []);
+  assert.equal(await f.page.getByText(/still being set up/).count(), 1);
+});
+
 const refusalNotice = '[data-refusal-notice]';
 /** The refusal banner has focus and is inside the viewport, and keeps focus a few frames later. */
 async function refusalShown(page: Page, height: number) {

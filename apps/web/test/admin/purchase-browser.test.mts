@@ -208,6 +208,14 @@ test('merchant sees exact historical economics and erased detail never offers ne
       exact: true,
     })
     .waitFor();
+  current = { ...view('ERASED'), erasedByUninstall: true };
+  await refreshPurchase(page);
+  await page
+    .getByText(
+      'This order’s customization details and original artwork were deleted when Insignia was uninstalled. Order amounts remain available.',
+      { exact: true },
+    )
+    .waitFor();
   await page.getByRole('heading', { name: 'Order 1', exact: true }).waitFor();
   assert.equal(await page.locator('s-drop-zone input[type=file]').count(), 0);
   // #816: erased design detail cannot be collected, so the order says so and offers no export that cannot succeed.
@@ -298,7 +306,7 @@ test('merchant attaches verified upload, locks exact version, and permission los
     current = { ...current, artworkVersion: 2, artworkState: 'ARTWORK_LOCKED' };
     return r.fulfill({ json: current });
   });
-  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/download`, (r) =>
+  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/download?name=*`, (r) =>
     r.fulfill(
       denied
         ? { status: 403, json: { error: 'DENIED' } }
@@ -643,7 +651,7 @@ test('retention readback clears a displayed selected preview even when artwork v
       json: { url: 'https://private.example/old.png', expiresAt: new Date(Date.now() + 60000).toISOString() },
     }),
   );
-  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/download`, (r) =>
+  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/download?name=*`, (r) =>
     r.fulfill({
       json: { url: 'https://private.example/old.svg', expiresAt: new Date(Date.now() + 60000).toISOString() },
     }),

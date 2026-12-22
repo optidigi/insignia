@@ -1,6 +1,7 @@
 import type { PurchaseView } from '@insignia/contracts';
 import { useState } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
+import { artworkDownloadPath } from '../shared/artwork-file-name.ts';
 import { formatShopDateTime } from '../shared/purchase-presentation.ts';
 import AdminDisclosure from './AdminDisclosure';
 import OriginalArtworkDownload from './OriginalArtworkDownload';
@@ -83,7 +84,10 @@ export default function PurchaseArtworkHistory({
                     !event.erasedAt &&
                     event.expiresAt &&
                     Date.parse(event.expiresAt) > Date.now() && (
-                      <OriginalArtworkDownload purchaseId={purchase.purchaseId} assetId={event.assetId} deny={deny} />
+                      <OriginalArtworkDownload
+                        path={artworkDownloadPath(purchase, event.assetId, group, placement)}
+                        deny={deny}
+                      />
                     )}
                 </s-stack>
               );

@@ -146,7 +146,7 @@
     "terms": "Termini"
   },
   "priceField": {
-    "range": "Inserisci un prezzo da 0 a {{formattedMaximum}}, senza separatori delle migliaia.",
+    "range": "Inserisci un prezzo da 0 a {{formattedMaximum}}, con al massimo {{formattedDecimals}} decimali e senza separatori delle migliaia.",
     "wholeRange": "Inserisci un numero intero da 0 a {{formattedMaximum}}, senza decimali né separatori delle migliaia.",
     "twoMeanings": "«{{enteredPrice}}» può indicare due prezzi. Inserisci {{formattedWhole}} o {{formattedDecimal}}."
   }

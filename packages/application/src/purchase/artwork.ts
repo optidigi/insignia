@@ -81,19 +81,27 @@ async function purchasedAsset(
   const expiresAt = new Date(Math.min(+now + 5 * 60_000, +asset.expiresAt));
   return { asset, manifest: asset.manifest, expiresAt };
 }
+/** A plain file name: no path, no control or unpaired character, nothing a file system refuses. */
+const DOWNLOAD_NAME = /^[^\p{C}\p{Zl}\p{Zp}/\\:*?"<>|.][^\p{C}\p{Zl}\p{Zp}/\\:*?"<>|]{0,239}$/u;
 /** Purchase-specific authorization permits original guest artwork only through its retained binding. */
 export async function purchaseArtworkDownload(
   scope: PurchaseMerchant,
-  input: { purchaseId: string; assetId: string },
+  /** `name`: the file's name without its extension, as the orders page words it. An unusable one is ignored. */
+  input: { purchaseId: string; assetId: string; name?: string },
   ports: PurchaseArtworkAccessPorts,
 ) {
-  const { asset, manifest, expiresAt } = await purchasedAsset(scope, input, ports);
+  const { asset, manifest, expiresAt } = await purchasedAsset(
+    scope,
+    { purchaseId: input.purchaseId, assetId: input.assetId },
+    ports,
+  );
+  const name = input.name && DOWNLOAD_NAME.test(input.name) ? input.name : `artwork-${asset.assetId}`;
   const extension = manifest.mimeType === 'image/svg+xml' ? 'svg' : manifest.mimeType === 'image/png' ? 'png' : 'jpg';
   return {
     url: await ports.storage.presignRead({
       key: asset.originalKey,
       expiresAt,
-      downloadFilename: `artwork-${asset.assetId}.${extension}`,
+      downloadFilename: `${name}.${extension}`,
     }),
     expiresAt: expiresAt.toISOString(),
     sha256: manifest.sha256,

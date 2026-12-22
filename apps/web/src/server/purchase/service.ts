@@ -161,6 +161,11 @@ export function createPurchaseServices(input: {
       version: 'm8-purchase-v1',
       purchaseId: purchase.purchaseId,
       orderId: purchase.orderId,
+      // An uninstall deletes every design of its installation. One past its own retention was gone already.
+      ...(purchase.installationGeneration !== scope(actor).installationGeneration &&
+      purchase.bindings.some((binding) => !binding.designPayload && new Date(binding.payloadExpiresAt) > now())
+        ? { erasedByUninstall: true }
+        : {}),
       orderName: presentation?.orderName ?? null,
       orderCreatedAt: purchase.orderCreatedAt,
       isTest: purchase.isTest,
@@ -362,11 +367,11 @@ export function createPurchaseServices(input: {
     lock: (actor: AdminActor, purchaseId: string, command: { expectedVersion: number }) =>
       lockPurchaseArtwork(scope(actor), { ...command, purchaseId }, store),
     reconcile: (actor: AdminActor, purchaseId: string) => store.requestReconciliation(scope(actor), purchaseId),
-    async download(actor: AdminActor, purchaseId: string, assetId: string) {
+    async download(actor: AdminActor, purchaseId: string, assetId: string, name?: string) {
       if (!input.storage) throw new Error('UNAVAILABLE');
       return purchaseArtworkDownload(
         scope(actor),
-        { purchaseId, assetId },
+        { purchaseId, assetId, name },
         { getAuthorizedArtwork: store.getAuthorizedArtwork, storage: input.storage, clock: now },
       );
     },

@@ -27,6 +27,13 @@ function mime(value: string): string {
     invalid();
   return value;
 }
+/** A download under this name. A name outside plain ASCII is also sent encoded (RFC 6266), which browsers prefer. */
+function attachment(filename: string): string {
+  const plain = filename.replace(/[^a-zA-Z0-9_. -]/g, '-');
+  if (plain === filename) return `attachment; filename="${filename}"`;
+  const encoded = encodeURIComponent(filename).replace(/['()*!]/g, (char) => `%${char.charCodeAt(0).toString(16)}`);
+  return `attachment; filename="${plain}"; filename*=UTF-8''${encoded}`;
+}
 
 /** Server-only private R2 boundary. Callers authorize resource IDs before resolving keys. */
 export function createR2ArtworkStorage(config: {
@@ -252,7 +259,11 @@ export function createR2ArtworkStorage(config: {
       downloadFilename?: string;
     }) {
       if (downloadFilename !== undefined) {
-        if (!key.startsWith('originals/') || !/^[a-zA-Z0-9][a-zA-Z0-9_. -]{0,119}$/.test(downloadFilename)) invalid();
+        if (
+          !key.startsWith('originals/') ||
+          !/^[^\p{C}\p{Zl}\p{Zp}/\\:*?"<>|.][^\p{C}\p{Zl}\p{Zp}/\\:*?"<>|]{0,249}$/u.test(downloadFilename)
+        )
+          invalid();
         return presign(
           key,
           expiresAt,
@@ -260,7 +271,7 @@ export function createR2ArtworkStorage(config: {
           {},
           {
             'response-content-type': 'application/octet-stream',
-            'response-content-disposition': `attachment; filename="${downloadFilename}"`,
+            'response-content-disposition': attachment(downloadFilename),
           },
         );
       }

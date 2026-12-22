@@ -90,6 +90,8 @@ export function useFreeProductChoice({
      * the last one, which the server compares before it changes anything. */
     refreshing: billing.refreshing,
     liveHolder,
+    /** This product is the Free product of a store that is on Free now. */
+    holdsFree: slot.currentPlanFree && number !== null && expected === number,
     notChosen,
     modalId,
     choose,

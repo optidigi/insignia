@@ -605,7 +605,11 @@ export class InsigniaBuyer extends HTMLElement {
       // In cart repair a refused context or buyer still offers removal of the cart's customized lines. That path needs
       // no configuration, session or signing: only the observed cart and an explicit, reviewed removal.
       const unavailable = await mountUnavailableDesigner({
-        refusal,
+        // The shop's answer when it offers no customization for this product, which is final: Retry can't help (#1222).
+        refusal: code === 'NOT_FOUND' ? 'not-offered' : refusal,
+        cartReview: { cartReviewReason, signedLine },
+        country: this.getAttribute('country') ?? undefined,
+        marketId: this.getAttribute('market-id') ?? undefined,
         modal: pending,
         locale: this.getAttribute('language') || document.documentElement.lang || 'en',
         cartRoot,

@@ -537,6 +537,33 @@ test('HTTP projection never restores original artwork when an expired replacemen
   assert.equal(required(required(view.groups[0]).placements[0]).currentAssetId, null);
 });
 
+test('after a reinstall an order says that the uninstall deleted its designs, unless they had expired anyway', {
+  skip: !database,
+}, async (t) => {
+  const f = await purchase(t);
+  const result = await reconcilePurchase(
+    { shopId: f.shopId, installationGeneration: '1', orderId: f.order.orderId },
+    f.ports,
+  );
+  assert.equal((await f.services.get(f.actor, result.purchaseId))?.erasedByUninstall, undefined);
+  await f.pool.query('UPDATE installation_generations SET deactivated_at=clock_timestamp() WHERE shop_id=$1', [
+    f.shopId,
+  ]);
+  await f.pool.query('INSERT INTO installation_generations(shop_id,generation) VALUES($1,2)', [f.shopId]);
+  await f.pool.query('UPDATE shops SET current_generation=2 WHERE shop_id=$1', [f.shopId]);
+  const read = (clock: () => Date) =>
+    createPurchaseServices({
+      core: f.core,
+      appOrigin: 'https://app.example.test',
+      authenticate: async () => f.actor,
+      clock,
+    }).get({ ...f.actor, installationGeneration: '2', expiresAtMs: +clock() + 60_000 }, result.purchaseId);
+  const view = required(await read(f.now));
+  assert.equal(view.groups.length, 0);
+  assert.equal(view.erasedByUninstall, true);
+  assert.equal((await read(() => new Date(+f.now() + 5 * 365 * 86_400_000)))?.erasedByUninstall, undefined);
+});
+
 test('real old Lean purchase issues a working customer link before payment and uses new upload-only frozen read projection', {
   skip: !database,
 }, async (t) => {

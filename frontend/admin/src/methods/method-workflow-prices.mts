@@ -55,7 +55,8 @@ export function typedPriceText(typed: string, currency: string, formatLocale: st
 }
 
 export type PriceProblem =
-  | { kind: 'range' | 'whole-range'; formattedMaximum: string }
+  | { kind: 'range'; formattedMaximum: string; decimals: number }
+  | { kind: 'whole-range'; formattedMaximum: string }
   | { kind: 'two-meanings'; enteredPrice: string; formattedWhole: string; formattedDecimal: string };
 
 /** Why the stored text is no price; null when it is one. The amounts are written as the field takes them. */
@@ -71,10 +72,9 @@ export function priceProblem(value: string, currency: string, formatLocale: stri
       formattedDecimal: enteredPrice.replace(/[.,]/, decimalSeparator(formatLocale, currency)),
     };
   }
-  return {
-    kind: hasDecimals(currency) ? 'range' : 'whole-range',
-    formattedMaximum: localizedDecimalText(priceText(MAX_PRICE_MINOR, exponentOf(currency)), formatLocale, currency),
-  };
+  const decimals = exponentOf(currency);
+  const formattedMaximum = localizedDecimalText(priceText(MAX_PRICE_MINOR, decimals), formatLocale, currency);
+  return decimals > 0 ? { kind: 'range', formattedMaximum, decimals } : { kind: 'whole-range', formattedMaximum };
 }
 
 /** What a price field shows for stored text: a price with the app's separator, anything else exactly as typed. */

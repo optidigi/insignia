@@ -260,7 +260,8 @@
     "verification": {
       "placementDetailsMissing": "Faltan los datos de la zona. Revisa este pedido en Shopify antes de preparar los diseños.",
       "customizationUnavailable": "La personalización del pedido requiere verificación. No empieces la producción hasta comprobar sus detalles.",
-      "erasedUnavailable": "Los detalles de personalización y el diseño original ya no están disponibles. Los importes del pedido siguen disponibles."
+      "erasedUnavailable": "Los detalles de personalización y el diseño original ya no están disponibles. Los importes del pedido siguen disponibles.",
+      "erasedByUninstall": "Los detalles de personalización y el diseño original de este pedido se eliminaron cuando se desinstaló Insignia. Los importes del pedido siguen disponibles."
     },
     "design": {
       "productUnavailable": "Producto personalizado",

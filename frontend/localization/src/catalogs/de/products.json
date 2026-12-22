@@ -1,7 +1,7 @@
 {
   "freeProduct": {
     "choose": "Produkt für Free auswählen",
-    "explanation": "Mit Free kann ein personalisierbares Produkt live sein: das Produkt, das Sie hier auswählen. Mit Free kann die Kundschaft Ihre anderen veröffentlichten Produkte nicht kaufen. Bestehende Bestellungen und gültige Warenkörbe behalten ihre Bedingungen.",
+    "explanation": "Mit Free kann ein Produkt personalisierbar sein: das Produkt, das Sie hier auswählen. Mit Free kann die Kundschaft Ihre anderen Produkte mit eingeschalteter Personalisierung nicht kaufen. Bestehende Bestellungen und gültige Warenkörbe behalten ihre Bedingungen.",
     "confirm": "Dieses Produkt verwenden",
     "saved": "Free-Produkt ausgewählt.",
     "failed": "Das Free-Produkt konnte nicht ausgewählt werden. Prüfen Sie Ihren Tarif und versuchen Sie es erneut.",

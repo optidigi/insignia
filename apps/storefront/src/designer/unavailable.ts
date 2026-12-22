@@ -2,14 +2,20 @@ import type { DesignerQuoteReview } from '../../../../frontend/designer/src/quot
 import { cartJournal } from '../buyer.ts';
 import { createAjaxCartAdapter } from '../cart.ts';
 import { leaveDesigner } from './back-entry.ts';
+import { type CartReview, certainlyCheckoutReady } from './checkout-ready.ts';
 import { createDesignerFrame } from './frame-host.ts';
 import { type createDesignerModal, type DesignerRefusal, prepareDesignerLanguage } from './modal';
+import { removedProducts } from './removed-items.ts';
 /**
  * Missing editable facts do not create a dummy catalogue or quote. Only observed cart removal is available.
- * `refusal`: why Insignia does not serve this shopper here, which the view says at once.
+ * `refusal`: why Insignia does not serve this shopper here, or that the store took customization off this product;
+ * the view says it at once.
  */
 export async function mountUnavailableDesigner(input: {
-  refusal?: DesignerRefusal;
+  refusal?: DesignerRefusal | 'not-offered';
+  cartReview: CartReview;
+  country?: string;
+  marketId?: string;
   modal?: ReturnType<typeof createDesignerModal>;
   title?: string;
   locale: string;
@@ -24,8 +30,15 @@ export async function mountUnavailableDesigner(input: {
   const cart = createAjaxCartAdapter({ root: input.cartRoot, journal: cartJournal(input.storage, input.cartRoot) });
   await prepareDesignerLanguage(input.locale);
   let canRemoveAll = false;
+  let canCheckOut = false;
   try {
-    canRemoveAll = (await cart.read()).customized.length > 0;
+    const { customized, currency, shown } = await cart.read();
+    canRemoveAll = customized.length > 0;
+    canCheckOut = certainlyCheckoutReady(
+      input.cartReview,
+      customized.map(({ key, properties }) => ({ properties, original_price: shown.get(key)?.unitPrice })),
+      { currency, country: input.country, marketId: input.marketId },
+    );
   } catch {
     /* Unobserved contents cannot offer removal. */
   }
@@ -45,11 +58,18 @@ export async function mountUnavailableDesigner(input: {
     title: input.title,
     locale: input.locale,
     wording: input.wording,
-    repair: {
-      cause:
-        input.refusal === 'company-buyer' ? 'company-buyer' : input.refusal ? 'unsupported-context' : 'unavailable',
-      canRemoveAll,
-    },
+    repair:
+      input.refusal === 'not-offered'
+        ? { cause: 'not-offered', canRemoveAll, canCheckOut }
+        : {
+            cause:
+              input.refusal === 'company-buyer'
+                ? 'company-buyer'
+                : input.refusal
+                  ? 'unsupported-context'
+                  : 'unavailable',
+            canRemoveAll,
+          },
     onClose: input.onClose,
     async onRepair(action) {
       if (action === 'retry') {
@@ -66,6 +86,7 @@ export async function mountUnavailableDesigner(input: {
           exponent: 0,
           customizedQuantity: 0,
           groups: [],
+          removed: removedProducts(actual),
         };
         return review;
       }
