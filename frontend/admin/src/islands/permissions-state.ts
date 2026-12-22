@@ -22,14 +22,23 @@ export type PermissionState = {
   setupAccess: boolean | null;
   orderAccess: boolean | null;
   productAccess: { canWriteProducts: boolean; canReadPublications: boolean } | null;
+  /** A permission the product access read depends on was not there, so it was not run. */
+  blocked: boolean;
 };
 export type PermissionEvent =
   | { type: 'operation-started'; attempt: number; operation: PermissionOperation }
   | { type: 'scopes-observed'; attempt: number; needs: PermissionNeeds; granted: string[] }
   | { type: 'access-observed'; attempt: number; access: { canRead: boolean; canEdit: boolean } }
   | { type: 'verification-finished'; attempt: number; needs: PermissionNeeds }
-  | { type: 'consent-declined'; attempt: number }
+  | { type: 'consent-declined'; attempt: number; requested: PermissionNeeds }
   | { type: 'verification-failed'; attempt: number; refused: boolean };
+export function accessReadBlocked(needs: PermissionNeeds): boolean {
+  return needs.product.includes('write_products') || needs.checkout.length > 0;
+}
+/** In Shopify a write scope includes its read scope, and a scope list may name only the write one. */
+export function withImpliedReadScopes(scopes: string[]): string[] {
+  return scopes.flatMap((scope) => (scope.startsWith('write_') ? [scope, `read_${scope.slice(6)}`] : [scope]));
+}
 export function initialPermissionState(): PermissionState {
   return {
     phase: 'idle',
@@ -42,6 +51,7 @@ export function initialPermissionState(): PermissionState {
     setupAccess: null,
     orderAccess: null,
     productAccess: null,
+    blocked: false,
   };
 }
 export function permissionReducer(state: PermissionState, event: PermissionEvent): PermissionState {
@@ -61,6 +71,7 @@ export function permissionReducer(state: PermissionState, event: PermissionEvent
         ...state,
         missing: event.needs.checkout,
         missingProduct: event.needs.product,
+        blocked: accessReadBlocked(event.needs),
         setupAccess: event.needs.checkout.length === 0,
         orderAccess: event.granted.includes('read_orders'),
         productAccess: {
@@ -86,6 +97,7 @@ export function permissionReducer(state: PermissionState, event: PermissionEvent
       return {
         ...state,
         phase: 'ready',
+        blocked: accessReadBlocked(event.requested),
         setupAccess: state.operation === 'checkout-consent' ? false : null,
         status: state.operation === 'checkout-consent' ? 'checkout-declined' : 'product-declined',
       };

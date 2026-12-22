@@ -211,6 +211,17 @@ test('readiness permissions require an explicit gesture and refresh server ident
   );
   assert.deepEqual(tokens, [`Bearer synthetic-ready-${previous + 1}`]);
   await page.getByText('You can edit product configurations.', { exact: true }).waitFor();
+  const held = Promise.withResolvers<void>();
+  await page.route('**/api/admin/readiness', async (route) => {
+    await held.promise;
+    await route.fulfill({ json: { version: 'm5-admin-technical-readiness-v1', canRead: true, canEdit: true } });
+  });
+  const badges = page.locator('.admin-permission-status s-badge');
+  await page.getByRole('button', { name: 'Check access', exact: true }).click();
+  await badges.filter({ hasText: 'Allowed' }).waitFor();
+  assert.deepEqual(await badges.allInnerTexts(), ['Checking', 'Allowed', 'App access needed']);
+  held.resolve();
+  await badges.filter({ hasText: 'Can edit' }).waitFor();
 });
 
 test('readiness permission decline, failure and existing grants never broaden or automatically retry the permission request', {
@@ -218,7 +229,7 @@ test('readiness permission decline, failure and existing grants never broaden or
 }, async (t) => {
   const { source, server, browser } = await browserFixture(t);
   const blocked = 'Product access can be checked only after the permissions Insignia asks for are allowed.';
-  const unfinished = 'The check didn’t finish, so your product access is unknown. Check access again.';
+  const unfinished = 'The check didn’t finish, so this couldn’t be confirmed. Check access again.';
   for (const scenario of [
     {
       granted: ['read_validations'],
@@ -226,7 +237,7 @@ test('readiness permission decline, failure and existing grants never broaden or
       requests: [['read_cart_transforms']],
       status: 'Checkout setup access was declined. Check access again to verify current permissions.',
       reads: 0,
-      badges: ['Permission needed', 'Permission needed', 'Not verified'],
+      badges: ['Permission needed', 'Permission needed', 'Not confirmed'],
       reason: blocked,
     },
     {
@@ -235,7 +246,7 @@ test('readiness permission decline, failure and existing grants never broaden or
       requests: [['read_cart_transforms', 'read_validations']],
       status: 'The permission request result is unknown. Check access to verify current permissions.',
       reads: 0,
-      badges: ['Not verified', 'Not verified', 'Not verified'],
+      badges: ['Not confirmed', 'Not confirmed', 'Not confirmed'],
       reason: unfinished,
     },
     {
@@ -253,7 +264,42 @@ test('readiness permission decline, failure and existing grants never broaden or
       requests: [],
       status: 'Access could not be checked. Try again.',
       reads: 1,
-      badges: ['Not verified', 'Allowed', 'App access allowed'],
+      badges: ['Not confirmed', 'Allowed', 'App access allowed'],
+      reason: unfinished,
+    },
+    // Shopify lists the declared write scopes; each includes its read scope.
+    {
+      granted: ['write_cart_transforms', 'write_validations', 'read_orders'],
+      optional: [],
+      requests: [],
+      status: 'Product access and checkout setup permissions checked.',
+      reads: 1,
+      badges: ['Can edit', 'Allowed', 'App access allowed'],
+      reason: 'You can edit product configurations.',
+    },
+    // A missing permission the access read does not depend on: the read ran and failed.
+    {
+      appScopes: ['write_products'],
+      granted: ['read_cart_transforms', 'read_validations', 'read_orders'],
+      optional: ['read_publications'],
+      serverStatus: 503,
+      requests: [],
+      status: 'Access could not be checked. Try again.',
+      reads: 1,
+      badges: ['Not confirmed', 'Allowed', 'App access allowed'],
+      reason: unfinished,
+    },
+    // Declining that permission does not make it what product access is waiting for.
+    {
+      appScopes: ['write_products'],
+      granted: ['read_cart_transforms', 'read_validations'],
+      optional: ['read_publications'],
+      consent: 'Allow product setup',
+      result: 'declined-all',
+      requests: [['read_publications']],
+      status: 'Product setup access was declined. Check access again to verify current permissions.',
+      reads: 1,
+      badges: ['Not confirmed', 'Not confirmed', 'Not confirmed'],
       reason: unfinished,
     },
     {
@@ -264,7 +310,7 @@ test('readiness permission decline, failure and existing grants never broaden or
       denied: true,
       status: 'Product access unavailable',
       reads: 1,
-      badges: ['Not verified', 'Allowed', 'App access needed'],
+      badges: ['Not confirmed', 'Allowed', 'App access needed'],
       reason: 'Product configuration access could not be verified for this account.',
     },
     {
@@ -283,7 +329,7 @@ test('readiness permission decline, failure and existing grants never broaden or
       requests: [['read_cart_transforms', 'read_validations']],
       status: 'The permission request result is unknown. Check access to verify current permissions.',
       reads: 1,
-      badges: ['Not verified', 'Allowed', 'App access needed'],
+      badges: ['Not confirmed', 'Allowed', 'App access needed'],
       reason: unfinished,
     },
     {
@@ -292,14 +338,14 @@ test('readiness permission decline, failure and existing grants never broaden or
       requests: [],
       status: 'Access could not be checked. Try again.',
       reads: 0,
-      badges: ['Not verified', 'Not verified', 'Not verified'],
+      badges: ['Not confirmed', 'Not confirmed', 'Not confirmed'],
       reason: unfinished,
     },
   ]) {
     const page = await browser.newPage();
     page.setDefaultTimeout(5000);
     await page.addInitScript((scenario) => {
-      let granted = ['write_products', 'read_publications', ...scenario.granted];
+      let granted = [...(scenario.appScopes ?? ['write_products', 'read_publications']), ...scenario.granted];
       window.scopeRequests = [];
       window.syntheticTokenCount = 0;
       window.shopify = {
@@ -341,7 +387,8 @@ test('readiness permission decline, failure and existing grants never broaden or
     await page.getByRole('button', { name: 'Check access', exact: true }).waitFor();
     assert.deepEqual(tokens, [], 'No readiness request on page boot');
     await page.getByRole('button', { name: 'Check access', exact: true }).click();
-    if (scenario.requests.length) await page.getByRole('button', { name: 'Allow setup checks', exact: true }).click();
+    if (scenario.requests.length)
+      await page.getByRole('button', { name: scenario.consent ?? 'Allow setup checks', exact: true }).click();
     if (scenario.denied) await page.locator(`s-banner[heading="${scenario.status}"]`).waitFor();
     else await page.getByText(scenario.status, { exact: true }).waitFor();
     assert.deepEqual(await page.evaluate(() => window.scopeRequests), scenario.requests);
@@ -353,7 +400,14 @@ test('readiness permission decline, failure and existing grants never broaden or
         scenario.badges,
         scenario.status,
       );
-      await page.getByText(scenario.reason, { exact: true }).waitFor();
+      await page.getByText(scenario.reason, { exact: true }).first().waitFor();
+      // Each row that could not be confirmed says why.
+      const unconfirmed = scenario.badges.slice(1).filter((badge) => badge === 'Not confirmed').length;
+      assert.equal(
+        await page.getByText(unfinished, { exact: true }).count(),
+        unconfirmed + (scenario.reason === unfinished ? 1 : 0),
+        scenario.status,
+      );
     }
     assert.equal(new Set(tokens).size, scenario.reads, 'Each server attempt gets a fresh ID token');
     assert.equal(await page.getByText('Synthetic private catalog', { exact: true }).count(), 0);
@@ -365,7 +419,7 @@ test('readiness permission decline, failure and existing grants never broaden or
         scenario.serverStatus === 401 ? 0 : 1,
         'An expired session stops checks; denied product access retains only explicit access recheck',
       );
-    } else if (scenario.requests.length) {
+    } else if (scenario.requests.length && !scenario.consent) {
       await page.getByRole('button', { name: 'Check access', exact: true }).click();
       await page
         .getByText(

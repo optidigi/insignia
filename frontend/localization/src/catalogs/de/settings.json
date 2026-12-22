@@ -143,7 +143,7 @@
     "staffWrite": "Sie können Produktkonfigurationen ansehen. Bitten Sie die Shop-Inhaberin oder den Shop-Inhaber, den Schreibzugriff auf Produkte für Ihr Shopify-Mitarbeiterkonto zu prüfen.",
     "unverifiedDescription": "Der Zugriff dieses Kontos auf Produktkonfigurationen konnte nicht bestätigt werden.",
     "blockedDescription": "Der Produktzugriff kann erst geprüft werden, wenn die von Insignia angeforderten Berechtigungen erteilt sind.",
-    "unfinishedDescription": "Die Prüfung wurde nicht abgeschlossen, daher ist Ihr Produktzugriff unbekannt. Prüfen Sie den Zugriff erneut.",
+    "unfinishedDescription": "Die Prüfung wurde nicht abgeschlossen, daher konnte dies nicht bestätigt werden. Prüfen Sie den Zugriff erneut.",
     "accessDescription": "Die App-Berechtigungen von Insignia und Ihre Shopify-Mitarbeiterberechtigungen bestimmen, was Sie ansehen und bearbeiten können.",
     "allowed": "Zulässig",
     "permissionNeeded": "Berechtigung erforderlich",
