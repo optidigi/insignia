@@ -44,6 +44,8 @@
     "selectedPreviewFailed": "Eine ausgewählte Vorschau konnte nicht geladen werden. Wählen Sie eine andere Option.",
     "loadingPreviews": "Vorschauen werden geladen …",
     "unavailable": "Dieses Motiv konnte nicht geladen werden. Wählen Sie ein anderes Bild.",
+    "printQuality": "Dieses Bild kann in dieser Größe unscharf gedruckt werden. Verwenden Sie ein größeres Bild oder verkleinern Sie es.",
+    "placementMessage": "{{positionName}}: {{message}}",
     "emptyTitle": "Fügen Sie Ihr Motiv hinzu",
     "emptyDescription": "Wählen Sie aus, wo Ihr Motiv platziert wird.",
     "addArtwork": "Motiv hinzufügen",

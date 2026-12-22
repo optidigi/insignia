@@ -47,6 +47,7 @@ const config = configSchema.parse({
   preview: 'illustration',
   maxQuantity: 99,
   artworkLater: false,
+  artworkOnly: parameters.has('artworkOnly'),
   optionPresentation: oneOption
     ? {
         rowOption: { label: 'Selection', display: 'named-choice', labelSource: 'generic-selection' },

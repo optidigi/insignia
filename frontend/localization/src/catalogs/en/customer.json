@@ -44,6 +44,8 @@
     "selectedPreviewFailed": "A selected preview could not load. Choose another option.",
     "loadingPreviews": "Loading previews…",
     "unavailable": "This artwork could not load. Choose another image.",
+    "printQuality": "This image may print blurry at this size. Use a larger image or make it smaller.",
+    "placementMessage": "{{positionName}}: {{message}}",
     "emptyTitle": "Add your artwork",
     "emptyDescription": "Choose where your artwork goes.",
     "addArtwork": "Add artwork",

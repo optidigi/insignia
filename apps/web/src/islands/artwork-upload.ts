@@ -4,6 +4,8 @@ export type ArtworkPreview = {
   assetId: string;
   url: string;
   aspectRatio: number;
+  /** The uploaded image's size in pixels; absent for a vector file. */
+  pixels?: { width: number; height: number };
   expiresAt: string;
   assetExpiresAt: string;
 };
@@ -37,6 +39,10 @@ function invalidResponse(): ArtworkUploadError {
 function object(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) throw invalidResponse();
   return Object.fromEntries(Object.entries(value));
+}
+/** A vector file's width and height are drawing units, not pixels. */
+export function rasterPixels(mimeType: unknown, width: number, height: number) {
+  return mimeType === 'image/png' || mimeType === 'image/jpeg' ? { pixels: { width, height } } : {};
 }
 function statusResponse(value: unknown) {
   const status = object(value);
@@ -121,6 +127,7 @@ export function createArtworkUpload(input: {
       assetId,
       url: url.href,
       aspectRatio: preview.width / preview.height,
+      ...rasterPixels(preview.mimeType, preview.width, preview.height),
       expiresAt: preview.expiresAt,
       assetExpiresAt,
     };

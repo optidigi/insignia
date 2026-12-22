@@ -129,6 +129,13 @@ export function buildPublishedDesigner(
         methodSizePrices[designerAlias(methodId)]?.some((amount) => amount !== null),
       );
       if (!eligible.length) throw new Error('Published decoration method prices unavailable');
+      const printAreasMm = placement.sizes.map((size) => {
+        const physical = source.geometry?.steps.find(
+          (step) => step.id === stepIdentity(placement.id, size.id),
+        )?.physicalMm;
+        if (!physical) throw new Error('Published production dimensions unavailable');
+        return { width: physical.width, height: physical.height };
+      });
       return {
         id: alias,
         name: placement.name,
@@ -146,13 +153,8 @@ export function buildPublishedDesigner(
             maximumHeight: placement.rect.height * step.heightFraction * 100,
           };
         }),
-        dimensions: placement.sizes.map((size) => {
-          const physical = source.geometry?.steps.find(
-            (step) => step.id === stepIdentity(placement.id, size.id),
-          )?.physicalMm;
-          if (!physical) throw new Error('Published production dimensions unavailable');
-          return physical.width / 10;
-        }),
+        dimensions: printAreasMm.map((area) => area.width / 10),
+        printAreasMm,
         sizeLabels: placement.sizes.map((size) => size.name),
         price: 0,
         sizePrices: widths.map(() => 0),

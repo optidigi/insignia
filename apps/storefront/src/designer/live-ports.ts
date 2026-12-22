@@ -3,7 +3,7 @@ import type { Design } from '../../../../frontend/designer/src/model';
 import type { DesignerQuoteReview } from '../../../../frontend/designer/src/quote-review';
 import type { CartReceipt, CartRequest, DesignerPorts } from '../../../../frontend/designer/src/runtime';
 import { isDefaultVariant } from '../../../../frontend/designer/src/shopify-variant-matrix';
-import { createArtworkUpload } from '../../../web/src/islands/artwork-upload';
+import { createArtworkUpload, rasterPixels } from '../../../web/src/islands/artwork-upload';
 import {
   type AcceptedCart,
   advisoryFingerprint,
@@ -459,6 +459,7 @@ export function createLiveDesignerPorts(input: {
       url: preview.url,
       width: preview.aspectRatio * 1000,
       height: 1000,
+      ...(preview.pixels ? { pixels: preview.pixels } : {}),
       previewExpiresAt: preview.expiresAt,
       assetExpiresAt: preview.assetExpiresAt,
     };
@@ -481,6 +482,7 @@ export function createLiveDesignerPorts(input: {
           url: preview.url,
           width: preview.aspectRatio * 1000,
           height: 1000,
+          ...(preview.pixels ? { pixels: preview.pixels } : {}),
           previewExpiresAt: preview.expiresAt,
           assetExpiresAt: preview.assetExpiresAt,
         };
@@ -735,10 +737,13 @@ export function createLiveDesignerPorts(input: {
       const batch = await Promise.all(
         ids.slice(offset, offset + ARTWORK_RESTORE_CONCURRENCY).map(async (id) => {
           try {
-            const preview = await api.artwork<{ url: string; width: number; height: number; expiresAt: string }>(
-              `/api/artwork/${id}/preview`,
-              { signal },
-            );
+            const preview = await api.artwork<{
+              url: string;
+              mimeType?: string;
+              width: number;
+              height: number;
+              expiresAt: string;
+            }>(`/api/artwork/${id}/preview`, { signal });
             if (
               !/^https:\/\//.test(preview.url) ||
               !Number.isFinite(preview.width) ||
@@ -755,6 +760,7 @@ export function createLiveDesignerPorts(input: {
               url: preview.url,
               width: preview.width,
               height: preview.height,
+              ...rasterPixels(preview.mimeType, preview.width, preview.height),
               previewExpiresAt: preview.expiresAt,
             };
           } catch {

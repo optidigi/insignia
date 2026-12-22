@@ -44,6 +44,8 @@
     "selectedPreviewFailed": "Een gekozen voorbeeld kon niet worden geladen. Kies een andere optie.",
     "loadingPreviews": "Voorbeelden laden…",
     "unavailable": "Dit ontwerp kon niet worden geladen. Kies een andere afbeelding.",
+    "printQuality": "Deze afbeelding kan op dit formaat onscherp worden gedrukt. Gebruik een grotere afbeelding of maak hem kleiner.",
+    "placementMessage": "{{positionName}}: {{message}}",
     "emptyTitle": "Voeg je ontwerp toe",
     "emptyDescription": "Kies waar je ontwerp komt.",
     "addArtwork": "Ontwerp toevoegen",

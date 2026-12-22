@@ -5,6 +5,7 @@ import {
 } from '../../../../frontend/designer/src/artwork-preview-config';
 import { Designer } from '../../../../frontend/designer/src/index';
 import type { DesignerPorts } from '../../../../frontend/designer/src/runtime';
+import { rasterPixels } from '../../../web/src/islands/artwork-upload';
 
 /** Same-origin, nonce-bound unsaved merchant preview. It has no production upload/cart authority. */
 export function mountMerchantDesignerPreview() {
@@ -33,6 +34,7 @@ export function mountMerchantDesignerPreview() {
             url,
             width: image.naturalWidth,
             height: image.naturalHeight,
+            ...rasterPixels(file.type, image.naturalWidth, image.naturalHeight),
           };
         } catch (error) {
           URL.revokeObjectURL(url);

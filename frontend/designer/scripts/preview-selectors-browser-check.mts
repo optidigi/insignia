@@ -161,6 +161,13 @@ test('long picker results retain keyboard scrolling and dismissal restores focus
         timeout: 3000,
       });
     }
+    // The merchant preview's prices are placeholders: its picker names none.
+    const prices = page.locator('.position-price:not(:has(svg))');
+    await page.locator('.add-print').click();
+    assert.match(await prices.first().innerText(), /^From €/);
+    await page.goto(`${origin}/scripts/fixtures/preview-selectors.html?longPickers&artworkOnly`);
+    await page.locator('.add-print').click();
+    assert.deepEqual([...new Set(await prices.allTextContents())], ['']);
   } finally {
     await page.close();
   }
