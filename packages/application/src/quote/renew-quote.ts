@@ -4,14 +4,16 @@ import {
   type AcceptedQuoteResult,
   assertCurrentAtSigning,
   localDay,
+  normalizeMarketId,
   observeReadiness,
   proposeQuote,
   type QuoteAuthorityPorts,
+  type QuoteContext,
   type QuoteIssuanceWindow,
   type QuoteRequest,
 } from './accept-quote.js';
 import { BuyerRejectedError, ShopDayChangedError } from './buyer-errors.js';
-import { materialHash } from './material.js';
+import { materialHash, materialHashIn } from './material.js';
 
 export type RenewedQuoteResult = AcceptedQuoteResult & { issuance: QuoteIssuanceWindow };
 export type QuoteRenewalIdentity = {
@@ -26,6 +28,8 @@ export type QuoteRenewalCommand = QuoteRenewalIdentity & {
   idempotencyKey: string;
   requestDigest: string;
   materialHash: string;
+  /** The buyer's current country and Market, which the new set is signed for. */
+  context: QuoteContext;
   effectiveRevisions: AcceptedQuote['effectiveRevisions'];
 };
 export interface QuoteRenewalStore {
@@ -69,7 +73,9 @@ function canonical(value: unknown, depth = 0, budget = { nodes: 0, bytes: 0 }): 
  * Like acceptance, its one provider pass (re-pricing and readiness observation) runs before the shop
  * fence; inside it the store re-checks stored facts (installation, authorization epoch, ownership,
  * effective publication, idempotency), stored artwork usability is re-read and readiness re-checks the
- * signing key and observation freshness at the signing instant, then signs (#386, #390). */
+ * signing key and observation freshness at the signing instant, then signs (#386, #390).
+ * The accepted quote keeps the country and Market it was accepted in; the new set is signed for the buyer's
+ * current ones, and only when every price and other material fact there is the same. */
 export async function renewQuote(
   request: { quoteId: string; desired: QuoteRequest },
   ports: QuoteRenewalPorts,
@@ -112,12 +118,14 @@ export async function renewQuote(
       .update(ownerBinding)
       .digest('hex'),
     materialHash: materialHash(original),
+    context: { country: desired.country, marketId: normalizeMarketId(desired.marketId) },
     effectiveRevisions: original.effectiveRevisions,
   };
   const completed = await ports.renewalStore.findCompleted(command);
   if (completed) return completed;
   const { quote: prepared } = await proposeQuote(desired, ports);
-  if (materialHash(prepared) !== command.materialHash) throw new BuyerRejectedError('REVIEW_REQUIRED');
+  // The buyer may have moved to another country or Market: the same offer there needs no new review.
+  if (materialHashIn(prepared, original) !== command.materialHash) throw new BuyerRejectedError('REVIEW_REQUIRED');
   const readiness = await observeReadiness(prepared, ports);
   const issuance: QuoteIssuanceWindow = {
     issuedAt: prepared.acceptedAt,
@@ -130,7 +138,11 @@ export async function renewQuote(
     if (localDay(ports.clock(), issuance.shopTimezone).ordinal !== issuance.issuedDay) throw new ShopDayChangedError();
     await assertCurrentAtSigning(desired, prepared, readiness, ports);
     if (localDay(ports.clock(), issuance.shopTimezone).ordinal !== issuance.issuedDay) throw new ShopDayChangedError();
-    const authorization = await ports.authorization.issue({ quote: original, window: issuance });
+    const authorization = await ports.authorization.issue({
+      quote: original,
+      window: issuance,
+      context: command.context,
+    });
     if (localDay(ports.clock(), issuance.shopTimezone).ordinal !== issuance.issuedDay) throw new ShopDayChangedError();
     if (
       !authorization.setId ||

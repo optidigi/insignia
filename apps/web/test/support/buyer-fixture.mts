@@ -179,6 +179,14 @@ export async function fixture(
     signerFault: Error | null = null,
     catalogUnavailable = false,
     available: boolean | (() => boolean | Promise<boolean>) = true;
+  type CatalogAnswer = Awaited<ReturnType<QuoteAuthorityPorts['catalog']['resolveVariantContext']>>[number];
+  /** Shopify's price in a country that differs from `amount` in euros. */
+  const abroad = new Map<string, Partial<CatalogAnswer>>();
+  /** The catalog answers for the country and Market it was asked about. */
+  const answerIn = (context: CatalogAnswer['context']): Partial<CatalogAnswer> => ({
+    context,
+    ...abroad.get(context.country),
+  });
   const createGuest = () =>
     createArtworkGuestAuthority({
       core,
@@ -269,6 +277,7 @@ export async function fixture(
               observedAt: now.toISOString(),
               freshUntil: new Date(+now + 60000).toISOString(),
               correlation: { requestId: 'synthetic' },
+              ...answerIn(context),
             },
           ];
         },
@@ -434,6 +443,10 @@ export async function fixture(
     shopDomain,
     amount: (value: string) => {
       amount = value;
+    },
+    amountIn: (country: string, value: string, currencyCode = 'EUR') => {
+      const conversion = { fromCurrency: 'EUR', toCurrency: currencyCode, rateDecimal: '1', feeDecimal: '1' };
+      abroad.set(country, { amount: value, currencyCode, ...(currencyCode === 'EUR' ? {} : { conversion }) });
     },
     unavailable: (value: boolean) => {
       catalogUnavailable = value;

@@ -183,6 +183,7 @@ async function purchase(t: TestContext, options: { deferred?: boolean } = {}) {
     );
   return {
     ...f,
+    quoteHttp: f.http,
     order,
     offer,
     accepted,
@@ -196,6 +197,37 @@ async function purchase(t: TestContext, options: { deferred?: boolean } = {}) {
     },
   };
 }
+
+test('an order placed with a set renewed for another country binds, and records that country', {
+  skip: !database,
+}, async (t) => {
+  const f = await purchase(t);
+  const { quoteId } = f.accepted;
+  const response = await f.quoteHttp(`quotes/${quoteId}/renew`, {
+    ...f.body,
+    country: 'DE',
+    marketId: '7',
+    idempotencyKey: randomUUID(),
+  });
+  assert.equal(response.status, 200, await response.clone().text());
+  const renewed = BuyerAcceptedCartSchema.parse(await response.json());
+  f.order.lines = f.order.lines.map((line, index) => ({
+    ...line,
+    attributes: Object.entries(required(renewed.buckets[index]).properties).map(([key, value]) => ({ key, value })),
+  }));
+  f.order.country = 'DE';
+  f.order.marketId = '7';
+  const result = await reconcilePurchase(
+    { shopId: f.shopId, installationGeneration: '1', orderId: f.order.orderId },
+    f.ports,
+  );
+  const binding = required(result.bindings[0]);
+  assert.equal(required(result.observations.at(-1)).exception, null);
+  assert.equal(binding.authorizationSetId, renewed.setId);
+  const { country, marketId, economics } = record(binding.economics);
+  assert.deepEqual({ country, marketId }, { country: 'DE', marketId: '7' });
+  assert.equal(record(economics).marketContext, 'NL:42', 'the accepted quote is recorded as it was accepted');
+});
 
 test('actual quote/signing/PG purchase authority is independent from cart confirmation and supports distinct orders and refunds', {
   skip: !database,

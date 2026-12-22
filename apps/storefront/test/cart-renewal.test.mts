@@ -20,7 +20,9 @@ const temporary = await mkdtemp(join(tmpdir(), 'insignia-cart-renewal-'));
 const moduleFile = join(temporary, 'renewal.mjs');
 await writeFile(moduleFile, source.text);
 after(() => rm(temporary, { recursive: true, force: true }));
-const { renewCartPrices } = (await import(pathToFileURL(moduleFile).href)) as typeof import('../src/renewal.ts');
+const { renewCartPrices, renewalMayPass } = (await import(
+  pathToFileURL(moduleFile).href
+)) as typeof import('../src/renewal.ts');
 
 const quoteId = '11111111-1111-4111-8111-111111111111',
   applicationId = '22222222-2222-4222-8222-222222222222';
@@ -58,6 +60,13 @@ function fixture(
     renew?: Response;
     renewedBuckets?: { variantId: string; index: number }[];
     initial?: AjaxItem[];
+    move?: boolean;
+    signal?: AbortSignal;
+    /** Runs while the cart is read again between signing and writing. */
+    reading?: () => void;
+    cartState?: Response;
+    /** Changes the cart as another tab or the theme does, right before the renewal answers. */
+    meanwhile?: (items: AjaxItem[]) => AjaxItem[];
   } = {},
 ) {
   let items: AjaxItem[] = options.initial ?? [
@@ -79,10 +88,12 @@ function fixture(
   const fetchImpl: typeof fetch = async (url, init = {}) => {
     const path = new URL(requestUrl(url), 'https://fixture.test').pathname;
     calls.push(path);
+    if (path.endsWith('/v1/cart-state') && options.cartState) return options.cartState;
     if (path.endsWith('/v1/cart-state'))
       return Response.json({ groups: [group], quoteId, repairRequired: true, renewable: options.renewable ?? true });
     if (path.endsWith(`/v1/quotes/${quoteId}/renew`)) {
       renewBodies.push(JSON.parse(String(init.body)));
+      if (options.meanwhile) items = options.meanwhile(items);
       return (
         options.renew ??
         Response.json({
@@ -119,21 +130,25 @@ function fixture(
             properties: item.properties,
           });
     }
+    if (init.method !== 'POST' && renewBodies.length) options.reading?.();
     return Response.json({ items, attributes, currency: 'USD' });
   };
-  const run = async () => {
+  const run = async (tabs = 1) => {
     const events: string[] = [];
     const previous = Reflect.get(globalThis, 'window');
     const target = new EventTarget();
     target.addEventListener('insignia-cart-updated', (event) => events.push(event.type));
     Reflect.set(globalThis, 'window', target);
     try {
-      const result = await renewCartPrices({
+      const input: Parameters<typeof renewCartPrices>[0] = {
         proxyBase: '/apps/insignia',
         cartRoot: '/',
         productId: '11',
         country: 'US',
         marketId: '42',
+        ...(options.move
+          ? { move: { set: expired.carriers[0]?.slice(0, 236) ?? '', country: 'US', marketId: '42' } }
+          : {}),
         storage: { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => void values.set(key, value) },
         sessionStore: {
           getItem: (key) => values.get(key) ?? null,
@@ -141,8 +156,10 @@ function fixture(
           removeItem: (key) => void values.delete(key),
         },
         fetchImpl,
-      });
-      return { result, events };
+        ...(options.signal ? { signal: options.signal } : {}),
+      };
+      const results = await Promise.all(Array.from({ length: tabs }, () => renewCartPrices(input)));
+      return { result: results.every(Boolean), events };
     } finally {
       if (previous === undefined) Reflect.deleteProperty(globalThis, 'window');
       else Reflect.set(globalThis, 'window', previous);
@@ -283,4 +300,108 @@ test('renewal still succeeds in a tab whose earlier unknown write was retired by
   const { result } = await f.run();
   assert.equal(result, true);
   assert.deepEqual(f.writes, ['/cart/add.js', '/cart/update.js']);
+});
+
+// After a country change the set itself is still valid, so the server never calls it `renewable`; it names the owned quote.
+const moved = { move: true, renewable: false };
+
+test('a set from another country renews at the cart quantities, with removed and split lines', async () => {
+  for (const initial of [undefined, splitCart()]) {
+    const f = fixture({ ...moved, initial });
+    assert.equal((await f.run()).result, true);
+    assert.equal(f.renewBodies.length, 1);
+    assert.equal(f.renewBodies[0]?.country, 'US');
+    assert.deepEqual(
+      f.items().map((item) => [item.key, item.quantity]),
+      [
+        ['ordinary', 3],
+        ['renewed-102', 5],
+        ['renewed-104', 1],
+      ],
+    );
+  }
+});
+
+test('two tabs renew a set from another country once', async () => {
+  const f = fixture(moved);
+  assert.equal((await f.run(2)).result, true, 'the second tab only shows the cart again');
+  assert.equal(f.renewBodies.length, 1);
+  assert.deepEqual(f.writes, ['/cart/add.js', '/cart/update.js']);
+});
+
+test('a quantity changed while the set was signed again is kept', async () => {
+  const f = fixture({
+    ...moved,
+    meanwhile: (items) => items.map((item) => (item.key === 'custom-0' ? { ...item, quantity: 7 } : item)),
+  });
+  assert.equal((await f.run()).result, true);
+  assert.equal(f.renewBodies.length, 1);
+  assert.deepEqual(
+    f.items().map((item) => [item.key, item.quantity]),
+    [
+      ['ordinary', 3],
+      ['renewed-102', 7],
+      ['renewed-104', 1],
+    ],
+  );
+});
+
+test('lines of another set that arrived meanwhile are left alone', async () => {
+  const other = lineCarriers(records, { set: 3 }).carriers[0] ?? '';
+  const f = fixture({
+    ...moved,
+    meanwhile: (items) => [...items, { key: 'new', variant_id: 102, quantity: 1, properties: { [LINE]: other } }],
+  });
+  assert.equal((await f.run()).result, false);
+  assert.deepEqual(f.writes, []);
+});
+
+test('a refused country change writes nothing, and only a missing answer may be tried again', async () => {
+  for (const [status, code, reason, mayPass] of [
+    [409, 'REVIEW_REQUIRED', undefined, false],
+    [403, 'ENTITLEMENT_DENIED', undefined, false],
+    [429, 'RATE_LIMITED', 'SESSION_QUOTA', false],
+    [503, 'UNAVAILABLE', undefined, true],
+  ] as const) {
+    const refusal = Response.json({ code, message: 'x', requestId: 'r', details: { reason } }, { status });
+    // Another session's lines are already refused when they are read (cart-state).
+    for (const answer of [{ renew: refusal }, { cartState: refusal.clone() }]) {
+      const f = fixture({ ...moved, ...answer });
+      await assert.rejects(f.run(), (error) => renewalMayPass(error) === mayPass, `${status} ${code}`);
+      assert.deepEqual(f.writes, []);
+    }
+  }
+  assert.equal(renewalMayPass(new TypeError('Failed to fetch')), true);
+});
+
+test('a renewal whose time is up starts nothing new', async () => {
+  // Another tab holds the lock and never lets go.
+  let free = () => {};
+  void navigator.locks.request('insignia-cart-renewal', () => new Promise<void>((resolve) => (free = resolve)));
+  const waiting = fixture({ ...moved, signal: AbortSignal.timeout(50) });
+  await assert.rejects(waiting.run(), (error) => renewalMayPass(error));
+  assert.deepEqual(waiting.calls, []);
+  free();
+
+  // The time passes while the cart is read once more, right before the first write.
+  const reading = new AbortController();
+  const read = fixture({ ...moved, signal: reading.signal, reading: () => reading.abort() });
+  await assert.rejects(read.run(), (error) => renewalMayPass(error));
+  assert.equal(read.renewBodies.length, 1);
+  assert.deepEqual(read.writes, []);
+  assert.equal(read.storage.has('insignia-cart-unresolved-v2'), false, 'nothing is left to recover');
+
+  // The time passes while the server signs.
+  const late = new AbortController();
+  const signed = fixture({
+    ...moved,
+    signal: late.signal,
+    meanwhile: (items) => {
+      late.abort();
+      return items;
+    },
+  });
+  await assert.rejects(signed.run(), (error) => renewalMayPass(error));
+  assert.equal(signed.renewBodies.length, 1);
+  assert.deepEqual(signed.writes, []);
 });

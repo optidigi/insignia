@@ -110,6 +110,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('acceptance fence', () => {
             idempotencyKey: 'renewal-pool',
             requestDigest: 'c'.repeat(64),
             materialHash: materialHash(fixture.quote),
+            context: { country: fixture.quote.country, marketId: fixture.quote.marketId },
           },
           async () => {
             await inside();

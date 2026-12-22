@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isCustomized, LINE } from '../src/cart-line.ts';
-import { type CartJsLine, cartReviewReason, customizedLineNeedsReview } from '../src/cart-review.ts';
+import { cartMove, moveStep, rememberMove } from '../src/cart-move.ts';
+import { type CartJsLine, cartReviewReason, customizedLineNeedsReview, signedLine } from '../src/cart-review.ts';
 import { lineCarriers } from './support.mts';
 
 const TODAY = 20800;
@@ -31,8 +32,24 @@ const reasons: [string, CartJsLine[], Parameters<typeof cartReviewReason>[1], Re
   ['an empty cart', [], here, undefined],
   ['a set at its signed prices', [first, second], here, undefined],
   ['a removed line and a changed quantity', [{ ...second, quantity: 9 }], here, undefined],
-  // Correct prices are never questioned, whatever the context or day says.
-  ['another currency at the signed prices', [first, second], { ...here, currency: 'USD' }, undefined],
+  // Checkout refuses another country, Market or currency whatever the price shows: a free decoration costs the same.
+  ['another currency at the signed prices', [first, second], { ...here, currency: 'USD' }, 'context'],
+  ['another country at the signed prices', [first, second], { ...here, country: 'FR' }, 'context'],
+  ['another Market at the signed prices', [first, second], { ...here, marketId: '43' }, 'context'],
+  [
+    'another country, one of two prices lost',
+    [first, { ...second, original_price: 900 }],
+    { ...here, country: 'FR' },
+    'context',
+  ],
+  // A theme that doesn't name its country or Market gives nothing to compare.
+  ['a missing country and Market at the signed prices', [first, second], { currency: 'EUR' }, undefined],
+  [
+    'an empty country and Market at the signed prices',
+    [first, second],
+    { currency: 'EUR', country: '', marketId: '' },
+    undefined,
+  ],
   ['a lapsed set at the signed prices', signedSet({ validThroughDay: TODAY - 5 }), here, undefined],
   ['a lost price', [{ ...first, original_price: 900 }, second], here, 'changed'],
   ['a missing price', [{ ...first, original_price: undefined }], here, 'changed'],
@@ -113,4 +130,42 @@ test('every Insignia line property marks a line as customized, and nothing else 
     assert.equal(isCustomized({ properties: { [key]: '' } }), true, key);
   for (const line of [{}, { properties: {} }, { properties: { _insignia: 'x' } }])
     assert.equal(isCustomized(line), false);
+});
+
+test('only one signed set in the cart currency can move to another country or Market', () => {
+  const set = carrier.slice(0, 236);
+  const nl = { ...here, country: 'NL' };
+  const move = (cart: CartJsLine[], context: Parameters<typeof cartMove>[1]) => cartMove(cart.map(signedLine), context);
+  const lines = [first, second];
+  assert.deepEqual(move(lines, nl), { set, country: 'NL', marketId: here.marketId });
+  assert.deepEqual(move([second], nl), { set, country: 'NL', marketId: here.marketId }, 'a partial cart');
+  assert.deepEqual(move(lines, { ...here, marketId: '43' }), { set, country: 'DE', marketId: '43' });
+  assert.equal(move(lines, { ...nl, currency: 'USD' }), undefined, 'another currency');
+  assert.equal(move(lines, { ...nl, country: undefined }), undefined, 'an unknown country');
+  assert.equal(move([first, ...signedSet({ set: 2 })], nl), undefined, 'two sets');
+  assert.equal(move([first, { ...second, properties: { [LINE]: 'carrier' } }], nl), undefined, 'an undecodable line');
+  assert.equal(move([], nl), undefined);
+});
+
+test('a country change runs by itself once per set and country, and not in quick succession', () => {
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => void values.set(key, value),
+  };
+  const toGermany = { set: 'a', country: 'DE', marketId: '1' };
+  const back = { set: 'b', country: 'NL', marketId: '1' };
+  assert.equal(moveStep(storage, toGermany, 0), 'automatic');
+  assert.equal(rememberMove(storage, toGermany, 'button', 0), true);
+  assert.equal(moveStep(storage, toGermany, 60_000), 'button', 'an interrupted attempt never restarts by itself');
+  assert.equal(moveStep(storage, back, 1000), 'button', 'a page that flips its country cannot loop');
+  assert.equal(moveStep(storage, back, 60_000), 'automatic');
+  rememberMove(storage, toGermany, 'review', 0);
+  assert.equal(moveStep(storage, toGermany, 60_000), 'review');
+
+  const blocked = () => {
+    throw new Error('blocked');
+  };
+  assert.equal(moveStep({ getItem: blocked }, toGermany), 'button');
+  assert.equal(rememberMove({ setItem: blocked }, toGermany, 'button'), false);
 });

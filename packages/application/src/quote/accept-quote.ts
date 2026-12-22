@@ -207,9 +207,18 @@ export type QuoteIssuanceWindow = {
   shopTimezone: string;
 };
 
+/** Where a set is valid: both Functions refuse its lines in another country or Market. */
+export type QuoteContext = { country: string; marketId: string };
+export const marketContext = ({ country, marketId }: QuoteContext) => `${country}:${marketId}`;
+
 export interface CartAuthorizationPort {
   admit(input: { economics: ProposalEconomics; capacity: QuoteRequest['capacity'] }): void;
-  issue(input: { quote: AcceptedQuote; window?: QuoteIssuanceWindow }): Promise<QuoteAuthorizationSet>;
+  /** Signs for the quote's own country and Market, or for a renewal's `context`. */
+  issue(input: {
+    quote: AcceptedQuote;
+    window?: QuoteIssuanceWindow;
+    context?: QuoteContext;
+  }): Promise<QuoteAuthorizationSet>;
 }
 
 export type QuoteReadinessObservation = { assertCurrent(): Promise<void> };
@@ -766,7 +775,7 @@ async function prepareValidatedQuote(
     },
     ...(fx && { fx }),
     effectiveAt: ports.clock().toISOString(),
-    marketContext: `${request.country}:${marketId}`,
+    marketContext: marketContext({ country: request.country, marketId }),
     roundingPolicy: ROUNDING_POLICY_VERSION as typeof ROUNDING_POLICY_VERSION,
   };
   const economics = priceLeanProposal(pricing);

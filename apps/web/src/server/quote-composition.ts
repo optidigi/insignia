@@ -189,7 +189,7 @@ export function createQuoteAuthorityPorts(input: {
         if (!Number.isSafeInteger(capacity.inputBytes) || capacity.inputBytes < 0 || capacity.inputBytes > 128_000)
           throw new Error('cart input availability estimate exceeds candidate reference');
       },
-      async issue({ quote, window }) {
+      async issue({ quote, window, context = quote }) {
         const records = lineRecordsFor(quote.economics);
         const setId = ids.setId();
         const validThroughDay = window?.validThroughDay ?? quote.validThroughDay;
@@ -201,8 +201,8 @@ export function createQuoteAuthorityPorts(input: {
           setHex: uuidHex(setId),
           currency: quote.presentmentCurrency,
           exponent: quote.presentmentExponent,
-          country: quote.country,
-          marketId: quote.marketId,
+          country: context.country,
+          marketId: context.marketId,
           validThroughDay,
         };
         const signed = await issueLineSetV3(
