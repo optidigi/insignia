@@ -99,7 +99,7 @@ test('the Products list marks the Free product and products shoppers cannot see 
 });
 
 // The page's own way to set up a product: Shopify's picker, then the editor a row click opens.
-test('the Products list opens the picked product, and sends a store without products to Shopify', {
+test('the Products list opens the picked product, and lets a store without products add one', {
   timeout: 30000,
 }, async (t) => {
   const f = await fixture(t, { billing: {} });
@@ -108,9 +108,22 @@ test('the Products list opens the picked product, and sends a store without prod
   let products = [{ ...product, id: 'gid://shopify/Product/300', title: 'Plain tee' }];
   await f.page.addInitScript(() => {
     const host = window as unknown as {
-      shopify: { resourcePicker?: unknown };
+      shopify: { resourcePicker?: unknown; intents?: unknown };
       pickerCalls: unknown[];
       answerPicker: (selection?: { id: string }[]) => void;
+      createCalls: string[];
+      finishCreation: (code: string) => void;
+    };
+    host.createCalls = [];
+    host.shopify.intents = {
+      invoke: async (intent: string) => {
+        host.createCalls.push(intent);
+        return {
+          complete: new Promise((resolve) => {
+            host.finishCreation = (code) => resolve({ code });
+          }),
+        };
+      },
     };
     host.pickerCalls = [];
     host.shopify.resourcePicker = (options: unknown) => {
@@ -120,10 +133,18 @@ test('the Products list opens the picked product, and sends a store without prod
       });
     };
   });
-  await f.page.route('**/api/admin/products?*', (route) => route.fulfill({ json: { products, nextCursor: null } }));
-  await f.page.goto(`${f.base}/admin/products?locale=en&shop=selected-browser.myshopify.com`);
-  await f.page.getByRole('link', { name: 'Plain tee' }).waitFor();
+  const listed = Promise.withResolvers<void>();
+  await f.page.route('**/api/admin/products?*', async (route) => {
+    await listed.promise;
+    await route.fulfill({ json: { products, nextCursor: null } });
+  });
   const configure = f.page.locator('s-button[slot="primary-action"]', { hasText: 'Configure product' });
+  const reading = f.page.waitForRequest('**/api/admin/products?*');
+  await f.page.goto(`${f.base}/admin/products?locale=en&shop=selected-browser.myshopify.com`);
+  await reading;
+  assert.equal(await configure.count(), 0, 'not before the list is known');
+  listed.resolve();
+  await f.page.getByRole('link', { name: 'Plain tee' }).waitFor();
   const calls = () => f.page.evaluate(() => (window as unknown as { pickerCalls: unknown[] }).pickerCalls);
   const answer = (selection?: { id: string }[]) =>
     f.page.evaluate(
@@ -152,6 +173,19 @@ test('the Products list opens the picked product, and sends a store without prod
   await answer([]);
   await f.page.locator('s-banner[tone="warning"]', { hasText: 'The product could not be selected' }).waitFor();
 
+  // The button stays busy while the editor loads, and is free again on a page that Back restored.
+  // A 204 answer leaves the browser on this page.
+  const editor = '**/admin/products/111/config*';
+  await f.page.route(editor, (route) => route.fulfill({ status: 204 }));
+  const leaving = f.page.waitForRequest(editor);
+  await configure.dispatchEvent('click');
+  await answer([{ id: 'gid://shopify/Product/111' }]);
+  await leaving;
+  await configure.and(f.page.locator('[loading]')).waitFor({ state: 'attached' });
+  await f.page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await configure.and(f.page.locator(':not([loading])')).waitFor({ state: 'attached' });
+  await f.page.unroute(editor);
+
   await configure.dispatchEvent('click');
   await answer([{ id: 'gid://shopify/Product/111' }]);
   await f.page.waitForURL((url) => url.pathname === '/admin/products/111/config');
@@ -168,7 +202,12 @@ test('the Products list opens the picked product, and sends a store without prod
   await f.page.goto(`${f.base}/admin/products?locale=en`);
   const add = f.page.locator('s-empty-state s-button', { hasText: 'Add product' });
   await add.waitFor();
-  assert.equal(await add.getAttribute('href'), 'shopify://admin/products/new');
-  assert.equal(await add.getAttribute('target'), '_top');
   assert.equal(await configure.count(), 0);
+  await add.click();
+  assert.deepEqual(await f.page.evaluate(() => (window as unknown as { createCalls: string[] }).createCalls), [
+    'create:shopify/Product',
+  ]);
+  products = [{ ...product, id: 'gid://shopify/Product/300', title: 'Plain tee' }];
+  await f.page.evaluate(() => (window as unknown as { finishCreation: (code: string) => void }).finishCreation('ok'));
+  await f.page.getByRole('link', { name: 'Plain tee' }).waitFor();
 });

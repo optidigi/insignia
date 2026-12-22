@@ -15,6 +15,7 @@ import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson } from '../shared/admin-request';
 import type { CatalogProduct } from '../shared/admin-view';
+import { createShopifyProduct } from '../shared/create-product.ts';
 import { withEmbeddedContext } from '../shared/embedded-context.ts';
 import { chooseFreeProduct as chooseFreeProductFor } from '../shared/free-product-choice';
 import { productConfigurationCsv } from '../shared/product-configuration-export';
@@ -79,6 +80,8 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   const [setupCopyAvailable, setSetupCopyAvailable] = useState(false);
   const [picker, setPicker] = useState<'unavailable' | 'idle' | 'picking' | 'failed'>('unavailable');
   const activePicker = useRef(false);
+  const [creation, setCreation] = useState<'idle' | 'creating' | 'failed'>('idle');
+  const activeCreation = useRef(false);
   useEffect(() => {
     if (typeof (window as unknown as Bridge).shopify?.resourcePicker === 'function') setPicker('idle');
   }, []);
@@ -212,7 +215,11 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
       dispatch({ type: 'page-hidden', request: sequence.current });
     };
     const show = (event: PageTransitionEvent) => {
-      if (event.persisted) restore();
+      if (!event.persisted) return;
+      // A page restored by Back still holds the pick that left it.
+      activePicker.current = false;
+      setPicker((value) => (value === 'picking' ? 'idle' : value));
+      restore();
     };
     window.addEventListener('pagehide', clear);
     window.addEventListener('pageshow', show);
@@ -317,12 +324,25 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
         const id = productNumber(selected[0]?.id ?? '');
         if (!id) throw new Error('Invalid product selection');
         location.assign(withEmbeddedContext(productConfigHref(id), location.href));
+        return; // Stays busy until the page has left.
       }
       setPicker('idle');
     } catch {
       setPicker('failed');
+    }
+    activePicker.current = false;
+  }
+  async function addProduct() {
+    if (activeCreation.current) return;
+    activeCreation.current = true;
+    setCreation('creating');
+    try {
+      if (await createShopifyProduct()) await load('', [null]);
+      setCreation('idle');
+    } catch {
+      setCreation('failed');
     } finally {
-      activePicker.current = false;
+      activeCreation.current = false;
     }
   }
   const noProducts =
@@ -440,7 +460,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
       <s-button slot="secondary-actions" href="shopify://admin/products" target="_top">
         {t('products:actions.viewInShopify')}
       </s-button>
-      {picker !== 'unavailable' && !noProducts && billing.view?.newActionsAllowed !== false && (
+      {picker !== 'unavailable' && (!loading || page) && !noProducts && billing.view?.newActionsAllowed !== false && (
         <s-button
           slot="primary-action"
           variant="primary"
@@ -452,6 +472,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
         </s-button>
       )}
       {picker === 'failed' && <s-banner tone="warning">{t('settings:storefrontTest.errors.selectionFailed')}</s-banner>}
+      {creation === 'failed' && <s-banner tone="warning">{t('home:products.creationFailed')}</s-banner>}
       {billing.view?.freeProductDeleted === true && (
         <s-banner tone="info">{t('products:freeProduct.deleted')}</s-banner>
       )}
@@ -775,7 +796,13 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                 {t('products:actions.showAll')}
               </s-button>
             ) : (
-              <s-button slot="primary-action" variant="primary" href="shopify://admin/products/new" target="_top">
+              <s-button
+                slot="primary-action"
+                variant="primary"
+                loading={creation === 'creating'}
+                disabled={creation === 'creating'}
+                onClick={() => void addProduct()}
+              >
                 {t('home:products.add')}
               </s-button>
             )}
