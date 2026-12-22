@@ -198,6 +198,14 @@ test('post-order selected Designer scrubs capability, verifies upload and fills 
       ? route.abort('connectionreset')
       : route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' } });
   });
+  // So does the first read of the order after the file was checked.
+  let dropped = false;
+  await page.route('**/api/customer-artwork/v1', (route) => {
+    if (dropped || !actions.includes('preview') || route.request().postDataJSON().action !== 'view')
+      return route.continue();
+    dropped = true;
+    return route.abort('connectionreset');
+  });
   await page.clock.install();
   await page.goto(`http://127.0.0.1:${serverPort(server)}/artwork-upload#capability=${capability}`);
   try {
@@ -217,6 +225,8 @@ test('post-order selected Designer scrubs capability, verifies upload and fills 
   await page.getByRole('button', { name: 'logo.svg Change', exact: true }).waitFor();
   assert.equal(attached, true);
   assert.equal(attachCount, 1);
+  assert.equal(dropped, true);
+  assert.equal(puts, 2, 'only the dropped file is sent again');
   assert(actions.includes('complete'));
   assert(actions.includes('status'));
   assert(actions.includes('preview'));

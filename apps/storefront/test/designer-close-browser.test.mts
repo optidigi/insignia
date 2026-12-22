@@ -194,7 +194,7 @@ for (const engine of [chromium, firefox])
 
     // Unfinished upload: Escape and a host close request both ask about the upload first
     // and keep it running until the customer cancels it. The port reports the uploading phase and never
-    // settles: the Designer's 30 s check timeout belongs to the processing phase, and a stalled runner
+    // settles: the Designer's check timeout belongs to the processing phase, and a stalled runner
     // could otherwise reach it in the middle of this test and fail the upload itself.
     await frame.locator('#artwork-chest').click();
     await frame

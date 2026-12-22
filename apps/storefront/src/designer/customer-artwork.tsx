@@ -32,6 +32,15 @@ async function request<T>(capability: string, body: Record<string, unknown>, sig
   }
   return (await response.json()) as T;
 }
+/** Sent once more when no answer came. Only for requests that may arrive twice. */
+async function requestTwice(capability: string, body: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+  try {
+    return await request(capability, body, signal);
+  } catch (error) {
+    if (signal.aborted || (error && typeof error === 'object' && 'status' in error)) throw error;
+    return request(capability, body, signal);
+  }
+}
 function CustomerArtwork({ capability }: { capability: string }) {
   const locale = resolveCustomerHostLocale(undefined, navigator.languages);
   const [language, setLanguage] = useState(readCustomerLanguagePreference());
@@ -76,7 +85,7 @@ function CustomerArtwork({ capability }: { capability: string }) {
         .find((placement) => designerAlias(placement.id) === uploadRequest.target);
       const slot = configuration.slots.find((slot) => slot.placementId === placement?.id);
       const current = CustomerArtworkPublicViewSchema.parse(
-        await request(capability, { action: 'view' }, uploadRequest.signal),
+        await requestTwice(capability, { action: 'view' }, uploadRequest.signal),
       );
       if (
         !slot ||
@@ -100,14 +109,8 @@ function CustomerArtwork({ capability }: { capability: string }) {
         expectedVersion: current.artworkVersion,
         requestId: crypto.randomUUID(),
       };
-      let result: unknown;
-      try {
-        result = await request(capability, attach, uploadRequest.signal);
-      } catch (error) {
-        if (uploadRequest.signal.aborted || (error && typeof error === 'object' && 'status' in error)) throw error;
-        // Same bounded command identity only; never retry a different attachment after ambiguous transport.
-        result = await request(capability, attach, uploadRequest.signal);
-      }
+      // Same bounded command identity only; never retry a different attachment after ambiguous transport.
+      const result = await requestTwice(capability, attach, uploadRequest.signal);
       CustomerArtworkPublicViewSchema.pick({
         purchaseId: true,
         expiresAt: true,
