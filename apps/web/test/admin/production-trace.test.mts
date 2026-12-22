@@ -412,6 +412,25 @@ test('the admin composition does the same work, in the same order, with the same
   t.assert.snapshot(done);
 });
 
+test('the first Home view of a new store starts its wait and learns the time; reading it alone does neither', {
+  skip: !database,
+  timeout: 60_000,
+}, async () => {
+  const f = await composition();
+  try {
+    const staff = required(await f.services.authenticate(f.request()));
+    const setupStatus = required(f.services.setupStatus);
+    assert.equal((await setupStatus(staff)).storePreparingUntil, undefined);
+    assert.equal(f.functions.state.transform, null);
+    const { storePreparingUntil } = await setupStatus(staff, true);
+    assert.ok(Date.parse(storePreparingUntil ?? '') > Date.now());
+    assert.equal(required(f.functions.state.transform as { blockOnFailure: boolean } | null).blockOnFailure, false);
+    assert.equal((await setupStatus(staff)).storePreparingUntil, storePreparingUntil);
+  } finally {
+    await f.close();
+  }
+});
+
 test('a fresh release record needs no Function check, and a publish refreshes nothing when that is off', {
   skip: !database,
   timeout: 60_000,

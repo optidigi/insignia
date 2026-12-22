@@ -10,6 +10,7 @@ import {
   homeGuidanceStepIds,
 } from './merchant-home.ts';
 import { PurchaseListViewSchema } from './purchase-presentation.ts';
+import { hasRefunded, nothingToMake, remainingTotal } from './purchase-remaining.ts';
 import { offsetCalendarDay, orderCalendarDay, orderDayBoundary } from './purchase-view.ts';
 import { type ThemeSetupStatus, themeConnected } from './storefront-setup.ts';
 
@@ -73,21 +74,21 @@ export function homeOrdersFromResponse(input: unknown, now = Date.now()): Extrac
     timeZone,
     hasMore: page.nextCursor !== null || page.items.length > 5,
     items: page.items.slice(0, 5).map((order) => {
+      const groups = order.groups.filter((group) => !nothingToMake(group.variants));
       const expired =
         order.artworkState === 'ERASED' ||
-        order.groups.some(
+        groups.some(
           (group) =>
             Date.parse(group.payloadExpiresAt) <= now ||
             group.placements.some((p) => p.expired || (!!p.currentExpiresAt && Date.parse(p.currentExpiresAt) <= now)),
         );
       const ready =
         order.lines.length > 0 &&
-        order.groups.length > 0 &&
-        order.groups.every(
+        groups.length > 0 &&
+        groups.every(
           (group) =>
             group.placements.length > 0 && group.placements.every((p) => p.currentAssetId && p.currentExpiresAt),
         );
-      const itemCount = exactItemCount(order.lines);
       const productTitles = [
         ...new Set(order.lines.map((line) => line.title ?? publishedTitle(order, line.productId))),
       ];
@@ -99,14 +100,19 @@ export function homeOrdersFromResponse(input: unknown, now = Date.now()): Extrac
         href: `/admin/orders/${order.purchaseId}`,
         productTitles,
         orderCreatedAt: order.orderCreatedAt,
-        itemCount,
-        status: order.cancelledAt
-          ? ('cancelled' as const)
-          : expired
-            ? ('expired' as const)
-            : ready
-              ? ('artwork-ready' as const)
-              : ('artwork-needed' as const),
+        itemCount: remainingTotal(order.lines),
+        ...(hasRefunded(order.lines) ? { refunded: true as const } : {}),
+        ...(order.cancelledAt
+          ? { status: 'cancelled' as const }
+          : nothingToMake(order.lines)
+            ? {}
+            : {
+                status: expired
+                  ? ('expired' as const)
+                  : ready
+                    ? ('artwork-ready' as const)
+                    : ('artwork-needed' as const),
+              }),
         ...(order.isTest === true ? { test: true } : {}),
       };
     }),

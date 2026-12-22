@@ -463,7 +463,7 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
         json: { kind: 'resolved', ...(body.stage === 'publish' ? { publicationRecorded } : {}) },
       });
     }
-    // The first-publish review asks for a new store's wait; it changes no product.
+    // The editor and the first-publish review ask for a new store's wait; it changes no product.
     if (body.action === 'prepare') {
       assert.match(mutation.key ?? '', /:prepare$/);
       return route.fulfill({ json: storePreparingUntil ? { storePreparingUntil } : {} });

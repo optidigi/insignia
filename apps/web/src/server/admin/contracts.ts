@@ -93,8 +93,12 @@ export interface AdminServices {
   /** Read-only authoritative subscription observation; never creates or changes a plan. */
   billing?(actor: AdminActor): Promise<BillingView>;
   /** Database-only setup facts for Home's getting-started steps; makes no Shopify call. `storePreparingUntil`:
-   * while a new store's Functions are in their wait (spec §6.2), when a publish can succeed (ISO 8601). */
-  setupStatus?(actor: AdminActor): Promise<{ hasPublishedProduct: boolean; storePreparingUntil?: string }>;
+   * while a new store's Functions are in their wait (spec §6.2), when a publish can succeed (ISO 8601). With
+   * `prepare` it first starts that wait, as a draft write does, on a store that has not. */
+  setupStatus?(
+    actor: AdminActor,
+    prepare?: boolean,
+  ): Promise<{ hasPublishedProduct: boolean; storePreparingUntil?: string }>;
   /** Fixed private owner allocation; absence does not authorize key setup. */
   signingOwner?: SigningOwnerAction;
   /** Must verify the Shopify session token on every request and bind it to an online

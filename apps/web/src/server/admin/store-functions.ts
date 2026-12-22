@@ -128,7 +128,7 @@ export function storeFunctionsStatus(result: AutomaticFunctionResult): StoreFunc
 }
 
 /** Results after which a draft write need not check the store again in this process: its Functions exist,
- * or only the owner can change them. A stop or an unreadable store is checked again on the next write. */
+ * or only the owner can change them. A stop or an unreadable store is checked again after a pause. */
 export const draftCheckSettled = (result: AutomaticFunctionResult): boolean =>
   result.state !== 'STOPPED' && result.state !== 'UNREAD';
 
@@ -138,11 +138,11 @@ const PROVISIONAL_READY_MARGIN_MS = 5 * 60_000;
 
 /**
  * Until when a new store is preparing (spec §6.2), as this process last learned it from the Function checks
- * that draft writes and publishes already make, so Home and the editor can say so before a publish without
+ * that Home, the editor, draft writes and publishes make, so Home and the editor can say so before a publish without
  * any Shopify read. When creation starts, a provisional time (start + wait + margin) stands in until creation
  * reads back Shopify's `createdAt`; a creation that stops or cannot be read leaves none behind. Otherwise a
  * check that learns nothing (unreadable, stopped) keeps what is known; blocking Functions, a fresh release
- * record or a store only the owner can fix show nothing. A restart forgets it until the next draft write or
+ * record or a store only the owner can fix show nothing. A restart forgets it until the next such view, draft write or
  * publish checks the store again. Keyed by shop and installation generation.
  */
 export function createStorePreparation(now: () => number = Date.now) {

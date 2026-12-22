@@ -1,5 +1,4 @@
 import { PurchaseViewSchema } from '@insignia/contracts';
-import { formatExactCount } from '@insignia/ui-localization/core';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
 import AdminActionChip from '../components/AdminActionChip';
 import AdminIndexToolbar, { AdminFilterChip } from '../components/AdminIndexToolbar';
@@ -29,6 +28,7 @@ import { type ArtworkFilter, artworkStatus, orderMethods, parseArtworkFilter } f
 import { isOrderCursorStack, orderCursorTrail, orderDetailHref } from '../shared/orders-return-path';
 import { paymentStatusLabel } from '../shared/payment-status-label.ts';
 import { formatShopDateTime, PurchaseListViewSchema } from '../shared/purchase-presentation.ts';
+import { nothingToMake, orderItemCount } from '../shared/purchase-remaining.ts';
 import { localizedPurchaseMoney } from '../shared/purchase-view.js';
 import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
 
@@ -38,12 +38,6 @@ const PRODUCTION_TOOLS_NOTE_ID = 'orders-production-tools-note';
 
 function isArtworkFilter(value: string): value is ArtworkFilter {
   return value === 'all' || value === 'needed' || value === 'complete' || value === 'unavailable';
-}
-function formatOrderItemCount(quantity: bigint, locale: string, t: ReturnType<typeof useAdminLocale>['t']): string {
-  const exact = formatExactCount(quantity, locale);
-  return exact.kind === 'plural'
-    ? t('orders:counts.items', { count: exact.count, formattedCount: exact.formatted })
-    : t('orders:counts.itemsExact', { formattedCount: exact.formatted });
 }
 function hidePopover(id: string) {
   document.getElementById(id)?.dispatchEvent(Object.assign(new Event('command'), { command: '--hide' }));
@@ -725,7 +719,9 @@ function OrdersOverview({
                           if (key === 'artwork')
                             return (
                               <ResourceTableCell column={key} key={key}>
-                                <ArtworkStatusBadge status={artworkStatus(item, now.getTime())} />
+                                {!nothingToMake(item.lines) && (
+                                  <ArtworkStatusBadge status={artworkStatus(item, now.getTime())} />
+                                )}
                               </ResourceTableCell>
                             );
                           if (key === 'methods')
@@ -747,11 +743,7 @@ function OrdersOverview({
                             return (
                               <ResourceTableCell column={key} key={key} format="numeric">
                                 {item.lines.length
-                                  ? formatOrderItemCount(
-                                      item.lines.reduce((sum, line) => sum + BigInt(line.quantity), 0n),
-                                      locale,
-                                      t,
-                                    )
+                                  ? orderItemCount(item.lines, t, locale)
                                   : t('common:summary.unavailable')}
                               </ResourceTableCell>
                             );

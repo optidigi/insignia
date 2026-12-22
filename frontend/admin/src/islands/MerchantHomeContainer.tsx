@@ -112,6 +112,20 @@ function MerchantHomeContainer() {
         if (!mounted.current || controller.signal.aborted) return;
         setProducts(homeProductsFromResponse(value, anyPublished, storeHasProducts));
         setPublished(anyPublished === true);
+        if (anyPublished === false) {
+          // Starts a new store's wait (spec §6.2) and says until when it lasts. Without an answer nothing is said: the
+          // product editor asks again.
+          const prepared = await authenticatedJson<unknown>('/api/admin/setup-status', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'prepare' }),
+            signal: controller.signal,
+          })
+            .then(homeSetupStatusFromResponse)
+            .catch(() => null);
+          if (prepared && mounted.current && !controller.signal.aborted)
+            setStorePreparingUntil(prepared.storePreparingUntil);
+        }
       } else {
         setOrders(homeOrdersFromResponse(value));
         setStatistics((shown) => (shown?.state === 'ready' ? shown : homeStatisticsFromResponse(value)));

@@ -26,7 +26,7 @@ function artworkUnavailable(purchase: PurchaseView, now = Date.now()): boolean {
 }
 
 /** Merchant availability is separate from the immutable artwork lock/audit state. A design with nothing left to make
- * needs no artwork; list items carry no refund counts, so there it still follows the list query's filter. */
+ * needs no artwork; the list query's filter uses the same rule. */
 export function artworkStatus(purchase: PurchaseView, now = Date.now()): ArtworkStatus {
   if (artworkUnavailable(purchase, now)) return 'unavailable';
   return purchase.lines.length > 0 &&

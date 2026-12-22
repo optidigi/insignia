@@ -273,7 +273,7 @@ function SetupGuide({ setup, compact = false }: { setup: HomeSetup; compact?: bo
   );
 }
 
-function OrderBadge({ status }: { status: HomeOrder['status'] }) {
+function OrderBadge({ status }: { status: NonNullable<HomeOrder['status']> }) {
   const { t } = useAdminLocale();
   return (
     <s-badge tone={status === 'artwork-ready' ? 'success' : status === 'artwork-needed' ? 'caution' : 'auto'}>
@@ -628,8 +628,9 @@ export default function MerchantHome({
                 productNames.length > 0 ? listFormatter.format(productNames) : t('home:orders.customizedProduct');
               const exactCount = formatExactCount(order.itemCount, formatLocale);
               const pluralCount = safePluralCount(order.itemCount);
-              const itemCount =
-                pluralCount === undefined
+              const itemCount = order.refunded
+                ? t('orders:items.leftToMake', { formattedCount: exactCount.formatted })
+                : pluralCount === undefined
                   ? t('home:orders.itemCountExact', { formattedCount: exactCount.formatted })
                   : t('home:orders.itemCount', { count: pluralCount, formattedCount: exactCount.formatted });
               const createdAt = dateFormatter.format(new Date(order.orderCreatedAt));
@@ -657,7 +658,7 @@ export default function MerchantHome({
                         </s-text>
                       </div>
                       <div class="merchant-home__order-status">
-                        <OrderBadge status={order.status} />
+                        {order.status && <OrderBadge status={order.status} />}
                       </div>
                     </div>
                   </s-clickable>

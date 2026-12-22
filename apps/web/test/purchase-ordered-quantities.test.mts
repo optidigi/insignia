@@ -420,7 +420,7 @@ test('each line and the design it belongs to say how many refunds took off, neve
   );
 });
 
-test('refund counts stay off the orders list and off an order that no longer matches what was recorded', async () => {
+test('the orders list counts refunds as the order page does, and an order that no longer matches what was recorded has no counts', async () => {
   const source = pricedBinding();
   const lines = wholeSet(source);
   const observation = (exception: string | null) => ({
@@ -460,7 +460,7 @@ test('refund counts stay off the orders list and off an order that no longer mat
   });
   const { items } = await services.list(actor, { limit: 10, before: null });
   assert.equal(items.length, 1);
-  assert.equal(counted(items), false, 'an open tab with the older, strict list contract keeps reading the list');
+  assert.equal(counted(items), true);
 });
 
 test('unverifiable line mapping keeps the accepted vectors rather than inventing a production quantity', async () => {

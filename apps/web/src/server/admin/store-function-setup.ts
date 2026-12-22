@@ -10,7 +10,7 @@ import {
   type StoreFunctions,
   storeFunctionsStatus,
   trackStorePreparation,
-} from './store-functions.js';
+} from './store-functions.ts';
 
 /** The publish-path Function states worth a log line (spec §6.2); present and unread stores log nothing. */
 const FUNCTION_BLOCKING_LOG: Partial<Record<AutomaticFunctionResult['state'], FunctionBlockingStage>> = {
@@ -26,6 +26,9 @@ export const LEGACY_TRANSFORM_QUERY_SHA256 = 'b2839750c8c3c5eb324abe77b89a276aea
 export const LEGACY_VALIDATION_QUERY_SHA256 = 'a2adb4d16d6be035cec3bf3f3891274660210e3492093af13bff3ae3dd91f208';
 
 type FunctionSetupMode = 'draft' | 'publish';
+/** After a check that stopped or could not read the store, only a publish checks it again within this time: Home and
+ * the editor ask on every view, and each attempt may write to Shopify. */
+const EARLY_CHECK_PAUSE_MS = 60_000;
 const storeKey = (actor: AdminActor) => `${actor.tenantShopId}:${actor.installationGeneration}`;
 
 /** Sets up a store's checkout Functions from its draft writes and publishes, with each store's state kept per process. */
@@ -44,6 +47,7 @@ export function createStoreFunctionSetup({
   const functionSetups = new Map<string, { mode: FunctionSetupMode; result: Promise<StoreFunctions> }>();
   /** Stores whose draft writes need not check their Functions again in this process: found, created or left to the owner. */
   const draftFunctionsStarted = new Set<string>();
+  const earlyChecksPausedUntil = new Map<string, number>();
   /** Until when each store is preparing, from these checks: shown on Home and in the editor before a publish. */
   const storePreparation = createStorePreparation();
   /** One Functions check per store at a time, so concurrent draft writes and publishes never write twice. A
@@ -67,7 +71,8 @@ export function createStoreFunctionSetup({
   async function checkOnce(actor: AdminActor, mode: FunctionSetupMode): Promise<StoreFunctions> {
     const key = storeKey(actor);
     if (!app || !actor.canEdit) return { status: 'ready' };
-    if (mode === 'draft' && draftFunctionsStarted.has(key)) return { status: 'ready' };
+    if (mode === 'draft' && (draftFunctionsStarted.has(key) || (earlyChecksPausedUntil.get(key) ?? 0) > Date.now()))
+      return { status: 'ready' };
     await sessions.active(actor);
     sessions.grant(actor);
     if (await storedRelease(actor)) {
@@ -99,7 +104,10 @@ export function createStoreFunctionSetup({
           authenticateFresh: () => sessions.authenticateFresh(actor),
         }),
       );
-      if (draftCheckSettled(result)) draftFunctionsStarted.add(key);
+      if (draftCheckSettled(result)) {
+        draftFunctionsStarted.add(key);
+        earlyChecksPausedUntil.delete(key);
+      } else earlyChecksPausedUntil.set(key, Date.now() + EARLY_CHECK_PAUSE_MS);
       const stage = FUNCTION_BLOCKING_LOG[result.state];
       if (stage) {
         try {
@@ -113,6 +121,7 @@ export function createStoreFunctionSetup({
       }
       return storeFunctionsStatus(result);
     } catch {
+      earlyChecksPausedUntil.set(key, Date.now() + EARLY_CHECK_PAUSE_MS);
       return { status: 'unavailable' };
     }
   }

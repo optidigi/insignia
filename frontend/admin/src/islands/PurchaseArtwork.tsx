@@ -720,7 +720,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                     >
                       {paymentStatusLabel(purchase.financialStatus, t)}
                     </s-badge>
-                    {shownArtworkStatus && !nothingToMake(purchase.groups.flatMap((group) => group.variants)) && (
+                    {shownArtworkStatus && !nothingToMake(purchase.lines) && (
                       <ArtworkStatusBadge status={shownArtworkStatus} />
                     )}
                     {purchase.isTest === true && <s-badge>{t('orders:badges.test')}</s-badge>}

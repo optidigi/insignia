@@ -261,6 +261,12 @@ function purchase(index: number): PurchaseView {
           : 'PAID';
   const paid = financialStatus !== 'PENDING' && financialStatus !== 'VOIDED';
   const refund = financialStatus === 'PARTIALLY_REFUNDED' || financialStatus === 'REFUNDED';
+  // Refunds take one unit off the first line, or every unit; a refunded order's one design has a variant per line.
+  const counted = <T extends { quantity: number }>(entries: readonly T[]) =>
+    entries.map((entry, position) => {
+      const refundedQuantity = !refund ? 0 : financialStatus === 'REFUNDED' ? entry.quantity : position === 0 ? 1 : 0;
+      return { ...entry, ...(refundedQuantity && { refundedQuantity }) };
+    });
   const orderDate = createdAt(index);
 
   return PurchaseViewSchema.parse({
@@ -297,8 +303,8 @@ function purchase(index: number): PurchaseView {
           },
         ]
       : [],
-    lines,
-    groups,
+    lines: counted(lines),
+    groups: groups.map((entry) => ({ ...entry, variants: counted(entry.variants) })),
     artworkEvents: events,
   });
 }

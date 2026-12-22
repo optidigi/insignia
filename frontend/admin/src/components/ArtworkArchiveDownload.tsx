@@ -184,7 +184,7 @@ export default function ArtworkArchiveDownload({
   }
   const orderNotes: OrderNote[] = (result?.purchases ?? purchases).map((purchase) => ({
     purchase,
-    holds: productionOrderWarnings(purchase).filter((note) => note.tone === 'caution'),
+    holds: productionOrderWarnings(purchase, true).filter((note) => note.tone === 'caution'),
   }));
   const holds = orderNotes.filter((item) => item.holds.length > 0);
   const omitted = result?.entries.filter((entry) => !entry.file) ?? [];

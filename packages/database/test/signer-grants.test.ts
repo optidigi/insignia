@@ -110,6 +110,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('separate signer grants and is
       expect(publicHex).toBe(created.publicKeyHex);
       expect(verifyLineSetV3(issued.carriers, Buffer.from(publicHex, 'hex')).header.keyId).toBe(1);
 
+      // Restricted roles may turn JIT off too (createDatabase); a refused statement below drops its connection.
+      for (const pool of pools) expect((await pool.query('SHOW jit')).rows).toEqual([{ jit: 'off' }]);
+
       // Web cannot read or insert envelopes, delete keys or change identity.
       for (const statement of [
         `SELECT private_envelope FROM signing_keys WHERE shop_id='${shopId}'`,

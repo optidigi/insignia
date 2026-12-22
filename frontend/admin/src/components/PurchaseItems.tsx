@@ -4,7 +4,7 @@ import { type GeometryV1, validateGeometry } from '@insignia/ui-visualizer/geome
 import { useEffect, useState } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { purchasedVariantLabel } from '../shared/purchase-presentation.ts';
-import { hasRefunded, nothingToMake, remainingQuantity, remainingTotal } from '../shared/purchase-remaining.ts';
+import { nothingToMake, orderItemCount, remainingQuantity, remainingTotal } from '../shared/purchase-remaining.ts';
 import { localizedPurchaseMoney } from '../shared/purchase-view';
 import AdminDisclosure from './AdminDisclosure';
 
@@ -70,19 +70,14 @@ export default function PurchaseItems({ purchase, aside = false }: { purchase: P
   const number = new Intl.NumberFormat(formatLocale);
   const variantLabel = (line: PurchaseView['lines'][number]) =>
     purchasedVariantLabel(line, t('orders:items.variantUnavailable'));
-  const itemCount = () => {
-    const exact = formatExactCount(remainingTotal(purchase.lines), formatLocale);
-    if (hasRefunded(purchase.lines)) return t('orders:items.leftToMake', { formattedCount: exact.formatted });
-    return exact.kind === 'plural'
-      ? t('orders:counts.items', { count: exact.count, formattedCount: exact.formatted })
-      : t('orders:counts.itemsExact', { formattedCount: exact.formatted });
-  };
   return (
     <div slot={aside ? 'aside' : undefined} class="purchase-detail-support">
       <s-section heading={t('orders:items.heading')}>
         <s-badge slot="graphic" icon="order" size="large" />
         <s-text slot="accessory" color="subdued">
-          {purchase.lines.length ? itemCount() : t('orders:items.needsVerification')}
+          {purchase.lines.length
+            ? orderItemCount(purchase.lines, t, formatLocale)
+            : t('orders:items.needsVerification')}
         </s-text>
         <s-box padding="base">
           <div class="purchase-items">

@@ -52,7 +52,24 @@ test('during the wait the publish review still lists what is left to set up', { 
   await modal.getByRole('button', { name: 'Edit placement name', exact: true }).waitFor();
 });
 
-// A reinstalled store keeps its drafts, so no draft write started its wait and the editor does not know it.
+test('the editor of a product that is not published starts the wait and says it when it opens', {
+  timeout: 30000,
+}, async (t) => {
+  const readyAt = new Date(Date.now() + 30 * 60_000);
+  const f = await fixture(t);
+  await f.page.route('**/api/admin/products/111/config', (route) =>
+    route.request().method() === 'POST' && route.request().postDataJSON().action === 'prepare'
+      ? route.fulfill({ json: { storePreparingUntil: readyAt.toISOString() } })
+      : route.fallback(),
+  );
+  await f.open();
+  const notice = f.page.locator('s-banner[tone="info"][data-store-preparing]');
+  await notice.waitFor();
+  assert.ok((await notice.innerText()).includes(`You can publish from ${time(readyAt)}.`));
+  assert.equal(f.mutations.length, 0);
+});
+
+// The answer the editor asked for when it opened may still be out, or have failed.
 test('the first publish review asks for a wait the editor does not know, before it can be confirmed', {
   timeout: 30000,
 }, async (t) => {

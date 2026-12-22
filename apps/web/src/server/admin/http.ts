@@ -550,10 +550,15 @@ async function handleAuthenticatedAdminRequest(
         : adminJson(503, { error: 'Billing status unavailable' });
     }
     if (route.kind === 'setup-status') {
-      if (request.method !== 'GET') return adminJson(405, { error: 'Method not allowed' });
-      return services.setupStatus
-        ? adminJson(200, await services.setupStatus(actor))
-        : adminJson(503, { error: 'Setup status unavailable' });
+      if (request.method !== 'GET' && request.method !== 'POST') return adminJson(405, { error: 'Method not allowed' });
+      if (!services.setupStatus) return adminJson(503, { error: 'Setup status unavailable' });
+      if (request.method === 'GET') return adminJson(200, await services.setupStatus(actor));
+      if (!mutationOrigin(request, services.appOrigin)) return adminJson(403, { error: 'Origin denied' });
+      if (!actor.canEdit) return adminJson(403, { error: 'Edit permission required' });
+      const body = await bodyObject(request);
+      if (!body || Object.keys(body).length !== 1 || body.action !== 'prepare')
+        return adminJson(422, { error: 'Invalid command' });
+      return adminJson(200, await services.setupStatus(actor, true));
     }
     if (route.kind === 'signing') {
       if (!services.signingOwner) return adminJson(503, { error: 'Signing setup unavailable' });
