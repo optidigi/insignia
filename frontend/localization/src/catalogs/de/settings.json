@@ -550,6 +550,7 @@
       "customer_recovery_sessionQuota": "Meldung bei erreichtem Limit der Personalisierungssitzung",
       "customer_recovery_busy": "Meldung bei ausgelastetem Shop",
       "customer_recovery_unavailable": "Meldung bei vorübergehender Nichtverfügbarkeit",
+      "customer_recovery_priceUnavailable": "Meldung bei nicht geladenem Preis",
       "customer_recovery_cartBusy": "Meldung bei belegtem Warenkorb",
       "customer_recovery_replaceArtwork": "Schaltfläche Motiv ersetzen",
       "customer_recovery_editDesign": "Schaltfläche Gestaltung bearbeiten",

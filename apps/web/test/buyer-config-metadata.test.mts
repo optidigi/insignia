@@ -313,15 +313,36 @@ test('a store in a currency with no or three decimals offers its exact configure
   }
 });
 
+test('a config read gives the same converted prices, or the same refusal, with and without a Market ID', async () => {
+  for (const query of ['?country=GB&marketId=42', '?country=GB']) {
+    const f = fixture();
+    const read = () => f.service.config(new Request(`https://app.example/config${query}`));
+    f.catalog.currency = 'GBP';
+    f.catalog.conversions = [{ fromCurrency: 'USD', toCurrency: 'GBP', rateDecimal: '0.8', feeDecimal: '1.02' }];
+    const result = BuyerConfigSchema.parse(await read());
+    assert.equal(result.shopCurrency, 'GBP', query);
+    // 3.50 dollars x 0.8 x 1.02 = 2.856.
+    assert.equal(result.decorationPrices?.[0]?.minor, '286', query);
+
+    const refused = fixture();
+    refused.catalog.currency = 'GBP';
+    await assert.rejects(refused.service.config(new Request(`https://app.example/config${query}`)), {
+      code: 'UNSUPPORTED_MARKET',
+      market: {
+        reason: 'CURRENCY_RATE_UNAVAILABLE',
+        ...(query.includes('marketId') ? { storefrontMarketId: '42' } : {}),
+      },
+    });
+    refused.config.shopCurrency = 'XXX';
+    refused.catalog.currency = 'XXX';
+    await assert.rejects(refused.service.config(new Request(`https://app.example/config${query}`)), {
+      code: 'UNSUPPORTED_MARKET',
+    });
+  }
+});
+
 test('unsupported historical economics and missing contextual facts remain readable but do not advertise editable financial metadata', async () => {
   const cases: [string, (f: ReturnType<typeof fixture>) => void][] = [
-    [
-      'unsupported shop currency',
-      (f) => {
-        f.config.shopCurrency = 'XXX';
-        f.catalog.currency = 'XXX';
-      },
-    ],
     [
       'coarse price scope',
       (f) => {
@@ -410,12 +431,6 @@ test('unsupported historical economics and missing contextual facts remain reada
         const rule = f.config.pricingRules[0];
         assert(rule);
         f.config.pricingRules.push({ ...rule, id: 'second-final-price' });
-      },
-    ],
-    [
-      'currency drift',
-      (f) => {
-        f.catalog.currency = 'EUR';
       },
     ],
     [

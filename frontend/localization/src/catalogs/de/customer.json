@@ -264,6 +264,7 @@
     "sessionQuota": "Sie haben das Limit für diese Personalisierungssitzung erreicht. Kommen Sie später wieder, um fortzufahren.",
     "busy": "Der Shop ist gerade stark ausgelastet. Ihre Gestaltung ist weiterhin vorhanden. Versuchen Sie es in einigen Sekunden erneut.",
     "unavailable": "Die Personalisierung ist vorübergehend nicht verfügbar. Ihre Gestaltung ist weiterhin vorhanden. Versuchen Sie es später erneut.",
+    "priceUnavailable": "Der Preis konnte nicht geladen werden. Ihre Gestaltung ist weiterhin vorhanden. Versuchen Sie es erneut.",
     "cartBusy": "Ihr Warenkorb wird gerade in einem anderen Tab oder Fenster aktualisiert. Warten Sie, bis der Vorgang abgeschlossen ist, und versuchen Sie es dann erneut.",
     "replaceArtwork": "Motiv ersetzen",
     "editDesign": "Gestaltung bearbeiten",

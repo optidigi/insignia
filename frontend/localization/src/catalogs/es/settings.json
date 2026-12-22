@@ -551,6 +551,7 @@
       "customer_recovery_sessionQuota": "Mensaje de límite de la sesión de personalización alcanzado",
       "customer_recovery_busy": "Mensaje de tienda ocupada",
       "customer_recovery_unavailable": "Mensaje de no disponible temporalmente",
+      "customer_recovery_priceUnavailable": "Mensaje de precio no cargado",
       "customer_recovery_cartBusy": "Mensaje de carrito ocupado",
       "customer_recovery_replaceArtwork": "Botón Sustituir diseño",
       "customer_recovery_editDesign": "Botón Editar diseño",

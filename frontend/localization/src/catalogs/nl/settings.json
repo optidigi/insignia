@@ -579,6 +579,7 @@
       "customer_recovery_sessionQuota": "Melding limiet personalisatiesessie bereikt",
       "customer_recovery_busy": "Melding winkel druk",
       "customer_recovery_unavailable": "Melding tijdelijk niet beschikbaar",
+      "customer_recovery_priceUnavailable": "Melding prijs niet geladen",
       "customer_recovery_cartBusy": "Melding winkelwagen bezet",
       "customer_recovery_replaceArtwork": "Knop ontwerp vervangen",
       "customer_recovery_editDesign": "Knop ontwerp aanpassen",

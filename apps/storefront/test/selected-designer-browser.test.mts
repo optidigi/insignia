@@ -169,6 +169,11 @@ for (const engine of [chromium, firefox]) {
     await page.evaluate(() => Reflect.get(window, 'releaseQuote')(true));
     await frame.locator('.cart-submit-error').waitFor();
     assert.equal(await frame.locator('.footer-price strong').innerText(), 'Unavailable');
+    // The amount's one word also marks a sold-out size, so the message says what happened.
+    assert.equal(
+      await frame.locator('.cart-submit-error').innerText(),
+      "We couldn't load the price. Your design is still here. Try again.",
+    );
     await frame.locator('.review-pricing summary').click();
     assert.equal(
       await frame.getByText('Calculating quote…', { exact: true }).count(),

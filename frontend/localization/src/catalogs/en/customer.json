@@ -264,6 +264,7 @@
     "sessionQuota": "You've reached the limit for this customization session. Come back later to continue.",
     "busy": "The store is busy right now. Your design is still here. Try again in a few seconds.",
     "unavailable": "Customization is temporarily unavailable. Your design is still here. Try again later.",
+    "priceUnavailable": "We couldn't load the price. Your design is still here. Try again.",
     "cartBusy": "Your cart is being updated in another tab or window. Wait until it finishes, then try again.",
     "replaceArtwork": "Replace artwork",
     "editDesign": "Edit design",

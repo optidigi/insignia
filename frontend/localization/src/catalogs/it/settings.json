@@ -552,6 +552,7 @@
       "customer_recovery_sessionQuota": "Messaggio per limite della sessione di personalizzazione raggiunto",
       "customer_recovery_busy": "Messaggio di negozio molto occupato",
       "customer_recovery_unavailable": "Messaggio di non disponibilità temporanea",
+      "customer_recovery_priceUnavailable": "Messaggio di prezzo non caricato",
       "customer_recovery_cartBusy": "Messaggio di carrello occupato",
       "customer_recovery_replaceArtwork": "Pulsante Sostituisci la grafica",
       "customer_recovery_editDesign": "Pulsante Modifica la personalizzazione",
