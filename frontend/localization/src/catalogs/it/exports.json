@@ -21,6 +21,7 @@
     "close": "Chiudi",
     "pageSelectLabel": "Pagina della scheda",
     "pdfTitle": "{{orderName}} · Scheda di produzione",
+    "fileName": "scheda-di-produzione",
     "designTitle": "Personalizzazione {{formattedNumber}}",
     "pageContext": "{{designName}} di {{formattedDesignCount}} · Pagina {{formattedPage}}",
     "pageLabel": "{{designName}} · Pagina {{formattedPage}}",
@@ -99,7 +100,8 @@
       "decorationInstructions": "Istruzioni per la decorazione",
       "garmentPlacementUnavailable": "Anteprima della posizione sul prodotto non disponibile.",
       "endOfDesign": "Fine della personalizzazione {{formattedNumber}}",
-      "printArea": "Area di stampa: max {{width}} × {{height}} mm"
+      "printArea": "Area di stampa: max {{width}} × {{height}} mm",
+      "artworkSize": "Dimensioni della grafica: {{width}} × {{height}} mm"
     }
   },
   "batch": {
@@ -150,7 +152,8 @@
     },
     "pdfTitle_one": "{{formattedCount}} ordine · Scheda di produzione",
     "pdfTitle_many": "{{formattedCount}} ordini · Scheda di produzione",
-    "pdfTitle_other": "{{formattedCount}} ordini · Scheda di produzione"
+    "pdfTitle_other": "{{formattedCount}} ordini · Scheda di produzione",
+    "fileName": "schede-di-produzione-{{formattedCount}}-ordini"
   },
   "artworkArchive": {
     "action": "Scarica la grafica",

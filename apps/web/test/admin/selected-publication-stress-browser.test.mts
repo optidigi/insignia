@@ -141,7 +141,7 @@ for (let iteration = 1; iteration <= iterations; iteration++) {
         undefined,
         { timeout: 10000 },
       );
-      await f.page.getByText('Published', { exact: true }).first().waitFor();
+      await f.page.getByText('Published', { exact: true }).filter({ visible: true }).first().waitFor();
       assert.equal(f.mutations.length, 2, 'Readback alone settles the one original save and publication');
     },
   );

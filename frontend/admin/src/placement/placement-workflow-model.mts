@@ -45,7 +45,7 @@ export function clampPlacementRect(rect: PlacementRect): PlacementRect {
   };
 }
 
-export function addPlacement(view: EditorView, name: string, id: string): EditorView {
+export function addPlacement(view: EditorView, name: string, id: string, sizeName: string): EditorView {
   return {
     ...view,
     placements: [
@@ -57,7 +57,7 @@ export function addPlacement(view: EditorView, name: string, id: string): Editor
         widthCm: '',
         heightCm: '',
         methodIds: [],
-        sizes: [{ id: `${id}:standard`, name: 'Standard', widthPercent: '100', prices: {} }],
+        sizes: [{ id: `${id}:standard`, name: sizeName, widthPercent: '100', prices: {} }],
         logoLaterAllowed: false,
         customPlacementAllowed: false,
       },

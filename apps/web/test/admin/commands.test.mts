@@ -183,6 +183,32 @@ test('a Shopify-rejected online grant during publish does not replay the command
   assert.deepEqual(refreshes, [false, true]);
 });
 
+test('the publish review asks when this product can be published, without a product read or command', async () => {
+  for (const [until, answer] of [
+    ['2026-12-13T17:14:27.000Z', { storePreparingUntil: '2026-12-13T17:14:27.000Z' }],
+    [null, {}],
+  ] as const) {
+    const asked: string[] = [];
+    const h = deps({
+      configs: {
+        preparingUntil: async (_actor: unknown, id: string) => {
+          asked.push(id);
+          return until;
+        },
+      },
+    });
+    const response = await handleAdminRequest(
+      request('/api/admin/products/10485042479387/config', 'POST', { action: 'prepare' }),
+      h.services,
+      { kind: 'config', productId },
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), answer);
+    assert.deepEqual(asked, [productId]);
+    assert.deepEqual(h.calls, []);
+  }
+});
+
 test('mutation refuses cross-origin and staff denial before invoking command', async () => {
   const h = deps({ authenticate: async () => ({ ...identity, canEdit: false }) });
   const body = { draftVersion: '1', draft: { version: 'm5-merchant-draft-v1' } };

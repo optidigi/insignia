@@ -7,6 +7,8 @@ export interface CopyPlacementSetupOptions {
   selectedViewIds: readonly string[];
   includeMethods?: boolean;
   includePrices?: boolean;
+  /** The name of the one size a placement starts with when its Methods are not copied. */
+  defaultSizeName: string;
   createId?: (kind: CopySetupIdKind) => string;
 }
 
@@ -183,7 +185,7 @@ export function copyPlacementSetup(
         methodIds,
         sizes: includeMethods
           ? (sizes as NonNullable<(typeof sizes)[number]>[])
-          : [{ id: fresh('size') ?? '', name: 'Standard', widthPercent: '100', prices: {} }],
+          : [{ id: fresh('size') ?? '', name: options.defaultSizeName, widthPercent: '100', prices: {} }],
         logoLaterAllowed: includeMethods && sourcePlacement.logoLaterAllowed,
       });
       if (!placements.at(-1)?.sizes.at(-1)?.id) return { kind: 'error', reason: 'id-collision' };

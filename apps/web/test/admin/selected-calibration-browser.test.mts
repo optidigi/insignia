@@ -70,7 +70,7 @@ async function checklistListsCalibration(f: Fixture) {
   await clickPublish(f);
   const checklist = f.page.locator('s-modal').filter({ hasText: 'Finish setup' });
   await checklist.waitFor({ state: 'visible' });
-  return checklist.getByRole('button', { name: 'Calibrate image', exact: true });
+  return checklist.getByRole('button', { name: 'Measure image', exact: true });
 }
 
 test('calibrating another view from the publish checklist applies to that view', {
@@ -93,7 +93,7 @@ test('calibration started from the canvas still applies to the selected view', {
 }, async (t) => {
   const f = await fixture(t, { initialDraft: twoViewDraft() });
   await f.open();
-  await f.page.getByRole('button', { name: 'Measure image', exact: true }).click();
+  await f.page.locator('.placement-canvas-ruler').getByRole('button', { name: 'Measure image', exact: true }).click();
   await drawAndApply(f);
   assert.equal(await (await checklistListsCalibration(f)).count(), 0, 'Front is calibrated after Apply');
 });
@@ -293,4 +293,37 @@ test('Ctrl+S inside an artwork area field saves the value to the appearance bein
   await f.page.waitForFunction(
     () => document.querySelector<HTMLElementTagNameMap['s-text-field']>('[name="area-width"]')?.value === '40',
   );
+});
+
+test('beside a small canvas the measuring form follows below it, and the measured line stays free', {
+  timeout: 60000,
+}, async (t) => {
+  for (const viewport of [
+    { width: 700, height: 900 },
+    { width: 390, height: 844 },
+    { width: 390, height: 540 },
+  ]) {
+    const label = `${viewport.width}×${viewport.height}`;
+    const f = await fixture(t, { initialDraft: twoViewDraft() });
+    await f.page.setViewportSize(viewport);
+    await f.open();
+    const canvas = f.page.locator('.placement-canvas-scroll');
+    await f.page.locator('.placement-canvas-ruler').getByRole('button').click();
+    await f.page.locator('.placement-canvas-measure-prompt').waitFor();
+    const before = required(await canvas.boundingBox());
+    for (const x of [0.35, 0.65])
+      await f.page.mouse.click(before.x + before.width * x, before.y + before.height * 0.75);
+    const form = f.page.locator('.placement-measure-controls');
+    await form.waitFor();
+    const [stage, controls] = [required(await canvas.boundingBox()), required(await form.boundingBox())];
+    assert.ok(Math.abs(stage.height - before.height) <= 1, `${label}: the canvas keeps its height`);
+    assert.ok(controls.y >= stage.y + stage.height - 1, `${label}: the form is below the canvas`);
+    const line = required(await f.page.locator('.placement-calibration-line line').boundingBox());
+    assert.ok(line.x >= stage.x && line.x + line.width <= stage.x + stage.width, `${label}: the line is in view`);
+    await setField(f, 'reference-length', '40');
+    const apply = form.getByRole('button', { name: 'Apply', exact: true });
+    await apply.scrollIntoViewIfNeeded();
+    await apply.click();
+    await form.waitFor({ state: 'detached' });
+  }
 });

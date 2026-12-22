@@ -21,6 +21,7 @@
     "close": "Cerrar",
     "pageSelectLabel": "Página de la hoja",
     "pdfTitle": "{{orderName}} · Hoja de producción",
+    "fileName": "hoja-de-produccion",
     "designTitle": "Diseño {{formattedNumber}}",
     "pageContext": "{{designName}} de {{formattedDesignCount}} · Página {{formattedPage}}",
     "pageLabel": "{{designName}} · Página {{formattedPage}}",
@@ -98,7 +99,8 @@
       "decorationInstructions": "Instrucciones de personalización",
       "garmentPlacementUnavailable": "La vista previa de la zona del producto no está disponible.",
       "endOfDesign": "Fin del diseño {{formattedNumber}}",
-      "printArea": "Área de impresión: máx. {{width}} × {{height}} mm"
+      "printArea": "Área de impresión: máx. {{width}} × {{height}} mm",
+      "artworkSize": "Tamaño impreso del diseño: {{width}} × {{height}} mm"
     },
     "unit_many": "artículos"
   },
@@ -150,7 +152,8 @@
     "holdCount_many": "{{formattedCount}} en espera",
     "notIncluded_many": "{{formattedCount}} pedidos no están incluidos. Revisa los motivos a continuación.",
     "pdfTitle_many": "{{formattedCount}} pedidos · Hojas de producción",
-    "pageCount_many": "{{formattedCount}} páginas"
+    "pageCount_many": "{{formattedCount}} páginas",
+    "fileName": "hojas-de-produccion-{{formattedCount}}-pedidos"
   },
   "artworkArchive": {
     "action": "Descargar diseños",

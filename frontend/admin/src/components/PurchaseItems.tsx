@@ -4,6 +4,7 @@ import { type GeometryV1, validateGeometry } from '@insignia/ui-visualizer/geome
 import { useEffect, useState } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { purchasedVariantLabel } from '../shared/purchase-presentation.ts';
+import { hasRefunded, nothingToMake, remainingQuantity, remainingTotal } from '../shared/purchase-remaining.ts';
 import { localizedPurchaseMoney } from '../shared/purchase-view';
 import AdminDisclosure from './AdminDisclosure';
 
@@ -59,7 +60,6 @@ export function PurchasedItemImage({
 /** Purchased line values remain distinct from the full order total and Shopify settlement. */
 export default function PurchaseItems({ purchase, aside = false }: { purchase: PurchaseView; aside?: boolean }) {
   const { t, formatLocale } = useAdminLocale();
-  const quantity = purchase.lines.reduce((sum, line) => sum + BigInt(line.quantity), 0n);
   const products = new Map<string, PurchaseView['lines']>();
   for (const line of purchase.lines) {
     const key = JSON.stringify([line.productId, line.title ?? null]);
@@ -70,8 +70,9 @@ export default function PurchaseItems({ purchase, aside = false }: { purchase: P
   const number = new Intl.NumberFormat(formatLocale);
   const variantLabel = (line: PurchaseView['lines'][number]) =>
     purchasedVariantLabel(line, t('orders:items.variantUnavailable'));
-  const itemCount = (value: bigint) => {
-    const exact = formatExactCount(value, formatLocale);
+  const itemCount = () => {
+    const exact = formatExactCount(remainingTotal(purchase.lines), formatLocale);
+    if (hasRefunded(purchase.lines)) return t('orders:items.leftToMake', { formattedCount: exact.formatted });
     return exact.kind === 'plural'
       ? t('orders:counts.items', { count: exact.count, formattedCount: exact.formatted })
       : t('orders:counts.itemsExact', { formattedCount: exact.formatted });
@@ -81,7 +82,7 @@ export default function PurchaseItems({ purchase, aside = false }: { purchase: P
       <s-section heading={t('orders:items.heading')}>
         <s-badge slot="graphic" icon="order" size="large" />
         <s-text slot="accessory" color="subdued">
-          {purchase.lines.length ? itemCount(quantity) : t('orders:items.needsVerification')}
+          {purchase.lines.length ? itemCount() : t('orders:items.needsVerification')}
         </s-text>
         <s-box padding="base">
           <div class="purchase-items">
@@ -89,13 +90,16 @@ export default function PurchaseItems({ purchase, aside = false }: { purchase: P
               {[...products.entries()].map(([key, lines], index) => {
                 const line = lines[0];
                 if (!line) return null;
-                const productQuantity = lines.reduce((sum, item) => sum + BigInt(item.quantity), 0n);
                 const variantCount = new Set(lines.map((item) => item.variantId)).size;
-                const breakdown = t('orders:items.variantBreakdown', {
+                const refunded = lines.reduce((sum, item) => sum + (item.refundedQuantity ?? 0), 0);
+                const variants = t('orders:items.variantBreakdown', {
                   count: variantCount,
                   formattedVariantCount: number.format(variantCount),
-                  formattedItemCount: formatExactCount(productQuantity, formatLocale).formatted,
+                  formattedItemCount: formatExactCount(remainingTotal(lines), formatLocale).formatted,
                 });
+                const breakdown = refunded
+                  ? `${variants} (${t('orders:items.refundedCount', { formattedCount: number.format(refunded) })})`
+                  : variants;
                 const rows = lines.map((item) => (
                   <s-stack key={item.orderLineId} gap="small-300">
                     {lines.length > 1 && variantLabel(item) && <s-text>{variantLabel(item)}</s-text>}
@@ -136,6 +140,20 @@ export default function PurchaseItems({ purchase, aside = false }: { purchase: P
                         </s-text>
                       </s-stack>
                     </s-grid>
+                    {!!item.refundedQuantity && (
+                      <s-stack direction="inline" gap="small-200" alignItems="center">
+                        {nothingToMake([item]) ? (
+                          <s-badge tone="warning">{t('orders:items.nothingToMake')}</s-badge>
+                        ) : (
+                          <s-text>
+                            {[
+                              t('orders:items.refundedCount', { formattedCount: number.format(item.refundedQuantity) }),
+                              t('orders:items.leftToMake', { formattedCount: number.format(remainingQuantity(item)) }),
+                            ].join(' · ')}
+                          </s-text>
+                        )}
+                      </s-stack>
+                    )}
                   </s-stack>
                 ));
                 return (

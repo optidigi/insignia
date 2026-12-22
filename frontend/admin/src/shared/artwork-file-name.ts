@@ -17,18 +17,26 @@ export function designProductName(purchase: Pick<PurchaseView, 'lines'>, group: 
   return purchase.lines.find((line) => line.productId === group.productId)?.title ?? 'Product';
 }
 
-/** The names of one artwork file, without its extension: in the ZIP `design` is the folder and `placement` the file. */
+/** The names of one artwork file, without its extension: in the ZIP `design` is the folder and `placement` the file.
+ * A file that a design uses at several placements is delivered once and names them all: "P1-Back + P2-Left chest". */
 export function artworkFileNames(
   purchase: Pick<PurchaseView, 'groups' | 'lines'>,
   group: PurchaseGroup,
+  assetId: string | null,
   placement: PurchaseGroup['placements'][number],
 ): { design: string; placement: string } {
   const designNumber = String(purchase.groups.indexOf(group) + 1).padStart(2, '0');
-  const placementNumber = group.placements.indexOf(placement) + 1;
-  const label = group.presentation?.labels.placements?.[placement.id] ?? `Placement ${placementNumber}`;
+  const shared = group.placements.flatMap((candidate, index) => {
+    if (candidate !== placement && (placement.currentAssetId !== assetId || candidate.currentAssetId !== assetId))
+      return [];
+    const label = group.presentation?.labels.placements?.[candidate.id] ?? `Placement ${index + 1}`;
+    return [{ number: `P${index + 1}`, label: fileNamePart(label) }];
+  });
+  const named = shared.map(({ number, label }) => `${number}-${label}`).join(' + ');
   return {
     design: `${designNumber}-${fileNamePart(designProductName(purchase, group))}`,
-    placement: `P${placementNumber}-${fileNamePart(label)}`,
+    // Numbers alone once the names no longer fit in a file name.
+    placement: [...named].length > 100 ? shared.map(({ number }) => number).join('+') : named,
   };
 }
 
@@ -44,7 +52,7 @@ export function artworkDownloadPath(
 ): string {
   const path = `/api/purchases/v1/${encodeURIComponent(purchase.purchaseId)}/artwork/${encodeURIComponent(assetId)}/download`;
   if (!group || !placement) return path;
-  const names = artworkFileNames(purchase, group, placement);
+  const names = artworkFileNames(purchase, group, assetId, placement);
   const order = fileNamePart(productionOrderName(purchase)).replace(/^#+/, '');
   const other = assetId === placement.currentAssetId ? '' : version ? `-v${version}` : `-${assetId.slice(0, 8)}`;
   return `${path}?name=${encodeURIComponent(`${order}-${names.design}-${names.placement}${other}`)}`;

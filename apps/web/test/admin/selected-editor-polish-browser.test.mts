@@ -131,7 +131,7 @@ test('#442 item 4: the calibration hint says what to measure', { timeout: 20000 
   await clickPublish(f);
   const checklist = f.page.locator('s-modal').filter({ hasText: 'Finish setup' });
   await checklist.waitFor({ state: 'visible' });
-  assert.match(await checklist.innerText(), /known width on the garment, such as the chest width/);
+  assert.match(await checklist.innerText(), /a width you know on the product, such as the chest width/);
 });
 
 test('#442 item 5: a new size starts smaller than the existing sizes and is not a copy of them', {
@@ -365,7 +365,13 @@ test('T3b-2: a published product photo that is gone from the product in Shopify 
     'A product photo this setup uses was changed or removed in Shopify. Choose a new photo, measure the image again and publish. Until then, shoppers still see the old photo.',
   );
   await notice.getByRole('button', { name: 'Choose image', exact: true }).click();
-  await f.page.locator('s-modal[heading="Change view image"]').getByRole('button', { name: 'Use image' }).waitFor();
+  // The removed photo is no longer offered, so nothing is chosen until another one is uploaded.
+  const dialog = f.page.locator('s-modal[heading="Change view image"]');
+  const use = dialog.locator('s-button[slot="primary-action"]');
+  await use.waitFor();
+  assert.equal(await use.evaluate((button: HTMLElementTagNameMap['s-button']) => button.disabled), true);
+  await dialog.getByText('No product images yet').waitFor();
+  assert.equal(await dialog.getByRole('radio').count(), 0);
 });
 
 test('a product that is a draft or archived in Shopify says before and after publishing that shoppers cannot see it', {
@@ -418,7 +424,7 @@ test('an image that still has to be measured says so in the settings, for the vi
   const needed = f.page.locator('[data-measurement-needed]');
   await needed.waitFor();
   await f.page.locator('[data-placement-view-overview]').getByRole('button').click();
-  await needed.getByRole('button', { name: 'Calibrate image', exact: true }).click();
+  await needed.getByRole('button', { name: 'Measure image', exact: true }).click();
   await f.page.locator('.placement-canvas-ruler.is-active').waitFor();
   assert.equal(await needed.count(), 0);
   const measured = await fixture(t);

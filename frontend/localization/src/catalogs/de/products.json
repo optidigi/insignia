@@ -3,11 +3,11 @@
     "choose": "Produkt für Free auswählen",
     "explanation": "Mit Free kann ein Produkt personalisierbar sein: das Produkt, das Sie hier auswählen. Mit Free kann die Kundschaft Ihre anderen Produkte mit eingeschalteter Personalisierung nicht kaufen. Bestehende Bestellungen und gültige Warenkörbe behalten ihre Bedingungen.",
     "confirm": "Dieses Produkt verwenden",
-    "saved": "Free-Produkt ausgewählt.",
-    "failed": "Das Free-Produkt konnte nicht ausgewählt werden. Prüfen Sie Ihren Tarif und versuchen Sie es erneut.",
-    "ownerRequired": "Nur die Shop-Inhaberin oder der Shop-Inhaber kann das Free-Produkt auswählen.",
+    "saved": "Produkt für Free ausgewählt.",
+    "failed": "Das Produkt für Free konnte nicht ausgewählt werden. Prüfen Sie Ihren Tarif und versuchen Sie es erneut.",
+    "ownerRequired": "Nur die Shop-Inhaberin oder der Shop-Inhaber kann das Produkt für Free auswählen.",
     "deleted": "Das Produkt, das Sie für Free ausgewählt haben, wurde in Shopify gelöscht. Wählen Sie ein anderes Produkt aus.",
-    "badge": "Free-Produkt"
+    "badge": "Für Free"
   },
   "pageTitle": "Produkte",
   "actions": {

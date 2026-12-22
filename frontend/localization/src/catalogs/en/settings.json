@@ -1,7 +1,7 @@
 {
   "storefrontTest": {
     "region": "Storefront product test",
-    "heading": "Test the customer flow",
+    "heading": "Test as a customer",
     "status": {
       "published": "Customizations published",
       "unpublished": "Customizations not published",
@@ -27,7 +27,7 @@
     },
     "copy": {
       "confirmProduct": "Confirm your product to continue testing.",
-      "chooseProduct": "After saving your theme, choose a product to try the customer flow.",
+      "chooseProduct": "After saving your theme, choose a product and try it as a customer would.",
       "publishBeforeTesting": "Publish this product’s customizations before testing them on your store.",
       "openFromAdmin": "Open Insignia from Shopify Admin to choose a product for testing.",
       "choosePublishedProductInEditor": "Choose a product with published customizations in Shopify’s theme editor."

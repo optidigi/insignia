@@ -262,7 +262,7 @@ test('Free: a publish that takes the empty Free slot shows no notice and reads B
   );
   await review.getByRole('button', { name: 'Publish', exact: true }).click();
   await review.waitFor({ state: 'hidden' });
-  await f.page.getByText('Published', { exact: false }).first().waitFor();
+  await f.page.getByText('Published', { exact: false }).filter({ visible: true }).first().waitFor();
   for (let waited = 0; server.billingReads === readsBefore; waited += 50) {
     if (waited >= 10000) break;
     await f.page.waitForTimeout(50);
@@ -293,7 +293,7 @@ test('a publish on a paid plan reads Billing no more than before', { timeout: 30
   const readsBefore = billingReads;
   await review.getByRole('button', { name: 'Publish', exact: true }).click();
   await review.waitFor({ state: 'hidden' });
-  await f.page.getByText('Published', { exact: false }).first().waitFor();
+  await f.page.getByText('Published', { exact: false }).filter({ visible: true }).first().waitFor();
   await f.page.waitForTimeout(1000);
   assert.equal(billingReads, readsBefore);
 });

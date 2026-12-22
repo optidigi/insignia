@@ -765,7 +765,8 @@
   max-width: 520px;
   padding: 0;
 }
-.placement-workflow .placement-mobile-tabs {
+.placement-workflow .placement-mobile-tabs,
+.placement-workflow .placement-narrow-status {
   display: none;
 }
 .placement-workflow button:focus-visible,
@@ -776,7 +777,7 @@
 @media (max-width: 1180px) and (min-width: 801px) {
   .placement-workflow .placement-editor {
     grid-template-columns: 324px minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
     row-gap: 0;
   }
   .placement-workflow .placement-mobile-tabs {
@@ -786,13 +787,18 @@
     border: 1px solid #d6d6d6;
     border-radius: 8px 8px 0 0;
   }
+  .placement-workflow .placement-narrow-status {
+    grid-column: 1;
+    grid-row: 2;
+    border-right: 1px solid var(--placement-line);
+  }
   .placement-workflow .placement-outline > .placement-panel-heading {
     display: none;
   }
   .placement-workflow .placement-outline,
   .placement-workflow .placement-properties {
     grid-column: 1;
-    grid-row: 2;
+    grid-row: 3;
     display: none;
     border-radius: 0 0 8px 8px;
     border-top: 0;
@@ -807,7 +813,7 @@
   }
   .placement-workflow .placement-workspace {
     grid-column: 2;
-    grid-row: 1 / 3;
+    grid-row: 1 / 4;
   }
   .placement-workflow .placement-editor.is-empty {
     grid-template-columns: 248px minmax(0, 1fr);
@@ -828,6 +834,16 @@
   }
 }
 @media (max-width: 1180px) {
+  .placement-workflow .placement-editor:not(.is-empty) .placement-narrow-status {
+    display: block;
+    order: 1;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--placement-line);
+    background: #fff;
+    color: #616161;
+    font-size: 12px;
+    line-height: 16px;
+  }
   .placement-workflow .placement-mobile-tabs {
     display: flex;
     border-bottom: 1px solid var(--placement-line);
@@ -1850,5 +1866,38 @@
   .product-editor-host .placement-workflow .placement-editor {
     flex: 1 1 0;
     height: auto;
+  }
+}
+
+/* On a small screen the measuring form follows below the canvas, since over it the form covers the line. Measuring
+   leaves room for the form from the start, so the canvas keeps its height when the form appears. The canvas's own
+   overlays stay on the first row, which contains them. */
+@media (max-width: 800px) {
+  .placement-workflow
+    .placement-workspace.is-expanded:has(.placement-canvas-measure-prompt, .placement-measure-controls) {
+    --placement-canvas-row: calc(60dvh - 56px);
+    height: 60dvh;
+  }
+  .placement-workflow .placement-editor:not(.is-empty) > .placement-workspace:has(.placement-measure-controls) {
+    height: auto;
+  }
+  .placement-workflow .placement-canvas-component:has(> .placement-measure-controls) {
+    flex: none;
+    display: grid;
+    grid-template: var(--placement-canvas-row, calc(var(--placement-pinned-canvas) - 56px)) auto / minmax(0, 1fr);
+  }
+  .placement-workflow .placement-canvas-component:has(> .placement-measure-controls) > * {
+    grid-area: 1 / 1 / 2 / 2;
+  }
+  .placement-workflow .placement-canvas-component > .placement-measure-controls {
+    grid-area: 2 / 1;
+    position: static;
+    box-sizing: border-box;
+    width: auto;
+    max-height: none;
+    border: 0;
+    border-top: 1px solid var(--placement-line);
+    border-radius: 0;
+    box-shadow: none;
   }
 }

@@ -21,6 +21,7 @@
     "close": "Close",
     "pageSelectLabel": "Sheet page",
     "pdfTitle": "{{orderName}} · Production sheet",
+    "fileName": "production-sheet",
     "designTitle": "Design {{formattedNumber}}",
     "pageContext": "{{designName}} of {{formattedDesignCount}} · Page {{formattedPage}}",
     "pageLabel": "{{designName}} · Page {{formattedPage}}",
@@ -98,7 +99,8 @@
       "decorationInstructions": "Decoration instructions",
       "garmentPlacementUnavailable": "Garment placement preview unavailable.",
       "endOfDesign": "End of design {{formattedNumber}}",
-      "printArea": "Print area: max. {{width}} × {{height}} mm"
+      "printArea": "Print area: max. {{width}} × {{height}} mm",
+      "artworkSize": "Artwork size: {{width}} × {{height}} mm"
     }
   },
   "batch": {
@@ -144,7 +146,8 @@
       "downloadUnavailable": "Download unavailable. Prepare the sheets again."
     },
     "pdfTitle_one": "{{formattedCount}} order · Production sheet",
-    "pdfTitle_other": "{{formattedCount}} orders · Production sheet"
+    "pdfTitle_other": "{{formattedCount}} orders · Production sheet",
+    "fileName": "production-sheets-{{formattedCount}}-orders"
   },
   "artworkArchive": {
     "action": "Download artwork",

@@ -21,6 +21,7 @@
     "close": "Fermer",
     "pageSelectLabel": "Page de la fiche",
     "pdfTitle": "{{orderName}} · Fiche de production",
+    "fileName": "fiche-de-production",
     "designTitle": "Personnalisation {{formattedNumber}}",
     "pageContext": "{{designName}} sur {{formattedDesignCount}} · Page {{formattedPage}}",
     "pageLabel": "{{designName}} · Page {{formattedPage}}",
@@ -99,7 +100,8 @@
       "decorationInstructions": "Instructions de personnalisation",
       "garmentPlacementUnavailable": "Aperçu de l’emplacement sur l’article indisponible.",
       "endOfDesign": "Fin de la personnalisation {{formattedNumber}}",
-      "printArea": "Zone d’impression : max. {{width}} × {{height}} mm"
+      "printArea": "Zone d’impression : max. {{width}} × {{height}} mm",
+      "artworkSize": "Taille d’impression du visuel : {{width}} × {{height}} mm"
     }
   },
   "batch": {
@@ -150,7 +152,8 @@
     },
     "pdfTitle_one": "{{formattedCount}} commande · Fiche de production",
     "pdfTitle_many": "{{formattedCount}} commandes · Fiche de production",
-    "pdfTitle_other": "{{formattedCount}} commandes · Fiche de production"
+    "pdfTitle_other": "{{formattedCount}} commandes · Fiche de production",
+    "fileName": "fiches-de-production-{{formattedCount}}-commandes"
   },
   "artworkArchive": {
     "action": "Télécharger les visuels",

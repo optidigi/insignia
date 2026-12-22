@@ -607,6 +607,10 @@ async function handleAuthenticatedAdminRequest(
     const body = await bodyObject(request);
     if (!body || 'shop' in body || 'shopId' in body || 'staffId' in body)
       return configRejected(services, 'command', 'INVALID_COMMAND', { error: 'Invalid command' });
+    if (request.method === 'POST' && body.action === 'prepare' && Object.keys(body).length === 1) {
+      const until = (await services.configs.preparingUntil?.(actor, route.productId)) ?? null;
+      return adminJson(200, until ? { storePreparingUntil: until } : {});
+    }
     const creating = request.method === 'POST' && body.action === 'create' && Object.keys(body).length === 1;
     const saving = request.method === 'PUT' && body.action === 'save';
     // A pure read before any effect of the command, so only it is repeated after a revoked grant. Draft save and

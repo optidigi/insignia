@@ -53,7 +53,7 @@
     },
     "measureFeedback": {
       "points-identical": "Elige dos puntos distintos en la imagen.",
-      "unsupported-measure": "Esta vista previa no permite guardar la calibración de una imagen."
+      "unsupported-measure": "Esta vista previa no permite guardar la medición de una imagen."
     },
     "placementCanvas": "Lienzo de zonas de {{viewName}}",
     "fitAccessible": "Ajustar a la imagen del producto; zoom actual {{zoom}}",
@@ -472,7 +472,6 @@
     "addSizeStep": "Añadir tamaño",
     "removeDecorationSize": "Eliminar tamaño del diseño",
     "productionDimensions": "Dimensiones de producción",
-    "optionalDimensionsInMillimetresForTheProductionSheetEnterTheIntendedArtworkSizeManuallyThe": "Dimensiones opcionales en milímetros para la hoja de producción. Introduce manualmente el tamaño previsto del diseño. Estos valores no calibran ni cambian el tamaño de la vista previa. Deja ambos campos en blanco si no vas a configurar las dimensiones.",
     "trySampleArtwork": "Probar diseño de ejemplo",
     "chooseAPrintAreaInThePreviewToEditItsMethodsAndDecorationSizes": "Elige una zona de diseño en la vista previa para editar sus técnicas y tamaños de diseño.",
     "thisViewHasNoPrintAreasAddOneToStartPositioningArtwork": "Esta vista no tiene zonas de diseño. Añade una para empezar a posicionar el diseño.",
@@ -922,7 +921,7 @@
     "yourUnsavedChangesWillBeLost": "Se perderán los cambios sin guardar.",
     "copyPlacementToAnotherView": "Copiar zona de diseño a otra vista",
     "copyPlacement": "Copiar zona de diseño",
-    "destinationView": "Vista de destino",
+    "destinationView": "Copiar a la vista",
     "copiesTheArtworkAreaSizesMethodsAndPricesAdjustTheAreaToFitTheDestinationImage": "Copia el área del diseño, los tamaños, las técnicas y los precios. Ajusta el área para que quepa en la imagen de destino.",
     "useAndNext": "Usar y continuar",
     "productSetup": "Configuración del producto",
@@ -1164,13 +1163,14 @@
     "defaultNames": {
       "placement": "Zona",
       "size": "Tamaño",
+      "standardSize": "Estándar",
       "view": "Vista"
     },
     "checkAppearanceOnView": "Comprueba {{appearanceName}} en {{viewName}}.",
     "selectedImage": "Seleccionada",
     "realPublicationPending": "La publicación sigue en curso. Continúa la solicitud original para comprobar su estado.",
     "realPublicationProgress": "Publicando. Puede tardar uno o dos minutos; esta página se actualizará cuando termine.",
-    "realPublicationNotice": "La publicación actualiza tu tienda Shopify después de la validación y activación.",
+    "realPublicationNotice": "Insignia comprueba primero tu configuración y después actualiza tu tienda Shopify.",
     "realPublish": "Publicar",
     "realPublishQuestion": "¿Publicar esta configuración? Cuando esté activa, los clientes podrán personalizar este producto en tu tienda. Los cambios posteriores permanecerán en un borrador hasta que los publiques.",
     "realPublishCustomizedOnly": "Cuando esté activo, este producto solo se podrá comprar personalizado.",
@@ -1185,8 +1185,7 @@
     "realDraftChanged": "Los valores heredados han cambiado. Revisa los cambios guardados antes de volver a publicar.",
     "realCurrencyReview": "La moneda de la tienda es ahora {{currency}}. Revisa todos los precios antes de guardar una nueva propuesta.",
     "realReviewCurrency": "Revisar precios en la moneda de la tienda",
-    "realCalibrateImage": "Calibrar imagen",
-    "realDimensionsRequired": "Calibra esta imagen para definir las dimensiones de producción. Mide un ancho conocido de la prenda, como el ancho del pecho.",
+    "realDimensionsRequired": "Mide esta imagen para que Insignia conozca los tamaños de impresión. Usa un ancho del producto que conozcas, como el ancho del pecho.",
     "realReviewMethods": "Revisa los métodos eliminados antes de publicar.",
     "realKeepMethod": "Conservar método",
     "realRemoveMethod": "Eliminar método",
@@ -1272,8 +1271,8 @@
       "mediaChanged": "Una foto del producto que usa esta configuración se ha cambiado o eliminado en Shopify. Vuelve a elegir una foto y publica.",
       "requiredMode": "La personalización debe ser obligatoria para este producto.",
       "imageRequired": "Elige una imagen del producto para cada vista.",
-      "imageDimensionsChanged": "Una imagen del producto ha cambiado de tamaño en Shopify. Revisa la alineación del diseño y vuelve a calibrar la imagen.",
-      "calibrationStale": "Una imagen cambió después de calibrarse. Vuelve a calibrarla.",
+      "imageDimensionsChanged": "Una imagen del producto ha cambiado de tamaño en Shopify. Revisa la alineación del diseño y vuelve a medir la imagen.",
+      "calibrationStale": "Una imagen cambió después de medirla. Vuelve a medirla.",
       "placementIncomplete": "Elige técnicas y añade tamaños de diseño para cada zona.",
       "priceRequired": "Define un precio para cada técnica que uses.",
       "setupIncomplete": "Añade al menos una vista, una zona y una técnica."

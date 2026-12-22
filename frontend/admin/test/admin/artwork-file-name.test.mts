@@ -36,3 +36,33 @@ test('only the artwork to produce now is downloaded under the name it has in the
   assert.equal(name(second, 1), '1001-01-T-shirt-P1-Left chest-v1');
   assert.equal(name(original), '1001-01-T-shirt-P1-Left chest-1a2b3c4d');
 });
+
+test('one artwork on two sides is one file that names both, also when their names are long', () => {
+  const placement = (id: string, assetId: string) => ({
+    id,
+    originalArtwork: { kind: 'revision', revisionId: assetId },
+    currentAssetId: assetId,
+  });
+  const named = (labels: Record<string, string>) => {
+    const placements = [placement('back', current), placement('front', current), placement('sleeve', second)];
+    const purchase = {
+      purchaseId: 'p',
+      orderName: '#1001',
+      orderId: 'gid://shopify/Order/1',
+      lines: [{ productId: '1', title: 'T-shirt' }],
+      groups: [{ index: 0, productId: '1', placements, presentation: { labels: { placements: labels } } }],
+    } as unknown as PurchaseView;
+    return purchase.groups[0]?.placements.map((item) =>
+      new URL(
+        artworkDownloadPath(purchase, item.currentAssetId ?? '', purchase.groups[0], item),
+        'https://app.example.test',
+      ).searchParams.get('name'),
+    );
+  };
+  assert.deepEqual(named({ back: 'Rug', front: 'Borst links', sleeve: 'Mouw' }), [
+    '1001-01-T-shirt-P1-Rug + P2-Borst links',
+    '1001-01-T-shirt-P1-Rug + P2-Borst links',
+    '1001-01-T-shirt-P3-Mouw',
+  ]);
+  assert.equal(named({ back: 'a'.repeat(60), front: 'b'.repeat(60), sleeve: 'c' })?.[0], '1001-01-T-shirt-P1+P2');
+});
