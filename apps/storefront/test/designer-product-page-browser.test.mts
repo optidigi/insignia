@@ -134,7 +134,9 @@ for (const engine of [chromium, firefox]) {
     for (let attempt = 0; attempt < 2; attempt++) {
       await step(page, -1);
       await question.waitFor();
-      await designer(page).getByRole('button', { name: 'Keep editing', exact: true }).click();
+      // Another Back closes the question again, as Escape does; the design stays.
+      if (attempt) await step(page, -1);
+      else await designer(page).getByRole('button', { name: 'Keep editing', exact: true }).click();
       await question.waitFor({ state: 'detached' });
       assert.equal(await designer(page).locator('input[inputmode=numeric]:enabled').first().inputValue(), '4');
     }
@@ -143,6 +145,53 @@ for (const engine of [chromium, firefox]) {
     await designer(page).getByRole('button', { name: 'Close customization', exact: true }).click();
     await closed(page);
     await assertPageRestored(page);
+  });
+
+  for (const way of ['Close', 'Back', 'reload'] as const)
+    test(`${engine.name()}: a variant URL the theme writes late survives ${way}, without an extra Back step`, {
+      timeout: BROWSER_TEST_TIMEOUT_MS,
+    }, async (t) => {
+      const { page } = await fixture(t, engine);
+      await open(page);
+      // Dawn writes the URL once its section fetch is done, which can be after the Designer opened.
+      await page.evaluate(() => {
+        document.querySelector('insignia-buyer')?.setAttribute('data-shown-variant', '333');
+        history.replaceState({ theme: 'state' }, '', '/?variant=333');
+      });
+      await page.waitForFunction(() => history.state?.insigniaDesigner);
+      if (way === 'reload') {
+        await page.reload();
+        await page.waitForFunction(() => history.state && !history.state.insigniaDesigner);
+      } else {
+        if (way === 'Back') await step(page, -1);
+        else await designer(page).getByRole('button', { name: 'Close customizer', exact: true }).click();
+        await closed(page);
+        await assertPageRestored(page);
+        assert.equal(await page.locator('insignia-buyer').getAttribute('data-shown-variant'), '333');
+      }
+      await page.waitForURL(/\/\?variant=333$/);
+      await step(page, -1);
+      await left(page);
+    });
+
+  test(`${engine.name()}: Close right after the theme replaced the history state leaves no extra Back step`, {
+    timeout: BROWSER_TEST_TIMEOUT_MS,
+  }, async (t) => {
+    const { page } = await fixture(t, engine);
+    await open(page);
+    // In one task, so before the entry is read again.
+    await page.evaluate(() => {
+      history.replaceState({ theme: 'state' }, '', '/?variant=333');
+      document
+        .querySelector<HTMLIFrameElement>('dialog:modal > iframe')
+        ?.contentDocument?.querySelector<HTMLButtonElement>('button[aria-label="Close customizer"]')
+        ?.click();
+    });
+    await closed(page);
+    await page.waitForURL(/\/\?variant=333$/);
+    await assertPageRestored(page);
+    await step(page, -1);
+    await left(page);
   });
 
   test(`${engine.name()}: a page reloaded with the Designer open needs one Back to leave`, {
@@ -196,7 +245,7 @@ test('a fresh design starts with the variant and quantity of the product form', 
     ['<form action="/cart/add"><input name="id" value=""></form>', '0'],
   ] as const) {
     await page.evaluate((markup) => {
-      history.replaceState(null, '', '/?product');
+      history.replaceState({ theme: 'state' }, '', '/?product');
       document.body.innerHTML = `<main>${markup}<insignia-buyer product-id="111" country="US"></insignia-buyer></main>`;
     }, form);
     await open(page);

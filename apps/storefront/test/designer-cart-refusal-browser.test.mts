@@ -343,6 +343,12 @@ test('a sold-out add followed by two bot-checked cart reads is a stock refusal; 
     await page.keyboard.press('Enter');
     await page.waitForURL('**/cart', { timeout: 15_000 });
     assert.equal(addCalls(), 2, 'the next Add to cart dispatches the add again');
+    // Back from the cart returns to the product page itself; the Designer left no step of its own.
+    await page.goBack();
+    assert.equal(new URL(page.url()).pathname, '/');
+    assert.equal(await page.evaluate(() => !!history.state?.insigniaDesigner), false);
+    await page.goBack();
+    assert.equal(page.url(), 'about:blank');
   });
 });
 

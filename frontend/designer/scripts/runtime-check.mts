@@ -2715,6 +2715,10 @@ test('a new design starts with the product page variant and quantity, which are 
   // Another colour replaces the one from the page. Once the buyer enters a quantity, it is ordered beside it.
   const moved = designerReducer(started, { type: 'color-selected', color: 'white' });
   assert.deepEqual([moved.colorRows, moved.quantities], [['white'], { 'white:s': 3 }]);
+  const inWhite = designerReducer(createDesignerState(input), hint('white', 'm', 3));
+  const inBlack = designerReducer(inWhite, { type: 'color-selected', color: 'black' });
+  assert.deepEqual(inBlack.quantities, {}, 'black is not sold in M');
+  assert.deepEqual(designerReducer(inBlack, { type: 'color-selected', color: 'white' }).quantities, { 'white:m': 3 });
   const edited = designerReducer(started, { type: 'quantity-entered', color: 'black', size: 's', value: 4 });
   assert.deepEqual(designerReducer(edited, { type: 'color-selected', color: 'white' }).colorRows, ['black', 'white']);
   assert.deepEqual(designerReducer(edited, hint('white', 's', 1)).quantities, { 'black:s': 4 });

@@ -109,8 +109,8 @@ export interface DesignerState {
   quantities: Quantities;
   /** The product page's latest selection, which a new design starts with. */
   productPage: StartingSelection | null;
-  /** The quantities a new design started with. Until the buyer changes them they are no unsaved work. */
-  startingQuantities: Quantities;
+  /** What a new design started with; empty in a colour without the page's size. No unsaved work until the buyer changes it. */
+  startingQuantities: Quantities | null;
   productionChoices: Record<string, string>;
   colorRows: ColorId[];
   /** Baseline for dirty detection; the host owns its saved-design collection. */
@@ -261,7 +261,7 @@ export function createDesignerState(input: CreateDesignerStateInput): DesignerSt
     positionUndo: {},
     quantities: {},
     productPage: null,
-    startingQuantities: {},
+    startingQuantities: null,
     productionChoices: defaultProductionChoices(input.rules),
     colorRows: [input.color],
     baseline: null,
@@ -664,7 +664,7 @@ function isUntouchedDesign(state: DesignerState): boolean {
   return (
     state.step === 0 &&
     state.prints.length === 0 &&
-    quantitySignature(state.quantities) === quantitySignature(state.startingQuantities) &&
+    quantitySignature(state.quantities) === quantitySignature(state.startingQuantities ?? {}) &&
     state.colorRows.length === 1 &&
     state.editing === null &&
     state.baseline === null &&
@@ -675,9 +675,11 @@ function isUntouchedDesign(state: DesignerState): boolean {
 
 /** A new design whose quantity still is the one from the product page. */
 export function hasStartingQuantities(state: DesignerState): boolean {
-  const starting = quantitySignature(state.startingQuantities);
   return (
-    state.baseline === null && starting !== quantitySignature({}) && quantitySignature(state.quantities) === starting
+    state.baseline === null &&
+    state.startingQuantities !== null &&
+    state.colorRows.length === 1 &&
+    quantitySignature(state.quantities) === quantitySignature(state.startingQuantities)
   );
 }
 
@@ -730,7 +732,7 @@ export function hasDraftChanges(state: DesignerState): boolean {
           )
     : productionSignature(state.productionChoices) !== productionSignature(defaultProductionChoices(state.rules)) ||
         state.prints.length > 0 ||
-        ![quantitySignature({}), quantitySignature(state.startingQuantities)].includes(
+        ![quantitySignature({}), quantitySignature(state.startingQuantities ?? {})].includes(
           quantitySignature(state.quantities),
         );
 }
@@ -1025,7 +1027,7 @@ function startNewDesign(state: DesignerState): DesignerState {
     step: 0,
     prints: [],
     quantities: {},
-    startingQuantities: {},
+    startingQuantities: null,
     productionChoices: defaultProductionChoices(state.rules),
     colorRows: [state.color],
     editing: null,

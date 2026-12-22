@@ -16,9 +16,17 @@ let held = false;
 let removing = false;
 let navigation: (() => void) | undefined;
 let release: ReturnType<typeof setTimeout> | undefined;
+/** The URL of the page's own entry, and `history.length` just after adding the extra one. */
 let page = '';
+let length = 0;
+/** A theme may write its URL or state late (Dawn: `?variant=` after a fetch) and so onto the extra entry. */
+let latest: { url: string; state: unknown } | undefined;
+let watch: ReturnType<typeof setInterval> | undefined;
+/** No browser reports `replaceState` everywhere, so while the entry is held it is read this often. */
+const WATCH_MS = 200;
 
-const isEntry = (state: unknown) => !!state && typeof state === 'object' && KEY in state;
+const isEntry = (state: unknown): state is Record<string, unknown> =>
+  !!state && typeof state === 'object' && KEY in state;
 
 function push() {
   try {
@@ -26,16 +34,51 @@ function push() {
     // The theme's own state is kept: some themes read history.state outside popstate.
     const state: unknown = history.state;
     history.pushState({ ...(state && typeof state === 'object' ? state : {}), [KEY]: true }, '');
+    length = history.length;
     held = true;
+    clearInterval(watch);
+    watch = setInterval(note, WATCH_MS);
   } catch {
     // Safari refuses many entries in a short time: Back then leaves the page, as without this entry.
     held = false;
   }
 }
+/** Remembers what the theme wrote on the extra entry, and marks the entry again when that wiped the mark. */
+function note() {
+  // A longer history: the theme added an entry of its own on top.
+  if (!held || history.length !== length) return;
+  const state: unknown = history.state;
+  if (isEntry(state)) {
+    const { [KEY]: _, ...own } = state;
+    latest = { url: location.href, state: Object.keys(own).length ? own : null };
+    return;
+  }
+  latest = { url: location.href, state };
+  try {
+    history.replaceState({ ...(state && typeof state === 'object' ? state : {}), [KEY]: true }, '');
+  } catch {
+    // Safari's limit again: the next reading tries once more.
+  }
+}
+/** Back on the page's own entry: it takes over what the theme wrote on the extra one. */
+function carryOver() {
+  clearInterval(watch);
+  try {
+    if (latest && location.href === page) history.replaceState(latest.state, '', latest.url);
+  } catch {
+    // Safari's limit: the page keeps its earlier URL.
+  }
+  latest = undefined;
+}
 function remove() {
+  note();
   held = false;
   // The theme changed the history itself in the meantime: its entries are not ours to leave.
-  if (!isEntry(history.state)) return;
+  if (!isEntry(history.state)) {
+    clearInterval(watch);
+    latest = undefined;
+    return;
+  }
   removing = true;
   history.back();
 }
@@ -48,6 +91,7 @@ window.addEventListener(
     if (removing) {
       event.stopImmediatePropagation();
       removing = false;
+      carryOver();
       if (navigation) navigation();
       // Another modal took over meanwhile (a retry).
       else if (owners.size) push();
@@ -65,6 +109,7 @@ window.addEventListener(
     if (!held) return;
     held = false;
     if (location.href === page) event.stopImmediatePropagation();
+    carryOver();
     const close = [...owners.values()].at(-1);
     if (!close) return;
     // The Designer may ask about an unsaved design and stay open, so Back must keep working for it.

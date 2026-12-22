@@ -957,6 +957,80 @@ test('removing a customized line keeps keyboard focus in the cart, also after re
   assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
 });
 
+test('removing a customized line in a cart drawer outside any section never moves the page behind it', async (t) => {
+  const html = await renderTheme(t, null);
+  for (const drawerHeading of [true, false]) {
+    const page = await browserFixture(t);
+    let items = [101, 102].map((variant) => ({
+      product_id: variant,
+      variant_id: variant,
+      quantity: 1,
+      original_price: 1745,
+      properties: { _insignia_line_v3: v3Line({ validThroughDay: utcDay() + 2 }) },
+    }));
+    await page.route('**/cart.js', (route) => route.fulfill({ json: { items } }));
+    await page.route('**/cart/change.js', (route) => {
+      const { variant } = route.request().postDataJSON() as { variant: number };
+      items = items.filter((item) => item.variant_id !== variant);
+      return route.fulfill({ json: { items } });
+    });
+    await page.evaluate(
+      ({ markup, heading }) => {
+        document.body.insertAdjacentHTML(
+          'beforeend',
+          `<main style="height:5000px"><h1>Page behind</h1></main>
+          <cart-drawer style="position:fixed;inset:0 0 0 auto;width:300px;background:white"></cart-drawer>${markup}`,
+        );
+        const drawer = document.querySelector('cart-drawer')!;
+        let variants = [101, 102];
+        // The theme replaces everything in the drawer, its dialog and cart lines included.
+        const show = () => {
+          drawer.innerHTML = `<div role="dialog" aria-modal="true">${
+            variants.length
+              ? `<h2>Your cart</h2><cart-drawer-items><form action="/cart">${variants
+                  .map(
+                    (variant) =>
+                      `<div><a href="/products/x?variant=${variant}">Item ${variant}</a>` +
+                      `<button type="button" data-remove="${variant}">Remove</button></div>`,
+                  )
+                  .join('')}</form></cart-drawer-items>`
+              : heading
+                ? '<h2>Your cart is empty</h2>'
+                : '<p>Your cart is empty</p>'
+          }</div>`;
+        };
+        show();
+        drawer.addEventListener('click', async (event) => {
+          const variant = Number((event.target as HTMLElement).dataset.remove);
+          if (!variant) return;
+          await fetch('/cart/change.js', { method: 'POST', body: JSON.stringify({ variant }) });
+          variants = variants.filter((value) => value !== variant);
+          setTimeout(show, 300);
+        });
+        window.scrollTo(0, 2000);
+      },
+      { markup: html, heading: drawerHeading },
+    );
+    await page.locator('cart-drawer .insignia-cart-line-marker').first().waitFor();
+    const remove = async (variant: number) => {
+      const control = page.locator(`[data-remove="${variant}"]`);
+      await control.focus();
+      await page.waitForTimeout(500);
+      await page.keyboard.press('Enter');
+      await control.waitFor({ state: 'detached' });
+    };
+    await remove(101);
+    await page.waitForFunction(() => document.activeElement?.textContent === 'Item 102');
+    await remove(102);
+    if (drawerHeading) await page.waitForFunction(() => document.activeElement?.textContent === 'Your cart is empty');
+    else {
+      await page.waitForTimeout(500);
+      assert.equal(await page.evaluate(() => document.activeElement === document.body), true, 'no safe place');
+    }
+    assert.equal(await page.evaluate(() => window.scrollY), 2000);
+  }
+});
+
 test('a leftover cart quote without designed lines is cleared unless this tab has an unresolved Insignia write', async (t) => {
   const html = await renderTheme(t, null);
   for (const unresolved of [false, true]) {
