@@ -568,7 +568,12 @@ export default function MerchantHome({
         </s-section>
       );
     }
-    if (hideEmpty && panel.items.length === 0) return null;
+    // A store with set-up products may have orders that are not read yet; a new store has none to look for.
+    const lookingForOrders =
+      panel.lookingForOrders &&
+      (panel.items.length > 0 ||
+        (model.state === 'ready' && model.products.state === 'ready' && model.products.catalog === 'configured'));
+    if (hideEmpty && panel.items.length === 0 && !lookingForOrders) return null;
     let dateFormatter: Intl.DateTimeFormat;
     try {
       dateFormatter = new Intl.DateTimeFormat(formatLocale, {
@@ -602,7 +607,7 @@ export default function MerchantHome({
           ) : undefined
         }
       >
-        {panel.items.length > 0 && panel.lookingForOrders && (
+        {panel.items.length > 0 && lookingForOrders && (
           <s-box paddingInline="base" paddingBlock="small">
             <s-text color="subdued">{t('orders:empty.stillLooking')}</s-text>
           </s-box>
@@ -623,7 +628,7 @@ export default function MerchantHome({
             }
             action={nextAction}
           >
-            {t(panel.lookingForOrders ? 'orders:empty.stillLooking' : 'home:orders.emptyBody')}
+            {t(lookingForOrders ? 'orders:empty.stillLooking' : 'home:orders.emptyBody')}
           </EmptyState>
         ) : (
           <ul class="merchant-home__list">

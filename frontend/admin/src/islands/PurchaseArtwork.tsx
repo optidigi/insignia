@@ -496,9 +496,9 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
     }
     return false;
   }
-  /** Whether this read is the one now shown. */
-  async function load(clear = false): Promise<boolean> {
-    setCommandNotice(null);
+  /** Whether this read is the one now shown. `keepNotice` leaves the caller to replace the shown notice. */
+  async function load(clear = false, keepNotice = false): Promise<boolean> {
+    if (!keepNotice) setCommandNotice(null);
     activeRead.current?.abort();
     const controller = new AbortController();
     activeRead.current = controller;
@@ -543,7 +543,12 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
     const controller = new AbortController();
     const giveUpAt = Date.now() + CHECK_WAIT_MS;
     let timer: ReturnType<typeof setTimeout>;
+    let asking = false;
+    // A hidden tab does not ask; it asks once when it is shown again.
     const poll = async () => {
+      if (asking || document.hidden) return;
+      asking = true;
+      clearTimeout(timer);
       let pending = true;
       try {
         const answer = await authenticatedJson<{ pending: boolean }>(`${endpoint(purchaseId)}/reconcile`, {
@@ -556,13 +561,21 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
       }
       if (controller.signal.aborted) return;
       if (!pending) {
-        if (await load()) setCommandNotice('checked');
-      } else if (Date.now() >= giveUpAt) setCommandNotice('delayed');
+        // The notice stays mounted during the read, so that a screen reader hears its new text.
+        const read = await load(false, true);
+        if (!controller.signal.aborted) setCommandNotice(read ? 'checked' : null);
+        return;
+      }
+      asking = false;
+      if (Date.now() >= giveUpAt) setCommandNotice('delayed');
       else timer = setTimeout(() => void poll(), CHECK_POLL_MS);
     };
-    timer = setTimeout(() => void poll(), CHECK_POLL_MS);
+    const shown = () => void poll();
+    timer = setTimeout(shown, CHECK_POLL_MS);
+    document.addEventListener('visibilitychange', shown);
     return () => {
       controller.abort();
+      document.removeEventListener('visibilitychange', shown);
       clearTimeout(timer);
     };
   }, [commandNotice, purchaseId]);

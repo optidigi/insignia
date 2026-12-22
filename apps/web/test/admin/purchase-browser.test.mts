@@ -1225,8 +1225,12 @@ test('a requested update check says what happens and reads the order again once 
   let requests = 0;
   await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: current }));
   let pending = true;
+  let asked = 0;
   await page.route(`**/api/purchases/v1/${id}/reconcile`, (r) => {
-    if (r.request().method() === 'GET') return r.fulfill({ json: { pending } });
+    if (r.request().method() === 'GET') {
+      asked++;
+      return r.fulfill({ json: { pending } });
+    }
     requests++;
     assert.deepEqual(r.request().postDataJSON(), {});
     return r.fulfill({ status: 202, json: current });
@@ -1247,11 +1251,25 @@ test('a requested update check says what happens and reads the order again once 
   });
   assert.equal(await orderBadges(page).filter({ hasText: 'Canceled' }).count(), 0);
   current.cancelledAt = '2026-10-13T00:00:00.000Z';
+  // A hidden tab does not ask; it asks at once when it is shown again.
+  const hide = (hidden: boolean) =>
+    page.evaluate((value) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+  await hide(true);
+  await page.waitForTimeout(500);
+  const before = asked;
+  await page.waitForTimeout(6000);
+  assert.equal(asked, before);
+  const region = await page.locator('s-banner [role="status"]').filter({ hasText: 'Checking Shopify' }).elementHandle();
   pending = false;
+  await hide(false);
   await page
     .getByText('Check finished. This page shows the latest details Insignia has for this order.', { exact: true })
     .waitFor({ timeout: 10000 });
   await orderBadges(page).filter({ hasText: 'Canceled' }).waitFor();
+  assert.equal(await region?.evaluate((node) => node.isConnected), true, 'the live region stays mounted');
   assert.equal(requests, 1);
 });
 

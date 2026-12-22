@@ -102,6 +102,7 @@ async function openMerchantPage(
     saves?: unknown[];
     acknowledged?: GuideStep[];
     orders?: 'none' | 'test-only';
+    lookingForOrders?: true;
     locale?: string;
     /** The staff member's regional format, and whether App Bridge has it at once or after `answerRegional`. */
     regional?: { locale: string; arrives: 'early' | 'late' };
@@ -229,7 +230,12 @@ async function openMerchantPage(
   );
   await page.route(/\/api\/purchases\/v1\/statistics$/, (route) => route.fulfill({ json: statistics }));
   await page.route(/\/api\/purchases\/v1\?/, (route) =>
-    route.fulfill({ json: ordersPage(scenario.orders === 'test-only' ? [testOrder] : []) }),
+    route.fulfill({
+      json: {
+        ...ordersPage(scenario.orders === 'test-only' ? [testOrder] : []),
+        ...(scenario.lookingForOrders && { lookingForOrders: true }),
+      },
+    }),
   );
   // Registered last, so it answers before every route above.
   if (scenario.readDenied)
@@ -695,6 +701,23 @@ test('Home opens Shopify plan selection once per session when the store definiti
   await page.waitForTimeout(500);
   assert.deepEqual(await opened(page), []);
   await page.getByText('Review your plan', { exact: true }).waitFor();
+});
+
+test('Home says that recent orders are still looked for once the store has a setup, not to a new store', {
+  timeout: 30000,
+}, async (t) => {
+  const looking = (page: Page) =>
+    page.getByText('Still looking for recent orders. This can take a few minutes.', { exact: true });
+  const reinstalled = await openMerchantPage(t, '/admin/home', {
+    embed: 'available',
+    product: 'draft',
+    lookingForOrders: true,
+  });
+  await reinstalled.getByRole('heading', { name: 'Get started with Insignia' }).waitFor();
+  await looking(reinstalled).waitFor();
+  const fresh = await openMerchantPage(t, '/admin/home', { embed: 'available', lookingForOrders: true });
+  await fresh.getByRole('heading', { name: 'Get started with Insignia' }).waitFor();
+  assert.equal(await looking(fresh).count(), 0);
 });
 
 test('Home says when the current plan ends, what stops then, and links to choosing a plan again', {
