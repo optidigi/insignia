@@ -2,12 +2,14 @@
 
 This is the live checklist. The owner decides when to resubmit ([active assignment](state.md#active-assignment)); the last resubmission was on 30 November 2026. [Deployed identities](state.md#deployed-identities) has the live releases. Earlier rounds are in the [review evidence through 16 December](../history/shopify-review-through-2026-12-16.md).
 
+**On hold since 22 December** until the release that opens [every market and currency](state.md#active-assignment) is live. That release changes the listing text, the install requirements and the reviewer instructions. Only step 1 can be done before it.
+
 **Left to do:**
-1. **Owner, first:** complete the protected customer data request in the Dev Dashboard (a draft on 20 December). Shopify doesn't take it while the app is in review.
-2. **Owner:** paste the private v8 instructions into Shopify ([instructions](#private-reviewer-instructions)).
-3. **Owner:** in the Partner Dashboard, check the emergency contact and the listing. The listing should say that the store currency must be USD or EUR, and that customers in the store's primary Market can buy customized products. If an old approval for `read_all_orders` is still there, give it back.
-4. **Owner:** verify reviewer-equivalent login and walk through Admin and storefront from an independent session.
-5. **Owner:** review the evidence and resubmit in the Partner Dashboard ([release record](#release-record)).
+1. **Owner, now or later:** complete the protected customer data request in the Dev Dashboard (a draft on 20 December). Shopify doesn't take it while the app is in review.
+2. **Owner, after the release:** paste the new private instructions into Shopify ([instructions](#private-reviewer-instructions)). Don't use v8: it describes country limits that the release removes.
+3. **Owner, after the release:** in the Partner Dashboard, check the emergency contact, the listing text and the install requirements. The new text for both comes with the release. If an old approval for `read_all_orders` is still there, give it back.
+4. **Owner, after the release:** verify reviewer-equivalent login and walk through Admin and storefront from an independent session.
+5. **Owner, after the release:** review the evidence and resubmit in the Partner Dashboard ([release record](#release-record)).
 
 ## 9 December review feedback
 
@@ -132,8 +134,8 @@ including the storefront password in a private window, and corrected where they 
 The [final round](../history/delivery-2026-12-21.md#final-test-round-after-the-fixes) followed them once more and reworded one step.
 The [last recheck](../history/delivery-2026-12-21.md#last-recheck-before-the-resubmission) followed them again on a new store and added
 where the buyer sees the price. The result is the private v8 text, outside Git, and the
-[last short round](../history/delivery-2026-12-21.md#last-short-round-and-the-cart-box-on-horizon) followed that text without changes. The owner still needs to paste it into Shopify and
-resubmit. Opening the Shopify admin with a reviewer's own login remains unverified; the November
+[last short round](../history/delivery-2026-12-21.md#last-short-round-and-the-cart-box-on-horizon) followed that text without changes. A new version replaces it after the release that opens every market
+and currency. Opening the Shopify admin with a reviewer's own login remains unverified; the November
 rehearsal did that with the instructions saved in Shopify at that time.
 
 ## Other review items
