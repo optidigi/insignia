@@ -14,10 +14,6 @@
     "viewInShopify": "In Shopify ansehen",
     "selectAllShown": "Alle auf dieser Seite angezeigten Produkte auswählen",
     "selectProduct": "{{productName}} auswählen",
-    "copySetupAccessible": "Konfiguration von einem anderen Produkt übernehmen",
-    "copySetup": "Konfiguration übernehmen von …",
-    "copySetupProOnly": "Konfiguration übernehmen von … (Insignia Pro)",
-    "copySetupAccessibleProOnly": "Konfiguration von einem anderen Produkt übernehmen (Insignia Pro)",
     "seePlansInBilling": "Tarife unter Abrechnung ansehen",
     "downloadSummary": "Übersicht herunterladen",
     "previewCustomization": "Produktanpassung in der Vorschau ansehen",
@@ -25,7 +21,6 @@
     "clearSelection": "Auswahl aufheben",
     "firstPage": "Erste Seite",
     "showAll": "Alle Produkte anzeigen",
-    "clearFilter": "Konfigurationsfilter löschen",
     "keepSearching": "Weitersuchen"
   },
   "selection": {
@@ -41,7 +36,6 @@
   },
   "configuration": {
     "all": "Alle",
-    "notConfigured": "Nicht konfiguriert",
     "draft": "Entwurf",
     "published": "Veröffentlicht",
     "unavailable": "Nicht verfügbar"
@@ -83,12 +77,11 @@
   },
   "empty": {
     "noneOnPage": "Keine Produkte gefunden",
-    "changeFilterOrPage": "Ändern Sie den Konfigurationsfilter oder prüfen Sie eine andere Seite.",
     "returnFirstOrSearch": "Gehen Sie zur ersten Seite zurück oder suchen Sie erneut.",
     "changeProductSearch": "Suchen Sie nach einem anderen Produktnamen oder löschen Sie die Suche.",
     "noProductsFound": "Keine Produkte gefunden",
-    "noProductsYet": "Noch keine Produkte",
-    "addInShopify": "Fügen Sie ein Produkt in Shopify hinzu. Kehren Sie dann hierher zurück, um die Produktanpassung einzurichten.",
-    "laterPagesMayMatch": "Passende Produkte können auf späteren Seiten stehen. Suchen Sie weiter, um den Rest Ihres Katalogs zu prüfen."
+    "noProductsYet": "Noch keine Produkte konfiguriert",
+    "laterPagesMayMatch": "Passende Produkte können auf späteren Seiten stehen. Suchen Sie weiter, um Ihre übrigen Produkte zu prüfen.",
+    "productAdded": "Das Produkt wurde zu Shopify hinzugefügt. Es erscheint hier, sobald Sie es konfigurieren."
   }
 }

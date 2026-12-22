@@ -43,7 +43,13 @@ test('the Products list marks the Free product and products shoppers cannot see 
             status: 'DRAFT',
             configurationSummary: published,
           },
-          { ...product, id: 'gid://shopify/Product/302', title: 'Old cap', status: 'ARCHIVED' },
+          {
+            ...product,
+            id: 'gid://shopify/Product/302',
+            title: 'Old cap',
+            status: 'ARCHIVED',
+            configurationSummary: { state: 'draft', methods: [], locations: [] },
+          },
         ],
         nextCursor: null,
       },
@@ -99,7 +105,7 @@ test('the Products list marks the Free product and products shoppers cannot see 
 });
 
 // The page's own way to set up a product: Shopify's picker, then the editor a row click opens.
-test('the Products list opens the picked product, and lets a store without products add one', {
+test('the Products list opens the picked product, also from its empty state', {
   timeout: 30000,
 }, async (t) => {
   const f = await fixture(t, { billing: {} });
@@ -108,22 +114,9 @@ test('the Products list opens the picked product, and lets a store without produ
   let products = [{ ...product, id: 'gid://shopify/Product/300', title: 'Plain tee' }];
   await f.page.addInitScript(() => {
     const host = window as unknown as {
-      shopify: { resourcePicker?: unknown; intents?: unknown };
+      shopify: { resourcePicker?: unknown };
       pickerCalls: unknown[];
       answerPicker: (selection?: { id: string }[]) => void;
-      createCalls: string[];
-      finishCreation: (code: string) => void;
-    };
-    host.createCalls = [];
-    host.shopify.intents = {
-      invoke: async (intent: string) => {
-        host.createCalls.push(intent);
-        return {
-          complete: new Promise((resolve) => {
-            host.finishCreation = (code) => resolve({ code });
-          }),
-        };
-      },
     };
     host.pickerCalls = [];
     host.shopify.resourcePicker = (options: unknown) => {
@@ -197,17 +190,62 @@ test('the Products list opens the picked product, and lets a store without produ
   await f.page.getByRole('link', { name: 'Plain tee' }).waitFor();
   await configure.waitFor({ state: 'detached' });
 
-  newActionsAllowed = true;
+  // Nothing is set up yet: one short sentence, and the same button in the page itself.
   products = [];
+  await f.page.goto(`${f.base}/admin/products?locale=en`);
+  const empty = f.page.locator('s-empty-state');
+  await f.page.getByText('No products set up yet', { exact: true }).waitFor();
+  await f.page.waitForLoadState('networkidle');
+  assert.equal(await empty.locator('s-button').count(), 0, 'without a plan there is nothing to start');
+  newActionsAllowed = true;
+  await f.page.goto(`${f.base}/admin/products?locale=en`);
+  await configure.waitFor();
+  assert.equal(await configure.count(), 1);
+  assert.equal(await empty.getByRole('button', { name: 'Configure product' }).count(), 1);
+  await empty.getByRole('button', { name: 'Configure product' }).click();
+  await answer([{ id: 'gid://shopify/Product/111' }]);
+  await f.page.waitForURL((url) => url.pathname === '/admin/products/111/config');
+});
+
+type Creation = { createCalls: string[]; finishCreation: (result: unknown) => void };
+test('without Shopify’s picker the empty Products list adds a product and leads on to its editor', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t);
+  await f.page.addInitScript(() => {
+    const host = window as unknown as { shopify: { intents?: unknown } } & Creation;
+    host.createCalls = [];
+    host.shopify.intents = {
+      invoke: async (intent: string) => {
+        host.createCalls.push(intent);
+        return {
+          complete: new Promise((resolve) => {
+            host.finishCreation = resolve;
+          }),
+        };
+      },
+    };
+  });
+  await f.page.route('**/api/admin/products?*', (route) => route.fulfill({ json: { products: [], nextCursor: null } }));
   await f.page.goto(`${f.base}/admin/products?locale=en`);
   const add = f.page.locator('s-empty-state s-button', { hasText: 'Add product' });
   await add.waitFor();
-  assert.equal(await configure.count(), 0);
   await add.click();
-  assert.deepEqual(await f.page.evaluate(() => (window as unknown as { createCalls: string[] }).createCalls), [
+  assert.deepEqual(await f.page.evaluate(() => (window as unknown as Creation).createCalls), [
     'create:shopify/Product',
   ]);
-  products = [{ ...product, id: 'gid://shopify/Product/300', title: 'Plain tee' }];
-  await f.page.evaluate(() => (window as unknown as { finishCreation: (code: string) => void }).finishCreation('ok'));
-  await f.page.getByRole('link', { name: 'Plain tee' }).waitFor();
+  const finish = (result: unknown) =>
+    f.page.evaluate((value) => (window as unknown as Creation).finishCreation(value), result);
+  await finish({ code: 'closed' });
+  await add.and(f.page.locator(':not([loading])')).waitFor();
+  assert.equal(await f.page.locator('s-banner[tone="success"]').count(), 0);
+
+  // Shopify does not promise the new product's ID; without it the page still says what happened.
+  await add.click();
+  await finish({ code: 'ok' });
+  await f.page.locator('s-banner[tone="success"]', { hasText: 'The product was added to Shopify' }).waitFor();
+
+  await add.click();
+  await finish({ code: 'ok', data: { id: 'gid://shopify/Product/222' } });
+  await f.page.waitForURL((url) => url.pathname === '/admin/products/222/config');
 });

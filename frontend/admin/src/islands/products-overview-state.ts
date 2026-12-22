@@ -1,7 +1,7 @@
 import type { CatalogProduct } from '../shared/admin-view.js';
 
 export type ProductPage = { products: CatalogProduct[]; nextCursor: string | null };
-export type ConfigurationFilter = 'all' | 'not_configured' | 'draft' | 'published' | 'unavailable';
+export type ConfigurationFilter = 'all' | 'draft' | 'published';
 type ProductNotice = 'preview-failed' | 'summary-download-failed';
 type CatalogState =
   { kind: 'loading'; page?: ProductPage } | { kind: 'ready'; page: ProductPage } | { kind: 'error'; denied: boolean };
@@ -88,13 +88,4 @@ export function productsReducer(state: ProductsState, event: ProductsEvent): Pro
     case 'page-hidden':
       return { ...state, request: event.request, catalog: { kind: 'loading' }, selectedIds: [], selectionNotice: null };
   }
-}
-
-/** The list shows Shopify's variant total; without it, a truncated vector only proves more than were read. */
-export function productVariantCount(product: CatalogProduct): { count: number; atLeast: boolean } {
-  if (product.variantsCount)
-    return { count: product.variantsCount.count, atLeast: product.variantsCount.precision === 'AT_LEAST' };
-  return product.variantsTruncated
-    ? { count: product.variants.length + 1, atLeast: true }
-    : { count: product.variants.length, atLeast: false };
 }

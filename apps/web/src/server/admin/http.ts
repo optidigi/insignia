@@ -23,9 +23,15 @@ import { isStopping, RESTART_WAIT_MS, runPublication } from '../publication-drai
 import { SelectedEditPermissionError, SelectedSetupAuthorityError } from '../selected-product.ts';
 import { selectedMediaUrlsValid } from '../selected-product-media-urls.ts';
 import { AdminAuthenticationBusyError, type AdminAuthenticationOptions, AdminRecoveryAuthorityError } from './auth.ts';
-import { CatalogQueryError } from './catalog-query.ts';
 import { configStage, timeConfigRequest } from './config-timing.ts';
-import type { AdminActor, AdminServices, CatalogProduct, CommandOutcome, ConfigRejectionAction } from './contracts.js';
+import type {
+  AdminActor,
+  AdminServices,
+  CatalogProduct,
+  CommandOutcome,
+  ConfigRejectionAction,
+  ConfigurationFilter,
+} from './contracts.js';
 import { MethodAuthorizationError, MethodCurrencyConflictError } from './methods.ts';
 import { publicationStage, timePublication } from './publication-timing.ts';
 import { requestCorrelationId } from './request-context.ts';
@@ -39,6 +45,9 @@ export type AdminRoute =
   | { kind: 'methods' }
   | { kind: 'method'; methodId: string }
   | { kind: 'signing' };
+const PRODUCT_NUMBER = /^[1-9][0-9]{0,19}$/;
+const isConfigurationFilter = (value: string | null): value is ConfigurationFilter | null =>
+  value === null || value === 'configured' || value === 'draft' || value === 'published';
 const PRODUCT_ID = /^gid:\/\/shopify\/Product\/[1-9][0-9]*$/;
 const CONFIG_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const VERSION = /^(0|[1-9][0-9]{0,18})$/;
@@ -570,12 +579,11 @@ async function handleAuthenticatedAdminRequest(
         const limit = Number(url.searchParams.get('limit') ?? '20');
         if (
           query.length > 100 ||
-          (cursor && cursor.length > (cursor.startsWith('selected-catalog-v1:') ? 1024 : 512)) ||
+          (cursor && (configuration === null ? cursor.length > 512 : !PRODUCT_NUMBER.test(cursor))) ||
           !Number.isInteger(limit) ||
           limit < 1 ||
           limit > 20 ||
-          (configuration !== null &&
-            !['all', 'not_configured', 'draft', 'published', 'unavailable'].includes(configuration))
+          !isConfigurationFilter(configuration)
         )
           return adminJson(422, { error: 'Invalid search' });
         return adminJson(
@@ -585,9 +593,7 @@ async function handleAuthenticatedAdminRequest(
               query,
               cursor,
               limit,
-              ...(configuration
-                ? { configuration: configuration as import('./catalog-query.js').ProductConfigurationFilter }
-                : {}),
+              ...(configuration ? { configuration } : {}),
             }),
           ),
         );
@@ -834,7 +840,6 @@ async function handleAuthenticatedAdminRequest(
         error: 'Current setup authority required',
         ...(error instanceof SelectedEditPermissionError ? { code: EDIT_PERMISSION_REQUIRED } : {}),
       });
-    if (error instanceof CatalogQueryError) return adminJson(error.status, { error: error.message });
     if (error instanceof MethodCurrencyConflictError) return adminJson(409, { error: error.message });
     if (error instanceof MethodAuthorizationError)
       return adminJson(403, { error: 'Current tenant installation required' });

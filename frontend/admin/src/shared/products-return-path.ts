@@ -2,7 +2,7 @@ const productsPath = '/admin/products';
 const maxProductCursorLength = 1024;
 const maxProductCursorTrail = 40;
 const maxReturnPathLength = 2048;
-const configurationStates = ['not_configured', 'draft', 'published', 'unavailable'];
+const configurationStates = ['draft', 'published'];
 
 export function isProductCursorStack(value: unknown): value is (string | null)[] {
   return (

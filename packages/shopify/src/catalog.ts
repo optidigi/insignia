@@ -30,7 +30,8 @@ export class CatalogReadError extends Error {
 export interface CatalogTransport {
   read<T>(operation: CatalogOperation, variables: Record<string, unknown>): Promise<T>;
 }
-export type CatalogOperation = 'list' | 'detail' | 'variants' | 'currency' | 'availability' | 'identity' | 'presence';
+export type CatalogOperation =
+  'list' | 'detail' | 'variants' | 'currency' | 'availability' | 'identity' | 'presence' | 'rows' | 'search';
 /** A product's identity and the shop's current currency, read together (#713). `product` is null when
  * this shop has no such product. */
 export type CatalogProductIdentity = { product: { id: string; title?: string } | null; shopCurrency: string };
@@ -48,7 +49,7 @@ export type CatalogProduct = {
     image: CatalogImage | null;
   }[];
   variantsTruncated: boolean;
-  /** Shopify's whole-product variant count (list reads only); AT_LEAST means the count is a lower bound. */
+  /** Shopify's whole-product variant count (list and row reads only); AT_LEAST means the count is a lower bound. */
   variantsCount?: { count: number; precision: 'EXACT' | 'AT_LEAST' };
   tags?: string[];
   collections?: { id: string; title: string }[];
@@ -125,6 +126,12 @@ const identityQuery = 'query M5001ProductIdentity($id: ID!) { product(id: $id) {
 // below a single query's limit.
 const presenceQuery =
   'query M5945ProductPresence($ids: [ID!]!) { shop { id } nodes(ids: $ids) { ... on Product { id } } }';
+// The configured-products list knows its product ids. Rows ask for what a table row shows and no nested connection;
+// search asks for scalars only, so it can read a larger batch.
+const rowsQuery =
+  'query InsigniaProductRows($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { id title status featuredMedia { preview { image { id url altText width height } } } variantsCount { count precision } } } }';
+const searchQuery =
+  'query InsigniaProductSearch($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { id title vendor productType tags } } }';
 const productGid = /^gid:\/\/shopify\/Product\/[1-9][0-9]*$/;
 const variantGid = /^gid:\/\/shopify\/ProductVariant\/[1-9][0-9]*$/;
 
@@ -290,13 +297,63 @@ function project(value: RawProduct, maxVariants = 8): CatalogProduct {
   };
 }
 
+/** Case and accents do not matter in a search. */
+const searchable = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+
 // Admin 2026-10 Product.variants is a connection; 250 plus hasNextPage bounds support.
 // https://shopify.dev/docs/api/admin-graphql/2026-10/objects/Product
 const availabilityQuery = `query InsigniaAvailabilityProduct($id: ID!) {
   product(id: $id) { id status variants(first: 250) { nodes { id } pageInfo { hasNextPage } } }
 }`;
 export function createCatalogReader(transport: CatalogTransport) {
+  /** One node per product number, in order; null for a product this shop does not have. */
+  async function byNumber<T extends { id: string }>(
+    operation: 'rows' | 'search',
+    productNumbers: readonly string[],
+    max: number,
+  ): Promise<(T | null)[]> {
+    if (
+      productNumbers.length > max ||
+      productNumbers.some((number) => !/^[1-9][0-9]{0,19}$/.test(number)) ||
+      new Set(productNumbers).size !== productNumbers.length
+    )
+      throw new Error('Invalid product numbers');
+    if (!productNumbers.length) return [];
+    const ids = productNumbers.map((number) => `gid://shopify/Product/${number}`);
+    const nodes = (await transport.read<{ nodes: (T | null)[] }>(operation, { ids }))?.nodes;
+    if (
+      !Array.isArray(nodes) ||
+      nodes.length !== ids.length ||
+      nodes.some((node, index) => node !== null && node?.id !== ids[index])
+    )
+      throw new CatalogReadError('invalid_shape', 'Invalid catalog products');
+    return nodes;
+  }
   return {
+    /** Table rows for up to 20 product numbers, in order, without variants. A deleted product is left out. */
+    async rows(productNumbers: readonly string[]): Promise<CatalogProduct[]> {
+      const nodes = await byNumber<Omit<RawProduct, 'variants'>>('rows', productNumbers, 20);
+      return nodes.flatMap((node) =>
+        node ? [project({ ...node, variants: { nodes: [], pageInfo: { hasNextPage: true } } })] : [],
+      );
+    },
+    /** Which of up to 100 product numbers have every word in their title, vendor, type or tags. */
+    async matching(productNumbers: readonly string[], query: string): Promise<Set<string>> {
+      const words = searchable(query).split(/\s+/).filter(Boolean);
+      const nodes = await byNumber<{ id: string; title: string; vendor: string; productType: string; tags: string[] }>(
+        'search',
+        productNumbers,
+        100,
+      );
+      return new Set(
+        productNumbers.filter((_, index) => {
+          const node = nodes[index];
+          if (!node) return false;
+          const text = searchable([node.title, node.vendor, node.productType, ...node.tags].join('\n'));
+          return words.every((word) => text.includes(word));
+        }),
+      );
+    },
     async availabilityProduct(
       productId: string,
     ): Promise<{ id: string; status: CatalogProduct['status']; variantIds: string[] } | null> {
@@ -494,7 +551,11 @@ export function createCatalogTransport(input: {
                   ? identityQuery
                   : operation === 'presence'
                     ? presenceQuery
-                    : currencyQuery;
+                    : operation === 'rows'
+                      ? rowsQuery
+                      : operation === 'search'
+                        ? searchQuery
+                        : currencyQuery;
       let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
       return withAdminDeadline(
         async (signal) => {

@@ -15,13 +15,9 @@ function DestinationImage({ url }: { url?: string }) {
 export default function PlacementCopyDestinations({
   products,
   total,
-  busy,
-  onChange,
 }: {
   products: Pick<PlacementProduct, 'id' | 'title' | 'images'>[];
   total: number;
-  busy: boolean;
-  onChange?: () => void;
 }) {
   const { t: translateUi, formatLocale } = useAdminLocale();
   const [query, setQuery] = useState('');
@@ -59,11 +55,6 @@ export default function PlacementCopyDestinations({
             formattedCount: new Intl.NumberFormat(formatLocale).format(total),
           })}
         </s-text>
-        {onChange && (
-          <s-button variant="tertiary" disabled={busy} onClick={onChange}>
-            {translateUi('editor:placementCopyDestinations.changeProducts')}
-          </s-button>
-        )}
       </div>
       {products.length <= 3 ? (
         list

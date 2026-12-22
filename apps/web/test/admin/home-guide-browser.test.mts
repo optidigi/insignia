@@ -92,8 +92,6 @@ async function openMerchantPage(
   scenario: {
     embed: Embed;
     product?: 'not_configured' | 'draft' | 'published';
-    /** The only published product is not on the first catalog page. */
-    publishedBeyondFirstPage?: boolean;
     /** The database-only setup-status read is unavailable. */
     setupStatusFails?: boolean;
     /** The setup-status read never answers. */
@@ -197,9 +195,10 @@ async function openMerchantPage(
     if (scenario.products === 'hang') return;
     if (scenario.products === 'fail') return route.fulfill({ status: 503, json: { error: 'Products unavailable' } });
     const state = scenario.product ?? 'not_configured';
-    return scenario.publishedBeyondFirstPage
-      ? route.fulfill({ json: { products: [product('not_configured')], nextCursor: 'page-2' } })
-      : route.fulfill({ json: { products: [product(state)], nextCursor: null } });
+    const drafts = new URL(route.request().url()).searchParams.get('configuration') === 'draft';
+    return route.fulfill({
+      json: { products: !drafts || state === 'draft' ? [product(state)] : [], nextCursor: null },
+    });
   });
   // Publication comes from Insignia's database, not from paging the Shopify catalog.
   await page.route(/\/api\/admin\/setup-status$/, (route) =>
@@ -454,7 +453,6 @@ test('a published product beyond the first catalog page still ticks the product 
   const page = await openMerchantPage(t, '/admin/home', {
     embed: 'available',
     product: 'published',
-    publishedBeyondFirstPage: true,
   });
   await page.getByText('1 of 3 complete', { exact: true }).waitFor();
   assert.equal(await stepCheckbox(page, 'Complete: product setup (detected from your store)').isChecked(), true);
@@ -570,31 +568,34 @@ test('Mark as done is not offered before the store can be tested', { timeout: 30
   assert.equal(await page.getByRole('button', { name: 'Mark as done', exact: true }).count(), 0);
 });
 
-test('Home reads publication from the database-only setup status and never pages the catalog for it', {
+test('Home reads its newest drafts, and asks for the store’s products only when nothing is set up', {
   timeout: 30000,
 }, async (t) => {
-  const page = await openMerchantPage(t, '/admin/home', { embed: 'active', product: 'published' });
-  const catalog: string[] = [];
-  page.on('request', (request) => {
-    if (new URL(request.url()).pathname === '/api/admin/products') catalog.push(request.url());
-  });
-  await page.getByText('2 of 3 complete', { exact: true }).waitFor();
-  await page.reload();
-  await page.getByText('2 of 3 complete', { exact: true }).waitFor();
-  assert.deepEqual(
-    catalog.filter((url) => new URL(url).search !== ''),
-    [],
-    'no filtered catalog read',
-  );
+  for (const [product, expected] of [
+    ['published', ['?configuration=draft&limit=3']],
+    ['draft', ['?configuration=draft&limit=3']],
+    ['not_configured', ['?configuration=draft&limit=3', '?limit=1']],
+  ] as const) {
+    const page = await openMerchantPage(t, '/admin/home', { embed: 'active', product });
+    const settled = page.getByText(product === 'published' ? '2 of 3 complete' : '1 of 3 complete', { exact: true });
+    await settled.waitFor();
+    const reads: string[] = [];
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === '/api/admin/products') reads.push(url.search);
+    });
+    await page.reload();
+    await settled.waitFor();
+    assert.deepEqual(reads, expected, product);
+  }
 });
 
-test('an unanswered setup status never ticks the product step beyond what the first page proves', {
+test('an unanswered setup status never ticks the product step', {
   timeout: 30000,
 }, async (t) => {
   const page = await openMerchantPage(t, '/admin/home', {
     embed: 'available',
     product: 'published',
-    publishedBeyondFirstPage: true,
     setupStatusFails: true,
   });
   await page.getByText('0 of 3 complete', { exact: true }).waitFor();

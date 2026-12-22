@@ -1959,14 +1959,16 @@ test('the products list disables Copy setup with an Insignia Pro hint only when 
             imageUrl: null,
             variants: [],
             variantsTruncated: false,
-            configurationSummary: { state: 'not_configured' },
+            configurationSummary: { state: 'draft', methods: [], locations: [] },
           },
         ],
         nextCursor: null,
       },
     }),
   );
-  const copy = page.locator('.resource-selection-desktop button.admin-action-chip', { hasText: 'Copy setup from…' });
+  const copy = page.locator('.resource-selection-desktop button.admin-action-chip', {
+    hasText: 'Copy setup to products',
+  });
   const mobile = page.locator('#products-mobile-selection-actions s-button');
   const link = page.locator('.resource-selection-desktop s-button[href="/admin/settings/billing"]');
   const open = async () => {
@@ -1981,8 +1983,8 @@ test('the products list disables Copy setup with an Insignia Pro hint only when 
   // Free or Standard: disabled, names Insignia Pro, links to Billing; the mobile menu says the same.
   await open();
   assert.equal(await copy.isDisabled(), true);
-  assert.equal(await copy.getAttribute('aria-label'), 'Copy setup from another product (Insignia Pro)');
-  assert.equal(await copy.innerText(), 'Copy setup from… (Insignia Pro)');
+  assert.equal(await copy.getAttribute('aria-label'), 'Copy setup to products (Insignia Pro)');
+  assert.equal(await copy.innerText(), 'Copy setup to products (Insignia Pro)');
   assert.equal(await link.innerText(), 'See plans in Billing');
   const items = await mobile.evaluateAll((buttons) =>
     buttons.map((button) => ({
@@ -1992,7 +1994,7 @@ test('the products list disables Copy setup with an Insignia Pro hint only when 
     })),
   );
   assert.deepEqual(items.slice(0, 2), [
-    { text: 'Copy setup from another product (Insignia Pro)', disabled: true, href: null },
+    { text: 'Copy setup to products (Insignia Pro)', disabled: true, href: null },
     { text: 'See plans in Billing', disabled: false, href: '/admin/settings/billing' },
   ]);
 
@@ -2007,7 +2009,7 @@ test('the products list disables Copy setup with an Insignia Pro hint only when 
   billing = { productionTools: true, logoLater: true };
   await open();
   assert.equal(await copy.isEnabled(), true);
-  assert.equal(await copy.getAttribute('aria-label'), 'Copy setup from another product');
+  assert.equal(await copy.getAttribute('aria-label'), 'Copy setup to products');
   assert.equal(await link.count(), 0);
   assert.equal(await mobile.filter({ hasText: '(Insignia Pro)' }).count(), 0);
 });

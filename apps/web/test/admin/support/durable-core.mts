@@ -225,6 +225,7 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
     },
     configs: {
       summaries: unexpected,
+      listProducts: unexpected,
       hasPublished: unexpected,
       listSelectedForMethod: async () => [],
       createConfig: unexpected,

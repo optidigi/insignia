@@ -28,18 +28,8 @@ export function installSelectedProductActions(canCopy: () => boolean = () => tru
   const copy = (event: Event) => {
     if (disposed || open || !canCopy() || !(event instanceof CustomEvent)) return;
     const value: unknown = event.detail;
-    if (
-      !value ||
-      typeof value !== 'object' ||
-      !('targetIds' in value) ||
-      !Array.isArray(value.targetIds) ||
-      !value.targetIds.length ||
-      value.targetIds.length > 100 ||
-      !value.targetIds.every(productId) ||
-      new Set(value.targetIds).size !== value.targetIds.length
-    )
-      return;
-    const targetIds: string[] = value.targetIds;
+    if (!value || typeof value !== 'object' || !('productId' in value) || !productId(value.productId)) return;
+    const sourceId = value.productId;
     const origin = document.activeElement;
     open = true;
     const ports = createSelectedProductCopyPorts({ storage });
@@ -47,7 +37,7 @@ export function installSelectedProductActions(canCopy: () => boolean = () => tru
       <AdminLocaleProvider controller={getAdminLocaleController(document)}>
         <PlacementSetupCopyDialog
           ports={ports}
-          targetIds={targetIds}
+          sourceId={sourceId}
           onClose={() => {
             open = false;
             render(null, mount);

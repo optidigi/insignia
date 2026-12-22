@@ -18,6 +18,19 @@ root.open = (value, target, features) => {
   }
   return openOriginal(value, target, features);
 };
+/** The demo catalog knows no saved setups, so the setup filter of the products read is applied here. */
+function configuredProducts(payload: unknown, configuration: string | null): unknown {
+  if (!configuration || !payload || typeof payload !== 'object' || !('products' in payload)) return payload;
+  const products = payload.products as { configurationSummary?: { state: string } }[];
+  return {
+    ...payload,
+    products: products.filter(({ configurationSummary }) =>
+      configuration === 'configured'
+        ? configurationSummary?.state !== 'not_configured'
+        : configurationSummary?.state === configuration,
+    ),
+  };
+}
 function requestUrl(input: RequestInfo | URL): URL | null {
   try {
     if (input instanceof Request) return new URL(input.url, location.href);
@@ -99,7 +112,10 @@ root.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Respo
     if (signal?.aborted) throw error;
     return response;
   }
-  const transformed = overlayPlacementProductSummaries(payload, readPlacementSetupExample());
+  const transformed = configuredProducts(
+    overlayPlacementProductSummaries(payload, readPlacementSetupExample()),
+    url.searchParams.get('configuration'),
+  );
   if (transformed === payload) return response;
 
   const headers = new Headers(response.headers);

@@ -2,31 +2,27 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { homeProductsFromResponse } from '../../src/shared/merchant-home-source.ts';
 
-const product = (state: string) => ({
-  id: 'gid://shopify/Product/15464675246464',
-  title: 'Organic cotton T-shirt',
-  imageUrl: null,
-  configurationSummary: { state },
+const drafts = (...ids: string[]) => ({
+  products: ids.map((id) => ({ id, title: 'Organic cotton T-shirt', imageUrl: null })),
+  nextCursor: null,
 });
-test('Home only shows first-use onboarding when the unfiltered product result establishes absence', () => {
-  assert.equal(homeProductsFromResponse({ products: [], nextCursor: null }).catalog, 'no-products');
-  assert.equal(
-    homeProductsFromResponse({ products: [product('not_configured')], nextCursor: 'more' }).catalog,
-    'unknown',
-  );
-  assert.equal(
-    homeProductsFromResponse({ products: [product('not_configured')], nextCursor: null }).catalog,
-    'unconfigured',
-  );
+test('Home only shows first-use onboarding when absence is established', () => {
+  const catalog = (published?: boolean, storeHasProducts?: boolean) =>
+    homeProductsFromResponse(drafts(), published, storeHasProducts).catalog;
+  assert.equal(catalog(false, false), 'no-products');
+  assert.equal(catalog(false, true), 'unconfigured');
+  assert.equal(catalog(true), 'configured');
+  assert.equal(catalog(undefined), 'unknown');
+  assert.equal(catalog(false), 'unknown');
 });
 
-test('published configuration does not masquerade as an unpublished product draft', () => {
-  const result = homeProductsFromResponse({ products: [product('published')], nextCursor: null });
+test('Home lists drafts, and says nothing about publication while that is unknown', () => {
+  const result = homeProductsFromResponse(drafts('gid://shopify/Product/42'), undefined, undefined);
   assert.equal(result.catalog, 'configured');
-  assert.deepEqual(result.drafts, []);
-  assert.throws(() =>
-    homeProductsFromResponse({ products: [{ ...product('draft'), id: 'other-shop-path' }], nextCursor: null }),
-  );
+  assert.equal(result.drafts[0]?.href, '/admin/products/42/config');
+  assert.equal('hasPublishedProduct' in result, false);
+  assert.equal(homeProductsFromResponse(drafts(), true, undefined).hasPublishedProduct, true);
+  assert.throws(() => homeProductsFromResponse(drafts('other-shop-path'), false, false));
 });
 
 test('theme guidance asks to enable the one storefront embed and never treats unknown as absent', async () => {

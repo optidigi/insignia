@@ -440,7 +440,6 @@
   "placementCopyDestinations": {
     "noDestinationProductsMatchYourSearch": "Aucun produit de destination ne correspond à votre recherche.",
     "destinationProducts": "Produits de destination",
-    "changeProducts": "Modifier les produits",
     "searchDestinationProducts": "Rechercher des produits de destination",
     "previousDestinationProducts": "Produits de destination précédents",
     "nextDestinationProducts": "Produits de destination suivants",
@@ -581,7 +580,6 @@
     "loadingProducts": "Chargement des produits",
     "productsCouldNotBeLoaded": "Impossible de charger les produits",
     "tryAgain": "Réessayer",
-    "fromCurrentDraft": "Depuis · Brouillon actuel",
     "previousProducts": "Produits précédents",
     "nextProducts": "Produits suivants",
     "existingSetupsAreProtected": "Les configurations existantes sont préservées.",
@@ -601,31 +599,22 @@
       "setupCopied": "Configuration copiée",
       "copyNeedsAttention": "La copie nécessite votre attention",
       "copySetupToProducts": "Copier la configuration vers des produits",
-      "chooseSourceSetup": "Choisir une configuration source",
       "checkSourceSetup": "Vérifier la configuration source",
       "addViewFirst": "Ajouter d’abord une vue"
     },
     "search": {
       "destinationProducts": "Rechercher des produits de destination",
-      "sourceSetups": "Rechercher des configurations source",
-      "productsPlaceholder": "Rechercher des produits",
-      "savedSetupsPlaceholder": "Rechercher des configurations enregistrées"
+      "productsPlaceholder": "Rechercher des produits"
     },
     "selection": {
       "targetProducts": "Produits de destination",
-      "sourceSetups": "Configurations source",
-      "useSetupFrom": "Utiliser la configuration de {{productName}}",
       "removeFromSelection": "Retirer {{productName}} de la sélection",
-      "selectedAsDestination": "Sélectionné comme destination",
       "showAll": "Tout afficher",
       "destinationCount_one": "Vers · {{formattedCount}} produit sélectionné",
       "destinationCount_other": "Vers · {{formattedCount}} produits sélectionnés",
-      "sourceCount_one": "Depuis · {{formattedCount}} configuration",
-      "sourceCount_other": "Depuis · {{formattedCount}} configurations",
       "showSelected_one": "Afficher la sélection ({{formattedCount}})",
       "showSelected_other": "Afficher la sélection ({{formattedCount}})",
       "destinationCount_many": "Vers · {{formattedCount}} produits sélectionnés",
-      "sourceCount_many": "Depuis · {{formattedCount}} configurations",
       "showSelected_many": "Afficher la sélection ({{formattedCount}})"
     },
     "status": {
@@ -641,11 +630,9 @@
       "noMatchesFound": "Aucun résultat",
       "noProductsSelected": "Aucun produit sélectionné",
       "noOtherProducts": "Aucun autre produit",
-      "noSetupsToCopy": "Aucune configuration à copier",
       "tryAnotherSearch": "Essayez une autre recherche.",
       "showAllProducts": "Affichez tous les produits pour choisir les destinations.",
-      "addProductFirst": "Ajoutez d’abord un produit à votre catalogue.",
-      "saveSetupFirst": "Enregistrez d’abord une configuration de produit avec au moins une vue."
+      "addProductFirst": "Ajoutez d’abord un produit à votre catalogue."
     },
     "counts": {
       "product_one": "{{formattedCount}} produit",

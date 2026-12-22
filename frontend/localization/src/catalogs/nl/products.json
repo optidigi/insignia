@@ -14,10 +14,6 @@
     "viewInShopify": "Bekijken in Shopify",
     "selectAllShown": "Alle getoonde Shopify-producten op deze pagina selecteren",
     "selectProduct": "{{productName}} selecteren",
-    "copySetupAccessible": "Configuratie van een ander product kopiëren",
-    "copySetup": "Configuratie kopiëren van…",
-    "copySetupProOnly": "Configuratie kopiëren van… (Insignia Pro)",
-    "copySetupAccessibleProOnly": "Configuratie van een ander product kopiëren (Insignia Pro)",
     "seePlansInBilling": "Abonnementen bekijken bij Facturering",
     "downloadSummary": "Overzicht downloaden",
     "previewCustomization": "Voorbeeld van personalisatie bekijken",
@@ -25,7 +21,6 @@
     "clearSelection": "Selectie wissen",
     "firstPage": "Eerste pagina",
     "showAll": "Alle producten weergeven",
-    "clearFilter": "Configuratiefilter wissen",
     "keepSearching": "Verder zoeken"
   },
   "selection": {
@@ -41,7 +36,6 @@
   },
   "configuration": {
     "all": "Alle",
-    "notConfigured": "Niet geconfigureerd",
     "draft": "Concept",
     "published": "Gepubliceerd",
     "unavailable": "Niet beschikbaar"
@@ -83,12 +77,11 @@
   },
   "empty": {
     "noneOnPage": "Geen producten gevonden",
-    "changeFilterOrPage": "Wijzig het configuratiefilter of bekijk een andere pagina.",
     "returnFirstOrSearch": "Ga terug naar de eerste pagina of probeer een andere zoekopdracht.",
     "changeProductSearch": "Probeer een andere productnaam of wis je zoekopdracht.",
     "noProductsFound": "Geen producten gevonden",
-    "noProductsYet": "Nog geen producten",
-    "addInShopify": "Voeg een product toe in Shopify en kom daarna terug om de personalisatie in te stellen.",
-    "laterPagesMayMatch": "Er kunnen overeenkomende producten op volgende pagina's staan. Zoek verder om de rest van je catalogus te bekijken."
+    "noProductsYet": "Nog geen producten geconfigureerd",
+    "laterPagesMayMatch": "Er kunnen overeenkomende producten op volgende pagina's staan. Zoek verder om de rest van je producten te bekijken.",
+    "productAdded": "Het product is toegevoegd aan Shopify. Het verschijnt hier zodra je het configureert."
   }
 }

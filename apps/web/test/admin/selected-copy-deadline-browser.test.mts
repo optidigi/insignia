@@ -84,152 +84,87 @@ test('built Copy action discovers twenty products within its deadline and hydrat
   assert.equal(f.mutations.length, 0);
 });
 
-test('overview-selected targets hydrate alongside the chosen saved source before complete review', {
+test('the Products list copies the saved setup of the selected product to products chosen from the whole catalog', {
   timeout: 30000,
 }, async (t) => {
   const f = await fixture(t);
-  const targetId = 'gid://shopify/Product/222';
-  const reads: string[] = [];
-  await f.page.route('**/api/admin/products?*', (route) =>
-    route.fulfill({
-      json: {
-        products: [
-          { ...product, configurationSummary: { state: 'draft', methods: ['Printing'], locations: ['Right chest'] } },
-          { ...product, id: 'gid://shopify/Product/333' },
-          {
-            ...product,
-            id: targetId,
-            title: 'Overview target',
-            configurationSummary: { state: 'not_configured', methods: [], locations: [] },
-          },
-        ],
-        nextCursor: null,
-      },
-    }),
-  );
-  await f.page.route('**/api/admin/products/*/config', async (route) => {
-    assert.equal(route.request().method(), 'GET');
-    reads.push(new URL(route.request().url()).pathname);
-    await route.fulfill({
-      json: route.request().url().includes('/222/')
-        ? { product: { ...product, id: targetId, title: 'Overview target' }, config: null }
-        : f.view(),
-    });
-  });
-  await f.page.goto(`${f.base}/admin/products?locale=en`);
-  await f.page.waitForFunction(() => !!document.querySelector('[data-selected-product-actions]'));
-  await f.page.evaluate(
-    (id) => document.dispatchEvent(new CustomEvent('insignia:copy-product-setup', { detail: { targetIds: [id] } })),
-    targetId,
-  );
-  const dialog = f.page.locator('s-modal').filter({ has: f.page.locator('.placement-setup-copy') });
-  const savedSource = dialog.locator('s-clickable').first();
-  await savedSource.waitFor({ state: 'attached' });
-  assert.equal(reads.length, 0);
-  assert.match((await savedSource.getAttribute('accessibilitylabel')) ?? '', /#111/);
-  await savedSource.evaluate((button: HTMLElement) => button.click());
-  await dialog.locator('.placement-setup-copy__review').waitFor();
-  await f.page.waitForFunction(
-    () =>
-      !document
-        .querySelector('s-modal .placement-setup-copy__review')
-        ?.closest('s-modal')
-        ?.querySelector('s-button[slot="primary-action"]')
-        ?.hasAttribute('disabled'),
-  );
-  assert.deepEqual(reads.sort(), ['/api/admin/products/111/config', '/api/admin/products/222/config']);
-  assert.ok((await dialog.innerText()).includes('Front'));
-  assert.ok((await dialog.innerText()).includes('Overview target'));
-  assert.ok((await dialog.innerText()).includes(`${product.title} · #111`));
-  assert.equal(f.mutations.length, 0);
-});
-
-test('saved source view choices survive removing a blocked target and returning through the chooser', {
-  timeout: 30000,
-}, async (t) => {
-  const f = await fixture(t);
+  const target = 'gid://shopify/Product/222';
   const view = f.view();
   assert.ok(view.config);
   const draft = MerchantDraftSchema.parse(view.config.draft);
   assert.ok(draft.selectedSetup);
-  const front = draft.selectedSetup.product.views[0];
-  assert.ok(front);
+  const front = required(draft.selectedSetup.product.views[0]);
   draft.selectedSetup.product.views.push({ ...front, id: 'back', name: 'Back', placements: [] });
-  const target = 'gid://shopify/Product/222',
-    blocked = 'gid://shopify/Product/333';
-  await f.page.route('**/api/admin/products?*', (route) =>
-    route.fulfill({
+  const configured = {
+    ...product,
+    configurationSummary: { state: 'draft', methods: ['Printing'], locations: ['Right chest'] },
+  };
+  const reads: string[] = [];
+  await f.page.route('**/api/admin/products?*', (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    return route.fulfill({
       json: {
-        products: [
-          product,
-          {
-            ...product,
-            id: target,
-            title: 'Empty target',
-            configurationSummary: { state: 'not_configured', methods: [], locations: [] },
-          },
-          {
-            ...product,
-            id: blocked,
-            title: 'Blocked target',
-            configurationSummary: { state: 'published', methods: ['Printing'], locations: ['Right chest'] },
-          },
-        ],
+        products: query.has('configuration')
+          ? [configured]
+          : [
+              configured,
+              {
+                ...product,
+                id: target,
+                title: 'Empty target',
+                configurationSummary: { state: 'not_configured', methods: [], locations: [] },
+              },
+            ],
         nextCursor: null,
       },
-    }),
-  );
+    });
+  });
+  let unavailable = true;
   await f.page.route('**/api/admin/products/*/config', (route) => {
     assert.equal(route.request().method(), 'GET');
-    const id = new URL(route.request().url()).pathname.split('/').at(-2);
+    const id = required(new URL(route.request().url()).pathname.split('/').at(-2));
+    reads.push(id);
+    if (unavailable) return route.fulfill({ status: 503, json: { error: 'Unavailable' } });
     return route.fulfill({
       json:
         id === '222'
           ? { product: { ...product, id: target, title: 'Empty target' }, config: null }
-          : {
-              product: { ...product, ...(id === '333' ? { id: blocked, title: 'Blocked target' } : {}) },
-              config: { ...view.config, draft },
-            },
+          : { product, config: { ...view.config, draft } },
     });
   });
   await f.page.goto(`${f.base}/admin/products?locale=en`);
-  await f.page.waitForFunction(() => !!document.querySelector('[data-selected-product-actions]'));
-  await f.page.evaluate(
-    (targetIds) =>
-      document.dispatchEvent(
-        new CustomEvent('insignia:copy-product-setup', {
-          detail: { targetIds },
-        }),
-      ),
-    [target, blocked],
-  );
+  await f.page.getByRole('checkbox', { name: `Select ${product.title}` }).click();
+  await f.page.getByRole('button', { name: 'Copy setup to products' }).click();
   const dialog = f.page.locator('s-modal').filter({ has: f.page.locator('.placement-setup-copy') });
-  await dialog
-    .locator('s-clickable')
-    .first()
-    .evaluate((button: HTMLElement) => button.click());
+  // A source that cannot be read is said, and can be read again.
+  await dialog.locator('s-banner[tone="critical"]').waitFor({ state: 'attached' });
+  unavailable = false;
+  await dialog.locator('s-banner[tone="critical"] s-button').evaluate((button: HTMLElement) => button.click());
+  const checkbox = dialog.locator('s-checkbox[name="targetProducts"]');
+  await checkbox.waitFor({ state: 'attached' });
+  assert.equal(await checkbox.getAttribute('label'), 'Empty target', 'the source is not a destination');
+  assert.deepEqual(reads, ['111', '111'], 'no destination is read before it is chosen');
+  assert.match(await dialog.innerText(), /From · Saved draft/);
+  const set = (locator: typeof checkbox, checked: boolean) =>
+    locator.evaluate((element: HTMLElementTagNameMap['s-checkbox'], value) => {
+      element.checked = value;
+      element.dispatchEvent(new Event('change', { bubbles: true }));
+    }, checked);
+  const press = (slot: string) =>
+    dialog.locator(`s-button[slot="${slot}"]`).evaluate((button: HTMLElement) => button.click());
+  await set(checkbox, true);
+  await press('primary-action');
+  await dialog.locator('.placement-setup-copy__review').waitFor();
   const back = dialog.locator('s-checkbox[name="copySetupViews"]').nth(1);
   await back.waitFor({ state: 'attached' });
-  await back.evaluate((checkbox: HTMLElementTagNameMap['s-checkbox']) => {
-    checkbox.checked = false;
-    checkbox.dispatchEvent(new Event('change', { bubbles: true }));
-  });
-  assert.equal(await back.evaluate((checkbox: HTMLElementTagNameMap['s-checkbox']) => checkbox.checked), false);
-  const rehydrated = f.page.waitForResponse((response) => response.url().includes('/products/111/config'));
-  await dialog.locator('.placement-setup-copy__blocker s-button').evaluate((button: HTMLElement) => button.click());
-  await rehydrated;
+  const text = await dialog.innerText();
+  for (const shown of ['Front', 'Empty target', product.title]) assert.ok(text.includes(shown), shown);
+  await set(back, false);
+  await press('secondary-actions');
+  await dialog.locator('.placement-setup-copy__chooser').waitFor();
+  await press('primary-action');
   await dialog.locator('.placement-setup-copy__review').waitFor();
-  await f.page.waitForFunction(
-    () => !document.querySelector('s-modal .placement-setup-copy')?.getAttribute('aria-busy')?.includes('true'),
-  );
-  assert.equal(await back.evaluate((checkbox: HTMLElementTagNameMap['s-checkbox']) => checkbox.checked), false);
-  await dialog.locator('s-button[slot="secondary-actions"]').evaluate((button: HTMLElement) => button.click());
-  await dialog
-    .locator('s-clickable')
-    .first()
-    .evaluate((button: HTMLElement) => button.click());
-  await dialog.locator('.placement-setup-copy__review').waitFor();
-  assert.equal(await back.evaluate((checkbox: HTMLElementTagNameMap['s-checkbox']) => checkbox.checked), false);
+  assert.equal(await back.evaluate((element: HTMLElementTagNameMap['s-checkbox']) => element.checked), false);
   assert.equal(f.mutations.length, 0);
 });
 

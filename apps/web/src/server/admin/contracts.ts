@@ -13,6 +13,15 @@ import type { SigningOwnerAction } from './signing-owner-action.js';
 export type { CatalogProduct, CommandOutcome, ConfigView } from '../../shared/admin-view.js';
 /** The configuration command a 422 rejected; 'command' when the request named none validly. */
 export type ConfigRejectionAction = import('@insignia/observability').AdminConfigAction;
+export type ConfigurationFilter = 'configured' | 'draft' | 'published';
+/** `configuration` lists the shop's own setups; without it the list is the store's whole Shopify catalog. */
+export type CatalogListInput = {
+  query: string;
+  /** From the previous page of the same list: a product number for setups, Shopify's cursor for the catalog. */
+  cursor: string | null;
+  limit: number;
+  configuration?: ConfigurationFilter;
+};
 export interface AdminActor {
   shop: string;
   shopId: string;
@@ -131,7 +140,7 @@ export interface AdminServices {
   catalog: {
     list(
       actor: AdminActor,
-      input: import('./catalog-query.js').CatalogListInput,
+      input: CatalogListInput,
     ): Promise<{ products: CatalogProduct[]; nextCursor: string | null }>;
     get(actor: AdminActor, productId: string): Promise<CatalogProduct | null>;
     /** One light read of the product's identity and the shop currency, for draft save and create (#713). */

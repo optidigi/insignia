@@ -14,10 +14,6 @@
     "viewInShopify": "Ouvrir dans Shopify",
     "selectAllShown": "Sélectionner tous les produits affichés sur cette page",
     "selectProduct": "Sélectionner {{productName}}",
-    "copySetupAccessible": "Copier la configuration d’un autre produit",
-    "copySetup": "Copier une configuration depuis…",
-    "copySetupProOnly": "Copier une configuration depuis… (Insignia Pro)",
-    "copySetupAccessibleProOnly": "Copier la configuration d’un autre produit (Insignia Pro)",
     "seePlansInBilling": "Voir les forfaits dans Facturation",
     "downloadSummary": "Télécharger le récapitulatif",
     "previewCustomization": "Prévisualiser la personnalisation",
@@ -25,7 +21,6 @@
     "clearSelection": "Effacer la sélection",
     "firstPage": "Première page",
     "showAll": "Afficher tous les produits",
-    "clearFilter": "Effacer le filtre de configuration",
     "keepSearching": "Continuer la recherche"
   },
   "selection": {
@@ -42,7 +37,6 @@
   },
   "configuration": {
     "all": "Tous",
-    "notConfigured": "Non configuré",
     "draft": "Brouillon",
     "published": "Publié",
     "unavailable": "Indisponible"
@@ -85,12 +79,11 @@
   },
   "empty": {
     "noneOnPage": "Aucun produit trouvé",
-    "changeFilterOrPage": "Modifiez le filtre de configuration ou consultez une autre page.",
     "returnFirstOrSearch": "Retournez à la première page ou lancez une autre recherche.",
     "changeProductSearch": "Essayez un autre nom de produit ou effacez votre recherche.",
     "noProductsFound": "Aucun produit trouvé",
-    "noProductsYet": "Aucun produit pour le moment",
-    "addInShopify": "Ajoutez un produit dans Shopify, puis revenez ici pour configurer sa personnalisation.",
-    "laterPagesMayMatch": "Des produits correspondants peuvent se trouver sur les pages suivantes. Continuez la recherche pour parcourir le reste de votre catalogue."
+    "noProductsYet": "Aucun produit configuré pour le moment",
+    "laterPagesMayMatch": "Des produits correspondants peuvent se trouver sur les pages suivantes. Continuez la recherche pour parcourir le reste de vos produits.",
+    "productAdded": "Le produit a été ajouté à Shopify. Il apparaîtra ici dès que vous l’aurez configuré."
   }
 }

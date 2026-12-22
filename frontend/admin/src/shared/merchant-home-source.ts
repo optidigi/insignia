@@ -20,44 +20,45 @@ const productsSchema = z.object({
         id: z.string().regex(/^gid:\/\/shopify\/Product\/[1-9][0-9]*$/),
         title: z.string().min(1).max(512),
         imageUrl: z.string().nullable().optional(),
-        configurationSummary: z.object({ state: z.enum(['not_configured', 'draft', 'published']) }).optional(),
       }),
     )
     .max(100),
   nextCursor: z.string().nullable(),
 });
 type ReadyProducts = Extract<HomeProductsPanel, { state: 'ready' }>;
-/** The first title-sorted page cannot establish store-wide configuration absence when more pages exist. */
-export function homeProductsFromResponse(input: unknown): ReadyProducts {
+/** Whether a page of products holds any, or a later page may. */
+export function homeHasProducts(input: unknown): boolean {
   const page = productsSchema.parse(input);
-  const configured = page.products.some(
-    (p) => p.configurationSummary?.state === 'draft' || p.configurationSummary?.state === 'published',
-  );
-  const fullyKnown = page.nextCursor === null && page.products.every((p) => p.configurationSummary !== undefined);
+  return page.products.length > 0 || page.nextCursor !== null;
+}
+/**
+ * Home's products from the newest drafts, whether any product is published, and whether the store has products at
+ * all. An unanswered fact is undefined and never establishes absence.
+ */
+export function homeProductsFromResponse(
+  input: unknown,
+  hasPublishedProduct: boolean | undefined,
+  storeHasProducts: boolean | undefined,
+): ReadyProducts {
+  const page = productsSchema.parse(input);
   return {
     state: 'ready',
-    catalog: configured
-      ? 'configured'
-      : !fullyKnown
-        ? 'unknown'
-        : page.products.length === 0
-          ? 'no-products'
-          : 'unconfigured',
-    drafts: page.products
-      .filter((p) => p.configurationSummary?.state === 'draft')
-      .slice(0, 3)
-      .map((p) => ({
-        id: p.id,
-        title: p.title,
-        href: `/admin/products/${p.id.split('/').at(-1)}/config`,
-        ...(p.imageUrl?.startsWith('https://') ? { thumbnail: p.imageUrl } : {}),
-      })),
+    catalog:
+      homeHasProducts(input) || hasPublishedProduct
+        ? 'configured'
+        : hasPublishedProduct === undefined || storeHasProducts === undefined
+          ? 'unknown'
+          : storeHasProducts
+            ? 'unconfigured'
+            : 'no-products',
+    drafts: page.products.slice(0, 3).map((p) => ({
+      id: p.id,
+      title: p.title,
+      href: `/admin/products/${p.id.split('/').at(-1)}/config`,
+      ...(p.imageUrl?.startsWith('https://') ? { thumbnail: p.imageUrl } : {}),
+    })),
     canConfigure: true,
-    ...(page.products.some((p) => p.configurationSummary?.state === 'published')
-      ? { hasPublishedProduct: true }
-      : fullyKnown
-        ? { hasPublishedProduct: false }
-        : {}),
+    ...(hasPublishedProduct === undefined ? {} : { hasPublishedProduct }),
   };
 }
 

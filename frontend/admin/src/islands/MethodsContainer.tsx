@@ -13,11 +13,7 @@ const productSchema = z.object({
   id: z.string().regex(/^gid:\/\/shopify\/Product\/[1-9][0-9]*$/),
   title: z.string(),
   imageUrl: z.string().nullable(),
-  tags: z.array(z.string()),
-  collections: z.array(z.object({ id: z.string(), title: z.string() })),
-  collectionsTruncated: z.boolean(),
-  configurationSummary: z.object({ state: z.enum(['not_configured', 'draft', 'published']) }),
-  methodSetup: methodProductSchema.shape.setup.optional(),
+  methodSetup: methodProductSchema.shape.setup,
 });
 const productPage = z.object({ products: z.array(productSchema), nextCursor: z.string().nullable() });
 type Ready = {
@@ -89,28 +85,25 @@ function MethodsContainer() {
       const methodCurrencies = Object.fromEntries(
         catalog.methods.flatMap((method) => (method.currency ? [[method.configuration.id, method.currency]] : [])),
       );
-      // Product setups give each method's usage counts; every product can add any library method.
+      // Only products with a setup use a method; every product can add any library method.
       const products: MethodProduct[] = [];
       const cursors = new Set<string>();
       const productIds = new Set<string>();
       let cursor: string | null = null;
       do {
-        const query = new URLSearchParams();
+        const query = new URLSearchParams({ configuration: 'configured' });
         if (cursor) query.set('cursor', cursor);
         const page = productPage.parse(await read(`/api/admin/products?${query}`));
         for (const item of page.products) {
           if (productIds.has(item.id)) throw new Error('Product catalog changed during pagination');
           productIds.add(item.id);
-          if (item.configurationSummary.state !== 'not_configured' && item.methodSetup === undefined)
-            throw new Error('Product method setup unavailable');
           products.push({
             id: item.id,
             title: item.title,
             configurationProductId: item.id.replace('gid://shopify/Product/', ''),
             image: item.imageUrl ?? '',
-            tags: item.tags,
-            collections: item.collections,
-            setup: item.methodSetup ?? [],
+            tags: [],
+            setup: item.methodSetup,
           });
         }
         cursor = page.nextCursor;
@@ -119,6 +112,7 @@ function MethodsContainer() {
         if (cursor) cursors.add(cursor);
       } while (cursor);
       if (!current()) return;
+      products.sort((a, b) => a.title.localeCompare(b.title));
       const canEdit = catalog.canEdit;
       setState({
         kind: 'ready',

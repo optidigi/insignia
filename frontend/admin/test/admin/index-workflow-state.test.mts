@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { initialOrdersState, ordersReducer } from '../../src/islands/orders-overview-state.ts';
-import {
-  initialProductsState,
-  productsReducer,
-  productVariantCount,
-} from '../../src/islands/products-overview-state.ts';
+import { initialProductsState, productsReducer } from '../../src/islands/products-overview-state.ts';
+import { productConfigurationCsv, productVariantCount } from '../../src/shared/product-configuration-export.ts';
 
 test('Products search and paging clear page selection and ignore an old result', () => {
   const initial = {
@@ -106,4 +103,8 @@ test('Products show the Shopify variant count instead of the bounded variant vec
   // Without Shopify's count a truncated vector only proves more than the variants that were read.
   assert.deepEqual(productVariantCount({ ...base, variantsTruncated: true }), { count: 9, atLeast: true });
   assert.deepEqual(productVariantCount({ ...base, variants: variants.slice(0, 3) }), { count: 3, atLeast: false });
+  const summary = productConfigurationCsv([
+    { ...base, variants: [], variantsTruncated: true, variantsCount: { count: 42, precision: 'EXACT' } },
+  ]);
+  assert.match(summary, /"42","No"/, 'the downloaded summary gives the same total');
 });

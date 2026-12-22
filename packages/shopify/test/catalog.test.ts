@@ -650,3 +650,67 @@ describe('#945 product presence read', () => {
     );
   });
 });
+
+describe('configured products by number', () => {
+  const nodes = [
+    {
+      id: 'gid://shopify/Product/101',
+      title: 'Crème Hoodie',
+      status: 'ARCHIVED',
+      vendor: 'Acme',
+      productType: 'Sweaters',
+      tags: ['winter'],
+      featuredMedia: null,
+      variantsCount: { count: 42, precision: 'EXACT' },
+    },
+    null,
+  ];
+  const bodies: { query: string; variables: Record<string, unknown> }[] = [];
+  const reader = (data: unknown) =>
+    createCatalogReader(
+      createCatalogTransport({
+        shop: 'example.myshopify.com',
+        accessToken: 'synthetic',
+        fetchImpl: async (_url, init) => {
+          bodies.push(JSON.parse(String(init?.body)));
+          return new Response(JSON.stringify({ data }));
+        },
+      }),
+    );
+  it('reads rows in one request without nested connections and leaves a deleted product out', async () => {
+    bodies.length = 0;
+    const rows = await reader({ nodes }).rows(['101', '102']);
+    expect(rows).toEqual([
+      {
+        id: 'gid://shopify/Product/101',
+        title: 'Crème Hoodie',
+        status: 'ARCHIVED',
+        image: null,
+        variants: [],
+        variantsTruncated: true,
+        variantsCount: { count: 42, precision: 'EXACT' },
+        tags: ['winter'],
+      },
+    ]);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]?.variables).toEqual({ ids: ['gid://shopify/Product/101', 'gid://shopify/Product/102'] });
+    expect(bodies[0]?.query).not.toMatch(/first:/);
+    expect(await reader({ nodes }).rows([])).toEqual([]);
+    expect(bodies, 'nothing to read, no request').toHaveLength(1);
+  });
+  it('matches every word in title, vendor, type or tags, whatever the case or accents', async () => {
+    for (const query of ['hoodie', 'CREME hood', 'acme winter', 'crème sweaters'])
+      expect([...(await reader({ nodes }).matching(['101', '102'], query))], query).toEqual(['101']);
+    for (const query of ['polo', 'hoodie polo'])
+      expect([...(await reader({ nodes }).matching(['101', '102'], query))], query).toEqual([]);
+  });
+  it('refuses a short, reordered or foreign answer and an unbounded request', async () => {
+    await expect(reader({ nodes: [null] }).rows(['101', '102'])).rejects.toThrow('Invalid catalog products');
+    await expect(reader({ nodes: [...nodes].reverse() }).rows(['101', '102'])).rejects.toThrow(
+      'Invalid catalog products',
+    );
+    await expect(reader({ nodes: [] }).rows(Array.from({ length: 21 }, (_, i) => String(i + 1)))).rejects.toThrow(
+      'Invalid product numbers',
+    );
+  });
+});

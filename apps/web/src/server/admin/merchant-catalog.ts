@@ -4,9 +4,8 @@ import {
   createCatalogTransport,
   type CatalogProduct as ShopifyCatalogProduct,
 } from '@insignia/shopify';
-import { type CatalogListInput, filteredCatalogPage } from './catalog-query.js';
-import type { AdminActor, CatalogProduct } from './contracts.js';
-import { productSummary } from './product-summary.js';
+import type { AdminActor, CatalogListInput, CatalogProduct } from './contracts.js';
+import { productSummary } from './product-summary.ts';
 import type { StaffSessions } from './staff-session.ts';
 
 function project(value: ShopifyCatalogProduct): CatalogProduct {
@@ -45,7 +44,7 @@ function project(value: ShopifyCatalogProduct): CatalogProduct {
 /** Reads the store's products with the actor's own online grant, between two checks of the installation. */
 export function createMerchantCatalog(
   { active, grant }: Pick<StaffSessions, 'active' | 'grant'>,
-  configs: Pick<DurableCore['configs'], 'summaries'>,
+  configs: Pick<DurableCore['configs'], 'summaries' | 'listProducts'>,
 ) {
   const reader = (actor: AdminActor) =>
     createCatalogReader(createCatalogTransport({ shop: actor.shop, accessToken: grant(actor).accessToken }));
@@ -56,29 +55,55 @@ export function createMerchantCatalog(
     await active(actor);
     return found;
   }
+  /** A search reads at most this many batches of 100 setups per request; its cursor continues after them. */
+  const searchBatches = 5;
+  /** The next setups that match, by product number, from Insignia's own records. */
+  async function configuredPage(actor: AdminActor, { query, cursor, limit, configuration }: CatalogListInput) {
+    const state = configuration === 'draft' || configuration === 'published' ? configuration : undefined;
+    const size = query ? 100 : limit;
+    const numbers: string[] = [];
+    let after = cursor;
+    let more = true;
+    for (let batch = 0; batch < searchBatches && more && numbers.length < limit; batch++) {
+      await active(actor);
+      const found = await configs.listProducts(actor.tenantShopId, { state, after, limit: size + 1 });
+      more = found.length > size;
+      const scanned = found.slice(0, size);
+      const matching = query ? await reader(actor).matching(scanned, query) : null;
+      for (const number of scanned) {
+        if (numbers.length === limit) {
+          more = true;
+          break;
+        }
+        after = number;
+        if (!matching || matching.has(number)) numbers.push(number);
+      }
+    }
+    return { numbers, nextCursor: more ? after : null };
+  }
+  async function withSummaries(actor: AdminActor, products: ShopifyCatalogProduct[]) {
+    await active(actor);
+    const number = (product: ShopifyCatalogProduct) => product.id.split('/').at(-1)!;
+    const summaries = await configs.summaries(actor.tenantShopId, products.map(number));
+    await active(actor);
+    const byProduct = new Map(summaries.map((summary) => [summary.productId, summary]));
+    return products.map((item) => productSummary(project(item), byProduct.get(number(item))));
+  }
   return {
+    /** With `configuration`, the products that have a setup, newest setup first; without, the store's whole catalog. */
     async list(actor: AdminActor, input: CatalogListInput) {
-      return filteredCatalogPage(
-        `${actor.tenantShopId}:${actor.installationGeneration}`,
-        input,
-        async (cursor, limit) => {
-          await active(actor);
-          const result = await reader(actor).list({ search: input.query, after: cursor ?? undefined, first: limit });
-          await active(actor);
-          const summaries = await configs.summaries(
-            actor.tenantShopId,
-            result.products.map((product) => product.id.split('/').at(-1)!),
-          );
-          await active(actor);
-          const byProduct = new Map(summaries.map((summary) => [summary.productId, summary]));
-          return {
-            products: result.products.map((product) =>
-              productSummary(project(product), byProduct.get(product.id.split('/').at(-1)!)),
-            ),
-            nextCursor: result.nextCursor,
-          };
-        },
-      );
+      if (input.configuration) {
+        const { numbers, nextCursor } = await configuredPage(actor, input);
+        await active(actor);
+        return { products: await withSummaries(actor, await reader(actor).rows(numbers)), nextCursor };
+      }
+      await active(actor);
+      const page = await reader(actor).list({
+        search: input.query,
+        after: input.cursor ?? undefined,
+        first: input.limit,
+      });
+      return { products: await withSummaries(actor, page.products), nextCursor: page.nextCursor };
     },
     product,
     async get(actor: AdminActor, productId: string) {

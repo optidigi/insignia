@@ -14,10 +14,6 @@
     "viewInShopify": "View in Shopify",
     "selectAllShown": "Select all shown products on this page",
     "selectProduct": "Select {{productName}}",
-    "copySetupAccessible": "Copy setup from another product",
-    "copySetup": "Copy setup from…",
-    "copySetupProOnly": "Copy setup from… (Insignia Pro)",
-    "copySetupAccessibleProOnly": "Copy setup from another product (Insignia Pro)",
     "seePlansInBilling": "See plans in Billing",
     "downloadSummary": "Download summary",
     "previewCustomization": "Preview customization",
@@ -25,7 +21,6 @@
     "clearSelection": "Clear selection",
     "firstPage": "First page",
     "showAll": "Show all products",
-    "clearFilter": "Clear configuration filter",
     "keepSearching": "Keep searching"
   },
   "selection": {
@@ -41,7 +36,6 @@
   },
   "configuration": {
     "all": "All",
-    "notConfigured": "Not configured",
     "draft": "Draft",
     "published": "Published",
     "unavailable": "Unavailable"
@@ -83,12 +77,11 @@
   },
   "empty": {
     "noneOnPage": "No products found",
-    "changeFilterOrPage": "Change the configuration filter or check another page.",
     "returnFirstOrSearch": "Return to the first page or try another search.",
     "changeProductSearch": "Try another product name or clear your search.",
     "noProductsFound": "No products found",
-    "noProductsYet": "No products yet",
-    "addInShopify": "Add a product in Shopify, then return here to set up customization.",
-    "laterPagesMayMatch": "Matching products may be on later pages. Keep searching to check the rest of your catalog."
+    "noProductsYet": "No products set up yet",
+    "laterPagesMayMatch": "Matching products may be on later pages. Keep searching to check the rest of your products.",
+    "productAdded": "The product was added to Shopify. It appears here once you set it up."
   }
 }

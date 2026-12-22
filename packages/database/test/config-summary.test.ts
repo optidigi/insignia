@@ -4,7 +4,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { Database } from '../src/client/database.js';
 import { withTransaction } from '../src/client/database.js';
 import { CONFIG_DRAFT_STORAGE_VERSION, createConfigRepositoryInternal } from '../src/repositories/config.js';
-import { hasPublishedConfig, readConfigSummaries } from '../src/repositories/config-summary.js';
+import { hasPublishedConfig, listConfiguredProducts, readConfigSummaries } from '../src/repositories/config-summary.js';
+import { markShopifyProductDeleted } from '../src/repositories/product-presence.js';
 import { createPublicationRepository } from '../src/repositories/publication.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
 import { createTestShop, openTestDatabase } from './support/postgres.js';
@@ -32,7 +33,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('database-only published-produ
     });
     return { configId, productId };
   }
-  async function activate(shop: { shopId: string; generation: string }, configId: string, productId: string) {
+  async function activate(
+    shop: { shopId: string; generation: string },
+    configId: string,
+    productId: string,
+    projection: Record<string, string> = { policy: 'optional', readiness: 'ready' },
+  ) {
     const revisionId = randomUUID();
     const operationId = randomUUID();
     await createConfigRepositoryInternal(database).createRevision({
@@ -52,7 +58,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('database-only published-produ
         pricingRules: [],
       },
     });
-    const projection = { policy: 'optional', readiness: 'ready' };
     await withTransaction(database, async (tx) => {
       const publication = createPublicationRepository(tx);
       await publication.request({
@@ -87,6 +92,39 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('database-only published-produ
     expect(await hasPublishedConfig(database, shop.shopId)).toBe(true);
     expect((await readConfigSummaries(database, shop.shopId, [productId]))[0]?.published).toBe(true);
     expect(await hasPublishedConfig(database, other.shopId)).toBe(false);
+  });
+
+  test('the configured products are the shop’s own setups, newest first, in pages and by state', async () => {
+    const shop = await createTestShop(database);
+    const other = await createTestShop(database);
+    const list = (state?: 'draft' | 'published', after: string | null = null, limit = 101) =>
+      listConfiguredProducts(database, shop.shopId, { ...(state ? { state } : {}), after, limit });
+    expect(await list()).toEqual([]);
+    const draft = await draftConfig(shop);
+    expect(await list(), 'listed right after its first save').toEqual([draft.productId]);
+    const live = await draftConfig(shop);
+    const takenOff = await draftConfig(shop);
+    const deleted = await draftConfig(shop);
+    const foreign = await draftConfig(other);
+    await activate(shop, live.configId, live.productId);
+    await activate(shop, takenOff.configId, takenOff.productId, { mode: 'optional', readiness: 'ready' });
+    await markShopifyProductDeleted(database, shop.shopId, deleted.productId);
+
+    expect(await list()).toEqual([takenOff.productId, live.productId, draft.productId]);
+    expect(await list('published')).toEqual([live.productId]);
+    expect(await list('draft'), 'a setup that was taken off is a draft again').toEqual([
+      takenOff.productId,
+      draft.productId,
+    ]);
+    expect(await list(undefined, null, 2)).toEqual([takenOff.productId, live.productId]);
+    expect(await list(undefined, live.productId, 2)).toEqual([draft.productId]);
+    expect(await list(undefined, foreign.productId), 'another shop’s product is no place in this list').toEqual([]);
+
+    // Setups of one instant still page without gaps or repeats.
+    await sql`UPDATE product_configs SET created_at='2026-01-01' WHERE shop_id=${shop.shopId}`.execute(database);
+    const all = await list();
+    expect(all).toHaveLength(3);
+    expect([...(await list(undefined, null, 1)), ...(await list(undefined, all[0], 2))]).toEqual(all);
   });
 
   test('a reinstall makes the earlier publication stale', async () => {
