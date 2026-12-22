@@ -61,6 +61,7 @@ function fixture(
     renewedBuckets?: { variantId: string; index: number }[];
     initial?: AjaxItem[];
     move?: boolean;
+    signal?: AbortSignal;
     cartState?: Response;
     /** Changes the cart as another tab or the theme does, right before the renewal answers. */
     meanwhile?: (items: AjaxItem[]) => AjaxItem[];
@@ -152,6 +153,7 @@ function fixture(
           removeItem: (key) => void values.delete(key),
         },
         fetchImpl,
+        ...(options.signal ? { signal: options.signal } : {}),
       };
       const results = await Promise.all(Array.from({ length: tabs }, () => renewCartPrices(input)));
       return { result: results.every(Boolean), events };
@@ -367,4 +369,28 @@ test('a refused country change writes nothing, and only a missing answer may be 
     }
   }
   assert.equal(renewalMayPass(new TypeError('Failed to fetch')), true);
+});
+
+test('a renewal whose time is up starts nothing new', async () => {
+  // Another tab holds the lock and never lets go.
+  let free = () => {};
+  void navigator.locks.request('insignia-cart-renewal', () => new Promise<void>((resolve) => (free = resolve)));
+  const waiting = fixture({ ...moved, signal: AbortSignal.timeout(50) });
+  await assert.rejects(waiting.run(), (error) => renewalMayPass(error));
+  assert.deepEqual(waiting.calls, []);
+  free();
+
+  // The time passes while the server signs.
+  const late = new AbortController();
+  const signed = fixture({
+    ...moved,
+    signal: late.signal,
+    meanwhile: (items) => {
+      late.abort();
+      return items;
+    },
+  });
+  await assert.rejects(signed.run(), (error) => renewalMayPass(error));
+  assert.equal(signed.renewBodies.length, 1);
+  assert.deepEqual(signed.writes, []);
 });

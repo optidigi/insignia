@@ -51,32 +51,59 @@ export function rememberMove(storage: Pick<Storage, 'setItem'>, move: CartMove, 
   }
 }
 
+const CHECKOUT = '[name="checkout"], a[href*="/checkout"]';
 /**
  * Holds the theme's checkout controls while the cart's lines are replaced. Checkout would refuse the old lines anyway,
- * and leaving halfway could leave both sets in the cart. Returns the release.
+ * and leaving halfway could leave both sets in the cart. A press shows the notice and says it again. Returns the
+ * release.
  */
-export function holdCheckout(held: () => void): () => void {
+export function holdCheckout(notice: () => HTMLElement | undefined): () => void {
+  const held = new Map<Element, string | null>();
+  const mark = (control: Element) => {
+    if (held.has(control)) return;
+    held.set(control, control.getAttribute('aria-disabled'));
+    control.setAttribute('aria-disabled', 'true');
+  };
+  document.querySelectorAll(CHECKOUT).forEach(mark);
   const hold = (event: Event) => {
-    if (!(event.target instanceof Element) || !event.target.closest('[name="checkout"], a[href*="/checkout"]')) return;
+    const control = event.target instanceof Element && event.target.closest(CHECKOUT);
+    if (!control) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    held();
+    // The theme may have replaced its controls since.
+    mark(control);
+    const text = notice()?.querySelector('p');
+    text?.scrollIntoView({ block: 'nearest' });
+    // A live region only speaks when its text changes; an invisible space at the end changes it.
+    if (text)
+      text.textContent = text.textContent?.endsWith('\u00a0')
+        ? text.textContent.slice(0, -1)
+        : `${text.textContent}\u00a0`;
   };
   addEventListener('click', hold, true);
-  return () => removeEventListener('click', hold, true);
+  return () => {
+    removeEventListener('click', hold, true);
+    for (const [control, before] of held)
+      if (before === null) control.removeAttribute('aria-disabled');
+      else control.setAttribute('aria-disabled', before);
+  };
 }
 
 /**
- * Whether the store still shows this page's country and Market. After a change in another tab an open page names the old
- * one, and would call a cart that is valid in the new one wrong, or sign it back. The cart page names the current one.
+ * Whether the store still shows this page's country and Market. After a change in another tab or in checkout an open
+ * page names the old one, and would call a cart that is valid in the new one wrong, or sign it back. The cart page
+ * names the current one. `undefined`: it could not be read.
  */
-export async function pageIsCurrent(cartRoot: string, { country, marketId }: { country?: string; marketId?: string }) {
+export async function pageIsCurrent(cartRoot: string, page: Element): Promise<boolean | undefined> {
   try {
     const response = await fetch(`${cartRoot}cart`, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
-    const page = new DOMParser().parseFromString(await response.text(), 'text/html');
-    const now = page.querySelector('insignia-cart-repair');
-    return !!now && now.getAttribute('country') === country && now.getAttribute('market-id') === marketId;
+    const now = new DOMParser()
+      .parseFromString(await response.text(), 'text/html')
+      .querySelector('insignia-cart-repair');
+    return now
+      ? ['country', 'market-id'].every((name) => now.getAttribute(name) === page.getAttribute(name))
+      : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }

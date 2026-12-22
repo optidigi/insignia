@@ -327,7 +327,9 @@ An expired set can renew automatically only when the full economic/production/co
 
 The cart compares the signed currency, country and Market with its own even when every price looks right: checkout refuses another country at any price, and a free decoration costs the same everywhere. At equal prices it first reads the cart page again, because a page left open from before the change still names the old country; such a page neither warns nor renews.
 
-On the cart page the storefront does this without a click, once per set and country in a tab, says so, holds the theme's Check out buttons meanwhile and loads the cart again. It offers one button instead when it could not get an answer, when another country change ran less than 30 seconds ago, or outside the cart page. After a refusal, or a failed click, the Designer's review remains. An expired set still waits for the buyer's click.
+On the cart page the storefront does this without a click, once per set and country in a tab, says so, holds the theme's Check out buttons meanwhile and loads the cart again. It offers one button instead when it could not get an answer, when another country change ran less than 30 seconds ago, or outside the cart page. After a refusal, or a failed click, the Designer's review remains. A set that only expired waits for the buyer's click; one that expired and moved to another country renews without one, because every price is compared all the same.
+
+Check out is held for at most 15 seconds, also when another tab was suspended halfway or the server is slow. Then the button appears and nothing new is written; a cart write under way is finished and the cart loads again. While held, the Check out buttons are `aria-disabled` and a press repeats the message for screen readers. When the browser restores a page as it was left, such as with Back from checkout, the storefront compares its country and Market with the store's and loads the page again if they differ.
 
 ### 5.5 Key/configuration rollout
 

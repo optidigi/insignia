@@ -37,6 +37,8 @@ type RenewalInput = {
   /** The session capability store; by default the one every tab shares. */
   sessionStore?: BuyerSessionStorage;
   fetchImpl?: typeof fetch;
+  /** Ends the wait for another tab and starts nothing new once it aborts; a cart write under way is finished. */
+  signal?: AbortSignal;
 };
 /** The current cart and what the stored session's cart-state says about renewing it. */
 async function readRenewal(input: RenewalInput) {
@@ -79,13 +81,16 @@ const setOf = (line: { properties: Record<string, unknown> } | undefined) =>
 /** One tab renews at a time, so a second tab sees the first one's result instead of signing its own set. */
 export function renewCartPrices(input: RenewalInput): Promise<boolean> {
   const run = () => renew(input);
-  return navigator.locks ? navigator.locks.request('insignia-cart-renewal', run) : run();
+  if (!navigator.locks) return run();
+  // A browser can suspend the other tab halfway, which then keeps the lock: `signal` ends the wait.
+  return navigator.locks.request('insignia-cart-renewal', input.signal ? { signal: input.signal } : {}, run);
 }
 async function renew(input: RenewalInput): Promise<boolean> {
   const { api, cart, baseline, groups, quoteId } = await readRenewal(input);
   // Another tab replaced or removed the set meanwhile: showing the cart again is all that is left to do.
   if (input.move && !baseline.customized.some((line) => setOf(line) === input.move?.set)) return true;
   if (!quoteId) return false;
+  input.signal?.throwIfAborted();
   const renewed = await api.private<AcceptedCart>(`quotes/${quoteId}/renew`, {
     country: input.country,
     marketId: input.marketId,
@@ -100,6 +105,7 @@ async function renew(input: RenewalInput): Promise<boolean> {
   for (let attempt = 0; ; attempt++) {
     const buckets = renewedLines(current.customized, renewed.buckets);
     if (!buckets) return false;
+    input.signal?.throwIfAborted();
     const applied = await cart.apply(buckets, { expectedFingerprint: current.fingerprint });
     // late_effects_possible only repeats that an earlier unknown write was retired by explicit repair.
     if (applied.status === 'applied' && applied.cart) {

@@ -1565,7 +1565,22 @@ test('a cart moved to another country and back is confirmed by itself and holds 
   await repair.getByText('Updating items for this country.').waitFor();
   assert.equal(await review.isVisible(), false, 'the Designer stays shut while the lines are replaced');
   assert.equal(await confirm.isVisible(), false);
-  await page.getByRole('button', { name: 'Check out' }).click();
+  // Held buttons say so to assistive technology, and a press changes the live region's text, so it is spoken again.
+  const checkout = page.getByRole('button', { name: 'Check out' });
+  const message = repair.getByRole('paragraph');
+  assert.equal(await checkout.getAttribute('aria-disabled'), 'true');
+  assert.equal(await repair.getAttribute('role'), 'status');
+  const spoken = [await message.textContent()];
+  for (let press = 0; press < 2; press++) {
+    // Playwright waits for a button that is aria-disabled; a buyer does not.
+    await checkout.click({ force: true });
+    spoken.push(await message.textContent());
+  }
+  assert.deepEqual(spoken, [
+    'Updating items for this country.',
+    'Updating items for this country.\u00a0',
+    'Updating items for this country.',
+  ]);
   assert.equal(state.checkouts, 0, 'the old lines would be refused');
   release();
   await settled('DE');
@@ -1685,9 +1700,116 @@ test('a free decoration, whose price looks right in every country, is confirmed 
   assert.equal(state.renewals.length, 1);
 });
 
-async function expectEventually(check: () => boolean) {
-  for (let i = 0; i < 50 && !check(); i++) await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.ok(check());
+test('Check out is held for a limited time, whatever keeps the renewal waiting', async (t) => {
+  const { page, state, repair, confirm, visit, settled } = await movedCart(t);
+  // The real limit, passed fifteen times faster.
+  await page.addInitScript(() => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = (ms) => timeout(ms === 15_000 ? 1000 : ms);
+  });
+  const checkout = page.getByRole('button', { name: 'Check out' });
+  /** The limit passed: the buyer may check out or confirm the items. */
+  const released = async () => {
+    await repair.getByText('Items not confirmed for this country.').waitFor();
+    assert.equal(await confirm.isVisible(), true);
+    assert.equal(await checkout.getAttribute('aria-disabled'), null);
+  };
+
+  // A tab the browser suspended halfway keeps the lock.
+  const [other] = await Promise.all([page.waitForEvent('popup'), page.evaluate(() => void window.open('/'))]);
+  await other.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        void navigator.locks.request('insignia-cart-renewal', () => {
+          resolve();
+          return new Promise(() => {});
+        });
+      }),
+  );
+  await visit('DE');
+  await repair.getByText('Updating items for this country.').waitFor();
+  assert.equal(await checkout.getAttribute('aria-disabled'), 'true');
+  await released();
+  assert.deepEqual(state.renewals, []);
+  // The buyer's own try has the same limit and the same way out.
+  await confirm.click();
+  await repair.getByText('Updating items for this country.').waitFor();
+  await released();
+  assert.deepEqual(state.renewals, []);
+  await other.close();
+
+  // The server answers after the limit: nothing is written any more behind the buyer's back.
+  let answer = () => {};
+  const late = new Promise<undefined>((resolve) => {
+    answer = () => resolve(undefined);
+  });
+  state.answer = () => late;
+  await confirm.click();
+  await released();
+  answer();
+  await page.waitForTimeout(300);
+  assert.deepEqual(
+    state.items.map((item) => item.key),
+    ['ordinary', 'signed-NL'],
+  );
+  assert.equal(await confirm.isVisible(), true);
+
+  // The cart was already being written: that is finished, and the page then shows it.
+  let write = () => {};
+  const slow = new Promise<void>((resolve) => {
+    write = resolve;
+  });
+  await page.route('**/cart/update.js', async (route) => {
+    await slow;
+    return route.fallback();
+  });
+  await confirm.click();
+  await expectEventually(() => state.items.length === 3);
+  await expectEventually(async () => (await checkout.getAttribute('aria-disabled')) === null);
+  write();
+  await settled('DE');
+});
+
+// Playwright's Chromium runs without the back/forward cache (and Vite's WebSocket rules it out), so the event a browser
+// sends for a restored page is sent by hand.
+test('a cart page the browser restores after a country change in checkout is loaded again and confirmed', async (t) => {
+  const { page, state, repair, visit, settled } = await movedCart(t);
+  const restore = (persisted: boolean) =>
+    page.evaluate((value) => {
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: value }));
+    }, persisted);
+  let loads = 0;
+  page.on('request', (request) => {
+    if (request.isNavigationRequest()) loads++;
+  });
+  await visit('NL');
+  await settled('NL');
+  assert.equal(loads, 1);
+  // Restored in the same country: the page stays, and only the cart is read again.
+  const read = page.waitForResponse('**/cart.js');
+  await restore(true);
+  await read;
+  await page.waitForTimeout(200);
+  assert.equal(loads, 1);
+
+  state.country = 'DE';
+  await restore(false);
+  await page.waitForTimeout(200);
+  assert.equal(loads, 1, 'an ordinary page load is no restore');
+  await restore(true);
+  await expectEventually(() => state.renewals.length === 1);
+  await settled('DE');
+  // Loaded again for the new country, and once more to show the new lines.
+  assert.equal(loads, 3);
+  await page.waitForTimeout(300);
+  assert.equal(loads, 3);
+  assert.deepEqual(state.renewals, [{ country: 'DE' }]);
+  assert.equal(await repair.locator('p').isVisible(), false);
+});
+
+async function expectEventually(check: () => boolean | Promise<boolean>) {
+  for (let i = 0; i < 100 && !(await check()); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(await check());
 }
 
 for (const [locale, expected] of [

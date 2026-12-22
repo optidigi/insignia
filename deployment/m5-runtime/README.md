@@ -62,6 +62,20 @@ Roll back by [releasing an older commit](#release-channels). A database restore 
 - **Queue schema.** Web and worker accept exactly one: 49 with pg-boss 12.42.1, 48 with 12.40.0 to 12.41.0, 43 before that. Change the schema with the images: [49 and 48](#roll-back-from-queue-49-to-48); the [43 and 48 record](../../docs/history/pg-boss-48.md#recovery-decisions) applies only to a backup from before 26 November.
 - **Web** images up to `bf512171` are not rollback targets (#374): they cannot start a session for a visitor with a trusted address on schema 61 and later.
 - **Worker:** do not roll it back alone to an image from before #371 while sessions above the old quotas exist.
+- **Sets renewed for another country** (#1240, [spec §5.4](../../docs/architecture/implementation-plan.md#54-expiry-replay-and-renewal)): a worker from before it records an order with such a set as `AUTHORIZATION_HISTORY_MISMATCH`, without binding or design, until a newer worker reads that order again. So release web and worker before the Shopify version that asks for these sets, and once one exists prefer fixing forward to rolling the worker back. Count them (read-only):
+
+  ```sql
+  SELECT count(*) FROM (
+    SELECT q.country, q.market_id, decode(translate(left(s.envelope_carrier, 104), '-_', '+/'), 'base64') AS header
+    FROM quote_authorization_renewals r
+    JOIN quote_authorization_sets s USING (set_id)
+    JOIN accepted_quotes q ON q.quote_id = r.quote_id
+    WHERE length(s.envelope_carrier) = 236
+  ) renewed
+  WHERE substring(header FROM 67 FOR 2) <> convert_to(country, 'UTF8')
+     OR substring(header FROM 69 FOR 8) <> decode(lpad(to_hex(market_id::bigint), 16, '0'), 'hex');
+  ```
+
 - **Theme binding.** A server image older than the binding of the running profile cannot start with it: put Shopify and the profile back first ([rollback](#activate-a-production-shopify-version)).
 - **Verifier** journals are not readable by images from before 1 December ([verifier README](../release-verifier/README.md#journals)).
 

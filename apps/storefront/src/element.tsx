@@ -791,6 +791,8 @@ function contextSupport(input: StorefrontContext): boolean | Promise<boolean | u
 }
 /** Contexts whose sold-out check failed: Sold out stands for the page lifetime instead of re-asking on re-render. */
 const failedSoldOutChecks = new Set<string>();
+/** The longest a renewal may keep the buyer waiting, and Check out held. */
+const RENEWAL_LIMIT_MS = 15_000;
 export class InsigniaCartRepair extends HTMLElement {
   private abort?: AbortController;
   private observer?: PerformanceObserver;
@@ -813,6 +815,19 @@ export class InsigniaCartRepair extends HTMLElement {
   /** This element has read the cart: the page's `cart-clean` hint describes an older cart from then on. */
   private hasRead = false;
   private readonly refresh = () => this.load();
+  /** The browser put this page back as it was left (Back from checkout): the country may have changed since. */
+  private readonly restored = async ({ persisted }: PageTransitionEvent) => {
+    if (!persisted) return;
+    const current =
+      !this.lines.some(isCustomized) || (await (await this.loadMover())?.pageIsCurrent(this.cartRoot, this));
+    // A reloaded page is not a restored one, so this cannot repeat.
+    if (current === false && !this.designerInUse()) location.reload();
+    else this.load();
+  };
+  private async loadMover() {
+    this.mover ??= await import('./cart-move').catch(() => undefined);
+    return this.mover;
+  }
   private get cartRoot() {
     return this.getAttribute('cart-root') ?? '/';
   }
@@ -834,6 +849,7 @@ export class InsigniaCartRepair extends HTMLElement {
   connectedCallback() {
     document.addEventListener('focusin', this.focused);
     window.addEventListener('insignia-cart-updated', this.refresh);
+    window.addEventListener('pageshow', this.restored);
     if (typeof MutationObserver === 'function') {
       this.mutations = new MutationObserver(() => {
         if (this.frame || !(this.cartFocus || this.lines.some(isCustomized))) return;
@@ -895,13 +911,12 @@ export class InsigniaCartRepair extends HTMLElement {
           companyBuyer: this.hasAttribute('company-buyer'),
         };
         let reason = cartReviewReason(customized, context);
-        if (reason === 'context') this.mover ??= await import('./cart-move').catch(() => undefined);
-        const mover = this.mover;
+        const mover = reason === 'context' ? await this.loadMover() : undefined;
         // At equal prices only the page says that the country changed, and an outdated page says it wrongly.
         if (
           reason === 'context' &&
           !customized.some(customizedLineNeedsReview) &&
-          !(await mover?.pageIsCurrent(cartRoot, context))
+          !(await mover?.pageIsCurrent(cartRoot, this))
         )
           reason = cartReviewReason(customized, { currency: context.currency });
         if (controller.signal.aborted || this.abort !== controller) return;
@@ -1065,10 +1080,11 @@ export class InsigniaCartRepair extends HTMLElement {
     const cartRoot = this.cartRoot;
     let renewed = false;
     let next: 'button' | 'review' = 'review';
-    const release = move && this.mover?.holdCheckout(() => this.notice?.scrollIntoView({ block: 'nearest' }));
-    try {
+    const release = move && this.mover?.holdCheckout(() => this.notice);
+    const limit = AbortSignal.timeout(RENEWAL_LIMIT_MS);
+    const run = async () => {
       const { renewCartPrices, renewalMayPass } = await import('./renewal');
-      renewed = await renewCartPrices({
+      const done = await renewCartPrices({
         proxyBase: this.getAttribute('proxy-base') ?? '/apps/insignia',
         cartRoot,
         productId,
@@ -1076,23 +1092,31 @@ export class InsigniaCartRepair extends HTMLElement {
         marketId: this.getAttribute('market-id') ?? '',
         move,
         storage: sessionStorage,
+        signal: limit,
       }).catch((error: unknown) => {
         // Review required or entitlement denied: the Designer repair remains. Without an answer the buyer may try once.
         if (automatic && renewalMayPass(error)) next = 'button';
         return false;
       });
+      // Like the Designer, show Shopify's own cart with the renewed prices applied. Finished after the limit, it does
+      // so too, unless the buyer opened a Designer meanwhile.
+      if (done && this.isConnected && (this.renewing || !this.designerInUse()))
+        window.location.assign(`${cartRoot}cart`);
+      return done;
+    };
+    try {
+      renewed = await Promise.race([
+        run(),
+        new Promise<false>((resolve) => limit.addEventListener('abort', () => resolve(false))),
+      ]);
     } catch {
       /* The renewal code did not load: the Designer repair remains. */
     } finally {
       this.renewing = false;
       release?.();
     }
-    if (!this.isConnected) return;
-    if (renewed) {
-      // Like the Designer, show Shopify's own cart with the renewed prices applied.
-      window.location.assign(`${cartRoot}cart`);
-      return;
-    }
+    if (renewed || !this.isConnected) return;
+    if (limit.aborted) next = 'button';
     if (move) this.mover?.rememberMove(sessionStorage, move, next);
     else this.renewFailed = true;
     this.renewableNow = false;
@@ -1208,6 +1232,7 @@ export class InsigniaCartRepair extends HTMLElement {
     window.removeEventListener('insignia-cart-updated', this.refresh);
     document.removeEventListener('focusin', this.focused);
     document.removeEventListener('visibilitychange', this.refresh);
+    window.removeEventListener('pageshow', this.restored);
     this.observer?.disconnect();
     this.mutations?.disconnect();
     cancelAnimationFrame(this.frame);
