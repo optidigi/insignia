@@ -560,6 +560,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
       address.username = role;
       address.password = password;
       monitor = new Pool({ connectionString: address.href });
+      // Test files share the database. A receipt that another file left leased for a minute must not stall between
+      // two of the counts below.
+      await owner.query("UPDATE inbox_messages SET lease_until=clock_timestamp() WHERE state='leased'");
       const before = await collectDatabaseSnapshot(monitor);
       await owner.query(
         'INSERT INTO purchase_paid_facts(purchase_id,shop_id,installation_generation,occurred_at) VALUES($1,$2,$3,clock_timestamp())',
