@@ -63,6 +63,7 @@ import {
   selectedProductFromConfig,
   UnsupportedHistoricalPricingError,
 } from './selected-product-view';
+import TakeOffCustomizationDialog from './take-off-customization';
 import { useFreeProductChoice } from './use-free-product-choice';
 
 /** `rejected`: the server refused the write and nothing is pending, so the merchant fixes the edit and saves anew. */
@@ -73,6 +74,7 @@ type Remote =
   | 'conflict'
   /** `continued`: the refusal of a stopped publish this tab sent again (#1161), not of this tab's own edit. */
   | { kind: 'rejected'; rejection: ConfigRejection; continued?: ContinuedRefusal };
+type FinishedKey = 'takeOff.done' | 'takeOff.failed' | 'realPublished' | 'realPublicationFailed';
 type Client = ReturnType<typeof createSelectedProductClient>;
 type Media = ReturnType<typeof createSelectedProductMedia>;
 /** A publish request that ended without an answer (client deadline or lost response) may still be
@@ -126,6 +128,8 @@ function SelectedProductContainer({
   const statusCheckWaiting = useRef(false);
   /** #1161: this tab is sending a stopped publish again, or did; its outcome is then shown here. */
   const [continued, setContinued] = useState<'no' | 'sending' | 'sent'>('no');
+  /** Taking customization off: the open question, the request this tab is sending, and `sent` once that ended. */
+  const [takeOff, setTakeOff] = useState<'idle' | 'asking' | 'sending' | 'sent'>('idle');
   /** The client that is sending it: a reload's new client is free to send. */
   const continueBusy = useRef<Client | null>(null);
   /** The banner with the publication's own state: progress, stopped, finished or a server-projected notice. */
@@ -203,23 +207,7 @@ function SelectedProductContainer({
           setRemote(fresh.config?.publication.state === 'FAILED' ? 'failed' : 'idle');
           return;
         }
-        // Publication/readiness metadata can advance without replacing the local authoring draft or CAS base.
-        setView((previous) =>
-          previous?.config && fresh.config
-            ? {
-                ...previous,
-                product: fresh.product,
-                storePreparingUntil: fresh.storePreparingUntil,
-                config: {
-                  ...previous.config,
-                  publication: fresh.config.publication,
-                  publishedSetup: fresh.config.publishedSetup,
-                  publishEligibility: fresh.config.publishEligibility,
-                  currentShopCurrency: fresh.config.currentShopCurrency,
-                },
-              }
-            : previous,
-        );
+        showPublication(fresh);
         const reviewed = currentProductMethodReviews(bindings.current, records.current);
         if (reviewed !== bindings.current) updateBindings(reviewed);
         if (!owned.hasPending())
@@ -274,6 +262,25 @@ function SelectedProductContainer({
       document.removeEventListener('visibilitychange', visible);
     };
   }, [productId, following, statusCheck]);
+  /** Publication/readiness metadata can advance without replacing the local authoring draft or CAS base. */
+  function showPublication(fresh: ConfigView) {
+    setView((previous) =>
+      previous?.config && fresh.config
+        ? {
+            ...previous,
+            product: fresh.product,
+            storePreparingUntil: fresh.storePreparingUntil,
+            config: {
+              ...previous.config,
+              publication: fresh.config.publication,
+              publishedSetup: fresh.config.publishedSetup,
+              publishEligibility: fresh.config.publishEligibility,
+              currentShopCurrency: fresh.config.currentShopCurrency,
+            },
+          }
+        : previous,
+    );
+  }
   function denied() {
     requestVersion.current++;
     activity.current++;
@@ -341,6 +348,7 @@ function SelectedProductContainer({
     observeProduct({ type: 'read-started', request: version });
     setHistoricalReview(null);
     setContinued('no');
+    setTakeOff('idle');
     let ownedMedia: Media | null = null;
     try {
       if (!copyPorts) throw new Error('Pending write custody unavailable');
@@ -457,10 +465,11 @@ function SelectedProductContainer({
     [view],
   );
   const state = view?.config?.publication.state;
+  const takingOff = view?.config?.publication.takingOff === true;
   // A current support refusal takes precedence over the older advice to publish again.
   const notice =
     state && !(state === 'ABANDONED_RESTORED' && rejected?.code === 'PUBLICATION_ANCHOR_CONFLICT')
-      ? publicationNotice(state)
+      ? publicationNotice(state, takingOff)
       : null;
   /** A publish this tab did not send, or whose key it lost: running somewhere, or stopped until someone continues it.
    * A tab that holds the request has the write-state banner with Retry instead. */
@@ -478,8 +487,18 @@ function SelectedProductContainer({
     continued !== 'sending' &&
     (remote === 'idle' || (!!rejected && !refusedForGood)) &&
     isMerchantPublicationStopped(elsewhere);
-  const runsElsewhere = !!elsewhere && !stopped && remote === 'idle';
-  const finished = continued !== 'no' && remote === 'idle' && (state === 'ACTIVE' || state === 'FAILED') ? state : null;
+  const runsElsewhere = (takeOff === 'sending' || (!!elsewhere && !stopped)) && remote === 'idle';
+  /** What a request this tab sent without custody came to. Only a take-off ends in DRAFT, and one that left the product
+   * published did not happen. */
+  const finished = ((): { tone: 'success' | 'critical'; key: FinishedKey } | null => {
+    if (remote !== 'idle' || takeOff === 'sending' || (continued === 'no' && takeOff !== 'sent')) return null;
+    if (state === 'DRAFT') return { tone: 'success', key: 'takeOff.done' };
+    if (state !== 'ACTIVE' && state !== 'FAILED') return null;
+    if (takeOff === 'sent' || takingOff) return { tone: 'critical', key: 'takeOff.failed' };
+    return state === 'ACTIVE'
+      ? { tone: 'success', key: 'realPublished' }
+      : { tone: 'critical', key: 'realPublicationFailed' };
+  })();
   /** The existing review states stay in the write-state banner; a state with its own notice does not. */
   const reviewInBanner = publicationNeedsReview && !notice;
   const eligibility = view?.config?.publishEligibility;
@@ -524,9 +543,9 @@ function SelectedProductContainer({
   useEffect(() => {
     // Continue and the banners after it replace each other: focus the one shown now rather than leaving it on the page
     // body. Focus the merchant moved elsewhere meanwhile stays there, also outside this frame (the Shopify admin).
-    if (continued !== 'no' && document.hasFocus() && document.activeElement === document.body)
+    if ((continued !== 'no' || takeOff === 'sent') && document.hasFocus() && document.activeElement === document.body)
       (publicationBanner.current ?? refusalNotice.current)?.focus({ preventScroll: true });
-  }, [continued, state, remote]);
+  }, [continued, takeOff, state, remote]);
   async function retry() {
     if (!client.current) return;
     const owned = client.current;
@@ -587,6 +606,32 @@ function SelectedProductContainer({
     setContinued('sent');
     requestStatusCheck((count) => count + 1);
   }
+  /** Takes customization off the published product. The draft is not part of it, so edits stay. */
+  async function takeOffCustomization() {
+    const owned = client.current;
+    if (!owned || takeOff === 'sending') return;
+    setTakeOff('sending');
+    setContinued('no');
+    free.reset();
+    setRemote('idle');
+    let rejection: ConfigRejection | null = null;
+    try {
+      await owned.takeOff();
+    } catch (error) {
+      // A refusal says why. After any other failure the status read shows what became of it.
+      rejection = configRejectionFrom(error);
+    }
+    const fresh = await owned.peek().catch(() => null);
+    if (client.current !== owned) return;
+    if (fresh && owned.adoptObservation(fresh)) showPublication(fresh);
+    // Taking off Free's one live product frees that place.
+    billing.refresh();
+    setTakeOff(rejection ? 'idle' : 'sent');
+    if (rejection) {
+      const refused: Remote = { kind: 'rejected', rejection };
+      setRemote((previous) => (previous === 'idle' ? refused : previous));
+    }
+  }
   function isDraftConflict(error: unknown): boolean {
     return !!error && typeof error === 'object' && 'status' in error && error.status === 409 && !isShopifyBusy(error);
   }
@@ -617,7 +662,9 @@ function SelectedProductContainer({
             !client.current?.hasPending(),
           publicationProgressing,
           publicationNeedsReview,
+          ...(view.config?.publication.activeRevisionId ? { takeOff: () => setTakeOff('asking') } : {}),
           publicationBlocked:
+            takeOff === 'sending' ||
             // A new store's wait (spec §6.2): a publish now is refused, so Publish waits with the notice above.
             storePreparing !== null ||
             remote === 'conflict' ||
@@ -742,6 +789,7 @@ function SelectedProductContainer({
             const owned = client.current!;
             activity.current++;
             setContinued((previous) => (previous === 'sent' ? 'no' : previous));
+            setTakeOff((previous) => (previous === 'sent' ? 'idle' : previous));
             try {
               const value = await owned.save({
                 version: 'selected-product-setup-v1',
@@ -762,6 +810,7 @@ function SelectedProductContainer({
             const owned = client.current!;
             free.reset();
             setContinued('no');
+            setTakeOff('idle');
             const savedBefore = owned.view()?.config?.draftVersion;
             publishSaved.current = null;
             activity.current++;
@@ -908,28 +957,36 @@ function SelectedProductContainer({
         <div ref={publicationBanner} tabIndex={-1}>
           {notice && <s-banner tone={notice.tone}>{t(`editor:placementWorkflowPreview.${notice.key}`)}</s-banner>}
           {runsElsewhere && (
-            <s-banner tone="info">{t('editor:placementWorkflowPreview.realPublicationProgress')}</s-banner>
-          )}
-          {finished && (
-            <s-banner tone={finished === 'ACTIVE' ? 'success' : 'critical'}>
+            <s-banner tone="info">
               {t(
-                finished === 'ACTIVE'
-                  ? 'editor:placementWorkflowPreview.realPublished'
-                  : 'editor:placementWorkflowPreview.realPublicationFailed',
+                takeOff === 'sending' || takingOff
+                  ? 'editor:placementWorkflowPreview.takeOff.progress'
+                  : 'editor:placementWorkflowPreview.realPublicationProgress',
               )}
             </s-banner>
           )}
+          {finished && <s-banner tone={finished.tone}>{t(`editor:placementWorkflowPreview.${finished.key}`)}</s-banner>}
           {stopped && (
             <s-banner tone="warning">
               <s-stack gap="small-200">
-                <s-paragraph>{t('editor:placementWorkflowPreview.publicationStopped')}</s-paragraph>
-                {canEdit.current && (
+                <s-paragraph>
+                  {t(
+                    takingOff
+                      ? 'editor:placementWorkflowPreview.takeOff.stopped'
+                      : 'editor:placementWorkflowPreview.publicationStopped',
+                  )}
+                </s-paragraph>
+                {canEdit.current && !takingOff && (
                   <s-paragraph>{t('editor:placementWorkflowPreview.publicationStoppedContinue')}</s-paragraph>
                 )}
               </s-stack>
               {canEdit.current && (
                 <s-button slot="secondary-actions" onClick={() => void continueStopped()}>
-                  {t('editor:configuration.publicationContinue')}
+                  {t(
+                    takingOff
+                      ? 'editor:placementWorkflowPreview.takeOff.continue'
+                      : 'editor:configuration.publicationContinue',
+                  )}
                 </s-button>
               )}
             </s-banner>
@@ -1075,6 +1132,12 @@ function SelectedProductContainer({
         </div>
       )}
       <PlacementEditor initial={initial} adapter={adapter} />
+      {takeOff === 'asking' && (
+        <TakeOffCustomizationDialog
+          onClose={() => setTakeOff((previous) => (previous === 'asking' ? 'idle' : previous))}
+          onConfirm={() => void takeOffCustomization()}
+        />
+      )}
     </div>
   );
 }

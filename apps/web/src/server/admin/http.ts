@@ -685,7 +685,7 @@ async function handleAuthenticatedAdminRequest(
       );
     if (
       request.method === 'POST' &&
-      body.action === 'publish' &&
+      (body.action === 'publish' || body.action === 'take-off') &&
       typeof body.configId === 'string' &&
       CONFIG_ID.test(body.configId) &&
       typeof body.draftVersion === 'string' &&
@@ -694,6 +694,7 @@ async function handleAuthenticatedAdminRequest(
     ) {
       const configId = body.configId;
       const draftVersion = body.draftVersion;
+      const takeOff = body.action === 'take-off';
       const publish = async (): Promise<Response | CommandOutcome> => {
         // Publishing is staff-sensitive: confirm the same staff with a fresh online exchange. A request
         // that starts with a valid session token may then finish its steps on that online grant after
@@ -707,11 +708,10 @@ async function handleAuthenticatedAdminRequest(
         // #656 O3: the publish reads that have no effect run alongside that exchange instead of after it (the
         // route actor may edit: checked above). Publish decides with them only once the exchange has confirmed
         // the staff member. A refused request stops them and answers once they settle, so none outlives it.
-        const readAhead = services.configs.readAhead?.(actor, route.productId, {
-          configId,
-          draftVersion,
-          idempotencyKey: key,
-        });
+        // A take-off reads neither the plan nor preview images.
+        const readAhead = takeOff
+          ? undefined
+          : services.configs.readAhead?.(actor, route.productId, { configId, draftVersion, idempotencyKey: key });
         const refused = async (response: Response) => {
           readAhead?.abort();
           await readAhead?.settled;
@@ -734,6 +734,7 @@ async function handleAuthenticatedAdminRequest(
           configId,
           draftVersion,
           idempotencyKey: key,
+          ...(takeOff ? { takeOff } : {}),
           // Publish reuses the route's own product read instead of reading it again (#656).
           ...(source ? { product: source } : {}),
           ...(readAhead ? { readAhead } : {}),

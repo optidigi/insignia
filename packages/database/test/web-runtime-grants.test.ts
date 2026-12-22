@@ -488,6 +488,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261221000200_data_request_erasure_hold.sql',
         '20261221000300_shop_erasure_late_deliveries.sql',
         '20261222000200_method_price_any_currency.sql',
+        '20261222000300_leftover_product_fields.sql',
       ]);
       await applyMigrations(owner, names.slice(0, 20));
       await owner.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');

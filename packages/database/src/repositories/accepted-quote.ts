@@ -440,6 +440,7 @@ export class PgAcceptedQuoteRepository {
     });
   }
 
+  /** The version shoppers customize. A product whose customization was taken off (`optional`) has none. */
   async getEffective(shopId: string, productId: string) {
     const result = await sql<{
       config_id: string;
@@ -462,6 +463,7 @@ export class PgAcceptedQuoteRepository {
         AND i.deactivated_at IS NULL AND p.installation_generation = s.current_generation
         AND p.status = 'activated' AND p.revision_id = c.effective_revision_id
         AND p.operation_sequence = c.publication_sequence
+        AND p.expected_projection->>'mode' IS DISTINCT FROM 'optional'
         AND p.observed_projection = p.expected_projection
         AND p.observed_projection_digest = p.expected_projection_digest`.execute(this.database);
     const row = result.rows[0];

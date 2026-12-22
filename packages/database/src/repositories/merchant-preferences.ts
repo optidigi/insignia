@@ -56,6 +56,12 @@ export function createMerchantPreferencesRepository(db: DatabaseExecutor) {
             updated_at=clock_timestamp()
       `.execute(db);
     },
+    /** Frees Free's one live product when that product's customization was taken off. Any other choice stays. */
+    async releaseFreeProduct(shopId: string, productId: string): Promise<void> {
+      await sql`UPDATE merchant_preferences
+        SET free_product_id=NULL, free_product_generation=NULL, updated_at=clock_timestamp()
+        WHERE shop_id=${shopId} AND free_product_id=${productId}`.execute(db);
+    },
     async readWording(scope: { shopId: string; installationGeneration: string }) {
       const row = (
         await sql<{

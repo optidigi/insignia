@@ -80,8 +80,8 @@ export function createArtworkGuestAuthority(input: {
       return null;
     return { shop, productId };
   }
-  async function resource(request: Request, expected?: Guest) {
-    const authorized = await shopResource(request, expected);
+  async function resource(request: Request) {
+    const authorized = await shopResource(request);
     if (!authorized || !(await input.core.acceptedQuotes.getEffective(authorized.shop.shopId, authorized.productId)))
       return null;
     return authorized;
@@ -187,7 +187,9 @@ export function createArtworkGuestAuthority(input: {
         !/^[A-Za-z0-9_-]{43}$/.test(guest.nonce)
       )
         return null;
-      if (!(await resource(request, guest))) return null;
+      // The session is the shopper's for the whole store; what it may do with a product, each route checks. So it
+      // outlives its first product's customization being taken off.
+      if (!(await shopResource(request, guest))) return null;
       return {
         kind: 'guest',
         shopId: guest.shopId,

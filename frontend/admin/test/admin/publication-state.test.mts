@@ -33,6 +33,13 @@ test('#466: each abandoned-hold state has one classification and one notice', ()
   }
 });
 
+test('an undone take-off has its own texts; what only support can solve keeps the common one', () => {
+  assert.deepEqual(publicationNotice('ABANDONMENT_RESTORING', true), { key: 'takeOff.restoring', tone: 'info' });
+  assert.deepEqual(publicationNotice('ABANDONED_RESTORED', true), { key: 'takeOff.undone', tone: 'warning' });
+  assert.deepEqual(publicationNotice('HOLD_NEEDS_SUPPORT', true), publicationNotice('HOLD_NEEDS_SUPPORT'));
+  assert.equal(publicationNotice('ACTIVE', true), null);
+});
+
 const publication = {
   state: 'ACTIVATED_RESTORATION_PENDING' as PublicationState,
   quiet: true,

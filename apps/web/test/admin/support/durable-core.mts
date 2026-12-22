@@ -19,6 +19,7 @@ type Overrides = {
   signingKeys?: Partial<DurableCore['signingKeys']>;
   productionPublications?: Partial<DurableCore['productionPublications']>;
   productionActivations?: Partial<DurableCore['productionActivations']>;
+  leftoverProductFields?: Partial<DurableCore['leftoverProductFields']>;
   acceptedQuotes?: Partial<DurableCore['acceptedQuotes']>;
   transactions?: Partial<DurableCore['transactions']>;
   commands?: Partial<DurableCore['commands']>;
@@ -187,6 +188,15 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
     },
     publicationAbandonment: { create: unexpected },
     productPresence: { processDeleteInbox: unexpected, selectDue: unexpected, apply: unexpected },
+    leftoverProductFields: {
+      selectDue: unexpected,
+      fence: unexpected,
+      release: unexpected,
+      advance: unexpected,
+      // No product's old fields are being removed unless a test says so.
+      fencedUntil: async () => null,
+      ...overrides.leftoverProductFields,
+    },
     publicationHoldOperator: { create: unexpected },
     acceptedQuotes: {
       resolveBuyerAcceptance: unexpected,

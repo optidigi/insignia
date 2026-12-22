@@ -124,8 +124,29 @@ const SET = `mutation InsigniaSetMetafield($metafields: [MetafieldsSetInput!]!) 
   }
 }`;
 
+/** The fields an earlier installation may have left on the shop's products, every status, oldest product first. */
+const READ_PRODUCT_FIELDS = `query InsigniaReadProductFields($after: String) {
+  shop { id }
+  products(first: 50, after: $after, sortKey: ID) {
+    nodes { id
+      registration: metafield(namespace: "$app", key: "insignia_registration_v2") { value }
+      policy: metafield(namespace: "$app", key: "insignia_policy_v2") { value }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}`;
+/** Has no compare-and-set (2026-10): only for products a fence keeps every publication away from. */
+const DELETE_PRODUCT_FIELDS = `mutation InsigniaDeleteProductFields($metafields: [MetafieldIdentifierInput!]!) {
+  metafieldsDelete(metafields: $metafields) {
+    deletedMetafields { ownerId key }
+    userErrors { field }
+  }
+}`;
+
 export type PublicationAdminRequest = {
   operation:
+    | 'read_product_fields'
+    | 'delete_product_fields'
     | 'read_shop'
     | 'read_product'
     | 'set'
@@ -133,7 +154,7 @@ export type PublicationAdminRequest = {
     | 'function_transform_create'
     | 'function_validation_create'
     | FunctionBlockingOperation;
-  tenant: PublicationTenant;
+  tenant: Omit<PublicationTenant, 'appId'>;
   query: string;
   variables: Record<string, unknown>;
 };
@@ -360,7 +381,67 @@ export function createPublicationAdminAdapter(config: { transport: PublicationAd
   };
 }
 
+export type ProductFields = { productId: string; registration: string | null; policy: string | null };
+/** Reads and removes the product fields earlier installations left (publication-flow.md). A page has 50 products. */
+export function createLeftoverProductFieldsAdapter(config: { transport: PublicationAdminTransport }) {
+  type Tenant = PublicationAdminRequest['tenant'];
+  return {
+    async read(tenant: Tenant, after: string | null): Promise<{ products: ProductFields[]; next: string | null }> {
+      const data = unwrap(
+        await execute(config.transport, {
+          operation: 'read_product_fields',
+          tenant,
+          query: READ_PRODUCT_FIELDS,
+          variables: { after },
+        }),
+      );
+      if (jsonObject(data.shop)?.id !== tenant.shopifyShopId) return fail('owner_mismatch');
+      const page = jsonObject(data.products);
+      const info = jsonObject(page?.pageInfo);
+      if (!Array.isArray(page?.nodes) || typeof info?.hasNextPage !== 'boolean') return fail('provider_shape');
+      const value = (field: unknown): string | null => {
+        if (field === null) return null;
+        const text = jsonObject(field)?.value;
+        return typeof text === 'string' ? text : fail('provider_shape');
+      };
+      const products = page.nodes.map((raw: unknown) => {
+        const node = jsonObject(raw);
+        if (!node || !gid('Product', node.id)) return fail('provider_shape');
+        return { productId: node.id as string, registration: value(node.registration), policy: value(node.policy) };
+      });
+      if (!info.hasNextPage) return { products, next: null };
+      const next = info.endCursor;
+      if (typeof next !== 'string' || !next || next.length > 512 || next === after) return fail('provider_shape');
+      return { products, next };
+    },
+    /** `beforeSend` is the last check before the request leaves; once it answered true, any failure is ambiguous. */
+    async remove(tenant: Tenant, productIds: readonly string[], beforeSend: () => boolean): Promise<void> {
+      const data = unwrap(
+        await execute(
+          config.transport,
+          {
+            operation: 'delete_product_fields',
+            tenant,
+            query: DELETE_PRODUCT_FIELDS,
+            variables: {
+              metafields: productIds.flatMap((ownerId) =>
+                [FIELDS.registration.key, FIELDS.policy.key].map((key) => ({ ownerId, namespace: '$app', key })),
+              ),
+            },
+          },
+          beforeSend,
+        ),
+      );
+      const errors = jsonObject(data.metafieldsDelete)?.userErrors;
+      if (!Array.isArray(errors)) fail('provider_shape');
+      if ((errors as unknown[]).length) fail('user_error');
+    },
+  };
+}
+
 const DOCUMENTS = new Set([
+  READ_PRODUCT_FIELDS,
+  DELETE_PRODUCT_FIELDS,
   READ_SHOP,
   READ_REGISTRATION,
   READ_POLICY,
@@ -387,6 +468,28 @@ function validWireVariables(request: PublicationAdminRequest): boolean {
     );
   if (request.operation === 'read_product')
     return Object.keys(variables).length === 1 && gid('Product', variables.productId);
+  if (request.operation === 'read_product_fields')
+    return (
+      Object.keys(variables).length === 1 &&
+      (variables.after === null || (typeof variables.after === 'string' && variables.after.length <= 512))
+    );
+  if (request.operation === 'delete_product_fields')
+    return (
+      Object.keys(variables).length === 1 &&
+      Array.isArray(variables.metafields) &&
+      variables.metafields.length > 0 &&
+      variables.metafields.length <= 100 &&
+      variables.metafields.every((raw: unknown) => {
+        const field = jsonObject(raw);
+        return (
+          !!field &&
+          Object.keys(field).sort().join(',') === 'key,namespace,ownerId' &&
+          field.namespace === '$app' &&
+          gid('Product', field.ownerId) &&
+          (field.key === FIELDS.registration.key || field.key === FIELDS.policy.key)
+        );
+      })
+    );
   if (Object.keys(variables).length !== 1 || !Array.isArray(variables.metafields) || variables.metafields.length !== 1)
     return false;
   const field = jsonObject(variables.metafields[0]);
@@ -443,16 +546,28 @@ export function createPublicationAdminHttpTransport(config: {
           request.query !== READ_REGISTRATION &&
           request.query !== READ_POLICY) ||
         (request.operation === 'set' && request.query !== SET) ||
+        (request.operation === 'read_product_fields' && request.query !== READ_PRODUCT_FIELDS) ||
+        (request.operation === 'delete_product_fields' &&
+          (request.query !== DELETE_PRODUCT_FIELDS || typeof beforeSend !== 'function')) ||
         (request.operation === 'function_ownership' && request.query !== FUNCTION_OWNERSHIP_QUERY) ||
         (Object.hasOwn(FUNCTION_WRITES, request.operation) && request.query !== FUNCTION_WRITES[request.operation]) ||
-        !['read_shop', 'read_product', 'set', 'function_ownership', ...Object.keys(FUNCTION_WRITES)].includes(
-          request.operation,
-        ) ||
+        ![
+          'read_shop',
+          'read_product',
+          'read_product_fields',
+          'delete_product_fields',
+          'set',
+          'function_ownership',
+          ...Object.keys(FUNCTION_WRITES),
+        ].includes(request.operation) ||
         (Object.hasOwn(FUNCTION_WRITES, request.operation) && typeof beforeSend !== 'function') ||
         !validWireVariables(request)
       )
         fail('invalid_request');
-      const mutating = request.operation === 'set' || Object.hasOwn(FUNCTION_WRITES, request.operation);
+      const mutating =
+        request.operation === 'set' ||
+        request.operation === 'delete_product_fields' ||
+        Object.hasOwn(FUNCTION_WRITES, request.operation);
       const target = request.tenant;
       if (
         !target ||

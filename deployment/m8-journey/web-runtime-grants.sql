@@ -120,6 +120,12 @@ GRANT SELECT, INSERT ON public.customer_artwork_grants,public.customer_artwork_s
 GRANT UPDATE(revoked_at) ON public.customer_artwork_grants TO insignia_runtime;
 GRANT SELECT ON public.customer_artwork_notifications,public.customer_artwork_epoch TO insignia_runtime;
 GRANT UPDATE(state,attempts,claimed_at,settled_at,retry_at,provider_receipt,capability_hash) ON public.customer_artwork_notifications TO insignia_runtime;
+-- A publication waits while the worker removes a product's fields of an earlier installation.
+DO $$ BEGIN
+  IF to_regclass('public.leftover_product_fields') IS NOT NULL THEN
+    GRANT SELECT ON public.leftover_product_fields TO insignia_runtime;
+  END IF;
+END $$;
 -- A fresh install can migrate before the web LOGIN exists. Use the same
 -- owner-only setup as upgrades without requiring schema 81 on old installs.
 DO $$ BEGIN

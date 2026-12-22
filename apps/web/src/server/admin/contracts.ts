@@ -188,6 +188,8 @@ export interface AdminServices {
         authority?: string;
         product?: CatalogProduct;
         readAhead?: import('../merchant-config.js').PublishReadAhead;
+        /** Take customization off the product instead of publishing its draft (action `take-off`). */
+        takeOff?: boolean;
       },
     ): Promise<CommandOutcome>;
   };

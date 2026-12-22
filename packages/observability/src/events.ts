@@ -88,6 +88,9 @@ export const RUNTIME_EVENTS = [
   /** Info (#945): the presence sweep marked setups whose Shopify product was deleted; names the internal shop id,
    * installation generation and how many were marked only. */
   'product_presence',
+  /** Info: fields an earlier installation left were removed from products; names the internal shop id, installation
+   * generation and how many products only. */
+  'leftover_product_fields',
   /** Warn: a publish could not be prepared (Functions, release verification or signing); names the step only. */
   'publication_preparation_stopped',
   /** A new store's checkout Functions on the way to blockOnFailure (spec §6.2); names the stage only. */

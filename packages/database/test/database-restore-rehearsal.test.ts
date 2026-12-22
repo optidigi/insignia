@@ -43,6 +43,8 @@ const notCarried = [
   ...['uninstall_privacy_recoveries', 'uninstall_privacy_scopes'],
   // Records of finished work; the worker reads orders again from its older position.
   ...['idempotency_records', 'outbox_events', 'purchase_discovery_skips', 'purchase_reconciliation_cursors'],
+  // The worker's place in a reinstalled shop's products: it goes on from the older place, or starts over.
+  'leftover_product_fields',
 ];
 
 const address = (database: string) => {

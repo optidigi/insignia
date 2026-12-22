@@ -39,7 +39,7 @@ test('oversized unauthenticated bodies are denied promptly without consuming ano
   }
 });
 
-test('guest resource capability requires current signed routing, publication, generation and session ownership', async () => {
+test('guest resource capability requires current signed routing, generation and session ownership, and a publication to start', async () => {
   let now = 1000000,
     generation = '1',
     published = true,
@@ -142,8 +142,11 @@ test('guest resource capability requires current signed routing, publication, ge
   generation = '2';
   assert.equal(await authority.verify(request()), null);
   generation = '1';
+  // Customization taken off the product the session started on: no new session, but this one still serves the
+  // shopper's other products and the customized items already in the cart.
   published = false;
-  assert.equal(await authority.verify(request()), null);
+  assert.equal(await authority.issue(new Request(url)), null);
+  assert.equal(required(await authority.verify(request())).ownerHash, scope.ownerHash);
   published = true;
   signedShop = 'foreign.myshopify.com';
   assert.equal(await authority.verify(request()), null);

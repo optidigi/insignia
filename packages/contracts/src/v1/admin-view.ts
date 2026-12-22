@@ -109,6 +109,7 @@ export const AdminConfigViewSchema = z.object({
         requestKey: nullableText,
         quiet: z.boolean().optional(),
         activeRevisionId: nullableText.optional(),
+        takingOff: z.boolean().optional(),
         reason: nullableText,
         requiresAllChannelHold: z.boolean().nullable(),
         functionReadiness: nullableText,

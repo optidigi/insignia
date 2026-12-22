@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import {
+  createLeftoverProductFieldsAdapter,
   createPublicationAdminAdapter,
   createPublicationAdminHttpTransport,
   PublicationAdminError,
@@ -345,5 +346,87 @@ describe('2026-10 app-owned publication Admin adapter', () => {
     await expect(
       createPublicationAdminAdapter({ transport }).read({ ...tenant, field: 'registration', productId }),
     ).rejects.toMatchObject({ kind: 'network_or_timeout' });
+  });
+});
+
+describe('product fields an earlier installation left', () => {
+  const page = (
+    nodes: unknown,
+    pageInfo: unknown = { hasNextPage: false, endCursor: null },
+    shop = 'gid://shopify/Shop/101',
+  ) => ({
+    data: { shop: { id: shop }, products: { nodes, pageInfo } },
+  });
+  const leftovers = (reply: unknown) => {
+    const sent: { query: string; variables: Record<string, unknown> }[] = [];
+    const adapter = createLeftoverProductFieldsAdapter({
+      transport: createPublicationAdminHttpTransport({
+        credentials: {
+          acquire: async () => ({
+            kind: 'usable' as const,
+            shopDomain: 'test-store.myshopify.com',
+            accessToken: 'synthetic-token',
+            accessExpiresAt: new Date('2099-01-01T00:00:00Z'),
+          }),
+        },
+        fetchImpl: async (_url, init) => {
+          sent.push(JSON.parse(String(init?.body)));
+          return Response.json(reply);
+        },
+      }),
+    });
+    return { sent, adapter };
+  };
+
+  test('reads one page of products with both fields and the next cursor', async () => {
+    const { sent, adapter } = leftovers(
+      page(
+        [
+          { id: productId, registration: { value }, policy: null },
+          { id: 'gid://shopify/Product/203', registration: null, policy: null },
+        ],
+        { hasNextPage: true, endCursor: 'next' },
+      ),
+    );
+    expect(await adapter.read(tenant, 'here')).toEqual({
+      products: [
+        { productId, registration: value, policy: null },
+        { productId: 'gid://shopify/Product/203', registration: null, policy: null },
+      ],
+      next: 'next',
+    });
+    expect(sent[0]?.variables).toEqual({ after: 'here' });
+  });
+
+  test.each([
+    ['another shop', page([], { hasNextPage: false }, 'gid://shopify/Shop/102'), 'owner_mismatch'],
+    ['no page info', page([], {}), 'provider_shape'],
+    ['a next page without a cursor', page([], { hasNextPage: true, endCursor: null }), 'provider_shape'],
+    ['the same cursor again', page([], { hasNextPage: true, endCursor: 'here' }), 'provider_shape'],
+    ['a field without a value', page([{ id: productId, registration: {}, policy: null }]), 'provider_shape'],
+    ['a field that was not answered', page([{ id: productId, policy: null }]), 'provider_shape'],
+    ['another owner type', page([{ id: 'gid://shopify/Order/1', registration: null, policy: null }]), 'provider_shape'],
+  ])('refuses %s', async (_name, reply, kind) => {
+    await expect(leftovers(reply).adapter.read(tenant, 'here')).rejects.toMatchObject({ kind });
+  });
+
+  test('removes both fields of the named products, and nothing once its last check refuses', async () => {
+    const { sent, adapter } = leftovers({ data: { metafieldsDelete: { deletedMetafields: [null], userErrors: [] } } });
+    await adapter.remove(tenant, [productId], () => true);
+    expect(sent[0]?.variables).toEqual({
+      metafields: [
+        { ownerId: productId, namespace: '$app', key: 'insignia_registration_v2' },
+        { ownerId: productId, namespace: '$app', key: 'insignia_policy_v2' },
+      ],
+    });
+    await expect(adapter.remove(tenant, [productId], () => false)).rejects.toMatchObject({ kind: 'not_dispatched' });
+    expect(sent).toHaveLength(1);
+  });
+
+  test('a refused removal is a failure', async () => {
+    const { adapter } = leftovers({
+      data: { metafieldsDelete: { deletedMetafields: null, userErrors: [{ field: ['metafields', '0'] }] } },
+    });
+    await expect(adapter.remove(tenant, [productId], () => true)).rejects.toMatchObject({ kind: 'user_error' });
   });
 });

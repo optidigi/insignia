@@ -19,11 +19,11 @@ The product editor, the Designer, the merchant config service, the placement can
 
 ## Small points from the last test round
 
-Found on [21 December](../history/delivery-2026-12-21.md#final-test-round-after-the-fixes), also in the [last recheck](../history/delivery-2026-12-21.md#last-recheck-before-the-resubmission), and in the [last short round](../history/delivery-2026-12-21.md#last-short-round-and-the-cart-box-on-horizon), and first left until after the App Store review. The owner moved them forward on 22 December: they are [being fixed](../delivery/state.md#active-assignment) before the resubmission. The **Reinstalled store** point below is the only one that can stop a shopper.
+Found on [21 December](../history/delivery-2026-12-21.md#final-test-round-after-the-fixes), also in the [last recheck](../history/delivery-2026-12-21.md#last-recheck-before-the-resubmission), and in the [last short round](../history/delivery-2026-12-21.md#last-short-round-and-the-cart-box-on-horizon), and first left until after the App Store review. The owner moved them forward on 22 December: they are [being fixed](../delivery/state.md#active-assignment) before the resubmission.
 
 **Admin**
 
-- A product cannot be taken off customization, and the browser's Back button leaves the product editor.
+- The browser's Back button leaves the product editor.
 - Publishing a product that is a draft in Shopify gives no warning in the editor. Only the product list shows its Shopify status.
 - After the product photo changes in Shopify, the notice has no button to choose a new one and doesn't say that the image must be measured again.
 - The buttons in the dialog that blocks publishing only return to the editor instead of opening the missing step, and the first problems show one at a time.
@@ -36,7 +36,6 @@ Found on [21 December](../history/delivery-2026-12-21.md#final-test-round-after-
 
 **Storefront**
 
-- **Reinstalled store.** A product that was published before an uninstall and is not published again after the reinstall keeps its old Insignia metafields. It cannot be bought, not even plain, and a cart that contains it is refused. Publishing it again helps. Fix it with a cleanup on the server at reinstall, or in the Functions.
 - Designer writes €15.00 where a theme may write €15,00. The quantity starts at 0, and a resumed design shows "Artwork" instead of the file name.
 - **Review customized items** also shows when nothing needs a review. The cart image shows the product without the artwork.
 - The unsupported-country message has only a Close button, and the browser's Back button leaves the page instead of closing Designer.
