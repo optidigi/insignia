@@ -1,4 +1,4 @@
-import type { createArtworkService, createCustomerArtworkLinks } from '@insignia/application';
+import { ArtworkError, type createArtworkService, type createCustomerArtworkLinks } from '@insignia/application';
 import type { AdminFailureDiagnostic, BuyerFailureDiagnostic } from '@insignia/observability';
 import { AdminOnlineIdentityError } from '@insignia/shopify';
 import type { AdminActor } from '../admin/contracts.js';
@@ -107,6 +107,11 @@ export async function handleCustomerArtworkRequest(
   } catch (error) {
     const code = error instanceof Error && 'code' in error ? error.code : undefined;
     if (code === 'INVALID_INPUT') return json({ error: 'Invalid artwork' }, 422);
+    if (error instanceof ArtworkError && error.code === 'RATE_LIMITED') {
+      const response = json({ code: error.code, error: 'Too many artwork uploads' }, 429);
+      if (error.retryAfterSeconds) response.headers.set('Retry-After', String(error.retryAfterSeconds));
+      return response;
+    }
     if (code === 'UNAVAILABLE') return json({ error: 'Artwork processing unavailable' }, 503);
     if (code === 'EXPIRED') return json({ error: 'Artwork expired' }, 410);
     if (code === 'NOT_FOUND') return json({ error: 'Artwork unavailable' }, 404);

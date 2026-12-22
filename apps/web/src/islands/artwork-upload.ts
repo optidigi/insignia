@@ -3,10 +3,18 @@ import { putWhileMoving, type StoragePut } from './storage-put.ts';
 
 /** The waits before the second and the third try of a request that got no usable answer. */
 const RETRY_WAITS_MS = [2_000, 5_000];
-/** No answer at all, or a server failure. Any other answer is a decision that another try would not change. */
+/** The server refused for the moment and did nothing. It asks for a wait of 1 or 2 s, which every wait above covers. */
+function busy(error: unknown): boolean {
+  return !!error && typeof error === 'object' && 'code' in error && error.code === 'BUSY';
+}
+/**
+ * No answer to a request that was sent, or a server failure: it may have had its effect. Any other answer is a
+ * decision that another try would not change, and so is a failure before sending (`dispatched`, admin-request.ts).
+ */
 function unanswered(error: unknown): boolean {
-  const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined;
-  return typeof status !== 'number' || status >= 500;
+  if (!error || typeof error !== 'object') return true;
+  if ('status' in error && typeof error.status === 'number') return error.status >= 500;
+  return !('dispatched' in error) || error.dispatched !== false;
 }
 
 export type ArtworkPreview = {
@@ -109,14 +117,16 @@ export function createArtworkUpload(input: {
         signal?.addEventListener('abort', abort, { once: true });
         if (signal?.aborted) abort();
       }));
-  /** `input.api`, tried again when no answer came. For requests that may safely arrive twice. */
-  async function api(path: string, init: RequestInit = {}): Promise<unknown> {
+  /** `input.api`, tried again when the server was busy or, at most `repeats` times, when no answer came. */
+  async function api(path: string, init: RequestInit = {}, repeats = RETRY_WAITS_MS.length): Promise<unknown> {
+    let lost = 0;
     for (let attempt = 0; ; attempt++) {
       try {
         return await input.api(path, init);
       } catch (error) {
         const wait = RETRY_WAITS_MS[attempt];
-        if (wait === undefined || init.signal?.aborted || !unanswered(error)) throw error;
+        const again = busy(error) || (unanswered(error) && lost++ < repeats);
+        if (wait === undefined || init.signal?.aborted || !again) throw error;
         await pause(wait, init.signal ?? undefined);
       }
     }
@@ -199,10 +209,27 @@ export function createArtworkUpload(input: {
     asset: ArtworkSelection,
     onState: (state: ArtworkUploadProgress) => void,
     signal?: AbortSignal,
+    stored = false,
   ): Promise<ArtworkPreview> {
     let completed = false;
-    let lost = 0;
+    let failures = 0;
     let waitedMs = 0;
+    /**
+     * Whether the completion was answered. After a lost one the next status tells whether it did arrive; sending it
+     * again at once could answer "expired" for a file that was refused in the meantime.
+     */
+    const finish = async () => {
+      try {
+        await complete(asset.assetId, signal);
+        return true;
+      } catch (error) {
+        const wait = RETRY_WAITS_MS[failures++];
+        if (wait === undefined || signal?.aborted || !(busy(error) || unanswered(error))) throw error;
+        await pause(wait, signal);
+        return false;
+      }
+    };
+    if (stored) await finish();
     const statusPath = `/api/artwork/${asset.assetId}/status${input.includeStatusPreview ? '?includePreview=1' : ''}`;
     while (waitedMs < 240000) {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -233,14 +260,10 @@ export function createArtworkUpload(input: {
         return readPreview(asset.assetId, status.expiresAt, signal, api);
       }
       if (!['UPLOADING', 'QUEUED', 'INSPECTING', 'PROMOTING'].includes(status.state)) throw invalidResponse();
-      if (status.state === 'UPLOADING' && !completed)
-        try {
-          await complete(asset.assetId, signal);
-          completed = true;
-        } catch (error) {
-          // The next status tells whether it did arrive.
-          if (!unanswered(error) || ++lost > RETRY_WAITS_MS.length) throw error;
-        }
+      if (status.state === 'UPLOADING' && !completed) {
+        completed = await finish();
+        if (!completed) continue;
+      }
       onState('processing');
       // Typical verified uploads finish within this short window. Keep discovery
       // latency bounded without turning a slow inspection into sustained fast polling.
@@ -277,23 +300,24 @@ export function createArtworkUpload(input: {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
       onState('allocating');
       const admitted = admissionResponse(
-        await api('/api/artwork', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contentType, byteLength: file.size }),
-          signal,
-        }),
+        await api(
+          '/api/artwork',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contentType, byteLength: file.size }),
+            signal,
+          },
+          // Each admission that did arrive takes one of the shopper's few unfinished uploads.
+          1,
+        ),
       );
       onState('uploading');
       await store(admitted.upload, file, signal);
       const asset = { assetId: admitted.assetId, assetExpiresAt: admitted.expiresAt };
       input.onPending?.(asset);
       onState('processing');
-      await complete(asset.assetId, signal).catch((error) => {
-        // The status tells whether it did arrive, and it is sent again if not.
-        if (!unanswered(error)) throw error;
-      });
-      return awaitPending(asset, onState, signal);
+      return awaitPending(asset, onState, signal, true);
     },
   };
 }

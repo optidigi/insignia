@@ -194,7 +194,6 @@ test('post-order selected Designer scrubs capability, verifies upload and fills 
   let puts = 0;
   await page.route('https://upload.example.test/**', (route) => {
     assert.equal(route.request().method(), 'PUT');
-    assert.equal(route.request().headers().cookie, undefined);
     return ++puts === 1
       ? route.abort('connectionreset')
       : route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' } });

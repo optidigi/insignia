@@ -12,7 +12,7 @@ import { createArtworkUpload } from '../../../web/src/islands/artwork-upload';
 
 async function request<T>(capability: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
   // Without its own limit a stalled request would never end, and so never be tried again.
-  const limit = AbortSignal.timeout(15000);
+  const limit = AbortSignal.timeout(10000);
   const response = await fetch('/api/customer-artwork/v1', {
     method: 'POST',
     credentials: 'omit',
@@ -22,7 +22,14 @@ async function request<T>(capability: string, body: Record<string, unknown>, sig
     body: JSON.stringify(body),
     signal: signal ? AbortSignal.any([signal, limit]) : limit,
   });
-  if (!response.ok) throw Object.assign(new Error('Customer artwork unavailable'), { status: response.status });
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw Object.assign(new Error('Customer artwork unavailable'), {
+      status: response.status,
+      code: error?.code,
+      retryAfter: Number(response.headers.get('Retry-After')) || 0,
+    });
+  }
   return (await response.json()) as T;
 }
 function CustomerArtwork({ capability }: { capability: string }) {

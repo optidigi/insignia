@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  ArtworkError,
   type CustomerArtworkGrant,
   type CustomerArtworkStore,
   createCustomerArtworkLinks,
@@ -364,6 +365,14 @@ test('handled customer-artwork outcomes are not recorded as unexpected failures'
     thrown = Object.assign(new Error(linkSecret), { code });
     assert.equal(await status({ action: 'status', assetId: purchaseId }), expected);
   }
+  thrown = new ArtworkError('RATE_LIMITED', 90);
+  const limited = await handleCustomerArtworkRequest(
+    customerRequest({ action: 'status', assetId: purchaseId }, capability),
+    services,
+  );
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers.get('Retry-After'), '90');
+  assert.equal((await limited.json()).code, 'RATE_LIMITED');
   assert.equal(await status({ action: 'status', assetId: 'not-an-asset' }), 422);
   assert.deepEqual(recorded, []);
 });

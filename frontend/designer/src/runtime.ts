@@ -137,9 +137,13 @@ export function createDesignerRuntime(
   ports: DesignerPorts,
   getState: () => DesignerState,
   dispatch: (event: DesignerEvent) => void,
-  /** Checking usually takes 2–4 s; past this the customer gets a retryable message instead of a spinner. */
+  /**
+   * Checking usually takes 2–4 s; past this the customer gets a retryable message instead of a spinner. Retry sends
+   * the whole file again, so the limit leaves room for the upload client's own tries: two requests, each sent three
+   * times with 10 s to answer and 7 s of waiting.
+   */
   {
-    processingTimeoutMs = 30_000,
+    processingTimeoutMs = 75_000,
     resumeDraftId,
   }: {
     processingTimeoutMs?: number;

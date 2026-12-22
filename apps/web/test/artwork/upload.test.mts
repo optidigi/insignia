@@ -682,8 +682,8 @@ test('an upload is retained after its PUT and resumed without admission or a sec
     calls.push(path.replace('/api/artwork', ''));
     if (path === '/api/artwork')
       return { assetId: 'a', expiresAt, upload: { url: 'https://private.example/q', headers: {} } };
-    if (path.endsWith('/complete') && ++completions <= 4) throw new Error('Connection lost');
-    if (path.endsWith('/status')) return { state: completions < 5 ? 'UPLOADING' : 'USABLE', expiresAt };
+    if (path.endsWith('/complete') && ++completions <= 3) throw new Error('Connection lost');
+    if (path.endsWith('/status')) return { state: completions < 4 ? 'UPLOADING' : 'USABLE', expiresAt };
     return { url: 'https://private.example/p.png', width: 1, height: 1, expiresAt: '2099-01-01T00:05:00Z' };
   };
   const put: StoragePut = async () => {
@@ -934,4 +934,71 @@ test('a rejection found after the completion answer was lost keeps its own reaso
     }).upload(file(), () => {}),
     { reason: 'DIMENSIONS_TOO_LARGE', status: 422 },
   );
+});
+
+/** An upload whose requests to `path` fail with these errors in turn; it reports the tries, the waits and the result. */
+async function failing(path: string, errors: readonly unknown[]) {
+  const remaining = [...errors];
+  const waits: number[] = [];
+  let tries = 0;
+  const api = working();
+  let queued = false;
+  const error = await createArtworkUpload({
+    api: async (called, init) => {
+      if (called === path) {
+        tries++;
+        if (remaining.length) throw remaining.shift();
+        queued = true;
+      }
+      if (called.endsWith('/status') && path.endsWith('/complete') && !queued) return { state: 'UPLOADING', expiresAt };
+      return api(called, init);
+    },
+    put: stored,
+    pause: async (ms) => {
+      // 500 ms is the ordinary wait between two checks.
+      if (ms !== 500) waits.push(ms);
+    },
+  })
+    .upload(file(), () => {})
+    .then(
+      () => null,
+      (cause: unknown) => cause,
+    );
+  return { error, tries, waits };
+}
+const busy = Object.assign(new Error('Busy'), { status: 409, code: 'BUSY' });
+const lost = new TypeError('Failed to fetch');
+const unavailable = Object.assign(new Error('Unavailable'), { status: 503 });
+
+test('a busy server is asked again, twice at most; another conflict is final', async () => {
+  for (const path of ['/api/artwork', '/api/artwork/a/complete', '/api/artwork/a/status', '/api/artwork/a/preview']) {
+    assert.deepEqual(await failing(path, [busy, busy]), { error: null, tries: 3, waits: [2_000, 5_000] }, path);
+    assert.deepEqual(await failing(path, [busy, busy, busy]), { error: busy, tries: 3, waits: [2_000, 5_000] }, path);
+    const conflict = Object.assign(new Error('Conflict'), { status: 409, code: 'CONFLICT' });
+    assert.deepEqual(await failing(path, [conflict]), { error: conflict, tries: 1, waits: [] }, path);
+  }
+});
+
+test('an admission that got no answer is repeated once, because each one that arrived counts as an upload', async () => {
+  for (const failure of [lost, unavailable]) {
+    assert.deepEqual(await failing('/api/artwork', [failure]), { error: null, tries: 2, waits: [2_000] });
+    assert.deepEqual(await failing('/api/artwork', [failure, failure]), { error: failure, tries: 2, waits: [2_000] });
+  }
+  // A busy answer stored nothing and does not use up that one repeat.
+  assert.deepEqual(await failing('/api/artwork', [busy, lost]), { error: null, tries: 3, waits: [2_000, 5_000] });
+});
+
+test('a failing completion is repeated with the same waits as every other request', async () => {
+  const path = '/api/artwork/a/complete';
+  assert.deepEqual(await failing(path, [unavailable, unavailable]), { error: null, tries: 3, waits: [2_000, 5_000] });
+  assert.deepEqual(await failing(path, [lost, lost, lost]), { error: lost, tries: 3, waits: [2_000, 5_000] });
+});
+
+test('a request that failed before it was sent is not tried again', async () => {
+  const unsent = Object.assign(new Error('Open this page from Shopify Admin to verify your session.'), {
+    dispatched: false,
+  });
+  assert.deepEqual(await failing('/api/artwork', [unsent]), { error: unsent, tries: 1, waits: [] });
+  const sent = Object.assign(new Error('Admin request timed out'), { dispatched: true });
+  assert.deepEqual(await failing('/api/artwork', [sent]), { error: null, tries: 2, waits: [2_000] });
 });
