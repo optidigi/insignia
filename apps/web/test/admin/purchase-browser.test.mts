@@ -458,9 +458,9 @@ test('a refused artwork tells the merchant which limit it broke, and the next fi
 }, async (t) => {
   const { page, storage, image, attachable, choose } = await openUploader(t);
   const said = (text: string) => page.getByText(text, { exact: true }).waitFor();
-  await said('Up to 5 MiB.');
+  await said('Up to 5 MB.');
   await choose('heavy.svg', Buffer.alloc(5 * 1024 * 1024 + 1));
-  await said('Choose an image no larger than 5 MiB.');
+  await said('Choose an image no larger than 5 MB.');
   assert.equal(storage.admissions, 0, 'a file over the byte limit is never sent');
   for (const [rejection, text] of [
     [

@@ -1145,7 +1145,7 @@ test('applying an already prepared quote never flashes "Preparing quote…"', as
   });
 });
 
-test('Review never shows the local design count before the whole retained cart count', async () => {
+test('Review keeps this design as the main figure and gives the whole retained cart on a line of its own', async () => {
   await withRetainedBuyer(
     async ({ page, host }) => {
       let release!: () => void;
@@ -1157,33 +1157,28 @@ test('Review never shows the local design count before the whole retained cart c
         await route.fallback().catch(() => {});
       });
       try {
-        // A one-off isVisible() sample can miss a count shown for a single frame. Record the
-        // computed visibility synchronously after every footer mutation instead.
-        await host.locator('.footer-price').evaluate((price) => {
-          const shown: string[] = [];
-          Reflect.set(window, '__pendingCountShown', shown);
-          new MutationObserver(() => {
-            const count = price.querySelector(':scope > span');
-            if (
-              price.querySelector('strong')?.textContent === 'Calculating quote…' &&
-              count &&
-              getComputedStyle(count).visibility !== 'hidden'
-            )
-              shown.push(count.textContent ?? '');
-          }).observe(price, { subtree: true, childList: true, characterData: true, attributes: true });
-        });
         await reviewRetained(host);
         const count = host.locator('.footer-price > span');
         assert.equal(await host.locator('.footer-price strong').textContent(), 'Calculating quote…');
-        assert.equal(await count.textContent(), '3 items', 'the local count of this design alone');
-        assert.equal(await count.isVisible(), false, 'is not shown while the cart may hold other designs');
-        assert.deepEqual(
-          await host.locator('body').evaluate(() => Reflect.get(window, '__pendingCountShown')),
-          [],
-          'is not shown even for a frame while the cart may hold other designs',
-        );
+        assert.equal(await count.textContent(), '3 items');
+        assert.equal(await host.locator('.footer-cart-total').count(), 0);
         release();
-        await count.filter({ hasText: '5 items' }).waitFor({ state: 'visible' });
+        const whole = host.locator('.footer-cart-total');
+        await whole.waitFor();
+        assert.equal(await whole.locator('dt').textContent(), 'With your other customized items (5)');
+        assert.equal(await count.textContent(), '3 items', 'the main figure stays this design');
+        // This design's items and customization make its total, and the designs' totals make the whole.
+        const minor = async (target: Locator) =>
+          (await target.allTextContents()).map((text) => Number(text.replace(/\D/g, '')));
+        const [total = 0] = await minor(host.locator('.footer-price strong'));
+        const [base = 0, customization = 0, cart = 0] = await minor(host.locator('.footer-quote-breakdown dd'));
+        const designs = await minor(host.locator('.review-group-total'));
+        assert.equal(total, base + customization);
+        assert.ok(designs.includes(total));
+        assert.equal(
+          cart,
+          designs.reduce((sum, amount) => sum + amount, 0),
+        );
       } finally {
         release();
         await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -2163,7 +2158,7 @@ test('#349, #445: four rejected uploads, then a valid PNG is checked and applied
       ],
       [
         { name: 'huge-noise.png', mimeType: 'image/png', buffer: Buffer.alloc(5 * 1024 * 1024 + 1) },
-        'This file is larger than 5 MiB. Try a smaller image.',
+        'This file is larger than 5 MB. Try a smaller file.',
       ],
       [
         { name: 'huge-dimensions.png', mimeType: 'image/png', buffer: png },

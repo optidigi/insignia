@@ -2,7 +2,7 @@
   "upload": {
     "region": "Grafica privata",
     "action": "Carica grafica",
-    "requirement": "Fino a {{maxSizeMb}} MiB.",
+    "requirement": "Fino a {{maxSizeMb}} MB.",
     "verified": "Grafica verificata. L'originale verrà conservato fino al {{expiry}}.",
     "previewRenewed": "Anteprima della grafica aggiornata.",
     "downloadPrepared": "Download privato pronto. Usa “Scarica il file originale verificato”.",
@@ -27,7 +27,7 @@
       "downloadVerifiedOriginal": "Scarica il file originale verificato"
     },
     "invalidFormat": "Scegli un'immagine SVG, PNG o JPEG.",
-    "tooLarge": "Scegli un'immagine di massimo {{maxSizeMb}} MiB.",
+    "tooLarge": "Scegli un'immagine di massimo {{maxSizeMb}} MB.",
     "dimensionsTooLarge": "Questa immagine è troppo grande (massimo {{maxEdgePx}} px per lato e {{maxMegapixels}} megapixel). Ridimensionala e riprova.",
     "tooLargeToProcess": "Questa immagine è troppo grande per essere verificata. Ridimensionala e riprova."
   },

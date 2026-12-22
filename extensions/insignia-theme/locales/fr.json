@@ -5,7 +5,7 @@
     "cart_review": {
       "label": "Vérifier les articles personnalisés",
       "edit_label": "Modifier les articles personnalisés",
-      "message": "Vos articles personnalisés ont changé : les prix de personnalisation ne sont pas appliqués. Vérifiez-les avant de passer commande.",
+      "message": "Les prix de personnalisation ne sont pas appliqués pour le moment. Vérifiez vos articles personnalisés avant de passer commande.",
       "renew_label": "Renouveler les prix",
       "expired_message": "Vos prix de personnalisation ont expiré et ne sont pas appliqués. Renouvelez-les avant de passer commande.",
       "context_message": "Les prix peuvent être différents pour votre pays ou votre devise. Vérifiez vos articles personnalisés pour les mettre à jour.",

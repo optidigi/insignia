@@ -2,7 +2,7 @@
   "upload": {
     "region": "Diseño privado",
     "action": "Subir diseño",
-    "requirement": "Hasta {{maxSizeMb}} MiB.",
+    "requirement": "Hasta {{maxSizeMb}} MB.",
     "verified": "Diseño verificado. El original se conserva hasta {{expiry}}.",
     "previewRenewed": "Vista previa del diseño renovada.",
     "downloadPrepared": "Descarga privada preparada. Usa «Descargar original verificado».",
@@ -27,7 +27,7 @@
       "downloadVerifiedOriginal": "Descargar original verificado"
     },
     "invalidFormat": "Elige una imagen SVG, PNG o JPEG.",
-    "tooLarge": "Elige una imagen de hasta {{maxSizeMb}} MiB.",
+    "tooLarge": "Elige una imagen de hasta {{maxSizeMb}} MB.",
     "dimensionsTooLarge": "Esta imagen es demasiado grande (máximo {{maxEdgePx}} px por lado y {{maxMegapixels}} megapíxeles). Redimensiónala e inténtalo de nuevo.",
     "tooLargeToProcess": "Esta imagen es demasiado grande para comprobarla. Redimensiónala e inténtalo de nuevo."
   },

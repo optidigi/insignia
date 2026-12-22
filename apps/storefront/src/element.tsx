@@ -1138,7 +1138,7 @@ export class InsigniaCartRepair extends HTMLElement {
                 ? (this.getAttribute('renew-failed-message') ??
                   'Prices could not be renewed. Review your customized items before checkout.')
                 : (this.getAttribute('review-message') ??
-                  'Your customized items changed and are shown without customization prices. Review them before checkout.');
+                  'Customization prices are not applied right now. Review your customized items before checkout.');
       text.hidden = !needsReview;
       text.style.margin = '0 0 0.75rem';
     }

@@ -198,6 +198,29 @@ test('quote review adds base subtotals and shows the signed difference including
   );
 });
 
+test('the open design keeps the quote’s own amounts beside the whole cart, unless it shares a group', () => {
+  const review = {
+    currency: 'EUR',
+    exponent: 2,
+    customizedQuantity: 4,
+    totalMinor: '3334',
+    currentGroupId: 'open',
+    groups: [
+      // A setup fee split over three units, and a design with free decoration.
+      { id: 'open', quantity: 3, baseTotalMinor: '2000', totalMinor: '2334' },
+      { id: 'free', quantity: 1, baseTotalMinor: '1000', totalMinor: '1000' },
+    ],
+  };
+  const open = quote.openDesignReview(review, 3);
+  assert.deepEqual([open.totalMinor, open.customizedQuantity], ['2334', 3]);
+  assert.deepEqual(quote.quoteReviewBreakdown(open), { base: '2000', customization: '334' });
+  const free = quote.openDesignReview({ ...review, currentGroupId: 'free' }, 1);
+  assert.deepEqual(quote.quoteReviewBreakdown(free), { base: '1000', customization: '0' });
+  assert.equal(BigInt(open.totalMinor ?? 0) + BigInt(free.totalMinor ?? 0), BigInt(review.totalMinor));
+  // Two of the three were already in the cart as the same design: the quote has no amount for the third alone.
+  assert.equal(quote.openDesignReview(review, 1), review);
+});
+
 test('merchant variant photo groups choose real row axes, captured photos and aligned placement geometry', () => {
   const source = fixture();
   assert(source.selectedSetup);

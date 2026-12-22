@@ -18,9 +18,20 @@ test('measures the image as it is fitted into the area, not the area', () => {
   assert.equal(mayPrintBlurry({ width: 100, height: 499 }, area), true);
 });
 
-test('says nothing for a vector file or an area without a physical size', () => {
+test('says nothing for a vector file', () => {
   assert.equal(mayPrintBlurry(undefined, area), false);
-  assert.equal(mayPrintBlurry({ width: 1, height: 1 }, undefined), false);
+});
+
+test('a size the merchant never measured still notes a tiny image, and only more pixels help', () => {
+  const noted = (width: number, height: number) =>
+    blurryPlacements(
+      [{ id: 'chest', method: 'print', size: 0, artworkId: 'art' }],
+      [{ id: 'art', name: 'Art', url: '', width: 1, height: 1, pixels: { width, height } }],
+      () => ({ name: 'Chest' }) as never,
+      () => true,
+    ).map(({ canShrink, needed }) => ({ canShrink, needed }));
+  assert.deepEqual(noted(40, 40), [{ canShrink: false, needed: { width: 394, height: 394 } }]);
+  assert.deepEqual(noted(394, 100), []);
 });
 
 test('says whether the method offers a size that prints this image smaller', () => {
@@ -48,4 +59,19 @@ test('says whether the method offers a size that prints this image smaller', () 
   );
   // A square image fills only the width of either: the lower box does not print it smaller.
   assert.deepEqual(canShrink(0, [{ width: 100, height: 300 }, small]), [false]);
+});
+
+test('names the pixels an image of the same shape needs', () => {
+  const needed = (pixels: { width: number; height: number }) =>
+    blurryPlacements(
+      [{ id: 'chest', method: 'print', size: 0, artworkId: 'art' }],
+      [{ id: 'art', name: 'Art', url: '', width: 1, height: 1, pixels }],
+      () => ({ name: 'Chest', printAreasMm: [area] }) as never,
+      () => true,
+    )[0]?.needed;
+  assert.deepEqual(needed({ width: 100, height: 50 }), { width: 1000, height: 500 });
+  // A square fills the height only: 5 inches.
+  assert.deepEqual(needed({ width: 60, height: 60 }), { width: 500, height: 500 });
+  const odd = needed({ width: 333, height: 217 });
+  assert.ok(odd && !mayPrintBlurry(odd, area), 'an image of that size gets no note');
 });

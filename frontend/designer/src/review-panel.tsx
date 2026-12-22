@@ -124,7 +124,7 @@ export function ReviewPanel({
             );
           })}
         </div>
-        {printQualityNotes(blurry, t).map((note) => (
+        {printQualityNotes(blurry, { t, formatLocale }).map((note) => (
           <p className="print-quality-note" key={note}>
             {note}
           </p>

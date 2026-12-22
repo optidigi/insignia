@@ -288,7 +288,7 @@ export async function createOrderDemo() {
             declaration.byteLength < 1 ||
             declaration.byteLength > 5 * 1024 * 1024
           )
-            throw new Error('Choose SVG, PNG or JPEG up to 5 MiB');
+            throw new Error('Choose SVG, PNG or JPEG up to 5 MB');
           if (assets.size >= 15) {
             json(429, { error: 'Reset the demo before uploading more files' });
             return true;

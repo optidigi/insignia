@@ -825,9 +825,14 @@ test('review separates exact multi-design totals from per-item costs and only li
     ]);
     await page.locator('.review-pricing summary').click();
     assert.equal(await page.locator('.review-pricing summary bdi').innerText(), euro(1200));
-    assert.deepEqual(await page.locator('.review-costs dd').allTextContents(), [euro(1000), euro(200)]);
+    assert.deepEqual(await page.locator('.review-pricing dd').allTextContents(), [euro(1000), euro(200)]);
     assert.equal(await page.locator('.review-pricing').getByText('Other shirt').count(), 0);
     assert.ok((await page.locator('.panel-footer').innerText()).includes(euro(8087)));
+    // The main figure stays the open design's, as at Quantities; the cart's total is a line of its own.
+    assert.equal(await page.locator('.footer-price > span').innerText(), '2 items');
+    assert.equal(await page.locator('.footer-price strong').innerText(), euro(2213));
+    assert.deepEqual(await page.locator('.footer-quote-breakdown dd').allTextContents(), [euro(8087)]);
+    assert.equal(await page.locator('.footer-cart-total dt').innerText(), 'With your other customized items (7)');
 
     await page.evaluate(
       (review) =>
@@ -842,6 +847,7 @@ test('review separates exact multi-design totals from per-item costs and only li
     await totals.waitFor({ state: 'hidden' });
     assert.equal(await page.locator('.review-pricing').getByText('Current shirt').count(), 0);
     assert.ok((await page.locator('.panel-footer').innerText()).includes(euro(2213)));
+    assert.equal(await page.locator('.footer-price > span').innerText(), '2 items');
   } finally {
     await page.close();
   }

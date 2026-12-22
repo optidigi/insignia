@@ -3,8 +3,10 @@ import { test } from 'node:test';
 import { chromium, type FrameLocator, firefox } from 'playwright';
 import { designerProduct, designerScripts, openShop, placedLogo } from './designer-support.mts';
 
-const note = 'This image may print blurry at this size. Use a larger image or make it smaller.';
-const largerOnly = 'This image may print blurry at this size. Use a larger image.';
+const note =
+  'This image may print blurry at this size. Use an image with more pixels or choose a smaller size. At this size, you need at least 788 × 788 pixels.';
+const largerOnly =
+  'This image may print blurry at this size. Use an image with more pixels. At this size, you need at least 394 × 394 pixels.';
 // A 500 pixel square is sharp enough 10 cm wide (127 pixels per inch) and not 20 cm wide (64).
 const product = {
   ...designerProduct,
@@ -87,7 +89,7 @@ for (const engine of [chromium, firefox])
     assert.deepEqual(await heard(ui), [`Chest: ${note}`]);
     await ui.getByRole('button', { name: /10 cm/ }).click();
     await ui.getByRole('button', { name: /20 cm/ }).click();
-    // At the smallest size only a larger image helps.
+    // At the smallest size only more pixels help.
     assert.deepEqual(await heard(ui), [`Chest: ${largerOnly}`, `Chest: ${note}`]);
     await ui.getByRole('button', { name: /10 cm/ }).click();
     assert.equal(await shown.innerText(), largerOnly);
