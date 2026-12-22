@@ -290,7 +290,7 @@ Use Ed25519, installation-scoped keys, and one signature per issuance over a hea
 
 [CART-LINE-V3.md](CART-LINE-V3.md) is the single authority for wire layout, domain separation, signature input, Merkle construction, exact lengths and canonical encoding. It specifies the per-line `_insignia_line_v3` carrier and the Transform child reference `_insignia_ref_v3`; there is no cart-level attribute. [WHOLE-QUOTE-V2-ADOPTED.md](WHOLE-QUOTE-V2-ADOPTED.md) keeps the historical `_insignia_quote_v2` envelope and `_insignia_member_v2` carrier for reconciliation. TypeScript/Rust golden vectors and real Function transport controls must agree with that document. Reject unknown versions/flags, alternate encodings, padding, trailing bytes and overflow. A changed wire contract needs its own version and owner decision.
 
-Each signed line also carries an unsigned readable label (`_customized_label`, for example `Customized: Front, Left chest`), which Transform shows in checkout and on Shopify's order pages ([readable label](CART-LINE-V3.md#readable-label)). Human-readable cart summaries, this label included, are informative only and cannot override signed identity/production data. Original artwork URLs never belong in cart properties.
+A signed line can also carry an unsigned readable label (`_customized_label`, for example `Customized: Front, Left chest`), which Transform shows in checkout and on Shopify's order pages ([readable label](CART-LINE-V3.md#readable-label)). Human-readable cart summaries, this label included, are informative only and cannot override signed identity/production data. Original artwork URLs never belong in cart properties.
 
 ### 5.3 Per-line verification
 

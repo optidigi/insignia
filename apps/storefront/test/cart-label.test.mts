@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { type CustomizationGroup, type PublishedConfig, priceProposal } from '../../../packages/domain/dist/index.js';
 import type { DesiredGroup, QuoteProposal } from '../src/buyer.ts';
 import { cartLabel, keptLabel, LABEL, labelledBuckets } from '../src/cart-label.ts';
 import { v3Carrier } from './support.mts';
@@ -27,6 +28,7 @@ test('a label never exceeds what Transform copies: later names are counted, one 
     assert.ok(bytes(cut) <= 120 && bytes(cut) > 110, `${bytes(cut)}`);
     assert.doesNotMatch(cut ?? '', /\p{Cs}/u, 'no half character');
   }
+  assert.match(cartLabel('Customized', ['👩‍🚀'.repeat(100)]) ?? '', /^Customized: (👩‍🚀)+…$/u, 'no half emoji');
 });
 
 test('a label found in the cart is written again only when it is a short text', () => {
@@ -81,6 +83,113 @@ test('each signed line gets its own design placements, in the order the shopper 
     'Customized: Front',
     'Customized: Back',
   ]);
+});
+
+/** What the server answers: the real pricing's groups as the proposal and its lines as the signed buckets. */
+function priced(designs: { product: string; placement: string; variants: [string, number][] }[]) {
+  const setup = { id: 'setup', role: 'setup', scope: { kind: 'general' } } as const;
+  const configs = [...new Set(designs.map(({ product }) => product))].map(
+    (productId): PublishedConfig => ({
+      version: 'm2-published-config-v1',
+      shopId: 'shop',
+      productId,
+      revisionId: 'revision',
+      revisionContentHash: 'a'.repeat(64),
+      shopCurrency: 'EUR',
+      methods: [{ id: 'print' }],
+      placements: ['front', 'back'].map((id) => ({
+        id,
+        allowedMethodIds: ['print'],
+        allowedStepIds: ['small'],
+        logoLaterAllowed: true,
+      })),
+      productionOptions: [],
+      pricingRules: [{ ...setup, rate: { kind: 'fixed', amount: { shopDecimal: '5.00', presentmentOverrides: [] } } }],
+    }),
+  );
+  const groups = designs.map(
+    ({ product, placement, variants }): CustomizationGroup => ({
+      ...group(product, [placement], []),
+      version: 'm2-customization-group-v1',
+      shopId: 'shop',
+      variants: variants.map(([variantId, quantity]) => ({ variantId, quantity })),
+    }),
+  );
+  const bases = new Map(
+    groups.flatMap(({ productId, variants }) =>
+      variants.map(({ variantId }) => [
+        variantId,
+        { shopId: 'shop', productId, variantId, currency: 'EUR', minor: '2000', contextId: 'market' },
+      ]),
+    ),
+  );
+  const economics = priceProposal({
+    shopId: 'shop',
+    groups,
+    configs,
+    bases: [...bases.values()],
+    currency: { version: 'm2-currency-resolution-v1', presentmentCurrency: 'EUR', exponents: { EUR: 2 } },
+    effectiveAt: '2026-12-22T12:00:00.000Z',
+    marketContext: 'NL',
+    roundingPolicy: 'm2-half-even-v1',
+  });
+  return {
+    proposal: proposal(
+      economics.groups.map(({ canonicalIdentity, productId, variants }) => {
+        return {
+          ...group(productId, [canonicalIdentity.includes('back') ? 'back' : 'front'], []),
+          variants: variants.map(({ variantId, quantity }) => ({ variantId, quantity })),
+        };
+      }),
+    ),
+    signed: economics.lines.map(({ variantId, quantity }, index) => ({
+      variantId,
+      quantity,
+      properties: { _insignia_line_v3: v3Carrier(variantId, index + 1) },
+    })),
+    /** The placement that pricing itself put on each line. */
+    expected: economics.lines.map(({ canonicalIdentity, productId }) =>
+      productId === '12' ? 'Customized: Lid' : `Customized: ${canonicalIdentity.includes('back') ? 'Back' : 'Front'}`,
+    ),
+    prices: economics.lines.map(({ quantity, unitPriceMinor }) => `${quantity} x ${unitPriceMinor}`),
+  };
+}
+
+test('a variant that pricing splits over two lines is labelled on both', () => {
+  const shirts = { product: '11', placement: 'front', variants: [['1', 3]] as [string, number][] };
+  const one = priced([shirts]);
+  assert.deepEqual(one.prices, ['2 x 2167', '1 x 2166']);
+  assert.deepEqual(labels(labelledBuckets(one.signed, one.proposal, names, 'Customized')), [
+    'Customized: Front',
+    'Customized: Front',
+  ]);
+
+  const two = priced([shirts, { product: '12', placement: 'front', variants: [['3', 1]] }]);
+  assert.equal(two.signed.length, 3);
+  assert.deepEqual(labels(labelledBuckets(two.signed, two.proposal, names, 'Customized')), two.expected);
+  assert.equal(new Set(two.expected).size, 2);
+
+  // Quantities that don't add up name nothing, also not on the lines that did match.
+  for (const quantity of [1, 2]) {
+    const changed = one.signed.map((bucket) => ({ ...bucket, quantity }));
+    assert.deepEqual(labelledBuckets(changed, one.proposal, names, 'Customized'), changed);
+  }
+});
+
+test('one variant in two designs keeps each design with its own lines', () => {
+  for (const [front, back] of [
+    [3, 3],
+    [3, 2],
+    [1, 3],
+    [7, 3],
+  ] as const) {
+    const both = priced([
+      { product: '11', placement: 'front', variants: [['1', front]] },
+      { product: '11', placement: 'back', variants: [['1', back]] },
+    ]);
+    assert.ok(both.signed.length > 2, 'at least one design is split');
+    assert.deepEqual(labels(labelledBuckets(both.signed, both.proposal, names, 'Customized')), both.expected);
+  }
 });
 
 test('lines that do not match the reviewed proposal, or have no known placement, stay unlabelled', () => {

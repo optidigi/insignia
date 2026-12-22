@@ -27,7 +27,12 @@ export function cartLabel(heading: string, placements: readonly string[]): strin
     const whole = label(names.slice(0, count).join(', '), count);
     if (fits(whole)) return whole;
   }
-  for (const letters = [...first]; letters.length > 1; ) {
+  // By visible character, so that a joined emoji isn't cut in half; an old browser cuts by code point.
+  const letters =
+    typeof Intl.Segmenter === 'function'
+      ? Array.from(new Intl.Segmenter().segment(first), ({ segment }) => segment)
+      : [...first];
+  while (letters.length > 1) {
     letters.pop();
     const cut = label(`${letters.join('').trimEnd()}…`, 1);
     if (fits(cut)) return cut;
@@ -43,8 +48,10 @@ export const withLabel = <T extends Record<string, unknown>>(properties: T, labe
   label ? { ...properties, [LABEL]: label } : properties;
 
 /**
- * Labels an accepted set's lines. The set has one line per design and variant, in the order of the proposal's groups;
- * an answer that doesn't match line by line stays unlabelled rather than naming another design's placements.
+ * Labels an accepted set's lines. The lines follow the proposal's groups and their variants, and pricing splits a
+ * variant into two lines when a setup fee doesn't divide evenly over its pieces. So each variant takes the next lines
+ * until their quantities add up to its own. A set that doesn't add up exactly stays unlabelled as a whole rather than
+ * naming another design's placements.
  */
 export function labelledBuckets(
   buckets: readonly CartBucket[],
@@ -53,25 +60,22 @@ export function labelledBuckets(
   placements: ReadonlyMap<string, readonly { id: string; label: string }[]>,
   heading: string,
 ): CartBucket[] {
-  const lines = (proposal?.groups ?? []).flatMap(({ selection }) =>
-    (selection?.variants ?? []).map(({ variantId }) => ({ variantId, selection })),
-  );
-  const matches =
-    lines.length === buckets.length && buckets.every((bucket, index) => bucket.variantId === lines[index]?.variantId);
-  return buckets.map((bucket, index) => {
-    const selection = matches ? lines[index]?.selection : undefined;
-    if (!selection || !bucket.properties[LINE]) return bucket;
+  const result: CartBucket[] = [];
+  for (const { selection } of proposal?.groups ?? []) {
+    if (!selection) return [...buckets];
     const chosen = new Set(selection.design.placements.map(({ placementId }) => placementId));
     const names = (placements.get(selection.productId) ?? []).filter(({ id }) => chosen.has(id));
-    return {
-      ...bucket,
-      properties: withLabel(
-        bucket.properties,
-        cartLabel(
-          heading,
-          names.map(({ label }) => label),
-        ),
-      ),
-    };
-  });
+    const label = cartLabel(
+      heading,
+      names.map(({ label }) => label),
+    );
+    for (const { variantId, quantity } of selection.variants)
+      for (let left = quantity; left > 0; ) {
+        const bucket = buckets[result.length];
+        if (!bucket || bucket.variantId !== variantId || bucket.quantity > left) return [...buckets];
+        left -= bucket.quantity;
+        result.push(bucket.properties[LINE] ? { ...bucket, properties: withLabel(bucket.properties, label) } : bucket);
+      }
+  }
+  return result.length === buckets.length ? result : [...buckets];
 }
