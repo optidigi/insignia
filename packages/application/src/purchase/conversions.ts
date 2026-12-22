@@ -22,16 +22,31 @@ function multipliedRate({ rateDecimal, feeDecimal }: FxResolution): string {
   return fraction ? `${digits.slice(0, at)}.${fraction}` : digits.slice(0, at);
 }
 
+type PricedBinding = {
+  economics: unknown;
+  lines: readonly { lineIndex: number; unitPriceMinor: string }[];
+};
+const acceptedEconomics = (binding: PricedBinding) =>
+  (binding.economics as { economics?: AcceptedQuote['economics'] } | null)?.economics;
+
+/** Whether the order charges another unit price than the shopper accepted, which only an order made from a draft can. */
+export function orderPriceDiffers(bindings: readonly PricedBinding[]): boolean {
+  return bindings.some((binding) => {
+    const accepted = acceptedEconomics(binding)?.lines;
+    return binding.lines.some(
+      (line) => accepted?.[line.lineIndex] && accepted[line.lineIndex]?.unitPriceMinor !== line.unitPriceMinor,
+    );
+  });
+}
+
 /**
  * The distinct conversions behind the ordered designs' surcharges; none when the shopper paid in the store's currency.
- * Nor for a line whose price staff changed in a draft: that order was not charged the signed surcharge.
+ * Nor for a line whose price differs from the accepted one: that order was not charged the signed surcharge.
  */
-export function purchaseConversions(
-  bindings: readonly { economics: unknown; lines: readonly { lineIndex: number; unitPriceMinor: string }[] }[],
-): PurchaseConversion[] {
+export function purchaseConversions(bindings: readonly PricedBinding[]): PurchaseConversion[] {
   const found = new Map<string, PurchaseConversion>();
   for (const binding of bindings) {
-    const economics = (binding.economics as { economics?: AcceptedQuote['economics'] } | null)?.economics;
+    const economics = acceptedEconomics(binding);
     const fx = economics?.fx;
     // The version names the stored shape. Orders from before conversion have no fx.
     if (!economics || fx?.version !== FX_RESOLUTION_VERSION) continue;

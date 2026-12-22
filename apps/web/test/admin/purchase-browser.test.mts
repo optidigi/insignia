@@ -216,11 +216,17 @@ test('merchant sees exact historical economics and erased detail never offers ne
       { exact: true },
     )
     .waitFor();
-  current = { ...view('ERASED'), designExpiredBeforeOrder: true };
+  current = { ...view('ERASED'), recordedWithoutDesign: true, priceDiffers: true };
   await refreshPurchase(page);
   await page
     .getByText(
-      'The design was already deleted when this order was created. Check the order in Shopify and ask the customer for the artwork before you start production.',
+      'The design is no longer available for this order. If this is a copy of an earlier order, check that one. Otherwise ask the customer for the artwork before you start production.',
+      { exact: true },
+    )
+    .waitFor();
+  await page
+    .getByText(
+      'The price in this order differs from the price the customer saw when customizing. Check that it includes the customization.',
       { exact: true },
     )
     .waitFor();

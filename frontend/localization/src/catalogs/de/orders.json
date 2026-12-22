@@ -249,6 +249,7 @@
       "orderCancelledBody": "Diese Bestellung wurde storniert. Prüfen Sie sie in Shopify, bevor Sie Motive vorbereiten.",
       "orderReviewHeading": "Bestellung muss geprüft werden",
       "orderReviewBody": "Prüfen Sie diese Bestellung in Shopify, bevor Sie Motive vorbereiten.",
+      "priceDiffers": "Der Preis in dieser Bestellung weicht von dem Preis ab, den die Kundschaft beim Personalisieren gesehen hat. Prüfen Sie, ob die Personalisierung darin enthalten ist.",
       "artworkNeededHeading": "Motiv erforderlich",
       "missingArtwork_one": "Für {{formattedCount}} Veredelungsposition wird ein Motiv benötigt.",
       "missingArtwork_other": "Für {{formattedCount}} Veredelungspositionen werden Motive benötigt.",
@@ -260,7 +261,7 @@
       "beingMatched": "Insignia ordnet diese Bestellung noch der Gestaltung zu. Das dauert meist einige Minuten. Öffnen Sie die Bestellung später noch einmal.",
       "erasedUnavailable": "Details zur Produktanpassung und Originalmotive sind nicht mehr verfügbar. Bestellbeträge sind weiterhin verfügbar.",
       "erasedByUninstall": "Details zur Produktanpassung und Originalmotive dieser Bestellung wurden gelöscht, nachdem Insignia deinstalliert wurde. Bestellbeträge sind weiterhin verfügbar.",
-      "expiredBeforeOrder": "Die Gestaltung war bereits gelöscht, als diese Bestellung erstellt wurde. Prüfen Sie die Bestellung in Shopify und fragen Sie bei der Kundschaft nach dem Motiv, bevor Sie mit der Produktion beginnen."
+      "recordedWithoutDesign": "Die Gestaltung ist für diese Bestellung nicht mehr verfügbar. Wenn dies die Kopie einer früheren Bestellung ist, sehen Sie dort nach. Fragen Sie sonst bei der Kundschaft nach dem Motiv, bevor Sie mit der Produktion beginnen."
     },
     "design": {
       "productUnavailable": "Produkt mit Produktanpassung",

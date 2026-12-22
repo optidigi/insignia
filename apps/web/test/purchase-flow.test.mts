@@ -660,10 +660,11 @@ test('a draft order recorded with an exception gets its design on its next read,
     [[2, '2500']],
   );
   assert.equal(required(required(view.groups[0]).variants[0]).quantity, 2, 'production makes the ordered quantity');
-  assert.equal(view.designExpiredBeforeOrder, undefined);
+  assert.equal(view.recordedWithoutDesign, undefined);
+  assert.equal(view.priceDiffers, true);
 });
 
-test('a draft approved after its design was deleted says so and keeps the order lines', {
+test('a draft approved after its design was deleted says what to do and keeps the order lines', {
   skip: !database,
 }, async (t) => {
   const f = await purchase(t);
@@ -684,7 +685,35 @@ test('a draft approved after its design was deleted says so and keeps the order 
   assert.equal(view.lines.length, f.order.lines.length);
   assert.equal(view.artworkState, 'ERASED');
   assert.equal(view.canShareCustomerArtwork, false);
-  assert.equal(view.designExpiredBeforeOrder, true);
+  assert.equal(view.recordedWithoutDesign, true);
+  assert.equal(view.priceDiffers, undefined);
+});
+
+test('an order created in time but first matched after its design was deleted says what to do; one erased later does not', {
+  skip: !database,
+}, async (t) => {
+  const f = await purchase(t);
+  const observedAt = new Date(+new Date(f.offer.payloadExpiresAt) + 86_400_000).toISOString();
+  Object.assign(f.order, { updatedAt: observedAt, observedAt });
+  const result = await reconcilePurchase(
+    { shopId: f.shopId, installationGeneration: '1', orderId: f.order.orderId },
+    f.ports,
+  );
+  assert.equal((await f.services.get(f.actor, result.purchaseId))?.recordedWithoutDesign, true);
+  // A design that was stored with its order and erased later is not one the order never had.
+  f.order.orderId = `${f.order.orderId}1`;
+  f.order.observedAt = f.order.updatedAt = new Date(+f.now() + 3000).toISOString();
+  const stored = await reconcilePurchase(
+    { shopId: f.shopId, installationGeneration: '1', orderId: f.order.orderId },
+    f.ports,
+  );
+  await f.pool.query(
+    'UPDATE purchase_design_payloads SET payload=NULL,erased_at=clock_timestamp() WHERE purchase_id=$1::uuid',
+    [stored.purchaseId],
+  );
+  const erased = required(await f.services.get(f.actor, stored.purchaseId));
+  assert.equal(erased.artworkState, 'ERASED');
+  assert.equal(erased.recordedWithoutDesign, undefined);
 });
 
 test('an order first read after a reinstall stays without its design (spec §5.5)', {

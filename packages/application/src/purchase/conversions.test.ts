@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { config, group, quoteFixture, request } from '../../test/quote-fixture.js';
 import { proposeQuote } from '../quote/accept-quote.js';
-import { purchaseConversions } from './conversions.js';
+import { orderPriceDiffers, purchaseConversions } from './conversions.js';
 
 const placements = ['front', 'back', 'sleeve'];
 /** A quote for two designs: one on front and sleeve, one on the back; sold in yen by a store in dollars. */
@@ -74,4 +74,7 @@ it('shows no surcharge for a line whose price staff changed in a draft', async (
   expect(purchaseConversions([{ economics, lines: [...changed, ...lines(economics, back)] }])).toMatchObject([
     { shopMinor: '350' },
   ]);
+  expect(orderPriceDiffers([{ economics, lines: [...changed, ...lines(economics, back)] }])).toBe(true);
+  expect(orderPriceDiffers([{ economics, lines: lines(economics, front, back) }])).toBe(false);
+  expect(orderPriceDiffers([{ economics: null, lines: changed }]), 'no stored price to compare').toBe(false);
 });

@@ -2019,8 +2019,8 @@ export interface AdminMessageTable {
   'orders:purchaseArtwork.verification.customizationUnavailable': object;
   'orders:purchaseArtwork.verification.erasedByUninstall': object;
   'orders:purchaseArtwork.verification.erasedUnavailable': object;
-  'orders:purchaseArtwork.verification.expiredBeforeOrder': object;
   'orders:purchaseArtwork.verification.placementDetailsMissing': object;
+  'orders:purchaseArtwork.verification.recordedWithoutDesign': object;
   'orders:purchaseArtwork.warnings.artworkNeededHeading': object;
   'orders:purchaseArtwork.warnings.missingArtwork': { count: number; formattedCount: string };
   'orders:purchaseArtwork.warnings.missingArtworkExact': { formattedCount: string };
@@ -2028,6 +2028,7 @@ export interface AdminMessageTable {
   'orders:purchaseArtwork.warnings.orderCancelledHeading': object;
   'orders:purchaseArtwork.warnings.orderReviewBody': object;
   'orders:purchaseArtwork.warnings.orderReviewHeading': object;
+  'orders:purchaseArtwork.warnings.priceDiffers': object;
   'orders:search.label': object;
   'orders:search.placeholder': object;
   'orders:search.results': { count: number; formattedCount: string };
