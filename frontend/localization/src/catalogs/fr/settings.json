@@ -547,6 +547,7 @@
       "customer_recovery_productUnavailable": "Message de produit indisponible",
       "customer_recovery_unsupportedMarket": "Message de pays ou devise non pris en charge",
       "customer_recovery_companyBuyer": "Message d’achat pour une entreprise",
+      "customer_recovery_companyBuyerItem": "Message d’article à retirer pour une entreprise",
       "customer_recovery_notCustomizableNow": "Explication produit non personnalisable pour le moment",
       "customer_recovery_notCustomizableNowCheckOut": "Explication produit non personnalisable pour le moment, paiement possible",
       "customer_recovery_countryRequired": "Message de pays requis",

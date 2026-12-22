@@ -54,7 +54,7 @@ The owner plans a server-wide refactor of app and database naming after the App 
 
 ## Stop asking Shopify for the Market in both Functions
 
-Shopify deprecated `localization.market`. Both Functions still query it for one reason: a cart line signed without its base price is valid only in its own Market ([other countries](../architecture/CART-LINE-V3.md#other-countries-at-the-same-garment-price)). When every environment has run a release profile with `signsBasePrices: true` for more than three days, no such line can still be bought. Then remove the field from both queries and let the Functions reject lines without base prices; purchase reconciliation keeps reading them. Remove `signsBasePrices` from the release profiles in the same step.
+Shopify deprecated `localization.market`. Both Functions still query it for one reason: a cart line signed without its base price is valid only in its own Market ([other countries](../architecture/CART-LINE-V3.md#other-countries-at-the-same-garment-price)). When every environment has run a release profile with `maxLineFlags` 1 or 3 for more than three days, no such line can still be bought. Then remove the field from both queries and let the Functions reject lines without base prices; purchase reconciliation keeps reading them. Drop the value 0 of `maxLineFlags` in the same step.
 
 ## Products held for the operator
 

@@ -982,6 +982,23 @@ describe('buyer-actionable acceptance conditions are typed, not plain errors (#3
     }
   });
 
+  it('prices and accepts for the claimed company location, never with a price read for another buyer', async () => {
+    const { ports } = quoteFixture();
+    const company = { ...request, companyLocationId: '5210341642' };
+    const context = { country: request.country, companyLocationId: '5210341642' };
+    const [snapshot] = await ports.catalog.resolveVariantContext({} as never);
+    const price = vi.mocked(ports.catalog.resolveVariantContext);
+    for (const other of [snapshot!.context, { ...context, companyLocationId: '1' }]) {
+      price.mockResolvedValue([{ ...snapshot!, context: other }]);
+      await expect(acceptQuote(company, ports)).rejects.toMatchObject({ reason: 'wrong_identity' });
+    }
+    price.mockResolvedValue([{ ...snapshot!, context }]);
+    expect((await acceptQuote(company, ports)).quote).toMatchObject({ companyLocationId: '5210341642' });
+    expect(price).toHaveBeenLastCalledWith(expect.objectContaining({ context }));
+    expect(ports.authorization.issue).toHaveBeenCalledTimes(1);
+    await expect(acceptQuote({ ...request, companyLocationId: 'x' }, ports)).rejects.toThrow('invalid quote request');
+  });
+
   it('a store currency Insignia does not know is an unsupported market', async () => {
     const { ports } = quoteFixture();
     const [snapshot] = await ports.catalog.resolveVariantContext({} as never);

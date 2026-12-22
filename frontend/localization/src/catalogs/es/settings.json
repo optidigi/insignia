@@ -547,6 +547,7 @@
       "customer_recovery_productUnavailable": "Mensaje de producto no disponible",
       "customer_recovery_unsupportedMarket": "Mensaje de país o moneda no compatible",
       "customer_recovery_companyBuyer": "Mensaje de compra para una empresa",
+      "customer_recovery_companyBuyerItem": "Mensaje de artículo que una empresa debe quitar",
       "customer_recovery_notCustomizableNow": "Explicación de producto no personalizable por ahora",
       "customer_recovery_notCustomizableNowCheckOut": "Explicación de producto no personalizable por ahora, compra posible",
       "customer_recovery_countryRequired": "Mensaje de país obligatorio",

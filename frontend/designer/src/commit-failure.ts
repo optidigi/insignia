@@ -34,6 +34,8 @@ export type CommitFailure =
   | { cause: 'busy' | 'rate-limited'; preparation: boolean; retryAfterSeconds?: number; waiting: boolean }
   /** `retryAfterSeconds`: when the visitor window admits a new session, if the server said. */
   | { cause: 'session-limited'; preparation: boolean; retryAfterSeconds?: number }
+  /** This company has no price that can be signed, for `item` in the cart or else for this product (#1228). */
+  | { cause: 'company-buyer'; preparation: boolean; item?: string }
   /** A lifetime quota of the buyer session is exhausted; nothing helps until the session expires (#371). */
   | { cause: 'session-quota'; preparation: boolean }
   /** Another tab or the repair view holds the cart lock, which only applying an accepted set takes. */
@@ -55,7 +57,7 @@ export type CommitFailureAction =
 
 /** A failed port call's cause. A code outside the whitelist, or none, is `unknown`. */
 export function commitFailure(
-  { code, reason, retryAfter, stock, detail, undone }: PortFailure,
+  { code, reason, retryAfter, stock, detail, undone, item }: PortFailure,
   preparation: boolean,
 ): CommitFailure {
   const wait = retryAfter ? { retryAfterSeconds: retryAfter } : {};
@@ -91,6 +93,8 @@ export function commitFailure(
       return { cause: 'product-unavailable', preparation };
     case 'UNSUPPORTED_MARKET':
       return { cause: 'unsupported-market', preparation };
+    case 'COMPANY_BUYER':
+      return { cause: 'company-buyer', preparation, ...(item ? { item } : {}) };
     case 'COUNTRY_REQUIRED':
       return { cause: 'country-required', preparation };
     case 'ENTITLEMENT_DENIED':
@@ -176,6 +180,13 @@ export function commitFailureView(
       return view(customerMessage('customer:recovery.productUnavailable'), 'close');
     case 'unsupported-market':
       return view(customerMessage('customer:recovery.unsupportedMarket'), 'close');
+    case 'company-buyer':
+      return view(
+        failure.item
+          ? customerMessage('customer:recovery.companyBuyerItem', { productName: failure.item })
+          : customerMessage('customer:recovery.companyBuyer'),
+        'close',
+      );
     case 'country-required':
       return view(customerMessage('customer:recovery.countryRequired'), 'close');
     case 'entitlement-denied':

@@ -1,4 +1,9 @@
-import { type MerchantCustomerWordingView, parseBuyerResponse, type SelectedProductSetup } from '@insignia/contracts';
+import {
+  currencyExponent,
+  type MerchantCustomerWordingView,
+  parseBuyerResponse,
+  type SelectedProductSetup,
+} from '@insignia/contracts';
 import { type GeometryV1, validateGeometry } from '@insignia/visualizer/geometry';
 import {
   adoptTabSession,
@@ -31,6 +36,8 @@ export type DesiredGroup = {
 export type BuyerConfig = {
   version: 'm7-config-v1';
   productId: string;
+  /** Present when checkout can sell at a company's own garment prices. */
+  handle?: string;
   revisionId: string;
   contentHash: string;
   methods: { id: string; label: string }[];
@@ -92,6 +99,15 @@ export function replaceGroup(groups: DesiredGroup[], group: DesiredGroup, index?
   if (!Number.isInteger(index) || index < 0 || index >= groups.length) throw new Error('Unknown group');
   return groups.map((old, i) => (i === index ? group : old));
 }
+/** The parts of Shopify's `/products/<handle>.js` read for a company. */
+type ProductJs = {
+  variants: {
+    id: number;
+    price: number;
+    quantity_rule?: { min: number; max: number | null; increment: number };
+    quantity_price_breaks?: unknown[];
+  }[];
+};
 type Session = BuyerSessionGrant;
 const pendingSessions = new WeakMap<BuyerSessionStorage, Map<string, Promise<Session>>>();
 const usable = (value: Session) =>
@@ -107,11 +123,14 @@ export function createBuyerApi({
   storage = sharedBuyerStorage(),
   country,
   marketId,
+  companyLocationId,
 }: {
   proxyBase: string;
   productId: string;
   country?: string;
   marketId?: string;
+  /** The Shopify company location the customer buys for: the garment prices are then that company's own. */
+  companyLocationId?: string;
   fetchImpl?: typeof fetch;
   /** Where the session capability lives; by default the store every tab shares (buyer-session.ts). */
   storage?: BuyerSessionStorage;
@@ -184,6 +203,40 @@ export function createBuyerApi({
     }
     return validated as T;
   }
+  /** `config` with the garment prices Shopify shows this company, which only its own session can read. */
+  async function withCompanyPrices(config: BuyerConfig, signal?: AbortSignal): Promise<BuyerConfig> {
+    // Another product comes from the cart: its name says what to remove.
+    const item = config.productId === productId ? undefined : config.title;
+    const refused = () => Object.assign(new Error('No company price'), { code: 'COMPANY_BUYER', item });
+    if (!config.handle) throw refused();
+    const root = proxyBase.slice(0, proxyBase.lastIndexOf('/apps/') + 1);
+    const product = await request<ProductJs>(
+      `${root}products/${encodeURIComponent(config.handle)}.js`,
+      undefined,
+      signal,
+    ).catch((error: { status?: unknown }) => {
+      // Outside this company's catalog, Shopify says the product doesn't exist.
+      throw error.status === 404 ? refused() : error;
+    });
+    const exponent = currencyExponent(config.shopCurrency ?? '');
+    if (exponent === undefined) throw new Error('Shop currency unavailable');
+    return {
+      ...config,
+      variants: config.variants.map((variant) => {
+        const shown = product.variants.find(({ id }) => String(id) === variant.id);
+        // Volume prices and quantity rules depend on the quantity in the cart, which no signed price covers.
+        const rule = shown?.quantity_rule;
+        if (
+          !shown ||
+          shown.quantity_price_breaks?.length ||
+          (rule && (rule.min > 1 || rule.max !== null || rule.increment > 1))
+        )
+          throw refused();
+        // Shopify gives every amount in hundredths, whatever the currency's decimals.
+        return { ...variant, baseUnitMinor: String(Math.round((shown.price * 10 ** exponent) / 100)) };
+      }),
+    };
+  }
   async function grant() {
     const sessionMount = proxyBase.slice(proxyBase.lastIndexOf('/apps/'));
     // Every tab follows the stored session, so the cart's accepted sets keep one owner.
@@ -244,12 +297,14 @@ export function createBuyerApi({
         () => {},
         () => {},
       ),
-    config: (signal?: AbortSignal, targetProduct = productId) => {
+    config: async (signal?: AbortSignal, targetProduct = productId) => {
       if (!/^[1-9][0-9]{0,19}$/.test(targetProduct)) throw new Error('Invalid product');
       const params = new URLSearchParams({ productId: targetProduct });
       if (country && /^[A-Z]{2}$/.test(country)) params.set('country', country);
       if (marketId !== undefined) params.set('marketId', marketId);
-      return request<BuyerConfig>(`${proxyBase}/v1/config?${params}`, undefined, signal);
+      if (companyLocationId) params.set('company', '1');
+      const config = await request<BuyerConfig>(`${proxyBase}/v1/config?${params}`, undefined, signal);
+      return companyLocationId ? withCompanyPrices(config, signal) : config;
     },
     async private<T>(
       path: string,

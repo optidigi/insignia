@@ -14,6 +14,8 @@ test('a failed read of the methods keeps the general message and its Retry', { t
 
 const customizedOnly =
   'Once live, this product can only be bought customized. Customers who buy for a company (Shopify B2B) can’t customize or buy it yet.';
+const companyPrices =
+  'Once live, this product can only be bought customized. A company (Shopify B2B) with volume prices or a quantity rule for this product can’t customize or buy it.';
 const storeCurrency =
   'Prices are in your store currency. Shoppers who pay in another currency see them converted at Shopify’s rate.';
 
@@ -44,6 +46,24 @@ test('the first publish says the product is only sold customized; replacing a li
   await clickPublish(f.page);
   await modal.getByText('Replace the live setup with this one?', { exact: false }).waitFor();
   assert.equal(await f.page.locator('[data-publish-limit]').count(), 0);
+});
+
+test('once checkout sells at company prices, the first publish names only the companies that stay out', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t);
+  // No listed release profile allows it yet, so the page's own property is changed.
+  await f.page.route(`${f.base}/admin/products/111/config?*`, async (route) => {
+    const response = await route.fetch();
+    const html = await response.text();
+    assert.match(html, /companyPrices&quot;:\[0,false\]/);
+    await route.fulfill({
+      response,
+      body: html.replace('companyPrices&quot;:[0,false]', 'companyPrices&quot;:[0,true]'),
+    });
+  });
+  await f.open();
+  assert.equal((await (await openReview(f.page)).innerText()).trim(), companyPrices);
 });
 
 test('where a product’s prices are entered, their currency and its conversion are said once', {

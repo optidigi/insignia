@@ -197,6 +197,33 @@ describe('immutable quote renewal', () => {
     expect(ports.authorization.issue).not.toHaveBeenCalled();
   });
 
+  it('renews a company set for the location it was accepted for', async () => {
+    const { ports, original, renewalStore } = await renewalFixture();
+    const companyLocationId = '5210341642';
+    const company = {
+      ...original,
+      companyLocationId,
+      catalogSnapshots: original.catalogSnapshots.map((row) => ({
+        ...row,
+        context: { country: 'US', companyLocationId },
+      })),
+    };
+    renewalStore.getOwned.mockResolvedValue(company);
+    const read = vi.mocked(ports.catalog.resolveVariantContext).getMockImplementation();
+    vi.mocked(ports.catalog.resolveVariantContext).mockImplementation(async (input) =>
+      (await read!(input)).map((row) => ({ ...row, context: input.context })),
+    );
+    // The request names no company, as from the storefront.
+    await renewQuote({ quoteId: original.quoteId, desired: request }, { ...ports, renewalStore });
+    expect(ports.catalog.resolveVariantContext).toHaveBeenLastCalledWith(
+      expect.objectContaining({ context: { country: 'US', companyLocationId } }),
+    );
+    expect(ports.authorization.issue).toHaveBeenLastCalledWith(
+      expect.objectContaining({ context: { country: 'US', marketId: '42', companyLocationId } }),
+    );
+    expect(materialHash(company)).not.toBe(materialHash(original));
+  });
+
   describe('after the buyer moved to another country or Market', () => {
     /** Shopify's price for the buyer's new country; everything else is as accepted. */
     async function moved(priced: { country: string; marketId?: string; amount?: string; currencyCode?: string }) {

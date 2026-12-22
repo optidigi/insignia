@@ -114,14 +114,6 @@ fn readable_label(label: &str) -> Option<(String, String)> {
 /// All-or-nothing: any invalid customized line, mixed set or over-cap cart emits no price operation.
 #[shopify_function]
 fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Output> {
-    // The server signs the shop's price for the country, never a company's own price (#1228).
-    if input
-        .cart()
-        .buyer_identity()
-        .is_some_and(|buyer| buyer.purchasing_company().is_some())
-    {
-        return Ok(empty());
-    }
     if !input
         .cart()
         .lines()
@@ -153,6 +145,15 @@ fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Outpu
     // Only a set without base prices (flags = 0) is bound to its Market. `localization.market` is deprecated: stop
     // querying it when no such set can be in a cart any more.
     let Ok(market) = parse_gid_suffix(input.localization().market().id(), "Market") else {
+        return Ok(empty());
+    };
+    let Ok(company_location) = input
+        .cart()
+        .buyer_identity()
+        .and_then(|buyer| buyer.purchasing_company())
+        .map(|company| parse_gid_suffix(company.location().id(), "CompanyLocation"))
+        .transpose()
+    else {
         return Ok(empty());
     };
     let country = input.localization().country().iso_code().to_string();
@@ -249,6 +250,7 @@ fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Outpu
         currency,
         country,
         market,
+        company_location,
         current_day: today,
         max_buckets: config.max_buckets,
         max_physical_quantity: config.max_physical_quantity,
@@ -394,15 +396,25 @@ mod tests {
     }
 
     #[test]
-    fn a_company_buyer_gets_no_signed_price() {
-        let mut input = fixture();
-        input["cart"]["buyerIdentity"] = json!({"purchasingCompany": null});
-        assert_eq!(count(input.clone()), 2, "a logged-in shopper");
-        input["cart"]["buyerIdentity"] = Value::Null;
-        assert_eq!(count(input.clone()), 2, "a guest");
-        input["cart"]["buyerIdentity"] =
-            json!({"purchasingCompany": {"__typename": "PurchasingCompany"}});
-        assert_eq!(count(input), 0);
+    fn a_company_gets_only_the_prices_signed_for_its_location() {
+        let company = named("32-signed-168-managed");
+        let own = company["cart"]["buyerIdentity"].clone();
+        let mut other = own.clone();
+        other["purchasingCompany"]["location"]["id"] = "gid://shopify/CompanyLocation/1".into();
+        let mut unreadable = own.clone();
+        unreadable["purchasingCompany"]["location"]["id"] = "gid://shopify/Company/1".into();
+        for (buyer, for_company, for_others) in [
+            (own, 32, 0),
+            (other, 0, 0),
+            (unreadable, 0, 0),
+            (json!({"purchasingCompany": null}), 0, 2),
+            (Value::Null, 0, 2),
+        ] {
+            for (mut input, expected) in [(company.clone(), for_company), (fixture(), for_others)] {
+                input["cart"]["buyerIdentity"] = buyer.clone();
+                assert_eq!(count(input), expected, "{buyer}");
+            }
+        }
     }
 
     #[test]

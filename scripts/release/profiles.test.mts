@@ -103,11 +103,14 @@ const RELEASED_FUNCTION_BUILDS: Record<string, Pick<typeof CURRENT_FUNCTION_BUIL
   },
 };
 
-test('no profile signs base prices for a Function build that refuses them', () => {
-  // Header flag 1 (docs/architecture/CART-LINE-V3.md) came after these builds.
-  const older = ['75db1b4c', '353d1b8e', '4d16bfb6'];
-  for (const { name, functionsSourceCommit, signsBasePrices } of RUNTIME_RELEASE_PROFILES)
-    if (older.includes(functionsSourceCommit.slice(0, 8))) assert.equal(signsBasePrices, false, name);
+test('no profile signs header flags that its Function build refuses', () => {
+  // Header flags 1 and then 3 (docs/architecture/CART-LINE-V3.md) came after these builds.
+  const reads: Record<string, number> = { '75db1b4c': 0, '353d1b8e': 0, '4d16bfb6': 0, ec2dcfc3: 1 };
+  for (const { name, functionsSourceCommit, maxLineFlags } of RUNTIME_RELEASE_PROFILES) {
+    const highest = reads[functionsSourceCommit.slice(0, 8)];
+    assert.ok(highest !== undefined, `${name}: add what its Function build reads`);
+    assert.ok(maxLineFlags <= highest, name);
+  }
 });
 
 test('every profile keeps the hashes its Function build was reviewed with', () => {

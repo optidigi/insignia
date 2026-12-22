@@ -54,7 +54,6 @@ export function publicConfigReplay(runner: string) {
       line.line = { value: required(one.carriers[0]) };
       line.legacy = null;
       line.merchandise.id = `gid://shopify/ProductVariant/${record.variantId}`;
-      line.merchandise.product.id = 'gid://shopify/Product/42';
       line.merchandise.product.policy = { value: `${header.generationHex}:1:required` };
       line.merchandise.product.registration = { value: `${header.generationHex}:1:ready` };
       line.cost.amountPerQuantity.currencyCode = header.currency;

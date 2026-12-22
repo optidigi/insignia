@@ -1881,6 +1881,66 @@
         "AAAACQAAQACAAAAAAAAAAh4",
         "AAAACQAAQACAAAAAAAAAAh8"
       ]
+    },
+    {
+      "name": "company_two_lines",
+      "ordinaryLines": 1,
+      "header": {
+        "keyId": 7,
+        "generationHex": "11111111111141118111111111111111",
+        "epoch": 4,
+        "currency": "EUR",
+        "exponent": 2,
+        "country": "DE",
+        "marketId": "5210341642",
+        "validThroughDay": 20802,
+        "quoteHex": "0000000a000040008000000000000001",
+        "setHex": "0000000a000040008000000000000002",
+        "flags": 3,
+        "count": 2,
+        "rootHex": "b057db0fe271ed2f769dd79a19bf2a73b08f475dec5577f882127d7666600b9e"
+      },
+      "headerHex": "495347330303000711111111111141118111111111111111000000040000000a0000400080000000000000010000000a000040008000000000000002020145555202444500000001368f810a00005142b057db0fe271ed2f769dd79a19bf2a73b08f475dec5577f882127d7666600b9e00",
+      "signatureHex": "533a62286dd0bf81d03663ef777c13a7b9629c4046786085e1c322925ca50bc3706c80a39e4cabacf74231c33639d5a539e25ed8c282c7e1aee6ee786509150f",
+      "records": [
+        {
+          "index": 0,
+          "variantId": "501",
+          "unitMinor": "54000",
+          "baseMinor": "50000"
+        },
+        {
+          "index": 1,
+          "variantId": "502",
+          "unitMinor": "4500",
+          "baseMinor": "4000"
+        }
+      ],
+      "recordHex": [
+        "0000000000000001f5000000000000d2f0000000000000c350",
+        "0100000000000001f600000000000011940000000000000fa0"
+      ],
+      "leafHex": [
+        "e2c5d352371859c9a9ba236836440ddf598b58f7bc364797d62b63c06c11bfe3",
+        "48c7581c3ddbc993fac619d381ada47b7ab71bf9b5a2160606e36d3afc83aac1"
+      ],
+      "proofHex": [
+        [
+          "48c7581c3ddbc993fac619d381ada47b7ab71bf9b5a2160606e36d3afc83aac1"
+        ],
+        [
+          "e2c5d352371859c9a9ba236836440ddf598b58f7bc364797d62b63c06c11bfe3"
+        ]
+      ],
+      "prefix": "SVNHMwMDAAcRERERERFBEYERERERERERAAAABAAAAAoAAEAAgAAAAAAAAAEAAAAKAABAAIAAAAAAAAACAgFFVVICREUAAAABNo-BCgAAUUKwV9sP4nHtL3ad15oZvypzsI9HXexVd_iCEn12ZmALngBTOmIobdC_gdA2Y-93fBOnuWKcQEZ4YIXhwyKSXKULw3BsgKOeTKus90IxwzY51aU54l7YwoLH4a7m7nhlCRUP",
+      "carriers": [
+        "SVNHMwMDAAcRERERERFBEYERERERERERAAAABAAAAAoAAEAAgAAAAAAAAAEAAAAKAABAAIAAAAAAAAACAgFFVVICREUAAAABNo-BCgAAUUKwV9sP4nHtL3ad15oZvypzsI9HXexVd_iCEn12ZmALngBTOmIobdC_gdA2Y-93fBOnuWKcQEZ4YIXhwyKSXKULw3BsgKOeTKus90IxwzY51aU54l7YwoLH4a7m7nhlCRUPAAAAAAAAAAH1AAAAAAAA0vAAAAAAAADDUEjHWBw928mT-sYZ04GtpHt6txv5taIWBgbjbTr8g6rB",
+        "SVNHMwMDAAcRERERERFBEYERERERERERAAAABAAAAAoAAEAAgAAAAAAAAAEAAAAKAABAAIAAAAAAAAACAgFFVVICREUAAAABNo-BCgAAUUKwV9sP4nHtL3ad15oZvypzsI9HXexVd_iCEn12ZmALngBTOmIobdC_gdA2Y-93fBOnuWKcQEZ4YIXhwyKSXKULw3BsgKOeTKus90IxwzY51aU54l7YwoLH4a7m7nhlCRUPAQAAAAAAAAH2AAAAAAAAEZQAAAAAAAAPoOLF01I3GFnJqbojaDZEDd9Zi1j3vDZHl9YrY8BsEb_j"
+      ],
+      "refs": [
+        "AAAACgAAQACAAAAAAAAAAgA",
+        "AAAACgAAQACAAAAAAAAAAgE"
+      ]
     }
   ],
   "negatives": [
@@ -2213,10 +2273,34 @@
       "rust": "Header",
       "lines": [
         {
-          "carrier": "SVNHMwMDAAcRERERERFBEYERERERERERAAAABAAAAAgAAEAAgAAAAAAAAAEAAAAIAABAAIAAAAAAAAACBQNFVVICREUAAAAAAAAAKgAAUUK3GyDhdpl1feO_3ZDTTv1hMPlee2OJ37hY_stBGAX7wQCTKtyJl2iJw_CiLbRgnFRjc_i6OKhEqZS0snNAiQKNPq_b9_RnMabXtlgo1jDImWfk0PHA-cYNdP23RZx1iaIEAAAAAAAAAAH1AAAAAAAAAGQAAAAAAAAAZAbakk-MQVvKgR0OwH4ncCPKWOeVqi_bHT3UFL931d91SKHcbcXg54iDtS5Nor4Hd5BYLE4A3w2lcjYVMs0gJaM2AoXbI3MVJB0y4TvvMCGrZBrs1NZE0BDYHREuMCTyIQ",
+          "carrier": "SVNHMwMFAAcRERERERFBEYERERERERERAAAABAAAAAgAAEAAgAAAAAAAAAEAAAAIAABAAIAAAAAAAAACBQNFVVICREUAAAAAAAAAKgAAUUK3GyDhdpl1feO_3ZDTTv1hMPlee2OJ37hY_stBGAX7wQDDrSHox3n4IcfXT5hm7Jy545BYgVTdubAdK37uZiTgOzfOZ-H9iirHIqsiA_tTWBKOiyBIURTfVDmmKUyEER8NAAAAAAAAAAH1AAAAAAAAAGQAAAAAAAAAZAbakk-MQVvKgR0OwH4ncCPKWOeVqi_bHT3UFL931d91SKHcbcXg54iDtS5Nor4Hd5BYLE4A3w2lcjYVMs0gJaM2AoXbI3MVJB0y4TvvMCGrZBrs1NZE0BDYHREuMCTyIQ",
           "variantId": "501",
           "quantity": 1,
           "observedUnitMinor": "100"
+        }
+      ]
+    },
+    {
+      "name": "company_flag_added_unsigned",
+      "rust": "Context",
+      "lines": [
+        {
+          "carrier": "SVNHMwMDAAcRERERERFBEYERERERERERAAAABAAAAAgAAEAAgAAAAAAAAAEAAAAIAABAAIAAAAAAAAACBQNFVVICREUAAAAAAAAAKgAAUUK3GyDhdpl1feO_3ZDTTv1hMPlee2OJ37hY_stBGAX7wQAu75EQWfClukTgTkUMdtV5-0oTLpJFDUHw2xmSt-W1MssXPup-Karvitdi6aXrSu4cyqbtnG8jbxnmq5dNemgFAAAAAAAAAAH1AAAAAAAAAGQAAAAAAAAAZAbakk-MQVvKgR0OwH4ncCPKWOeVqi_bHT3UFL931d91SKHcbcXg54iDtS5Nor4Hd5BYLE4A3w2lcjYVMs0gJaM2AoXbI3MVJB0y4TvvMCGrZBrs1NZE0BDYHREuMCTyIQ",
+          "variantId": "501",
+          "quantity": 1,
+          "observedUnitMinor": "100"
+        }
+      ]
+    },
+    {
+      "name": "company_flag_cleared_unsigned",
+      "rust": "Signature",
+      "lines": [
+        {
+          "carrier": "SVNHMwMBAAcRERERERFBEYERERERERERAAAABAAAAAoAAEAAgAAAAAAAAAEAAAAKAABAAIAAAAAAAAACAgFFVVICREUAAAABNo-BCgAAUUKwV9sP4nHtL3ad15oZvypzsI9HXexVd_iCEn12ZmALngBTOmIobdC_gdA2Y-93fBOnuWKcQEZ4YIXhwyKSXKULw3BsgKOeTKus90IxwzY51aU54l7YwoLH4a7m7nhlCRUPAAAAAAAAAAH1AAAAAAAA0vAAAAAAAADDUEjHWBw928mT-sYZ04GtpHt6txv5taIWBgbjbTr8g6rB",
+          "variantId": "501",
+          "quantity": 1,
+          "observedUnitMinor": "54000"
         }
       ]
     },
@@ -3008,6 +3092,218 @@
       "name": "plain_records_other_market",
       "country": "DE",
       "marketId": "43",
+      "transform": false,
+      "validation": false,
+      "lines": [
+        {
+          "carrier": "SVNHMwMAAAcRERERERFBEYERERERERERAAAABAAAAAQAAEAAgAAAAAAAAAEAAAAEAABAAIAAAAAAAAACBQNFVVICREUAAAAAAAAAKgAAUUK--EQsfKfsDsWRK_GSo-ouk9Lkx_OQk0CIL2rdsj6NiwD3mCW33QlecDQTZxN1JrVrZP-j0_xmKydArFlNza3D947drDo28nUSYcHRPkdKBQoSuNOgez7J5A5V-sNg3XsAAAAAAAAAAAH1AAAAAAAAAGTa1y_ibvzx0d3r_a2L9E8H92Fa1Y0j-oVWuGVKS4MswJjnOeI5npgAfdJKifv6WegXexDbEnqSwFltDV5FtG43BNkPGI_o_TqfXtI7Ral9oHlR5WvtLYs5_i7WXl5G-S8",
+          "variantId": "501",
+          "quantity": 1,
+          "garmentUnitMinor": "100",
+          "chargedUnitMinor": "100"
+        }
+      ]
+    },
+    {
+      "name": "company",
+      "country": "DE",
+      "marketId": "42",
+      "companyLocationId": "5210341642",
+      "transform": true,
+      "validation": true,
+      "lines": [
+        {
+          "carrier": "SVNHMwMDAAcRERERERFBEYERERERERERAAAABAAAAAoAAEAAgAAAAAAAAAEAAAAKAABAAIAAAAAAAAACAgFFVVICREUAAAABNo-BCgAAUUKwV9sP4nHtL3ad15oZvypzsI9HXexVd_iCEn12ZmALngBTOmIobdC_gdA2Y-93fBOnuWKcQEZ4YIXhwyKSXKULw3BsgKOeTKus90IxwzY51aU54l7YwoLH4a7m7nhlCRUPAAAAAAAAAAH1AAAAAAAA0vAAAAAAAADDUEjHWBw928mT-sYZ04GtpHt6txv5taIWBgbjbTr8g6rB",
+          "variantId": "501",
+          "quantity": 1,
+          "garmentUnitMinor": "50000",
+          "chargedUnitMinor": "54000"
+        },
+        {
+          "carrier": "SVNHMwMDAAcRERERERFBEYERERERERERAAAABAAAAAoAAEAAgAAAAAAAAAEAAAAKAABAAIAAAAAAAAACAgFFVVICREUAAAABNo-BCgAAUUKwV9sP4nHtL3ad15oZvypzsI9HXexVd_iCEn12ZmALngBTOmIobdC_gdA2Y-93fBOnuWKcQEZ4YIXhwyKSXKULw3BsgKOeTKus90IxwzY51aU54l7YwoLH4a7m7nhlCRUPAQAAAAAAAAH2AAAAAAAAEZQAAAAAAAAPoOLF01I3GFnJqbojaDZEDd9Zi1j3vDZHl9YrY8BsEb_j",
+          "variantId": "502",
+          "quantity": 1,
+          "garmentUnitMinor": "4000",
+          "chargedUnitMinor": "4500"
+        }
+      ]
+    },
+    {
+      "name": "company_other_country_same_base",
+      "country": "FR",
+      "marketId": "43",
+      "companyLocationId": "5210341642",
+      "transform": true,
+      "validation": true,
+      "lines": [
+        {
+          "carrier": "SVNHMwMDAAcRERERERFBEYERERERERERAAAABAAAAAoAAEAAgAAAAAAAAAEAAAAKAABAAIAAAAAAAAACAgFFVVICREUAAAABNo-BCgAAUUKwV9sP4nHtL3ad15oZvypzsI9HXexVd_iCEn12ZmALngBTOmIobdC_gdA2Y-93fBOnuWKcQEZ4YIXhwyKSXKULw3BsgKOeTKus90IxwzY51aU54l7YwoLH4a7m7nhlCRUPAAAAAAAAAAH1AAAAAAAA0vAAAAAAAADDUEjHWBw928mT-sYZ04GtpHt6txv5taIWBgbjbTr8g6rB",
+          "variantId": "501",
+          "quantity": 1,
+          "garmentUnitMinor": "50000",
+          "chargedUnitMinor": "54000"
+        },
+        {
+          "carrier": "SVNHMwMDAAcRERERERFBEYERERERERERAAAABAAAAAoAAEAAgAAAAAAAAAEAAAAKAABAAIAAAAAAAAACAgFFVVICREUAAAABNo-BCgAAUUKwV9sP4nHtL3ad15oZvypzsI9HXexVd_iCEn12ZmALngBTOmIobdC_gdA2Y-93fBOnuWKcQEZ4YIXhwyKSXKULw3BsgKOeTKus90IxwzY51aU54l7YwoLH4a7m7nhlCRUPAQAAAAAAAAH2AAAAAAAAEZQAAAAAAAAPoOLF01I3GFnJqbojaDZEDd9Zi1j3vDZHl9YrY8BsEb_j",
+          "variantId": "502",
+          "quantity": 1,
+          "garmentUnitMinor": "4000",
+          "chargedUnitMinor": "4500"
+        }
+      ]
+    },
+    {
+      "name": "company_other_country_other_base",
+      "country": "FR",
+      "marketId": "43",
+      "companyLocationId": "5210341642",
+      "transform": false,
+      "validation": false,
+      "lines": [
+        {
+          "carrier": "SVNHMwMDAAcRERERERFBEYERERERERERAAAABAAAAAoAAEAAgAAAAAAAAAEAAAAKAABAAIAAAAAAAAACAgFFVVICREUAAAABNo-BCgAAUUKwV9sP4nHtL3ad15oZvypzsI9HXexVd_iCEn12ZmALngBTOmIobdC_gdA2Y-93fBOnuWKcQEZ4YIXhwyKSXKULw3BsgKOeTKus90IxwzY51aU54l7YwoLH4a7m7nhlCRUPAAAAAAAAAAH1AAAAAAAA0vAAAAAAAADDUEjHWBw928mT-sYZ04GtpHt6txv5taIWBgbjbTr8g6rB",
+          "variantId": "501",
+          "quantity": 1,
+          "garmentUnitMinor": "51000",
+          "chargedUnitMinor": "51000"
+        }
+      ]
+    },
+    {
+      "name": "company_set_without_company",
+      "country": "DE",
+      "marketId": "42",
+      "transform": false,
+      "validation": false,
+      "lines": [
+        {
+          "carrier": "SVNHMwMDAAcRERERERFBEYERERERERERAAAABAAAAAoAAEAAgAAAAAAAAAEAAAAKAABAAIAAAAAAAAACAgFFVVICREUAAAABNo-BCgAAUUKwV9sP4nHtL3ad15oZvypzsI9HXexVd_iCEn12ZmALngBTOmIobdC_gdA2Y-93fBOnuWKcQEZ4YIXhwyKSXKULw3BsgKOeTKus90IxwzY51aU54l7YwoLH4a7m7nhlCRUPAAAAAAAAAAH1AAAAAAAA0vAAAAAAAADDUEjHWBw928mT-sYZ04GtpHt6txv5taIWBgbjbTr8g6rB",
+          "variantId": "501",
+          "quantity": 1,
+          "garmentUnitMinor": "50000",
+          "chargedUnitMinor": "54000"
+        },
+        {
+          "carrier": "SVNHMwMDAAcRERERERFBEYERERERERERAAAABAAAAAoAAEAAgAAAAAAAAAEAAAAKAABAAIAAAAAAAAACAgFFVVICREUAAAABNo-BCgAAUUKwV9sP4nHtL3ad15oZvypzsI9HXexVd_iCEn12ZmALngBTOmIobdC_gdA2Y-93fBOnuWKcQEZ4YIXhwyKSXKULw3BsgKOeTKus90IxwzY51aU54l7YwoLH4a7m7nhlCRUPAQAAAAAAAAH2AAAAAAAAEZQAAAAAAAAPoOLF01I3GFnJqbojaDZEDd9Zi1j3vDZHl9YrY8BsEb_j",
+          "variantId": "502",
+          "quantity": 1,
+          "garmentUnitMinor": "4000",
+          "chargedUnitMinor": "4500"
+        }
+      ]
+    },
+    {
+      "name": "company_set_at_another_location",
+      "country": "DE",
+      "marketId": "42",
+      "companyLocationId": "5210341643",
+      "transform": false,
+      "validation": false,
+      "lines": [
+        {
+          "carrier": "SVNHMwMDAAcRERERERFBEYERERERERERAAAABAAAAAoAAEAAgAAAAAAAAAEAAAAKAABAAIAAAAAAAAACAgFFVVICREUAAAABNo-BCgAAUUKwV9sP4nHtL3ad15oZvypzsI9HXexVd_iCEn12ZmALngBTOmIobdC_gdA2Y-93fBOnuWKcQEZ4YIXhwyKSXKULw3BsgKOeTKus90IxwzY51aU54l7YwoLH4a7m7nhlCRUPAAAAAAAAAAH1AAAAAAAA0vAAAAAAAADDUEjHWBw928mT-sYZ04GtpHt6txv5taIWBgbjbTr8g6rB",
+          "variantId": "501",
+          "quantity": 1,
+          "garmentUnitMinor": "54000",
+          "chargedUnitMinor": "54000"
+        }
+      ]
+    },
+    {
+      "name": "base_set_for_a_company",
+      "country": "DE",
+      "marketId": "42",
+      "companyLocationId": "5210341642",
+      "transform": false,
+      "validation": false,
+      "lines": [
+        {
+          "carrier": "SVNHMwMBAAcRERERERFBEYERERERERERAAAABAAAAAgAAEAAgAAAAAAAAAEAAAAIAABAAIAAAAAAAAACBQNFVVICREUAAAAAAAAAKgAAUUK3GyDhdpl1feO_3ZDTTv1hMPlee2OJ37hY_stBGAX7wQAu75EQWfClukTgTkUMdtV5-0oTLpJFDUHw2xmSt-W1MssXPup-Karvitdi6aXrSu4cyqbtnG8jbxnmq5dNemgFAAAAAAAAAAH1AAAAAAAAAGQAAAAAAAAAZAbakk-MQVvKgR0OwH4ncCPKWOeVqi_bHT3UFL931d91SKHcbcXg54iDtS5Nor4Hd5BYLE4A3w2lcjYVMs0gJaM2AoXbI3MVJB0y4TvvMCGrZBrs1NZE0BDYHREuMCTyIQ",
+          "variantId": "501",
+          "quantity": 1,
+          "garmentUnitMinor": "100",
+          "chargedUnitMinor": "100"
+        },
+        {
+          "carrier": "SVNHMwMBAAcRERERERFBEYERERERERERAAAABAAAAAgAAEAAgAAAAAAAAAEAAAAIAABAAIAAAAAAAAACBQNFVVICREUAAAAAAAAAKgAAUUK3GyDhdpl1feO_3ZDTTv1hMPlee2OJ37hY_stBGAX7wQAu75EQWfClukTgTkUMdtV5-0oTLpJFDUHw2xmSt-W1MssXPup-Karvitdi6aXrSu4cyqbtnG8jbxnmq5dNemgFAQAAAAAAAAH2AAAAAAAAAMgAAAAAAAAAABRfNk9AoWzsCgtBOQeHymoMv4lOMe0E1a_0FymS0r52SKHcbcXg54iDtS5Nor4Hd5BYLE4A3w2lcjYVMs0gJaM2AoXbI3MVJB0y4TvvMCGrZBrs1NZE0BDYHREuMCTyIQ",
+          "variantId": "502",
+          "quantity": 1,
+          "garmentUnitMinor": "0",
+          "chargedUnitMinor": "200"
+        },
+        {
+          "carrier": "SVNHMwMBAAcRERERERFBEYERERERERERAAAABAAAAAgAAEAAgAAAAAAAAAEAAAAIAABAAIAAAAAAAAACBQNFVVICREUAAAAAAAAAKgAAUUK3GyDhdpl1feO_3ZDTTv1hMPlee2OJ37hY_stBGAX7wQAu75EQWfClukTgTkUMdtV5-0oTLpJFDUHw2xmSt-W1MssXPup-Karvitdi6aXrSu4cyqbtnG8jbxnmq5dNemgFAgAAAAAAAAH3AAAAAAAAASwAAAAAAAAA-ghLEjUw2TR7UhJ8NUobqGBjpW6DDFLFZ5imgP6BwehfzE2p0AI3gFQxuHkb6CGENNryCNkW-w8Zl0EdyMhw-mI2AoXbI3MVJB0y4TvvMCGrZBrs1NZE0BDYHREuMCTyIQ",
+          "variantId": "503",
+          "quantity": 1,
+          "garmentUnitMinor": "250",
+          "chargedUnitMinor": "300"
+        },
+        {
+          "carrier": "SVNHMwMBAAcRERERERFBEYERERERERERAAAABAAAAAgAAEAAgAAAAAAAAAEAAAAIAABAAIAAAAAAAAACBQNFVVICREUAAAAAAAAAKgAAUUK3GyDhdpl1feO_3ZDTTv1hMPlee2OJ37hY_stBGAX7wQAu75EQWfClukTgTkUMdtV5-0oTLpJFDUHw2xmSt-W1MssXPup-Karvitdi6aXrSu4cyqbtnG8jbxnmq5dNemgFAwAAAAAAAAH4AAAAAAAAAZAAAAAAAAABwgNy4nDM428_eUDinqtkXNkeN9OZwtyhlWfifmjuOlBWzE2p0AI3gFQxuHkb6CGENNryCNkW-w8Zl0EdyMhw-mI2AoXbI3MVJB0y4TvvMCGrZBrs1NZE0BDYHREuMCTyIQ",
+          "variantId": "504",
+          "quantity": 1,
+          "garmentUnitMinor": "450",
+          "chargedUnitMinor": "400"
+        },
+        {
+          "carrier": "SVNHMwMBAAcRERERERFBEYERERERERERAAAABAAAAAgAAEAAgAAAAAAAAAEAAAAIAABAAIAAAAAAAAACBQNFVVICREUAAAAAAAAAKgAAUUK3GyDhdpl1feO_3ZDTTv1hMPlee2OJ37hY_stBGAX7wQAu75EQWfClukTgTkUMdtV5-0oTLpJFDUHw2xmSt-W1MssXPup-Karvitdi6aXrSu4cyqbtnG8jbxnmq5dNemgFBAAAAAAAAAH5f____________________ySXOQMkdUaY1xacvRJ5qgyB2Q7PftiWUeNTrmW6suSle_jzA6y1b4VIc6jQJvEEvK3hlEw6J70QWL6JS2AX64P8NEzOhdo2qKvPCY2p46D2cgd5-WWACGrdCvTPSD73KQ",
+          "variantId": "505",
+          "quantity": 1,
+          "garmentUnitMinor": "18446744073709551615",
+          "chargedUnitMinor": "9223372036854775807"
+        }
+      ]
+    },
+    {
+      "name": "base_set_for_a_company_numbered_as_its_market",
+      "country": "DE",
+      "marketId": "42",
+      "companyLocationId": "42",
+      "transform": false,
+      "validation": false,
+      "lines": [
+        {
+          "carrier": "SVNHMwMBAAcRERERERFBEYERERERERERAAAABAAAAAgAAEAAgAAAAAAAAAEAAAAIAABAAIAAAAAAAAACBQNFVVICREUAAAAAAAAAKgAAUUK3GyDhdpl1feO_3ZDTTv1hMPlee2OJ37hY_stBGAX7wQAu75EQWfClukTgTkUMdtV5-0oTLpJFDUHw2xmSt-W1MssXPup-Karvitdi6aXrSu4cyqbtnG8jbxnmq5dNemgFAAAAAAAAAAH1AAAAAAAAAGQAAAAAAAAAZAbakk-MQVvKgR0OwH4ncCPKWOeVqi_bHT3UFL931d91SKHcbcXg54iDtS5Nor4Hd5BYLE4A3w2lcjYVMs0gJaM2AoXbI3MVJB0y4TvvMCGrZBrs1NZE0BDYHREuMCTyIQ",
+          "variantId": "501",
+          "quantity": 1,
+          "garmentUnitMinor": "100",
+          "chargedUnitMinor": "100"
+        },
+        {
+          "carrier": "SVNHMwMBAAcRERERERFBEYERERERERERAAAABAAAAAgAAEAAgAAAAAAAAAEAAAAIAABAAIAAAAAAAAACBQNFVVICREUAAAAAAAAAKgAAUUK3GyDhdpl1feO_3ZDTTv1hMPlee2OJ37hY_stBGAX7wQAu75EQWfClukTgTkUMdtV5-0oTLpJFDUHw2xmSt-W1MssXPup-Karvitdi6aXrSu4cyqbtnG8jbxnmq5dNemgFAQAAAAAAAAH2AAAAAAAAAMgAAAAAAAAAABRfNk9AoWzsCgtBOQeHymoMv4lOMe0E1a_0FymS0r52SKHcbcXg54iDtS5Nor4Hd5BYLE4A3w2lcjYVMs0gJaM2AoXbI3MVJB0y4TvvMCGrZBrs1NZE0BDYHREuMCTyIQ",
+          "variantId": "502",
+          "quantity": 1,
+          "garmentUnitMinor": "0",
+          "chargedUnitMinor": "200"
+        },
+        {
+          "carrier": "SVNHMwMBAAcRERERERFBEYERERERERERAAAABAAAAAgAAEAAgAAAAAAAAAEAAAAIAABAAIAAAAAAAAACBQNFVVICREUAAAAAAAAAKgAAUUK3GyDhdpl1feO_3ZDTTv1hMPlee2OJ37hY_stBGAX7wQAu75EQWfClukTgTkUMdtV5-0oTLpJFDUHw2xmSt-W1MssXPup-Karvitdi6aXrSu4cyqbtnG8jbxnmq5dNemgFAgAAAAAAAAH3AAAAAAAAASwAAAAAAAAA-ghLEjUw2TR7UhJ8NUobqGBjpW6DDFLFZ5imgP6BwehfzE2p0AI3gFQxuHkb6CGENNryCNkW-w8Zl0EdyMhw-mI2AoXbI3MVJB0y4TvvMCGrZBrs1NZE0BDYHREuMCTyIQ",
+          "variantId": "503",
+          "quantity": 1,
+          "garmentUnitMinor": "250",
+          "chargedUnitMinor": "300"
+        },
+        {
+          "carrier": "SVNHMwMBAAcRERERERFBEYERERERERERAAAABAAAAAgAAEAAgAAAAAAAAAEAAAAIAABAAIAAAAAAAAACBQNFVVICREUAAAAAAAAAKgAAUUK3GyDhdpl1feO_3ZDTTv1hMPlee2OJ37hY_stBGAX7wQAu75EQWfClukTgTkUMdtV5-0oTLpJFDUHw2xmSt-W1MssXPup-Karvitdi6aXrSu4cyqbtnG8jbxnmq5dNemgFAwAAAAAAAAH4AAAAAAAAAZAAAAAAAAABwgNy4nDM428_eUDinqtkXNkeN9OZwtyhlWfifmjuOlBWzE2p0AI3gFQxuHkb6CGENNryCNkW-w8Zl0EdyMhw-mI2AoXbI3MVJB0y4TvvMCGrZBrs1NZE0BDYHREuMCTyIQ",
+          "variantId": "504",
+          "quantity": 1,
+          "garmentUnitMinor": "450",
+          "chargedUnitMinor": "400"
+        },
+        {
+          "carrier": "SVNHMwMBAAcRERERERFBEYERERERERERAAAABAAAAAgAAEAAgAAAAAAAAAEAAAAIAABAAIAAAAAAAAACBQNFVVICREUAAAAAAAAAKgAAUUK3GyDhdpl1feO_3ZDTTv1hMPlee2OJ37hY_stBGAX7wQAu75EQWfClukTgTkUMdtV5-0oTLpJFDUHw2xmSt-W1MssXPup-Karvitdi6aXrSu4cyqbtnG8jbxnmq5dNemgFBAAAAAAAAAH5f____________________ySXOQMkdUaY1xacvRJ5qgyB2Q7PftiWUeNTrmW6suSle_jzA6y1b4VIc6jQJvEEvK3hlEw6J70QWL6JS2AX64P8NEzOhdo2qKvPCY2p46D2cgd5-WWACGrdCvTPSD73KQ",
+          "variantId": "505",
+          "quantity": 1,
+          "garmentUnitMinor": "18446744073709551615",
+          "chargedUnitMinor": "9223372036854775807"
+        }
+      ]
+    },
+    {
+      "name": "plain_records_for_a_company",
+      "country": "DE",
+      "marketId": "42",
+      "companyLocationId": "5210341642",
       "transform": false,
       "validation": false,
       "lines": [

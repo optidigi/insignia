@@ -286,6 +286,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable buyer state', () => {
     expect(BUYER_SESSION_POLICY).toMatchObject({
       sessionDrafts: 100,
       sessionProposals: 1000,
+      sessionCompanyRefusals: 20,
       sessionCartApplications: 250,
       sessionWritesPerMinute: 60,
     });

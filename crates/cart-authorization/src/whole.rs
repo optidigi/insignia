@@ -223,6 +223,8 @@ pub struct ExpectedContext<'a> {
     pub currency: [u8; 3],
     pub country: [u8; 2],
     pub market: u64,
+    /// The Shopify B2B location the buyer buys for; read only for cart-line v3.
+    pub company_location: Option<u64>,
     pub current_day: u32,
     pub max_buckets: u16,
     pub max_physical_quantity: u32,

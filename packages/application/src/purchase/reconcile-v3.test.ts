@@ -10,7 +10,7 @@ import {
   wholeQuoteSignBytes,
 } from '@insignia/cart-authorization';
 import { describe, expect, it, vi } from 'vitest';
-import type { AcceptedQuote } from '../quote/accept-quote.js';
+import type { AcceptedQuote, QuoteContext } from '../quote/accept-quote.js';
 import { localDay } from '../quote/accept-quote.js';
 import type { HistoricalPurchaseOffer, PurchaseObservation, VerifiedOrder } from './model.js';
 import { reconcilePurchase } from './reconcile.js';
@@ -38,7 +38,7 @@ function must<T>(value: T | undefined): T {
   return value;
 }
 
-async function fixture(signedFor = { country: 'DE', marketId: '42' }, signsBasePrices = false) {
+async function fixture(signedFor: QuoteContext = { country: 'DE', marketId: '42' }, signsBasePrices = false) {
   // Synthetic labelled test key; never a merchant key.
   const pair = generateKeyPairSync('ed25519');
   const publicKey = pair.publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
@@ -278,6 +278,16 @@ describe('cart-line v3 purchase reconciliation', () => {
     Object.assign(order, { marketId: '7', currency: 'USD' });
     for (const transaction of order.transactions) Object.assign(transaction, { currency: 'USD' });
     expect((await run(ports)).exception).toBe('ORDER_CONTEXT_MISMATCH');
+  });
+
+  it('binds a company set at its signed prices, and only as the set of the location its quote names', async () => {
+    const context = { country: 'DE', marketId: '42', companyLocationId: '5210341642' };
+    const { ports, order, offer } = await fixture(context, true);
+    expect((await run(ports)).exception).toBe('AUTHORIZATION_HISTORY_MISMATCH');
+    offer.quote = { ...offer.quote, companyLocationId: '5210341642' };
+    expect((await run(ports)).exception).toBeNull();
+    must(order.lines[0]).originalUnitPriceMinor = '900';
+    expect((await run(ports)).exception).toBe('ORDER_LINE_MISMATCH');
   });
 
   it('accepts an unexpanded line without a child reference but never a wrong reference', async () => {

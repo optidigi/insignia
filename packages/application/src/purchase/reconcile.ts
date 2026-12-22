@@ -1,6 +1,5 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import {
-  BASE_PRICE_FLAG_V3,
   checkCompleteSet,
   decodeEnvelope,
   decodeLineCarrierV3,
@@ -11,6 +10,7 @@ import {
   MAX_LINES_V3,
   PREFIX_V3_CHARS,
   REF_ATTRIBUTE,
+  signedForV3,
   verifyLineSetV3,
   wholeQuoteSignBytes,
 } from '@insignia/cart-authorization';
@@ -212,8 +212,7 @@ function verifyHistory(
     header.keyId !== authorization.keyId ||
     header.currency !== quote.presentmentCurrency ||
     header.exponent !== quote.presentmentExponent ||
-    header.country !== context.country ||
-    header.marketId !== context.marketId ||
+    !signedForV3(header, context) ||
     header.validThroughDay !== issuance.validThroughDay ||
     authorization.validThroughDay !== issuance.validThroughDay ||
     issuance.validThroughDay !== issuance.issuedDay + 2 ||
@@ -230,7 +229,7 @@ function verifyHistory(
   // A set with signed base prices also checks out in another country or Market: its currency and unit prices decide.
   if (
     order.contextVerified &&
-    header.flags !== BASE_PRICE_FLAG_V3 &&
+    !header.flags &&
     (order.country !== header.country || numericId(order.marketId, 'Market') !== header.marketId)
   )
     fail('ORDER_CONTEXT_MISMATCH');

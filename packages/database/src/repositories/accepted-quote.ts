@@ -1,7 +1,6 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { BuyerRejectedError, type QuotePersistenceDeadline } from '@insignia/application';
 import {
-  BASE_PRICE_FLAG_V3,
   checkCompleteSet,
   decodeEnvelope,
   decodeLineCarrierV3,
@@ -9,6 +8,7 @@ import {
   decodePrefixV3,
   linearLineRecordsV3,
   lineCarrierIncludedV3,
+  signedForV3,
   verifyLineSetV3,
   wholeQuoteSignBytes,
 } from '@insignia/cart-authorization';
@@ -53,6 +53,7 @@ type StoredResult = {
     validThroughDay: number;
     country: string;
     marketId: string;
+    companyLocationId?: string;
     shopCurrency: string;
     shopTimezone: string;
     presentmentCurrency: string;
@@ -203,8 +204,7 @@ export function validateAuthorizationMetadata(value: StoredResult): void {
     header.count !== quote.economics.lines.length ||
     header.currency !== quote.presentmentCurrency ||
     header.exponent !== quote.presentmentExponent ||
-    header.country !== quote.country ||
-    header.marketId !== quote.marketId ||
+    !signedForV3(header, quote) ||
     header.validThroughDay !== quote.validThroughDay ||
     authorization.firstValidDay > quote.acceptedDay ||
     authorization.lastValidDay < quote.validThroughDay ||
@@ -213,7 +213,7 @@ export function validateAuthorizationMetadata(value: StoredResult): void {
     throw new Error('persisted authorization header does not match immutable quote');
   if (authorization.members.length !== header.count)
     throw new Error('persisted authorization member does not match immutable quote');
-  const priced = header.flags === BASE_PRICE_FLAG_V3 ? linearLineRecordsV3(quote.economics, true) : [];
+  const priced = header.flags ? linearLineRecordsV3(quote.economics, true) : [];
   for (const [index, { lineIndex, carrier }] of authorization.members.entries()) {
     if (lineIndex !== index) throw new Error('authorization member order mismatch');
     const decoded = decodeLineCarrierV3(carrier);

@@ -1096,6 +1096,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.realPublishCompanyBuyers': object;
   'editor:placementWorkflowPreview.realPublishCustomizedOnly': object;
   'editor:placementWorkflowPreview.realPublished': object;
+  'editor:placementWorkflowPreview.realPublishNoCompanyBuyers': object;
   'editor:placementWorkflowPreview.realPublishQuestion': object;
   'editor:placementWorkflowPreview.realReloadDraft': object;
   'editor:placementWorkflowPreview.realRemoveMethod': object;
@@ -2559,6 +2560,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_recovery_cartUndoneStock': object;
   'settings:translations.fields.customer_recovery_colorItemsRemoved': object;
   'settings:translations.fields.customer_recovery_companyBuyer': object;
+  'settings:translations.fields.customer_recovery_companyBuyerItem': object;
   'settings:translations.fields.customer_recovery_confirmRemoval': object;
   'settings:translations.fields.customer_recovery_countryRequired': object;
   'settings:translations.fields.customer_recovery_dismissNotification': object;
@@ -2962,6 +2964,7 @@ export interface CustomerMessageTable {
   'customer:recovery.cartUndoneStock': object;
   'customer:recovery.colorItemsRemoved': { colorName: string };
   'customer:recovery.companyBuyer': object;
+  'customer:recovery.companyBuyerItem': { productName: string };
   'customer:recovery.confirmRemoval': object;
   'customer:recovery.countryRequired': object;
   'customer:recovery.dismissNotification': object;

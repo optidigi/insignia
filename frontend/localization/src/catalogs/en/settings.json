@@ -546,6 +546,7 @@
       "customer_recovery_productUnavailable": "Product unavailable message",
       "customer_recovery_unsupportedMarket": "Country or currency not supported message",
       "customer_recovery_companyBuyer": "Buying for a company message",
+      "customer_recovery_companyBuyerItem": "Item to remove for a company message",
       "customer_recovery_notCustomizableNow": "Product can't be customized right now explanation",
       "customer_recovery_notCustomizableNowCheckOut": "Product can't be customized right now, checkout possible explanation",
       "customer_recovery_countryRequired": "Country required message",

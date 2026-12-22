@@ -3,6 +3,7 @@ import {
   type AcceptedQuote,
   type AcceptedQuoteResult,
   assertCurrentAtSigning,
+  companyContext,
   localDay,
   normalizeMarketId,
   observeReadiness,
@@ -75,12 +76,13 @@ function canonical(value: unknown, depth = 0, budget = { nodes: 0, bytes: 0 }): 
  * effective publication, idempotency), stored artwork usability is re-read and readiness re-checks the
  * signing key and observation freshness at the signing instant, then signs (#386, #390).
  * The accepted quote keeps the country and Market it was accepted in; the new set is signed for the buyer's
- * current ones, and only when every price and other material fact there is the same. */
+ * current ones, and only when every price and other material fact there is the same. A company's set stays with the
+ * company location it was accepted for. */
 export async function renewQuote(
   request: { quoteId: string; desired: QuoteRequest },
   ports: QuoteRenewalPorts,
 ): Promise<RenewedQuoteResult> {
-  const desired = request.desired;
+  let { desired } = request;
   if (!/^[a-f0-9-]{36}$/i.test(request.quoteId) || !desired?.idempotencyKey || desired.idempotencyKey.length > 128)
     throw new Error('invalid renewal request');
   const encoded = canonical(request);
@@ -108,6 +110,7 @@ export async function renewQuote(
     original.authorizationEpoch !== identity.authorizationEpoch
   )
     throw new Error('quote ownership unavailable');
+  desired = { ...desired, ...companyContext(original) };
   const command: QuoteRenewalCommand = {
     ...identity,
     idempotencyKey: desired.idempotencyKey,
@@ -118,7 +121,7 @@ export async function renewQuote(
       .update(ownerBinding)
       .digest('hex'),
     materialHash: materialHash(original),
-    context: { country: desired.country, marketId: normalizeMarketId(desired.marketId) },
+    context: { country: desired.country, marketId: normalizeMarketId(desired.marketId), ...companyContext(original) },
     effectiveRevisions: original.effectiveRevisions,
   };
   const completed = await ports.renewalStore.findCompleted(command);

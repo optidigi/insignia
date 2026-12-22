@@ -12,7 +12,7 @@ const contextAttributes = [
   'store-name',
   'trigger-label',
   'line-label',
-  'company-buyer',
+  'company-location',
 ];
 type HiddenControl = { display: string; priority: string };
 type Placement = {

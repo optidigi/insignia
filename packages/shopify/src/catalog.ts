@@ -40,6 +40,8 @@ export type CatalogImage = { url: string; alt: string | null; id?: string; width
 export type CatalogProduct = {
   id: string;
   title: string;
+  /** Its storefront address (`/products/<handle>`), in the detail read only. */
+  handle?: string;
   status: 'ACTIVE' | 'ARCHIVED' | 'DRAFT' | 'UNLISTED';
   image: CatalogImage | null;
   variants: {
@@ -71,6 +73,7 @@ type RawProduct = {
   media?: { nodes: { __typename: string; id?: string; image?: RawImage }[]; pageInfo: { hasNextPage: boolean } };
   id: string;
   title: string;
+  handle?: string;
   status: string;
   tags?: string[];
   collections?: { nodes: { id: string; title: string }[]; pageInfo: { hasNextPage: boolean } };
@@ -104,7 +107,7 @@ const listQuery = `query M5001Products($first: Int!, $after: String, $search: St
   }
 }`;
 const detailQuery = `query M5001Product($id: ID!, $after: String) { product(id: $id) {
-  ${productFields} ${detailMetadata}
+  ${productFields} handle ${detailMetadata}
   variants(first: 100, after: $after) { nodes { ${variantNode} } pageInfo { hasNextPage endCursor } }
 } }`;
 // #913: later variant pages repeat none of the product metadata above, so they can be larger. A query that
@@ -231,6 +234,7 @@ function project(value: RawProduct, maxVariants: number): CatalogProduct {
   return {
     id: value.id,
     title: value.title,
+    ...(value.handle === undefined ? {} : { handle: String(value.handle) }),
     status: value.status as CatalogProduct['status'],
     image: image(value.featuredMedia?.preview?.image ?? null),
     variants: value.variants.nodes.map((variant) => {

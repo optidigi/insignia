@@ -330,7 +330,7 @@ export async function createBuyerBootstrap(
       releaseRefresh: (scope, activeUntil) => refresher.touch(scope, activeUntil),
       expectedFunctions: functions,
       maxObservationAgeMs: 30000,
-      signsBasePrices: releaseProfile.signsBasePrices,
+      maxLineFlags: releaseProfile.maxLineFlags,
       clock,
       fetchImpl: seam.fetchImpl,
       artifactPorts: {

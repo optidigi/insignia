@@ -100,7 +100,6 @@ test('Ajax v3 line carriers satisfy actual production Functions at any quantity;
           __typename: 'ProductVariant',
           id: `gid://shopify/ProductVariant/${line.variantId}`,
           product: {
-            id: 'gid://shopify/Product/42',
             policy: { value: `${c.header.generationHex}:1:required` },
             registration: { value: `${c.header.generationHex}:1:ready` },
           },

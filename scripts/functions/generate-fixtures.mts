@@ -10,7 +10,16 @@ import {
   type LineRecordV3,
 } from '../../packages/cart-authorization/src/line-v3.ts';
 import type { AuthorizationSigner } from '../../packages/cart-authorization/src/whole-quote.ts';
-import { compact, type FunctionInput, type FunctionLine, money, ROOT, TARGETS, type Target } from './runtime.mts';
+import {
+  buyerOf,
+  compact,
+  type FunctionInput,
+  type FunctionLine,
+  money,
+  ROOT,
+  TARGETS,
+  type Target,
+} from './runtime.mts';
 
 // Never use these synthetic seeds for runtime keys.
 const syntheticKey = (seed: number) =>
@@ -38,7 +47,7 @@ export const FIXTURE_DATE = '2026-12-15';
 const ISSUED_DAY = 20802;
 export const FIXTURE_VARIANT = '9007199254740993';
 
-export async function issueSet(records: LineRecordV3[], setByte = '3') {
+export async function issueSet(records: LineRecordV3[], setByte = '3', companyLocationId?: string) {
   const claims: HeaderV3Claims = {
     keyId: 7,
     generationHex: GENERATION,
@@ -49,11 +58,13 @@ export async function issueSet(records: LineRecordV3[], setByte = '3') {
     exponent: 2,
     country: 'DE',
     marketId: '42',
+    ...(companyLocationId && { companyLocationId }),
     validThroughDay: ISSUED_DAY + 2,
   };
   return issueLineSetV3(claims, records, ISSUED_DAY, signer);
 }
 
+const COMPANY_LOCATION = '5210341642';
 /** The garment's own unit price on every fixture line, before Transform sets the signed one. */
 const GARMENT_MINOR = 2500n;
 function cartLine(target: Target, id: string, quantity: number, unitMinor: bigint, carrier: string | null) {
@@ -68,7 +79,6 @@ function cartLine(target: Target, id: string, quantity: number, unitMinor: bigin
       __typename: 'ProductVariant',
       id: `gid://shopify/ProductVariant/${FIXTURE_VARIANT}`,
       product: {
-        id: 'gid://shopify/Product/42',
         registration: carrier === null ? null : { value: `${GENERATION}:1:ready` },
         policy: carrier === null ? null : { value: `${GENERATION}:1:required` },
       },
@@ -87,6 +97,7 @@ function input(
   maxBuckets: number,
   country: string,
   otherKeys: object[],
+  companyLocationId?: string,
 ): FunctionInput {
   const config = {
     generationHex: GENERATION,
@@ -97,7 +108,7 @@ function input(
     keys: [...otherKeys, { id: 7, publicHex: FIXTURE_PUBLIC_HEX, revoked: false, firstDay: 20800, lastDay: 20804 }],
   };
   return {
-    cart: { buyerIdentity: { purchasingCompany: null }, lines },
+    cart: { buyerIdentity: buyerOf(companyLocationId), lines },
     localization: {
       country: { isoCode: country },
       ...(target === 'validation' ? { language: { isoCode: 'EN' } } : {}),
@@ -112,7 +123,7 @@ function input(
  * `count` signed lines (one set, same real variant, unit 30.33 except the valid fixture) at `quantity`,
  * then `ordinary` unmanaged lines. `extraSet` adds one more customized line from a second set
  * (the 33-line over-cap case). `country` signs base prices for a set issued in DE and lets a buyer in that country check out.
- * `managed` is the heaviest real cart: UUID line IDs, the longest label Transform copies on every signed line, ordinary
+ * `managed` is a very heavy real cart: a company buyer, UUID line IDs, the longest label Transform copies on every signed line, ordinary
  * lines of products published with Insignia too, and the two keys of a rotation. A store normally has one key; after a rotation the outgoing one stays for its last three days.
  */
 export async function generatedFixture(
@@ -140,6 +151,8 @@ export async function generatedFixture(
       unitMinor: unit.toString(),
       ...(options.country && { baseMinor: GARMENT_MINOR.toString() }),
     })),
+    undefined,
+    options.managed ? COMPANY_LOCATION : undefined,
   );
   const lines = issued.carriers.map((carrier, index) =>
     cartLine(
@@ -171,6 +184,7 @@ export async function generatedFixture(
     options.maxBuckets ?? Math.max(count, 2),
     options.country ?? 'DE',
     options.managed ? [outgoing] : [],
+    options.managed ? COMPANY_LOCATION : undefined,
   );
 }
 

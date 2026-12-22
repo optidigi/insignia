@@ -49,6 +49,7 @@ fn production_typescript_vectors_verify_with_complete_rust_core() {
             currency: *b"EUR",
             country: *b"DE",
             market: 42,
+            company_location: None,
             current_day: 20800,
             max_buckets: 32,
             max_physical_quantity: 10000,

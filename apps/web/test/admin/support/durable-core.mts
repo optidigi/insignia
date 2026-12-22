@@ -141,6 +141,8 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       saveDesign: unexpected,
       getDesign: unexpected,
       putProposal: unexpected,
+      assertCompanyRefusalsLeft: unexpected,
+      refuseCompanyProposal: unexpected,
       getProposal: unexpected,
       linkQuote: unexpected,
       getOwnedQuote: unexpected,

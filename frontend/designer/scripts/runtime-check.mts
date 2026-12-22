@@ -1826,6 +1826,16 @@ test("a refusal of the cart's customized lines names them, not the product; Retr
   );
 });
 
+test('a product in the cart that this company can’t have customized is named, and only Close is offered (#1228)', () => {
+  const view = (fields: object) => commitFailureView(commitFailure(portFailure(fields), true), 'en');
+  assert.deepEqual(view({ code: 'COMPANY_BUYER', item: 'Cap' }), {
+    message: { key: 'customer:recovery.companyBuyerItem', args: [{ productName: 'Cap' }] },
+    action: 'close',
+    waiting: false,
+  });
+  assert.equal(view({ code: 'COMPANY_BUYER' }).message.key, 'customer:recovery.companyBuyer');
+});
+
 test('an exhausted session quota names the session limit and offers only Close, never Retry (#371)', async () => {
   // The buyer API marks a lifetime quota with `details.reason`; a bridged failure carries it as `reason`.
   for (const fields of [

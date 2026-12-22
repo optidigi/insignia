@@ -249,7 +249,7 @@ async function buy(country: string, currency: string, own: string, others: strin
     clock: () => now,
     fetchImpl,
     maxObservationAgeMs: 30_000,
-    signsBasePrices: false,
+    maxLineFlags: 0,
   }).config(new Request(`https://app.invalid/v1/config?${new URLSearchParams({ ...query, signature })}`));
   const configReads = reads.splice(0);
 
@@ -278,7 +278,7 @@ async function buy(country: string, currency: string, own: string, others: strin
         })),
     },
     signing: { keyId: 7, signer },
-    signsBasePrices: true,
+    maxLineFlags: 1,
     readiness: { assertReady: async () => {} },
   });
   const { quote, authorization } = await acceptQuote(
@@ -354,7 +354,6 @@ async function buy(country: string, currency: string, own: string, others: strin
               ...line.merchandise,
               id: 'gid://shopify/ProductVariant/222',
               product: {
-                id: 'gid://shopify/Product/111',
                 policy: { value: `${generation}:1:required` },
                 registration: { value: `${generation}:1:ready` },
               },

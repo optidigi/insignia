@@ -7,6 +7,7 @@ import { Liquid } from 'liquidjs';
 import { chromium, type Locator, type Page } from 'playwright';
 import type { Plugin } from 'vite';
 import type { BuyerConfig } from '../src/buyer.ts';
+import { shirtConfig } from './buyer-configs.mts';
 import {
   createStorefrontTestServer,
   eligibilityAnswer,
@@ -56,7 +57,7 @@ async function renderTheme(
     /** Shopify's `cart` object; the fixture leaves it unset (no cart hint) unless a test states it. */
     cart?: ThemeCart;
     /** Shopify's `customer` object; nil for a guest. */
-    customer?: { 'b2b?': boolean; name: string; current_company: { name: string } | null };
+    customer?: { name: string; current_company: { name: string } | null; current_location: { id: number } | null };
     /** A page that is not a product page, as the cart: Liquid has no `product` there. */
     noProduct?: boolean;
   } = {},
@@ -105,7 +106,6 @@ async function renderTheme(
         'insignia.cart_review.expired_message': 'Customization prices expired.',
         'insignia.cart_review.context_message': 'Country or currency changed.',
         'insignia.cart_review.unsupported_message': 'Not available for this country & currency; remove them.',
-        'insignia.cart_review.company_message': 'Not available for a company & its buyers; remove them.',
         'insignia.cart_review.renew_failed_message': 'Prices could not be renewed.',
         'insignia.cart_review.line_label': 'Customized',
         'insignia.cart_review.line_review_label': 'Customized · needs review',
@@ -457,6 +457,7 @@ function v3Line(context: {
   validThroughDay: number;
   set?: number;
   signsBase?: boolean;
+  companyLocationId?: string;
 }) {
   return (
     lineCarriers([{ variantId: '101', unitMinor: '1745' }], {
@@ -466,6 +467,7 @@ function v3Line(context: {
       validThroughDay: context.validThroughDay,
       set: context.set ?? 1,
       signsBase: context.signsBase,
+      companyLocationId: context.companyLocationId,
     }).carriers[0] ?? ''
   );
 }
@@ -1590,37 +1592,46 @@ for (const [locale, expected] of [
   });
 }
 
-const companyCustomer = { 'b2b?': true, name: 'Ada Buyer', current_company: { name: 'Acme Workwear' } };
+const companyCustomer = {
+  name: 'Ada Buyer',
+  current_company: { name: 'Acme Workwear' },
+  current_location: { id: 77 },
+};
+const companyRefusal = "This product can't be customized for your company. We didn't change your cart.";
 
-test('the theme only says that a customer buys for a company, never who or which (B2B)', async (t) => {
+test('the theme only gives the company location a customer buys for, never who or which company (B2B)', async (t) => {
   const guest = await renderTheme(t, 'required', true);
   const shopper = await renderTheme(t, 'required', true, {
-    customer: { 'b2b?': false, name: 'Ada Buyer', current_company: null },
+    customer: { name: 'Ada Buyer', current_company: null, current_location: null },
   });
-  assert.doesNotMatch(guest, /company-buyer/);
+  assert.doesNotMatch(guest, /company/);
   assert.equal(shopper, guest, 'an ordinary customer gets the same page as a guest');
   const company = await renderTheme(t, 'required', true, { customer: companyCustomer });
-  assert.equal(company.match(/company-buyer="true"/g)?.length, 3, 'manual block, automatic placement and cart review');
+  assert.equal(company.match(/company-location="77"/g)?.length, 3, 'manual block, automatic placement and cart review');
   assert.equal(
-    company.replace(/\s*company-buyer="true"/g, '').replace(/\s+/g, ' '),
+    company.replace(/\s*company-location="77"/g, '').replace(/\s+/g, ' '),
     guest.replace(/\s+/g, ' '),
     'nothing else differs',
   );
-  // Sold out would be the wrong reason: the product can't be customized for a company in stock either.
-  assert.doesNotMatch(
-    await renderTheme(t, 'required', true, { customer: companyCustomer, available: false }),
-    /sold-out|aria-disabled/,
-  );
 });
 
-test('Customise tells a company buyer why it is not available, before any request (B2B)', async (t) => {
+test('Customise tells a company why its volume prices are not available, before any session (B2B)', async (t) => {
   for (const manual of [false, true]) {
     const html = await renderTheme(t, 'required', manual, { customer: companyCustomer });
     const page = await browserFixture(t);
-    const requests: string[] = [];
-    page.on('request', (request) => {
-      if (/\/apps\/insignia\/|\/cart\//.test(request.url())) requests.push(request.url());
+    const sessions: string[] = [];
+    await page.route('**/apps/insignia/v1/sessions?*', (route) => {
+      sessions.push(route.request().url());
+      return route.abort();
     });
+    await page.route('**/apps/insignia/v1/config?*', (route) =>
+      route.fulfill({ json: { ...shirtConfig, handle: 'shirt' } }),
+    );
+    await page.route('**/products/shirt.js', (route) =>
+      route.fulfill({
+        json: { variants: [{ id: 101, price: 900, quantity_price_breaks: [{ minimum_quantity: 10, price: 800 }] }] },
+      }),
+    );
     await page.evaluate(
       (markup) =>
         document.body.insertAdjacentHTML(
@@ -1630,44 +1641,34 @@ test('Customise tells a company buyer why it is not available, before any reques
       html,
     );
     const trigger = page.getByRole('button', { name: 'Customise & draw', exact: true });
-    await trigger.hover();
     // Twice: closing the explanation leaves Customise working.
     for (let opening = 0; opening < 2; opening++) {
       await trigger.click();
       const dialog = page.locator('dialog[open]');
-      await dialog
-        .getByText("Customization isn't available when you buy for a company. We didn't change your cart.", {
-          exact: true,
-        })
-        .waitFor();
+      await dialog.getByText(companyRefusal, { exact: true }).waitFor();
       assert.equal(await dialog.getByRole('button').count(), 1, 'only Close');
       assert.equal(await page.locator('iframe').count(), 0);
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'detached' });
     }
-    assert.deepEqual(requests, [], manual ? 'manual block' : 'automatic placement');
+    assert.deepEqual(sessions, [], manual ? 'manual block' : 'automatic placement');
     assert.equal(await page.locator('button[name=add]').isVisible(), false, 'required customization still applies');
   }
 });
 
-test('the cart tells a company buyer why customized items cannot be bought and removes them (B2B)', async (t) => {
+test('the cart asks a company to review items priced for another buyer, and can remove them (B2B)', async (t) => {
   const html = await renderTheme(t, null, false, { customer: companyCustomer });
   const page = await browserFixture(t, [selectedFrameAssets()]);
-  // Added before logging in. Its price happens to match, or has expired: neither may hide the reason or offer Renew.
-  const customized = (validThroughDay: number) => ({
+  const customized = (companyLocationId?: string) => ({
     key: 'custom',
     product_id: 111,
     variant_id: 101,
     quantity: 1,
     original_price: 1745,
-    properties: { _insignia_line_v3: v3Line({ validThroughDay }) },
+    properties: { _insignia_line_v3: v3Line({ validThroughDay: utcDay() + 2, companyLocationId }) },
   });
   const plain = { key: 'plain', product_id: 9, variant_id: 9, quantity: 1, original_price: 500, properties: {} };
-  let items: Record<string, unknown>[] = [plain, customized(utcDay() + 2)];
-  const appRequests: string[] = [];
-  page.on('request', (request) => {
-    if (request.url().includes('/apps/insignia/')) appRequests.push(request.url());
-  });
+  let items: Record<string, unknown>[] = [plain, customized('77')];
   await page.route('**/cart.js', (route) => route.fulfill({ json: { currency: 'USD', items, attributes: {} } }));
   await page.route('**/cart/update.js', (route) => {
     const { updates = {} } = route.request().postDataJSON() as { updates?: Record<string, number> };
@@ -1677,30 +1678,23 @@ test('the cart tells a company buyer why customized items cannot be bought and r
   await page.route('**/cart', (route) =>
     route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Cart</title>' }),
   );
+  // Checkout can't sell at company prices here: the answer names no handle.
+  await page.route('**/apps/insignia/v1/config?*', (route) => route.fulfill({ json: shirtConfig }));
   await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
   const repair = page.locator('insignia-cart-repair');
-  const reason = repair.getByText('Not available for a company & its buyers; remove them.');
-  await reason.waitFor();
-  items = [plain, customized(utcDay() - 3)];
-  const reread = page.waitForResponse((response) => response.url().endsWith('/cart.js'));
+  await repair.getByRole('button', { name: 'Edit customized items', exact: true }).waitFor();
+  // Added before logging in, at a price that happens to match.
+  items = [plain, customized()];
   await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
-  await reread;
-  await reason.waitFor();
-  assert.equal(await repair.getByRole('button', { name: 'Renew prices' }).count(), 0);
-  // Editing is refused too, so the entry never promises it.
-  assert.equal(await repair.getByRole('button', { name: 'Edit customized items' }).count(), 0);
   await repair.getByRole('button', { name: 'Review customized items', exact: true }).click();
   const ui = page.frameLocator('dialog[open] iframe');
-  await ui
-    .getByText("Customization isn't available when you buy for a company. We didn't change your cart.", { exact: true })
-    .waitFor();
+  await ui.getByText(companyRefusal, { exact: true }).waitFor();
   await ui.getByRole('button', { name: 'Review removing all customized items', exact: true }).click();
   await Promise.all([
     page.waitForURL('**/cart'),
     ui.getByRole('button', { name: 'Confirm cart update', exact: true }).click(),
   ]);
   assert.deepEqual(items, [plain], 'the ordinary line stays');
-  assert.deepEqual(appRequests, [], 'no configuration, session or signing');
 });
 
 test('the manual Customise block falls back to its translated label, escaped once (D2)', async (t) => {

@@ -26,6 +26,7 @@ export async function mountLiveDesigner(input: {
   cartRoot: string;
   country: string;
   marketId: string;
+  companyLocationId?: string;
   locale: string;
   storeName: string;
   lineLabel?: string;
@@ -46,6 +47,7 @@ export async function mountLiveDesigner(input: {
     productId: input.source.productId,
     country: input.country,
     marketId: input.marketId || undefined,
+    companyLocationId: input.companyLocationId,
   });
   const lifetime = new AbortController();
   let pendingModal: ReturnType<typeof createDesignerModal> | undefined;

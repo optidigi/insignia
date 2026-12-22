@@ -37,7 +37,7 @@ const contextAttributes = [
   'store-name',
   'repair',
   'unavailable-variant-ids',
-  'company-buyer',
+  'company-location',
 ];
 // Shadow styles yield to the theme's own disabled-button rules on the slotted trigger.
 const shadowStyle =
@@ -134,8 +134,6 @@ export class InsigniaBuyer extends HTMLElement {
   }
   /** Buyer intent: fetch public presentation and the Designer's immutable assets ahead of a likely click. */
   private prepare() {
-    // A company buyer only gets an explanation (see mount), so there is nothing to fetch.
-    if (this.hasAttribute('company-buyer')) return;
     if (!this.isConnected || this.hasAttribute('repair') || this.mounting || this.liveFrame) return;
     const owner = InsigniaBuyer.preparationOwner;
     if (owner && owner !== this) {
@@ -164,6 +162,7 @@ export class InsigniaBuyer extends HTMLElement {
           productId,
           country: this.getAttribute('country') ?? '',
           marketId: this.getAttribute('market-id') ?? undefined,
+          companyLocationId: this.getAttribute('company-location') ?? undefined,
         }).config(controller.signal);
         // Presentation must not outlive a signed preview capability, even inside
         // the short advisory cache. Quotes/acceptance never use this as authority.
@@ -358,6 +357,7 @@ export class InsigniaBuyer extends HTMLElement {
       cartRoot: this.getAttribute('cart-root') ?? '/',
       country: this.getAttribute('country') ?? '',
       marketId: this.getAttribute('market-id') ?? '',
+      companyLocationId: this.getAttribute('company-location') ?? undefined,
       locale: this.getAttribute('language') || document.documentElement.lang || 'en',
       storeName:
         this.getAttribute('store-name') ?? source.title ?? source.selectedSetup?.product.title ?? 'Customization',
@@ -549,10 +549,6 @@ export class InsigniaBuyer extends HTMLElement {
       pending.destroy();
     };
     try {
-      // The theme's Liquid says so (customer.b2b?). Signed prices are the shop's own, never a company's (#1228), and
-      // both Functions refuse them for a company, so the Designer explains that before any request or session.
-      if (this.hasAttribute('company-buyer'))
-        throw Object.assign(new Error('Company buyer'), { code: 'COMPANY_BUYER' });
       const { createBuyerApi } = await import('./buyer');
       const country = this.getAttribute('country') ?? '';
       const api = createBuyerApi({
@@ -561,6 +557,7 @@ export class InsigniaBuyer extends HTMLElement {
         country,
         // Cart repair sends the Market too: an unsupported context is then known before anything opens (below).
         marketId: this.getAttribute('market-id') ?? undefined,
+        companyLocationId: this.getAttribute('company-location') ?? undefined,
       });
       const candidate = prepared ? await prepared.source : undefined;
       const source =
@@ -609,6 +606,7 @@ export class InsigniaBuyer extends HTMLElement {
         // The answer for a product without live customization: taken off, or being published again (#1222).
         refusal: notNow ? 'not-customizable-now' : refusal,
         cartReview: { cartReviewReason, signedLine },
+        companyLocationId: this.getAttribute('company-location') ?? undefined,
         modal: pending,
         locale: this.getAttribute('language') || document.documentElement.lang || 'en',
         cartRoot,
@@ -897,7 +895,7 @@ export class InsigniaCartRepair extends HTMLElement {
           currency: typeof cart.currency === 'string' ? cart.currency : undefined,
           country: this.getAttribute('country') ?? undefined,
           marketId: this.getAttribute('market-id') ?? undefined,
-          companyBuyer: this.hasAttribute('company-buyer'),
+          companyLocationId: this.getAttribute('company-location') ?? undefined,
         };
         let reason = cartReviewReason(customized, context);
         // A restored page can have an old country and Designer, which only loading it again corrects. An open Designer or
@@ -1096,7 +1094,7 @@ export class InsigniaCartRepair extends HTMLElement {
       buyer.addEventListener('insignia-designer-left', () => {
         if (this.entryOutdated) this.load();
       });
-      for (const attribute of ['proxy-base', 'cart-root', 'country', 'market-id', 'company-buyer', 'line-label']) {
+      for (const attribute of ['proxy-base', 'cart-root', 'country', 'market-id', 'company-location', 'line-label']) {
         const value = this.getAttribute(attribute);
         if (value) buyer.setAttribute(attribute, value);
       }
@@ -1127,23 +1125,20 @@ export class InsigniaCartRepair extends HTMLElement {
     if (text) {
       text.textContent = !needsReview
         ? ''
-        : reason === 'company'
-          ? (this.getAttribute('company-message') ??
-            "Customization isn't available when you buy for a company. Review customized items to remove them before checkout.")
-          : reason === 'context' && unsupported
-            ? (this.getAttribute('unsupported-message') ??
-              "Customization isn't available for your country or currency. Review customized items to remove them before checkout.")
-            : reason === 'context'
-              ? (this.getAttribute('context-message') ??
-                'Prices may have changed for your country or currency. Review customized items to update them.')
-              : renewable
-                ? (this.getAttribute('expired-message') ??
-                  'Your customization prices expired and are not applied. Renew them before checkout.')
-                : reason === 'expired'
-                  ? (this.getAttribute('renew-failed-message') ??
-                    'Prices could not be renewed. Review your customized items before checkout.')
-                  : (this.getAttribute('review-message') ??
-                    'Your customized items changed and are shown without customization prices. Review them before checkout.');
+        : reason === 'context' && unsupported
+          ? (this.getAttribute('unsupported-message') ??
+            "Customization isn't available for your country or currency. Review customized items to remove them before checkout.")
+          : reason === 'context'
+            ? (this.getAttribute('context-message') ??
+              'Prices may have changed for your country or currency. Review customized items to update them.')
+            : renewable
+              ? (this.getAttribute('expired-message') ??
+                'Your customization prices expired and are not applied. Renew them before checkout.')
+              : reason === 'expired'
+                ? (this.getAttribute('renew-failed-message') ??
+                  'Prices could not be renewed. Review your customized items before checkout.')
+                : (this.getAttribute('review-message') ??
+                  'Your customized items changed and are shown without customization prices. Review them before checkout.');
       text.hidden = !needsReview;
       text.style.margin = '0 0 0.75rem';
     }

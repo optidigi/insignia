@@ -7,6 +7,7 @@ import {
   renewQuote,
   SigningKeyLifecycle,
 } from '@insignia/application';
+import { COMPANY_FLAGS_V3, decodePrefixV3 } from '@insignia/cart-authorization';
 import { type Kysely, sql } from 'kysely';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -14,6 +15,7 @@ import { createQuoteAuthorityPorts } from '../../../apps/web/src/server/quote-co
 import { createDurableCore } from '../dist/durable-core.js';
 import { type Database, withTransaction } from '../src/client/database.js';
 import { createPublicationRepository } from '../src/repositories/publication.js';
+import { createPurchaseRepository } from '../src/repositories/purchase.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
 import { acceptance } from './support/acceptance.js';
 import { openTestDatabase } from './support/postgres.js';
@@ -66,7 +68,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
    * provider reads. `beforeFence` runs after preparation, before the renewal takes the shop fence; `inFence`
    * runs first inside it. Provider reads made while the fence is held are recorded.
    */
-  async function renewalFixture(core: Core) {
+  async function renewalFixture(core: Core, companyLocationId?: string) {
     const fixture = await purchaseFixture(database, { pricingRules: [leanRule] });
     const scope = scopeOf(fixture);
     const keys = new SigningKeyLifecycle(core.signingKeys);
@@ -96,8 +98,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
       };
     };
     let signatures = 0;
-    const base = createQuoteAuthorityPorts({
-      signsBasePrices: true,
+    const composition: Parameters<typeof createQuoteAuthorityPorts>[0] = {
+      maxLineFlags: companyLocationId ? 3 : 1,
       core,
       appId: 'gid://shopify/App/7',
       entitlementPolicy: { policyVersion: 'synthetic', maxAgeMs: 60000, plans: [] },
@@ -147,7 +149,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
         observe,
         assertReady: async (target) => (await observe(target)).assertCurrent(),
       },
-    });
+    };
+    const base = createQuoteAuthorityPorts(composition);
     const ports: QuoteAuthorityPorts = {
       ...base,
       shop: {
@@ -181,7 +184,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
               productId: target.productId,
               variantId,
               productIdVerified: true as const,
-              context: { country: 'US' },
+              context: target.context,
               amount: '10.00',
               currencyCode: 'USD',
               sourceApiVersion: '2026-07',
@@ -224,7 +227,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
       ],
       capacity: { ordinaryLineCount: 0, inputBytes: 100 },
     };
-    const original = await acceptQuote(request, ports);
+    const original = await acceptQuote({ ...request, ...(companyLocationId && { companyLocationId }) }, ports);
     await sql`INSERT INTO buyer_quote_ownership(shop_id,installation_generation,quote_id,proposal_id,owner_binding,request_digest,created_at)
       VALUES(${fixture.shopId},${fixture.generation}::bigint,${original.quote.quoteId}::uuid,${randomUUID()}::uuid,${ownerBinding},${'a'.repeat(64)},clock_timestamp())`.execute(
       database,
@@ -263,6 +266,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
       );
     return {
       fixture,
+      composition,
       scope,
       original,
       hooks,
@@ -316,6 +320,44 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
       await core.close();
     }
   }, 20_000);
+
+  it("stores a company's accepted and renewed set, and an order finds each with its location", async () => {
+    const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL, max: 4 }));
+    try {
+      const f = await renewalFixture(core, '5210341642');
+      const renewed = await f.renew('company-renewal');
+      // An offer is only found with its private payload row; this one holds nothing.
+      await sql`INSERT INTO purchase_offer_payloads(shop_id,installation_generation,quote_id,collected_at,expires_at,payload,erased_at)
+        VALUES(${f.fixture.shopId},${f.fixture.generation}::bigint,${f.original.quote.quoteId}::uuid,clock_timestamp(),clock_timestamp()+interval '7 days',NULL,clock_timestamp())`.execute(
+        database,
+      );
+      for (const { quote, authorization } of [f.original, renewed]) {
+        expect(decodePrefixV3(authorization.envelopeCarrier).header).toMatchObject({
+          flags: COMPANY_FLAGS_V3,
+          marketId: '5210341642',
+        });
+        const offer = await createPurchaseRepository(database).getOffer({
+          shopId: f.fixture.shopId,
+          installationGeneration: f.fixture.generation,
+          quoteId: quote.quoteId,
+          authorizationSetId: authorization.setId,
+        });
+        expect(offer?.context ?? offer?.quote).toMatchObject({
+          country: 'US',
+          marketId: '42',
+          companyLocationId: '5210341642',
+        });
+      }
+      // Back on Functions that can't read such a set: a finished renewal is still answered, a new one asks for a review.
+      f.composition.maxLineFlags = 1;
+      const signed = f.signatures();
+      expect((await f.renew('company-renewal')).authorization).toEqual(renewed.authorization);
+      await expect(f.renew('company-renewal-later')).rejects.toMatchObject({ code: 'REVIEW_REQUIRED' });
+      expect([f.signatures(), await f.renewals()]).toEqual([signed, 1]);
+    } finally {
+      await core.close();
+    }
+  });
 
   it('rejects a renewal whose stored facts changed between preparation and the fence, without signing', async () => {
     const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL, max: 4 }));

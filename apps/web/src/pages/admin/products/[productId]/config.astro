@@ -12,11 +12,12 @@ import { adminPageHeaders } from '../../../../server/admin/page-headers';
 const productId = Astro.params.productId ?? '';
 if (!/^[1-9][0-9]*$/.test(productId)) return Astro.rewrite(`/admin/not-found${Astro.url.search}`);
 
+import { companyPricesEnabled } from '../../../../server/admin/company-prices';
 import { monthlyBillingEnabled } from '../../../../server/admin/monthly-billing';
 
 const apiKey = adminPageHeaders(Astro.url, Astro.response.headers, 'storage');
 if (!apiKey) return Astro.rewrite('/admin/unavailable');
 ---
 <AdminLayout titleKey="admin-shell:titles.configuration" apiKey={apiKey}>
-    <SelectedProductContainer monthlyBilling={monthlyBillingEnabled()} productId={`gid://shopify/Product/${productId}`} locale={Astro.url.searchParams.get('locale')} client:polaris />
+    <SelectedProductContainer monthlyBilling={monthlyBillingEnabled()} companyPrices={companyPricesEnabled()} productId={`gid://shopify/Product/${productId}`} locale={Astro.url.searchParams.get('locale')} client:polaris />
 </AdminLayout>

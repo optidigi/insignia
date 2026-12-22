@@ -108,6 +108,58 @@ describe('resolveVariantContext', () => {
     expect(observed).toEqual(prices);
   });
 
+  test('reads a company location with its own query and refuses prices that depend on the quantity', async () => {
+    const plain = response().body.data.nodes[0];
+    const read = (contextual: object, companyLocationId = '5210341642') => {
+      const execute = vi.fn(async (_request: AdminGraphqlRead) => ({
+        status: 200,
+        body: {
+          data: { nodes: [{ ...plain, contextualPricing: { ...plain?.contextualPricing, ...contextual } }] },
+        },
+      }));
+      const context = { country: 'NL', companyLocationId };
+      return { execute, result: resolveVariantContext({ ...target, context }, { transport: { execute } }) };
+    };
+    const fixed = { quantityRule: { isDefault: true }, quantityPriceBreaks: { nodes: [] } };
+    const { execute, result } = read(fixed);
+    expect(await result).toMatchObject([
+      { amount: '19.9900', context: { country: 'NL', companyLocationId: '5210341642' } },
+    ]);
+    const request = required(execute.mock.calls[0])[0];
+    expect(request.variables.companyLocationId).toBe('gid://shopify/CompanyLocation/5210341642');
+    expect(request.query).toContain(
+      'contextualPricing(context: {country: $country, companyLocationId: $companyLocationId})',
+    );
+    for (const quantityPriced of [
+      { ...fixed, quantityRule: { isDefault: false } },
+      { ...fixed, quantityPriceBreaks: { nodes: [{ minimumQuantity: 10 }] } },
+    ])
+      await expect(read(quantityPriced).result).rejects.toMatchObject({ code: 'REVIEW_REQUIRED' });
+    await expect(read({}).result).rejects.toMatchObject({ kind: 'invalid_provider_shape' });
+    await expect(read(fixed, 'x').result).rejects.toMatchObject({ kind: 'invalid_request' });
+
+    // The transport accepts the query with a location only, and a location with that query only.
+    const fetchImpl = vi.fn(async () => Response.json({ data: { nodes: [] } }));
+    const transport = createShopifyAdminGraphqlReadTransport({
+      credentials: {
+        acquire: async () => ({
+          kind: 'usable',
+          shopDomain: 'synthetic.myshopify.com',
+          accessToken: 'synthetic-test-token',
+          accessExpiresAt: new Date(Date.now() + 3600000),
+        }),
+      },
+      fetchImpl,
+    });
+    const { companyLocationId: _location, ...normal } = request.variables;
+    await expect(transport.execute({ ...request, variables: normal })).rejects.toMatchObject({
+      kind: 'invalid_request',
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    await transport.execute(request);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
   test('rejects a variant owned by another product', async () => {
     await expect(
       resolveVariantContext(target, {

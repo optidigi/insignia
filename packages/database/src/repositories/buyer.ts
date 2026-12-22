@@ -56,6 +56,8 @@ export const BUYER_SESSION_POLICY = {
   sessionDrafts: 100,
   /** Proposals are retained privately until the session or its artwork ends, so expired ones count. */
   sessionProposals: 1000,
+  /** Refused proposals for a company (#1228), so that its prices can't be found by guessing. Then all of them are. */
+  sessionCompanyRefusals: 20,
   /** Cart applications plus pending accept/renew reservations; each reservation holds one slot. */
   sessionCartApplications: 250,
   /**
@@ -70,6 +72,8 @@ export const BUYER_SESSION_POLICY = {
 function validScope(scope: BuyerScope) {
   if (!/^[a-f0-9]{64}$/.test(scope.ownerHash) || !/^[1-9][0-9]*$/.test(scope.installationGeneration)) fail('INVALID');
 }
+/** Marks a refused company proposal, which is kept as a row without request or candidate that no read can return. */
+const REFUSED_DIGEST = '0'.repeat(64);
 /** Every command serializes on the owned session, without browser-supplied tenant authority. */
 export function createBuyerRepository(db: Kysely<Database>) {
   async function session(tx: Kysely<Database>, scope: BuyerScope, now: Date, lock = false) {
@@ -183,6 +187,16 @@ export function createBuyerRepository(db: Kysely<Database>) {
       )
     ).rows[0];
     if (Number(n?.n) >= maximum) quotaExhausted();
+  }
+  async function companyRefusalsLeft(tx: Kysely<Database>, sessionId: string) {
+    const n = (
+      await sql<{
+        n: string;
+      }>`SELECT count(*)::text n FROM quote_proposals WHERE session_id=${sessionId}::uuid AND request_digest=${REFUSED_DIGEST}`.execute(
+        tx,
+      )
+    ).rows[0];
+    if (Number(n?.n) >= BUYER_SESSION_POLICY.sessionCompanyRefusals) quotaExhausted();
   }
   return {
     /** A committed terminal marker can be replayed without preparing or reserving again. */
@@ -455,6 +469,8 @@ export function createBuyerRepository(db: Kysely<Database>) {
         materialHash: string;
         request: unknown;
         candidate: unknown;
+        /** Priced for a company: refused once the session has used up its refusals, also when it is right. */
+        company?: boolean;
         expiresAt: Date;
         retainPrivateUntil?: Date;
         now: Date;
@@ -479,6 +495,7 @@ export function createBuyerRepository(db: Kysely<Database>) {
           tx,
         );
         await count(tx, 'quote_proposals', row.session_id, BUYER_SESSION_POLICY.sessionProposals);
+        if (input.company) await companyRefusalsLeft(tx, row.session_id);
         const result =
           await sql`INSERT INTO quote_proposals VALUES(${input.id}::uuid,${scope.shopId},${scope.installationGeneration}::bigint,${row.session_id}::uuid,${input.requestDigest},${input.materialHash},${request}::jsonb,${candidate}::jsonb,${input.now},${input.expiresAt},${retainPrivateUntil}) ON CONFLICT(proposal_id) DO NOTHING RETURNING proposal_id`.execute(
             tx,
@@ -492,6 +509,23 @@ export function createBuyerRepository(db: Kysely<Database>) {
           candidate: input.candidate,
           expiresAt: input.expiresAt,
         };
+      });
+    },
+    /** Answers a session without refusals left before a proposal reads prices; storing it checks again under the lock. */
+    async assertCompanyRefusalsLeft(scope: BuyerScope, now: Date): Promise<void> {
+      const row = await session(db, scope, now);
+      if (!row) return fail('NOT_FOUND');
+      await companyRefusalsLeft(db, row.session_id);
+    },
+    /** Counts a refused company proposal against the session, which costs the same writes as a stored one. */
+    async refuseCompanyProposal(scope: BuyerScope, input: { id: string; now: Date }): Promise<void> {
+      await write(scope, input.now, async (tx, live) => {
+        const row = await retain(tx, live);
+        await count(tx, 'quote_proposals', row.session_id, BUYER_SESSION_POLICY.sessionProposals);
+        await companyRefusalsLeft(tx, row.session_id);
+        await sql`INSERT INTO quote_proposals VALUES(${input.id}::uuid,${scope.shopId},${scope.installationGeneration}::bigint,${row.session_id}::uuid,${REFUSED_DIGEST},${REFUSED_DIGEST},'{}'::jsonb,'{}'::jsonb,${input.now},${new Date(+input.now + 1)},${row.expires_at})`.execute(
+          tx,
+        );
       });
     },
     /** Retained reads enable completed-command replay only; expired proposals never grant new acceptance. */

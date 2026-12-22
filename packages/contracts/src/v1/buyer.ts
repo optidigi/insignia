@@ -101,6 +101,14 @@ export const BuyerDesiredSchema = z
 export const BuyerProposalRequestSchema = BuyerDesiredSchema.safeExtend({
   capability: BuyerCapabilitySchema,
   observedFingerprint: z.string().max(2048).optional(),
+  /** A Shopify B2B buyer's company location and the garment prices the store showed for it, per variant in minor units:
+   * the server only quotes a company's prices to a page that already has them. */
+  company: z
+    .strictObject({
+      locationId: z.string().regex(/^[1-9][0-9]{0,18}$/),
+      prices: z.record(z.string().regex(/^[1-9][0-9]{0,19}$/), z.string().regex(/^(?:0|[1-9][0-9]{0,19})$/)),
+    })
+    .optional(),
 });
 export const BuyerAcceptanceSchema = z.strictObject({
   capability: BuyerCapabilitySchema,
@@ -144,6 +152,7 @@ export const BuyerCartStateSchema = z.strictObject({
     .max(32),
 });
 export type BuyerDesired = z.infer<typeof BuyerDesiredSchema>;
+export type BuyerProposalRequest = z.infer<typeof BuyerProposalRequestSchema>;
 export type BuyerDesiredGroup = z.infer<typeof BuyerDesiredGroupSchema>;
 export type BuyerDraftGroup = z.infer<typeof BuyerDraftGroupSchema>;
 
@@ -170,6 +179,9 @@ export const BuyerEligibilityBatchSchema = z.strictObject({
 export const BuyerConfigSchema = z.strictObject({
   version: z.literal('m7-config-v1'),
   productId: z.string().regex(/^[1-9][0-9]{0,19}$/),
+  /** Only when asked for (`company=1`) and checkout can sell at a company's own garment prices: the storefront reads them
+   * from this product's page. */
+  handle: z.string().min(1).max(255).optional(),
   revisionId: z.string().min(1).max(128),
   contentHash: BuyerHashSchema,
   methods: z.array(choice).max(32),

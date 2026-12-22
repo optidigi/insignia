@@ -546,6 +546,7 @@
       "customer_recovery_productUnavailable": "Meldung bei nicht verfügbarem Produkt",
       "customer_recovery_unsupportedMarket": "Meldung bei nicht unterstütztem Land oder nicht unterstützter Währung",
       "customer_recovery_companyBuyer": "Meldung beim Einkauf für ein Unternehmen",
+      "customer_recovery_companyBuyerItem": "Meldung zu einem Artikel, den ein Unternehmen entfernen muss",
       "customer_recovery_notCustomizableNow": "Erklärung Produkt derzeit nicht personalisierbar",
       "customer_recovery_notCustomizableNowCheckOut": "Erklärung Produkt derzeit nicht personalisierbar, Bezahlen möglich",
       "customer_recovery_countryRequired": "Meldung bei fehlendem Land",

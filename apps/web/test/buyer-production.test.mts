@@ -136,7 +136,7 @@ function fixture(authority?: {
     },
     clock: () => new Date(clock),
     maxObservationAgeMs: 30000,
-    signsBasePrices: false,
+    maxLineFlags: 0,
   };
   return {
     input,
@@ -996,6 +996,7 @@ function catalogFixture(
           product: {
             id: record(body.variables).id,
             title: 'Owned',
+            handle: 'owned',
             status: 'ACTIVE',
             featuredMedia: {
               preview: { image: { url: 'https://cdn.shopify.com/synthetic/product.png', altText: null } },
@@ -1756,17 +1757,28 @@ test('production config reads real country-contextual base amounts and selected 
           wordingVersion: '0',
           overlays: { en: { locale: 'en', messages: {} } },
         });
-        const url = new URL(signed());
-        url.searchParams.delete('signature');
-        url.searchParams.set('country', 'US');
-        const message = [...url.searchParams.entries()]
-          .sort(([a], [b]) => a.localeCompare(b))
-          .map(([key, value]) => `${key}=${value}`)
-          .join('');
-        url.searchParams.set('signature', createHmac('sha256', secret).update(message).digest('hex'));
-        const result = await createProductionBuyerServices(input).config(new Request(url));
+        const configRequest = (extra: Record<string, string> = {}) => {
+          const url = new URL(signed());
+          url.searchParams.delete('signature');
+          for (const [key, value] of Object.entries({ country: 'US', ...extra })) url.searchParams.set(key, value);
+          const message = [...url.searchParams.entries()]
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([key, value]) => `${key}=${value}`)
+            .join('');
+          url.searchParams.set('signature', createHmac('sha256', secret).update(message).digest('hex'));
+          return new Request(url);
+        };
+        const result = await createProductionBuyerServices(input).config(configRequest());
+        assert.equal(contextReads, 1);
         assert.equal(result.selectedSetup, undefined);
         assert.equal(result.title, 'Owned');
+        // The handle says that a company can buy at its own prices, so only checkouts that read them send it, and only to
+        // a page that asks: older pages refuse a config with an unknown field.
+        assert.equal('handle' in result, false);
+        const services = (maxLineFlags: 1 | 3) => createProductionBuyerServices({ ...input, maxLineFlags });
+        assert.equal('handle' in (await services(1).config(configRequest({ company: '1' }))), false);
+        assert.equal('handle' in (await services(3).config(configRequest())), false);
+        assert.equal((await services(3).config(configRequest({ company: '1' }))).handle, 'owned');
         if (selectedOptions.length) {
           assert.equal(result.shopCurrency, 'USD');
           assert.deepEqual(result.decorationPrices, []);
@@ -1778,7 +1790,6 @@ test('production config reads real country-contextual base amounts and selected 
         assert.deepEqual(result.variants, [
           { id: '222', label: 'Blue M', available: false, selectedOptions, baseUnitMinor: '1099' },
         ]);
-        assert.equal(contextReads, 1);
       },
     );
 });
@@ -1788,6 +1799,7 @@ test('storefront config opens in any Market and rejects unsupported currencies b
   const catalogFetch = required(input.fetchImpl);
   const effective = input.core.acceptedQuotes.getEffective;
   let price = { amount: '10.99', currencyCode: 'USD' };
+  let auditTrail: unknown;
   let shopCurrency = 'USD';
   input.core.acceptedQuotes.getEffective = async (...args) => {
     const revision = required(await effective(...args));
@@ -1810,7 +1822,7 @@ test('storefront config opens in any Market and rejects unsupported currencies b
             __typename: 'ProductVariant',
             id: 'gid://shopify/ProductVariant/222',
             product: { id: 'gid://shopify/Product/111' },
-            contextualPricing: { price },
+            contextualPricing: { price, auditTrail },
           },
         ],
       },
@@ -1818,9 +1830,9 @@ test('storefront config opens in any Market and rejects unsupported currencies b
   };
   const services = createProductionBuyerServices(input);
   const logged: Array<{ refusalReason?: string; storefrontMarketId?: string }> = [];
-  const read = () =>
+  const read = (query: Record<string, string> = {}) =>
     handleBuyerRequest(
-      new Request(signed({ country: 'CA', marketId: '43' })),
+      new Request(signed({ country: 'CA', marketId: '43', ...query })),
       services,
       'config',
       (value) => logged.push(value),
@@ -1842,6 +1854,19 @@ test('storefront config opens in any Market and rejects unsupported currencies b
     const entry = required(logged.pop());
     assert.deepEqual([entry.refusalReason, entry.storefrontMarketId], [refusalReason, '43']);
   }
+  // A company's quote only takes the store-wide rate, so the product's own rate doesn't open its Designer.
+  shopCurrency = 'USD';
+  price = { amount: '9.0', currencyCode: 'EUR' };
+  auditTrail = {
+    priceAdjustments: [
+      { type: 'REPLACEMENT', value: '10.00', price: { amount: '10.0', currencyCode: 'USD' } },
+      { type: 'MULTIPLICATION', value: '0.9', price: { amount: '9.0', currencyCode: 'EUR' } },
+    ],
+  };
+  assert.equal((await read({ marketId: '44' })).status, 200);
+  const company = await read({ marketId: '44', company: '1' });
+  assert.deepEqual([company.status, (await company.json()).code], [422, 'UNSUPPORTED_MARKET']);
+  auditTrail = undefined;
   // Shopify writes a yen price as "1500.0"; the shopper's page gets exact whole yen.
   shopCurrency = 'JPY';
   price = { amount: '1500.0', currencyCode: 'JPY' };
