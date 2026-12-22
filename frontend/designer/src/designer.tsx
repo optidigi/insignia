@@ -10,6 +10,7 @@ import { commitFailureView } from './commit-failure';
 import { FloatingSelect } from './compact-fields';
 import type { ProductConfig } from './config';
 import { LocaleProvider, useLocale } from './customer-locale';
+import { CartDesigns } from './design-rows';
 import {
   type CreateDesignerStateInput,
   canCommitDesign,
@@ -52,7 +53,7 @@ import {
   resolvePrintCenter,
 } from './position-geometry';
 import { PositionPicker } from './position-picker';
-import { blurryPlacements } from './print-quality';
+import { blurryPlacements, printQualityMessage, printQualityNotes } from './print-quality';
 import { QuantityEntry } from './quantity-entry';
 import { quantityLayout } from './quantity-layout';
 import { type DesignerQuoteReview, quoteReviewBreakdown, reviewMoney } from './quote-review';
@@ -97,6 +98,8 @@ export interface DesignerProps {
   observedCartLine?: { design: Design };
   requiresCartReview?: boolean;
   onSelectQuoteGroup?: (id: string) => void;
+  /** All designs of the cart this design was opened from; `onSelectQuoteGroup` opens another one. */
+  cartDesigns?: Pick<DesignerQuoteReview, 'currentGroupId' | 'groups'> | undefined;
   config: ProductConfig;
   ports: DesignerPorts;
   isOpen: boolean;
@@ -219,6 +222,7 @@ function DesignerSession({
   requiresCartReview,
   suspended = false,
   onSelectQuoteGroup,
+  cartDesigns,
   onPreviewFailure,
   requestCloseSignal,
   entryFocusSignal,
@@ -405,7 +409,7 @@ function DesignerSession({
           : recovery.reason === 'draft-unavailable'
             ? t('customer:recovery.draftUnavailable')
             : t(`customer:recovery.${recovery.reason === 'artwork-restored' ? 'artworkRestored' : 'itemsRestored'}`);
-  const blurry = blurryPlacements(prints, artworks, positionFor);
+  const blurry = blurryPlacements(prints, artworks, positionFor, isCombinationAvailable);
   const removed = recovery.kind === 'removed-position' ? recovery.print : null;
   const removedColor =
     recovery.kind === 'removed-color'
@@ -1665,6 +1669,9 @@ function DesignerSession({
               <ValidationSummary issues={validationIssues} summaryRef={summaryRef} onNavigate={navigateIssue} />
               {step === 0 && (
                 <>
+                  {!artworkOnly && !suspended && cartDesigns && onSelectQuoteGroup && (
+                    <CartDesigns designs={cartDesigns} onSelect={onSelectQuoteGroup} />
+                  )}
                   {!artworkOnly && productPageCell?.available === false && productPageCell.rowId === color && (
                     <p className="quantity-no-results" role="status">
                       {quantitiesLayout.cells.some((cell) => cell.available)
@@ -1900,9 +1907,13 @@ function DesignerSession({
                                 </div>
                               </fieldset>
                             )}
-                            {blurry.some((placement) => placement.id === p.id) && (
-                              <p className="print-quality-note">{t('customer:artwork.printQuality')}</p>
-                            )}
+                            {blurry
+                              .filter((placement) => placement.id === p.id)
+                              .map((placement) => (
+                                <p className="print-quality-note" key={placement.id}>
+                                  {t(printQualityMessage(placement))}
+                                </p>
+                              ))}
                             {pos.methodIds.length === 1 ? (
                               <div className="fixed-method-detail">
                                 {methodFor(p.method).description ? (
@@ -2251,17 +2262,10 @@ function DesignerSession({
           </section>
         </main>
         <LiveMessage event={recovery} text={notice} />
-        {/* Said again for another image, not for another size that is still too large. */}
+        {/* Said again for another image, not for another size that is still too large with the same advice. */}
         <LiveMessage
           event={blurry.map((placement) => placement.artworkId).join()}
-          text={
-            blurry.length
-              ? t('customer:artwork.placementMessage', {
-                  positionName: blurry.map((placement) => placement.name).join(', '),
-                  message: t('customer:artwork.printQuality'),
-                })
-              : ''
-          }
+          text={printQualityNotes(blurry, t).join(' ')}
         />
         {notice && (
           <div className="toast">

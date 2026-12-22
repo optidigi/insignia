@@ -381,6 +381,7 @@
       "customer_artwork_loadingPreviews": "Vorschauen werden geladen",
       "customer_artwork_unavailable": "Nicht verfügbar",
       "customer_artwork_printQuality": "Hinweis zur Druckqualität",
+      "customer_artwork_printQualityLargerImage": "Hinweis zur Druckqualität ohne kleinere Größe",
       "customer_artwork_placementMessage": "Name der Platzierung vor einer Meldung",
       "customer_artwork_emptyTitle": "Titel bei leerer Auswahl",
       "customer_artwork_emptyDescription": "Beschreibung bei leerer Auswahl",
@@ -628,6 +629,7 @@
       "customer_chrome_designerTitle": "Titel des Personalisierungsfensters",
       "customer_chrome_designerTitleGeneric": "Titel des Personalisierungsfensters ohne Produktnamen",
       "customer_review_designTotals": "Überschrift für Designsummen",
+      "customer_review_cartDesigns": "Überschrift über den Designs im Warenkorb",
       "customer_review_currentDesign": "Beschriftung des aktuellen Designs",
       "customer_artwork_addPositionArtwork": "Aktion zum Hinzufügen eines Motivs zur Position",
       "customer_positioning_adjustPosition": "Schaltfläche Position anpassen"

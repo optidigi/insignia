@@ -45,6 +45,7 @@
     "loadingPreviews": "Caricamento delle anteprime…",
     "unavailable": "Non è stato possibile caricare questa grafica. Scegli un'altra immagine.",
     "printQuality": "Questa immagine potrebbe risultare sfocata se stampata a queste dimensioni. Usa un’immagine più grande o riducila.",
+    "printQualityLargerImage": "Questa immagine potrebbe risultare sfocata se stampata a queste dimensioni. Usa un’immagine più grande.",
     "placementMessage": "{{positionName}}: {{message}}",
     "emptyTitle": "Aggiungi la tua grafica",
     "emptyDescription": "Scegli dove posizionare la grafica.",
@@ -216,6 +217,7 @@
     "itemCount_many": "{{formattedCount}} articoli",
     "itemCount_other": "{{formattedCount}} articoli",
     "designTotals": "Totali per design",
+    "cartDesigns": "Design nel tuo carrello",
     "currentDesign": "Design attuale",
     "customizedProduct": "Prodotto personalizzato"
   },

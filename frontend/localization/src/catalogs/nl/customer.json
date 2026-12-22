@@ -45,6 +45,7 @@
     "loadingPreviews": "Voorbeelden laden…",
     "unavailable": "Dit ontwerp kon niet worden geladen. Kies een andere afbeelding.",
     "printQuality": "Deze afbeelding kan op dit formaat onscherp worden gedrukt. Gebruik een grotere afbeelding of maak hem kleiner.",
+    "printQualityLargerImage": "Deze afbeelding kan op dit formaat onscherp worden gedrukt. Gebruik een grotere afbeelding.",
     "placementMessage": "{{positionName}}: {{message}}",
     "emptyTitle": "Voeg je ontwerp toe",
     "emptyDescription": "Kies waar je ontwerp komt.",
@@ -212,6 +213,7 @@
     "itemCount_one": "{{formattedCount}} artikel",
     "itemCount_other": "{{formattedCount}} artikelen",
     "designTotals": "Totalen per ontwerp",
+    "cartDesigns": "Ontwerpen in je winkelwagen",
     "currentDesign": "Huidig ontwerp",
     "customizedProduct": "Gepersonaliseerd product"
   },

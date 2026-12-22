@@ -93,6 +93,8 @@ export function createDesignerFrame(input: {
   initialBaseline?: Design;
   initialPrints?: Print[];
   initialArtworks?: Artwork[];
+  /** All designs of the cart this design was opened from. */
+  cartDesigns?: Pick<DesignerQuoteReview, 'currentGroupId' | 'groups'>;
   /** An unfinished design from an earlier page load, offered behind "Continue your design?" (#347). */
   resumeDraft?: Design;
   /** The earlier unfinished design could not be restored and was discarded: the clean Designer says so. */
@@ -299,6 +301,7 @@ export function createDesignerFrame(input: {
           initialBaseline: baseline,
           initialPrints: input.initialPrints,
           initialArtworks: input.initialArtworks,
+          cartDesigns: input.cartDesigns,
           resumeDraft: input.resumeDraft,
           draftUnavailable: input.draftUnavailable,
         },
@@ -439,6 +442,10 @@ export function createDesignerFrame(input: {
     cartLine(design: Design) {
       baseline = design;
       send('insignia:designer:cart-line', { design });
+    },
+    /** The cart's designs changed outside the Designer. */
+    cartDesigns(designs: NonNullable<typeof input.cartDesigns>) {
+      send('insignia:designer:cart-designs', { designs });
     },
     open() {
       if (destroyed || failed) return false;

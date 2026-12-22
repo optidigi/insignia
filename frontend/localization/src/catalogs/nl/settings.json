@@ -410,6 +410,7 @@
       "customer_artwork_loadingPreviews": "Voorbeelden laden",
       "customer_artwork_unavailable": "Niet beschikbaar",
       "customer_artwork_printQuality": "Melding over afdrukkwaliteit",
+      "customer_artwork_printQualityLargerImage": "Melding over afdrukkwaliteit zonder kleiner formaat",
       "customer_artwork_placementMessage": "Naam van de plaatsing vóór een melding",
       "customer_artwork_emptyTitle": "Lege titel",
       "customer_artwork_emptyDescription": "Lege beschrijving",
@@ -657,6 +658,7 @@
       "customer_chrome_designerTitle": "Titel van het personalisatievenster",
       "customer_chrome_designerTitleGeneric": "Titel van het personalisatievenster zonder productnaam",
       "customer_review_designTotals": "Kop bij totalen per ontwerp",
+      "customer_review_cartDesigns": "Kop boven de ontwerpen in de winkelwagen",
       "customer_review_currentDesign": "Label huidig ontwerp",
       "customer_artwork_addPositionArtwork": "Actie ontwerp aan positie toevoegen",
       "customer_positioning_adjustPosition": "Knop positie aanpassen"

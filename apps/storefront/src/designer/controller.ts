@@ -147,6 +147,7 @@ export async function mountLiveDesigner(input: {
           initialDesign: ReturnType<ReturnType<typeof buildBuyerDesigner>['restore']>;
           initialBaseline: ReturnType<ReturnType<typeof buildBuyerDesigner>['restore']>;
           initialArtworks: Awaited<ReturnType<typeof live.restoreArtwork>>;
+          cartDesigns: Awaited<ReturnType<typeof live.cartDesigns>>;
         }
       | undefined;
     let repair = !mapped;
@@ -188,6 +189,7 @@ export async function mountLiveDesigner(input: {
           initialDesign,
           initialBaseline: mapped.restore(original, id),
           initialArtworks: reset ? [] : await live.restoreArtwork(retained?.value ?? original, signal),
+          cartDesigns: await live.cartDesigns(observed, original),
         };
       } catch {
         repair = true;
@@ -227,13 +229,20 @@ export async function mountLiveDesigner(input: {
         }
       if (carried && !resumed) draftUnavailable = true;
     }
-    /** The cart line changed natively under this Designer (#341, #397): the edit now replaces it as it is. */
-    function followCartLine(line: DesiredGroup) {
-      if (!restored || !mapped) return;
-      original = line;
-      live.registerDesign(restored.initialDesign.id, original);
-      // Quantities the buyer did not edit follow the cart, so Update cart cannot revert it.
-      record.frame.cartLine(mapped.restore(original, restored.initialDesign.id));
+    /**
+     * The cart may have changed natively under this Designer (#341, #397): the edit now replaces its line as it is, and
+     * the designs to choose from are the ones there now, also when the line of this one has gone.
+     */
+    async function followCart(observed: Awaited<ReturnType<typeof live.observe>>) {
+      if (!restored || !mapped || !original) return;
+      const [line, ...more] = observed.groups.filter(sameDesign);
+      if (line && !more.length && desiredGroupKey(line) !== desiredGroupKey(original)) {
+        original = line;
+        live.registerDesign(restored.initialDesign.id, original);
+        // Quantities the buyer did not edit follow the cart, so Update cart cannot revert it.
+        record.frame.cartLine(mapped.restore(original, restored.initialDesign.id));
+      }
+      record.frame.cartDesigns(await live.cartDesigns(observed, original));
     }
     let canRemoveAll = !!original;
     if (!current() || signal.aborted || generation !== selectionGeneration) return;
@@ -299,7 +308,7 @@ export async function mountLiveDesigner(input: {
             record.frame.repair(repairState);
             throw new Error('Explicit customization review required');
           }
-          if (target.length === 1 && target[0]) followCartLine(target[0]);
+          await followCart(observed);
           repairState = undefined;
           record.frame.repair();
           return;
@@ -385,13 +394,7 @@ export async function mountLiveDesigner(input: {
         ? {
             // The theme may have changed the cart without a reload since the Designer was last shown (#397).
             async reopen(signal: AbortSignal) {
-              const exact = (await live.observe(signal)).groups.filter(sameDesign);
-              if (
-                exact.length === 1 &&
-                exact[0] &&
-                (!original || desiredGroupKey(exact[0]) !== desiredGroupKey(original))
-              )
-                followCartLine(exact[0]);
+              await followCart(await live.observe(signal));
             },
           }
         : {}),

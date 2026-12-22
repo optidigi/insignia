@@ -4,6 +4,7 @@ import { chromium, type FrameLocator, firefox } from 'playwright';
 import { designerProduct, designerScripts, openShop, placedLogo } from './designer-support.mts';
 
 const note = 'This image may print blurry at this size. Use a larger image or make it smaller.';
+const largerOnly = 'This image may print blurry at this size. Use a larger image.';
 // A 500 pixel square is sharp enough 10 cm wide (127 pixels per inch) and not 20 cm wide (64).
 const product = {
   ...designerProduct,
@@ -86,11 +87,14 @@ for (const engine of [chromium, firefox])
     assert.deepEqual(await heard(ui), [`Chest: ${note}`]);
     await ui.getByRole('button', { name: /10 cm/ }).click();
     await ui.getByRole('button', { name: /20 cm/ }).click();
-    assert.deepEqual(await heard(ui), [], 'still too small at either size');
+    // At the smallest size only a larger image helps.
+    assert.deepEqual(await heard(ui), [`Chest: ${largerOnly}`, `Chest: ${note}`]);
+    await ui.getByRole('button', { name: /10 cm/ }).click();
+    assert.equal(await shown.innerText(), largerOnly);
 
     await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
     await ui.getByRole('textbox', { name: 'White Small quantity' }).fill('1');
     await ui.locator('.panel-footer .primary-button').click();
     await ui.getByRole('region', { name: 'Review', exact: true }).waitFor();
-    assert.deepEqual(await shown.allInnerTexts(), [`Chest: ${note}`]);
+    assert.deepEqual(await shown.allInnerTexts(), [`Chest: ${largerOnly}`]);
   });

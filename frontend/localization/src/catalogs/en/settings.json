@@ -381,6 +381,7 @@
       "customer_artwork_loadingPreviews": "Loading previews",
       "customer_artwork_unavailable": "Unavailable",
       "customer_artwork_printQuality": "Print quality note",
+      "customer_artwork_printQualityLargerImage": "Print quality note without a smaller size",
       "customer_artwork_placementMessage": "Placement name before a message",
       "customer_artwork_emptyTitle": "Empty title",
       "customer_artwork_emptyDescription": "Empty description",
@@ -628,6 +629,7 @@
       "customer_chrome_designerTitle": "Customizer window title",
       "customer_chrome_designerTitleGeneric": "Customizer window title without a product name",
       "customer_review_designTotals": "Design totals heading",
+      "customer_review_cartDesigns": "Heading above the cart’s designs",
       "customer_review_currentDesign": "Current design label",
       "customer_artwork_addPositionArtwork": "Add artwork to position action",
       "customer_positioning_adjustPosition": "Adjust position button"

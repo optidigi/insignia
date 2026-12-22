@@ -45,6 +45,7 @@
     "loadingPreviews": "Cargando vistas previas…",
     "unavailable": "No se pudo cargar este diseño. Elige otra imagen.",
     "printQuality": "Esta imagen puede imprimirse borrosa a este tamaño. Usa una imagen más grande o redúcela.",
+    "printQualityLargerImage": "Esta imagen puede imprimirse borrosa a este tamaño. Usa una imagen más grande.",
     "placementMessage": "{{positionName}}: {{message}}",
     "emptyTitle": "Añade tu diseño",
     "emptyDescription": "Elige dónde colocar tu diseño.",
@@ -216,6 +217,7 @@
     "itemCount_other": "{{formattedCount}} artículos",
     "itemCount_many": "{{formattedCount}} artículos",
     "designTotals": "Totales por personalización",
+    "cartDesigns": "Personalizaciones en tu carrito",
     "currentDesign": "Personalización actual",
     "customizedProduct": "Producto personalizado"
   },
