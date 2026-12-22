@@ -260,6 +260,7 @@
     "productUnavailable": "This product can no longer be customized. We didn't change your cart.",
     "unsupportedMarket": "Customization isn't available for your country or currency. We didn't change your cart. Try another country or currency if this store offers one.",
     "companyBuyer": "This product can't be customized for your company, for example because it has volume prices or a quantity rule. We didn't change your cart.",
+    "companyBuyerItem": "Your cart has a product that can't be customized for your company: {{productName}}. Remove it to continue.",
     "notCustomizableNow": "This product can't be customized right now. Try again later. If you can't check out, remove your customized items.",
     "notCustomizableNowCheckOut": "This product can't be customized right now. You can still check out with your customized items, or remove them.",
     "countryRequired": "Choose your country or region in the store, then open customization again.",

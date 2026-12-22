@@ -266,6 +266,7 @@
     "productUnavailable": "Ce produit ne peut plus être personnalisé. Nous n’avons pas modifié votre panier.",
     "unsupportedMarket": "La personnalisation n’est pas disponible pour votre pays ou votre devise. Nous n’avons pas modifié votre panier. Essayez un autre pays ou une autre devise si cette boutique le propose.",
     "companyBuyer": "Ce produit ne peut pas être personnalisé pour votre entreprise, par exemple à cause de prix dégressifs ou d’une règle de quantité. Nous n’avons pas modifié votre panier.",
+    "companyBuyerItem": "Votre panier contient un produit qui ne peut pas être personnalisé pour votre entreprise : {{productName}}. Retirez-le pour continuer.",
     "notCustomizableNow": "Ce produit ne peut pas être personnalisé pour le moment. Réessayez plus tard. Si vous ne pouvez pas passer au paiement, retirez vos articles personnalisés.",
     "notCustomizableNowCheckOut": "Ce produit ne peut pas être personnalisé pour le moment. Vous pouvez toujours commander vos articles personnalisés, ou les retirer.",
     "countryRequired": "Choisissez votre pays ou votre région dans la boutique, puis rouvrez la personnalisation.",

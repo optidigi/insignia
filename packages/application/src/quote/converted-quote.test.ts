@@ -70,6 +70,16 @@ describe('a shopper who pays in another currency than the store’s', () => {
     expect(store).toHaveBeenCalledWith({ shopId: 'shop', installationGeneration: '1', context: { country: 'GB' } });
   });
 
+  it('a company’s own price names no rate: its catalog’s markup would pass for Shopify’s fee', async () => {
+    const { ports, prices, shown, store } = await convertedFixture();
+    const context = { country: 'GB', companyLocationId: '5210341642' };
+    prices.mockResolvedValue([{ ...shown, context, conversion: { ...GBP, feeDecimal: '1.03' } }]);
+    store.mockResolvedValue([GBP]);
+    const { quote } = await proposeQuote({ ...british, companyLocationId: '5210341642' }, ports);
+    expect(quote.economics).toMatchObject({ totalMinor: '4854', fx: { ...GBP, source: 'STORE' } });
+    expect(store).toHaveBeenCalledWith({ shopId: 'shop', installationGeneration: '1', context: { country: 'GB' } });
+  });
+
   it('without a rate for this pair the shopper is refused, never charged a guess', async () => {
     const { ports, prices, shown, store } = await convertedFixture();
     const { conversion: _hidden, ...fixed } = shown;

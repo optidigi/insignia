@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { portFailure } from '../../../frontend/designer/src/port-failure.ts';
 import type { CartReceipt, CartRequest } from '../../../frontend/designer/src/runtime.ts';
+import type { DesiredGroup } from '../src/buyer.ts';
 import { type RepairState, repairOffers } from '../src/designer/repair-state.ts';
 import { shirtConfig } from './buyer-configs.mts';
 import { createLiveDesignerPorts, designerAlias } from './live-ports.mts';
@@ -19,8 +20,22 @@ type Hooks = {
   initial?: AjaxItem[];
   /** Answers the cart-state read itself (an outage). */
   onCartState?(): Response | undefined;
+  /** Buys for a company whose cart also holds a cap that has a volume price for it. */
+  company?: boolean;
   /** Tab storage written by an earlier page of this tab. */
   storage?: Record<string, string>;
+};
+const cap: DesiredGroup = {
+  configRevisionId: 'cap-revision',
+  revisionContentHash: 'a'.repeat(64),
+  productId: '333',
+  design: {
+    placements: [
+      { placementId: 'front', methodId: 'print', stepId: 'small', artwork: { kind: 'deferred', intentId: 'cap' } },
+    ],
+    options: [],
+  },
+  variants: [{ variantId: '303', quantity: 1 }],
 };
 const ordinaryItem = (key: string): AjaxItem => ({ key, variant_id: 7, quantity: 1, properties: {} });
 
@@ -39,6 +54,7 @@ function fixture(hooks: Hooks = {}) {
     cartRoot: '/',
     country: 'US',
     marketId: '42',
+    ...(hooks.company && { companyLocationId: '77' }),
     locale: 'en',
     storeName: 'Store',
     storage: { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => void values.set(key, value) },
@@ -55,7 +71,17 @@ function fixture(hooks: Hooks = {}) {
           sessionId: '11111111-1111-4111-8111-111111111111',
           expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
         });
-      if (path.endsWith('/config')) return Response.json(shirtConfig);
+      if (path.endsWith('/config'))
+        return Response.json(
+          requestUrl(url).includes('productId=333')
+            ? { ...shirtConfig, productId: '333', title: 'Cap', handle: 'cap' }
+            : { ...shirtConfig, handle: 'shirt' },
+        );
+      if (path.endsWith('/products/shirt.js')) return Response.json({ variants: [{ id: 101, price: 1000 }] });
+      if (path.endsWith('/products/cap.js'))
+        return Response.json({
+          variants: [{ id: 101, price: 900, quantity_price_breaks: [{ minimum_quantity: 10, price: 800 }] }],
+        });
       if (/\/designs\/[^/]+$/.test(path))
         return Response.json({ id: path.split('/').at(-1), version: 1, value: JSON.parse(String(init.body)).group });
       if (path.endsWith('/cart-state')) {
@@ -66,7 +92,7 @@ function fixture(hooks: Hooks = {}) {
         if (new Set(lines.map((line) => line.properties._insignia_line_v3?.slice(0, 236))).size > 1)
           return Response.json({ code: 'REVIEW_REQUIRED', message: 'Review the customized cart' }, { status: 409 });
         return Response.json({
-          groups: [],
+          groups: hooks.company ? [cap, ...proposedGroups] : [],
           labels: {},
           quoteId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
           repairRequired: false,
@@ -170,6 +196,9 @@ function fixture(hooks: Hooks = {}) {
     accepted,
     needsReview,
     repairs,
+    inCart(...groups: DesiredGroup[]) {
+      proposedGroups = groups;
+    },
     get items() {
       return items;
     },
@@ -322,6 +351,24 @@ test("a cart whose customized lines the server refuses offers their removal firs
   );
   assert.deepEqual(app.repairs, [{ cause: 'unverified-cart' }]);
   assert.equal(app.proposed.length, 0);
+});
+
+test('for a company, a product in the cart that it can’t have customized is named, not an unreadable price', async () => {
+  const app = fixture({
+    company: true,
+    initial: [{ key: 'line-a', variant_id: 303, quantity: 1, properties: { _insignia_line_v3: v3Carrier('303', 8) } }],
+  });
+  const named = (error: unknown) => {
+    assert.deepEqual(portFailure(error), { code: 'COMPANY_BUYER', item: 'Cap' });
+    return true;
+  };
+  await assert.rejects(app.live.ports.review!.prepare(app.request), named);
+  // Removing the shirt would sign the cap again; removing the cap doesn't.
+  const shirt = { ...cap, productId: '111', variants: [{ variantId: '101', quantity: 1 }] };
+  app.inCart(shirt);
+  await assert.rejects(app.live.prepareRemoval(shirt), named);
+  assert.equal(app.proposed.length, 0);
+  assert.equal((await app.live.prepareRemoval(cap)).totalMinor, '1500');
 });
 
 test('a cart-state outage keeps the repair view that offers another try', async () => {

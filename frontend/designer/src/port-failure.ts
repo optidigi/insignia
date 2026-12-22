@@ -1,7 +1,7 @@
 /**
- * Buyer API codes the Designer words itself (spec §8.3), plus two local conditions: `CART_BUSY` (another tab
- * or the repair view holds this browser's cart lock) and `CART_REJECTED` (Shopify definitely refused the cart
- * write). Any other code is a generic failure. The server's English `message` is never shown.
+ * Buyer API codes the Designer words itself (spec §8.3), plus three local conditions: `CART_BUSY` (another tab
+ * or the repair view holds this browser's cart lock), `CART_REJECTED` (Shopify definitely refused the cart
+ * write) and `COMPANY_BUYER` (no price for this company that can be signed). Any other code is a generic failure. The server's English `message` is never shown.
  */
 const PORT_FAILURE_CODES = [
   'REVIEW_REQUIRED',
@@ -18,6 +18,7 @@ const PORT_FAILURE_CODES = [
   'UNAVAILABLE',
   'CART_BUSY',
   'CART_REJECTED',
+  'COMPANY_BUYER',
 ] as const;
 type PortFailureCode = (typeof PORT_FAILURE_CODES)[number];
 
@@ -47,6 +48,8 @@ export interface PortFailure {
   /** `CART_REJECTED` after compensation removed the added lines: the cart is unchanged and Shopify's `detail` is withheld. */
   undone?: 'stock' | 'unconfirmed';
   detail?: string;
+  /** `COMPANY_BUYER`: the product in the cart that causes it; absent for the product being customized. */
+  item?: string;
   /** The port re-proposed; the buyer reviews the refreshed quote before applying it. */
   reviewRequired?: true;
   expiresAt?: string;
@@ -66,6 +69,7 @@ export function portFailure(error: unknown): PortFailure {
   const details = field(error, 'details');
   const detail = field(error, 'detail');
   const expiresAt = field(error, 'expiresAt');
+  const item = field(error, 'item');
   // Port errors mark these with their own flags; a bridged failure carries the code.
   const rejected = field(error, 'cartRejected') === true || code === 'CART_REJECTED';
   const detailsReason = details && typeof details === 'object' ? field(details, 'reason') : undefined;
@@ -88,6 +92,7 @@ export function portFailure(error: unknown): PortFailure {
       ? { undone: field(error, 'undone') as 'stock' | 'unconfirmed' }
       : {}),
     ...(rejected && typeof detail === 'string' && detail ? { detail: detail.slice(0, 300) } : {}),
+    ...(known === 'COMPANY_BUYER' && typeof item === 'string' && item ? { item: item.slice(0, 300) } : {}),
     ...(field(error, 'reviewRequired') === true
       ? {
           reviewRequired: true as const,

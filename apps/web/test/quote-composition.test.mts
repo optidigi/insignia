@@ -345,6 +345,9 @@ test('production quote composition rejects unsupported prices and signs complete
   await assert.rejects(acceptQuote(company, withBase), { code: 'REVIEW_REQUIRED' });
   assert.equal(signatures, 0);
   const bought = await acceptQuote(company, createQuoteAuthorityPorts({ ...composition, maxLineFlags: 3 }));
+  signatures = 0;
+  await assert.rejects(withBase.authorization.issue({ quote: bought.quote }), { code: 'REVIEW_REQUIRED' });
+  assert.equal(signatures, 0);
   const signed = verifyLineSetV3(
     bought.authorization.members.map((item) => item.carrier),
     raw,

@@ -56,6 +56,15 @@ test('repair-view failures name the cart limit and a held cart lock, offering Re
     'Your cart has too many items to customize this design. Remove items from your cart to continue.',
   );
 
+  // A design that stays is of a product this company can't have customized.
+  await open({ 'remove-group': [{ code: 'COMPANY_BUYER', item: 'Cap' }] });
+  await button('Review removing this customization').click();
+  await alert.waitFor();
+  assert.equal(
+    await alert.innerText(),
+    "Your cart has a product that can't be customized for your company: Cap. Remove it to continue.",
+  );
+
   // Another tab holds the cart lock: the busy copy, and Retry confirms the same reviewed removal again.
   await open({ confirm: [{ code: 'CART_BUSY' }] });
   await button('Review removing this customization').click();

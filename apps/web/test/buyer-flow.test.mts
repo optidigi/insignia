@@ -590,7 +590,7 @@ test('a buyer who moves to another country or Market renews the same offer there
   assert.equal(f.signings(), 3, 'nothing is signed for a refused renewal');
 });
 
-test("a company buys and renews at its own location's price, and a wrong price tells a guesser nothing", {
+test("a company buys and renews at its own location's price, and a wrong price tells a guesser neither price nor reason", {
   skip: !connectionString,
 }, async (t) => {
   const f = await fixture(t, { maxLineFlags: 3 });
@@ -625,17 +625,32 @@ test("a company buys and renews at its own location's price, and a wrong price t
     assert.deepEqual(records, [{ index: 0, variantId: '222', unitMinor: '900', baseMinor: '800' }]);
   }
 
-  // Shopify answers another location with the normal price: the same refusal as for a wrong or a missing price.
-  const refusals = [await propose('799'), await propose(undefined), await propose('800', '1')];
+  // Shopify answers another location with the normal price: the same refusal as for a wrong or a missing price, and
+  // as for a location with a currency that can't be sold in.
+  f.amountIn('2', '8.00', 'XXX');
+  const refusals = [
+    await propose('799'),
+    await propose(undefined),
+    await propose('800', '1'),
+    await propose('800', '2'),
+  ];
   const answers = await Promise.all(refusals.map(async (response) => [response.status, await response.json()]));
   assert.equal(answers[0]?.[0], 409);
   assert.equal(answers[0]?.[1].code, 'REVIEW_REQUIRED');
   assert.doesNotMatch(JSON.stringify(answers), /800|8\.00/);
   for (const answer of answers) assert.deepEqual(Object.keys(answer[1]), Object.keys(answers[0]?.[1]));
-  // Every guess uses up the session's request limit.
-  let limited = 0;
-  for (let guess = 0; guess < 60 && !limited; guess++) if ((await propose('1')).status === 429) limited = guess;
-  assert.ok(limited > 0);
+  // After 20 refusals the session gets no answer for a company any more, not even to a right guess.
+  for (let refused = refusals.length; refused < 20; refused++) {
+    f.advance(61_000);
+    assert.equal((await propose('1')).status, 409);
+  }
+  f.advance(61_000);
+  for (const minor of ['1', '800']) {
+    const response = await propose(minor);
+    assert.equal(response.status, 429);
+    assert.deepEqual((await response.json()).details, { reason: 'SESSION_QUOTA' });
+  }
+  assert.equal((await f.http('quote-proposals', f.body)).status, 200, 'the normal price stays available');
 });
 
 test('changed authoritative price requires review before signing or immutable acceptance', {

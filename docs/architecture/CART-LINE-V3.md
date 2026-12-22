@@ -113,7 +113,7 @@ Decision of 22 December 2026 (the engineering lead, as acting owner; [#1237](htt
 
 ## Company prices
 
-A customer who buys for a company (Shopify B2B, [#1228](https://github.com/optidigi/insignia/issues/1228)) gets the garment prices that Shopify gives that company's location. The set signs them with `flags = 3` and the location.
+A customer who buys for a company (Shopify B2B, [#1228](https://github.com/optidigi/insignia/issues/1228)) gets the garment prices that Shopify gives that company's location. The set signs them with `flags = 3` and the location (owner decision, 22 December 2026).
 
 **Rule.** Both Functions read the location from `cart.buyerIdentity.purchasingCompany.location`. It must equal the signed one. A set with other flags is valid only without a company, and a location that can't be read rejects. Everything else is as for `flags = 1`, so another country works at the same company prices.
 

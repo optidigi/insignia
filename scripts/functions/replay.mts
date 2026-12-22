@@ -173,15 +173,17 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
   if (transform) cost.amountPerQuantity.amount = '25.01';
   else required(cost.subtotalAmount).amount = '25.01';
   check('other-country-other-garment-price', otherPrice, rejected);
-  // The heaviest cart a store can have: a company buyer, another country, only Insignia products and the two keys of a rotation.
-  // Its signed lines carry the longest label, which so many lines no longer get at checkout.
-  const heaviest = fixture(target, '32-signed-168-managed');
-  check('32-plus-168-managed', heaviest, transform ? 32 : 0);
-  const otherLocation = structuredClone(heaviest);
+  // A very heavy cart: a company buyer, another country, only Insignia products and the two keys of a rotation.
+  // Its signed lines carry the longest label, which so many lines no longer get at checkout. Not covered: subscriptions on
+  // its 168 other lines (0.32% left in Transform on 22 December 2026) and a third key, from two rotations within three
+  // days, which takes a cart this large over the limit.
+  const managed = fixture(target, '32-signed-168-managed');
+  check('32-plus-168-managed', managed, transform ? 32 : 0);
+  const otherLocation = structuredClone(managed);
   otherLocation.cart.buyerIdentity = buyerOf('1');
   check('32-plus-168-managed-other-company-location', otherLocation, rejected);
   // The most lines that do get one.
-  const labelled = structuredClone(heaviest),
+  const labelled = structuredClone(managed),
     ordinary = required(labelled.cart.lines[199]);
   for (const line of labelled.cart.lines.slice(MAX_LABELLED_LINES, 32))
     Object.assign(line, structuredClone({ ...ordinary, id: line.id }));

@@ -123,7 +123,7 @@ function input(
  * `count` signed lines (one set, same real variant, unit 30.33 except the valid fixture) at `quantity`,
  * then `ordinary` unmanaged lines. `extraSet` adds one more customized line from a second set
  * (the 33-line over-cap case). `country` signs base prices for a set issued in DE and lets a buyer in that country check out.
- * `managed` is the heaviest real cart: a company buyer, UUID line IDs, the longest label Transform copies on every signed line, ordinary
+ * `managed` is a very heavy real cart: a company buyer, UUID line IDs, the longest label Transform copies on every signed line, ordinary
  * lines of products published with Insignia too, and the two keys of a rotation. A store normally has one key; after a rotation the outgoing one stays for its last three days.
  */
 export async function generatedFixture(

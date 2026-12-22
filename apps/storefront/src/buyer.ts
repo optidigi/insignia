@@ -205,7 +205,9 @@ export function createBuyerApi({
   }
   /** `config` with the garment prices Shopify shows this company, which only its own session can read. */
   async function withCompanyPrices(config: BuyerConfig, signal?: AbortSignal): Promise<BuyerConfig> {
-    const refused = () => Object.assign(new Error('No company price'), { code: 'COMPANY_BUYER' });
+    // Another product comes from the cart: its name says what to remove.
+    const item = config.productId === productId ? undefined : config.title;
+    const refused = () => Object.assign(new Error('No company price'), { code: 'COMPANY_BUYER', item });
     if (!config.handle) throw refused();
     const root = proxyBase.slice(0, proxyBase.lastIndexOf('/apps/') + 1);
     const product = await request<ProductJs>(

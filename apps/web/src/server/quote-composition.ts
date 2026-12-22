@@ -196,6 +196,8 @@ export function createQuoteAuthorityPorts(input: {
           throw new Error('cart input availability estimate exceeds candidate reference');
       },
       async issue({ quote, window, context = quote }) {
+        if (context.companyLocationId !== undefined && input.maxLineFlags < 3)
+          throw new BuyerRejectedError('REVIEW_REQUIRED', 'checkout cannot read company prices yet');
         const records = lineRecordsFor(quote.economics, input.maxLineFlags > 0);
         const setId = ids.setId();
         const validThroughDay = window?.validThroughDay ?? quote.validThroughDay;

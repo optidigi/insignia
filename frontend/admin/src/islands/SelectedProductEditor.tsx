@@ -142,6 +142,8 @@ export interface ProductEditorAdapter {
   readOnly?: boolean;
   /** The product's status in Shopify; shoppers cannot see a draft or archived product. */
   shopifyStatus?: string;
+  /** Checkout can sell to companies (Shopify B2B) at their own prices. */
+  companyPrices?: boolean;
   hasPublished?: boolean;
   setupCopyAllowed?: boolean;
   /** The plan is known and lacks setup copying, so the disabled action names Insignia Pro. */
@@ -3353,6 +3355,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
         <ProductPublishDialog
           review={publishReview}
           production={production}
+          companyPrices={!!adapter.companyPrices}
           published={!!publication?.published}
           hiddenInShopify={hiddenInShopify}
           hasMethods={!!product.methods.length}

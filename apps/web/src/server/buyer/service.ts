@@ -802,9 +802,11 @@ export function createBuyerServices(input: {
         proposalStage('prepare', () => proposeQuote(request, ports)),
         proposalStage('availability', () => assertAvailable(scope, body.groups, body.country)),
       ]);
+      const { company } = body;
       // An unsupported country or currency keeps its own explanation (5.1.2): a stock read in that country (#962)
-      // may also deny, and acceptance checks the context before stock too.
+      // may also deny, and acceptance checks the context before stock too. For a company it would tell about its prices.
       if (
+        !company &&
         prepared.status === 'rejected' &&
         prepared.reason instanceof BuyerRejectedError &&
         prepared.reason.code === 'UNSUPPORTED_MARKET'
@@ -812,18 +814,23 @@ export function createBuyerServices(input: {
         throw prepared.reason;
       // Stock denial (sold out, deleted variant) takes precedence, as in acceptance.
       if (stock.status === 'rejected') throw stock.reason;
+      // The location is a claim, so a refusal says neither the price nor the reason. A right guess is confirmed, which
+      // is why a session gets few refusals.
+      if (
+        company &&
+        (prepared.status === 'rejected'
+          ? prepared.reason instanceof BuyerRejectedError &&
+            ['REVIEW_REQUIRED', 'UNSUPPORTED_MARKET'].includes(prepared.reason.code)
+          : prepared.value.quote.economics.groups.some((group) =>
+              group.variants.some((variant) => company.prices[variant.variantId] !== variant.contextualBaseMinor),
+            ))
+      ) {
+        await proposalStage('persistence', () => store.refuseCompanyProposal(scope, { id, now: clock() }));
+        return review();
+      }
       if (prepared.status === 'rejected') throw prepared.reason;
       const candidate = prepared.value,
         hash = materialHash(candidate.quote);
-      // Whoever cannot see a company's prices learns nothing here: not the price, nor why the offer is refused.
-      const { company } = body;
-      if (
-        company &&
-        candidate.quote.economics.groups.some((group) =>
-          group.variants.some((variant) => company.prices[variant.variantId] !== variant.contextualBaseMinor),
-        )
-      )
-        return review();
       const retainPrivateUntil = await proposalStage('private-retention', () => privateUntil(scope, body.groups));
       const expiresAt = new Date(Math.min(+clock() + PROPOSAL_TTL_MS, +retainPrivateUntil));
       await proposalStage('persistence', () =>
@@ -833,6 +840,7 @@ export function createBuyerServices(input: {
           materialHash: hash,
           request,
           candidate: candidate.quote,
+          company: !!company,
           expiresAt,
           retainPrivateUntil,
           now: clock(),

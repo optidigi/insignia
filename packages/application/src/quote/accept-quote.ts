@@ -757,7 +757,8 @@ async function prepareValidatedQuote(
   assertSupportedCurrency(currencies);
   const fx = await surchargeConversion(
     currencies,
-    catalogSnapshots.map((snapshot) => snapshot.conversion),
+    // A company catalog's own markup after the conversion looks like Shopify's fee, so its prices name no rate.
+    request.companyLocationId ? [] : catalogSnapshots.map((snapshot) => snapshot.conversion),
     () =>
       ports.catalog.resolveStoreConversions({
         shopId: request.shopId,
