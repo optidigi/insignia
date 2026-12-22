@@ -514,6 +514,82 @@ test('buyer HTTP qualifies real durable proposal, acceptance replay, owned resto
   );
 });
 
+test('a buyer who moves to another country or Market renews the same offer there, and only when its price is the same', {
+  skip: !connectionString,
+}, async (t) => {
+  const reads: (string | undefined)[] = [];
+  let soldOutIn = '';
+  const f = await fixture(t, {
+    narrowAvailability: async (_productId, selectedIds, context) => {
+      reads.push(context?.country);
+      return { variants: selectedIds.map((id) => ({ id, available: context?.country !== soldOutIn })) };
+    },
+  });
+  const proposal = await (await f.http('quote-proposals', f.body)).json();
+  const accepted = BuyerAcceptedCartSchema.parse(
+    await (
+      await f.http(`quote-proposals/${proposal.proposalId}/accept`, {
+        capability: f.session.capability,
+        hash: proposal.hash,
+        idempotencyKey: randomUUID(),
+      })
+    ).json(),
+  );
+  const signedFor = (cart: typeof accepted) => {
+    const { header } = verifyLineSetV3(
+      cart.buckets.map((bucket) => String(bucket.properties._insignia_line_v3)),
+      publicKey,
+    );
+    return [header.country, header.marketId];
+  };
+  const { rows } = await f.pool.query('SELECT public_key FROM signing_keys WHERE shop_id=$1', [f.shopId]);
+  const publicKey: Uint8Array = rows[0].public_key;
+  const quotes = () =>
+    f.pool.query('SELECT country,market_id::text,quote_value FROM accepted_quotes WHERE shop_id=$1', [f.shopId]);
+  const before = (await quotes()).rows;
+  const route = `quotes/${accepted.quoteId}/renew`;
+  const renew = (body: object, idempotencyKey = randomUUID()) => f.http(route, { ...f.body, ...body, idempotencyKey });
+
+  reads.length = 0;
+  const key = randomUUID();
+  const germany = { country: 'DE', marketId: 'gid://shopify/Market/7' };
+  const response = await renew(germany, key);
+  assert.equal(response.status, 200, await response.clone().text());
+  const german = BuyerAcceptedCartSchema.parse(await response.json());
+  assert.deepEqual(signedFor(accepted), ['NL', '42']);
+  assert.deepEqual(signedFor(german), ['DE', '7']);
+  assert.ok(reads.length > 0 && reads.every((country) => country === 'DE'), 'stock is checked for the new country');
+  assert.equal(german.quoteId, accepted.quoteId);
+  assert.deepEqual((await quotes()).rows, before, 'the accepted quote keeps its own country and Market');
+  // The new set belongs to the same session: its cart reads back without a repair.
+  const lines = german.buckets.map((bucket, index) => ({ ...bucket, key: `key${index}`, sellingPlan: null }));
+  const state = await (await f.http('cart-state', { capability: f.session.capability, lines })).json();
+  assert.deepEqual([state.quoteId, state.repairRequired], [accepted.quoteId, false]);
+  // The same key answers the same set again, and belongs to that country and Market only.
+  assert.equal((await (await renew(germany, key)).json()).setId, german.setId);
+  assert.notEqual((await renew({ country: 'BE', marketId: '7' }, key)).status, 200);
+  const back = BuyerAcceptedCartSchema.parse(await (await renew({})).json());
+  assert.deepEqual(signedFor(back), ['NL', '42']);
+  assert.equal(f.signings(), 3);
+
+  // One cent up or down (Market prices, tax-inclusive prices) or another currency is the buyer's own decision.
+  for (const [amount, currency] of [
+    ['9.99', 'EUR'],
+    ['10.01', 'EUR'],
+    ['10.00', 'USD'],
+  ] as const) {
+    f.amountIn('AT', amount, currency);
+    const refused = await renew({ country: 'AT' });
+    assert.equal(refused.status, 409, `${amount} ${currency}`);
+    assert.equal((await refused.json()).code, 'REVIEW_REQUIRED');
+  }
+  soldOutIn = 'FR';
+  assert.equal((await renew({ country: 'FR' })).status, 409, 'sold out in the new country only');
+  const other = await (await f.http('sessions', {})).json();
+  assert.equal((await renew({ country: 'DE', capability: other.capability })).status, 409, 'another session');
+  assert.equal(f.signings(), 3, 'nothing is signed for a refused renewal');
+});
+
 test('changed authoritative price requires review before signing or immutable acceptance', {
   skip: !connectionString,
 }, async (t) => {

@@ -102,6 +102,9 @@ async function renderTheme(
         'insignia.cart_review.renew_label': 'Renew prices',
         'insignia.cart_review.expired_message': 'Customization prices expired.',
         'insignia.cart_review.context_message': 'Country or currency changed.',
+        'insignia.cart_review.country_message': 'Items not confirmed for this country.',
+        'insignia.cart_review.country_updating_message': 'Updating items for this country.',
+        'insignia.cart_review.country_renew_label': 'Confirm items',
         'insignia.cart_review.unsupported_message': 'Not available for this country & currency; remove them.',
         'insignia.cart_review.company_message': 'Not available for a company & its buyers; remove them.',
         'insignia.cart_review.renew_failed_message': 'Prices could not be renewed.',
@@ -464,6 +467,21 @@ function v3Line(context: {
   );
 }
 const utcDay = () => Math.floor(Date.now() / 86400000);
+
+/** What the server answers for the customized line of the renewal tests. */
+const quoteId = '11111111-1111-4111-8111-111111111111';
+const group = {
+  productId: '111',
+  configRevisionId: 'revision',
+  revisionContentHash: 'a'.repeat(64),
+  design: {
+    placements: [
+      { placementId: 'front', methodId: 'print', stepId: 'small', artwork: { kind: 'deferred', intentId: 'i' } },
+    ],
+    options: [],
+  },
+  variants: [{ variantId: '101', quantity: 1 }],
+};
 
 test('cart repair ignores native quantity edits and prompts only when a line loses its signed price', async (t) => {
   const html = await renderTheme(t, null);
@@ -1297,19 +1315,6 @@ test('an expired offer renews in one click at the edited cart quantity and other
         items.push({ key: 'renewed', product_id: 111, variant_id: Number(item.id), ...item });
       return route.fulfill({ json: { items: body.items } });
     });
-    const quoteId = '11111111-1111-4111-8111-111111111111';
-    const group = {
-      productId: '111',
-      configRevisionId: 'revision',
-      revisionContentHash: 'a'.repeat(64),
-      design: {
-        placements: [
-          { placementId: 'front', methodId: 'print', stepId: 'small', artwork: { kind: 'deferred', intentId: 'i' } },
-        ],
-        options: [],
-      },
-      variants: [{ variantId: '101', quantity: 1 }],
-    };
     await page.route('**/apps/insignia/v1/cart-state', (route) =>
       outcome === 'other-session'
         ? route.fulfill({
@@ -1414,6 +1419,223 @@ test('an expired offer renews in one click at the edited cart quantity and other
       );
     }
   }
+});
+
+/** A store whose cart page renders the theme for `country`; the cart holds one line signed for the Netherlands. */
+async function movedCart(t: TestContext, options: { path?: string; company?: boolean } = {}) {
+  const customer = options.company ? { 'b2b?': true, name: 'Buyer', current_company: { name: 'Company' } } : undefined;
+  const themes = new Map<string, string>();
+  for (const country of ['NL', 'DE'])
+    themes.set(
+      country,
+      await renderTheme(t, null, false, { market: { root: '/', country, marketId: '42' }, customer }),
+    );
+  const page = await browserFixture(t);
+  const signedFor = (country: string, set: number) =>
+    v3Line({ currency: 'EUR', country, set, validThroughDay: utcDay() + 2 });
+  const state = {
+    country: 'NL',
+    items: [
+      { key: 'ordinary', product_id: 9, variant_id: 9, quantity: 1, properties: {} },
+      {
+        key: 'signed-NL',
+        product_id: 111,
+        variant_id: 101,
+        quantity: 3,
+        original_price: 1745,
+        properties: { _insignia_line_v3: signedFor('NL', 1) },
+      },
+    ] as Record<string, unknown>[],
+    /** Holds each renewal answer until the test lets it go. */
+    answer: async (): Promise<{ status: number; json: unknown } | undefined> => undefined,
+    renewals: [] as { country: string }[],
+    checkouts: 0,
+  };
+  /** The Function charges the signed price only where the set was signed for. */
+  const cart = () => ({
+    currency: 'EUR',
+    attributes: {},
+    items: state.items.map((item) =>
+      item.product_id === 111 ? { ...item, original_price: item.key === `signed-${state.country}` ? 1745 : 995 } : item,
+    ),
+  });
+  await page.route('**/cart.js', (route) => route.fulfill({ json: cart() }));
+  await page.route('**/cart/update.js', (route) => {
+    const { updates = {} } = route.request().postDataJSON() as { updates?: Record<string, number> };
+    state.items = state.items.filter((item) => updates[String(item.key)] !== 0);
+    return route.fulfill({ json: cart() });
+  });
+  await page.route('**/cart/add.js', (route) => {
+    const { items } = route.request().postDataJSON() as { items: { id: string; quantity: number }[] };
+    for (const item of items)
+      state.items.push({ key: `signed-${state.country}`, product_id: 111, variant_id: Number(item.id), ...item });
+    return route.fulfill({ json: { items } });
+  });
+  await page.route('**/apps/insignia/v1/config?*', (route) => route.fulfill({ json: {} }));
+  await page.route('**/apps/insignia/v1/cart-state', (route) =>
+    route.fulfill({ json: { groups: [group], quoteId, repairRequired: false, renewable: false } }),
+  );
+  await page.route(`**/apps/insignia/v1/quotes/${quoteId}/renew`, async (route) => {
+    const { country } = route.request().postDataJSON() as { country: string };
+    state.renewals.push({ country });
+    const refused = await state.answer();
+    if (refused) return route.fulfill(refused);
+    const properties = { _insignia_line_v3: signedFor(country, 1 + state.renewals.length) };
+    return route.fulfill({
+      json: {
+        quoteId,
+        setId: '33333333-3333-4333-8333-333333333333',
+        validThroughDay: utcDay() + 2,
+        applicationId: '22222222-2222-4222-8222-222222222222',
+        buckets: [{ variantId: '101', quantity: 1, properties }],
+        desired: [group],
+      },
+    });
+  });
+  await page.route('**/apps/insignia/v1/cart-applications/*/confirm', (route) =>
+    route.fulfill({ json: { id: '22222222-2222-4222-8222-222222222222', status: 'APPLIED' } }),
+  );
+  await page.route('**/checkout', (route) => {
+    state.checkouts++;
+    return route.fulfill({ contentType: 'text/html', body: '<p>Checkout</p>' });
+  });
+  const path = options.path ?? '/cart';
+  const harness = await (await fetch(page.url())).text();
+  await page.route(
+    (url) => url.pathname === '/cart' || url.pathname === path,
+    (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: harness.replace(
+          '</main>',
+          `</main><form action="/checkout"><div><button name="checkout">Check out</button></div></form>${themes.get(state.country)}`,
+        ),
+      }),
+  );
+  await page.evaluate(() =>
+    localStorage.setItem(
+      'insignia-buyer-session:/apps/insignia',
+      JSON.stringify({
+        capability: 'abc.def',
+        sessionId: 's',
+        expiresAt: new Date(Date.now() + 3600000).toISOString(),
+      }),
+    ),
+  );
+  const repair = page.locator('insignia-cart-review');
+  return {
+    page,
+    state,
+    repair,
+    confirm: repair.getByRole('button', { name: 'Confirm items', exact: true }),
+    review: repair.getByRole('button', { name: 'Review customized items', exact: true }),
+    /** The buyer opens the page with this country chosen. */
+    visit: async (country: string) => {
+      state.country = country;
+      await page.goto(new URL(path, page.url()).href);
+    },
+    /** The cart page as it is once its line is signed for this country. */
+    settled: async (country: string) => {
+      await page.getByRole('button', { name: 'Edit customized items', exact: true }).waitFor();
+      assert.deepEqual(
+        state.items.map((item) => [item.key, item.quantity]),
+        [
+          ['ordinary', 1],
+          [`signed-${country}`, 3],
+        ],
+      );
+    },
+  };
+}
+
+test('a cart moved to another country and back is confirmed by itself and holds checkout meanwhile', async (t) => {
+  const { page, state, repair, confirm, review, visit, settled } = await movedCart(t);
+  await visit('NL');
+  await settled('NL');
+  assert.deepEqual(state.renewals, []);
+
+  let release = () => {};
+  const held = new Promise<undefined>((resolve) => {
+    release = () => resolve(undefined);
+  });
+  state.answer = () => held;
+  await visit('DE');
+  await repair.getByText('Updating items for this country.').waitFor();
+  assert.equal(await review.isVisible(), false, 'the Designer stays shut while the lines are replaced');
+  assert.equal(await confirm.isVisible(), false);
+  await page.getByRole('button', { name: 'Check out' }).click();
+  assert.equal(state.checkouts, 0, 'the old lines would be refused');
+  release();
+  await settled('DE');
+  assert.deepEqual(state.renewals, [{ country: 'DE' }]);
+  // The page was loaded again, so a theme that renders its cart on the server shows the new lines.
+  await visit('DE');
+  await settled('DE');
+  assert.equal(state.renewals.length, 1);
+
+  // Straight back: a page that flips its country cannot renew and reload forever, so the buyer starts this one.
+  await visit('NL');
+  await repair.getByText('Items not confirmed for this country.').waitFor();
+  assert.equal(state.renewals.length, 1);
+  await confirm.click();
+  await settled('NL');
+  assert.deepEqual(state.renewals, [{ country: 'DE' }, { country: 'NL' }]);
+
+  // Later it runs by itself again.
+  await page.evaluate(() => {
+    const key = 'insignia-cart-move-v1';
+    sessionStorage.setItem(key, JSON.stringify({ ...JSON.parse(sessionStorage.getItem(key) ?? '{}'), at: 0 }));
+  });
+  await visit('DE');
+  await settled('DE');
+  assert.equal(state.renewals.length, 3);
+  await page.getByRole('button', { name: 'Check out' }).click();
+  await page.waitForURL('**/checkout**');
+});
+
+test('a country change the server refuses goes to the Designer, and an unanswered one can be tried once more', async (t) => {
+  const { state, repair, confirm, review, visit } = await movedCart(t);
+  const refusal = (status: number, code: string) => async () => ({
+    status,
+    json: { code, message: code, requestId: 'r' },
+  });
+  const signed = state.items;
+  state.answer = refusal(503, 'UNAVAILABLE');
+  await visit('DE');
+  await repair.getByText('Items not confirmed for this country.').waitFor();
+  assert.equal(await review.isVisible(), true);
+  await confirm.click();
+  await repair.getByText('Country or currency changed.').waitFor();
+  assert.equal(await confirm.isVisible(), false);
+  assert.equal(await review.evaluate((button) => document.activeElement === button), true);
+  assert.equal(state.renewals.length, 2);
+
+  // A price differs in the new country: the review is the only way, also after a reload.
+  const refused = await movedCart(t);
+  refused.state.answer = refusal(409, 'REVIEW_REQUIRED');
+  for (let visits = 0; visits < 2; visits++) {
+    await refused.visit('DE');
+    await refused.repair.getByText('Country or currency changed.').waitFor();
+    assert.equal(await refused.review.isVisible(), true);
+    assert.equal(await refused.confirm.isVisible(), false);
+  }
+  assert.equal(refused.state.renewals.length, 1);
+  assert.equal(state.items, signed, 'the cart is untouched');
+});
+
+test('outside the cart page a country change asks first, and a company buyer is never confirmed', async (t) => {
+  const elsewhere = await movedCart(t, { path: '/collections' });
+  await elsewhere.visit('DE');
+  await elsewhere.repair.getByText('Items not confirmed for this country.').waitFor();
+  assert.deepEqual(elsewhere.state.renewals, []);
+  await Promise.all([elsewhere.page.waitForURL('**/cart'), elsewhere.confirm.click()]);
+  await elsewhere.settled('DE');
+
+  const company = await movedCart(t, { company: true });
+  await company.visit('DE');
+  await company.repair.getByText('Not available for a company & its buyers; remove them.').waitFor();
+  assert.equal(await company.confirm.count(), 0);
+  assert.deepEqual(company.state.renewals, []);
 });
 
 async function expectEventually(check: () => boolean) {

@@ -1,4 +1,4 @@
-import type { AcceptedQuote, QuoteAuthorizationSet, QuoteIssuanceWindow } from '../quote/accept-quote.js';
+import type { AcceptedQuote, QuoteAuthorizationSet, QuoteContext, QuoteIssuanceWindow } from '../quote/accept-quote.js';
 import type { AcceptedShopifyApiVersion } from '../shopify/api-version.js';
 
 /** Supplied only by an independently authenticated, fully paginated provider read. */
@@ -60,6 +60,8 @@ export type HistoricalPurchaseOffer = {
   quote: AcceptedQuote;
   authorization: QuoteAuthorizationSet;
   issuance: QuoteIssuanceWindow;
+  /** The country and Market a renewal signed this set for; absent for the set issued at acceptance (the quote's). */
+  context?: QuoteContext;
   publicKey: Uint8Array;
   keyRevokedAt: string | null;
   installationWindow: { generation: string; startedAt: string; deactivatedAt: string | null };
@@ -72,6 +74,8 @@ export type PurchaseBinding = {
   quoteId: string;
   authorizationSetId: string;
   quote: AcceptedQuote;
+  /** The country and Market of the ordered set; absent when they are the quote's. */
+  context?: QuoteContext;
   lines: readonly {
     orderLineId: string;
     lineIndex: number;

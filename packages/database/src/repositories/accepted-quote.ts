@@ -140,7 +140,7 @@ export function validateEconomicConservation(value: StoredResult): void {
     throw new Error('accepted quote authorization is incomplete or nonconserving');
 }
 
-const isWholeQuoteV2 = (envelope: string) => envelope.length === 208 && envelope.startsWith('SVNHMg');
+export const isWholeQuoteV2 = (envelope: string) => envelope.length === 208 && envelope.startsWith('SVNHMg');
 
 function uuidHex(value: string): string {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value))

@@ -155,6 +155,7 @@ async function bind(
     quoteId: offer.quote.quoteId,
     authorizationSetId: offer.authorization.setId,
     quote: offer.quote,
+    ...(offer.context && { context: offer.context }),
     lines: mapped,
     // Erasure ends production detail, never the independently verified economic offer.
     designPayload:
@@ -186,6 +187,7 @@ function verifyHistory(
   protocolMismatch: boolean,
 ): void {
   const { quote, authorization, issuance } = offer;
+  const context = offer.context ?? quote;
   const orderDay = localDay(new Date(order.createdAt), issuance.shopTimezone).ordinal;
   const installation = offer.installationWindow;
   if (
@@ -210,8 +212,8 @@ function verifyHistory(
     header.keyId !== authorization.keyId ||
     header.currency !== quote.presentmentCurrency ||
     header.exponent !== quote.presentmentExponent ||
-    header.country !== quote.country ||
-    header.marketId !== quote.marketId ||
+    header.country !== context.country ||
+    header.marketId !== context.marketId ||
     header.validThroughDay !== issuance.validThroughDay ||
     authorization.validThroughDay !== issuance.validThroughDay ||
     issuance.validThroughDay !== issuance.issuedDay + 2 ||

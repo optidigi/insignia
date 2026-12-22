@@ -1109,7 +1109,8 @@ export function createBuyerServices(input: {
         ...(Object.keys(labels).length ? { labels } : {}),
         quoteId: [...quoteIds][0],
         repairRequired: expired,
-        // Only the validity window lapsed; economics/context still need renewal's own full comparison.
+        // Only the validity window lapsed; renewal still compares every value itself. A buyer who moved to another
+        // country renews with `quoteId` alone: the storefront sees that change, this request does not carry it.
         renewable: expired,
       };
     },

@@ -163,6 +163,8 @@ export async function fixture(
     signerFault: Error | null = null,
     catalogUnavailable = false,
     available: boolean | (() => boolean | Promise<boolean>) = true;
+  /** Shopify's price in a country that differs from `amount` in euros. */
+  const abroad = new Map<string, { amount: string; currencyCode: string }>();
   const createGuest = () =>
     createArtworkGuestAuthority({
       core,
@@ -235,7 +237,7 @@ export async function fixture(
       },
       catalog: {
         resolveStoreConversions: value.catalog.resolveStoreConversions,
-        resolveVariantContext: async () => {
+        resolveVariantContext: async ({ context: { country } }) => {
           if (catalogUnavailable) throw new Error('Synthetic catalog outage');
           return [
             {
@@ -244,9 +246,11 @@ export async function fixture(
               productId,
               variantId: '222',
               productIdVerified: true,
-              context: { country: 'NL', marketId: '42' },
+              context: { country },
               amount,
               currencyCode: 'EUR',
+              conversion: { fromCurrency: 'EUR', toCurrency: 'USD', rateDecimal: '1', feeDecimal: '1' },
+              ...abroad.get(country),
               sourceApiVersion: '2026-07',
               observedAt: now.toISOString(),
               freshUntil: new Date(+now + 60000).toISOString(),
@@ -410,6 +414,9 @@ export async function fixture(
     shopDomain,
     amount: (value: string) => {
       amount = value;
+    },
+    amountIn: (country: string, value: string, currencyCode = 'EUR') => {
+      abroad.set(country, { amount: value, currencyCode });
     },
     unavailable: (value: boolean) => {
       catalogUnavailable = value;

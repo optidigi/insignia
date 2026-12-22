@@ -38,7 +38,7 @@ function must<T>(value: T | undefined): T {
   return value;
 }
 
-async function fixture() {
+async function fixture(signedFor = { country: 'DE', marketId: '42' }) {
   // Synthetic labelled test key; never a merchant key.
   const pair = generateKeyPairSync('ed25519');
   const publicKey = pair.publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
@@ -61,8 +61,7 @@ async function fixture() {
       setHex: setId.replaceAll('-', ''),
       currency: 'EUR',
       exponent: 2,
-      country: 'DE',
-      marketId: '42',
+      ...signedFor,
       validThroughDay: day + 2,
     },
     records,
@@ -235,6 +234,22 @@ describe('cart-line v3 purchase reconciliation', () => {
     ]);
     expect(observation.bindings[0]?.evidence).toEqual({ kind: 'provider_context', country: 'DE', marketId: '42' });
     expect(ports.offers.get).toHaveBeenCalledWith(expect.objectContaining({ quoteId, authorizationSetId: setId }));
+  });
+
+  it('binds a set renewed for another country and Market to an order placed there, and to no other', async () => {
+    const context = { country: 'NL', marketId: '7' };
+    const { ports, order, offer } = await fixture(context);
+    order.country = 'NL';
+    order.marketId = '7';
+    // The accepted quote stays DE. Only the stored renewal says where its set is valid.
+    expect((await run(ports)).exception).toBe('AUTHORIZATION_HISTORY_MISMATCH');
+    offer.context = context;
+    const observation = await run(ports);
+    expect(observation.exception).toBeNull();
+    expect(observation.bindings[0]).toMatchObject({ context, quote: { country: 'DE', marketId: '42' } });
+    order.country = 'DE';
+    order.marketId = '42';
+    expect((await run(ports)).exception).toBe('ORDER_CONTEXT_MISMATCH');
   });
 
   it('accepts an unexpanded line without a child reference but never a wrong reference', async () => {

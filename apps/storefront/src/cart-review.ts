@@ -45,6 +45,25 @@ function signedLine(carrier: unknown): SignedLine | undefined {
   }
 }
 
+const marketNumber = (id: string) => id.replace(/^gid:\/\/shopify\/Market\//, '');
+
+/** One signed set (its shared prefix) and the other country or Market the buyer shops in now. */
+export type CartMove = { set: string; country: string; marketId: string };
+/**
+ * The cart's lines are one signed set, accepted in another country or Market but in the cart's currency. The server
+ * may then sign the same offer for the new country without the Designer, if every price there is the same.
+ */
+export function cartMove(
+  lines: CartJsLine[],
+  { currency, country, marketId }: { currency?: string; country?: string; marketId?: string },
+): CartMove | undefined {
+  const [first, ...others] = lines.map((line) => signedLine(line.properties?.[LINE]));
+  if (!first || !country || !marketId || first.currency !== currency) return;
+  if (others.some((line) => line?.prefix !== first.prefix)) return;
+  if (first.country === country && first.marketId === marketNumber(marketId)) return;
+  return { set: first.prefix, country, marketId };
+}
+
 export type CartReviewReason = 'changed' | 'context' | 'expired' | 'company';
 /**
  * Why designed lines no longer carry their signed prices, for presentation only. Native quantity changes and
@@ -68,7 +87,7 @@ export function cartReviewReason(
   // Checkout accepts one signed set per cart, so lines from different sets need review too.
   const oneSet = signed.every((line) => line?.prefix === prefix);
   if (oneSet && !lines.some(customizedLineNeedsReview)) return;
-  const market = context.marketId?.replace(/^gid:\/\/shopify\/Market\//, '');
+  const market = context.marketId && marketNumber(context.marketId);
   if (
     signed.some(
       (header) =>

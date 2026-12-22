@@ -6,17 +6,21 @@ import {
   isOrdinaryOrder,
   orderCarriesBinding,
   orderedGroups,
+  type PurchaseBinding,
   type PurchaseObservation,
   purchaseInstallation,
   purchaseOutcome,
   type QuoteAuthorizationSet,
+  type QuoteContext,
   type QuoteRequest,
 } from '@insignia/application';
+import { decodePrefixV3 } from '@insignia/cart-authorization';
 import type { PurchaseListQuery } from '@insignia/contracts';
 import { normalizeCustomizationGroups, type PublishedConfig } from '@insignia/domain';
 import { type Kysely, sql } from 'kysely';
 import type { Database } from '../client/database.js';
 import { sha256CanonicalJson } from '../hash/canonical.js';
+import { isWholeQuoteV2 } from './accepted-quote.js';
 import { createPurchaseCursorRepository } from './purchase-cursors.js';
 import { createPurchaseListRepository } from './purchase-list.js';
 import { canonicalWebhookId, parseWebhookBody, WEBHOOK_ID_SOURCE_UNAVAILABLE } from './webhook-id.js';
@@ -149,7 +153,13 @@ function bounded(value: unknown, max = 1048576) {
   if (!text || Buffer.byteLength(text) > max) fail('INVALID');
   return text;
 }
-function economics(quote: AcceptedQuote, evidence?: PurchaseObservation['bindings'][number]['evidence']) {
+/** Where the set of a stored v3 prefix is valid. */
+function signedContext(prefix: string): QuoteContext {
+  const { country, marketId } = decodePrefixV3(prefix).header;
+  return { country, marketId };
+}
+function economics({ quote, evidence, context }: PurchaseBinding) {
+  const { country, marketId } = context ?? quote;
   const strip = (value: unknown): unknown =>
     Array.isArray(value)
       ? value.map(strip)
@@ -175,8 +185,8 @@ function economics(quote: AcceptedQuote, evidence?: PurchaseObservation['binding
     version: evidence ? 'm8-purchase-economics-v2' : 'm8-purchase-economics-v1',
     ...(evidence ? { contextSource: 'authorized_quote', purchaseEvidence: evidence } : {}),
     quoteId: quote.quoteId,
-    country: quote.country,
-    marketId: quote.marketId,
+    country,
+    marketId,
     currency: quote.presentmentCurrency,
     exponent: quote.presentmentExponent,
     shopCurrency: quote.shopCurrency,
@@ -691,7 +701,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
               new Date(binding.payloadExpiresAt) <= new Date(binding.payloadCollectedAt)
             )
               fail('INVALID');
-            await sql`INSERT INTO purchase_bindings VALUES(${order.shopId},${originalGeneration}::bigint,${purchaseId}::uuid,${binding.quoteId}::uuid,${binding.authorizationSetId}::uuid,${bounded(economics(binding.quote, binding.evidence), 262144)}::jsonb)`.execute(
+            await sql`INSERT INTO purchase_bindings VALUES(${order.shopId},${originalGeneration}::bigint,${purchaseId}::uuid,${binding.quoteId}::uuid,${binding.authorizationSetId}::uuid,${bounded(economics(binding), 262144)}::jsonb)`.execute(
               tx,
             );
             for (const line of binding.lines)
@@ -967,6 +977,10 @@ export function createPurchaseRepository(db: Kysely<Database>) {
           envelopeCarrier: result.envelope_carrier,
           members: result.member_carriers,
         },
+        // Only a renewal (`issued_at`) can be for another country or Market than its quote. The stored prefix is
+        // immutable and signed, so it is the record of where. v2 sets were never renewed for another one.
+        ...(result.issued_at &&
+          !isWholeQuoteV2(result.envelope_carrier) && { context: signedContext(result.envelope_carrier) }),
         publicKey: new Uint8Array(result.public_key),
         keyRevokedAt: result.revoked_at?.toISOString() ?? null,
         installationWindow: {

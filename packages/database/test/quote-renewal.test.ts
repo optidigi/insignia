@@ -41,6 +41,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('immutable owned quote renewal
       ownerBinding,
       idempotencyKey: 'renew',
       materialHash: materialHash(quote),
+      context: { country: quote.country, marketId: quote.marketId },
       requestDigest: 'c'.repeat(64),
     };
     const issuance = {
@@ -175,6 +176,20 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('immutable owned quote renewal
     } finally {
       await timed.destroy();
     }
+  });
+
+  it('stores a set for the country and Market it was asked for, and no other, beside the unchanged quote', async () => {
+    const { value, quote, repo, command, issuance, result } = await quoteFixture();
+    const context = { country: 'DE', marketId: '7' };
+    expect(quote).not.toMatchObject(context);
+    const elsewhere = signQuoteV3(value, { ...quote, ...context }, issuance.validThroughDay);
+    const commit = (authorization: typeof elsewhere) => async () => ({ ...result, authorization });
+    // Signed for the original country while the buyer asked for another one, and the other way round.
+    await expect(repo.renew({ ...command, context }, commit(result.authorization))).rejects.toThrow('header');
+    await expect(repo.renew(command, commit(elsewhere))).rejects.toThrow('header');
+    const renewed = await repo.renew({ ...command, context }, commit(elsewhere));
+    expect(renewed.quote).toEqual(quote);
+    expect(await repo.findCompleted({ ...command, context })).toEqual({ ...result, authorization: elsewhere });
   });
 
   it('serializes one signed renewal, preserves history, rejects foreign replay and expired signer coverage', async () => {

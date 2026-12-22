@@ -186,9 +186,15 @@ export class PgQuoteRenewalRepository implements QuoteRenewalStore {
         result.issuance.validThroughDay !== result.issuance.issuedDay + 2
       )
         throw new Error('renewal modified accepted history or issuance window');
-      // Ephemeral validation view covers new signatures; it is never written as accepted history.
+      // Ephemeral validation view covers the new signatures and the country and Market the set is signed for; it is
+      // never written as accepted history.
       const signingView = {
-        quote: { ...quote, acceptedDay: result.issuance.issuedDay, validThroughDay: result.issuance.validThroughDay },
+        quote: {
+          ...quote,
+          ...input.context,
+          acceptedDay: result.issuance.issuedDay,
+          validThroughDay: result.issuance.validThroughDay,
+        },
         authorization: result.authorization,
       };
       validateEconomicConservation(signingView);

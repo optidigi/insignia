@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { now, quoteFixture, request } from '../../test/quote-fixture.js';
-import { acceptQuote, type QuoteAuthorityPorts } from './accept-quote.js';
+import { type AcceptedQuote, acceptQuote, type QuoteAuthorityPorts } from './accept-quote.js';
+import { materialHash, materialHashIn } from './material.js';
 import { type QuoteRenewalStore, renewQuote } from './renew-quote.js';
 
 async function renewalFixture() {
@@ -76,7 +77,11 @@ describe('immutable quote renewal', () => {
     expect(result.quote).toEqual(original);
     expect(result.authorization.validThroughDay).toBe(original.validThroughDay + 3);
     expect(result.issuance.issuedDay).toBe(original.acceptedDay + 3);
-    expect(ports.authorization.issue).toHaveBeenLastCalledWith({ quote: original, window: result.issuance });
+    expect(ports.authorization.issue).toHaveBeenLastCalledWith({
+      quote: original,
+      window: result.issuance,
+      context: { country: 'US', marketId: '42' },
+    });
     vi.mocked(ports.catalog.resolveVariantContext).mockImplementation(async () =>
       original.catalogSnapshots.map((row) => ({
         ...row,
@@ -190,6 +195,104 @@ describe('immutable quote renewal', () => {
       ),
     ).rejects.toMatchObject({ name: 'BuyerRejectedError', code: 'ARTWORK_EXPIRED' });
     expect(ports.authorization.issue).not.toHaveBeenCalled();
+  });
+
+  describe('after the buyer moved to another country or Market', () => {
+    /** Shopify's price for the buyer's new country; everything else is as accepted. */
+    async function moved(priced: { country: string; marketId?: string; amount?: string; currencyCode?: string }) {
+      const { country, marketId = '42', amount = '10.00', currencyCode = 'USD' } = priced;
+      const fixture = await renewalFixture();
+      const { ports, original, later, renewalStore } = fixture;
+      vi.mocked(ports.authorization.issue).mockClear();
+      vi.mocked(ports.catalog.resolveVariantContext).mockImplementation(async (input) => {
+        expect(input.context).toEqual({ country });
+        return original.catalogSnapshots.map((row) => ({
+          ...row,
+          context: { country },
+          amount,
+          currencyCode,
+          conversion: undefined,
+          observedAt: later.toISOString(),
+          freshUntil: new Date(+later + 300000).toISOString(),
+        }));
+      });
+      const renewed = () =>
+        renewQuote(
+          { quoteId: original.quoteId, desired: { ...request, country, marketId, idempotencyKey: 'moved' } },
+          { ...ports, renewalStore },
+        );
+      return { ...fixture, renewed };
+    }
+
+    it.each([
+      ['country', { country: 'CA' }],
+      ['Market', { country: 'US', marketId: 'gid://shopify/Market/7' }],
+      ['country and Market', { country: 'CA', marketId: '7' }],
+    ])('signs the unchanged offer for the new %s and keeps the accepted quote as it was', async (_name, context) => {
+      const { ports, original, renewalStore, renewed } = await moved(context);
+      const signedFor = { country: context.country, marketId: 'marketId' in context ? '7' : '42' };
+      const result = await renewed();
+      expect(result.quote).toEqual(original);
+      expect(result.quote).toMatchObject({ country: 'US', marketId: '42' });
+      expect(ports.authorization.issue).toHaveBeenCalledWith(
+        expect.objectContaining({ quote: original, context: signedFor }),
+      );
+      expect(renewalStore.renew.mock.calls[0]?.[0].context).toEqual(signedFor);
+    });
+
+    it.each([
+      ['a price one cent lower', { country: 'CA', amount: '9.99' }],
+      ['a price one cent higher', { country: 'CA', amount: '10.01' }],
+      ['a price that differs in another Market only', { country: 'US', marketId: '7', amount: '10.01' }],
+    ])('asks for a review for %s', async (_name, context) => {
+      const { ports, renewalStore, renewed } = await moved(context);
+      await expect(renewed()).rejects.toMatchObject({ code: 'REVIEW_REQUIRED' });
+      expect(ports.authorization.issue).not.toHaveBeenCalled();
+      expect(renewalStore.renew).not.toHaveBeenCalled();
+    });
+
+    it('asks for a review in another currency, also when every amount is the same', async () => {
+      const { ports, renewed, original } = await moved({ country: 'CA', currencyCode: 'CAD' });
+      vi.mocked(ports.catalog.resolveStoreConversions).mockResolvedValue([
+        { fromCurrency: 'USD', toCurrency: 'CAD', rateDecimal: '1', feeDecimal: '1' },
+      ]);
+      await expect(renewed()).rejects.toMatchObject({ code: 'REVIEW_REQUIRED' });
+      expect(ports.authorization.issue).not.toHaveBeenCalled();
+      expect(original.presentmentCurrency).toBe('USD');
+    });
+
+    it('still compares everything that is not where the offer was priced', async () => {
+      const { original } = await renewalFixture();
+      const there = { country: 'CA', marketId: '7' };
+      const elsewhere: AcceptedQuote = {
+        ...original,
+        ...there,
+        catalogSnapshots: original.catalogSnapshots.map((row) => ({ ...row, context: { country: 'CA' } })),
+        economics: { ...original.economics, marketContext: 'CA:7' },
+      };
+      expect(materialHash(elsewhere)).not.toBe(materialHash(original));
+      expect(materialHashIn(elsewhere, original)).toBe(materialHash(original));
+      const changes: Partial<AcceptedQuote>[] = [
+        { presentmentCurrency: 'CAD' },
+        { presentmentExponent: 0 },
+        { shopCurrency: 'CAD' },
+        { shopTimezone: 'Europe/Amsterdam' },
+        { policyVersion: 'other' },
+        { recognizedPolicyId: 'other-plan' },
+        { trial: !original.trial },
+        { authorizationEpoch: 2 },
+        { physicalGroups: [] },
+        { artworkChecks: [] },
+        { effectiveRevisions: original.effectiveRevisions.map((row) => ({ ...row, revisionId: 'other' })) },
+        { catalogSnapshots: elsewhere.catalogSnapshots.map((row) => ({ ...row, amount: '10.01' })) },
+        { economics: { ...elsewhere.economics, totalMinor: '2003' } },
+        { economics: { ...elsewhere.economics, lines: [] } },
+      ];
+      for (const change of changes)
+        expect(materialHashIn({ ...elsewhere, ...change }, original), JSON.stringify(change)).not.toBe(
+          materialHash(original),
+        );
+    });
   });
 
   it('denies foreign ownership', async () => {

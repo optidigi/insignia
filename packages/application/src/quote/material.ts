@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { parseShopifyMinor } from '@insignia/domain';
-import type { AcceptedQuote } from './accept-quote.js';
+import { type AcceptedQuote, marketContext, type QuoteContext } from './accept-quote.js';
 import { canonicalJson } from './canonical-json.js';
 
 /** Material comparison excludes refreshed observation/issuance evidence, never economic or production facts.
@@ -64,4 +64,16 @@ export function materialHash(quote: AcceptedQuote): string {
   return createHash('sha256')
     .update(canonicalJson(quoteMaterial(quote)))
     .digest('hex');
+}
+
+/** The material hash `quote` would have in another country and Market if nothing else changed: only where it was
+ * priced is restated, so every price, currency and production fact still counts. */
+export function materialHashIn(quote: AcceptedQuote, { country, marketId }: QuoteContext): string {
+  return materialHash({
+    ...quote,
+    country,
+    marketId,
+    catalogSnapshots: quote.catalogSnapshots.map((snapshot) => ({ ...snapshot, context: { country } })),
+    economics: { ...quote.economics, marketContext: marketContext({ country, marketId }) },
+  });
 }

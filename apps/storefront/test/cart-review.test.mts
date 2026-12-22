@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isCustomized, LINE } from '../src/cart-line.ts';
-import { type CartJsLine, cartReviewReason, customizedLineNeedsReview } from '../src/cart-review.ts';
+import { moveStep, rememberMove } from '../src/cart-move.ts';
+import { type CartJsLine, cartMove, cartReviewReason, customizedLineNeedsReview } from '../src/cart-review.ts';
 import { lineCarriers } from './support.mts';
 
 const TODAY = 20800;
@@ -113,4 +114,46 @@ test('every Insignia line property marks a line as customized, and nothing else 
     assert.equal(isCustomized({ properties: { [key]: '' } }), true, key);
   for (const line of [{}, { properties: {} }, { properties: { _insignia: 'x' } }])
     assert.equal(isCustomized(line), false);
+});
+
+test('only one signed set in the cart currency can move to another country or Market', () => {
+  const set = carrier.slice(0, 236);
+  const nl = { ...here, country: 'NL' };
+  const lines = [first, second];
+  assert.deepEqual(cartMove(lines, nl), { set, country: 'NL', marketId: here.marketId });
+  assert.deepEqual(cartMove([second], nl), { set, country: 'NL', marketId: here.marketId }, 'a partial cart');
+  assert.deepEqual(cartMove(lines, { ...here, marketId: '43' }), { set, country: 'DE', marketId: '43' });
+  assert.equal(cartMove(lines, here), undefined, 'the country and Market it was signed for');
+  assert.equal(cartMove(lines, { ...nl, currency: 'USD' }), undefined, 'another currency');
+  assert.equal(cartMove(lines, { ...nl, country: undefined }), undefined, 'an unknown country');
+  assert.equal(cartMove([first, ...signedSet({ set: 2 })], nl), undefined, 'two sets');
+  assert.equal(
+    cartMove([first, { ...second, properties: { [LINE]: 'carrier' } }], nl),
+    undefined,
+    'an undecodable line',
+  );
+  assert.equal(cartMove([], nl), undefined);
+});
+
+test('a country change runs by itself once per set and country, and not in quick succession', () => {
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => void values.set(key, value),
+  };
+  const toGermany = { set: 'a', country: 'DE', marketId: '1' };
+  const back = { set: 'b', country: 'NL', marketId: '1' };
+  assert.equal(moveStep(storage, toGermany, 0), 'automatic');
+  assert.equal(rememberMove(storage, toGermany, 'button', 0), true);
+  assert.equal(moveStep(storage, toGermany, 60_000), 'button', 'an interrupted attempt never restarts by itself');
+  assert.equal(moveStep(storage, back, 1000), 'button', 'a page that flips its country cannot loop');
+  assert.equal(moveStep(storage, back, 60_000), 'automatic');
+  rememberMove(storage, toGermany, 'review', 0);
+  assert.equal(moveStep(storage, toGermany, 60_000), 'review');
+
+  const blocked = () => {
+    throw new Error('blocked');
+  };
+  assert.equal(moveStep({ getItem: blocked }, toGermany), 'button');
+  assert.equal(rememberMove({ setItem: blocked }, toGermany, 'button'), false);
 });
