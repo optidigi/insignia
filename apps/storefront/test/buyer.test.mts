@@ -186,7 +186,7 @@ test('a guest upload saves one App Proxy request with a usable status preview an
     const api = createBuyerApi({ proxyBase: '/fr/apps/custom', productId: '12', fetchImpl });
     const flow = createArtworkUpload({
       api: api.artwork,
-      put: fetchImpl,
+      put: async (url, { headers, body }) => (await fetchImpl(url, { method: 'PUT', headers, body })).status,
       includeStatusPreview: true,
       pause: async () => {},
     });

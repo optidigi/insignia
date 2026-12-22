@@ -190,9 +190,15 @@ test('post-order selected Designer scrubs capability, verifies upload and fills 
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1200"><rect width="1000" height="1200" fill="navy"/></svg>',
     }),
   );
-  await page.route('https://upload.example.test/**', (route) =>
-    route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' } }),
-  );
+  // The first connection drops while the file is sent; the shopper does nothing about it.
+  let puts = 0;
+  await page.route('https://upload.example.test/**', (route) => {
+    assert.equal(route.request().method(), 'PUT');
+    assert.equal(route.request().headers().cookie, undefined);
+    return ++puts === 1
+      ? route.abort('connectionreset')
+      : route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' } });
+  });
   await page.clock.install();
   await page.goto(`http://127.0.0.1:${serverPort(server)}/artwork-upload#capability=${capability}`);
   try {

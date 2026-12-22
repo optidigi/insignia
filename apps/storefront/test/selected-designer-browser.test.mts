@@ -237,8 +237,25 @@ for (const engine of [chromium, firefox]) {
       3,
       'unchanged intent reuses its reviewed proposal after an ambiguous cart response',
     );
-    await frame.getByRole('button', { name: 'Add to cart', exact: true }).click();
+    const footer = frame.locator('.panel-footer');
+    const footerButton = footer.locator('.cart-button');
+    const placed = async () => [
+      await footerButton.boundingBox(),
+      await footer.locator('.footer-price').boundingBox(),
+      await footer.locator('.footer-price').innerText(),
+    ];
+    const beforeAdding = await placed();
+    await frame.getByRole('button', { name: 'Add to cart', exact: true }).press('Enter');
     await page.waitForFunction(() => Reflect.get(window, 'appliedCloses') === 1);
+    const opening = frame.getByRole('button', { name: 'Opening cart…', exact: true });
+    await opening.waitFor();
+    assert.deepEqual(await placed(), beforeAdding, 'the footer stays as it was while the cart opens');
+    assert.equal(await opening.getAttribute('aria-disabled'), 'true');
+    assert.equal(await opening.evaluate((button) => button === document.activeElement), true, 'the focus stays');
+    assert.equal(await (await footer.locator('[aria-live]').textContent())?.trim(), 'Added. Opening cart…');
+    assert.equal(await frame.getByRole('button', { name: 'Previous step', exact: true }).isDisabled(), true);
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => Reflect.get(window, 'appliedCloses')), 1, 'it opens by itself');
     await page.evaluate(() => {
       const element = document.querySelector('iframe')!;
       const attempt = Reflect.get(window, 'writes')[1];
@@ -277,18 +294,17 @@ for (const engine of [chromium, firefox]) {
     );
     assert.equal(await frame.locator('.app').isVisible(), true);
     const fallback = frame.getByRole('button', { name: 'View cart', exact: true });
+    await fallback.waitFor();
+    assert.deepEqual(await placed(), beforeAdding, 'the way to go by hand takes the place of the same button');
     assert.equal(await fallback.isEnabled(), true);
+    assert.equal(await fallback.evaluate((button) => button === document.activeElement), true);
+    await frame.getByRole('button', { name: 'Close customizer', exact: true }).focus();
     for (let tab = 0; tab < 20 && !(await fallback.evaluate((button) => button === document.activeElement)); tab++)
       await page.keyboard.press('Tab');
     assert.equal(
       await fallback.evaluate((button) => button === document.activeElement && !button.closest('[inert]')),
       true,
     );
-    await page.evaluate(() => {
-      const frame = document.querySelector('iframe');
-      const completion = frame?.contentDocument?.querySelector('.panel-footer [role=status]');
-      if (!completion || !frame) throw new Error('Inline completion missing');
-    });
     assert.equal(await frame.getByRole('button', { name: 'Add to cart', exact: true }).count(), 0);
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => Reflect.get(window, 'appliedCloses') === 2);

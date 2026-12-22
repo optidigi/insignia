@@ -469,12 +469,15 @@ test('a refused artwork tells the merchant which limit it broke, and the next fi
 });
 
 test('a preview outage after upload keeps the completed upload for retry and does not offer it for attachment', {
-  timeout: 20000,
+  timeout: 30000,
 }, async (t) => {
   const { page, storage, asset, attach, image, attachable, choose } = await openUploader(t);
   storage.preview = 'outage';
   await choose('logo.svg');
-  await page.getByText('Artwork upload could not be completed. Try again.', { exact: true }).waitFor();
+  // The preview is asked for three times, with 2 and 5 seconds between.
+  await page
+    .getByText('Artwork upload could not be completed. Try again.', { exact: true })
+    .waitFor({ timeout: 15_000 });
   assert.equal(await image.count(), 0);
   assert.equal(await attachable(), false);
   storage.preview = 'ok';

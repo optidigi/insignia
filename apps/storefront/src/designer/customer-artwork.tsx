@@ -11,6 +11,8 @@ import type { DesignerPorts } from '../../../../frontend/designer/src/runtime';
 import { createArtworkUpload } from '../../../web/src/islands/artwork-upload';
 
 async function request<T>(capability: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
+  // Without its own limit a stalled request would never end, and so never be tried again.
+  const limit = AbortSignal.timeout(15000);
   const response = await fetch('/api/customer-artwork/v1', {
     method: 'POST',
     credentials: 'omit',
@@ -18,7 +20,7 @@ async function request<T>(capability: string, body: Record<string, unknown>, sig
     redirect: 'error',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${capability}` },
     body: JSON.stringify(body),
-    signal: signal ?? AbortSignal.timeout(15000),
+    signal: signal ? AbortSignal.any([signal, limit]) : limit,
   });
   if (!response.ok) throw Object.assign(new Error('Customer artwork unavailable'), { status: response.status });
   return (await response.json()) as T;

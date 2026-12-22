@@ -1,4 +1,13 @@
-import { ARTWORK_MAX_BYTES, artworkUploadMime } from '@insignia/contracts';
+import { ARTWORK_MAX_BYTES, ARTWORK_UPLOAD_LINK_MS, artworkUploadMime } from '@insignia/contracts';
+import { putWhileMoving, type StoragePut } from './storage-put.ts';
+
+/** The waits before the second and the third try of a request that got no usable answer. */
+const RETRY_WAITS_MS = [2_000, 5_000];
+/** No answer at all, or a server failure. Any other answer is a decision that another try would not change. */
+function unanswered(error: unknown): boolean {
+  const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined;
+  return typeof status !== 'number' || status >= 500;
+}
 
 export type ArtworkPreview = {
   assetId: string;
@@ -82,10 +91,9 @@ export function createArtworkUpload(input: {
   includeStatusPreview?: boolean;
   /** Storage has the file: from here `resume` can finish the upload without sending it again. */
   onPending?: (asset: ArtworkSelection) => void;
-  put?: typeof fetch;
+  put?: StoragePut;
   pause?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }) {
-  const put = input.put ?? fetch;
   const pause =
     input.pause ??
     ((ms, signal) =>
@@ -101,6 +109,51 @@ export function createArtworkUpload(input: {
         signal?.addEventListener('abort', abort, { once: true });
         if (signal?.aborted) abort();
       }));
+  /** `input.api`, tried again when no answer came. For requests that may safely arrive twice. */
+  async function api(path: string, init: RequestInit = {}): Promise<unknown> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await input.api(path, init);
+      } catch (error) {
+        const wait = RETRY_WAITS_MS[attempt];
+        if (wait === undefined || init.signal?.aborted || !unanswered(error)) throw error;
+        await pause(wait, init.signal ?? undefined);
+      }
+    }
+  }
+  function complete(assetId: string, signal?: AbortSignal) {
+    return input.api(`/api/artwork/${assetId}/complete`, {
+      method: 'POST',
+      // Empty JSON API requests must not be classified as form submissions behind HTTPS proxies.
+      headers: { 'Content-Type': 'application/json' },
+      signal,
+    });
+  }
+  /**
+   * Stores the file, again after a stalled or dropped connection. The link only writes this asset's own key, with this
+   * type and length, and may be used again while it is valid: a file that did arrive is overwritten with itself.
+   */
+  async function store(upload: { url: string; headers: Record<string, string> }, file: File, signal?: AbortSignal) {
+    const link = new AbortController();
+    const expiry = setTimeout(() => link.abort(), ARTWORK_UPLOAD_LINK_MS);
+    const usable = signal ? AbortSignal.any([signal, link.signal]) : link.signal;
+    try {
+      for (let attempt = 0; ; attempt++) {
+        // The storage request carries only its signed headers, never the Admin bearer or cookies.
+        const status = await putWhileMoving(upload.url, upload.headers, file, usable, input.put).catch(() => undefined);
+        if (status !== undefined && status >= 200 && status < 300) return;
+        const wait = RETRY_WAITS_MS[attempt];
+        const refused = status !== undefined && status < 500 && status !== 408 && status !== 429;
+        if (usable.aborted || wait === undefined || refused) break;
+        await pause(wait, usable).catch(() => {});
+        if (usable.aborted) break;
+      }
+    } finally {
+      clearTimeout(expiry);
+    }
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    throw new ArtworkUploadError('upload-failed');
+  }
   function parsePreview(value: unknown, assetId: string, assetExpiresAt: string): ArtworkPreview {
     const preview = object(value);
     if (
@@ -132,8 +185,13 @@ export function createArtworkUpload(input: {
       assetExpiresAt,
     };
   }
-  async function readPreview(assetId: string, assetExpiresAt: string, signal?: AbortSignal): Promise<ArtworkPreview> {
-    const preview = await input.api(`/api/artwork/${assetId}/preview`, { signal });
+  async function readPreview(
+    assetId: string,
+    assetExpiresAt: string,
+    signal?: AbortSignal,
+    read: JsonApi = input.api,
+  ): Promise<ArtworkPreview> {
+    const preview = await read(`/api/artwork/${assetId}/preview`, { signal });
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     return parsePreview(preview, assetId, assetExpiresAt);
   }
@@ -142,13 +200,14 @@ export function createArtworkUpload(input: {
     onState: (state: ArtworkUploadProgress) => void,
     signal?: AbortSignal,
   ): Promise<ArtworkPreview> {
-    let completionAttempted = false;
+    let completed = false;
+    let lost = 0;
     let waitedMs = 0;
     const statusPath = `/api/artwork/${asset.assetId}/status${input.includeStatusPreview ? '?includePreview=1' : ''}`;
     while (waitedMs < 240000) {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
       if (Date.parse(asset.assetExpiresAt) <= Date.now()) throw new ArtworkUploadError('expired', 410);
-      const status = statusResponse(await input.api(statusPath, { signal }));
+      const status = statusResponse(await api(statusPath, { signal }));
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
       if (status.state === 'REJECTED')
         throw new ArtworkUploadError(
@@ -171,18 +230,17 @@ export function createArtworkUpload(input: {
             // A stale or invalid descriptor can be refreshed through the existing route.
           }
         }
-        return readPreview(asset.assetId, status.expiresAt, signal);
+        return readPreview(asset.assetId, status.expiresAt, signal, api);
       }
       if (!['UPLOADING', 'QUEUED', 'INSPECTING', 'PROMOTING'].includes(status.state)) throw invalidResponse();
-      if (status.state === 'UPLOADING' && !completionAttempted) {
-        completionAttempted = true;
-        await input.api(`/api/artwork/${asset.assetId}/complete`, {
-          method: 'POST',
-          // Empty JSON API requests must not be classified as form submissions behind HTTPS proxies.
-          headers: { 'Content-Type': 'application/json' },
-          signal,
-        });
-      }
+      if (status.state === 'UPLOADING' && !completed)
+        try {
+          await complete(asset.assetId, signal);
+          completed = true;
+        } catch (error) {
+          // The next status tells whether it did arrive.
+          if (!unanswered(error) || ++lost > RETRY_WAITS_MS.length) throw error;
+        }
       onState('processing');
       // Typical verified uploads finish within this short window. Keep discovery
       // latency bounded without turning a slow inspection into sustained fast polling.
@@ -219,7 +277,7 @@ export function createArtworkUpload(input: {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
       onState('allocating');
       const admitted = admissionResponse(
-        await input.api('/api/artwork', {
+        await api('/api/artwork', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ contentType, byteLength: file.size }),
@@ -227,27 +285,13 @@ export function createArtworkUpload(input: {
         }),
       );
       onState('uploading');
-      const deadline = AbortSignal.timeout(30_000);
-      const uploadSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
-      // The storage request carries only its signed headers, never the Admin bearer or cookies.
-      const response = await put(admitted.upload.url, {
-        method: 'PUT',
-        headers: admitted.upload.headers,
-        body: file,
-        credentials: 'omit',
-        redirect: 'error',
-        signal: uploadSignal,
-      });
-      if (!response.ok) throw new ArtworkUploadError('upload-failed');
-      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      await store(admitted.upload, file, signal);
       const asset = { assetId: admitted.assetId, assetExpiresAt: admitted.expiresAt };
       input.onPending?.(asset);
       onState('processing');
-      await input.api(`/api/artwork/${admitted.assetId}/complete`, {
-        method: 'POST',
-        // Empty JSON API requests must not be classified as form submissions behind HTTPS proxies.
-        headers: { 'Content-Type': 'application/json' },
-        signal,
+      await complete(asset.assetId, signal).catch((error) => {
+        // The status tells whether it did arrive, and it is sent again if not.
+        if (!unanswered(error)) throw error;
       });
       return awaitPending(asset, onState, signal);
     },

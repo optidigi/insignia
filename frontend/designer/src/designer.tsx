@@ -65,6 +65,9 @@ import { useCustomerLanguage } from './use-customer-language';
 import { usePhotoSizes } from './use-photo-sizes';
 import { type ValidationIssue, ValidationSummary } from './validation-summary';
 
+/** How long the cart may take to open by itself before the buyer is offered to open it. */
+const CART_OPENING_MS = 4_000;
+
 export interface ClosedDesignerProps {
   completion: CartReceipt | null;
   hasDraft: boolean;
@@ -448,7 +451,9 @@ function DesignerSession({
   useLayoutEffect(() => {
     if (observedCartLine) dispatch({ type: 'cart-line-observed', design: observedCartLine.design });
   }, [observedCartLine]);
-  const quoteReview = incomingQuoteReview?.intentId === runtime.reviewIntentId ? incomingQuoteReview : undefined;
+  // Once applied, the design counts as edited from the cart, which is another intent: its quote stays while the cart opens.
+  const quoteReview =
+    workflow.completion || incomingQuoteReview?.intentId === runtime.reviewIntentId ? incomingQuoteReview : undefined;
   const [, expirePresentation] = useState(0);
   // An expired displayed proposal keeps its total and Add: the cart port re-proposes on Add and
   // continues in the same click only for an unchanged material hash (owner decision, 10 Nov 2026).
@@ -1066,6 +1071,14 @@ function DesignerSession({
   }
   const sentCompletion = useRef<string | undefined>(undefined);
   const cartCompletion = workflow.completion?.authority === 'shopify' ? workflow.completion : null;
+  // The host opens the cart by itself. When this page is still here after a while, the buyer can do it by hand.
+  const [cartOverdue, setCartOverdue] = useState<string>();
+  const cartOpening = !!cartCompletion && cartOverdue !== cartCompletion.requestId;
+  useEffect(() => {
+    if (!cartCompletion) return;
+    const timer = setTimeout(() => setCartOverdue(cartCompletion.requestId), CART_OPENING_MS);
+    return () => clearTimeout(timer);
+  }, [cartCompletion]);
   // Only the reducer's matching applied receipt can close the host session.
   useLayoutEffect(() => {
     if (!workflow.completion) return;
@@ -2128,135 +2141,144 @@ function DesignerSession({
             </section>
             {!artworkOnly && (prints.length > 0 || step > 0) && (
               <footer className="panel-footer">
-                {cartCompletion && (
-                  <div role="status">
-                    <h2>{t('customer:chrome.added')}</h2>
-                    <p>{t('customer:chrome.openingCart')}</p>
-                    <button
-                      type="button"
-                      className="primary-button"
-                      onClick={() => onCartCompletion?.(cartCompletion, false)}
-                    >
-                      {t('customer:chrome.viewCart')}
-                    </button>
+                <LiveMessage
+                  event={workflow.commit}
+                  text={
+                    cartCompletion
+                      ? cartOpening
+                        ? [
+                            ...(cartCompletion.operation === 'added' ? [`${t('customer:chrome.added')}.`] : []),
+                            t('customer:chrome.openingCart'),
+                          ].join(' ')
+                        : t('customer:chrome.viewCart')
+                      : reviewUpdated
+                        ? t('customer:review.updated')
+                        : ''
+                  }
+                />
+                {reviewUpdated && <p className="review-updated">{t('customer:review.updated')}</p>}
+                {failureView && (
+                  <div className="cart-submit-error" role="alert">
+                    <IconAlertTriangle size={18} />
+                    <span id="cart-failure">{failureView.detail || message(failureView.message)}</span>
                   </div>
                 )}
-                {!cartCompletion && (
-                  <>
-                    <LiveMessage event={workflow.commit} text={reviewUpdated ? t('customer:review.updated') : ''} />
-                    {reviewUpdated && <p className="review-updated">{t('customer:review.updated')}</p>}
-                    {failureView && (
-                      <div className="cart-submit-error" role="alert">
-                        <IconAlertTriangle size={18} />
-                        <span id="cart-failure">{failureView.detail || message(failureView.message)}</span>
-                      </div>
-                    )}
-                    {validationIssues.length > 0 && (
-                      <button type="button" className="validation-return" onClick={showValidation}>
-                        {t('customer:validation.issueCount', {
-                          count: validationIssues.length,
-                        })}
-                      </button>
-                    )}
-                    <div className="footer-price">
-                      {/* Until the whole-cart review arrives, the local count may omit retained cart designs. */}
-                      <span
-                        {...(step === 2 && !quoteReview && quoteStatus === 'loading'
-                          ? { 'data-pending': '', 'aria-hidden': true }
-                          : {})}
-                      >
-                        {qty
-                          ? t(
-                              'customer:quantities.quantityCount',
-                              itemCount(step === 2 && quoteReview ? quoteReview.customizedQuantity : qty, formatLocale),
-                            )
-                          : t(variantPricesDiffer ? 'customer:chrome.perItemFrom' : 'customer:chrome.perItem')}
-                      </span>
-                      <strong>
-                        {step === 2 && quoteStatus
-                          ? t(
-                              quoteStatus === 'unavailable'
-                                ? 'common:summary.unavailable'
-                                : 'customer:chrome.calculatingQuote',
-                            )
-                          : step === 2 && quoteReview
-                            ? quoteReview.totalMinor !== undefined
-                              ? reviewMoney(quoteReview, quoteReview.totalMinor, moneyLocale)
-                              : t('common:summary.unavailable')
-                            : money(qty ? (hasQuantityErrors ? unit * qty : totalPrice(prints, quantities)) : unit)}
-                      </strong>
-                    </div>
-                    {quoteBreakdown && quoteReview && (
-                      <dl className="review-costs footer-quote-breakdown">
-                        <div>
-                          <dt>{t('customer:review.items')}</dt>
-                          <dd>
-                            <bdi>{reviewMoney(quoteReview, quoteBreakdown.base, moneyLocale)}</bdi>
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>{t('customer:review.customizationPrice')}</dt>
-                          <dd>
-                            <bdi>{reviewMoney(quoteReview, quoteBreakdown.customization, moneyLocale)}</bdi>
-                          </dd>
-                        </div>
-                      </dl>
-                    )}
-                    <div className="footer-buttons">
-                      {step > 0 && (
-                        <button
-                          type="button"
-                          className="back-button"
-                          aria-label={t('customer:steps.previousStep')}
-                          disabled={workflow.commit.kind === 'pending'}
-                          onClick={() => changeStep({ type: 'step-selected', step: step === 2 ? 1 : 0 })}
-                        >
-                          <IconArrowLeft size={19} />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        ref={footerRef}
-                        className={`primary-button ${step === 2 ? 'cart-button' : ''}`}
-                        disabled={
-                          footerBusy ||
-                          (step === 2 &&
-                            !!ports.review &&
-                            (!editing || unappliedDraft) &&
-                            !runtime.prepared &&
-                            !quoteExpired &&
-                            !failureView) ||
-                          (step === 1 && !quantitiesLayout.cells.some((cell) => cell.available)) ||
-                          // Retry waits for the server's Retry-After; the runtime's timer releases it.
-                          (step === 2 && !!failureView?.waiting)
-                        }
-                        aria-busy={footerBusy}
-                        // The focus this button gets back would cut the alert short, so the button says the cause too.
-                        aria-describedby={failureView ? 'cart-failure' : undefined}
-                        onClick={() => {
-                          footerPressed.current = step === 2;
-                          if (step !== 2) goNext();
-                          else (failureAction?.run ?? (editing && !unappliedDraft ? returnToProduct : addToCart))();
-                        }}
-                      >
-                        {footerBusy
-                          ? workflow.commit.kind === 'preparing'
-                            ? t('customer:chrome.preparingQuote')
-                            : editing
-                              ? t('customer:steps.updatingCart')
-                              : t('customer:steps.addingToCart')
-                          : failureAction
-                            ? failureAction.label
-                            : step === 0
-                              ? t('customer:steps.chooseQuantities')
-                              : step === 1
-                                ? t('customer:steps.review')
-                                : addLabel}
-                        {step === 2 && (failureAction?.cart ?? true) && <IconShoppingCart size={18} />}
-                      </button>
-                    </div>
-                  </>
+                {validationIssues.length > 0 && (
+                  <button type="button" className="validation-return" onClick={showValidation}>
+                    {t('customer:validation.issueCount', {
+                      count: validationIssues.length,
+                    })}
+                  </button>
                 )}
+                <div className="footer-price">
+                  {/* Until the whole-cart review arrives, the local count may omit retained cart designs. */}
+                  <span
+                    {...(step === 2 && !quoteReview && quoteStatus === 'loading'
+                      ? { 'data-pending': '', 'aria-hidden': true }
+                      : {})}
+                  >
+                    {qty
+                      ? t(
+                          'customer:quantities.quantityCount',
+                          itemCount(step === 2 && quoteReview ? quoteReview.customizedQuantity : qty, formatLocale),
+                        )
+                      : t(variantPricesDiffer ? 'customer:chrome.perItemFrom' : 'customer:chrome.perItem')}
+                  </span>
+                  <strong>
+                    {step === 2 && quoteStatus
+                      ? t(
+                          quoteStatus === 'unavailable'
+                            ? 'common:summary.unavailable'
+                            : 'customer:chrome.calculatingQuote',
+                        )
+                      : step === 2 && quoteReview
+                        ? quoteReview.totalMinor !== undefined
+                          ? reviewMoney(quoteReview, quoteReview.totalMinor, moneyLocale)
+                          : t('common:summary.unavailable')
+                        : money(qty ? (hasQuantityErrors ? unit * qty : totalPrice(prints, quantities)) : unit)}
+                  </strong>
+                </div>
+                {quoteBreakdown && quoteReview && (
+                  <dl className="review-costs footer-quote-breakdown">
+                    <div>
+                      <dt>{t('customer:review.items')}</dt>
+                      <dd>
+                        <bdi>{reviewMoney(quoteReview, quoteBreakdown.base, moneyLocale)}</bdi>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('customer:review.customizationPrice')}</dt>
+                      <dd>
+                        <bdi>{reviewMoney(quoteReview, quoteBreakdown.customization, moneyLocale)}</bdi>
+                      </dd>
+                    </div>
+                  </dl>
+                )}
+                <div className="footer-buttons">
+                  {step > 0 && (
+                    <button
+                      type="button"
+                      className="back-button"
+                      aria-label={t('customer:steps.previousStep')}
+                      disabled={workflow.commit.kind === 'pending' || !!cartCompletion}
+                      onClick={() => changeStep({ type: 'step-selected', step: step === 2 ? 1 : 0 })}
+                    >
+                      <IconArrowLeft size={19} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    ref={footerRef}
+                    className={`primary-button ${step === 2 ? 'cart-button' : ''}`}
+                    disabled={
+                      footerBusy ||
+                      (step === 2 &&
+                        !!ports.review &&
+                        (!editing || unappliedDraft) &&
+                        !runtime.prepared &&
+                        !quoteExpired &&
+                        !failureView) ||
+                      (step === 1 && !quantitiesLayout.cells.some((cell) => cell.available)) ||
+                      // Retry waits for the server's Retry-After; the runtime's timer releases it.
+                      (step === 2 && !!failureView?.waiting)
+                    }
+                    aria-busy={footerBusy}
+                    // Not `disabled`, which would drop the focus while the cart opens.
+                    aria-disabled={cartOpening || undefined}
+                    // The focus this button gets back would cut the alert short, so the button says the cause too.
+                    aria-describedby={failureView ? 'cart-failure' : undefined}
+                    onClick={() => {
+                      if (cartCompletion) {
+                        if (!cartOpening) onCartCompletion?.(cartCompletion, false);
+                        return;
+                      }
+                      footerPressed.current = step === 2;
+                      if (step !== 2) goNext();
+                      else (failureAction?.run ?? (editing && !unappliedDraft ? returnToProduct : addToCart))();
+                    }}
+                  >
+                    {cartCompletion
+                      ? t(cartOpening ? 'customer:chrome.openingCart' : 'customer:chrome.viewCart')
+                      : footerBusy
+                        ? workflow.commit.kind === 'preparing'
+                          ? t('customer:chrome.preparingQuote')
+                          : editing
+                            ? t('customer:steps.updatingCart')
+                            : t('customer:steps.addingToCart')
+                        : failureAction
+                          ? failureAction.label
+                          : step === 0
+                            ? t('customer:steps.chooseQuantities')
+                            : step === 1
+                              ? t('customer:steps.review')
+                              : addLabel}
+                    {cartOpening ? (
+                      <IconCheck size={18} />
+                    ) : (
+                      step === 2 && (failureAction?.cart ?? true) && <IconShoppingCart size={18} />
+                    )}
+                  </button>
+                </div>
               </footer>
             )}
           </section>
