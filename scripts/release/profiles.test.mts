@@ -101,11 +101,21 @@ const RELEASED_FUNCTION_BUILDS: Record<string, Pick<typeof CURRENT_FUNCTION_BUIL
       wasmSha256: '3a24cc73fba63d8f3d370297f271dc68d4812158ab2dd49caa78ecd5c25892bf',
     },
   },
+  '34019d1b5a61d9e2c9344bba45c21f5510c5d131': {
+    transform: {
+      inputQuerySha256: 'b2839750c8c3c5eb324abe77b89a276aea0f96d852e09d2b8e6be5d79f1e3520',
+      wasmSha256: '537854cac5f933e52ac5eeda66c2913eec387305083dcc4e9114f412d1642bec',
+    },
+    validation: {
+      inputQuerySha256: 'a2adb4d16d6be035cec3bf3f3891274660210e3492093af13bff3ae3dd91f208',
+      wasmSha256: '89df9ffa827a79a183ec8ac43921a6638e0bbe4c489eaef336b8bc14e595ab5b',
+    },
+  },
 };
 
 test('no profile signs header flags that its Function build refuses', () => {
   // Header flags 1 and then 3 (docs/architecture/CART-LINE-V3.md) came after these builds.
-  const reads: Record<string, number> = { '75db1b4c': 0, '353d1b8e': 0, '4d16bfb6': 0, ec2dcfc3: 1 };
+  const reads: Record<string, number> = { '75db1b4c': 0, '353d1b8e': 0, '4d16bfb6': 0, ec2dcfc3: 1, '34019d1b': 3 };
   for (const { name, functionsSourceCommit, maxLineFlags } of RUNTIME_RELEASE_PROFILES) {
     const highest = reads[functionsSourceCommit.slice(0, 8)];
     assert.ok(highest !== undefined, `${name}: add what its Function build reads`);

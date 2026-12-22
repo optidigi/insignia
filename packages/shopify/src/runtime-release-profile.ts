@@ -38,7 +38,7 @@ interface ReleaseProfileEntry {
   readonly admitsPurchases: boolean;
   /** The highest header flags its Functions read (docs/architecture/CART-LINE-V3.md), so the server may sign them:
    * 1 signs each garment's own price, 3 also a company's prices for its location. Older Functions refuse such a cart.
-   * Not 3 before the live check with an order submitted as a draft has passed (implementation plan §5.3, "Company buyers"). */
+   * In production not 3 before the live check with an order submitted as a draft has passed (implementation plan §5.3, "Company buyers"). */
   readonly maxLineFlags: 0 | 1 | 3;
 }
 /** The running and the rollback release of each environment. Older images carry their own list. To register a release,
@@ -61,20 +61,20 @@ const entries = [
     maxLineFlags: 0,
   },
   {
+    name: 'staging-insignia-staging-19-ddbc1f15',
+    activeVersionRef: '1307594915841',
+    functionsSourceCommit: '34019d1b5a61d9e2c9344bba45c21f5510c5d131',
+    app: SHOPIFY_APPS.staging,
+    admitsPurchases: true,
+    maxLineFlags: 3,
+  },
+  {
     name: 'staging-insignia-staging-18-6ebaa6b5',
     activeVersionRef: '1307039531009',
     functionsSourceCommit: 'ec2dcfc3705a5641e91975152cbe4e542a9bcdbc',
     app: SHOPIFY_APPS.staging,
     admitsPurchases: true,
     maxLineFlags: 1,
-  },
-  {
-    name: 'staging-insignia-staging-17-4d16bfb6',
-    activeVersionRef: '1306415235073',
-    functionsSourceCommit: '4d16bfb64c5e5d8bc631653049c20f490f73d739',
-    app: SHOPIFY_APPS.staging,
-    admitsPurchases: true,
-    maxLineFlags: 0,
   },
 ] as const satisfies readonly ReleaseProfileEntry[];
 export type RuntimeReleaseProfileName = (typeof entries)[number]['name'];

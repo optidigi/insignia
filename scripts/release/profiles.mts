@@ -44,8 +44,9 @@ const targetModules = (transform: string, validation: string) => ({
 /** The Wasm the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI Functions suite) fails
  * when the rebuilt Wasm differs. Change it only with a reviewed new build. This one reads header flags 3: a set signed at
  * a company's own garment prices, for its Shopify location only (#1228, docs/architecture/CART-LINE-V3.md). Both input
- * queries ask for that location. No app version runs it yet, so it names no source commit. */
+ * queries ask for that location. Merged as 34019d1b (#1259); Staging 19 is the first release that ships it. */
 export const CURRENT_FUNCTION_BUILD = {
+  sourceCommit: '34019d1b5a61d9e2c9344bba45c21f5510c5d131',
   /** Its extensions' `api_version`. */
   apiVersion: '2026-10' as const,
   transform: {
@@ -70,20 +71,6 @@ const BASE_PRICE_BUILD = {
   validation: {
     inputQuerySha256: '0d9db52b381ade3c5bfd6afb864e76b0c15b9bcc6c30d64ee196a49a29aa96f5',
     wasmSha256: '3a24cc73fba63d8f3d370297f271dc68d4812158ab2dd49caa78ecd5c25892bf',
-  },
-};
-/** Only changes a refusal text: a product that must be customized but was added plain gets its own, merged as 4d16bfb6
- * (#1241). Staging 17 is the first release that ships it. */
-const REQUIRED_PRODUCT_TEXT_BUILD = {
-  sourceCommit: '4d16bfb64c5e5d8bc631653049c20f490f73d739',
-  apiVersion: '2026-10' as const,
-  transform: {
-    inputQuerySha256: 'cabeeee0ec266246d60ee9ceca2a77e8354067785fa40061cbf4d434aec8fe8a',
-    wasmSha256: '175cdb40550b942c865322afa3a7ffd8cbef0f01d8e18dd5efa8738c6765ad78',
-  },
-  validation: {
-    inputQuerySha256: '0d9db52b381ade3c5bfd6afb864e76b0c15b9bcc6c30d64ee196a49a29aa96f5',
-    wasmSha256: '4bae948461efd4f3daaed8c29dead30b808dd50617752b8e891429eeb6b65d97',
   },
 };
 /** Accepts a split signed cart line (owner decision, 21 December 2026; docs/architecture/CART-LINE-V3.md), merged as
@@ -112,15 +99,15 @@ const functionBuilds = [
   {
     app: SHOPIFY_APPS.staging,
     functions: {
-      ...BASE_PRICE_BUILD,
-      targetModules: targetModules('2cd55e55-6f43-4c67-872b-af38b866ba41', '4612a500-669b-455a-95a8-4fa2224536a8'),
+      ...CURRENT_FUNCTION_BUILD,
+      targetModules: targetModules('1a85c81b-2c5d-40fc-8f7b-d851f0e06d1e', '352cc8f5-61b8-4889-8259-7c3a619c4528'),
     },
   },
   {
     app: SHOPIFY_APPS.staging,
     functions: {
-      ...REQUIRED_PRODUCT_TEXT_BUILD,
-      targetModules: targetModules('d29ee1fc-6f65-4b8d-922d-09e9da090590', 'df8841fb-9c17-4a6e-b05f-7f551809d4b3'),
+      ...BASE_PRICE_BUILD,
+      targetModules: targetModules('2cd55e55-6f43-4c67-872b-af38b866ba41', '4612a500-669b-455a-95a8-4fa2224536a8'),
     },
   },
 ];
