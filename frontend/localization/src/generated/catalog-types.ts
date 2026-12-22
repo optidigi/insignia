@@ -59,6 +59,9 @@ export interface AdminMessageTable {
   'admin-shell:ordersTableSkeleton.loadingOrders': object;
   'admin-shell:ordersTableSkeleton.order': object;
   'admin-shell:pageTitle': { title: string };
+  'admin-shell:priceField.range': { formattedMaximum: string };
+  'admin-shell:priceField.twoMeanings': { enteredPrice: string; formattedDecimal: string; formattedWhole: string };
+  'admin-shell:priceField.wholeRange': { formattedMaximum: string };
   'admin-shell:productsTableSkeleton.configuration': object;
   'admin-shell:productsTableSkeleton.loadingProducts': object;
   'admin-shell:productsTableSkeleton.methods': object;
@@ -616,7 +619,6 @@ export interface AdminMessageTable {
   'editor:placementMethodManager.notOffered': object;
   'editor:placementMethodManager.perSize': object;
   'editor:placementMethodManager.priceForSize': { sizeName: string };
-  'editor:placementMethodManager.priceInvalid': object;
   'editor:placementMethodManager.pricePerPlacementPerGarment': object;
   'editor:placementMethodManager.pricesForMethod': { methodName: string };
   'editor:placementMethodManager.priceStates.free': object;
@@ -1764,7 +1766,6 @@ export interface AdminMessageTable {
   'methods:workflow.copy.manualAssignmentDescription': object;
   'methods:workflow.copy.nameRequired': object;
   'methods:workflow.copy.needsSetupCount': { count: number; formattedCount: string };
-  'methods:workflow.copy.priceRequired': { formattedMaximum: string };
   'methods:workflow.copy.productPageRange': { first: string; formattedCount: string; last: string };
   'methods:workflow.copy.productPricingDescription': object;
   'methods:workflow.copy.productSpecificDescription': object;

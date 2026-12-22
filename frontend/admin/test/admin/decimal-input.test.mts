@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createAdminTranslator } from '@insignia/ui-localization/admin';
 import {
   canonicalPriceText,
   currencyPrefix,
   formatPrice,
   parsePrice,
+  priceProblem,
+  shownPriceText,
+  typedPriceText,
 } from '../../src/methods/method-workflow-prices.mts';
+import { priceProblemText } from '../../src/methods/price-problem.ts';
 import {
   canonicalDecimalText,
   localizedDecimalText,
@@ -123,6 +128,60 @@ test('a shown price uses the same decimal separator as the formatted price besid
           formatPrice(1234n, locale, currency).includes(localizedDecimalText('12.34', locale, currency)),
           `${currency} in ${locale}`,
         );
+    }
+});
+
+test('with three decimals, a price that can mean two amounts is refused in every admin language', () => {
+  for (const [locale, own, other] of [
+    ['en', '.', ','],
+    ['nl', ',', '.'],
+    ['de', ',', '.'],
+    ['fr', ',', '.'],
+    ['es', ',', '.'],
+    ['it', ',', '.'],
+  ] as const)
+    for (const currency of ['IQD', 'KWD']) {
+      const name = `${currency} in ${locale}`;
+      const typed = (text: string) => typedPriceText(text, currency, locale);
+      assert.equal(typed(`1${own}500`), '1.500', name);
+      assert.equal(typed(`1${other}5`), '1.500', name);
+      assert.equal(typed('1500'), '1500.000', name);
+
+      const refused = typed(`1${other}500`);
+      assert.equal(minor(refused, currency), null, name);
+      assert.equal(canonicalPriceText(refused, currency), refused, 'Saving never turns it into a price');
+      assert.equal(shownPriceText(refused, currency, locale), `1${other}500`, 'The field keeps the typed text');
+      const problem = priceProblem(refused, currency, locale);
+      assert.deepEqual(
+        problem,
+        { kind: 'two-meanings', enteredPrice: `1${other}500`, formattedWhole: '1500', formattedDecimal: `1${own}500` },
+        name,
+      );
+      const words = priceProblemText(refused, currency, { ...createAdminTranslator(locale), formatLocale: locale });
+      for (const amount of [`1${other}500`, '1500', `1${own}500`]) assert.ok(words?.includes(amount), words);
+      assert.equal(minor(typed('1500'), currency), 1_500_000n);
+
+      // What the field shows for a stored price is never refused when it is typed again.
+      for (const stored of ['0.005', '1.500', '1500.000'])
+        assert.equal(typed(shownPriceText(stored, currency, locale)), stored, name);
+    }
+  assert.equal(typedPriceText('1,500', 'USD', 'en'), '1,500', 'Two decimals: too many digits, as before');
+  assert.equal(priceProblem('1,500', 'USD', 'en')?.kind, 'range');
+});
+
+test('the highest price a message names can be typed as it is written', () => {
+  for (const locale of ['en', 'nl', 'de', 'fr', 'es', 'it'])
+    for (const [currency, kind] of [
+      ['EUR', 'range'],
+      ['JPY', 'whole-range'],
+      ['KWD', 'range'],
+    ] as const) {
+      const problem = priceProblem('abc', currency, locale);
+      assert.ok(problem && problem.kind !== 'two-meanings');
+      assert.equal(problem.kind, kind);
+      const words = priceProblemText('abc', currency, { ...createAdminTranslator(locale), formatLocale: locale });
+      assert.ok(words?.includes(problem.formattedMaximum), words);
+      assert.equal(minor(typedPriceText(problem.formattedMaximum, currency, locale), currency), 99_999_999_999n);
     }
 });
 

@@ -40,12 +40,13 @@ export const MAX_PRICE_MINOR = 99_999_999_999n;
 
 /**
  * A merchant's price as exact minor units, or null when it is not a price in this currency: more decimals than the
- * currency has, above the maximum, or not a plain number. Never rounded. "." and "," both separate decimals.
+ * currency has, above the maximum, or not a plain number. Never rounded. "." and "," both separate decimals, but
+ * "1,500" with three decimals is refused: it can also mean 1500, and stored text always has ".".
  */
 export function parsePriceMinor(text: string, currency: string): bigint | null {
   const exponent = currencyExponent(currency);
-  const match = /^(0|[1-9][0-9]{0,10})(?:[.,]([0-9]{1,3}))?$/.exec(text.trim());
-  const fraction = match?.[2] ?? '';
+  const match = /^(0|[1-9][0-9]{0,10})(?:(?:[.,]([0-9]{1,2}))|\.([0-9]{3}))?$/.exec(text.trim());
+  const fraction = match?.[2] ?? match?.[3] ?? '';
   if (exponent === undefined || !match?.[1] || fraction.length > exponent) return null;
   const minor = BigInt(match[1] + fraction.padEnd(exponent, '0'));
   return minor <= MAX_PRICE_MINOR ? minor : null;

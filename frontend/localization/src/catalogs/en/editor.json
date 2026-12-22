@@ -559,8 +559,7 @@
     "freePriceDetails": "Enter 0 for free decoration.",
     "unnamedSize": "Unnamed size",
     "priceForSize": "Price for {{sizeName}}",
-    "sizeFallback": "size",
-    "priceInvalid": "Enter a valid nonnegative price."
+    "sizeFallback": "size"
   },
   "placementSetupCopyDialog": {
     "someProductsCanTReceiveThisSetup": "Some products can’t receive this setup",

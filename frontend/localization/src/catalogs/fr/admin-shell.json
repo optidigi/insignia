@@ -144,5 +144,10 @@
     "contactSupport": "Contacter le support",
     "privacy": "Politique de confidentialité",
     "terms": "Conditions d’utilisation"
+  },
+  "priceField": {
+    "range": "Saisissez un prix compris entre 0 et {{formattedMaximum}}, sans séparateur de milliers.",
+    "wholeRange": "Saisissez un nombre entier compris entre 0 et {{formattedMaximum}}, sans décimales ni séparateur de milliers.",
+    "twoMeanings": "« {{enteredPrice}} » peut désigner deux prix. Saisissez {{formattedWhole}} ou {{formattedDecimal}}."
   }
 }

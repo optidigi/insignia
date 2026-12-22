@@ -785,8 +785,7 @@
     "freePriceDetails": "Vul 0 in voor gratis decoratie.",
     "unnamedSize": "Naamloos decoratieformaat",
     "priceForSize": "Prijs voor {{sizeName}}",
-    "sizeFallback": "formaat",
-    "priceInvalid": "Voer een geldige niet-negatieve prijs in."
+    "sizeFallback": "formaat"
   },
   "placementSetupCopyDialog": {
     "someProductsCanTReceiveThisSetup": "Sommige producten kunnen deze configuratie niet overnemen",

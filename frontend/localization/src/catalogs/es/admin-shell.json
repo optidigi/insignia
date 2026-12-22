@@ -144,5 +144,10 @@
     "contactSupport": "Contactar con soporte",
     "privacy": "Política de privacidad",
     "terms": "Términos"
+  },
+  "priceField": {
+    "range": "Introduce un precio entre 0 y {{formattedMaximum}}, sin separadores de miles.",
+    "wholeRange": "Introduce un número entero entre 0 y {{formattedMaximum}}, sin decimales ni separadores de miles.",
+    "twoMeanings": "«{{enteredPrice}}» puede significar dos precios. Introduce {{formattedWhole}} o {{formattedDecimal}}."
   }
 }

@@ -129,7 +129,6 @@
       "duplicateNameError": "Inserisci un nome per la tecnica di massimo 80 caratteri.",
       "duplicateStorageError": "Il browser non è riuscito a salvare questa copia. Riprova.",
       "nameRequired": "Inserisci un nome per la tecnica di massimo 80 caratteri.",
-      "priceRequired": "Inserisci un prezzo da 0 a {{formattedMaximum}}.",
       "duplicateWarning": "Esiste già una tecnica con questo nome. Scegli un nome diverso per aiutare i clienti a distinguerla.",
       "duplicateWarningShort": "Esiste già una tecnica con questo nome. Scegli un nome diverso se i clienti devono distinguerla.",
       "defaultsDescription": "I valori predefiniti vengono copiati quando aggiungi una tecnica a un prodotto. I prezzi dei prodotti esistenti restano invariati.",

@@ -572,7 +572,6 @@
     "unnamedSize": "Taille sans nom",
     "priceForSize": "Prix de {{sizeName}}",
     "sizeFallback": "taille",
-    "priceInvalid": "Saisissez un prix positif ou nul valide.",
     "sizeCoverage_many": "{{priced}} tailles tarifées sur {{total}}",
     "enabledMethods_many": "{{formattedCount}} techniques activées",
     "unavailableMethod_many": "Technique indisponible {{number}}"

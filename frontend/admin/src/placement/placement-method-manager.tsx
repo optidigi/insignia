@@ -3,10 +3,10 @@ import { DecimalField } from '../components/DecimalField.tsx';
 import { availablePlacementMethods, type PlacementMethodCatalog } from '../islands/selected-method-choices.ts';
 import Dialog from '../methods/method-dialog.tsx';
 import { formatPrice, parsePrice } from '../methods/method-workflow-prices.mts';
+import { priceProblemText } from '../methods/price-problem.ts';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import {
   createPlacementMethodManagerState,
-  type PlacementMethodManagerError,
   type PlacementMethodManagerEvent,
   type PlacementMethodNameError,
   placementMethodManagerReducer,
@@ -55,17 +55,6 @@ function nameErrorMessage(reason: PlacementMethodNameError | null, t: ReturnType
   return '';
 }
 
-function managerErrorMessage(
-  reason: PlacementMethodManagerError | null,
-  t: ReturnType<typeof useAdminLocale>['t'],
-): string {
-  return reason === 'price-invalid'
-    ? t('editor:placementMethodManager.priceInvalid')
-    : reason === 'methods-unavailable'
-      ? t('editor:placementMethodManager.methodsUnavailable')
-      : '';
-}
-
 function priceStateMessage(reason: ReturnType<typeof priceState>, t: ReturnType<typeof useAdminLocale>['t']): string {
   if (reason === 'not-offered') return t('editor:placementMethodManager.priceStates.not-offered');
   if (reason === 'price-invalid') return t('editor:placementMethodManager.priceStates.price-invalid');
@@ -103,7 +92,8 @@ export default function PlacementMethodManager({
     editedCells: { sizeId: string; methodId: string }[],
   ): void;
 }) {
-  const { t: translateUi, formatLocale } = useAdminLocale();
+  const locale = useAdminLocale();
+  const { t: translateUi, formatLocale } = locale;
   const initialState = useMemo(
     () =>
       createPlacementMethodManagerState({
@@ -457,7 +447,9 @@ export default function PlacementMethodManager({
               {library !== 'loading' && (
                 <div class="pm-manager__method-list">
                   {unavailableError && (
-                    <s-banner tone="critical">{managerErrorMessage(unavailableError, translateUi)}</s-banner>
+                    <s-banner tone="critical">
+                      {translateUi('editor:placementMethodManager.methodsUnavailable')}
+                    </s-banner>
                   )}
                   {unavailableIds.map((id, index) => (
                     <fieldset class="pm-manager__method" key={id}>
@@ -587,7 +579,7 @@ export default function PlacementMethodManager({
                     currency={currency}
                     label={translateUi('editor:placementMethodManager.pricePerPlacementPerGarment')}
                     value={activeMethod.amount}
-                    error={managerErrorMessage(errors[activeMethod.id] ?? null, translateUi)}
+                    error={errors[activeMethod.id] && priceProblemText(activeMethod.amount, currency, locale)}
                     details={translateUi('editor:placementMethodManager.freePriceDetails')}
                     data-method-price-field
                     data-method-price-invalid={!!errors[activeMethod.id]}
@@ -605,7 +597,7 @@ export default function PlacementMethodManager({
                 draft.sizes.map((size) => {
                   const value = size.prices[screen.methodId] ?? '';
                   const key = `${size.id}:${screen.methodId}`;
-                  const error = managerErrorMessage(errors[key] ?? null, translateUi);
+                  const error = errors[key] && priceProblemText(value, currency, locale);
                   const stateReason = priceState(value, currency);
                   return (
                     <div class="pm-manager__price-row" key={size.id}>

@@ -87,8 +87,8 @@ export async function methodsFixture(
     if (options.loseFirstReply && writes.length === 1) return route.abort('failed');
     return route.fulfill({ status: request.method() === 'POST' ? 201 : 200, json: receipt });
   });
-  async function open(path = '/admin/methods') {
-    await f.page.goto(`${f.base}${path}?locale=en`);
+  async function open(path = '/admin/methods', locale = 'en') {
+    await f.page.goto(`${f.base}${path}?locale=${locale}`);
     await f.page.locator('.method-workflow').waitFor({ state: 'visible' });
     await f.page.waitForFunction(() => document.documentElement.dataset.adminReady === 'true');
   }

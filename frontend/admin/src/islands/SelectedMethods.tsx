@@ -15,7 +15,7 @@ import Dialog from '../methods/method-dialog.tsx';
 import MethodIndex from '../methods/method-index.tsx';
 import { downloadMethodSummary, duplicateConfiguration, methodPreviewLimit } from '../methods/method-management.mts';
 import MethodSummary from '../methods/method-summary.tsx';
-import { canonicalPriceText, formattedMaximumPrice } from '../methods/method-workflow-prices.mts';
+import { canonicalPriceText } from '../methods/method-workflow-prices.mts';
 import {
   confirmMethodNavigation,
   createMethodWorkflowState,
@@ -25,6 +25,7 @@ import {
   methodWorkflowReducer,
   requestMethodNavigation,
 } from '../methods/method-workflow-state.mts';
+import { priceProblemText } from '../methods/price-problem.ts';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { isShopifyBusy } from '../shared/admin-request.ts';
 import { localizedDecimalText } from '../shared/decimal-input.mts';
@@ -703,9 +704,11 @@ export default function SelectedMethods({
                             value={currencyMismatch && !priceCurrencyReviewed ? '' : editor.amount}
                             error={
                               errors.amount
-                                ? t('methods:workflow.copy.priceRequired', {
-                                    formattedMaximum: formattedMaximumPrice(formatLocale, currency),
-                                  })
+                                ? priceProblemText(
+                                    currencyMismatch && !priceCurrencyReviewed ? '' : editor.amount,
+                                    currency,
+                                    { t, formatLocale },
+                                  )
                                 : ''
                             }
                             details={t('methods:workflow.fields.priceHelp')}

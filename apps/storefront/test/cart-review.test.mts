@@ -93,9 +93,12 @@ test('cart.js amounts are hundredths in every currency, so signed prices compare
   assert.equal(shown('1500', 'JPY', 0, 1500), true);
   assert.equal(shown('1500', 'JPY', 0, 149900), true);
   assert.equal(shown('1500', 'KWD', 3, 150), false);
-  // A third decimal doesn't fit in hundredths: never guessed to be the same.
-  assert.equal(shown('1505', 'KWD', 3, 150), true);
-  assert.equal(shown('1505', 'KWD', 3, 151), true);
+  // A third decimal doesn't fit in hundredths, whichever way Shopify rounds it.
+  assert.equal(shown('1505', 'KWD', 3, 150), false);
+  assert.equal(shown('1505', 'KWD', 3, 151), false);
+  assert.equal(shown('1505', 'KWD', 3, 149), true);
+  assert.equal(shown('1505', 'KWD', 3, 152), true);
+  assert.equal(shown('1500', 'KWD', 3, 149), true);
   assert.equal(shown('1500', 'KWD', 3, 100), true);
 });
 

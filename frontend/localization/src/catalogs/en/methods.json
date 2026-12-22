@@ -123,7 +123,6 @@
       "duplicateNameError": "Enter a method name of up to 80 characters.",
       "duplicateStorageError": "Your browser could not save this copy. Try again.",
       "nameRequired": "Enter a method name of up to 80 characters.",
-      "priceRequired": "Enter a price from 0 to {{formattedMaximum}}.",
       "duplicateWarning": "A method with this name already exists. Use a distinct name so customers can tell them apart.",
       "duplicateWarningShort": "A method with this name already exists. Use a distinct name if customers need to tell them apart.",
       "defaultsDescription": "Defaults are copied when a method is added to a product. Existing product prices stay unchanged.",

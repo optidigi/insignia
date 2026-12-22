@@ -81,10 +81,13 @@ export function cartReviewReason(
 }
 
 /** Shopify's `cart.js` gives every amount in hundredths, whatever the currency's decimals: ¥1500 is 150000. A price
- * with a third decimal (KWD 1.505) doesn't fit in hundredths, so it never counts as the same. */
+ * with a third decimal (KWD 1.505) doesn't fit, so less than one hundredth apart counts as the same there. This only
+ * decides whether to show a notice: checkout compares the exact price. */
 function samePrice(hundredths: number | undefined, signed: SignedLine): boolean {
   if (hundredths === undefined || !Number.isInteger(hundredths)) return false;
-  return BigInt(hundredths) * 10n ** BigInt(signed.exponent) === signed.unitMinor * 100n;
+  if (signed.exponent !== 3) return BigInt(hundredths) * 10n ** BigInt(signed.exponent) === signed.unitMinor * 100n;
+  const apart = BigInt(hundredths) * 10n - signed.unitMinor;
+  return -10n < apart && apart < 10n;
 }
 
 /** A designed line no longer shows its signed customization price (quantity is never compared). */

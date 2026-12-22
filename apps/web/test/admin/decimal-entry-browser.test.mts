@@ -63,15 +63,22 @@ for (const dot of ['7.5', '12,50'])
     assert.equal(f.records()[0]?.configuration.amount, dot === '7.5' ? '7.50' : '12.50');
   });
 
-for (const { currency, typed, amount, keypad, refused, maximum } of [
-  { currency: 'JPY', typed: '1500', amount: '1500', keypad: 'numeric', refused: '1500,5', maximum: '¥99,999,999,999' },
+for (const { currency, typed, amount, keypad, refused, error } of [
+  {
+    currency: 'JPY',
+    typed: '1500',
+    amount: '1500',
+    keypad: 'numeric',
+    refused: '1500,5',
+    error: 'Enter a whole number from 0 to 99999999999, without decimals or thousands separators.',
+  },
   {
     currency: 'KWD',
     typed: '1,25',
     amount: '1.250',
     keypad: 'decimal',
     refused: '1.2505',
-    maximum: 'KWD 99,999,999.999',
+    error: 'Enter a price from 0 to 99999999.999, without thousands separators.',
   },
 ])
   test(`a Method price in ${currency} has that currency’s decimals`, { timeout: 20000 }, async (t) => {
@@ -85,7 +92,7 @@ for (const { currency, typed, amount, keypad, refused, maximum } of [
     await f.page
       .locator('ui-save-bar button[variant="primary"]')
       .evaluate((button: HTMLButtonElement) => button.click());
-    await f.page.getByText(`Enter a price from 0 to ${maximum}.`, { exact: true }).waitFor();
+    await f.page.getByText(error, { exact: true }).waitFor();
     assert.equal(f.writes.length, 0);
     await typeInto(price, typed);
     await price.blur();
@@ -93,6 +100,31 @@ for (const { currency, typed, amount, keypad, refused, maximum } of [
     assert.equal((await saveMethod(f.page)).status(), 201);
     await f.page.getByText('Method created.', { exact: true }).waitFor();
     assert.equal(f.records()[0]?.configuration.amount, amount);
+  });
+
+for (const [locale, typed, message, own] of [
+  ['en', '1,500', '“1,500” can mean two prices. Enter 1500 or 1.500.', '1.500'],
+  ['de', '1.500', '„1.500“ kann zwei Preise bedeuten. Geben Sie 1500 oder 1,500 ein.', '1,500'],
+] as const)
+  test(`IQD ${typed} typed in ${locale} is refused, never saved 1000 times too low`, { timeout: 30000 }, async (t) => {
+    const f = await methodsFixture(t, { empty: true, currency: 'IQD' });
+    await f.open('/admin/methods/new', locale);
+    await f.page.locator('s-text-field[name="method-name"] input').fill('Embroidery');
+    const price = f.page.locator('s-text-field[name="method-amount"] input');
+    await price.pressSequentially(typed);
+    await price.blur();
+    assert.equal(await price.inputValue(), typed);
+    await f.page
+      .locator('ui-save-bar button[variant="primary"]')
+      .evaluate((button: HTMLButtonElement) => button.click());
+    await f.page.getByText(message, { exact: true }).waitFor();
+    assert.equal(await price.inputValue(), typed);
+    assert.equal(f.writes.length, 0);
+    await price.fill(own);
+    await price.blur();
+    assert.equal(await price.inputValue(), own);
+    assert.equal((await saveMethod(f.page)).status(), 201);
+    assert.equal(f.records()[0]?.configuration.amount, '1.500');
   });
 
 for (const text of ambiguous)
@@ -107,7 +139,9 @@ for (const text of ambiguous)
     await f.page
       .locator('ui-save-bar button[variant="primary"]')
       .evaluate((button: HTMLButtonElement) => button.click());
-    await f.page.getByText('Enter a price from 0 to $999,999,999.99.', { exact: true }).waitFor();
+    await f.page
+      .getByText('Enter a price from 0 to 999999999.99, without thousands separators.', { exact: true })
+      .waitFor();
     assert.equal(f.writes.length, 0);
   });
 
@@ -140,7 +174,9 @@ for (const text of ambiguous)
     await price.blur();
     assert.equal(await price.inputValue(), text);
     await modal.getByRole('button', { name: 'Done', exact: true }).click();
-    await modal.getByText('Enter a valid nonnegative price.', { exact: true }).waitFor();
+    await modal
+      .getByText('Enter a price from 0 to 999999999.99, without thousands separators.', { exact: true })
+      .waitFor();
     assert.equal(await modal.isVisible(), true);
     assert.equal(f.mutations.length, 0);
   });
@@ -192,7 +228,10 @@ test('a per-size price save is not possible while the field holds 1.234,5', { ti
   await price.blur();
   assert.equal(await price.inputValue(), '1.234,5');
   await hostSave(f.page);
-  await f.page.getByText('Enter a valid nonnegative price.', { exact: true }).first().waitFor();
+  await f.page
+    .getByText('Enter a price from 0 to 999999999.99, without thousands separators.', { exact: true })
+    .first()
+    .waitFor();
   assert.equal(f.mutations.length, 0);
 });
 

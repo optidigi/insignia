@@ -668,7 +668,6 @@
     "unnamedSize": "Tamaño sin nombre",
     "priceForSize": "Precio de {{sizeName}}",
     "sizeFallback": "tamaño",
-    "priceInvalid": "Introduce un precio válido no negativo.",
     "enabledMethods_many": "{{formattedCount}} técnicas activadas",
     "sizeCoverage_many": "Tamaños con precio: {{priced}} de {{total}}",
     "unavailableMethod_many": "Técnica no disponible {{number}}"

@@ -1,6 +1,12 @@
 import type { ComponentProps } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { canonicalPriceText, currencyPrefix, hasDecimals, parsePrice } from '../methods/method-workflow-prices.mts';
+import {
+  canonicalPriceText,
+  currencyPrefix,
+  hasDecimals,
+  shownPriceText,
+  typedPriceText,
+} from '../methods/method-workflow-prices.mts';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { canonicalDecimalText, localizedDecimalText } from '../shared/decimal-input.mts';
 
@@ -34,13 +40,12 @@ export function DecimalField({ onValue, onCommit, currency, value, ...field }: P
   }, [currency]);
   // Text that will be refused is kept exactly as typed.
   const shown = (text: string) =>
-    currency && parsePrice(text, currency).kind === 'invalid'
-      ? text
-      : localizedDecimalText(text, formatLocale, currency);
-  const settle = (text: string) => (currency ? canonicalPriceText(text, currency) : canonicalDecimalText(text));
+    currency ? shownPriceText(text, currency, formatLocale) : localizedDecimalText(text, formatLocale);
+  const settle = (typed: string) =>
+    currency ? typedPriceText(typed, currency, formatLocale) : canonicalDecimalText(typed);
+  const canonical = (text: string) => (currency ? canonicalPriceText(text, currency) : canonicalDecimalText(text));
   // Text back at what the field showed before typing is not a new value.
-  const stored = (typed: string) =>
-    canonicalDecimalText(typed) === canonicalDecimalText(started.current) ? started.current : settle(typed);
+  const stored = (typed: string) => (settle(typed) === canonical(started.current) ? started.current : settle(typed));
   const commit = (typed: string) => {
     const entered = unsettled.current;
     unsettled.current = null;
@@ -53,7 +58,7 @@ export function DecimalField({ onValue, onCommit, currency, value, ...field }: P
       {...field}
       prefix={currency && currencyPrefix(currency, formatLocale)}
       ref={host}
-      value={typing !== null && settle(typing) === settle(value) ? typing : shown(value)}
+      value={typing !== null && settle(typing) === canonical(value) ? typing : shown(value)}
       onInput={(event) => {
         const typed = event.currentTarget.value;
         if (unsettled.current === null) started.current = value;

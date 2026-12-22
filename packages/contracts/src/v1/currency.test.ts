@@ -24,6 +24,8 @@ it('reads and writes a price exactly in minor units', () => {
     ['1500', 'JPY', 1500n, '1500'],
     ['0', 'JPY', 0n, '0'],
     ['1.5', 'KWD', 1500n, '1.500'],
+    ['1.500', 'KWD', 1500n, '1.500'],
+    ['1,5', 'KWD', 1500n, '1.500'],
     ['0.001', 'KWD', 1n, '0.001'],
     ['999999999.99', 'IDR', MAX_PRICE_MINOR, '999999999.99'],
   ] as const) {
@@ -39,6 +41,8 @@ it('refuses a price it would have to round or guess', () => {
     ['1500.0', 'JPY'],
     ['1.005', 'EUR'],
     ['1.0005', 'KWD'],
+    ['1,500', 'KWD'],
+    ['?1.500', 'KWD'],
     ['1.234,5', 'EUR'],
     ['1000000000', 'EUR'],
     ['-1', 'EUR'],

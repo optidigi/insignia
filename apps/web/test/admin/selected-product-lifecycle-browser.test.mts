@@ -343,7 +343,9 @@ for (const invalid of ['-1', '1.001'])
     await modal.getByRole('textbox', { name: 'Price per placement per item', exact: true }).fill(invalid);
     const done = modal.getByRole('button', { name: 'Done', exact: true });
     await done.click();
-    await modal.getByText('Enter a valid nonnegative price.', { exact: true }).waitFor();
+    await modal
+      .getByText('Enter a price from 0 to 999999999.99, without thousands separators.', { exact: true })
+      .waitFor();
     await f.page
       .locator('s-button[slot="primary-action"]')
       .filter({ hasText: /^Publish$/ })

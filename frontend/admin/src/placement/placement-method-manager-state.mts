@@ -9,7 +9,6 @@ export type PlacementMethodCatalog =
   | { kind: 'ready'; attempt: number; requestId: number }
   | { kind: 'loading'; attempt: number; requestId: number }
   | { kind: 'error'; attempt: number; requestId: number };
-export type PlacementMethodManagerError = 'price-invalid' | 'methods-unavailable';
 export type PlacementMethodNameError = 'name-invalid' | 'name-duplicate' | 'method-add-failed';
 
 export interface PlacementMethodManagerState {

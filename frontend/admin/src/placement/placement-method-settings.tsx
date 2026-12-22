@@ -2,6 +2,7 @@
 import type { EditorMethod } from '@insignia/contracts';
 import { DecimalField } from '../components/DecimalField.tsx';
 import { formatPrice, parsePrice, priceIn } from '../methods/method-workflow-prices.mts';
+import { priceProblemText } from '../methods/price-problem.ts';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { type EditorPlacement, type PlacementProduct, placementSetupIssue } from './placement-workflow-model.mts';
 
@@ -33,7 +34,8 @@ export default function PlacementMethodSettings({
   onPriceEdited(sizeId: string, methodId: string, amount: string): void;
   onManage(methodId?: string): void;
 }) {
-  const { t: translateUi, formatLocale } = useAdminLocale();
+  const locale = useAdminLocale();
+  const { t: translateUi, formatLocale } = locale;
   const { methods } = product;
   const enabledMethods = methods.filter((method) => placement.methodIds.includes(method.id));
   function fixedPrice(method: EditorMethod) {
@@ -197,7 +199,11 @@ export default function PlacementMethodSettings({
                             labelAccessibilityVisibility="exclusive"
                             value={size.prices[method.id] ?? ''}
                             placeholder={translateUi('editor:placementWorkflowPreview.notOffered')}
-                            error={fieldError(`sizes.${size.id}.prices.${method.id}`)}
+                            error={
+                              fieldError(`sizes.${size.id}.prices.${method.id}`) &&
+                              (priceProblemText(size.prices[method.id] ?? '', currency, locale) ??
+                                fieldError(`sizes.${size.id}.prices.${method.id}`))
+                            }
                             data-field-invalid={!!fieldError(`sizes.${size.id}.prices.${method.id}`)}
                             onValue={(text) => {
                               onPriceEdited(size.id, method.id, text);

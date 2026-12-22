@@ -574,8 +574,7 @@
     "freePriceDetails": "Inserisci 0 per una decorazione gratuita.",
     "unnamedSize": "Dimensione senza nome",
     "priceForSize": "Prezzo per {{sizeName}}",
-    "sizeFallback": "dimensione",
-    "priceInvalid": "Inserisci un prezzo non negativo valido."
+    "sizeFallback": "dimensione"
   },
   "placementSetupCopyDialog": {
     "someProductsCanTReceiveThisSetup": "Questa configurazione non è compatibile con alcuni prodotti",
