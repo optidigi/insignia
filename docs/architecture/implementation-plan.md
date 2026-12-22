@@ -298,7 +298,7 @@ Insignia signs the shop's price for a country, not a company's own price, so cus
 
 - **Functions (the authority).** Both read whether `cart.buyerIdentity.purchasingCompany` is set, and only that. If it is, Cart Transform prices nothing and Validation refuses every customized line at checkout, also when its price happens to equal the company's. The message says why and asks the buyer to remove the products.
 - **Required products** added plain stay refused, with the same message, so a company can't buy them at all. Plain optional products and carts without Insignia products are untouched.
-- **Storefront (the explanation).** The theme's Liquid adds `company-buyer="true"` when `customer.b2b?` is true: a yes/no, never who the customer or company is, and it is not sent to our server. Customise then opens the unsupported-context explanation (§8) with its own sentence, before any request, also for a sold-out product. The cart notice gives the same reason for every customized line, never offers renewal, and opens the reviewed removal of all customized lines.
+- **Storefront (the explanation).** The theme's Liquid adds `company-buyer="true"` when `customer.b2b?` is true: a yes/no, never who the customer or company is, and it is not sent to our server. Customise then opens the unsupported-context explanation (§8) with its own sentence, before any request, also for a sold-out product. That is before the shop's own wording is read, so Settings doesn't offer this sentence for editing. The cart notice gives the same reason for every customized line, never offers renewal, and opens the reviewed removal of all customized lines.
 - A page rendered before the customer logged in lacks that attribute; checkout still refuses.
 
 ### 5.4 Expiry, replay and renewal
