@@ -791,7 +791,7 @@ function contextSupport(input: StorefrontContext): boolean | Promise<boolean | u
 }
 /** Contexts whose sold-out check failed: Sold out stands for the page lifetime instead of re-asking on re-render. */
 const failedSoldOutChecks = new Set<string>();
-/** The longest a renewal may keep the buyer waiting, and Check out held. */
+/** The longest a renewal may keep the buyer waiting, and Check out held, before it writes to the cart. */
 const RENEWAL_LIMIT_MS = 15_000;
 export class InsigniaCartRepair extends HTMLElement {
   private abort?: AbortController;
@@ -821,7 +821,7 @@ export class InsigniaCartRepair extends HTMLElement {
     const current =
       !this.lines.some(isCustomized) || (await (await this.loadMover())?.pageIsCurrent(this.cartRoot, this));
     // A reloaded page is not a restored one, so this cannot repeat.
-    if (current === false && !this.designerInUse()) location.reload();
+    if (current === false && !this.renewing && !this.designerInUse()) location.reload();
     else this.load();
   };
   private async loadMover() {
@@ -1082,9 +1082,10 @@ export class InsigniaCartRepair extends HTMLElement {
     let next: 'button' | 'review' = 'review';
     const release = move && this.mover?.holdCheckout(() => this.notice);
     const limit = AbortSignal.timeout(RENEWAL_LIMIT_MS);
+    let writing = false;
     const run = async () => {
       const { renewCartPrices, renewalMayPass } = await import('./renewal');
-      const done = await renewCartPrices({
+      return renewCartPrices({
         proxyBase: this.getAttribute('proxy-base') ?? '/apps/insignia',
         cartRoot,
         productId,
@@ -1093,21 +1094,20 @@ export class InsigniaCartRepair extends HTMLElement {
         move,
         storage: sessionStorage,
         signal: limit,
+        writing: () => {
+          writing = true;
+        },
       }).catch((error: unknown) => {
         // Review required or entitlement denied: the Designer repair remains. Without an answer the buyer may try once.
         if (automatic && renewalMayPass(error)) next = 'button';
         return false;
       });
-      // Like the Designer, show Shopify's own cart with the renewed prices applied. Finished after the limit, it does
-      // so too, unless the buyer opened a Designer meanwhile.
-      if (done && this.isConnected && (this.renewing || !this.designerInUse()))
-        window.location.assign(`${cartRoot}cart`);
-      return done;
     };
     try {
       renewed = await Promise.race([
         run(),
-        new Promise<false>((resolve) => limit.addEventListener('abort', () => resolve(false))),
+        // A cart being written is waited for: its requests have limits of their own, and leaving would keep both sets.
+        new Promise<false>((resolve) => limit.addEventListener('abort', () => writing || resolve(false))),
       ]);
     } catch {
       /* The renewal code did not load: the Designer repair remains. */
@@ -1115,10 +1115,15 @@ export class InsigniaCartRepair extends HTMLElement {
       this.renewing = false;
       release?.();
     }
-    if (renewed || !this.isConnected) return;
-    if (limit.aborted) next = 'button';
+    if (!this.isConnected) return;
+    if (renewed) {
+      // Like the Designer, show Shopify's own cart with the renewed prices applied.
+      window.location.assign(`${cartRoot}cart`);
+      return;
+    }
+    if (limit.aborted && !writing) next = 'button';
     if (move) this.mover?.rememberMove(sessionStorage, move, next);
-    else this.renewFailed = true;
+    else this.renewFailed = next === 'review';
     this.renewableNow = false;
     this.render(productId, reason);
     if (!automatic) this.notice?.querySelector<HTMLButtonElement>('insignia-buyer button[slot="trigger"]')?.focus();

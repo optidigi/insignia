@@ -83,8 +83,10 @@ export function holdCheckout(notice: () => HTMLElement | undefined): () => void 
   addEventListener('click', hold, true);
   return () => {
     removeEventListener('click', hold, true);
+    // Unless the theme set its own value meanwhile.
     for (const [control, before] of held)
-      if (before === null) control.removeAttribute('aria-disabled');
+      if (control.getAttribute('aria-disabled') !== 'true') continue;
+      else if (before === null) control.removeAttribute('aria-disabled');
       else control.setAttribute('aria-disabled', before);
   };
 }

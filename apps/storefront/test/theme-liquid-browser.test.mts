@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { Liquid } from 'liquidjs';
-import { chromium, type Locator } from 'playwright';
+import { chromium, type Locator, type Page } from 'playwright';
 import type { Plugin } from 'vite';
 import type { BuyerConfig } from '../src/buyer.ts';
 import {
@@ -1421,8 +1421,11 @@ test('an expired offer renews in one click at the edited cart quantity and other
   }
 });
 
-/** A store whose cart page renders the theme for `country`; the cart holds one line signed for the Netherlands. */
-async function movedCart(t: TestContext, options: { path?: string; company?: boolean; free?: boolean } = {}) {
+/** A store whose cart page renders the theme for `country`; the cart holds one line signed for the Netherlands (`expired`: days ago). */
+async function movedCart(
+  t: TestContext,
+  options: { path?: string; company?: boolean; free?: boolean; expired?: boolean } = {},
+) {
   const customer = options.company ? { 'b2b?': true, name: 'Buyer', current_company: { name: 'Company' } } : undefined;
   const themes = new Map<string, string>();
   for (const country of ['NL', 'DE'])
@@ -1438,12 +1441,16 @@ async function movedCart(t: TestContext, options: { path?: string; company?: boo
     items: [
       { key: 'ordinary', product_id: 9, variant_id: 9, quantity: 1, properties: {} },
       {
-        key: 'signed-NL',
+        key: options.expired ? 'expired' : 'signed-NL',
         product_id: 111,
         variant_id: 101,
         quantity: 3,
         original_price: 1745,
-        properties: { _insignia_line_v3: signedFor('NL', 1) },
+        properties: {
+          _insignia_line_v3: options.expired
+            ? v3Line({ currency: 'EUR', country: 'NL', validThroughDay: utcDay() - 3 })
+            : signedFor('NL', 1),
+        },
       },
     ] as Record<string, unknown>[],
     /** Holds each renewal answer until the test lets it go. */
@@ -1475,7 +1482,9 @@ async function movedCart(t: TestContext, options: { path?: string; company?: boo
   });
   await page.route('**/apps/insignia/v1/config?*', (route) => route.fulfill({ json: {} }));
   await page.route('**/apps/insignia/v1/cart-state', (route) =>
-    route.fulfill({ json: { groups: [group], quoteId, repairRequired: false, renewable: false } }),
+    route.fulfill({
+      json: { groups: [group], quoteId, repairRequired: !!options.expired, renewable: !!options.expired },
+    }),
   );
   await page.route(`**/apps/insignia/v1/quotes/${quoteId}/renew`, async (route) => {
     const { country } = route.request().postDataJSON() as { country: string };
@@ -1700,22 +1709,14 @@ test('a free decoration, whose price looks right in every country, is confirmed 
   assert.equal(state.renewals.length, 1);
 });
 
-test('Check out is held for a limited time, whatever keeps the renewal waiting', async (t) => {
-  const { page, state, repair, confirm, visit, settled } = await movedCart(t);
-  // The real limit, passed fifteen times faster.
-  await page.addInitScript(() => {
+/** The real limit of a renewal, passed fifteen times faster. */
+const fastLimit = (page: Page) =>
+  page.addInitScript(() => {
     const timeout = AbortSignal.timeout.bind(AbortSignal);
     AbortSignal.timeout = (ms) => timeout(ms === 15_000 ? 1000 : ms);
   });
-  const checkout = page.getByRole('button', { name: 'Check out' });
-  /** The limit passed: the buyer may check out or confirm the items. */
-  const released = async () => {
-    await repair.getByText('Items not confirmed for this country.').waitFor();
-    assert.equal(await confirm.isVisible(), true);
-    assert.equal(await checkout.getAttribute('aria-disabled'), null);
-  };
-
-  // A tab the browser suspended halfway keeps the lock.
+/** A tab the browser suspended halfway a renewal: it keeps the lock until it is closed. */
+async function suspendedTab(page: Page) {
   const [other] = await Promise.all([page.waitForEvent('popup'), page.evaluate(() => void window.open('/'))]);
   await other.evaluate(
     () =>
@@ -1726,6 +1727,29 @@ test('Check out is held for a limited time, whatever keeps the renewal waiting',
         });
       }),
   );
+  return other;
+}
+/** A promise the test settles when it wants to. */
+function gate() {
+  let open = () => {};
+  const opened = new Promise<undefined>((resolve) => {
+    open = () => resolve(undefined);
+  });
+  return { open, opened };
+}
+
+test('Check out is held for a limited time, whatever keeps the renewal waiting', async (t) => {
+  const { page, state, repair, confirm, visit, settled } = await movedCart(t);
+  await fastLimit(page);
+  const checkout = page.getByRole('button', { name: 'Check out' });
+  /** The limit passed: the buyer may check out or confirm the items. */
+  const released = async () => {
+    await repair.getByText('Items not confirmed for this country.').waitFor();
+    assert.equal(await confirm.isVisible(), true);
+    assert.equal(await checkout.getAttribute('aria-disabled'), null);
+  };
+
+  const other = await suspendedTab(page);
   await visit('DE');
   await repair.getByText('Updating items for this country.').waitFor();
   assert.equal(await checkout.getAttribute('aria-disabled'), 'true');
@@ -1739,35 +1763,95 @@ test('Check out is held for a limited time, whatever keeps the renewal waiting',
   await other.close();
 
   // The server answers after the limit: nothing is written any more behind the buyer's back.
-  let answer = () => {};
-  const late = new Promise<undefined>((resolve) => {
-    answer = () => resolve(undefined);
-  });
-  state.answer = () => late;
+  const untouched = async () => {
+    await page.waitForTimeout(300);
+    assert.deepEqual(
+      state.items.map((item) => item.key),
+      ['ordinary', 'signed-NL'],
+    );
+    assert.equal(await confirm.isVisible(), true);
+  };
+  const answer = gate();
+  state.answer = () => answer.opened;
   await confirm.click();
   await released();
-  answer();
-  await page.waitForTimeout(300);
-  assert.deepEqual(
-    state.items.map((item) => item.key),
-    ['ordinary', 'signed-NL'],
-  );
-  assert.equal(await confirm.isVisible(), true);
+  answer.open();
+  await untouched();
 
-  // The cart was already being written: that is finished, and the page then shows it.
-  let write = () => {};
-  const slow = new Promise<void>((resolve) => {
-    write = resolve;
+  // Nor when the cart was being read for the last time before the first write.
+  const reading = gate();
+  const signed = state.renewals.length;
+  let reads = 0;
+  await page.route('**/cart.js', async (route) => {
+    if (state.renewals.length > signed && !reads++) await reading.opened;
+    return route.fallback();
   });
+  await confirm.click();
+  await expectEventually(() => reads > 0);
+  await released();
+  reading.open();
+  await untouched();
+
+  // A cart being written keeps Check out held until that ends: leaving now would keep both sets.
+  const write = gate();
   await page.route('**/cart/update.js', async (route) => {
-    await slow;
+    await write.opened;
     return route.fallback();
   });
   await confirm.click();
   await expectEventually(() => state.items.length === 3);
-  await expectEventually(async () => (await checkout.getAttribute('aria-disabled')) === null);
-  write();
+  await page.waitForTimeout(1500);
+  assert.equal(await checkout.getAttribute('aria-disabled'), 'true');
+  await checkout.click({ force: true });
+  assert.equal(state.checkouts, 0);
+  write.open();
   await settled('DE');
+});
+
+test('Check out is released when the cart write itself fails', async (t) => {
+  const { page, state, repair, review, visit } = await movedCart(t);
+  await fastLimit(page);
+  const write = gate();
+  await page.route('**/cart/add.js', async (route) => {
+    await write.opened;
+    return route.fulfill({ status: 422, json: { status: 422, description: 'Refused' } });
+  });
+  // The swap in place that follows a refused add is refused too.
+  await page.route('**/cart/change.js', (route) => route.fulfill({ status: 422, json: { status: 422 } }));
+  await visit('DE');
+  await repair.getByText('Updating items for this country.').waitFor();
+  const checkout = page.getByRole('button', { name: 'Check out' });
+  await page.waitForTimeout(1500);
+  assert.equal(await checkout.getAttribute('aria-disabled'), 'true');
+  // The theme changes its own button meanwhile; its value stays.
+  await checkout.evaluate((button) => button.setAttribute('aria-disabled', 'false'));
+  write.open();
+  await repair.getByText('Country or currency changed.').waitFor();
+  assert.equal(await review.isVisible(), true);
+  assert.equal(await checkout.getAttribute('aria-disabled'), 'false');
+  assert.deepEqual(
+    state.items.map((item) => item.key),
+    ['ordinary', 'signed-NL'],
+  );
+  await checkout.click();
+  await page.waitForURL('**/checkout**');
+});
+
+test('an expired offer that could not be renewed in time keeps its Renew button', async (t) => {
+  const { page, state, repair, visit, settled } = await movedCart(t, { expired: true });
+  await fastLimit(page);
+  const other = await suspendedTab(page);
+  await visit('NL');
+  const renew = repair.getByRole('button', { name: 'Renew prices', exact: true });
+  await renew.click();
+  await expectEventually(() => renew.isDisabled());
+  await expectEventually(async () => (await renew.isVisible()) && (await renew.isEnabled()));
+  await repair.getByText('Customization prices expired.').waitFor();
+  assert.deepEqual(state.renewals, []);
+  await other.close();
+  await renew.click();
+  await settled('NL');
+  assert.equal(state.renewals.length, 1);
 });
 
 // Playwright's Chromium runs without the back/forward cache (and Vite's WebSocket rules it out), so the event a browser
@@ -1805,6 +1889,23 @@ test('a cart page the browser restores after a country change in checkout is loa
   assert.equal(loads, 3);
   assert.deepEqual(state.renewals, [{ country: 'DE' }]);
   assert.equal(await repair.locator('p').isVisible(), false);
+
+  // Restored while a renewal runs: a reload would cut its cart writes off.
+  const { open, opened } = gate();
+  state.answer = () => opened;
+  await page.evaluate(() => sessionStorage.removeItem('insignia-cart-move-v1'));
+  await visit('NL');
+  await expectEventually(() => state.renewals.length === 2);
+  const before = loads;
+  state.country = 'DE';
+  const compared = page.waitForResponse((response) => new URL(response.url()).pathname === '/cart');
+  await restore(true);
+  await compared;
+  await page.waitForTimeout(200);
+  assert.equal(loads, before);
+  state.country = 'NL';
+  open();
+  await settled('NL');
 });
 
 async function expectEventually(check: () => boolean | Promise<boolean>) {

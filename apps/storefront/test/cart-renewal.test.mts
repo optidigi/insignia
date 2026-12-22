@@ -62,6 +62,8 @@ function fixture(
     initial?: AjaxItem[];
     move?: boolean;
     signal?: AbortSignal;
+    /** Runs while the cart is read again between signing and writing. */
+    reading?: () => void;
     cartState?: Response;
     /** Changes the cart as another tab or the theme does, right before the renewal answers. */
     meanwhile?: (items: AjaxItem[]) => AjaxItem[];
@@ -128,6 +130,7 @@ function fixture(
             properties: item.properties,
           });
     }
+    if (init.method !== 'POST' && renewBodies.length) options.reading?.();
     return Response.json({ items, attributes, currency: 'USD' });
   };
   const run = async (tabs = 1) => {
@@ -379,6 +382,14 @@ test('a renewal whose time is up starts nothing new', async () => {
   await assert.rejects(waiting.run(), (error) => renewalMayPass(error));
   assert.deepEqual(waiting.calls, []);
   free();
+
+  // The time passes while the cart is read once more, right before the first write.
+  const reading = new AbortController();
+  const read = fixture({ ...moved, signal: reading.signal, reading: () => reading.abort() });
+  await assert.rejects(read.run(), (error) => renewalMayPass(error));
+  assert.equal(read.renewBodies.length, 1);
+  assert.deepEqual(read.writes, []);
+  assert.equal(read.storage.has('insignia-cart-unresolved-v2'), false, 'nothing is left to recover');
 
   // The time passes while the server signs.
   const late = new AbortController();

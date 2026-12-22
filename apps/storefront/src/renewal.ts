@@ -39,6 +39,8 @@ type RenewalInput = {
   fetchImpl?: typeof fetch;
   /** Ends the wait for another tab and starts nothing new once it aborts; a cart write under way is finished. */
   signal?: AbortSignal;
+  /** Called right before the first cart write. */
+  writing?: () => void;
 };
 /** The current cart and what the stored session's cart-state says about renewing it. */
 async function readRenewal(input: RenewalInput) {
@@ -105,8 +107,14 @@ async function renew(input: RenewalInput): Promise<boolean> {
   for (let attempt = 0; ; attempt++) {
     const buckets = renewedLines(current.customized, renewed.buckets);
     if (!buckets) return false;
-    input.signal?.throwIfAborted();
-    const applied = await cart.apply(buckets, { expectedFingerprint: current.fingerprint });
+    const applied = await cart.apply(buckets, {
+      expectedFingerprint: current.fingerprint,
+      startWriting: () => {
+        if (input.signal?.aborted) return false;
+        input.writing?.();
+        return true;
+      },
+    });
     // late_effects_possible only repeats that an earlier unknown write was retired by explicit repair.
     if (applied.status === 'applied' && applied.cart) {
       await api
