@@ -44,9 +44,10 @@ const targetModules = (transform: string, validation: string) => ({
 /** The Wasm the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI Functions suite) fails
  * when the rebuilt Wasm differs. Change it only with a reviewed new build. This one reads header flag 1: a set that signs
  * each garment's own price also checks out in another country at equal prices (#1237, docs/architecture/CART-LINE-V3.md).
- * Its Transform also copies a line's readable label, with a new input query.
- * No app version runs it yet: the first one that does adds its source commit to `functionBuilds`. */
+ * Its Transform also copies a line's readable label, with a new input query. Merged as ec2dcfc3 (#1247); Staging 18 is
+ * the first release that ships it. */
 export const CURRENT_FUNCTION_BUILD = {
+  sourceCommit: 'ec2dcfc3705a5641e91975152cbe4e542a9bcdbc',
   /** Its extensions' `api_version`. */
   apiVersion: '2026-10' as const,
   transform: {
@@ -70,20 +71,6 @@ const REQUIRED_PRODUCT_TEXT_BUILD = {
   validation: {
     inputQuerySha256: '0d9db52b381ade3c5bfd6afb864e76b0c15b9bcc6c30d64ee196a49a29aa96f5',
     wasmSha256: '4bae948461efd4f3daaed8c29dead30b808dd50617752b8e891429eeb6b65d97',
-  },
-};
-/** Knows every currency Shopify offers (#1230) and, with a new input query, refuses customized lines of a company buyer
- * (Shopify B2B), merged as 353d1b8e (#1231). Staging 16 is the first release that ships it. */
-const COMPANY_REFUSAL_BUILD = {
-  sourceCommit: '353d1b8e48b6f2fb778823703505baee4474a4f3',
-  apiVersion: '2026-10' as const,
-  transform: {
-    inputQuerySha256: 'cabeeee0ec266246d60ee9ceca2a77e8354067785fa40061cbf4d434aec8fe8a',
-    wasmSha256: '175cdb40550b942c865322afa3a7ffd8cbef0f01d8e18dd5efa8738c6765ad78',
-  },
-  validation: {
-    inputQuerySha256: '0d9db52b381ade3c5bfd6afb864e76b0c15b9bcc6c30d64ee196a49a29aa96f5',
-    wasmSha256: 'd236c364ecfb861b148deff906733a34ccffc7a250407892e42db62d23783dcf',
   },
 };
 /** Accepts a split signed cart line (owner decision, 21 December 2026; docs/architecture/CART-LINE-V3.md), merged as
@@ -112,15 +99,15 @@ const functionBuilds = [
   {
     app: SHOPIFY_APPS.staging,
     functions: {
-      ...REQUIRED_PRODUCT_TEXT_BUILD,
-      targetModules: targetModules('d29ee1fc-6f65-4b8d-922d-09e9da090590', 'df8841fb-9c17-4a6e-b05f-7f551809d4b3'),
+      ...CURRENT_FUNCTION_BUILD,
+      targetModules: targetModules('2cd55e55-6f43-4c67-872b-af38b866ba41', '4612a500-669b-455a-95a8-4fa2224536a8'),
     },
   },
   {
     app: SHOPIFY_APPS.staging,
     functions: {
-      ...COMPANY_REFUSAL_BUILD,
-      targetModules: targetModules('d29ee1fc-6f65-4b8d-922d-09e9da090590', '7d59257b-4fbb-4b26-9eef-906c0025a1b9'),
+      ...REQUIRED_PRODUCT_TEXT_BUILD,
+      targetModules: targetModules('d29ee1fc-6f65-4b8d-922d-09e9da090590', 'df8841fb-9c17-4a6e-b05f-7f551809d4b3'),
     },
   },
 ];
