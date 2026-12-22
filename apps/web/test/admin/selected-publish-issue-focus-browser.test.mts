@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { MerchantDraftSchema } from '@insignia/contracts';
 import type { Locator } from 'playwright';
 import { required } from './support/fixtures.mts';
-import { draft, fixture, methodId } from './support/selected-browser.mts';
+import { draft, fixture, methodId, product, selectedConfigView } from './support/selected-browser.mts';
 
 // Scope: where a problem in the publish checklist takes the merchant, in the real built editor with synthetic
 // provider HTTP. These are not native Shopify observations.
@@ -181,6 +181,65 @@ for (const viewport of viewports) {
 }
 
 // An editor action never leaves a placement without sizes, so the checklist has no missing-size problem to follow.
+test('a movement area being edited is kept when a photo or measurement button is used', {
+  timeout: 45000,
+}, async (t) => {
+  const value = structuredClone(draft);
+  const setup = required(value.selectedSetup);
+  const front = required(setup.product.views[0]);
+  const backImage = {
+    ...required(setup.product.images[0]),
+    id: 'product_back',
+    url: 'https://cdn.shopify.com/back.jpg',
+  };
+  setup.product.images.push(backImage);
+  const back = structuredClone(front);
+  Object.assign(back, { id: 'back', name: 'Back', imageUrl: backImage.url });
+  required(back.placements[0]).id = 'back-print';
+  Object.assign(required(back.calibration), { imageUrl: backImage.url });
+  const chest = required(front.placements[0]);
+  chest.customPlacementAllowed = true;
+  setup.product.views.push(back);
+  delete front.calibration;
+  const parsed = MerchantDraftSchema.parse(value);
+  const f = await fixture(t, { initialDraft: parsed });
+  await f.page.route(backImage.url, (route) => route.fulfill({ status: 404 }));
+  await f.page.route('**/api/admin/products/111/config', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({
+          json: {
+            ...selectedConfigView(structuredClone(parsed), '1', true, 'ACTIVE', structuredClone(parsed.selectedSetup)),
+            // Only Back's photo is gone from Shopify.
+            product: { ...product, images: [required(setup.product.images[0])], imagesTruncated: false },
+          },
+        })
+      : route.fallback(),
+  );
+  await f.open();
+  const editing = f.page.locator('.placement-toolbar-caption').getByText('Movement area', { exact: true });
+  const refusal = f.page
+    .locator('.placement-notice')
+    .getByText('Finish or cancel the movement area edit before changing selection.', { exact: true });
+  await f.page.getByRole('button', { name: 'Set movement area', exact: true }).click();
+  await editing.waitFor();
+  const buttons = [
+    f.page.locator('[data-product-photo-removed]').getByRole('button', { name: 'Choose image', exact: true }),
+    f.page.locator('[data-measurement-needed]').getByRole('button', { name: 'Calibrate image', exact: true }),
+  ];
+  const kept: boolean[] = [];
+  for (const button of buttons) {
+    if (!(await editing.count())) await f.page.getByRole('button', { name: 'Set movement area', exact: true }).click();
+    await editing.waitFor();
+    await button.click();
+    await f.page.waitForTimeout(200);
+    kept.push((await editing.count()) === 1 && (await refusal.count()) === 1);
+    const picker = f.page.locator('s-modal[heading="Change view image"]');
+    if (await picker.count()) await picker.getByRole('button', { name: 'Cancel', exact: true }).click();
+  }
+  assert.deepEqual(kept, [true, true]);
+  assert.equal(await f.page.locator('.placement-canvas-ruler.is-active').count(), 0);
+});
+
 test('the only size of a placement cannot be removed', { timeout: 30000 }, async (t) => {
   const f = await fixture(t);
   await f.open();

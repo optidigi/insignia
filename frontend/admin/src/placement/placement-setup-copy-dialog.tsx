@@ -459,6 +459,14 @@ export default function PlacementSetupCopyDialog({
   useEffect(() => setChooserPage(0), [query, selectedOnly]);
 
   useEffect(() => {
+    if (!busy) return;
+    // Leaving stops the copy after the product being written; the browser asks first.
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [busy]);
+
+  useEffect(() => {
     const controller = new AbortController();
     let current = true;
     setLoading(true);

@@ -6,7 +6,7 @@ import {
   type MethodDraftBinding,
   minimumRectSize,
 } from '@insignia/contracts';
-import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
 import AdminMenuButton from '../components/AdminMenuButton.tsx';
 import AdminResourceName from '../components/AdminResourceName.tsx';
 import AdminSaveBar, { productSaveBarId } from '../components/AdminSaveBar.tsx';
@@ -255,7 +255,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     }
     changeDraft({ type: 'saved', saved: snapshot(adapter.settled) });
   }, [adapter.settled]);
-  useEffect(() => {
+  // Before paint: the host's own banner changes in the same render, and must not show beside the earlier status.
+  useLayoutEffect(() => {
     setPublication(adapter.publication);
   }, [adapter.publication]);
   const [publication, setPublication] = useState(adapter.publication);
@@ -354,8 +355,12 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     kind: 'message',
     reason: hiddenInShopify ? 'publish-succeeded-not-active' : 'publish-succeeded',
   } as const;
+  // The count outlives this editor: one mounted again after a reload has nothing new to confirm.
+  const confirmedPublishes = useRef(adapter.publishedLater);
   useEffect(() => {
-    if (adapter.publishedLater) setNotice(publishSucceeded);
+    if (adapter.publishedLater === confirmedPublishes.current) return;
+    confirmedPublishes.current = adapter.publishedLater;
+    setNotice(publishSucceeded);
   }, [adapter.publishedLater]);
   const removing = dialog.kind === 'remove' ? dialog.target : null;
   const removingOrigin = dialog.kind === 'remove' ? dialog.origin : 'outline';
@@ -565,14 +570,15 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       setAlignmentFocusRequested(false);
     });
   }, [alignmentFocusRequested, canvasView?.imageUrl, canvasPhotoReady]);
-  function choosePhotoGroup(key: string | null) {
-    if (!prepareSelectionChange()) return;
+  function choosePhotoGroup(key: string | null): boolean {
+    if (!prepareSelectionChange()) return false;
     setAlignmentFocusRequested(false);
     setActivePhotoGroup(key);
     cancelCalibration();
     cancelDrawingTask();
     exitSizePreview();
     setInteractionRevision((value) => value + 1);
+    return true;
   }
   function openVariantImagePicker(keys: string[]) {
     if (!keys.length || !startPhotoPicker('assign-variant-groups', keys)) return;
@@ -1633,11 +1639,13 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   }
   /** Measures the view's own image, which the measurement is stored for, also while an appearance photo is shown. */
   function measureViewImage(target: EditorView | undefined, placementId: string | null) {
+    // Showing the view's own image ends a movement area edit, so first check that none is open.
+    if (!prepareSelectionChange()) return;
     setActivePhotoGroup(null);
     startMeasurementFor(target, placementId);
   }
   function reviewAppearanceAlignment(key: string) {
-    choosePhotoGroup(key);
+    if (!choosePhotoGroup(key)) return;
     if (matchMedia('(max-width: 800px)').matches) {
       setExpandedCanvas(true);
       window.scrollTo({ top: 0 });
@@ -1656,6 +1664,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     else if (step === 'set-movement-area') startMovementAreaEdit();
   };
   function reviewPublishIssue(issue: PlacementPublicationIssue) {
+    if (!prepareSelectionChange()) return;
     if (dialog.kind === 'publish') dispatchDialog({ type: 'dialog-closed', id: dialog.id });
     const step = publishIssueStep(issue);
     // An appearance's photo is shown for its own problems only: the other steps are about the view's own image.
@@ -1841,11 +1850,26 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       window.scrollTo({ top: 0 });
     }
   }
+  function closeSettingsPanel() {
+    setPanel('placements');
+    if (!view) return;
+    const item: OutlineItem = placement
+      ? { kind: 'placement', id: placement.id, viewId: view.id }
+      : { kind: 'view', id: view.id };
+    setExpandedViews((current) => (current.includes(view.id) ? current : [...current, view.id]));
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        // A search can hide the selected item from the list.
+        main.current?.querySelector<HTMLElement>('#placement-outline-tab')?.focus({ preventScroll: true });
+        focusOutlineControl(item, 'select');
+      }),
+    );
+  }
   const requestCopyClose = useRef<(() => void) | null>(null);
   // In the order they open on top of each other. Back closes each as its own Cancel or close control does.
   const leaveWithoutBack = useInnerBack(
     [
-      !wideEditor && !!view && panel === 'settings' && (() => setPanel('placements')),
+      !wideEditor && !!view && panel === 'settings' && closeSettingsPanel,
       expandedCanvas && (() => setExpandedCanvas(false)),
       workspaceMode.kind !== 'idle' &&
         (movementEditing ? cancelMovementAreaEdit : () => dispatchWorkspace({ type: 'mode-canceled' })),

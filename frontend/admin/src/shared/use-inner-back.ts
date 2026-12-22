@@ -23,7 +23,8 @@ export function useInnerBack(places: readonly (() => void)[]): () => void {
   open.current = places;
   const held = useRef(0);
   const traversal = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const leaving = useRef(false);
+  /** While the page navigates away: how many places are still open. Null otherwise. */
+  const leaving = useRef<number | null>(null);
   const [, checkAgain] = useState(0);
 
   function endTraversal() {
@@ -36,8 +37,14 @@ export function useInnerBack(places: readonly (() => void)[]): () => void {
     history.go(entries - held.current);
   }
   function match() {
-    if (traversal.current !== null || leaving.current) return;
+    if (traversal.current !== null) return;
     const wanted = open.current.length;
+    if (leaving.current !== null && wanted <= leaving.current) {
+      leaving.current = wanted;
+      return;
+    }
+    // Something opened after all: the navigation did not happen, and the merchant works on.
+    leaving.current = null;
     if (held.current > wanted) goTo(wanted);
     try {
       while (held.current < wanted) {
@@ -54,6 +61,7 @@ export function useInnerBack(places: readonly (() => void)[]): () => void {
     // A page opened again on one of its own entries starts with nothing open: `match` steps back from it.
     held.current = heldEntries();
     const pop = () => {
+      leaving.current = null;
       if (traversal.current !== null) {
         endTraversal();
         match();
@@ -74,6 +82,6 @@ export function useInnerBack(places: readonly (() => void)[]): () => void {
   }, []);
   useEffect(match);
   return () => {
-    leaving.current = true;
+    leaving.current = open.current.length;
   };
 }
