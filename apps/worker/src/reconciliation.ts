@@ -29,7 +29,7 @@ export function createWorkerReconciliation(input: {
   /** #945, absent when INSIGNIA_PRODUCT_PRESENCE_SWEEP=off. */
   productPresence?: { runOnce(): Promise<unknown> };
   /** Absent when INSIGNIA_LEFTOVER_PRODUCT_FIELDS=off. */
-  leftoverProductFields?: { runOnce(): Promise<unknown> };
+  leftoverProductFields?: { runOnce(stopping?: () => boolean): Promise<unknown> };
   clock?: () => Date;
 }) {
   let stopped = false;
@@ -137,7 +137,10 @@ export function createWorkerReconciliation(input: {
   ]);
   // The sweeps over products in Shopify get their own pass, so they never delay the maintenance above.
   const products = pass([
-    { errorClass: 'LEFTOVER_PRODUCT_FIELDS_UNAVAILABLE', run: () => input.leftoverProductFields?.runOnce() },
+    {
+      errorClass: 'LEFTOVER_PRODUCT_FIELDS_UNAVAILABLE',
+      run: () => input.leftoverProductFields?.runOnce(() => stopped),
+    },
     { errorClass: 'PRODUCT_PRESENCE_UNAVAILABLE', run: () => input.productPresence?.runOnce() },
   ]);
   const runOnce = () => {

@@ -774,6 +774,15 @@ export function createMerchantConfigService(input: {
     // #466: after finalize the abandoned request leaves every current read; the view still names it,
     // so a journaled request for it settles as a terminal failure does.
     const abandonedView = publicationState === 'ABANDONED_RESTORED' ? abandonment : null;
+    // The latest request took customization off and has not finished, or did not succeed.
+    const takingOff = publicationState !== 'DRAFT' && (abandonedView ?? progress)?.mode === 'optional';
+    // Undone, but a plan that ended, a changed shop currency or another failed request can still stop shoppers.
+    const stillCustomizable =
+      takingOff &&
+      publicationState === 'ABANDONED_RESTORED' &&
+      eligibility.allowed &&
+      (await core.acceptedQuotes.getEffective(actor.tenantShopId, productNumber(productId)))?.config.shopCurrency ===
+        currentShopCurrency;
     return {
       product: item,
       ...storePreparing,
@@ -791,10 +800,8 @@ export function createMerchantConfigService(input: {
           requestKey: abandonedView ? abandonedView.requestKey : (progress?.requestKey ?? null),
           quiet: progress?.quiet ?? false,
           activeRevisionId: takenOff ? null : config.effectiveRevisionId,
-          // The latest request took customization off and has not finished, or did not succeed.
-          ...(publicationState !== 'DRAFT' && (abandonedView ?? progress)?.mode === 'optional'
-            ? { takingOff: true }
-            : {}),
+          ...(takingOff ? { takingOff } : {}),
+          ...(stillCustomizable ? { stillCustomizable } : {}),
           reason: otherRecovery
             ? 'A prior installation or publication retains an availability hold. Operator recovery is required.'
             : publicationState === 'FAILED'

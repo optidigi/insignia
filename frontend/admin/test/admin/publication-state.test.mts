@@ -29,15 +29,28 @@ test('#466: each abandoned-hold state has one classification and one notice', ()
           ? 'settled'
           : 'none';
     assert.equal(classified, kind, state);
-    assert.deepEqual(publicationNotice(state), notice, state);
+    assert.deepEqual(publicationNotice({ state }), notice, state);
   }
 });
 
 test('an undone take-off has its own texts; what only support can solve keeps the common one', () => {
-  assert.deepEqual(publicationNotice('ABANDONMENT_RESTORING', true), { key: 'takeOff.restoring', tone: 'info' });
-  assert.deepEqual(publicationNotice('ABANDONED_RESTORED', true), { key: 'takeOff.undone', tone: 'warning' });
-  assert.deepEqual(publicationNotice('HOLD_NEEDS_SUPPORT', true), publicationNotice('HOLD_NEEDS_SUPPORT'));
-  assert.equal(publicationNotice('ACTIVE', true), null);
+  assert.deepEqual(publicationNotice({ state: 'ABANDONMENT_RESTORING', takingOff: true }), {
+    key: 'takeOff.restoring',
+    tone: 'info',
+  });
+  assert.deepEqual(publicationNotice({ state: 'ABANDONED_RESTORED', takingOff: true }), {
+    key: 'takeOff.undone',
+    tone: 'warning',
+  });
+  assert.deepEqual(publicationNotice({ state: 'ABANDONED_RESTORED', takingOff: true, stillCustomizable: true }), {
+    key: 'takeOff.undoneCustomizable',
+    tone: 'warning',
+  });
+  assert.deepEqual(
+    publicationNotice({ state: 'HOLD_NEEDS_SUPPORT', takingOff: true }),
+    publicationNotice({ state: 'HOLD_NEEDS_SUPPORT' }),
+  );
+  assert.equal(publicationNotice({ state: 'ACTIVE', takingOff: true }), null);
 });
 
 const publication = {

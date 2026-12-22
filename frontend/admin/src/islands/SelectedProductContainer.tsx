@@ -479,8 +479,8 @@ function SelectedProductContainer({
   const takingOff = view?.config?.publication.takingOff === true;
   // A current support refusal takes precedence over the older advice to publish again.
   const notice =
-    state && !(state === 'ABANDONED_RESTORED' && rejected?.code === 'PUBLICATION_ANCHOR_CONFLICT')
-      ? publicationNotice(state, takingOff)
+    state && view?.config && !(state === 'ABANDONED_RESTORED' && rejected?.code === 'PUBLICATION_ANCHOR_CONFLICT')
+      ? publicationNotice(view.config.publication)
       : null;
   /** A publish this tab did not send, or whose key it lost: running somewhere, or stopped until someone continues it.
    * A tab that holds the request has the write-state banner with Retry instead. */

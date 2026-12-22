@@ -18,7 +18,7 @@ type Answer = { status: number; json: object } | 'lost';
 /** A published product. The server answers each take-off and its continuation when the test says so. */
 async function publishedProduct(
   t: TestContext,
-  initial: { state?: PublicationState; takingOff?: boolean; quiet?: boolean } = {},
+  initial: { state?: PublicationState; takingOff?: boolean; stillCustomizable?: boolean; quiet?: boolean } = {},
   scenario: { readOnly?: boolean } = {},
   setup: typeof draft = draft,
 ) {
@@ -54,6 +54,7 @@ async function publishedProduct(
         sourceDraftVersion: '1',
         quiet: server.quiet,
         ...(server.takingOff ? { takingOff: true } : {}),
+        ...(initial.stillCustomizable ? { stillCustomizable: true } : {}),
       });
       return route.fulfill({ json: read });
     }
@@ -173,13 +174,21 @@ test('an undone take-off says so, and read-only staff cannot take customization 
 }, async (t) => {
   const undone = await publishedProduct(t, { state: 'ABANDONED_RESTORED', takingOff: true });
   await undone.page
-    .getByText(/^Taking customization off didn’t finish, .* customers can still customize it\./)
+    .getByText('Taking customization off didn’t finish, so your product is back as it was. You can try again.', {
+      exact: true,
+    })
     .waitFor();
   assert.equal(
     await item(undone.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.disabled),
     false,
     'It can be tried again',
   );
+  const live = await publishedProduct(t, {
+    state: 'ABANDONED_RESTORED',
+    takingOff: true,
+    stillCustomizable: true,
+  });
+  await live.page.getByText(/back as it was and customers can still customize it\./).waitFor();
   const viewer = await publishedProduct(t, {}, { readOnly: true });
   assert.equal(await item(viewer.page).count(), 0);
 });

@@ -1075,7 +1075,8 @@
       "done": "Die Personalisierung ist ausgeschaltet. Kunden können dieses Produkt ganz normal kaufen.",
       "failed": "Wir konnten nicht bestätigen, dass die Personalisierung ausgeschaltet wurde. Versuchen Sie es erneut.",
       "stopped": "Das Ausschalten der Personalisierung wurde unterbrochen. Bis es abgeschlossen ist, kann es sein, dass dieses Produkt in Ihrem Shop nicht verfügbar ist.",
-      "undone": "Das Ausschalten der Personalisierung wurde nicht abgeschlossen. Ihr Produkt ist wieder wie vorher und Kunden können es weiterhin personalisieren. Sie können es erneut versuchen.",
+      "undone": "Das Ausschalten der Personalisierung wurde nicht abgeschlossen. Ihr Produkt ist wieder wie vorher. Sie können es erneut versuchen.",
+      "undoneCustomizable": "Das Ausschalten der Personalisierung wurde nicht abgeschlossen. Ihr Produkt ist wieder wie vorher und Kunden können es weiterhin personalisieren. Sie können es erneut versuchen.",
       "restoring": "Das Ausschalten der Personalisierung wurde nicht abgeschlossen. Insignia stellt Ihr Produkt wieder so her, wie es war; diese Seite wird aktualisiert, sobald das erledigt ist.",
       "continue": "Ausschalten abschließen"
     },

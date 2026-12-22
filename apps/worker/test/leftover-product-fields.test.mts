@@ -270,6 +270,21 @@ test(
   },
 );
 
+test('a worker that is stopping sends no removal, keeps the page and leaves no fence', postgres, async (t) => {
+  const shop = await reinstalledShop(t);
+  shop.products.set(1, await shop.fieldsOf(1));
+  const worker = shop.create();
+  assert.deepEqual(await worker.runOnce(() => true), { pages: 0, cleaned: 0, failed: 0 });
+  assert.deepEqual(shop.requests, []);
+  for (const reads of [1, 2]) {
+    shop.requests.length = 0;
+    assert.deepEqual(await worker.runOnce(() => shop.requests.length >= reads), { pages: 1, cleaned: 0, failed: 0 });
+    assert.deepEqual(shop.requests, Array(reads).fill('read'));
+    assert.equal(await shop.fenced(1), null);
+  }
+  assert.deepEqual(await worker.runOnce(), { pages: 1, cleaned: 1, failed: 0 });
+});
+
 test('a removal without an answer keeps publications away until it can no longer arrive', postgres, async (t) => {
   const shop = await reinstalledShop(t);
   shop.products.set(1, await shop.fieldsOf(1));

@@ -6,7 +6,7 @@ type Remote = Parameters<DurableCore['productionPublications']['create']>[0]['re
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import type { ExpectedFunctionBuild, FunctionArtifactIdentity } from '@insignia/application';
 import { newOutboxEvent, SigningKeyLifecycle } from '@insignia/application';
 import { createDurableCore, sha256CanonicalJson } from '@insignia/database';
@@ -100,8 +100,12 @@ for (const ending of [
         registration: 'insignia_registration_v2',
         policy: 'insignia_policy_v2',
       };
+      let remoteDown = false;
       const remote: Remote = {
-        read: async (target) => cells.get(target.field) ?? null,
+        read: async (target) => {
+          if (remoteDown) throw new Error('Synthetic outage');
+          return cells.get(target.field) ?? null;
+        },
         set: async (target) => {
           assert.equal(cells.get(target.field)?.compareDigest ?? null, target.compareDigest);
           const observed = {
@@ -483,6 +487,31 @@ for (const ending of [
         assert.equal(required(await core.configs.getCurrentPublication(shopId, configId)).operationId, revisionId);
         assert.equal((await view()).publication.state, 'ACTIVE');
         await pool.query('DELETE FROM leftover_product_fields WHERE shop_id=$1', [shopId]);
+
+        // One that never got to its first step is undone. The editor says that shoppers can customize again only while
+        // nothing else stops them.
+        remoteDown = true;
+        await publish('take-off-0', 'take-off');
+        remoteDown = false;
+        await pool.query(
+          `UPDATE m5_current_publication_pointer SET updated_at=now()-interval '11 minutes' WHERE shop_id=$1`,
+          [shopId],
+        );
+        const undone = async () => {
+          const { state, takingOff, stillCustomizable } = (await view()).publication;
+          assert.deepEqual([state, takingOff], ['ABANDONED_RESTORED', true]);
+          return stillCustomizable;
+        };
+        assert.equal(await undone(), undefined, 'The plan ended');
+        eligible = true;
+        assert.equal(await undone(), undefined, 'The shop currency changed');
+        shopCurrency = 'USD';
+        assert.equal(await undone(), true);
+        const notLive = mock.method(core.acceptedQuotes, 'getEffective', async () => null);
+        assert.equal(await undone(), undefined, 'The previous version is not live');
+        notLive.mock.restore();
+        eligible = false;
+        shopCurrency = 'EUR';
 
         // It stops halfway: the product stays offline or required, never sold plain.
         releaseReady = false;

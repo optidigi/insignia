@@ -56,8 +56,12 @@ export function createWorkerLeftoverProductFields(input: {
   const startAt = clock() + START_DELAY_MS;
   const backoff = new Map<string, number>();
 
-  /** The number of products cleaned. */
-  async function clean(page: LeftoverFieldsPage, credentials: AdminCredentialSource): Promise<number> {
+  /** The number of products cleaned. Once `stopping`, nothing more is sent but the check of a removal already sent. */
+  async function clean(
+    page: LeftoverFieldsPage,
+    credentials: AdminCredentialSource,
+    stopping: () => boolean,
+  ): Promise<number> {
     const tenant = {
       shopId: page.shopId,
       installationGeneration: page.installationGeneration,
@@ -78,6 +82,7 @@ export function createWorkerLeftoverProductFields(input: {
     const first = await read();
     let cleaned = 0;
     if (first.ids.length) {
+      if (stopping()) return 0;
       // The merchant's own work goes first. The page is read again later.
       if (first.busy) throw new PublicationAdminError('throttled');
       const fencedAt = clock();
@@ -93,6 +98,10 @@ export function createWorkerLeftoverProductFields(input: {
       try {
         // Read again: a publication may have finished between the first read and the fence.
         const ids = free.length ? await fenced() : [];
+        if (stopping()) {
+          await store.release(page, fence);
+          return 0;
+        }
         if (ids.length) {
           await admin.remove(tenant, ids, () => {
             sent = clock() - fencedAt < DISPATCH_WITHIN_MS;
@@ -112,15 +121,19 @@ export function createWorkerLeftoverProductFields(input: {
   }
 
   return {
-    async runOnce(): Promise<{ pages: number; cleaned: number; failed: number }> {
+    /** `stopping` is asked between shops and requests, so a worker that is shutting down is not held up. */
+    async runOnce(stopping: () => boolean = () => false): Promise<{ pages: number; cleaned: number; failed: number }> {
       const summary = { pages: 0, cleaned: 0, failed: 0 };
       const now = clock();
       if (now < startAt) return summary;
       for (const [shopId, until] of backoff) if (until <= now) backoff.delete(shopId);
       for (const page of await store.selectDue({ shops: SHOPS_PER_PASS, excludeShopIds: [...backoff.keys()] })) {
+        if (stopping()) break;
         summary.pages += 1;
         try {
-          const cleaned = await withCredentialCause(input.credentials, (credentials) => clean(page, credentials));
+          const cleaned = await withCredentialCause(input.credentials, (credentials) =>
+            clean(page, credentials, stopping),
+          );
           summary.cleaned += cleaned;
           if (cleaned)
             try {

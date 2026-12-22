@@ -23,6 +23,8 @@ export type LeftoverFieldsPage = {
   shopGid: string;
   /** Where the page starts; null for the first products. */
   after: string | null;
+  /** Which round over the products this is: a later one starts at the same place again. */
+  rereads: number;
   /** The generations (32 hex digits, as the fields name them) of this shop's earlier, ended installations. */
   endedGenerations: string[];
 };
@@ -43,9 +45,10 @@ export async function leftoverFieldsFencedUntil(
 }
 
 export function createLeftoverProductFieldsRepository(db: Kysely<Database>) {
-  /** The page's row, still at the page's installation and place; null when anything moved on. */
+  /** The page's row, still at the page's installation, round and place; null when anything moved on. */
   const pageRow = (page: LeftoverFieldsPage) => sql`shop_id=${page.shopId}
-    AND installation_generation=${page.installationGeneration}::bigint AND after_cursor IS NOT DISTINCT FROM ${page.after}`;
+    AND installation_generation=${page.installationGeneration}::bigint AND rereads=${page.rereads}
+    AND after_cursor IS NOT DISTINCT FROM ${page.after}`;
   return {
     /** The next page of each shop that is due, at most `shops`. Starts a shop's removal after a reinstall. */
     async selectDue(input: { shops: number; excludeShopIds?: readonly string[] }): Promise<LeftoverFieldsPage[]> {
@@ -65,8 +68,9 @@ export function createLeftoverProductFieldsRepository(db: Kysely<Database>) {
         generation: string;
         shopify_shop_id: string;
         after_cursor: string | null;
+        rereads: number;
         ended: string[];
-      }>`SELECT f.shop_id, f.installation_generation::text AS generation, s.shopify_shop_id, f.after_cursor,
+      }>`SELECT f.shop_id, f.installation_generation::text AS generation, s.shopify_shop_id, f.after_cursor, f.rereads,
           ARRAY(SELECT replace(e.authorization_generation::text,'-','') FROM installation_generations e
             WHERE e.shop_id=f.shop_id AND e.generation<f.installation_generation AND e.deactivated_at IS NOT NULL
             ORDER BY e.generation) AS ended
@@ -83,6 +87,7 @@ export function createLeftoverProductFieldsRepository(db: Kysely<Database>) {
         installationGeneration: row.generation,
         shopGid: `gid://shopify/Shop/${row.shopify_shop_id}`,
         after: row.after_cursor,
+        rereads: row.rereads,
         endedGenerations: row.ended,
       }));
     },

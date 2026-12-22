@@ -367,7 +367,8 @@
       "done": "Personalisatie is uitgeschakeld. Klanten kunnen dit product gewoon kopen.",
       "failed": "We konden niet bevestigen dat de personalisatie is uitgeschakeld. Probeer het opnieuw.",
       "stopped": "Het uitschakelen van de personalisatie is gestopt voordat het klaar was. Tot het is afgerond, is dit product mogelijk niet beschikbaar in je winkel.",
-      "undone": "Het uitschakelen van de personalisatie is niet afgerond. Je product staat weer zoals het was en klanten kunnen het nog steeds personaliseren. Je kunt het opnieuw proberen.",
+      "undone": "Het uitschakelen van de personalisatie is niet afgerond. Je product staat weer zoals het was. Je kunt het opnieuw proberen.",
+      "undoneCustomizable": "Het uitschakelen van de personalisatie is niet afgerond. Je product staat weer zoals het was en klanten kunnen het nog steeds personaliseren. Je kunt het opnieuw proberen.",
       "restoring": "Het uitschakelen van de personalisatie is niet afgerond. Insignia zet je product terug zoals het was; deze pagina wordt bijgewerkt zodra dat klaar is.",
       "continue": "Uitschakelen afronden"
     },

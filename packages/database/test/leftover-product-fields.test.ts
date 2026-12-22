@@ -99,6 +99,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('leftover product fields', () 
       installationGeneration: '2',
       shopGid: `gid://shopify/Shop/${target.shopifyShopId}`,
       after: null,
+      rereads: 0,
       endedGenerations: [await generationHex(target, 1)],
     });
   });
@@ -253,7 +254,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('leftover product fields', () 
       await sql`INSERT INTO m5_current_publication_pointer(shop_id,config_id,revision_id,installation_generation,source_draft_version,idempotency_key)
         VALUES(${target.shopId},${recorded},${recorded},2,1,'synthetic')`.execute(tx);
     });
-    const page = (await due(target))!;
+    let page = (await due(target))!;
     for (const hours of [1, 2, 4, 8, 16, 24, 24]) {
       const fence = (await leftovers.fence(page, products))!;
       expect(fence.products).toEqual([products[2]]);
@@ -263,6 +264,15 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('leftover product fields', () 
       expect(waiting).toMatchObject({ after_cursor: null, skipped: false });
       expect((waiting!.next_at!.getTime() - Date.now()) / 3_600_000).toBeCloseTo(hours, 1);
       expect(await due(target)).toBeUndefined();
+      // A second worker that stalled in the same round leaves the next one planned, also once that is due.
+      await leftovers.advance(page, null);
+      expect(await row(target)).toEqual(waiting);
+      await sql`UPDATE leftover_product_fields SET next_at=clock_timestamp() WHERE shop_id=${target.shopId}`.execute(
+        database,
+      );
+      await leftovers.advance(page, null);
+      page = (await due(target))!;
+      expect(page).toBeDefined();
     }
     // A round that leaves nothing out is the last one.
     await leftovers.advance(page, null);

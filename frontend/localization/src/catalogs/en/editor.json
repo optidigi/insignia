@@ -1075,7 +1075,8 @@
       "done": "Customization is off. Customers can buy this product normally.",
       "failed": "We couldn’t confirm that customization was taken off. Try again.",
       "stopped": "Taking customization off stopped before it finished. Until it finishes, this product may be unavailable in your store.",
-      "undone": "Taking customization off didn’t finish, so your product is back as it was and customers can still customize it. You can try again.",
+      "undone": "Taking customization off didn’t finish, so your product is back as it was. You can try again.",
+      "undoneCustomizable": "Taking customization off didn’t finish, so your product is back as it was and customers can still customize it. You can try again.",
       "restoring": "Taking customization off didn’t finish. Insignia is putting your product back as it was; this page updates when it’s done.",
       "continue": "Finish taking off customization"
     },

@@ -1111,7 +1111,8 @@
       "done": "La personalizzazione è disattivata. I clienti possono acquistare questo prodotto normalmente.",
       "failed": "Non è stato possibile confermare che la personalizzazione sia stata disattivata. Riprova.",
       "stopped": "La disattivazione della personalizzazione si è interrotta prima del termine. Finché non è completata, questo prodotto potrebbe non essere disponibile nel tuo negozio.",
-      "undone": "La disattivazione della personalizzazione non è stata completata. Il prodotto è tornato com'era e i clienti possono ancora personalizzarlo. Puoi riprovare.",
+      "undone": "La disattivazione della personalizzazione non è stata completata. Il prodotto è tornato com'era. Puoi riprovare.",
+      "undoneCustomizable": "La disattivazione della personalizzazione non è stata completata. Il prodotto è tornato com'era e i clienti possono ancora personalizzarlo. Puoi riprovare.",
       "restoring": "La disattivazione della personalizzazione non è stata completata. Insignia sta ripristinando il prodotto com'era; questa pagina si aggiornerà al termine.",
       "continue": "Completa la disattivazione"
     },

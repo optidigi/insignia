@@ -1173,6 +1173,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.takeOff.setupKept': object;
   'editor:placementWorkflowPreview.takeOff.stopped': object;
   'editor:placementWorkflowPreview.takeOff.undone': object;
+  'editor:placementWorkflowPreview.takeOff.undoneCustomizable': object;
   'editor:placementWorkflowPreview.testOnYourStore': object;
   'editor:placementWorkflowPreview.tryReloadingPage': object;
   'editor:placementWorkflowPreview.undo': object;
