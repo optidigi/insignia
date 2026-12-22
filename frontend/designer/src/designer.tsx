@@ -1669,7 +1669,7 @@ function DesignerSession({
               <ValidationSummary issues={validationIssues} summaryRef={summaryRef} onNavigate={navigateIssue} />
               {step === 0 && (
                 <>
-                  {!artworkOnly && cartDesigns && cartDesigns.groups.length > 1 && onSelectQuoteGroup && (
+                  {!artworkOnly && !suspended && cartDesigns && onSelectQuoteGroup && (
                     <CartDesigns designs={cartDesigns} onSelect={onSelectQuoteGroup} />
                   )}
                   {!artworkOnly && productPageCell?.available === false && productPageCell.rowId === color && (

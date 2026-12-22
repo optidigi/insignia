@@ -1,4 +1,5 @@
 import type { ComponentChildren } from 'preact';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import { useLocale } from './customer-locale';
 import { itemCount } from './item-count';
 import type { DesignerQuoteReview } from './quote-review';
@@ -46,7 +47,10 @@ export function DesignRow({
   );
 }
 
-/** The cart's designs, above the one that is open, so that another one can be opened without going through Review. */
+/**
+ * The cart's designs, above the one that is open, so that another one can be opened without going through Review.
+ * Nothing without another one. The open design has no row once its line has left the cart.
+ */
 export function CartDesigns({
   designs,
   onSelect,
@@ -55,10 +59,17 @@ export function CartDesigns({
   onSelect: (id: string) => void;
 }) {
   const { t } = useLocale();
+  const list = useRef<HTMLUListElement>(null);
+  // The open design's row starts in view. Not scrollIntoView, which would also move the page.
+  useLayoutEffect(() => {
+    const row = list.current?.querySelector<HTMLElement>('div.review-group-row');
+    if (list.current && row) list.current.scrollTop = row.offsetTop - list.current.offsetTop;
+  }, [designs]);
+  if (!designs.groups.some((group) => group.id !== designs.currentGroupId)) return null;
   return (
     <section className="cart-designs" aria-labelledby="cart-designs-title">
       <h2 id="cart-designs-title">{t('customer:review.cartDesigns')}</h2>
-      <ul className="review-groups">
+      <ul className="review-groups" ref={list}>
         {designs.groups.map((group) =>
           group.id === designs.currentGroupId ? (
             // The open design's quantities may have been edited since: only its name is certain here.

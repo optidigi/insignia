@@ -554,6 +554,8 @@ type RetainedScenario = {
   group: DesiredGroup;
   /** A native theme quantity change of the customized line. */
   editCart(quantity?: number): void;
+  /** A native removal of the first customized line, with its design. */
+  removeFirst(): void;
   mutations(): number;
   cartNavigations(): number;
   failAcceptance(value: boolean): void;
@@ -565,6 +567,8 @@ async function withRetainedBuyer(
     multipleProducts = false,
     // A second design of the same product, for its other size.
     secondDesign = false,
+    // More designs of that product, for the same size.
+    moreDesigns = 0,
     clock = false,
     unknownOwned = false,
     productionOptions = false,
@@ -655,6 +659,11 @@ async function withRetainedBuyer(
         quantity: 2,
         properties: { _insignia_line_v3: v3Carrier('223') },
       });
+    }
+    for (let index = 0; index < moreDesigns; index++) {
+      const more = structuredClone(group);
+      required(more.design.placements[0]).artwork = { kind: 'deferred', intentId: `more-${index}` };
+      groups.unshift(more);
     }
     if (multipleProducts) {
       groups.push({ ...structuredClone(group), productId: '333', variants: [{ variantId: '444', quantity: 2 }] });
@@ -946,6 +955,10 @@ async function withRetainedBuyer(
       proposalIds,
       editCart: (quantity = 5) => {
         required(items.find((item) => item.properties._insignia_line_v3)).quantity = quantity;
+      },
+      removeFirst: () => {
+        items = items.filter((item) => item.key !== 'custom');
+        groups = groups.slice(1);
       },
       mutations: () => mutations,
       cartNavigations: () => cartNavigations,
@@ -3670,6 +3683,74 @@ test('two designs of one product are told apart by their garments and follow the
       assert.match(await host.locator('.footer-price').innerText(), /^5 items/);
     },
     { secondDesign: true, observedQuantities: true },
+  );
+});
+
+test('a design removed from the cart is no longer listed when the Designer is reopened', async () => {
+  await withRetainedBuyer(
+    async ({ page, host, trigger, removeFirst }) => {
+      const designs = host.locator('.cart-designs');
+      const rows = designs.getByRole('listitem');
+      const reopen = async () => {
+        await host.getByRole('button', { name: 'Close customizer', exact: true }).click();
+        await page.locator('iframe:not([hidden])').waitFor({ state: 'detached' });
+        removeFirst();
+        await trigger.getByRole('button', { name: 'Review customized cart', exact: true }).click();
+        await host.locator('.app').waitFor();
+      };
+      await rows.nth(1).waitFor();
+      // The open design has gone: only the other one is in the cart, and it can be opened.
+      await reopen();
+      await rows.nth(1).waitFor({ state: 'detached' });
+      assert.match(await rows.innerText(), /^Synthetic shirt\s+Blue \/ L\s+2 items\s+Edit$/);
+      await rows.getByRole('button').click();
+      await host.locator('.footer-price').getByText('2 items', { exact: true }).waitFor();
+      assert.equal(await designs.count(), 0, 'the only design left');
+    },
+    { secondDesign: true },
+  );
+});
+
+test('the other designs removed from the cart leave the list when the Designer is reopened', async () => {
+  await withRetainedBuyer(
+    async ({ page, host, trigger, removeFirst }) => {
+      const designs = host.locator('.cart-designs');
+      await designs.getByRole('button').click();
+      await designs.getByRole('button', { name: /Blue \/ M/ }).waitFor();
+      await host.getByRole('button', { name: 'Close customizer', exact: true }).click();
+      await page.locator('iframe:not([hidden])').waitFor({ state: 'detached' });
+      removeFirst();
+      await trigger.getByRole('button', { name: 'Review customized cart', exact: true }).click();
+      await host.locator('.app').waitFor();
+      await designs.waitFor({ state: 'detached' });
+    },
+    { secondDesign: true },
+  );
+});
+
+test('a long list of designs starts at the open one without moving the page or the focus', async () => {
+  await withRetainedBuyer(
+    async ({ page, host, trigger }) => {
+      const list = host.locator('.cart-designs ul');
+      const last = list.getByRole('button', { name: /Blue \/ L/ });
+      await last.click();
+      await last.waitFor({ state: 'detached' });
+      const current = list.getByText('Current design', { exact: true });
+      const check = async () => {
+        await current.waitFor();
+        const [row, box] = [required(await current.boundingBox()), required(await list.boundingBox())];
+        assert.ok(row.y >= box.y && row.y + row.height <= box.y + box.height, JSON.stringify([row, box]));
+        assert.ok((await list.evaluate((element) => element.scrollTop)) > 0);
+        assert.equal(await host.locator('.panel-content').evaluate((element) => element.scrollTop), 0);
+        assert.equal(await list.evaluate((element) => element.contains(document.activeElement)), false);
+      };
+      await check();
+      await host.getByRole('button', { name: 'Close customizer', exact: true }).click();
+      await page.locator('iframe:not([hidden])').waitFor({ state: 'detached' });
+      await trigger.getByRole('button', { name: 'Review customized cart', exact: true }).click();
+      await check();
+    },
+    { secondDesign: true, moreDesigns: 5, observedQuantities: true },
   );
 });
 

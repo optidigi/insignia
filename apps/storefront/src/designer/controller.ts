@@ -230,18 +230,19 @@ export async function mountLiveDesigner(input: {
       if (carried && !resumed) draftUnavailable = true;
     }
     /**
-     * The cart may have changed natively under this Designer (#341, #397): the edit now replaces its `line` as it is,
-     * and the other designs to choose from are the ones there now.
+     * The cart may have changed natively under this Designer (#341, #397): the edit now replaces its line as it is, and
+     * the designs to choose from are the ones there now, also when the line of this one has gone.
      */
-    async function followCart(observed: Awaited<ReturnType<typeof live.observe>>, line: DesiredGroup) {
-      if (!restored || !mapped) return;
-      if (!original || desiredGroupKey(line) !== desiredGroupKey(original)) {
+    async function followCart(observed: Awaited<ReturnType<typeof live.observe>>) {
+      if (!restored || !mapped || !original) return;
+      const [line, ...more] = observed.groups.filter(sameDesign);
+      if (line && !more.length && desiredGroupKey(line) !== desiredGroupKey(original)) {
         original = line;
         live.registerDesign(restored.initialDesign.id, original);
         // Quantities the buyer did not edit follow the cart, so Update cart cannot revert it.
         record.frame.cartLine(mapped.restore(original, restored.initialDesign.id));
       }
-      record.frame.cartDesigns(await live.cartDesigns(observed, line));
+      record.frame.cartDesigns(await live.cartDesigns(observed, original));
     }
     let canRemoveAll = !!original;
     if (!current() || signal.aborted || generation !== selectionGeneration) return;
@@ -307,7 +308,7 @@ export async function mountLiveDesigner(input: {
             record.frame.repair(repairState);
             throw new Error('Explicit customization review required');
           }
-          if (target.length === 1 && target[0]) await followCart(observed, target[0]);
+          await followCart(observed);
           repairState = undefined;
           record.frame.repair();
           return;
@@ -393,9 +394,7 @@ export async function mountLiveDesigner(input: {
         ? {
             // The theme may have changed the cart without a reload since the Designer was last shown (#397).
             async reopen(signal: AbortSignal) {
-              const observed = await live.observe(signal);
-              const exact = observed.groups.filter(sameDesign);
-              if (exact.length === 1 && exact[0]) await followCart(observed, exact[0]);
+              await followCart(await live.observe(signal));
             },
           }
         : {}),
