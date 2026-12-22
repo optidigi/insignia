@@ -108,6 +108,8 @@ export interface PlacementSetupCopyDialogProps {
   /** When supplied, these overview-selected products are the complete target set. */
   targetIds?: string[];
   onClose(): void;
+  /** Holds the dialog's own close while it is shown; it refuses during a copy. */
+  requestClose?: { current: (() => void) | null };
   onComplete?(report: PlacementSetupCopyReport): void;
 }
 
@@ -382,6 +384,7 @@ export default function PlacementSetupCopyDialog({
   source,
   targetIds,
   onClose,
+  requestClose,
   onComplete,
 }: PlacementSetupCopyDialogProps) {
   const { t: translateUi, formatLocale } = useAdminLocale();
@@ -454,6 +457,14 @@ export default function PlacementSetupCopyDialog({
   }, [stage, loading]);
 
   useEffect(() => setChooserPage(0), [query, selectedOnly]);
+
+  useEffect(() => {
+    if (!busy) return;
+    // Leaving stops the copy after the product being written; the browser asks first.
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [busy]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -653,6 +664,7 @@ export default function PlacementSetupCopyDialog({
     modal.current?.hideOverlay();
     if (!opening.current) closeOnce();
   }
+  if (requestClose) requestClose.current = close;
 
   function toggleTarget(id: string, checked: boolean) {
     setSelectedTargetIds((current) =>

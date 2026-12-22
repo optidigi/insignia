@@ -360,6 +360,17 @@ export type PlacementSetupIssue =
   | 'movement-area-required'
   | 'movement-area-invalid';
 
+/** At least one of the placement's methods can be ordered in one of its sizes. */
+export function placementHasPrice(product: PlacementProduct, area: EditorPlacement, isPrice: PriceCheck): boolean {
+  return product.methods.some(
+    (method) =>
+      area.methodIds.includes(method.id) &&
+      (method.pricing === 'fixed'
+        ? isPrice(method.amount)
+        : area.sizes.some((size) => isPrice(size.prices[method.id] ?? ''))),
+  );
+}
+
 /** Placement readiness for the outline. A blank price excludes only that size. */
 export function placementSetupIssue(
   product: PlacementProduct,
@@ -369,14 +380,7 @@ export function placementSetupIssue(
   if (!area.name.trim()) return 'name-required';
   if (!area.methodIds.length) return 'method-required';
   if (!area.sizes.length) return 'size-required';
-  const available = product.methods.some(
-    (method) =>
-      area.methodIds.includes(method.id) &&
-      (method.pricing === 'fixed'
-        ? isPrice(method.amount)
-        : area.sizes.some((size) => isPrice(size.prices[method.id] ?? ''))),
-  );
-  if (!available) return 'price-required';
+  if (!placementHasPrice(product, area, isPrice)) return 'price-required';
   if (area.customPlacementAllowed) {
     if (!area.movementRect) return 'movement-area-required';
     if (!movementRectContainsPlacementRect(area.movementRect, area.rect)) return 'movement-area-invalid';

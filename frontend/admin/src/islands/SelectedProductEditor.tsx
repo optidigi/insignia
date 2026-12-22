@@ -6,7 +6,7 @@ import {
   type MethodDraftBinding,
   minimumRectSize,
 } from '@insignia/contracts';
-import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
 import AdminMenuButton from '../components/AdminMenuButton.tsx';
 import AdminResourceName from '../components/AdminResourceName.tsx';
 import AdminSaveBar, { productSaveBarId } from '../components/AdminSaveBar.tsx';
@@ -21,7 +21,11 @@ import {
 } from '../placement/placement-calibration.mts';
 import { placementColor } from '../placement/placement-canvas-tools.mts';
 import { placementDraftEqual, usePlacementDraft } from '../placement/placement-draft.mts';
-import { PlacementImageScale, PlacementMeasurementControls } from '../placement/placement-measurement.tsx';
+import {
+  PlacementImageScale,
+  PlacementMeasurementControls,
+  PlacementMeasurementNeeded,
+} from '../placement/placement-measurement.tsx';
 import PlacementMethodManager from '../placement/placement-method-manager.tsx';
 import PlacementMethodSettings from '../placement/placement-method-settings.tsx';
 import { useOutlineSort } from '../placement/placement-outline-sort.mts';
@@ -101,7 +105,10 @@ import { logoLaterSetting } from '../shared/plan-features.js';
 import { productEditorReturnPath } from '../shared/products-return-path.ts';
 import { goToControl, scrollInPage } from '../shared/scroll-in-page.ts';
 import { storefrontProductTestSetupHref } from '../shared/storefront-product-test.ts';
+import { useInnerBack } from '../shared/use-inner-back.ts';
 
+import ProductPhotoRemovedNotice from './product-photo-removed.tsx';
+import { publishIssueStep } from './publish-issue-step.ts';
 import type { PlacementMethodCatalog } from './selected-method-choices.ts';
 import { importPlacementMethods } from './selected-method-choices.ts';
 import {
@@ -134,7 +141,8 @@ export interface ProductEditorAdapter {
   currency: string;
   selectionScope: string;
   readOnly?: boolean;
-  shopifyDraft?: boolean;
+  /** The product's status in Shopify; shoppers cannot see a draft or archived product. */
+  shopifyStatus?: string;
   hasPublished?: boolean;
   setupCopyAllowed?: boolean;
   /** The plan is known and lacks setup copying, so the disabled action names Insignia Pro. */
@@ -150,6 +158,12 @@ export interface ProductEditorAdapter {
   /** Asks the merchant to take customization off the published product; absent without edit rights or while there is
    * nothing to take off. */
   takeOff?(): void;
+  /** Closes the take-off question; present while it is open. */
+  closeTakeOff?(): void;
+  /** Present while the live setup shows a photo that is gone from Shopify: where this draft still uses one, if it does. */
+  removedPhotoStep?(product: PlacementProduct): PlacementPublicationIssue | null;
+  /** How many publishes went live after the publish request itself had ended without saying so. */
+  publishedLater?: number;
   productChanging?(previous: PlacementProduct, next: PlacementProduct): PlacementProduct;
   reviews?: { methodId: string; name: string }[];
   reviewMethod?(product: PlacementProduct, methodId: string, decision: 'keep' | 'remove'): PlacementProduct;
@@ -241,7 +255,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     }
     changeDraft({ type: 'saved', saved: snapshot(adapter.settled) });
   }, [adapter.settled]);
-  useEffect(() => {
+  // Before paint: the host's own banner changes in the same render, and must not show beside the earlier status.
+  useLayoutEffect(() => {
     setPublication(adapter.publication);
   }, [adapter.publication]);
   const [publication, setPublication] = useState(adapter.publication);
@@ -331,10 +346,22 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       (adapter.publicationFailed || adapter.publication?.published)
     ) {
       dispatchDialog({ type: 'dialog-closed', id: dialog.id });
-      setNotice({ kind: 'message', reason: adapter.publicationFailed ? 'publish-failed' : 'publish-succeeded' });
+      if (adapter.publicationFailed) setNotice({ kind: 'message', reason: 'publish-failed' });
     } else if (dialog.kind === 'publish' && dialog.error === 'pending' && adapter.publicationNeedsReview)
       dispatchDialog({ type: 'dialog-closed', id: dialog.id });
   }, [adapter.publication, adapter.publicationNeedsReview]);
+  const hiddenInShopify = adapter.shopifyStatus === 'DRAFT' || adapter.shopifyStatus === 'ARCHIVED';
+  const publishSucceeded = {
+    kind: 'message',
+    reason: hiddenInShopify ? 'publish-succeeded-not-active' : 'publish-succeeded',
+  } as const;
+  // The count outlives this editor: one mounted again after a reload has nothing new to confirm.
+  const confirmedPublishes = useRef(adapter.publishedLater);
+  useEffect(() => {
+    if (adapter.publishedLater === confirmedPublishes.current) return;
+    confirmedPublishes.current = adapter.publishedLater;
+    setNotice(publishSucceeded);
+  }, [adapter.publishedLater]);
   const removing = dialog.kind === 'remove' ? dialog.target : null;
   const removingOrigin = dialog.kind === 'remove' ? dialog.origin : 'outline';
   const leaving = dialog.kind === 'leave' ? dialog.href : null;
@@ -379,7 +406,10 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   // Short confirmations of the merchant's own action go to the toast, so nothing moves the form under the pointer (#1025).
   const feedback =
     notice?.kind === 'message' &&
-    (notice.reason === 'draft-saved' || notice.reason === 'changes-discarded' || notice.reason === 'publish-succeeded');
+    (notice.reason === 'draft-saved' ||
+      notice.reason === 'changes-discarded' ||
+      notice.reason === 'publish-succeeded' ||
+      notice.reason === 'publish-succeeded-not-active');
   const noticeText = placementNoticeText(notice, product, translateUi, adapter.kind === 'production');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const addingView = photoPicker.status === 'editing';
@@ -540,14 +570,15 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       setAlignmentFocusRequested(false);
     });
   }, [alignmentFocusRequested, canvasView?.imageUrl, canvasPhotoReady]);
-  function choosePhotoGroup(key: string | null) {
-    if (!prepareSelectionChange()) return;
+  function choosePhotoGroup(key: string | null): boolean {
+    if (!prepareSelectionChange()) return false;
     setAlignmentFocusRequested(false);
     setActivePhotoGroup(key);
     cancelCalibration();
     cancelDrawingTask();
     exitSizePreview();
     setInteractionRevision((value) => value + 1);
+    return true;
   }
   function openVariantImagePicker(keys: string[]) {
     if (!keys.length || !startPhotoPicker('assign-variant-groups', keys)) return;
@@ -1604,20 +1635,58 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     setPublication(result.state);
     setErrors({});
     dispatchDialog({ type: 'dialog-closed', id: publishReview.id });
-    setNotice({ kind: 'message', reason: 'publish-succeeded' });
+    setNotice(publishSucceeded);
   }
-  function reviewPublishIssue(issue: PlacementPublicationIssue) {
-    if (dialog.kind === 'publish') dispatchDialog({ type: 'dialog-closed', id: dialog.id });
-    if (issue.groupKey) {
-      setActivePhotoGroup(issue.groupKey);
+  /** Measures the view's own image, which the measurement is stored for, also while an appearance photo is shown. */
+  function measureViewImage(target: EditorView | undefined, placementId: string | null) {
+    // Showing the view's own image ends a movement area edit, so first check that none is open.
+    if (!prepareSelectionChange()) return;
+    setActivePhotoGroup(null);
+    startMeasurementFor(target, placementId);
+  }
+  function reviewAppearanceAlignment(key: string) {
+    if (!choosePhotoGroup(key)) return;
+    if (matchMedia('(max-width: 800px)').matches) {
+      setExpandedCanvas(true);
+      window.scrollTo({ top: 0 });
     }
+    setAlignmentFocusRequested(true);
+  }
+  /** Opens a problem's step once its view and placement are the selected ones, so it uses that render's values. */
+  const openIssueStep = useRef<(issue: PlacementPublicationIssue) => void>(() => {});
+  openIssueStep.current = (issue) => {
+    const step = publishIssueStep(issue);
+    if (step === 'choose-image') openViewDialog(true);
+    else if (step === 'choose-variant-image' && issue.groupKey) openVariantImagePicker([issue.groupKey]);
+    else if (step === 'check-variant-alignment' && issue.groupKey) reviewAppearanceAlignment(issue.groupKey);
+    else if (step === 'add-placement') add();
+    else if (step === 'choose-methods') openMethodEditor();
+    else if (step === 'set-movement-area') startMovementAreaEdit();
+  };
+  function reviewPublishIssue(issue: PlacementPublicationIssue) {
+    if (!prepareSelectionChange()) return;
+    if (dialog.kind === 'publish') dispatchDialog({ type: 'dialog-closed', id: dialog.id });
+    const step = publishIssueStep(issue);
+    // An appearance's photo is shown for its own problems only: the other steps are about the view's own image.
+    if (issue.groupKey || step !== 'field') setActivePhotoGroup(issue.groupKey ?? null);
     const target = product.views.find((item) => item.id === issue.viewId) ?? product.views[0];
     if (target) select(target, issue.placementId ?? null, true, false);
-    if (issue.key.endsWith('.calibration')) {
-      // Calibration measures the view's own image. With an appearance photo active the canvas would show that
-      // photo instead, so measure on the base image the calibration is stored for (the canvas ruler is hidden then).
-      setActivePhotoGroup(null);
-      startMeasurementFor(target, issue.placementId ?? null);
+    if (step === 'measure-image' && target?.imageUrl) {
+      measureViewImage(target, issue.placementId ?? null);
+      return;
+    }
+    if (step === 'review-methods') {
+      const methods = main.current?.querySelector<HTMLElement>('.placement-method-review');
+      requestAnimationFrame(() => goToControl(methods?.querySelector<HTMLElement>('s-button')));
+      return;
+    }
+    if (step !== 'field' && step !== 'variant-images') {
+      // Two frames: the closing dialog gives focus back in the first.
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() =>
+          openIssueStep.current(step === 'measure-image' ? { ...issue, key: `views.${issue.viewId}.imageUrl` } : issue),
+        ),
+      );
       return;
     }
     if (issue.groupKey)
@@ -1631,16 +1700,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     requestAnimationFrame(() => {
       const field = main.current?.querySelector<HTMLElement>('[data-field-invalid="true"]');
       goToControl(field);
-      if (!field && issue.key.endsWith('.placements')) {
-        const addPlacement = main.current?.querySelector<HTMLElement>('[data-add-placement]');
-        scrollInPage(addPlacement, 'center');
-        addPlacement?.focus({ preventScroll: true });
-      }
-      if (!field && issue.key.endsWith('.methods')) {
-        const methods = main.current?.querySelector<HTMLElement>('[data-placement-methods]');
-        scrollInPage(methods, 'center');
-        methods?.querySelector<HTMLElement>('s-button')?.focus({ preventScroll: true });
-      }
       if (!field && issue.key.endsWith('.prices')) {
         const methods = main.current?.querySelector<HTMLElement>('[data-placement-methods]');
         // A selector list matches in document order, where the section's Manage button precedes every price.
@@ -1791,6 +1850,40 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       window.scrollTo({ top: 0 });
     }
   }
+  function closeSettingsPanel() {
+    setPanel('placements');
+    if (!view) return;
+    const item: OutlineItem = placement
+      ? { kind: 'placement', id: placement.id, viewId: view.id }
+      : { kind: 'view', id: view.id };
+    setExpandedViews((current) => (current.includes(view.id) ? current : [...current, view.id]));
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        // A search can hide the selected item from the list.
+        main.current?.querySelector<HTMLElement>('#placement-outline-tab')?.focus({ preventScroll: true });
+        focusOutlineControl(item, 'select');
+      }),
+    );
+  }
+  const requestCopyClose = useRef<(() => void) | null>(null);
+  // In the order they open on top of each other. Back closes each as its own Cancel or close control does.
+  const leaveWithoutBack = useInnerBack(
+    [
+      !wideEditor && !!view && panel === 'settings' && closeSettingsPanel,
+      expandedCanvas && (() => setExpandedCanvas(false)),
+      workspaceMode.kind !== 'idle' &&
+        (movementEditing ? cancelMovementAreaEdit : () => dispatchWorkspace({ type: 'mode-canceled' })),
+      adapter.closeTakeOff,
+      addingView && closePhotoPicker,
+      dialog.kind !== 'closed' &&
+        (dialog.kind === 'remove'
+          ? closeRemove
+          : dialog.kind === 'copy-setup'
+            ? () => requestCopyClose.current?.()
+            : () => dispatchDialog({ type: 'dialog-closed', id: dialog.id })),
+    ].filter((close) => !!close),
+  );
+  const removedPhotoStep = adapter.removedPhotoStep?.(product);
   return (
     <div
       class="placement-workflow"
@@ -1939,6 +2032,9 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             </s-button>
           )}
         </s-page>
+        {removedPhotoStep !== undefined && (
+          <ProductPhotoRemovedNotice step={removedPhotoStep} onChoose={reviewPublishIssue} />
+        )}
         {!!adapter.reviews?.length && (
           // biome-ignore lint/a11y/useSemanticElements: keep the rendered markup unchanged for the App Store walk-through; a <section> would change the DOM.
           <div
@@ -2082,7 +2178,15 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                   }),
                 })}
               </span>
-              {adapter.shopifyDraft && <s-badge>{translateUi('products:shopifyStatus.draft')}</s-badge>}
+              {hiddenInShopify && (
+                <s-badge>
+                  {translateUi(
+                    adapter.shopifyStatus === 'DRAFT'
+                      ? 'products:shopifyStatus.draft'
+                      : 'products:shopifyStatus.archived',
+                  )}
+                </s-badge>
+              )}
               <AdminMenuButton
                 variant="tertiary"
                 icon="menu-horizontal"
@@ -2854,6 +2958,12 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                 </s-button>
               </div>
             )}
+            {production &&
+              view?.imageUrl &&
+              !calibrationEditing &&
+              !(view.calibration && calibrationMatchesImage(view.calibration, view)) && (
+                <PlacementMeasurementNeeded onMeasure={() => measureViewImage(view, selectedId)} />
+              )}
             {notice && !(feedback && hostToast()) && (
               <div class={`placement-notice${feedback ? ' is-feedback' : ''}`}>
                 <s-banner tone={Object.keys(errors).length ? 'critical' : feedback ? 'success' : 'info'}>
@@ -3227,14 +3337,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                       onImageStatus={photoLoadStatus}
                       imageLoads={photoLoads}
                       onRetryImage={(url) => dispatchPhotoLoad({ type: 'retrying', url })}
-                      onReviewAlignment={(key) => {
-                        choosePhotoGroup(key);
-                        if (matchMedia('(max-width: 800px)').matches) {
-                          setExpandedCanvas(true);
-                          window.scrollTo({ top: 0 });
-                        }
-                        setAlignmentFocusRequested(true);
-                      }}
+                      onReviewAlignment={reviewAppearanceAlignment}
                     />
                   </section>
                 )}
@@ -3264,6 +3367,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           review={publishReview}
           production={production}
           published={!!publication?.published}
+          hiddenInShopify={hiddenInShopify}
           hasMethods={!!product.methods.length}
           busy={writeBusy}
           pending={adapter.pending()}
@@ -3343,6 +3447,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
               onClick={() => {
                 if (dialog.kind !== 'leave') return;
                 const id = dialog.id;
+                leaveWithoutBack();
                 void leavePage({
                   href: leaving,
                   saveBarId: productSaveBarId,
@@ -3418,6 +3523,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
         <PlacementSetupCopyDialog
           source={copyingSetup}
           ports={adapter.copyPorts}
+          requestClose={requestCopyClose}
           onClose={() => dispatchDialog({ type: 'dialog-closed', id: dialog.id })}
         />
       )}

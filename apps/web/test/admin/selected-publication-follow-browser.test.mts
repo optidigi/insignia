@@ -115,6 +115,32 @@ test('#436: an unanswered publish shows progress and settles to Published withou
   );
 });
 
+test('a publish that goes live after its dialog was closed is still confirmed', { timeout: 40000 }, async (t) => {
+  const f = await noAnswerPublication(t);
+  await f.modal.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await f.modal.waitFor({ state: 'detached' });
+  f.activate();
+  await f.page
+    .locator('.placement-notice')
+    .getByText('Published. This setup is now live.', { exact: true })
+    .waitFor({ timeout: 15000 });
+
+  // The session ends and the merchant loads the product again: that is no new publish.
+  let ended = true;
+  await f.page.route('**/api/admin/products/111/config', (route) =>
+    ended ? route.fulfill({ status: 403, json: { error: 'Current authorization required' } }) : route.fallback(),
+  );
+  await f.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const retry = f.page.getByRole('button', { name: 'Retry', exact: true });
+  await retry.waitFor();
+  assert.equal(await f.page.locator('.placement-editor').count(), 0);
+  ended = false;
+  await retry.click();
+  await f.page.locator('.placement-canvas-status.is-ready').waitFor({ state: 'attached' });
+  await f.page.waitForTimeout(300);
+  assert.equal(await f.page.getByText('Published. This setup is now live.', { exact: true }).count(), 0);
+});
+
 test('#436: a hidden tab catches up as soon as it becomes visible again', { timeout: 40000 }, async (t) => {
   const f = await noAnswerPublication(t);
   await setVisibility(f.page, 'hidden');

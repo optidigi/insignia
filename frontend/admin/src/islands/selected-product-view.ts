@@ -5,8 +5,10 @@ import {
   variantPhotoSetupSchema,
 } from '@insignia/contracts';
 import { type GeometryV1, validateGeometry } from '@insignia/visualizer/geometry';
+import { getVariantPhotoGroups } from '../placement/placement-variant-photos.mts';
 import type { ConfigView } from '../shared/admin-view.ts';
 import { legacyVariantPhotos } from './legacy-variant-photos.ts';
+import type { PlacementPublicationIssue } from './selected-product-publication.ts';
 
 export class UnsupportedHistoricalPricingError extends Error {}
 
@@ -61,17 +63,34 @@ function eachPhotoOnce(product: PlacementProduct, referenced: ReadonlySet<string
  * a product with more photos than one read returns could otherwise look as if a photo was removed.
  */
 export function productPhotoRemovedInShopify(view: ConfigView): boolean {
-  const current = view.product.images;
-  if (!current || view.product.imagesTruncated !== false) return false;
   const setup = view.config?.publishedSetup?.product;
-  if (!setup) return false;
-  const byUrl = new Map(setup.images.map((image) => [image.url, image.id]));
-  const used = [
-    ...setup.views.map((item) => byUrl.get(item.imageUrl)),
-    ...(setup.variantPhotos?.assignments.map((assignment) => assignment.imageId) ?? []),
-  ];
-  const inShopify = new Set(current.map((image) => image.id));
-  return used.some((id) => !!id && !id.startsWith('upload_') && !inShopify.has(id));
+  return !!setup && removedPhotoStep(view, setup) !== null;
+}
+
+/** The first view or appearance of `product` that shows such a photo, as the step where another one is chosen. */
+export function removedPhotoStep(
+  { product: { images, imagesTruncated } }: Pick<ConfigView, 'product'>,
+  product: PlacementProduct,
+): PlacementPublicationIssue | null {
+  if (!images || imagesTruncated !== false) return null;
+  const byUrl = new Map(product.images.map((image) => [image.url, image.id]));
+  const inShopify = new Set(images.map((image) => image.id));
+  const removed = (id: string | undefined) => !!id && !id.startsWith('upload_') && !inShopify.has(id);
+  const view = product.views.find((item) => removed(byUrl.get(item.imageUrl)));
+  if (view) return { key: `views.${view.id}.imageUrl`, reason: 'image-required', viewId: view.id };
+  // A photo kept for an earlier grouping is not shown to anyone.
+  const groups = new Set(getVariantPhotoGroups(product).map((group) => group.key));
+  const photo = product.variantPhotos?.assignments.find(
+    (assignment) => groups.has(assignment.groupKey) && removed(assignment.imageId),
+  );
+  return photo
+    ? {
+        key: `variantPhotos.${photo.viewId}.${photo.groupKey}`,
+        reason: 'variant-image-required',
+        viewId: photo.viewId,
+        groupKey: photo.groupKey,
+      }
+    : null;
 }
 
 /** Project real persisted authoring state. Legacy copied values remain product-owned, never inferred inherited. */

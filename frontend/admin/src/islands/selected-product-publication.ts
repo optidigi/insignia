@@ -3,7 +3,7 @@ import { variantPhotoCoverageIssues } from '../placement/placement-variant-photo
 import {
   type PlacementProduct,
   type PlacementValidationError,
-  placementSetupIssue,
+  placementHasPrice,
   validatePlacementProduct,
 } from '../placement/placement-workflow-model.mts';
 
@@ -90,7 +90,8 @@ export function placementPublicationIssues(product: PlacementProduct, currency: 
         const key = `views.${view.id}.placements.${placement.id}.movementRect`;
         issues.push(contextualIssue(product, key, 'movement-area-required'));
       }
-      if (placementSetupIssue(product, placement, isPrice) === 'price-required') {
+      // Without a method or size, that problem is listed and there is nothing to price yet.
+      if (placement.methodIds.length && placement.sizes.length && !placementHasPrice(product, placement, isPrice)) {
         const key = `views.${view.id}.placements.${placement.id}.prices`;
         issues.push(contextualIssue(product, key, 'price-required'));
       }

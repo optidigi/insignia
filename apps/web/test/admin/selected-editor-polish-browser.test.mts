@@ -115,7 +115,9 @@ test('#1025: with the host, "Published" goes to the Shopify toast like "Draft sa
   const before = await fieldBoxes(f);
   await publishFromDialog(f);
   await f.page.waitForFunction(() => (window as unknown as { toasts: string[] }).toasts.length > 0);
-  assert.deepEqual(await f.page.evaluate(() => (window as unknown as { toasts: string[] }).toasts), ['Published']);
+  assert.deepEqual(await f.page.evaluate(() => (window as unknown as { toasts: string[] }).toasts), [
+    'Published. This setup is now live.',
+  ]);
   assert.equal(await f.page.locator('.placement-notice').count(), 0, 'no in-page banner above the fields');
   assert.deepEqual(await fieldBoxes(f), before);
 });
@@ -359,7 +361,67 @@ test('T3b-2: a published product photo that is gone from the product in Shopify 
   const notice = f.page.locator('s-banner[tone="warning"][data-product-photo-removed]');
   await notice.waitFor();
   assert.equal(
-    (await notice.innerText()).trim(),
-    'A product photo this setup uses was changed or removed in Shopify. Choose a photo again and publish to update what shoppers see when they customize.',
+    (await notice.locator('xpath=self::*').evaluate((node) => node.firstChild?.textContent)) ?? '',
+    'A product photo this setup uses was changed or removed in Shopify. Choose a new photo, measure the image again and publish. Until then, shoppers still see the old photo.',
   );
+  await notice.getByRole('button', { name: 'Choose image', exact: true }).click();
+  await f.page.locator('s-modal[heading="Change view image"]').getByRole('button', { name: 'Use image' }).waitFor();
+});
+
+test('a product that is a draft or archived in Shopify says before and after publishing that shoppers cannot see it', {
+  timeout: 40000,
+}, async (t) => {
+  for (const [status, badge] of [
+    ['DRAFT', 'Shopify: Draft'],
+    ['ARCHIVED', 'Shopify: Archived'],
+    ['ACTIVE', ''],
+  ] as const) {
+    const f = await fixture(t);
+    await f.page.route('**/api/admin/products/111/config', (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const read = f.view();
+      return route.fulfill({ json: { ...read, product: { ...read.product, status } } });
+    });
+    await f.open();
+    if (badge) await f.page.getByText(badge, { exact: true }).waitFor();
+    await clickPublish(f);
+    const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+    const publish = modal.getByRole('button', { name: 'Publish', exact: true });
+    await publish.waitFor();
+    const warning = modal.locator('[data-not-active-in-shopify]');
+    if (badge)
+      assert.equal(
+        (await warning.innerText()).trim(),
+        'This product isn’t active in Shopify. Shoppers can’t see it until you set it to Active there.',
+      );
+    else assert.equal(await warning.count(), 0);
+    await publish.click();
+    await f.page
+      .locator('.placement-notice')
+      .getByText(
+        badge
+          ? 'Published. Shoppers will see this product once it’s active in Shopify.'
+          : 'Published. This setup is now live.',
+        { exact: true },
+      )
+      .waitFor();
+  }
+});
+
+test('an image that still has to be measured says so in the settings, for the view and for its placement', {
+  timeout: 30000,
+}, async (t) => {
+  const value = structuredClone(draft);
+  delete required(required(value.selectedSetup).product.views[0]).calibration;
+  const f = await fixture(t, { initialDraft: MerchantDraftSchema.parse(value) });
+  await f.open();
+  const needed = f.page.locator('[data-measurement-needed]');
+  await needed.waitFor();
+  await f.page.locator('[data-placement-view-overview]').getByRole('button').click();
+  await needed.getByRole('button', { name: 'Calibrate image', exact: true }).click();
+  await f.page.locator('.placement-canvas-ruler.is-active').waitFor();
+  assert.equal(await needed.count(), 0);
+  const measured = await fixture(t);
+  await measured.open();
+  assert.equal(await measured.page.locator('[data-measurement-needed]').count(), 0);
 });

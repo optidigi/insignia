@@ -715,7 +715,7 @@ test('Home says when a new store can publish while its checkout setup is still p
     .formatToParts(shown)
     .find((part) => part.type === 'timeZoneName')?.value;
   const time = `${new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(shown)} ${zone}`;
-  const notice = `Your store is still being set up for product customization. You can publish products from ${time}.`;
+  const notice = `Your store is still being set up for product customization: Shopify needs some time to start Insignia in your cart and checkout. You can publish products from ${time}.`;
   const preparing = await openMerchantPage(t, '/admin/home', {
     embed: 'active',
     product: 'draft',

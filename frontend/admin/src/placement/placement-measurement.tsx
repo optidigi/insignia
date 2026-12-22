@@ -128,6 +128,19 @@ export function PlacementMeasurementControls({
   );
 }
 
+/** Said where the merchant works on the image, since publishing needs its measurement. */
+export function PlacementMeasurementNeeded({ onMeasure }: { onMeasure(): void }) {
+  const { t: translateUi } = useAdminLocale();
+  return (
+    <div class="placement-alignment-review" data-measurement-needed="">
+      <s-text>{translateUi('editor:placementWorkflowPreview.realDimensionsRequired')}</s-text>
+      <s-button variant="tertiary" onClick={onMeasure}>
+        {translateUi('editor:placementWorkflowPreview.realCalibrateImage')}
+      </s-button>
+    </div>
+  );
+}
+
 export function PlacementImageScale({
   view,
   calibration,

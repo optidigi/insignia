@@ -60,6 +60,7 @@ import { IDLE_POLL_MS } from './selected-product-polling';
 import type { PlacementPublicationIssue } from './selected-product-publication';
 import {
   productPhotoRemovedInShopify,
+  removedPhotoStep,
   selectedProductFromConfig,
   UnsupportedHistoricalPricingError,
 } from './selected-product-view';
@@ -130,6 +131,8 @@ function SelectedProductContainer({
   const [continued, setContinued] = useState<'no' | 'sending' | 'sent'>('no');
   /** Taking customization off: the open question, the request this tab is sending, and `sent` once that ended. */
   const [takeOff, setTakeOff] = useState<'idle' | 'asking' | 'sending' | 'sent'>('idle');
+  /** Publishes that went live after their own request ended without saying so; the editor confirms each. */
+  const [publishedLater, setPublishedLater] = useState(0);
   /** The client that is sending it: a reload's new client is free to send. */
   const continueBusy = useRef<Client | null>(null);
   /** The banner with the publication's own state: progress, stopped, finished or a server-projected notice. */
@@ -205,6 +208,7 @@ function SelectedProductContainer({
           if (version !== requestVersion.current || started !== activity.current) return;
           setFollowUntil(0);
           setRemote(fresh.config?.publication.state === 'FAILED' ? 'failed' : 'idle');
+          if (fresh.config?.publication.state === 'ACTIVE') setPublishedLater((count) => count + 1);
           return;
         }
         showPublication(fresh);
@@ -568,6 +572,12 @@ function SelectedProductContainer({
       await observe(value);
       setFollowUntil(0);
       setRemote(owned.hasPending() ? 'pending' : value.config?.publication.state === 'FAILED' ? 'failed' : 'idle');
+      if (
+        (publishing || owned.reachedPublication()) &&
+        !owned.hasPending() &&
+        value.config?.publication.state === 'ACTIVE'
+      )
+        setPublishedLater((count) => count + 1);
     } catch (error) {
       if (client.current !== owned) return;
       setFollowUntil(0);
@@ -652,6 +662,7 @@ function SelectedProductContainer({
   }
   const askTakeOff =
     canEdit.current && view?.config?.publication.activeRevisionId ? () => setTakeOff('asking') : undefined;
+  const closeTakeOff = () => setTakeOff((previous) => (previous === 'asking' ? 'idle' : previous));
   const publicationBlocked =
     takeOff === 'sending' ||
     // A new store's wait (spec §6.2): a publish now is refused, so Publish waits with the notice above.
@@ -675,7 +686,7 @@ function SelectedProductContainer({
           setupCopyAllowed: billing.productionTools,
           setupCopyUpgrade: billing.productionToolsUpgrade,
           logoLaterAllowed: billing.logoLater,
-          shopifyDraft: view.product.status === 'DRAFT',
+          shopifyStatus: view.product.status,
           hasPublished: !!view.config?.publication.activeRevisionId,
           publicationFailed:
             !!view.config &&
@@ -684,6 +695,9 @@ function SelectedProductContainer({
           publicationProgressing,
           publicationNeedsReview,
           ...(askTakeOff ? { takeOff: askTakeOff } : {}),
+          ...(takeOff === 'asking' ? { closeTakeOff } : {}),
+          ...(photoRemoved ? { removedPhotoStep: (product) => removedPhotoStep(view, product) } : {}),
+          publishedLater,
           publicationBlocked,
           revision: () => {
             const value = Number(view.config?.draftVersion ?? '0');
@@ -736,8 +750,8 @@ function SelectedProductContainer({
               issues.push({ key: `methods.${row.methodId}.review`, reason: 'method-review-required' });
             for (const entry of product.views)
               if (
-                entry.placements.length &&
-                (!entry.calibration || !calibratedDimensions(entry.calibration, entry.placements[0]!.rect))
+                !entry.calibration ||
+                (entry.placements[0] && !calibratedDimensions(entry.calibration, entry.placements[0].rect))
               )
                 issues.push({
                   key: `views.${entry.id}.calibration`,
@@ -1019,11 +1033,6 @@ function SelectedProductContainer({
           {storePreparingNoticeText(storePreparing, t, formatLocale, 'editor')}
         </s-banner>
       )}
-      {photoRemoved && (
-        <s-banner tone="warning" data-product-photo-removed="">
-          {t('editor:placementWorkflowPreview.productPhotoRemoved')}
-        </s-banner>
-      )}
       {free.chosen && (
         <div ref={free.chosenNotice} tabIndex={-1}>
           <s-banner tone="success">
@@ -1154,10 +1163,7 @@ function SelectedProductContainer({
       )}
       {initial && adapter ? <PlacementEditor initial={initial} adapter={adapter} /> : loadFailure}
       {takeOff === 'asking' && (
-        <TakeOffCustomizationDialog
-          onClose={() => setTakeOff((previous) => (previous === 'asking' ? 'idle' : previous))}
-          onConfirm={() => void takeOffCustomization()}
-        />
+        <TakeOffCustomizationDialog onClose={closeTakeOff} onConfirm={() => void takeOffCustomization()} />
       )}
     </div>
   );

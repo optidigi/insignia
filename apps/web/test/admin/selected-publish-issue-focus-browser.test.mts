@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { MerchantDraftSchema } from '@insignia/contracts';
 import type { Locator } from 'playwright';
 import { required } from './support/fixtures.mts';
-import { draft, fixture, methodId } from './support/selected-browser.mts';
+import { draft, fixture, methodId, product, selectedConfigView } from './support/selected-browser.mts';
 
 // Scope: where a problem in the publish checklist takes the merchant, in the real built editor with synthetic
 // provider HTTP. These are not native Shopify observations.
@@ -35,11 +35,10 @@ function unpricedDraft(sizeCount: number) {
   return MerchantDraftSchema.parse(value);
 }
 
+const publishButton = (f: Fixture) =>
+  f.page.locator('s-button[slot="primary-action"]').filter({ hasText: /^Publish$/ });
 async function followIssue(f: Fixture, action: string) {
-  await f.page
-    .locator('s-button[slot="primary-action"]')
-    .filter({ hasText: /^Publish$/ })
-    .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
+  await publishButton(f).evaluate((button: HTMLElement) => button.click());
   const checklist = f.page.locator('s-modal').filter({ hasText: 'Finish setup' });
   await checklist.getByRole('button', { name: action, exact: true }).click();
   await checklist.waitFor({ state: 'hidden' });
@@ -113,7 +112,7 @@ for (const viewport of viewports) {
     await assertFocusedAndUncovered(price);
   });
 
-  test(`"Add placement" in the publish checklist goes to the view's Add placement button (${at})`, {
+  test(`"Add placement" in the publish checklist adds the placement and goes to its name (${at})`, {
     timeout: 30000,
   }, async (t) => {
     const value = structuredClone(draft);
@@ -126,11 +125,121 @@ for (const viewport of viewports) {
     await f.page.setViewportSize(viewport);
     await f.open();
     await followIssue(f, 'Add placement');
-    await assertFocusedAndUncovered(f.page.locator('#placement-properties [data-add-placement]').getByRole('button'));
+    await assertFocusedAndUncovered(f.page.getByRole('textbox', { name: /^Placement name/ }));
+    assert.equal(await f.page.locator('[data-outline-select-placement-id]').count(), 1);
+  });
+
+  test(`the publish checklist opens the image picker, the method manager and the movement area (${at})`, {
+    timeout: 45000,
+  }, async (t) => {
+    const value = structuredClone(draft);
+    const front = required(required(value.selectedSetup).product.views[0]);
+    const chest = required(front.placements[0]);
+    required(value.selectedSetup).product.views.push({
+      id: 'back',
+      name: 'Back',
+      imageUrl: '',
+      imageWidth: 1,
+      imageHeight: 1,
+      placements: [{ ...structuredClone(chest), id: 'back-print', name: '', methodIds: [] }],
+    });
+    delete front.calibration;
+    chest.customPlacementAllowed = true;
+    const f = await fixture(t, { initialDraft: MerchantDraftSchema.parse(value) });
+    await f.page.setViewportSize(viewport);
+    await f.open();
+    await publishButton(f).evaluate((button: HTMLElement) => button.click());
+    const problems = f.page.locator('.placement-publication-issue s-text');
+    await problems.first().waitFor();
+    // Everything the setup still needs, in one list.
+    assert.deepEqual((await problems.allInnerTexts()).sort(), [
+      'Back · Unnamed placement: Choose at least one method, with a price.',
+      'Back · Unnamed placement: Enter a placement name.',
+      'Back: Calibrate this image to define production dimensions. Measure a known width on the garment, such as the chest width.',
+      'Back: Choose an image for this view.',
+      'Front · Right chest: Set a movement area before allowing customers to move artwork.',
+      'Front: Calibrate this image to define production dimensions. Measure a known width on the garment, such as the chest width.',
+    ]);
+    await f.page.locator('s-modal').filter({ hasText: 'Finish setup' }).getByRole('button', { name: 'Cancel' }).click();
+    await f.page.locator('s-modal').filter({ hasText: 'Finish setup' }).waitFor({ state: 'detached' });
+
+    const dialog = f.page.locator('s-modal[data-method-dialog]');
+    const close = async () => {
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await dialog.waitFor({ state: 'detached' });
+    };
+    await followIssue(f, 'Choose image');
+    await dialog.and(f.page.locator('[heading="Change view image"]')).waitFor();
+    await close();
+    await followIssue(f, 'Manage methods');
+    await dialog.and(f.page.locator('[heading*="ethod"]')).waitFor();
+    assert.equal((await f.page.locator('.placement-view-overview-label').innerText()).trim(), 'Back');
+    await close();
+    await followIssue(f, 'Set movement area');
+    await f.page.locator('.placement-toolbar-caption').getByText('Movement area', { exact: true }).waitFor();
   });
 }
 
 // An editor action never leaves a placement without sizes, so the checklist has no missing-size problem to follow.
+test('a movement area being edited is kept when a photo or measurement button is used', {
+  timeout: 45000,
+}, async (t) => {
+  const value = structuredClone(draft);
+  const setup = required(value.selectedSetup);
+  const front = required(setup.product.views[0]);
+  const backImage = {
+    ...required(setup.product.images[0]),
+    id: 'product_back',
+    url: 'https://cdn.shopify.com/back.jpg',
+  };
+  setup.product.images.push(backImage);
+  const back = structuredClone(front);
+  Object.assign(back, { id: 'back', name: 'Back', imageUrl: backImage.url });
+  required(back.placements[0]).id = 'back-print';
+  Object.assign(required(back.calibration), { imageUrl: backImage.url });
+  const chest = required(front.placements[0]);
+  chest.customPlacementAllowed = true;
+  setup.product.views.push(back);
+  delete front.calibration;
+  const parsed = MerchantDraftSchema.parse(value);
+  const f = await fixture(t, { initialDraft: parsed });
+  await f.page.route(backImage.url, (route) => route.fulfill({ status: 404 }));
+  await f.page.route('**/api/admin/products/111/config', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({
+          json: {
+            ...selectedConfigView(structuredClone(parsed), '1', true, 'ACTIVE', structuredClone(parsed.selectedSetup)),
+            // Only Back's photo is gone from Shopify.
+            product: { ...product, images: [required(setup.product.images[0])], imagesTruncated: false },
+          },
+        })
+      : route.fallback(),
+  );
+  await f.open();
+  const editing = f.page.locator('.placement-toolbar-caption').getByText('Movement area', { exact: true });
+  const refusal = f.page
+    .locator('.placement-notice')
+    .getByText('Finish or cancel the movement area edit before changing selection.', { exact: true });
+  await f.page.getByRole('button', { name: 'Set movement area', exact: true }).click();
+  await editing.waitFor();
+  const buttons = [
+    f.page.locator('[data-product-photo-removed]').getByRole('button', { name: 'Choose image', exact: true }),
+    f.page.locator('[data-measurement-needed]').getByRole('button', { name: 'Calibrate image', exact: true }),
+  ];
+  const kept: boolean[] = [];
+  for (const button of buttons) {
+    if (!(await editing.count())) await f.page.getByRole('button', { name: 'Set movement area', exact: true }).click();
+    await editing.waitFor();
+    await button.click();
+    await f.page.waitForTimeout(200);
+    kept.push((await editing.count()) === 1 && (await refusal.count()) === 1);
+    const picker = f.page.locator('s-modal[heading="Change view image"]');
+    if (await picker.count()) await picker.getByRole('button', { name: 'Cancel', exact: true }).click();
+  }
+  assert.deepEqual(kept, [true, true]);
+  assert.equal(await f.page.locator('.placement-canvas-ruler.is-active').count(), 0);
+});
+
 test('the only size of a placement cannot be removed', { timeout: 30000 }, async (t) => {
   const f = await fixture(t);
   await f.open();
