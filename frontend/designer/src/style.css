@@ -858,10 +858,12 @@ button svg {
   gap: 4px;
   padding-bottom: 12px;
 }
+.footer-quote-breakdown:has(+ .footer-cart-total) {
+  padding-bottom: 8px;
+}
 .footer-cart-total {
   border-top: 1px solid var(--line);
-  margin-top: 4px;
-  padding-top: 8px;
+  padding-block: 8px 12px;
 }
 .footer-buttons {
   display: flex;

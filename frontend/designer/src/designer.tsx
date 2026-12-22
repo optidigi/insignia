@@ -53,7 +53,7 @@ import {
   resolvePrintCenter,
 } from './position-geometry';
 import { PositionPicker } from './position-picker';
-import { blurryPlacements, printQualityMessage, printQualityNotes } from './print-quality';
+import { blurryPlacements, printQualityAnnouncement, printQualityMessage } from './print-quality';
 import { QuantityEntry } from './quantity-entry';
 import { quantityLayout } from './quantity-layout';
 import { type DesignerQuoteReview, openDesignReview, quoteReviewBreakdown, reviewMoney } from './quote-review';
@@ -2195,36 +2195,34 @@ function DesignerSession({
                         : money(qty ? (hasQuantityErrors ? unit * qty : totalPrice(prints, quantities)) : unit)}
                   </strong>
                 </div>
-                {quoteReview && (quoteBreakdown || cartTotal !== undefined) && (
+                {quoteReview && quoteBreakdown && (
                   <dl className="review-costs footer-quote-breakdown">
-                    {quoteBreakdown && (
-                      <>
-                        <div>
-                          <dt>{t('customer:review.items')}</dt>
-                          <dd>
-                            <bdi>{reviewMoney(quoteReview, quoteBreakdown.base, moneyLocale)}</bdi>
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>{t('customer:review.customizationPrice')}</dt>
-                          <dd>
-                            <bdi>{reviewMoney(quoteReview, quoteBreakdown.customization, moneyLocale)}</bdi>
-                          </dd>
-                        </div>
-                      </>
-                    )}
-                    {cartTotal !== undefined && (
-                      <div className="footer-cart-total">
-                        <dt>
-                          {t('customer:review.totalWithOthers', {
-                            formattedCount: itemCount(quoteReview.customizedQuantity, formatLocale).formattedCount,
-                          })}
-                        </dt>
-                        <dd>
-                          <bdi>{reviewMoney(quoteReview, cartTotal, moneyLocale)}</bdi>
-                        </dd>
-                      </div>
-                    )}
+                    <div>
+                      <dt>{t('customer:review.items')}</dt>
+                      <dd>
+                        <bdi>{reviewMoney(quoteReview, quoteBreakdown.base, moneyLocale)}</bdi>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('customer:review.customizationPrice')}</dt>
+                      <dd>
+                        <bdi>{reviewMoney(quoteReview, quoteBreakdown.customization, moneyLocale)}</bdi>
+                      </dd>
+                    </div>
+                  </dl>
+                )}
+                {quoteReview && cartTotal !== undefined && (
+                  <dl className="review-costs footer-cart-total">
+                    <div>
+                      <dt>
+                        {t('customer:review.totalWithOthers', {
+                          formattedCount: itemCount(quoteReview.customizedQuantity, formatLocale).formattedCount,
+                        })}
+                      </dt>
+                      <dd>
+                        <bdi>{reviewMoney(quoteReview, cartTotal, moneyLocale)}</bdi>
+                      </dd>
+                    </div>
                   </dl>
                 )}
                 <div className="footer-buttons">
@@ -2300,7 +2298,7 @@ function DesignerSession({
         {/* Said again for another image, and for another size only when that changes the advice. */}
         <LiveMessage
           event={blurry.map((placement) => placement.artworkId).join()}
-          text={printQualityNotes(blurry, { t, formatLocale }).join(' ')}
+          text={printQualityAnnouncement(blurry, { t, formatLocale })}
         />
         {notice && (
           <div className="toast">

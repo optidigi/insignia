@@ -511,6 +511,22 @@
     order: -1;
     padding-bottom: 0;
   }
+  /* The cart's total follows this design's own, so the two rows above share one line to make room for it. */
+  .panel-footer > .footer-quote-breakdown:has(+ .footer-cart-total) {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    font-size: 12px;
+  }
+  .footer-quote-breakdown:has(+ .footer-cart-total) > div {
+    gap: 8px;
+  }
+  .panel-footer > .footer-cart-total {
+    order: 1;
+    border-top: 0;
+    padding-block: 0;
+    font-size: 12px;
+  }
   .validation-return {
     justify-self: start;
   }

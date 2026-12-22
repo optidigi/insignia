@@ -1171,7 +1171,8 @@ test('Review keeps this design as the main figure and gives the whole retained c
         const minor = async (target: Locator) =>
           (await target.allTextContents()).map((text) => Number(text.replace(/\D/g, '')));
         const [total = 0] = await minor(host.locator('.footer-price strong'));
-        const [base = 0, customization = 0, cart = 0] = await minor(host.locator('.footer-quote-breakdown dd'));
+        const [base = 0, customization = 0] = await minor(host.locator('.footer-quote-breakdown dd'));
+        const [cart = 0] = await minor(whole.locator('dd'));
         const designs = await minor(host.locator('.review-group-total'));
         assert.equal(total, base + customization);
         assert.ok(designs.includes(total));

@@ -17,7 +17,8 @@ const pixelsPerInch = (pixels: Size, areaMm: Size) =>
  * `pixels` is the image file's own size, unknown for a vector file. `areaMm` is the physical box of the chosen size.
  */
 export function mayPrintBlurry(pixels: Size | undefined, areaMm: Size): boolean {
-  return !!pixels && pixelsPerInch(pixels, areaMm) < MIN_PRINT_PPI;
+  // The margin covers rounding, so an image with exactly the advised pixels is never noted.
+  return !!pixels && pixelsPerInch(pixels, areaMm) < MIN_PRINT_PPI - 1e-4;
 }
 
 type BlurryPlacement = {
@@ -25,8 +26,8 @@ type BlurryPlacement = {
   name: string;
   artworkId: string | null;
   canShrink: boolean;
-  /** The pixels an image of this shape needs to print sharp at the chosen size. */
-  needed: Size;
+  /** The pixels an image of this shape needs to print sharp at the chosen size, unless that was never measured. */
+  needed: Size | undefined;
 };
 
 /**
@@ -42,7 +43,8 @@ export function blurryPlacements(
   return prints.flatMap((print) => {
     const pixels = artworks.find((artwork) => artwork.id === print.artworkId)?.pixels;
     const position = positionFor(print.id);
-    const areaMm = position.printAreasMm?.[print.size] ?? UNMEASURED_AREA_MM;
+    const measured = position.printAreasMm?.[print.size];
+    const areaMm = measured ?? UNMEASURED_AREA_MM;
     if (!pixels || !mayPrintBlurry(pixels, areaMm)) return [];
     const canShrink = !!position.printAreasMm?.some(
       (area, size) =>
@@ -51,34 +53,50 @@ export function blurryPlacements(
     const scale = MIN_PRINT_PPI / pixelsPerInch(pixels, areaMm);
     // The margin keeps a rounding error from asking 1001 pixels where 1000 is enough.
     const atLeast = (edge: number) => Math.ceil(edge * scale - 1e-6);
-    const needed = { width: atLeast(pixels.width), height: atLeast(pixels.height) };
+    const needed = measured && { width: atLeast(pixels.width), height: atLeast(pixels.height) };
     return [{ id: print.id, name: position.name, artworkId: print.artworkId, canShrink, needed }];
   });
 }
 
 type Locale = Pick<ReturnType<typeof useLocale>, 't' | 'formatLocale'>;
 
+type Advice = Pick<BlurryPlacement, 'canShrink' | 'needed'>;
+
+const advice = ({ canShrink }: Advice, { t }: Locale) =>
+  t(canShrink ? 'customer:artwork.printQuality' : 'customer:artwork.printQualityLargerImage');
+
 /** What the buyer can do about it. */
-export function printQualityMessage(
-  { canShrink, needed }: Pick<BlurryPlacement, 'canShrink' | 'needed'>,
-  { t, formatLocale }: Locale,
-): string {
-  const number = new Intl.NumberFormat(formatLocale);
-  const advice = t(canShrink ? 'customer:artwork.printQuality' : 'customer:artwork.printQualityLargerImage');
-  return `${advice} ${t('customer:artwork.printQualityPixels', {
+export function printQualityMessage(blurry: Advice, locale: Locale): string {
+  const { needed } = blurry;
+  if (!needed) return advice(blurry, locale);
+  const number = new Intl.NumberFormat(locale.formatLocale);
+  return `${advice(blurry, locale)} ${locale.t('customer:artwork.printQualityPixels', {
     width: number.format(needed.width),
     height: number.format(needed.height),
   })}`;
 }
 
-/** One note for all placements with the same advice, naming them. */
+const placementNote = (names: readonly string[], message: string, { t }: Locale) =>
+  t('customer:artwork.placementMessage', { positionName: names.join(', '), message });
+
+/** One note per image and advice, naming its placements. The pixels are those of its largest size: enough for all. */
 export function printQualityNotes(blurry: readonly BlurryPlacement[], locale: Locale): string[] {
-  const names = new Map<string, string[]>();
+  const notes = new Map<string, { names: string[]; largest: BlurryPlacement }>();
   for (const placement of blurry) {
-    const message = printQualityMessage(placement, locale);
-    names.set(message, [...(names.get(message) ?? []), placement.name]);
+    const key = JSON.stringify([placement.artworkId, placement.canShrink, !!placement.needed]);
+    const note = notes.get(key);
+    if (!note) notes.set(key, { names: [placement.name], largest: placement });
+    else {
+      note.names.push(placement.name);
+      if ((placement.needed?.width ?? 0) > (note.largest.needed?.width ?? 0)) note.largest = placement;
+    }
   }
-  return [...names].map(([message, positions]) =>
-    locale.t('customer:artwork.placementMessage', { positionName: positions.join(', '), message }),
+  return [...notes.values()].map(({ names, largest }) =>
+    placementNote(names, printQualityMessage(largest, locale), locale),
   );
+}
+
+/** What is said aloud: without the pixels, so another size that is still too large does not repeat it. */
+export function printQualityAnnouncement(blurry: readonly BlurryPlacement[], locale: Locale): string {
+  return blurry.map((placement) => placementNote([placement.name], advice(placement, locale), locale)).join(' ');
 }
