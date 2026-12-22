@@ -264,7 +264,7 @@
       "placementDetailsMissing": "Mancano i dettagli della posizione. Controlla questo ordine in Shopify prima di preparare la grafica.",
       "customizationUnavailable": "La personalizzazione dell'ordine deve essere verificata. Non avviare la produzione finché i dettagli non sono stati controllati.",
       "erasedUnavailable": "I dettagli della personalizzazione e la grafica originale non sono più disponibili. Gli importi dell'ordine restano disponibili.",
-      "erasedByUninstall": "I dettagli della personalizzazione e la grafica originale di questo ordine sono stati eliminati con la disinstallazione di Insignia. Gli importi dell’ordine restano disponibili."
+      "erasedByUninstall": "I dettagli della personalizzazione e la grafica originale di questo ordine sono stati eliminati dopo la disinstallazione di Insignia. Gli importi dell’ordine restano disponibili."
     },
     "design": {
       "productUnavailable": "Prodotto personalizzato",

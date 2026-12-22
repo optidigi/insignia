@@ -537,7 +537,7 @@ test('HTTP projection never restores original artwork when an expired replacemen
   assert.equal(required(required(view.groups[0]).placements[0]).currentAssetId, null);
 });
 
-test('after a reinstall an order says that the uninstall deleted its designs, unless they had expired anyway', {
+test('after a reinstall an order keeps its designs, and says so only when the uninstall deleted them', {
   skip: !database,
 }, async (t) => {
   const f = await purchase(t);
@@ -558,6 +558,15 @@ test('after a reinstall an order says that the uninstall deleted its designs, un
       authenticate: async () => f.actor,
       clock,
     }).get({ ...f.actor, installationGeneration: '2', expiresAtMs: +clock() + 60_000 }, result.purchaseId);
+  const kept = required(await read(f.now));
+  assert.equal(kept.groups.length, 1);
+  assert.equal(kept.erasedByUninstall, undefined);
+  assert.equal(kept.canShareCustomerArtwork, false, 'a customer link belongs to one installation');
+  // The store stayed uninstalled for longer than its order data is kept.
+  await f.pool.query(
+    "UPDATE installation_generations SET activated_at=activated_at-interval '73 hours',deactivated_at=deactivated_at-interval '73 hours' WHERE shop_id=$1 AND generation=1",
+    [f.shopId],
+  );
   const view = required(await read(f.now));
   assert.equal(view.groups.length, 0);
   assert.equal(view.erasedByUninstall, true);
@@ -572,6 +581,78 @@ test('after a reinstall an order says that the uninstall deleted its designs, un
     [f.shopId],
   );
   assert.equal((await read(f.now))?.erasedByUninstall, undefined, 'a customer erasure before the uninstall');
+  await f.pool.query(
+    "UPDATE installation_generations SET deactivated_at=deactivated_at-interval '73 hours' WHERE shop_id=$1 AND generation=1",
+    [f.shopId],
+  );
+  assert.equal((await read(f.now))?.erasedByUninstall, true);
+  const client = await f.pool.connect();
+  try {
+    // A fence without the customer's own request, which this test does not need.
+    await client.query("SET session_replication_role='replica'");
+    await client.query(
+      'INSERT INTO customer_order_erasure_fences(shop_id,order_id,source_inbox_id) SELECT shop_id,order_id,gen_random_uuid() FROM purchase_orders WHERE purchase_id=$1::uuid',
+      [result.purchaseId],
+    );
+    assert.equal((await read(f.now))?.erasedByUninstall, undefined, 'a customer erasure after the uninstall');
+    // The erasure of the store fences each of its orders too.
+    await client.query(
+      'INSERT INTO shop_privacy_fences(shop_id,installation_generation,source_inbox_id) VALUES($1,1,gen_random_uuid())',
+      [f.shopId],
+    );
+  } finally {
+    client.release(true);
+  }
+  assert.equal((await read(f.now))?.erasedByUninstall, true, 'the erasure of the store, then a quick reinstall');
+});
+
+test('an order first read after a reinstall stays without its design (spec §5.5)', {
+  skip: !database,
+}, async (t) => {
+  const f = await purchase(t);
+  // What the production order reader reports for every order (packages/shopify/src/orders/read-order.ts).
+  Object.assign(f.order, {
+    installationGeneration: '2',
+    country: null,
+    marketId: null,
+    contextVerified: false,
+    checkoutOrigin: {
+      creatorAppId: 'gid://shopify/App/77',
+      sourceName: 'web',
+      checkoutTokenDigest: 'a'.repeat(64),
+    },
+  } satisfies Partial<VerifiedOrder>);
+  const uninstalledAt = new Date(+new Date(f.order.createdAt) + 500).toISOString();
+  await f.pool.query('UPDATE installation_generations SET deactivated_at=$2 WHERE shop_id=$1', [
+    f.shopId,
+    uninstalledAt,
+  ]);
+  await f.pool.query('INSERT INTO installation_generations(shop_id,generation,activated_at) VALUES($1,2,$2)', [
+    f.shopId,
+    uninstalledAt,
+  ]);
+  await f.pool.query('UPDATE shops SET current_generation=2 WHERE shop_id=$1', [f.shopId]);
+  const scope = { shopId: f.shopId, installationGeneration: '2' };
+  const offer = await f.core.purchases.getOffer({
+    ...scope,
+    quoteId: f.accepted.quoteId,
+    authorizationSetId: f.accepted.setId,
+  });
+  assert.ok(offer?.designPayload, 'the design itself is still stored and readable');
+  const result = await reconcilePurchase(
+    { ...scope, orderId: f.order.orderId },
+    { ...f.ports, checkout: { admit: () => assert.fail('the later installation cannot vouch for this checkout') } },
+  );
+  assert.deepEqual(result.bindings, []);
+  assert.equal(result.observations.at(-1)?.exception, 'CHECKOUT_ENFORCEMENT_UNVERIFIED');
+  const view = required(
+    await f.services.get(
+      { ...f.actor, installationGeneration: '2', expiresAtMs: +f.now() + 60_000 },
+      result.purchaseId,
+    ),
+  );
+  assert.deepEqual(view.groups, []);
+  assert.equal(view.erasedByUninstall, undefined);
 });
 
 test('real old Lean purchase issues a working customer link before payment and uses new upload-only frozen read projection', {

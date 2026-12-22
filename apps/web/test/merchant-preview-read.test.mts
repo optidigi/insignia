@@ -153,6 +153,7 @@ test('merchant purchase projection reads the purchased revision and caps URLs at
         economics: {},
         erasedAt: null,
         installationEndedAt: null,
+        erasedForCustomer: false,
         lines: [],
         payloadExpiresAt: '2026-10-15T05:00:30Z',
         designPayload: {
@@ -381,6 +382,7 @@ test('an optional preview lookup failure degrades through buyer and purchase pro
                 economics: {},
                 erasedAt: null,
                 installationEndedAt: null,
+                erasedForCustomer: false,
                 lines: [],
                 payloadExpiresAt: '2026-10-15T05:00:30Z',
                 designPayload: {

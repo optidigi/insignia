@@ -257,7 +257,7 @@
       "placementDetailsMissing": "Placement details are missing. Check this order in Shopify before preparing artwork.",
       "customizationUnavailable": "Order customization needs verification. Do not begin production until its details have been checked.",
       "erasedUnavailable": "Customization details and original artwork are no longer available. Order amounts remain available.",
-      "erasedByUninstall": "This order’s customization details and original artwork were deleted when Insignia was uninstalled. Order amounts remain available."
+      "erasedByUninstall": "This order’s customization details and original artwork were deleted after Insignia was uninstalled. Order amounts remain available."
     },
     "design": {
       "productUnavailable": "Customized product",

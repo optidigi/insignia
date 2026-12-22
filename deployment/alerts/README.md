@@ -167,7 +167,8 @@ privacy/retention deadlines in inbox/outbox, retained webhook obligation facts,
 artwork (including abandoned uploads, rejected assets and uncleaned quarantine),
 previews, purchase offers,
 designs and attachments, buyer sessions/drafts/proposals and inactive-generation
-cleanup, including unexpired sessions whose installation is inactive. Multiple rows/copies may count separately: these are outstanding work
+cleanup, including unexpired sessions whose installation is inactive. Order data that is
+kept after an uninstall counts only once it must be deleted (view `order_data_ended`). Multiple rows/copies may count separately: these are outstanding work
 items, never unique customers. No usage table or contiguous migration assumption
 is used. Query failures, missing schema/grants and unqualified database clock
 replace old healthy snapshots with unknown; they never fabricate zero backlog.

@@ -114,6 +114,12 @@ GRANT SELECT, INSERT, UPDATE ON public.purchase_order_labels TO insignia_runtime
 -- Label eligibility uses identifiers only; privacy receipts and source fields stay private.
 GRANT SELECT(shop_id,order_id) ON public.customer_order_erasure_fences TO insignia_runtime;
 GRANT SELECT(shop_id,installation_generation) ON public.shop_privacy_fences TO insignia_runtime;
+-- Which installations' order data the shop may still read: identifiers only.
+DO $$ BEGIN
+  IF to_regclass('public.order_data_readable') IS NOT NULL THEN
+    GRANT SELECT ON public.order_data_readable TO insignia_runtime;
+  END IF;
+END $$;
 
 -- Narrow customer artwork capability and delivery custody; planning is trigger-owned.
 GRANT SELECT, INSERT ON public.customer_artwork_grants,public.customer_artwork_submissions TO insignia_runtime;

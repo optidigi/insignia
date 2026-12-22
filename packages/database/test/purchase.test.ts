@@ -350,7 +350,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     await expect(
       sql`UPDATE purchase_bindings SET economics='{}' WHERE purchase_id=${purchase.purchaseId}::uuid`.execute(db),
     ).rejects.toThrow(/immutable/);
-    await sql`UPDATE installation_generations SET deactivated_at=clock_timestamp() WHERE shop_id=${fixture.shopId}`.execute(
+    // Uninstalled longer than order data is kept without a reinstall.
+    await sql`UPDATE installation_generations SET activated_at=activated_at-interval '72 hours',deactivated_at=clock_timestamp()-interval '72 hours' WHERE shop_id=${fixture.shopId}`.execute(
       db,
     );
     await repo.cleanupDue(1000);
@@ -1913,12 +1914,17 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     expect(await listed('needed')).toEqual([pending.purchaseId]);
     expect(await listed('unavailable')).toEqual([erased.purchaseId]);
     expect(await listed('complete')).toEqual([]);
-    // After a reinstall the earlier installation's design detail is no longer readable either.
+    // After a reinstall the earlier installation's design detail stays as it was, until its data must be erased.
     const generation = await db
       .transaction()
       .execute((tx) => createTenantRepository(tx).startInstallation(tx, fixture.shopId));
     const reinstalled = async (artwork: 'needed' | 'unavailable') =>
       (await repo.list({ ...scope, installationGeneration: generation }, { artwork })).map((p) => p?.purchaseId);
+    expect(await reinstalled('needed')).toEqual([pending.purchaseId]);
+    expect(await reinstalled('unavailable')).toEqual([erased.purchaseId]);
+    await sql`UPDATE installation_generations SET activated_at=activated_at-interval '73 hours',deactivated_at=deactivated_at-interval '73 hours' WHERE shop_id=${fixture.shopId} AND generation=1`.execute(
+      db,
+    );
     expect(await reinstalled('unavailable')).toEqual(expect.arrayContaining([pending.purchaseId, erased.purchaseId]));
     expect(await reinstalled('needed')).toEqual([]);
   });
@@ -2492,7 +2498,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     }
     return sent.map((text) => {
       if (/pg_advisory_xact_lock/.test(text)) return 'lock order';
-      const outer = text.replace(/EXISTS\(SELECT [^()]*\)/g, '');
+      const outer = text.replace(/(?:EXISTS|ARRAY)\(SELECT [^()]*\)/g, '');
       const table = /(?:FROM|INTO|UPDATE)\s+(?:public\.)?(\w+)/i.exec(outer)?.[1];
       const lock = /FOR (UPDATE|SHARE)\b/.exec(text)?.[0];
       return [text.split(' ')[0]!.toLowerCase(), table, lock?.toLowerCase()].filter(Boolean).join(' ');

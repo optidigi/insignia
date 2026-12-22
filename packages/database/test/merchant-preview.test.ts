@@ -9,6 +9,7 @@ import { Pool } from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createDurableCore } from '../src/durable-core.js';
 import { createMerchantPreviewRepository } from '../src/repositories/merchant-preview.js';
+import { releaseEndedFiles } from './support/release-files.js';
 
 const now = new Date('2026-10-15T12:00:00Z');
 const later = new Date(+now + 8 * 86400000);
@@ -240,6 +241,53 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('merchant-owned preview lifecy
     ]);
     expect(await store.getForRevision(f.scope, target)).toEqual([]);
   });
+  it('keeps the photos of an order’s revision after an uninstall, until the order data goes, and retires the others', async () => {
+    const f = await fixture();
+    await usable(f);
+    const revision = await bind(f);
+    const target = { productId: '42', revisionId: revision.revisionId };
+    const other = await fixture();
+    await usable(other);
+    await bind(other);
+    const quoteId = randomUUID();
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      // Only the stored design matters here, not the quote it belongs to.
+      await client.query("SET LOCAL session_replication_role='replica'");
+      await client.query(
+        "INSERT INTO purchase_offer_payloads VALUES($1,1,$2,clock_timestamp(),clock_timestamp()+interval '7 days',$3::jsonb,NULL)",
+        [
+          f.scope.shopId,
+          quoteId,
+          JSON.stringify({
+            groups: [{ group: { configRevisionId: revision.revisionId, design: { placements: [] } } }],
+          }),
+        ],
+      );
+      await client.query('COMMIT');
+    } finally {
+      client.release();
+    }
+    for (const { scope } of [f, other])
+      await core.transactions.run((tx) => core.tenants.startInstallation(tx, scope.shopId));
+    await core.purchases.cleanupDue(1000);
+    await releaseEndedFiles(core.purchases);
+    expect(await store.selectCleanup(100, now)).not.toContain(f.row.assetId);
+    expect((await store.markDeleting(other.row.assetId, now))?.state).toBe('DELETING');
+    // Read as the photos of the installation the order belongs to, by the reinstalled shop.
+    expect((await store.getForRevision(f.scope, target)).map((r) => r.assetId)).toEqual([f.row.assetId]);
+    expect(await store.getForRevision({ ...f.scope, installationGeneration: '2' }, target)).toEqual([]);
+
+    await pool.query(
+      'UPDATE purchase_offer_payloads SET payload=NULL,erased_at=clock_timestamp() WHERE shop_id=$1 AND quote_id=$2',
+      [f.scope.shopId, quoteId],
+    );
+    await core.purchases.cleanupDue(1000);
+    await releaseEndedFiles(core.purchases);
+    expect((await store.markDeleting(f.row.assetId, now))?.state).toBe('DELETING');
+    expect(await store.getForRevision(f.scope, target)).toEqual([]);
+  });
   it('rejects direct SQL inactive capture/settlement, manufactured state and malformed manifests/timestamps', async () => {
     const f = await fixture();
     async function insert(
@@ -369,6 +417,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('merchant-owned preview lifecy
     await pool.query('UPDATE installation_generations SET deactivated_at=clock_timestamp() WHERE shop_id=$1', [
       f.scope.shopId,
     ]);
+    expect(await store.markDeleting(f.row.assetId, now)).toBeNull();
+    await core.purchases.cleanupDue(1000);
+    await releaseEndedFiles(core.purchases);
     expect((await store.markDeleting(f.row.assetId, now))?.state).toBe('DELETING');
   });
   it('serializes revision binding against cleanup without a dangling usable reference', async () => {

@@ -257,7 +257,7 @@
       "placementDetailsMissing": "Details zur Veredelungsposition fehlen. Prüfen Sie diese Bestellung in Shopify, bevor Sie Motive vorbereiten.",
       "customizationUnavailable": "Die Produktanpassung der Bestellung muss geprüft werden. Beginnen Sie erst mit der Produktion, wenn die Details geprüft wurden.",
       "erasedUnavailable": "Details zur Produktanpassung und Originalmotive sind nicht mehr verfügbar. Bestellbeträge sind weiterhin verfügbar.",
-      "erasedByUninstall": "Details zur Produktanpassung und Originalmotive dieser Bestellung wurden gelöscht, als Insignia deinstalliert wurde. Bestellbeträge sind weiterhin verfügbar."
+      "erasedByUninstall": "Details zur Produktanpassung und Originalmotive dieser Bestellung wurden gelöscht, nachdem Insignia deinstalliert wurde. Bestellbeträge sind weiterhin verfügbar."
     },
     "design": {
       "productUnavailable": "Produkt mit Produktanpassung",

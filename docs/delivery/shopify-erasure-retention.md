@@ -57,6 +57,15 @@ bytes and cannot reach facts (migration
 that migration are unchanged; production held no order facts with a customer
 when it was written.
 
+## Between the uninstall and the erasure
+
+The designs and artwork of orders are kept after an uninstall, unreadable to
+everyone, until Shopify's `shop/redact` arrives, for at most 72 hours from the
+earliest known time of the uninstall, and never past their own expiry. If the merchant reinstalls before that, they are available
+again. The worker deletes them at the limit without an operator, also when no
+request ever comes.
+[Rules](../architecture/shop-erasure-reinstalled-shops.md#order-data-between-uninstall-and-erasure-migration-96)
+
 ## Implementation and remaining decisions
 
 After the queue confirms cleanup, the finalizer replaces verified Shopify
@@ -99,8 +108,9 @@ before deletion while its body can still be read, at most seven days: without
 reading it, nobody knows which shop and orders it names. A staged data request
 does not hold it, whatever its age (migration
 `20261221000200_data_request_erasure_hold.sql`). The merchant can export a
-request only while the installation that received it is active, and the export
-contains only that installation's orders. Erasure needs an installation that is
+request only while the installation that received it is active. The export
+contains that installation's orders and those of earlier installations whose
+data is still kept (migration `20261222000400_keep_orders_after_uninstall.sql`). Erasure needs an installation that is
 no longer active, and a reinstall never reactivates one, so a hold would not
 make an export possible, and could pass Shopify's 30-day deadline. One accepted
 cost: after a reinstall, a request can name an order of the earlier

@@ -33,9 +33,8 @@ SELECT 'zero|expired order payloads|' || (SELECT count(*) FROM purchase_design_p
   + (SELECT count(*) FROM purchase_artwork_events WHERE kind = 'ATTACH' AND erased_at IS NULL AND expires_at <= clock_timestamp());
 SELECT 'zero|expired webhooks|' || count(*) FROM inbox_messages WHERE erasure_state <> 'erased' AND purge_after <= clock_timestamp();
 SELECT 'zero|expired artwork still usable|' || count(*) FROM artwork_assets WHERE state NOT IN ('DELETING', 'DELETED') AND expires_at <= clock_timestamp();
-SELECT 'zero|artwork of inactive installations|' || count(*) FROM artwork_assets a WHERE a.state NOT IN ('DELETING', 'DELETED')
-  AND NOT EXISTS (SELECT 1 FROM shops s JOIN installation_generations i ON i.shop_id = s.shop_id AND i.generation = s.current_generation
-    WHERE s.shop_id = a.shop_id AND i.generation = a.installation_generation AND i.deactivated_at IS NULL);
+SELECT 'zero|artwork of ended installations|' || count(*) FROM artwork_assets a WHERE a.state NOT IN ('DELETING', 'DELETED')
+  AND (a.shop_id, a.installation_generation) IN (SELECT shop_id, installation_generation FROM order_data_ended);
 SELECT 'zero|customer links from before|' || (SELECT count(*) FROM customer_artwork_grants) + (SELECT count(*) FROM customer_artwork_notifications);
 SELECT 'zero|foreign keys or checks not validated|' || count(*) FROM pg_constraint WHERE NOT convalidated AND connamespace = 'public'::regnamespace;
 SELECT 'zero|leftover foreign tables|' || (SELECT count(*) FROM pg_foreign_server) + (SELECT count(*) FROM pg_namespace WHERE nspname = 'carry');

@@ -159,10 +159,7 @@ async function bind(
     ...(offer.context && { context: offer.context }),
     lines: mapped,
     // Erasure ends production detail, never the independently verified economic offer.
-    designPayload:
-      expiresAt <= validTime(order.observedAt) || offer.quote.installationGeneration !== order.installationGeneration
-        ? null
-        : (offer.designPayload ?? null),
+    designPayload: expiresAt <= validTime(order.observedAt) ? null : (offer.designPayload ?? null),
     payloadCollectedAt: offer.payloadCollectedAt,
     payloadExpiresAt: offer.payloadExpiresAt,
     evidence,

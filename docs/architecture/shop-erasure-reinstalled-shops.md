@@ -318,6 +318,66 @@ could technically produce a row for a made-up receipt. The worker cannot. The to
 the HMAC as well; the shop-object body and the exact private proof, still mandatory within 5 minutes,
 back it up.
 
+### Order data between uninstall and erasure (migration 96)
+
+The published policy keeps a store's data until `shop/redact`, and keeps it when the merchant
+reinstalls before that. Until migration 96 the designs and artwork of orders were deleted within
+seconds of the uninstall. Now two views decide, and no other code may test an installation's end for
+order data:
+
+| View | Meaning | Used by |
+|---|---|---|
+| `order_data_ended` | The installation's order data must be deleted | `cleanup_purchase_payloads`, heartbeat and backup snapshots, the database restore check |
+| `order_data_readable` | Not ended, and the shop has an active installation | Order list and detail, artwork download, product photos of an order, the binding of a late order, the export for a customer data request |
+
+An installation's order data has ended when one of these is true:
+
+- It has a shop erasure fence.
+- It is uninstalled and a `shop/redact` was collected since, in the sense of the rules above. A request
+  from up to 5 minutes before the uninstall counts too, but only when each installation up to this one
+  had its generic uninstall callback by then; otherwise it can be a late request about an earlier
+  installation. For a first installation, any request since it started counts. This holds for a staged and
+  for a blocked request, so order data never waits for an operator or for the 48 hours of a successor.
+- The shop then stayed uninstalled for **72 hours**, now or before a later reinstall. This covers a
+  request that never comes. The view holds the only copy of the number. Shopify sends the request
+  48 hours after the uninstall, so a shorter limit could overtake it; the third day covers its retries.
+
+All three follow from recorded facts, so a restored backup reaches the same answer without a replay
+of its own. A reinstall after the limit gives nothing back, also when the worker had not run yet.
+
+The time of the uninstall is the earliest one that is known (view `installation_uninstalls`): when the
+installation's private uninstall callback was collected, or its deactivation if that was earlier. The two
+differ when the worker was behind. A generic callback does not count, because it does not say which
+installation it is about and a wrong early time would delete data too soon.
+
+The worker does two separate things in every pass (30 seconds):
+
+1. `cleanup_purchase_payloads` clears the stored designs and attachments of ended installations. It
+   never waits for the second step and takes no lock on a shop or a file.
+2. `release_ended_installation_files` marks the files of uninstalled installations that no stored design
+   or attachment uses: artwork `DELETING`, product photos `RETIRED`. At the uninstall those are the uploads
+   that were never bought. The artwork inspector then deletes marked files from storage, and needs no new
+   permission. A call looks at 1,000 files at most and locks the shop before it looks, so an attachment
+   that is being added is either seen or refused. `installation_generations.files_checked_through` holds
+   where the walk through an installation's files stopped (null when done) and `files_checked_at` when it
+   began. A finished installation is looked at again only when something of it was erased since, or when a
+   shop erasure fence was added: the erasure deletes the rows that say what was erased. After a
+   restore the walk continues or repeats, which changes nothing that is right already.
+
+The second step also takes a replacement that a later installation attached to an erased earlier order,
+unless another stored order uses the file. It recognises one by its retention: only an attachment keeps a
+merchant's file longer than the 7 days of an upload. A file attached in the last days of a design is not
+kept longer, so it goes at its own expiry, at most 7 days after its upload.
+
+Accepted costs:
+
+- An accepted price and an order that is not recorded yet look the same. Designs of accepted prices
+  therefore stay after the uninstall too, until their own expiry or the limit.
+- An order of the earlier installation that is first read after the reinstall stays unbound and in
+  "Needs review" (spec §5.5), so it shows no design although the files are still there.
+- Rules for shop-wide data and for the erasure itself do not change. The 72 hours apply to order data
+  only; without a request the rest keeps the status quo of D5.
+
 ### B. Erase on uninstall age, not on the request
 
 Treat a qualified generation-private uninstall that is at least *X* days old (for example 2 days,

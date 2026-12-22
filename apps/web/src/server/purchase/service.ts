@@ -159,12 +159,16 @@ export function createPurchaseServices(input: {
           presentation: presentation.success ? presentation.data : null,
           imageUrls:
             geometry && input.previewImages
-              ? await input.previewImages(scope(actor), {
-                  productId: selected.productId,
-                  revisionId: selected.configRevisionId,
-                  geometry: geometry as GeometryV1,
-                  retainUntil: new Date(binding.payloadExpiresAt),
-                })
+              ? await input.previewImages(
+                  // The order's own photos, which an earlier installation may have stored.
+                  { ...scope(actor), installationGeneration: purchase.installationGeneration },
+                  {
+                    productId: selected.productId,
+                    revisionId: selected.configRevisionId,
+                    geometry: geometry as GeometryV1,
+                    retainUntil: new Date(binding.payloadExpiresAt),
+                  },
+                )
               : {},
           payloadExpiresAt: binding.payloadExpiresAt,
         });
@@ -178,12 +182,13 @@ export function createPurchaseServices(input: {
       version: 'm8-purchase-v1',
       purchaseId: purchase.purchaseId,
       orderId: purchase.orderId,
-      // An uninstall ends access to its installation's designs at once and deletes them later. A design deleted before
-      // it (a customer's privacy request) or past its own retention was gone already.
+      // Designs outlive an uninstall, until the store is erased. Gone after it, before their own retention ended and
+      // without a customer's request, they went with the uninstall.
       ...(purchase.bindings.length > 0 &&
       purchase.bindings.every(
-        ({ designPayload, payloadExpiresAt, erasedAt, installationEndedAt }) =>
+        ({ designPayload, payloadExpiresAt, erasedAt, installationEndedAt, erasedForCustomer }) =>
           !designPayload &&
+          !erasedForCustomer &&
           installationEndedAt &&
           new Date(payloadExpiresAt) > now() &&
           (!erasedAt || new Date(erasedAt) >= new Date(installationEndedAt)),
@@ -207,6 +212,8 @@ export function createPurchaseServices(input: {
       canUploadArtwork: actor.canUploadArtwork,
       canShareCustomerArtwork:
         actor.canUploadArtwork &&
+        // A customer link belongs to one installation. The merchant can still replace the artwork.
+        purchase.installationGeneration === actor.installationGeneration &&
         groups.some((group) =>
           group.placements.some(
             (placement) => placement.originalArtwork.kind === 'deferred' && !placement.currentAssetId,

@@ -377,6 +377,7 @@ export function databaseRestoreFixture(owner: Pool) {
     );
     await owner.query('SELECT expire_shopify_webhook_routes(100)');
     await owner.query('SELECT public.cleanup_purchase_payloads(1000)');
+    await owner.query('SELECT public.release_ended_installation_files(1000)');
     return { added: added.shopId, addedAndErased };
   }
   return { db, window, before, after };

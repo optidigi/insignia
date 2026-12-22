@@ -14,6 +14,8 @@ GRANT SELECT (asset_id) ON public.config_revision_preview_assets TO :"monitor_ro
 GRANT SELECT (asset_id) ON public.merchant_preview_draft_references TO :"monitor_role";
 GRANT SELECT (expires_at,erased_at,shop_id,installation_generation) ON public.purchase_offer_payloads,public.purchase_design_payloads TO :"monitor_role";
 GRANT SELECT (kind,expires_at,erased_at,shop_id,installation_generation) ON public.purchase_artwork_events TO :"monitor_role";
+-- Installations whose order data must be gone: identifiers only.
+GRANT SELECT ON public.order_data_ended TO :"monitor_role";
 GRANT SELECT (expires_at,shop_id,installation_generation) ON public.buyer_sessions TO :"monitor_role";
 GRANT SELECT (expires_at) ON public.design_drafts TO :"monitor_role";
 GRANT SELECT (facts_erased_at,forget_after) ON public.webhook_obligation_facts TO :"monitor_role";

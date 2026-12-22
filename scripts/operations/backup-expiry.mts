@@ -75,6 +75,13 @@ export async function replayExpiry(client: PoolClient) {
         break;
       if (page === 999) throw Error('Expiry replay budget exceeded');
     }
+    // Files of uninstalled installations that no remaining order data uses.
+    for (;;) {
+      const released = await client.query<{ more: boolean }>(
+        'SELECT public.release_ended_installation_files(1000) AS more',
+      );
+      if (!released.rows[0]?.more) break;
+    }
     await client.query(
       `UPDATE public.inbox_messages SET payload=''::bytea,erasure_state='erased',lease_owner=NULL,lease_until=NULL WHERE source<>'shopify' AND erasure_state<>'erased' AND purge_after<=clock_timestamp()`,
     );
@@ -82,10 +89,10 @@ export async function replayExpiry(client: PoolClient) {
       `UPDATE public.outbox_events SET payload='{}',erasure_state='erased',lease_owner=NULL,lease_until=NULL WHERE erasure_state<>'erased' AND purge_after<=clock_timestamp()`,
     );
     await client.query(
-      `UPDATE public.artwork_assets a SET state='DELETING',claim_id=NULL,claim_until=NULL WHERE state<>'DELETED' AND (state IN ('REJECTED','DELETING') OR expires_at<=clock_timestamp() OR (state='UPLOADING' AND collected_at<=clock_timestamp()-interval '24 hours') OR NOT EXISTS(SELECT 1 FROM public.shops s JOIN public.installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE s.shop_id=a.shop_id AND s.current_generation=a.installation_generation AND i.deactivated_at IS NULL))`,
+      `UPDATE public.artwork_assets a SET state='DELETING',claim_id=NULL,claim_until=NULL WHERE state<>'DELETED' AND (state IN ('REJECTED','DELETING') OR expires_at<=clock_timestamp() OR (state='UPLOADING' AND collected_at<=clock_timestamp()-interval '24 hours'))`,
     );
     await client.query(
-      `UPDATE public.merchant_preview_assets a SET state='DELETING',claim_id=NULL WHERE state NOT IN ('WRITING','DELETED') AND (state IN ('RETIRED','DELETING') OR NOT EXISTS(SELECT 1 FROM public.shops s JOIN public.installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE s.shop_id=a.shop_id AND s.current_generation=a.installation_generation AND i.deactivated_at IS NULL) OR (abandon_at<=clock_timestamp() AND NOT EXISTS(SELECT 1 FROM public.config_revision_preview_assets r WHERE r.asset_id=a.asset_id) AND NOT EXISTS(SELECT 1 FROM public.product_configs c WHERE a.image_revision_id='upload_' || a.asset_id::text AND c.shop_id=a.shop_id AND c.external_product_id=a.product_id AND EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c.draft_value->'selectedSetup'->'product'->'images')='array' THEN c.draft_value->'selectedSetup'->'product'->'images' ELSE '[]'::jsonb END) image WHERE image->>'id'=a.image_revision_id))))`,
+      `UPDATE public.merchant_preview_assets a SET state='DELETING',claim_id=NULL WHERE state NOT IN ('WRITING','DELETED') AND (state IN ('RETIRED','DELETING') OR (abandon_at<=clock_timestamp() AND NOT EXISTS(SELECT 1 FROM public.config_revision_preview_assets r WHERE r.asset_id=a.asset_id) AND NOT EXISTS(SELECT 1 FROM public.product_configs c WHERE a.image_revision_id='upload_' || a.asset_id::text AND c.shop_id=a.shop_id AND c.external_product_id=a.product_id AND EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c.draft_value->'selectedSetup'->'product'->'images')='array' THEN c.draft_value->'selectedSetup'->'product'->'images' ELSE '[]'::jsonb END) image WHERE image->>'id'=a.image_revision_id))))`,
     );
     const excluded = (
       await client.query<{ key: string }>(

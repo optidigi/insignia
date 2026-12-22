@@ -74,7 +74,9 @@ const due = (attemptAt: Date | null, attempts: number, now: Date) =>
 const resetDeletion = 'cleanup_attempts=0,cleanup_failure=NULL,cleanup_review_at=NULL';
 const resetQuarantine =
   'quarantine_cleanup_attempts=0,quarantine_cleanup_failure=NULL,quarantine_cleanup_review_at=NULL';
-const expired = `(a.expires_at <= $1 OR (a.state='UPLOADING' AND a.collected_at <= $1::timestamptz - interval '24 hours') OR a.state IN ('REJECTED','DELETING') OR NOT (${active}))`;
+// Files of an ended installation that nothing needs any more are marked DELETING by release_ended_installation_files, so an
+// uninstall by itself is no reason to delete here: orders keep their artwork (20261222000400).
+const expired = `(a.expires_at <= $1 OR (a.state='UPLOADING' AND a.collected_at <= $1::timestamptz - interval '24 hours') OR a.state IN ('REJECTED','DELETING'))`;
 const map = (r: Row): ArtworkRecord => ({
   assetId: r.asset_id,
   shopId: r.shop_id,
@@ -396,7 +398,7 @@ export function createArtworkRepository(pool: Pool, database: Kysely<Database> =
     async markDeleting(id, now) {
       return locked(
         id,
-        async (c, r, live) => {
+        async (c, r) => {
           if (r.claim_until && r.claim_until > now) return null;
           if (!due(r.cleanup_attempt_at, r.cleanup_attempts, now)) return null;
           if (r.state === 'DELETED') {
@@ -409,7 +411,6 @@ export function createArtworkRepository(pool: Pool, database: Kysely<Database> =
             return map(r);
           }
           if (
-            live &&
             r.expires_at > now &&
             !['REJECTED', 'DELETING'].includes(r.state) &&
             !(r.state === 'UPLOADING' && +r.collected_at <= +now - ARTWORK_POLICY.incompleteMs)
@@ -450,7 +451,7 @@ export function createArtworkRepository(pool: Pool, database: Kysely<Database> =
     },
     async selectQuarantineCleanup(limit, now) {
       const rows = await pool.query<Row>(
-        `SELECT a.* FROM artwork_assets a WHERE state='USABLE' AND ${quarantinePending} AND quarantine_cleanup_review_at IS NULL AND ${cleanupDue('quarantine_cleanup_attempt_at', 'quarantine_cleanup_attempts')} AND upload_until<=$1 AND expires_at>$1 AND ${active} ORDER BY quarantine_cleanup_attempt_at NULLS FIRST,upload_until,asset_id LIMIT $2`,
+        `SELECT a.* FROM artwork_assets a WHERE state='USABLE' AND ${quarantinePending} AND quarantine_cleanup_review_at IS NULL AND ${cleanupDue('quarantine_cleanup_attempt_at', 'quarantine_cleanup_attempts')} AND upload_until<=$1 AND expires_at>$1 ORDER BY quarantine_cleanup_attempt_at NULLS FIRST,upload_until,asset_id LIMIT $2`,
         [now, Math.max(1, Math.min(100, Math.trunc(limit)))],
       );
       return rows.rows.map(map);
@@ -458,9 +459,8 @@ export function createArtworkRepository(pool: Pool, database: Kysely<Database> =
     async markQuarantineCleanupAttempt(id, now) {
       return locked(
         id,
-        async (c, r, live) => {
+        async (c, r) => {
           if (
-            !live ||
             r.state !== 'USABLE' ||
             r.upload_until > now ||
             r.expires_at <= now ||
@@ -481,8 +481,8 @@ export function createArtworkRepository(pool: Pool, database: Kysely<Database> =
     async markQuarantineCleaned(id, now) {
       await locked(
         id,
-        async (c, r, live) => {
-          if (live && r.state === 'USABLE' && r.upload_until <= now)
+        async (c, r) => {
+          if (r.state === 'USABLE' && r.upload_until <= now)
             await c.query(
               // Record when the successful delete was issued (its attempt), not when it completed.
               `UPDATE artwork_assets SET quarantine_cleaned_at=coalesce(quarantine_cleanup_attempt_at,$2),quarantine_cleanup_attempt_at=coalesce(quarantine_cleanup_attempt_at,$2),updated_at=$2,${resetQuarantine} WHERE asset_id=$1`,

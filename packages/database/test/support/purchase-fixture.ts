@@ -13,14 +13,22 @@ const repositories = {
   createPublicationRepository,
 };
 
-/** A new shop with one published product and an active signing key. */
-export async function publishedShop(db: Kysely<Database>, options?: Parameters<typeof publishShop>[3]) {
-  return publishShop(repositories, db, await createTestShop(db), options);
+/** A new shop, or the given one, with one published product and an active signing key. */
+export async function publishedShop(
+  db: Kysely<Database>,
+  options?: Parameters<typeof publishShop>[3],
+  shop?: Parameters<typeof publishShop>[2],
+) {
+  return publishShop(repositories, db, shop ?? (await createTestShop(db)), options);
 }
 
 /** A published shop with one signed, accepted quote. */
-export async function purchaseFixture(db: Kysely<Database>, options?: Parameters<typeof publishShop>[3]) {
-  const shop = await publishedShop(db, options);
+export async function purchaseFixture(
+  db: Kysely<Database>,
+  options?: Parameters<typeof publishShop>[3],
+  target?: Parameters<typeof publishShop>[2],
+) {
+  const shop = await publishedShop(db, options, target);
   const quote = purchaseQuote(shop);
   const { input, authorization } = purchaseOffer(shop, quote);
   await new PgAcceptedQuoteRepository(db).accept(input, async () => ({ quote, authorization }));
