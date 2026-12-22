@@ -22,7 +22,7 @@ export default function PlacementViewImageDialog({
   onClose,
 }: {
   picker: PlacementPhotoPickerSession;
-  /** The product's images plus the ones uploaded in this session. */
+  /** The product's images plus the ones uploaded in this session, without the ones removed in Shopify. */
   images: EditorProductImage[];
   product: PlacementProduct;
   view?: EditorView;
@@ -38,7 +38,8 @@ export default function PlacementViewImageDialog({
   const session = { sessionId: picker.sessionId, pickerRevision: picker.pickerRevision };
   const replacing = picker.intent === 'replace-view';
   const single = picker.intent !== 'add-views';
-  const selectedId = picker.imageIds[0] ?? '';
+  // The view may still use a photo that can no longer be chosen; then nothing is selected yet.
+  const selectedId = images.find((image) => image.id === picker.imageIds[0])?.id ?? '';
   const groupKeys = picker.intent === 'assign-variant-groups' ? picker.groupKeys : null;
   const targetGroups = getVariantPhotoGroups(product).filter((group) => groupKeys?.includes(group.key));
   const targetVariantCount = targetGroups.reduce((sum, group) => sum + group.variantIds.length, 0);

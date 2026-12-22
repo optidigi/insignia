@@ -4,7 +4,7 @@ import { readGeometry } from './support/merchant-draft.mts';
 import './support/browser-state.mts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import type { TestContext } from 'node:test';
 import { test } from 'node:test';
 import { chromium, type Page } from 'playwright';
@@ -986,6 +986,135 @@ test('the production sheet names a product without variants and keeps several va
     drawn.filter((text) => text.includes('Black / M') && text.includes('Black / L')),
     ['Black / M · Black / L'],
   );
+});
+
+test('refunded items are marked and left out of what is still to make, on the order page and the production sheet', {
+  timeout: 30000,
+}, async (t) => {
+  const { page, base } = await fixture(t);
+  const current = view();
+  const asset = '0829a06c-e8c5-40aa-9167-4fb47e443231';
+  const expiresAt = new Date(Date.now() + 7 * 86400000).toISOString();
+  const line = required(current.lines[0]);
+  const group = required(current.groups[0]);
+  const placement = required(group.placements[0]);
+  current.lines = [
+    { ...line, quantity: 3, refundedQuantity: 1 },
+    { ...line, orderLineId: 'line2', variantId: '12', variantTitle: 'Blue / L', refundedQuantity: 2 },
+    { ...line, orderLineId: 'line3', productId: '222', title: 'Plain mug', variantTitle: null, refundedQuantity: 2 },
+  ];
+  group.variants = [
+    { variantId: '11', quantity: 3, refundedQuantity: 1 },
+    { variantId: '12', quantity: 2, refundedQuantity: 2 },
+  ];
+  // One logo, twice as wide as high, on both sides; only the back has a print size in proportion to it.
+  group.placements = ['front', 'back'].map((side) => ({
+    ...placement,
+    id: side,
+    currentAssetId: asset,
+    currentExpiresAt: expiresAt,
+  }));
+  group.geometry = readGeometry({
+    version: 'm5-geometry-v1',
+    views: [
+      {
+        id: 'front',
+        image: { revisionId: 'photo', width: 100, height: 100 },
+        variantImages: [],
+        placements: ['front', 'back'].map((side) => ({
+          id: side,
+          rect: { centerX: 0.5, centerY: 0.5, width: 0.5, height: 0.5 },
+        })),
+      },
+    ],
+    steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 100, height: 100 } }],
+  });
+  group.presentation = {
+    version: 'm5-presentation-v1',
+    labels: { placements: { front: 'Chest', back: 'Back' } },
+  } as typeof group.presentation;
+  group.imageUrls = { photo: 'https://private.example/photo.png' };
+  current.groups.push({
+    ...group,
+    index: 1,
+    productId: '222',
+    variants: [{ variantId: '11', quantity: 2, refundedQuantity: 2 }],
+  });
+  const photo = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGO4IycHAALyARlzRAvLAAAAAElFTkSuQmCC',
+    'base64',
+  );
+  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/preview`, (route) =>
+    route.fulfill({ json: { url: 'https://private.example/logo.png', expiresAt, aspectRatio: 2 } }),
+  );
+  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/download?metadata=1`, (route) =>
+    route.fulfill({
+      json: {
+        url: 'https://private.example/logo.png',
+        expiresAt,
+        sha256: createHash('sha256').update(photo).digest('hex'),
+        byteLength: photo.byteLength,
+        contentType: 'image/png',
+      },
+    }),
+  );
+  await page.route('https://private.example/**', (route) =>
+    route.fulfill({ contentType: 'image/png', body: photo, headers: { 'Access-Control-Allow-Origin': '*' } }),
+  );
+  await page.addInitScript(() => {
+    const drawn: string[] = [];
+    Object.assign(window, { drawn });
+    const fillText = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (...args) {
+      drawn.push(args[0]);
+      fillText.apply(this, args);
+    };
+  });
+  await page.goto(`${base}/admin/orders/${id}`);
+  const items = page.locator('.purchase-items');
+  await items.getByText('1 refunded or removed · 2 left to make', { exact: true }).waitFor();
+  assert.equal(await items.getByText('Refunded or removed: don’t make', { exact: true }).count(), 2);
+  await page.getByText('2 left to make', { exact: true }).filter({ visible: true }).first().waitFor();
+  assert.match(await items.innerText(), /135\.00/, 'the paid amount stays that of the ordered quantity');
+  const shirt = page.getByRole('region', { name: 'Purchased shirt customization', exact: true });
+  await shirt.getByText('Blue / M × 2 (1 refunded or removed) · Blue / L × 0 (2 refunded or removed)').waitFor();
+  assert.equal(await shirt.getByText('Refunded or removed: don’t make').count(), 0);
+  await page
+    .getByRole('region', { name: 'Plain mug customization', exact: true })
+    .getByText('Refunded or removed: don’t make', { exact: true })
+    .waitFor();
+
+  const open = (text: string) =>
+    exportActions(page)
+      .filter({ hasText: text })
+      .evaluate((button: HTMLElementTagNameMap['s-button']) =>
+        (document.getElementById(button.commandFor) as HTMLElementTagNameMap['s-modal']).showOverlay(),
+      );
+  await open('Production sheet');
+  const pdf = page.getByRole('button', { name: 'Download PDF', exact: true });
+  await pdf.waitFor();
+  const drawn = await page.evaluate(() => (window as unknown as { drawn: string[] }).drawn);
+  const row = (name: string) => drawn.slice(drawn.indexOf(name), drawn.indexOf(name) + 3);
+  assert.deepEqual(row('Blue / M'), ['Blue / M', '2', '1 refunded or removed']);
+  assert.deepEqual(row('Blue / L'), ['Blue / L', '0', '2 refunded or removed']);
+  assert.equal(drawn[drawn.indexOf('Design total') + 1], '2');
+  assert.equal(drawn.filter((text) => text === 'Refunded or removed: don’t make').length, 1, 'only on the mug');
+  assert.ok(drawn.includes('Print area: max. 100 × 100 mm'));
+  assert.ok(drawn.includes('Artwork size: 100 × 50 mm'));
+  await page.keyboard.press('Escape');
+
+  // One file for both sides, named after both; the payment status is in the merchant's words.
+  await open('Download artwork');
+  const zip = page.locator('s-modal[heading="Download artwork"]').getByRole('button', { name: 'Download ZIP' });
+  await zip.waitFor();
+  const downloaded = page.waitForEvent('download');
+  await zip.click();
+  // The archive stores its files uncompressed, so names and the README are readable as they are.
+  const archive = (await readFile(await (await downloaded).path())).toString('utf8');
+  assert.ok(archive.includes('01-Purchased shirt/P1-Chest + P2-Back.png'));
+  assert.ok(archive.includes(' · Pending'));
+  assert.ok(!archive.includes('PENDING'));
 });
 
 test('merchant requests independent reconciliation without claiming current facts changed', {

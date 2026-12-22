@@ -352,7 +352,7 @@
     },
     "measureFeedback": {
       "points-identical": "Choose two different points on the image.",
-      "unsupported-measure": "This preview cannot save an image calibration."
+      "unsupported-measure": "This preview cannot save an image measurement."
     },
     "placementCanvas": "{{viewName}} placement canvas",
     "fitAccessible": "Fit product image, current zoom {{zoom}}",
@@ -801,7 +801,7 @@
     "yourUnsavedChangesWillBeLost": "Your unsaved changes will be lost.",
     "copyPlacementToAnotherView": "Copy placement to another view",
     "copyPlacement": "Copy placement",
-    "destinationView": "Destination view",
+    "destinationView": "Copy to view",
     "copiesTheArtworkAreaSizesMethodsAndPricesAdjustTheAreaToFitTheDestinationImage": "Copies the artwork area, sizes, methods and prices. Adjust the area to fit the destination image.",
     "useAndNext": "Use and next",
     "productSetup": "Product setup",
@@ -1033,12 +1033,13 @@
     "defaultNames": {
       "placement": "Placement",
       "size": "Size",
+      "standardSize": "Standard",
       "view": "View"
     },
     "checkAppearanceOnView": "Check {{appearanceName}} on {{viewName}}.",
     "realPublicationPending": "Publication is still processing. Continue the original request to check its status.",
     "realPublicationProgress": "Publishing. This can take a minute or two; this page updates when it finishes.",
-    "realPublicationNotice": "Publishing updates your Shopify store after validation and activation complete.",
+    "realPublicationNotice": "Insignia checks your setup first, then updates your Shopify store.",
     "realPublish": "Publish",
     "realPublishQuestion": "Publish this setup? Shoppers will be able to customize this product on your store once it is live. Later edits stay in a draft until published.",
     "realPublishCustomizedOnly": "Once live, this product can only be bought customized.",
@@ -1053,8 +1054,7 @@
     "realDraftChanged": "Inherited defaults changed. Review the saved changes before publishing again.",
     "realCurrencyReview": "The shop currency is now {{currency}}. Review every price before saving a new proposal.",
     "realReviewCurrency": "Review prices in the shop currency",
-    "realCalibrateImage": "Calibrate image",
-    "realDimensionsRequired": "Calibrate this image to define production dimensions. Measure a known width on the garment, such as the chest width.",
+    "realDimensionsRequired": "Measure this image so that Insignia knows the print sizes. Use a width you know on the product, such as the chest width.",
     "realReviewMethods": "Review deleted methods before publication.",
     "realKeepMethod": "Keep method",
     "realRemoveMethod": "Remove method",
@@ -1138,8 +1138,8 @@
       "mediaChanged": "A product photo this setup uses was changed or removed in Shopify. Choose a photo again, then publish.",
       "requiredMode": "Customization must be required for this product.",
       "imageRequired": "Choose a product image for every view.",
-      "imageDimensionsChanged": "A product image changed size in Shopify. Check the artwork alignment and calibrate the image again.",
-      "calibrationStale": "An image changed after it was calibrated. Calibrate it again.",
+      "imageDimensionsChanged": "A product image changed size in Shopify. Check the artwork alignment and measure the image again.",
+      "calibrationStale": "An image changed after it was measured. Measure it again.",
       "placementIncomplete": "Choose methods and add decoration sizes for every placement.",
       "priceRequired": "Set a price for every method you use.",
       "setupIncomplete": "Add at least one view, placement and method."

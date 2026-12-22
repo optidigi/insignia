@@ -111,7 +111,7 @@ async function buildFirstSetup(page: Page) {
   await manager.getByRole('checkbox', { name: 'Printing', exact: true }).check();
   await manager.getByRole('button', { name: 'Done', exact: true }).click();
   await manager.waitFor({ state: 'detached' });
-  await page.getByRole('button', { name: 'Measure image', exact: true }).click();
+  await page.locator('.placement-canvas-ruler').getByRole('button', { name: 'Measure image', exact: true }).click();
   await page.getByText('Enter point coordinates').first().click();
   for (const [name, value] of [
     ['measurement-a-x', '10'],
@@ -1260,9 +1260,12 @@ test('#656: a publish settled from its 202 ACTIVE answer reads the product statu
   const f = await fixture(t);
   await f.open();
   await settleFrame(f.page);
-  const status = statusSequence(f.page);
   const modal = await openPublication(f.page);
-  await modal.getByRole('button', { name: 'Publish', exact: true }).click();
+  const confirm = modal.getByRole('button', { name: 'Publish', exact: true });
+  // The review first asks whether the store is still being set up; its own request is not part of the sequence.
+  await confirm.click({ trial: true });
+  const status = statusSequence(f.page);
+  await confirm.click();
   // Long before the 30-second idle poll.
   await within(status.read, 5000, 'a status read after the publish');
   assert.deepEqual(status.sequence, ['PUT config', 'GET config', 'POST config', 'GET preferences', 'GET config']);

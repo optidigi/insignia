@@ -281,7 +281,7 @@ export function publicationIssueAction(issue: PlacementPublicationIssue, hasMeth
   if (step === 'choose-variant-image') return t('editor:placementWorkflowPreview.publicationActions.chooseImage');
   if (step === 'check-variant-alignment')
     return t('editor:placementWorkflowPreview.publicationActions.reviewAlignment');
-  if (key.endsWith('.calibration')) return t('editor:placementWorkflowPreview.realCalibrateImage');
+  if (key.endsWith('.calibration')) return t('editor:placementWorkflowPreview.measureImage');
   if (key.endsWith('.review')) return t('editor:placementWorkflowPreview.realReviewMethods');
   if (key.endsWith('.placements')) return t('editor:placementWorkflowPreview.publicationActions.addPlacement');
   if (key.endsWith('.imageUrl')) return t('editor:placementWorkflowPreview.publicationActions.chooseImage');

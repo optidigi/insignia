@@ -1972,11 +1972,17 @@ function DesignerSession({
                                 })}
                               </fieldset>
                             )}
-                            <div className="print-card-bottom">
-                              <button type="button" onClick={() => removePrint(p.id)}>
-                                {t('customer:artwork.removeArtwork')}
-                              </button>
-                            </div>
+                            {(p.artworkId !== null || prints.length > 1) && (
+                              <div className="print-card-bottom">
+                                <button type="button" onClick={() => removePrint(p.id)}>
+                                  {t(
+                                    p.artworkId !== null
+                                      ? 'customer:artwork.removeArtwork'
+                                      : 'customer:quantities.remove',
+                                  )}
+                                </button>
+                              </div>
+                            )}
                           </PrintPanel>
                         </article>
                       );

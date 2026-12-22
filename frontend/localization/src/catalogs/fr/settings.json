@@ -1,7 +1,7 @@
 {
   "storefrontTest": {
     "region": "Test du parcours client",
-    "heading": "Testez le parcours client",
+    "heading": "Testez comme un client",
     "status": {
       "published": "Personnalisations publiées",
       "unpublished": "Personnalisations non publiées",
@@ -27,7 +27,7 @@
     },
     "copy": {
       "confirmProduct": "Confirmez le produit pour poursuivre le test.",
-      "chooseProduct": "Après avoir enregistré votre thème, choisissez un produit pour essayer le parcours client.",
+      "chooseProduct": "Après avoir enregistré votre thème, choisissez un produit et essayez-le comme le ferait un client.",
       "publishBeforeTesting": "Publiez les personnalisations de ce produit avant de les tester sur votre boutique.",
       "openFromAdmin": "Ouvrez Insignia depuis l’interface administrateur Shopify pour choisir un produit à tester.",
       "choosePublishedProductInEditor": "Dans l’éditeur de thème Shopify, choisissez un produit dont les personnalisations sont publiées."

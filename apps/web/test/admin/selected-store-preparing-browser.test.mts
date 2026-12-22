@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright';
-import { editName, fixture, hostSave } from './support/selected-browser.mts';
+import { draft, editName, fixture, hostSave } from './support/selected-browser.mts';
 
 // Built selected UI + real Polaris: a new store's Function wait (spec §6.2) is said before any publish.
 // As shown: rounded up to a whole minute.
@@ -27,9 +27,62 @@ test('the editor says when a new store can publish as soon as it opens, before a
     `Your store is still being set up for product customization: Shopify needs some time to start Insignia in your cart and checkout. You can publish from ${time(readyAt)}.`,
   );
   assert.equal(await f.page.getByText(/nothing was published/).count(), 0);
-  // A publish now would be refused, so Publish waits beside the notice (T1-2).
-  await editName(f.page, 'Edited while preparing');
-  assert.equal(await publishButton(f.page).evaluate((button) => button.hasAttribute('disabled')), true);
+  // A publish now would be refused (T1-2): the review opens and says so, and cannot be confirmed.
+  await publishButton(f.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  assert.match(await modal.locator('[data-publish-wait]').innerText(), /You can publish from /);
+  const confirm = modal.locator('s-button[slot="primary-action"]');
+  assert.equal(await confirm.evaluate((button: HTMLElementTagNameMap['s-button']) => button.disabled), true);
+  assert.equal(f.mutations.length, 0);
+});
+
+test('during the wait the publish review still lists what is left to set up', { timeout: 30000 }, async (t) => {
+  const initialDraft = structuredClone(draft);
+  delete initialDraft.selectedSetup?.product.views[0]?.calibration;
+  const f = await fixture(t, {
+    initialDraft,
+    storePreparingUntil: new Date(Date.now() + 20 * 60_000).toISOString(),
+  });
+  await f.open();
+  await publishButton(f.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Finish setup' });
+  assert.match(await modal.locator('[data-publish-wait]').innerText(), /You can publish from /);
+  await modal.getByRole('button', { name: 'Measure image', exact: true }).waitFor();
+});
+
+// A reinstalled store keeps its drafts, so no draft write started its wait and the editor does not know it.
+test('the first publish review asks for a wait the editor does not know, before it can be confirmed', {
+  timeout: 30000,
+}, async (t) => {
+  const readyAt = new Date(Date.now() + 30 * 60_000);
+  const f = await fixture(t);
+  let answer: (() => void) | undefined;
+  const asked = new Promise<void>((resolve) => {
+    void f.page.route('**/api/admin/products/111/config', async (route) => {
+      if (route.request().method() !== 'POST' || route.request().postDataJSON().action !== 'prepare')
+        return route.fallback();
+      await new Promise<void>((release) => {
+        answer = release;
+        resolve();
+      });
+      return route.fulfill({ json: { storePreparingUntil: readyAt.toISOString() } });
+    });
+  });
+  await f.open();
+  await publishButton(f.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  const confirm = modal.locator('s-button[slot="primary-action"]');
+  const disabled = () => confirm.evaluate((button: HTMLElementTagNameMap['s-button']) => button.disabled);
+  await asked;
+  assert.equal(await disabled(), true, 'while the answer is out');
+  answer?.();
+  await modal.locator('[data-publish-wait]').waitFor();
+  assert.ok((await modal.locator('[data-publish-wait]').innerText()).includes(time(readyAt)));
+  assert.equal(await disabled(), true);
+  // The editor's status read does not know it either; the answer stays.
+  await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await f.page.locator('s-banner[data-store-preparing]').waitFor();
+  assert.equal(f.mutations.length, 0);
 });
 
 test('the editor shows no setup notice once the wait has passed or when the store is ready', {

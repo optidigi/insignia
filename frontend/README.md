@@ -37,6 +37,7 @@ The commands print their local URLs. The admin demo uses a local frame renderer 
 | `admin/src/islands/SelectedMethods.tsx`, `MethodsContainer.tsx` | Selected Methods presentation and authenticated catalogue composition |
 | `admin/src/methods` | Selected Method configuration, prices, index, summary, dialog and editor state used by production and the examples |
 | `admin/src/shared/decimal-input.mts` | Decimal parsing/formatting shared by price fields, Methods and the placement editor |
+| `admin/src/shared/purchase-remaining.ts` | What is left to make of an order line after refunds, shared by the order page and production sheets |
 | `admin/examples/admin/support/method-*` | Method demo catalog, fixtures, product setups and isolated example adapters |
 | `designer/src` | Selected light/dark customer configurator and its reducer/runtime |
 | `designer/src/demo`, preview shell and scenario files | Optional sample data, local upload/cart results and Shopify host stand-in |

@@ -353,7 +353,7 @@
     },
     "measureFeedback": {
       "points-identical": "Choisissez deux points différents sur l’image.",
-      "unsupported-measure": "Impossible d’enregistrer le calibrage de l’image dans cet aperçu."
+      "unsupported-measure": "Impossible d’enregistrer la mesure de l’image dans cet aperçu."
     },
     "placementCanvas": "Canevas de l’emplacement {{viewName}}",
     "fitAccessible": "Ajuster l’image du produit, zoom actuel {{zoom}}",
@@ -826,7 +826,7 @@
     "yourUnsavedChangesWillBeLost": "Vos modifications non enregistrées seront perdues.",
     "copyPlacementToAnotherView": "Copier l’emplacement vers une autre vue",
     "copyPlacement": "Copier l’emplacement",
-    "destinationView": "Vue de destination",
+    "destinationView": "Copier vers la vue",
     "copiesTheArtworkAreaSizesMethodsAndPricesAdjustTheAreaToFitTheDestinationImage": "Copie la zone du visuel, les tailles, les techniques et les prix. Ajustez la zone à l’image de destination.",
     "useAndNext": "Utiliser et continuer",
     "productSetup": "Configuration du produit",
@@ -1059,6 +1059,7 @@
     "defaultNames": {
       "placement": "Emplacement",
       "size": "Taille",
+      "standardSize": "Standard",
       "view": "Vue"
     },
     "checkAppearanceOnView": "Vérifiez {{appearanceName}} sur {{viewName}}.",
@@ -1074,7 +1075,7 @@
     "sameImageForGroupCount_many": "Même image pour {{formattedCount}} groupes",
     "realPublicationPending": "La publication est toujours en cours. Reprenez la demande initiale pour vérifier son état.",
     "realPublicationProgress": "Publication en cours. Cela peut prendre une à deux minutes ; cette page se met à jour une fois la publication terminée.",
-    "realPublicationNotice": "La publication met à jour votre boutique Shopify après validation et activation.",
+    "realPublicationNotice": "Insignia vérifie d’abord vos réglages, puis met à jour votre boutique Shopify.",
     "realPublish": "Publier",
     "realPublishQuestion": "Publier cette configuration ? Une fois en ligne, les clients pourront personnaliser ce produit dans votre boutique. Les modifications suivantes resteront dans un brouillon jusqu’à leur publication.",
     "realPublishCustomizedOnly": "Une fois en ligne, ce produit ne pourra être acheté que personnalisé.",
@@ -1089,8 +1090,7 @@
     "realDraftChanged": "Les valeurs héritées ont changé. Vérifiez les modifications enregistrées avant de publier à nouveau.",
     "realCurrencyReview": "La devise de la boutique est maintenant {{currency}}. Vérifiez tous les prix avant d’enregistrer une nouvelle proposition.",
     "realReviewCurrency": "Vérifier les prix dans la devise de la boutique",
-    "realCalibrateImage": "Calibrer l’image",
-    "realDimensionsRequired": "Calibrez cette image pour définir les dimensions de production. Mesurez une largeur connue sur le vêtement, par exemple la largeur de poitrine.",
+    "realDimensionsRequired": "Mesurez cette image pour qu’Insignia connaisse les dimensions d’impression. Utilisez une largeur que vous connaissez sur l’article, par exemple la largeur de poitrine.",
     "realReviewMethods": "Vérifiez les méthodes supprimées avant de publier.",
     "realKeepMethod": "Conserver la méthode",
     "realRemoveMethod": "Supprimer la méthode",
@@ -1176,8 +1176,8 @@
       "mediaChanged": "Une photo du produit utilisée par cette configuration a été modifiée ou supprimée dans Shopify. Choisissez de nouveau une photo, puis publiez.",
       "requiredMode": "La personnalisation doit être obligatoire pour ce produit.",
       "imageRequired": "Choisissez une image de produit pour chaque vue.",
-      "imageDimensionsChanged": "Une image du produit a changé de taille dans Shopify. Vérifiez l’alignement du visuel et calibrez à nouveau l’image.",
-      "calibrationStale": "Une image a changé après avoir été calibrée. Calibrez-la à nouveau.",
+      "imageDimensionsChanged": "Une image du produit a changé de taille dans Shopify. Vérifiez l’alignement du visuel et mesurez à nouveau l’image.",
+      "calibrationStale": "Une image a changé après avoir été mesurée. Mesurez-la à nouveau.",
       "placementIncomplete": "Choisissez des techniques et ajoutez des tailles de décoration pour chaque emplacement.",
       "priceRequired": "Définissez un prix pour chaque technique utilisée.",
       "setupIncomplete": "Ajoutez au moins une vue, un emplacement et une technique."

@@ -26,7 +26,9 @@ import { artworkDownloadPath } from '../shared/artwork-file-name.ts';
 import { artworkStatus } from '../shared/artwork-status';
 import { ordersReturnPath } from '../shared/orders-return-path';
 import { startOriginalArtworkDownload } from '../shared/original-artwork-download';
+import { paymentStatusLabel } from '../shared/payment-status-label.ts';
 import { artworkDeletionWarning, formatShopDateTime } from '../shared/purchase-presentation.ts';
+import { nothingToMake } from '../shared/purchase-remaining.ts';
 import { localizedPurchaseMoney } from '../shared/purchase-view';
 import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
 import { scrollInPage } from '../shared/scroll-in-page.ts';
@@ -445,28 +447,6 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
   // Shop time zone from the detail read; a command result keeps the last known zone.
   const recordDate = (value: string) =>
     formatShopDateTime(formatLocale, value, shopTimeZone, (date) => t('orders:artworkHistory.dateUtc', { date }));
-  const paymentLabel = (status: string) => {
-    switch (status) {
-      case 'PAID':
-        return t('orders:payment.paid');
-      case 'REFUNDED':
-        return t('orders:payment.refunded');
-      case 'PARTIALLY_REFUNDED':
-        return t('orders:payment.partiallyRefunded');
-      case 'PARTIALLY_PAID':
-        return t('orders:payment.partiallyPaid');
-      case 'AUTHORIZED':
-        return t('orders:payment.authorized');
-      case 'VOIDED':
-        return t('orders:payment.voided');
-      case 'PENDING':
-        return t('orders:payment.pending');
-      case 'EXPIRED':
-        return t('orders:payment.expired');
-      default:
-        return t('orders:payment.unknown');
-    }
-  };
   const busy = read.phase === 'loading' || commandPhase !== null;
   const [now, setNow] = useState(Date.now);
   const retentionDeadlines =
@@ -736,7 +716,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                       }
                       tone={purchase.financialStatus === 'PENDING' ? 'caution' : 'neutral'}
                     >
-                      {paymentLabel(purchase.financialStatus)}
+                      {paymentStatusLabel(purchase.financialStatus, t)}
                     </s-badge>
                     {shownArtworkStatus && <ArtworkStatusBadge status={shownArtworkStatus} />}
                     {purchase.isTest === true && <s-badge>{t('orders:badges.test')}</s-badge>}
@@ -873,6 +853,11 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                                           : title}
                                       </s-heading>
                                       <PurchaseVariants group={group} lines={purchase.lines} />
+                                      {nothingToMake(group.variants) && (
+                                        <s-stack direction="inline">
+                                          <s-badge tone="warning">{t('orders:items.nothingToMake')}</s-badge>
+                                        </s-stack>
+                                      )}
                                     </s-stack>
 
                                     <PurchaseDesignPreview
@@ -929,7 +914,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
           <div slot="aside" class="purchase-detail-support">
             <s-section heading={t('orders:purchaseArtwork.payment.heading')}>
               <s-badge slot="graphic" icon="receipt" size="large" />
-              <s-badge slot="supplemental">{paymentLabel(purchase.financialStatus)}</s-badge>
+              <s-badge slot="supplemental">{paymentStatusLabel(purchase.financialStatus, t)}</s-badge>
               <s-box padding="base">
                 <div class="admin-record-id">
                   <s-stack gap="base">

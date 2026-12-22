@@ -901,6 +901,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.decorationSizes': object;
   'editor:placementWorkflowPreview.defaultNames.placement': object;
   'editor:placementWorkflowPreview.defaultNames.size': object;
+  'editor:placementWorkflowPreview.defaultNames.standardSize': object;
   'editor:placementWorkflowPreview.defaultNames.view': object;
   'editor:placementWorkflowPreview.defaultNamesNotice': { names: string };
   'editor:placementWorkflowPreview.destinationView': object;
@@ -1089,7 +1090,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.publishQuestions.publishPreview': object;
   'editor:placementWorkflowPreview.publishQuestions.replacePublishedPreview': object;
   'editor:placementWorkflowPreview.publishSummary': { placements: string; views: string };
-  'editor:placementWorkflowPreview.realCalibrateImage': object;
   'editor:placementWorkflowPreview.realCapacityExceeded': object;
   'editor:placementWorkflowPreview.realCurrencyReview': { currency: string };
   'editor:placementWorkflowPreview.realDimensionsRequired': object;
@@ -1387,6 +1387,7 @@ export interface AdminMessageTable {
   'exports:batch.errors.prepareFailed': object;
   'exports:batch.errors.returnedOrderUnverified': object;
   'exports:batch.errors.selectionRange': object;
+  'exports:batch.fileName': { formattedCount: string };
   'exports:batch.heading': object;
   'exports:batch.holdCount': { count: number; formattedCount: string };
   'exports:batch.inThisPdf': object;
@@ -1449,6 +1450,7 @@ export interface AdminMessageTable {
   'exports:productionSheet.errors.prepareFailed': object;
   'exports:productionSheet.errors.quantitiesUnverified': object;
   'exports:productionSheet.errors.renderUnavailable': object;
+  'exports:productionSheet.fileName': object;
   'exports:productionSheet.formatA4Pdf': object;
   'exports:productionSheet.formatLabel': object;
   'exports:productionSheet.heading': object;
@@ -1459,6 +1461,7 @@ export interface AdminMessageTable {
   'exports:productionSheet.pageSelectLabel': object;
   'exports:productionSheet.pdf.artworkNeeded': object;
   'exports:productionSheet.pdf.artworkReference': { formattedNumber: string };
+  'exports:productionSheet.pdf.artworkSize': { height: string; width: string };
   'exports:productionSheet.pdf.continuedSection': { section: string };
   'exports:productionSheet.pdf.customizedItem': object;
   'exports:productionSheet.pdf.decorationInstructions': object;
@@ -1939,10 +1942,13 @@ export interface AdminMessageTable {
   'orders:items.hideBreakdown': { breakdown: string; itemName: string };
   'orders:items.hideVariantBreakdown': { summary: string };
   'orders:items.imageAlt': { itemName: string };
+  'orders:items.leftToMake': { formattedCount: string };
   'orders:items.needsVerification': object;
+  'orders:items.nothingToMake': object;
   'orders:items.purchasedItem': object;
   'orders:items.purchasedItemUnavailable': object;
   'orders:items.quantity': object;
+  'orders:items.refundedCount': { formattedCount: string };
   'orders:items.showBreakdown': { breakdown: string; itemName: string };
   'orders:items.showVariantBreakdown': { summary: string };
   'orders:items.variant': object;

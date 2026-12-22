@@ -19,6 +19,7 @@ import {
   productionSheetOrderMessage,
 } from './production-sheet.js';
 import { purchasedVariantLabel } from './purchase-presentation.ts';
+import { nothingToMake, remainingQuantity, remainingTotal } from './purchase-remaining.ts';
 
 export interface ProductionSheetProgress {
   phase: 'design' | 'artwork' | 'garment' | 'page';
@@ -444,7 +445,7 @@ export async function renderProductionSheet(
       title = localization.t('exports:productionSheet.designTitle', {
         formattedNumber: new Intl.NumberFormat(localization.formatLocale).format(group.index + 1),
       });
-      quantity = group.variants.reduce((sum, variant) => sum + BigInt(variant.quantity), 0n);
+      quantity = remainingTotal(group.variants);
       designPage = 0;
       section = '';
       continuationDetail = '';
@@ -452,6 +453,10 @@ export async function renderProductionSheet(
       // Retain arbitrarily long merchant text in the body; compact repeated page headers remain readable.
       if (compact(orderLabel, 42, 750, (contentWidth - 48) / 2) !== orderLabel) await paragraph(orderLabel, 22);
       if (compact(productTitle, 29, 650, productWidth) !== productTitle) await paragraph(productTitle, 25, 600);
+      if (nothingToMake(group.variants)) {
+        await paragraph(localization.t('orders:items.nothingToMake'), 28, 750);
+        y += 12;
+      }
       // Empty for a product without variants (Default Title): its row is named after the product.
       const variantName = (variantId: string) =>
         purchasedVariantLabel(
@@ -480,10 +485,16 @@ export async function renderProductionSheet(
           draw(lines[index] ?? '', margin + 12, y + 23, 22);
           if (index === 0) {
             context.font = '650 24px system-ui, sans-serif';
-            const count = String(variant.quantity);
+            const count = String(remainingQuantity(variant));
             draw(count, pageWidth - margin - 12 - context.measureText(count).width, y + 23, 24, 650);
           }
           y += 32;
+        }
+        if (variant.refundedQuantity) {
+          const refunded = localization.t('orders:items.refundedCount', {
+            formattedCount: new Intl.NumberFormat(localization.formatLocale).format(variant.refundedQuantity),
+          });
+          await paragraph(refunded, 20, 650, contentWidth - quantityColumnWidth, margin + 12);
         }
         rule(y + 5);
         y += 14;
@@ -572,6 +583,9 @@ export async function renderProductionSheet(
           group.presentation?.labels.steps?.[placement.stepId] ??
           localization.t('exports:productionSheet.pdf.sizeUnavailable');
         const physical = geometry?.steps.find((entry) => entry.id === placement.stepId)?.physicalMm;
+        const ratio = artwork.get(placement.id)?.ratio;
+        // The artwork fills the print area as far as its proportions allow, as in the preview.
+        const artworkWidth = physical && ratio ? Math.min(physical.width, physical.height * ratio) : null;
         return [
           { value: label, size: 24, weight: 650 },
           {
@@ -594,6 +608,18 @@ export async function renderProductionSheet(
             size: 20,
             weight: 400,
           },
+          ...(artworkWidth && ratio
+            ? [
+                {
+                  value: localization.t('exports:productionSheet.pdf.artworkSize', {
+                    width: formatProductionMillimetres(artworkWidth, localization.formatLocale),
+                    height: formatProductionMillimetres(artworkWidth / ratio, localization.formatLocale),
+                  }),
+                  size: 20,
+                  weight: 400,
+                },
+              ]
+            : []),
           ...(!artwork.has(placement.id)
             ? [{ value: localization.t('exports:productionSheet.pdf.artworkNeeded'), size: 21, weight: 650 }]
             : []),

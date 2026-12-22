@@ -1,7 +1,7 @@
 {
   "storefrontTest": {
     "region": "Prova del flusso del negozio online",
-    "heading": "Prova il percorso del cliente",
+    "heading": "Prova come cliente",
     "status": {
       "published": "Personalizzazioni pubblicate",
       "unpublished": "Personalizzazioni non pubblicate",
@@ -27,7 +27,7 @@
     },
     "copy": {
       "confirmProduct": "Conferma il prodotto per continuare la prova.",
-      "chooseProduct": "Dopo aver salvato il tema, scegli un prodotto per provare il percorso del cliente.",
+      "chooseProduct": "Dopo aver salvato il tema, scegli un prodotto e provalo come farebbe un cliente.",
       "publishBeforeTesting": "Pubblica le personalizzazioni del prodotto prima di provarle nel tuo negozio.",
       "openFromAdmin": "Apri Insignia da Shopify Admin per scegliere un prodotto da provare.",
       "choosePublishedProductInEditor": "Scegli un prodotto con personalizzazioni pubblicate nell'editor del tema Shopify."

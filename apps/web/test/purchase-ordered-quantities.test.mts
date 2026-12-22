@@ -362,7 +362,61 @@ test('refunds and order lines remain the observed Shopify facts while design vec
   ];
   const result = await view([binding(source, lines)], { refunds, currency: 'EUR' });
   assert.deepEqual(result.refunds, refunds);
-  assert.deepEqual(projection(result.groups), acceptedProjection(source.request));
+  assert.deepEqual(
+    result.lines.map(({ quantity }) => quantity),
+    lines.map(({ quantity }) => quantity),
+  );
+  const ordered = result.groups.map((group) => ({
+    ...group,
+    variants: group.variants.map(({ variantId, quantity }) => ({ variantId, quantity })),
+  }));
+  assert.deepEqual(projection(ordered), acceptedProjection(source.request));
+});
+
+test('each line and the design it belongs to say how many refunds took off, never more than were ordered', async () => {
+  const source = pricedBinding();
+  const lines = wholeSet(source);
+  const first = required(lines[0]);
+  const last = required(lines.at(-1));
+  const refund = (refundId: string, refunded: [StoredLine, number][]) => ({
+    refundId,
+    occurredAt: '2026-10-02T10:00:00.000Z',
+    currency: 'EUR',
+    amountMinor: '100',
+    lines: refunded.map(([line, quantity]) => ({ lineId: line.orderLineId, quantity, amountMinor: '0' })),
+  });
+  const result = await view([binding(source, lines)], {
+    currency: 'EUR',
+    refunds: [
+      // An amount-only refund counts no item.
+      refund('gid://shopify/Refund/1', [
+        [first, 1],
+        [required(lines[1]), 0],
+      ]),
+      refund('gid://shopify/Refund/2', [[last, last.quantity + 5]]),
+    ],
+  });
+  assert.deepEqual(
+    result.lines.flatMap(({ orderLineId, refundedQuantity }) =>
+      refundedQuantity === undefined ? [] : [[orderLineId, refundedQuantity]],
+    ),
+    [
+      [first.orderLineId, 1],
+      [last.orderLineId, last.quantity],
+    ],
+  );
+  // The same shirt variant is in two designs; only the one that owns the refunded line counts it.
+  assert.deepEqual(
+    result.groups.flatMap(({ index, variants }) =>
+      variants.flatMap(({ variantId, refundedQuantity }) =>
+        refundedQuantity === undefined ? [] : [[index, variantId, refundedQuantity]],
+      ),
+    ),
+    [
+      [0, first.variantId, 1],
+      [result.groups.length - 1, last.variantId, last.quantity],
+    ],
+  );
 });
 
 test('unverifiable line mapping keeps the accepted vectors rather than inventing a production quantity', async () => {

@@ -1,5 +1,6 @@
 import type { PurchaseGroup, PurchaseView } from '@insignia/contracts';
 import { type AdminMessage, adminMessage, createAdminTranslator } from '@insignia/ui-localization/admin';
+import { nothingToMake } from './purchase-remaining.ts';
 
 const english = createAdminTranslator('en');
 
@@ -226,8 +227,10 @@ export function productionOrderWarnings(purchase: PurchaseView, now = Date.now()
           } satisfies ProductionWarning,
         ]
       : []),
-    ...(purchase.groups.some((group) =>
-      group.placements.some((placement) => !productionArtworkAvailable(group, placement, now)),
+    ...(purchase.groups.some(
+      (group) =>
+        !nothingToMake(group.variants) &&
+        group.placements.some((placement) => !productionArtworkAvailable(group, placement, now)),
     )
       ? [
           {

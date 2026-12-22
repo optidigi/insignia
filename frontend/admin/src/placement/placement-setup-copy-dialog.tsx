@@ -793,6 +793,7 @@ export default function PlacementSetupCopyDialog({
             selectedViewIds: copyViewIds,
             includeMethods: copyMethods,
             includePrices: copyPrices,
+            defaultSizeName: translateUi('editor:placementWorkflowPreview.defaultNames.standardSize'),
           });
           if (copied.kind === 'error') {
             result = {

@@ -1,7 +1,7 @@
 {
   "storefrontTest": {
     "region": "Produkttest im Onlineshop",
-    "heading": "Kundenablauf testen",
+    "heading": "Als Kundin oder Kunde testen",
     "status": {
       "published": "Produktanpassungen veröffentlicht",
       "unpublished": "Produktanpassungen nicht veröffentlicht",
@@ -27,7 +27,7 @@
     },
     "copy": {
       "confirmProduct": "Bestätigen Sie Ihr Produkt, um den Test fortzusetzen.",
-      "chooseProduct": "Wählen Sie nach dem Speichern Ihres Themes ein Produkt aus, um den Kundenablauf zu testen.",
+      "chooseProduct": "Speichern Sie Ihr Theme, wählen Sie dann ein Produkt aus und probieren Sie es wie Ihre Kundschaft aus.",
       "publishBeforeTesting": "Veröffentlichen Sie die Produktanpassungen, bevor Sie sie in Ihrem Shop testen.",
       "openFromAdmin": "Öffnen Sie Insignia über den Shopify-Adminbereich, um ein Produkt für den Test auszuwählen.",
       "choosePublishedProductInEditor": "Wählen Sie im Theme-Editor von Shopify ein Produkt mit veröffentlichten Produktanpassungen aus."

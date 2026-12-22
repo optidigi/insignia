@@ -471,3 +471,48 @@ test('a new store still preparing is named in the editor view, from known state,
   const ready = await eligibility({ storePreparingUntil: null });
   assert.equal('storePreparingUntil' in ready.view, false);
 });
+
+test('the publish review learns the wait of a store or product that cannot be published yet', async () => {
+  const known = '2026-12-13T17:14:27.000Z';
+  const later = '2026-12-13T17:40:00.000Z';
+  for (const [store, fenced, expected] of [
+    [null, null, null],
+    [known, null, known],
+    [null, later, later],
+    [known, later, later],
+  ] as const) {
+    let prepared = false;
+    const configs = createMerchantConfigService({
+      core: fixtureCore({
+        transactions: { run: async (work: (tx: never) => unknown) => work({} as never) },
+        tenants: {
+          lockActiveAuthorizationScope: async () => ({
+            shopId: actor.tenantShopId,
+            shopDomain: actor.shop,
+            shopifyShopId: '1',
+            installationGeneration: '1',
+            authorizationGeneration: '11111111-1111-4111-8111-111111111111',
+            authorizationEpoch: 0,
+          }),
+        },
+        leftoverProductFields: {
+          fencedUntil: async (_tx: unknown, _shop: string, number: string) => {
+            assert.equal(number, '111');
+            return fenced ? new Date(fenced) : null;
+          },
+        },
+      } as never),
+      catalog: { get: unexpected, shopCurrency: unexpected, identity: unexpected },
+      eligibility: unexpected,
+      readEligibility: unexpected,
+      publication: unexpected,
+      prepareDraft: async () => {
+        prepared = true;
+      },
+      // The store's wait is known only once its check ran.
+      storePreparingUntil: () => (prepared ? store : null),
+    });
+    assert.equal(await configs.preparingUntil(actor, productId), expected);
+    assert.ok(prepared);
+  }
+});
