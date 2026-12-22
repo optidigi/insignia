@@ -91,6 +91,16 @@ const RELEASED_FUNCTION_BUILDS: Record<string, Pick<typeof CURRENT_FUNCTION_BUIL
       wasmSha256: '4bae948461efd4f3daaed8c29dead30b808dd50617752b8e891429eeb6b65d97',
     },
   },
+  ec2dcfc3705a5641e91975152cbe4e542a9bcdbc: {
+    transform: {
+      inputQuerySha256: 'a8f7773d7d36eb9da82f00a779c66c5b671d738e39af9dcb0a731d59f1f645bb',
+      wasmSha256: 'd60ea2e60d92df261fe68ec1710531ba5c4f46abfa88c841e4ba9c1f26a73859',
+    },
+    validation: {
+      inputQuerySha256: '0d9db52b381ade3c5bfd6afb864e76b0c15b9bcc6c30d64ee196a49a29aa96f5',
+      wasmSha256: '3a24cc73fba63d8f3d370297f271dc68d4812158ab2dd49caa78ecd5c25892bf',
+    },
+  },
 };
 
 test('no profile signs base prices for a Function build that refuses them', () => {
