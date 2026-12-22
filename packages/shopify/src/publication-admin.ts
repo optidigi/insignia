@@ -386,15 +386,21 @@ export type ProductFields = { productId: string; registration: string | null; po
 export function createLeftoverProductFieldsAdapter(config: { transport: PublicationAdminTransport }) {
   type Tenant = PublicationAdminRequest['tenant'];
   return {
-    async read(tenant: Tenant, after: string | null): Promise<{ products: ProductFields[]; next: string | null }> {
-      const data = unwrap(
-        await execute(config.transport, {
-          operation: 'read_product_fields',
-          tenant,
-          query: READ_PRODUCT_FIELDS,
-          variables: { after },
-        }),
-      );
+    /** `busy`: less than half of the shop's Admin API budget is left, so its own requests need the rest. */
+    async read(
+      tenant: Tenant,
+      after: string | null,
+    ): Promise<{ products: ProductFields[]; next: string | null; busy: boolean }> {
+      const response = await execute(config.transport, {
+        operation: 'read_product_fields',
+        tenant,
+        query: READ_PRODUCT_FIELDS,
+        variables: { after },
+      });
+      const data = unwrap(response);
+      const cost = jsonObject(jsonObject(jsonObject(response.body)?.extensions)?.cost);
+      const budget = jsonObject(cost?.throttleStatus);
+      const busy = Number(budget?.currentlyAvailable) < Number(budget?.maximumAvailable) / 2;
       if (jsonObject(data.shop)?.id !== tenant.shopifyShopId) return fail('owner_mismatch');
       const page = jsonObject(data.products);
       const info = jsonObject(page?.pageInfo);
@@ -409,10 +415,10 @@ export function createLeftoverProductFieldsAdapter(config: { transport: Publicat
         if (!node || !gid('Product', node.id)) return fail('provider_shape');
         return { productId: node.id as string, registration: value(node.registration), policy: value(node.policy) };
       });
-      if (!info.hasNextPage) return { products, next: null };
+      if (!info.hasNextPage) return { products, next: null, busy };
       const next = info.endCursor;
       if (typeof next !== 'string' || !next || next.length > 512 || next === after) return fail('provider_shape');
-      return { products, next };
+      return { products, next, busy };
     },
     /** `beforeSend` is the last check before the request leaves; once it answered true, any failure is ambiguous. */
     async remove(tenant: Tenant, productIds: readonly string[], beforeSend: () => boolean): Promise<void> {

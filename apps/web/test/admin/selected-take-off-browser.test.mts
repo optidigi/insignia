@@ -20,6 +20,7 @@ async function publishedProduct(
   t: TestContext,
   initial: { state?: PublicationState; takingOff?: boolean; quiet?: boolean } = {},
   scenario: { readOnly?: boolean } = {},
+  setup: typeof draft = draft,
 ) {
   const server = {
     state: initial.state ?? ('ACTIVE' as PublicationState),
@@ -28,7 +29,7 @@ async function publishedProduct(
     live: true,
     key: 'original:publish',
     version: 1,
-    draft: structuredClone(draft),
+    draft: structuredClone(setup),
     sent: [] as { key: string | undefined; body: Record<string, unknown> }[],
     answer: Promise.withResolvers<Answer>(),
     finish() {
@@ -67,7 +68,9 @@ async function publishedProduct(
     const answer = await server.answer.promise;
     return answer === 'lost' ? route.abort('connectionreset') : route.fulfill(answer);
   });
-  await f.open();
+  // Without a selected setup there is no editor to wait for.
+  if (setup.selectedSetup) await f.open();
+  else await f.page.goto(`${f.base}/admin/products/111/config?locale=en`);
   return { server, page: f.page };
 }
 async function confirm(page: Page) {
@@ -169,12 +172,42 @@ test('an undone take-off says so, and read-only staff cannot take customization 
   timeout: 60_000,
 }, async (t) => {
   const undone = await publishedProduct(t, { state: 'ABANDONED_RESTORED', takingOff: true });
-  await undone.page.getByText(/^Taking customization off didn’t finish\. Try again/).waitFor();
+  await undone.page
+    .getByText(/^Taking customization off didn’t finish, .* customers can still customize it\./)
+    .waitFor();
   assert.equal(
     await item(undone.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.disabled),
     false,
     'It can be tried again',
   );
   const viewer = await publishedProduct(t, {}, { readOnly: true });
-  assert.equal(await item(viewer.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.disabled), true);
+  assert.equal(await item(viewer.page).count(), 0);
+});
+
+test('customization comes off without reviewing a changed shop currency first', { timeout: 60_000 }, async (t) => {
+  const { server, page } = await publishedProduct(t, {}, {}, { ...draft, shopCurrency: 'EUR' });
+  await banner(page, 'warning').waitFor();
+  await confirm(page);
+  await banner(page, 'info').getByText(progress, { exact: true }).waitFor();
+  server.finish();
+  server.answer.resolve({ status: 202, json: { kind: 'accepted', state: 'ACTIVE', revisionId: 'revision-off' } });
+  await banner(page, 'success').getByText(done, { exact: true }).waitFor();
+});
+
+test('a setup with old pricing the editor cannot show can still be taken off', { timeout: 60_000 }, async (t) => {
+  const { selectedSetup: _none, ...old } = structuredClone(draft);
+  required(old.pricingRules[0]).role = 'setup';
+  const { server, page } = await publishedProduct(t, {}, {}, old);
+  await page.getByText(/^This configuration uses prices that this editor cannot represent safely\./).waitFor();
+  const button = page.locator('s-page > s-button').filter({ hasText: /^Take off customization$/ });
+  await button.evaluate((element: HTMLElement) => element.click());
+  await dialog(page)
+    .locator('s-button[slot="primary-action"]')
+    .evaluate((element: HTMLElement) => element.click());
+  await banner(page, 'info').getByText(progress, { exact: true }).waitFor();
+  assert.deepEqual(server.sent[0]?.body, { action: 'take-off', configId: 'cfg-selected-111', draftVersion: '1' });
+  server.finish();
+  server.answer.resolve({ status: 202, json: { kind: 'accepted', state: 'ACTIVE', revisionId: 'revision-off' } });
+  await banner(page, 'success').getByText(done, { exact: true }).waitFor();
+  assert.equal(await button.count(), 0);
 });

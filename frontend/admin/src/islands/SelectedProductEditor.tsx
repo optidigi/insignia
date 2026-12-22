@@ -147,7 +147,8 @@ export interface ProductEditorAdapter {
   publicationProgressing?: boolean;
   /** The publication stopped in a state only operator review can resolve. */
   publicationNeedsReview?: boolean;
-  /** Asks the merchant to take customization off the published product; absent while there is nothing to take off. */
+  /** Asks the merchant to take customization off the published product; absent without edit rights or while there is
+   * nothing to take off. */
   takeOff?(): void;
   productChanging?(previous: PlacementProduct, next: PlacementProduct): PlacementProduct;
   reviews?: { methodId: string; name: string }[];
@@ -1891,7 +1892,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             {adapter.takeOff && (
               <s-button
                 tone="critical"
-                disabled={!!adapter.readOnly || !!adapter.publicationBlocked || writeBusy || adapter.pending()}
+                disabled={!!adapter.publicationBlocked || writeBusy || adapter.pending()}
                 onClick={adapter.takeOff}
               >
                 {translateUi('editor:placementWorkflowPreview.takeOff.action')}

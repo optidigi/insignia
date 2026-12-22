@@ -78,8 +78,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('leftover product fields', () 
         next_at: Date | null;
         after_cursor: string | null;
         skipped: boolean;
+        rereads: number;
         fenced_products: string[];
-      }>`SELECT installation_generation::text AS generation,next_at,after_cursor,skipped,fenced_products
+      }>`SELECT installation_generation::text AS generation,next_at,after_cursor,skipped,rereads,fenced_products
         FROM leftover_product_fields WHERE shop_id=${shopId}`.execute(database)
     ).rows[0];
   const fencedUntil = (target: Shop, product: string) => leftoverFieldsFencedUntil(database, target.shopId, product);
@@ -143,32 +144,48 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('leftover product fields', () 
     expect(page.endedGenerations).not.toContain(await generationHex(target, 3));
   });
 
-  test('an uninstalled shop is left alone and its row goes, once no removal can still arrive', async () => {
+  test('the row goes with the installation, without the worker and with its products', async () => {
     const target = await shop();
     await reinstall(target, '2');
     const page = (await due(target))!;
-    expect(await leftovers.fence(page, ['1'])).toEqual(['1']);
+    expect((await leftovers.fence(page, ['1']))?.products).toEqual(['1']);
+    expect(await row(target)).toMatchObject({ fenced_products: ['1'] });
     await uninstall(target);
+    expect(await row(target)).toBeUndefined();
+    // A pass that was still running brings nothing back.
     expect(await due(target)).toBeUndefined();
-    expect(await row(target)).toBeDefined();
-    // The fence outlives the installation, so the next one waits for it too.
+    expect(await leftovers.fence(page, ['1'])).toBeNull();
+    await leftovers.advance(page, 'cursor-1');
+    expect(await row(target)).toBeUndefined();
     await withTransaction(database, (tx) => createTenantRepository(tx).startInstallation(tx, target.shopId));
     await credential(target.shopId, '3');
-    expect(await due(target)).toBeUndefined();
-    expect(await row(target)).toMatchObject({ generation: '3', fenced_products: ['1'] });
-    expect(await fencedUntil(target, '1')).toBeInstanceOf(Date);
-    await expireFence(target);
     expect(await due(target)).toMatchObject({ installationGeneration: '3', after: null });
-    await uninstall(target);
-    await due(target);
+    // The app can be installed again before its uninstall was seen.
+    expect((await leftovers.fence((await due(target))!, ['1']))?.products).toEqual(['1']);
+    await withTransaction(database, (tx) => createTenantRepository(tx).startInstallation(tx, target.shopId));
     expect(await row(target)).toBeUndefined();
+  });
+
+  test('a worker that stalled lifts only its own fence', async () => {
+    const target = await shop();
+    await reinstall(target, '2');
+    const page = (await due(target))!;
+    const stalled = (await leftovers.fence(page, ['1']))!;
+    await expireFence(target);
+    const current = (await leftovers.fence(page, ['1']))!;
+    await leftovers.release(page, stalled);
+    expect(await fencedUntil(target, '1')).toBeInstanceOf(Date);
+    // Its place may have moved on; the fence still ends with the worker that set it.
+    await leftovers.advance(page, 'cursor-1');
+    await leftovers.release(page, current);
+    expect(await fencedUntil(target, '1')).toBeNull();
   });
 
   test('a fence names its products only, blocks a second pass, and ends by release or by time', async () => {
     const target = await shop();
     await reinstall(target, '2');
     const page = (await due(target))!;
-    expect(await leftovers.fence(page, ['1', '2'])).toEqual(['1', '2']);
+    expect((await leftovers.fence(page, ['1', '2']))?.products).toEqual(['1', '2']);
     const until = await fencedUntil(target, '2');
     expect(until!.getTime() - Date.now()).toBeGreaterThan(100_000);
     expect(await fencedUntil(target, '3')).toBeNull();
@@ -178,13 +195,14 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('leftover product fields', () 
     await expireFence(target);
     expect(await fencedUntil(target, '2')).toBeNull();
     expect(await due(target)).toEqual(page);
-    expect(await leftovers.fence(page, ['1'])).toEqual(['1']);
-    await leftovers.release(page);
+    const fence = (await leftovers.fence(page, ['1']))!;
+    expect(fence.products).toEqual(['1']);
+    await leftovers.release(page, fence);
     expect(await fencedUntil(target, '1')).toBeNull();
     expect(await due(target)).toEqual(page);
   });
 
-  test('a product with an open publication is skipped and looked at again an hour later', async () => {
+  test('a product with an open publication is skipped and looked at again later, each time after a longer wait', async () => {
     const target = await shop();
     const products = [String(nextProduct++), String(nextProduct++), String(nextProduct++)] as const;
     await reinstall(target, '2');
@@ -236,14 +254,19 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('leftover product fields', () 
         VALUES(${target.shopId},${recorded},${recorded},2,1,'synthetic')`.execute(tx);
     });
     const page = (await due(target))!;
-    expect(await leftovers.fence(page, products)).toEqual([products[2]]);
-    await leftovers.release(page);
+    for (const hours of [1, 2, 4, 8, 16, 24, 24]) {
+      const fence = (await leftovers.fence(page, products))!;
+      expect(fence.products).toEqual([products[2]]);
+      await leftovers.release(page, fence);
+      await leftovers.advance(page, null);
+      const waiting = await row(target);
+      expect(waiting).toMatchObject({ after_cursor: null, skipped: false });
+      expect((waiting!.next_at!.getTime() - Date.now()) / 3_600_000).toBeCloseTo(hours, 1);
+      expect(await due(target)).toBeUndefined();
+    }
+    // A round that leaves nothing out is the last one.
     await leftovers.advance(page, null);
-    const waiting = await row(target);
-    expect(waiting?.after_cursor).toBeNull();
-    expect(waiting?.skipped).toBe(false);
-    expect(waiting!.next_at!.getTime() - Date.now()).toBeGreaterThan(50 * 60_000);
-    expect(await due(target)).toBeUndefined();
+    expect(await row(target)).toMatchObject({ next_at: null });
   });
 
   test('the worker role from queue-roles.sql can run a whole page', async () => {
@@ -263,8 +286,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('leftover product fields', () 
     try {
       const store = worker.leftoverProductFields;
       const page = (await store.selectDue({ shops: 5 })).find((item) => item.shopId === target.shopId)!;
-      expect(await store.fence(page, ['1'])).toEqual(['1']);
-      await store.release(page);
+      const fence = (await store.fence(page, ['1']))!;
+      expect(fence.products).toEqual(['1']);
+      await store.release(page, fence);
       await store.advance(page, null);
       expect(await row(target)).toMatchObject({ next_at: null });
     } finally {

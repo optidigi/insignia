@@ -394,8 +394,20 @@ describe('product fields an earlier installation left', () => {
         { productId: 'gid://shopify/Product/203', registration: null, policy: null },
       ],
       next: 'next',
+      busy: false,
     });
     expect(sent[0]?.variables).toEqual({ after: 'here' });
+  });
+
+  test.each([
+    [999, true],
+    [1000, false],
+  ])('with %d of 2000 budget points left the shop is busy: %s', async (currentlyAvailable, busy) => {
+    const { adapter } = leftovers({
+      ...page([], { hasNextPage: false }),
+      extensions: { cost: { throttleStatus: { maximumAvailable: 2000, currentlyAvailable, restoreRate: 100 } } },
+    });
+    expect(await adapter.read(tenant, null)).toEqual({ products: [], next: null, busy });
   });
 
   test.each([

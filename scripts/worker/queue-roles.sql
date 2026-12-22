@@ -79,7 +79,7 @@ END $$;
 -- Schema 94: after a reinstall the worker removes the product fields the earlier installation left.
 DO $$ BEGIN
  IF to_regclass('public.leftover_product_fields') IS NOT NULL THEN
-  GRANT SELECT, INSERT, UPDATE, DELETE ON public.leftover_product_fields TO insignia_queue_consume;
+  GRANT SELECT, INSERT, UPDATE ON public.leftover_product_fields TO insignia_queue_consume;
  END IF;
 END $$;
 -- A later qualified retention migration supplies only fixed-expiry executors.

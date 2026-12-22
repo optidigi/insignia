@@ -389,6 +389,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       await owner.query(script);
       await web.query('SELECT set_id FROM public.quote_issuance_confirmations LIMIT 0');
       expect(await renewalInsertPrivileges(web)).toEqual(renewalInsertColumns);
+      // The current code reads the current schema.
+      await applyMigrations(owner, names.slice(issuance + 1));
       const { accepted, renew } = await ownedUsdQuote(owner, web);
       const renewed = await renew(web);
       expect(renewed.quoteId).toBe(accepted.quoteId);

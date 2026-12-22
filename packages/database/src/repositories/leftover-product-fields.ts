@@ -11,8 +11,9 @@ import { UNPREPARED_PUBLICATION_LAPSE } from './publication.js';
 
 /** Longer than a removal and any late arrival of a timed-out one. */
 const FENCE = sql.lit('2 minutes');
-/** Products with an open publication are looked at again after this. */
-const REVISIT = sql.lit('1 hour');
+/** Products with an open publication are looked at again after an hour, and then after twice as long each time, up to a
+ * day: one that stays stuck must not have the shop's whole catalog read over and over. */
+const REVISIT = sql`least(interval '1 hour' * power(2, least(rereads, 5)), interval '1 day')`;
 /** An intent not prepared this long never will be; the margin covers a preparation under way at the lapse. */
 const LAPSED_INTENT = sql`(${sql.lit(UNPREPARED_PUBLICATION_LAPSE)}::interval + interval '5 minutes')`;
 
@@ -25,6 +26,8 @@ export type LeftoverFieldsPage = {
   /** The generations (32 hex digits, as the fields name them) of this shop's earlier, ended installations. */
   endedGenerations: string[];
 };
+/** `until` is PostgreSQL's own text of the end: it names this fence, so nobody else's is lifted. Null: no fence. */
+export type LeftoverFieldsFence = { products: string[]; until: string | null };
 
 /** Until when a removal may still touch this product's fields; null when a publication may be recorded. */
 export async function leftoverFieldsFencedUntil(
@@ -47,19 +50,15 @@ export function createLeftoverProductFieldsRepository(db: Kysely<Database>) {
     /** The next page of each shop that is due, at most `shops`. Starts a shop's removal after a reinstall. */
     async selectDue(input: { shops: number; excludeShopIds?: readonly string[] }): Promise<LeftoverFieldsPage[]> {
       if (!Number.isInteger(input.shops) || input.shops < 1 || input.shops > 5) throw new RangeError('Invalid budget');
-      await sql`DELETE FROM leftover_product_fields f USING shops s, installation_generations i
-        WHERE s.shop_id=f.shop_id AND i.shop_id=s.shop_id AND i.generation=s.current_generation
-          AND i.deactivated_at IS NOT NULL AND (f.fenced_until IS NULL OR f.fenced_until<clock_timestamp())`.execute(
-        db,
-      );
-      // A new installation starts over. The fence is about the products, so it outlives the installation.
+      // The row goes with its installation (a trigger), so a new one starts over. A row this inserted just after an
+      // uninstall is the exception; the next installation takes that over.
       await sql`INSERT INTO leftover_product_fields (shop_id, installation_generation)
         SELECT s.shop_id, s.current_generation FROM shops s
         JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation
         LEFT JOIN leftover_product_fields f ON f.shop_id=s.shop_id AND f.installation_generation=s.current_generation
         WHERE i.deactivated_at IS NULL AND s.current_generation>1 AND f.shop_id IS NULL
         ON CONFLICT (shop_id) DO UPDATE SET installation_generation=EXCLUDED.installation_generation,
-          next_at=clock_timestamp(), after_cursor=NULL, skipped=false
+          next_at=clock_timestamp(), after_cursor=NULL, skipped=false, rereads=0
           WHERE leftover_product_fields.installation_generation<EXCLUDED.installation_generation`.execute(db);
       const rows = await sql<{
         shop_id: string;
@@ -93,7 +92,7 @@ export function createLeftoverProductFieldsRepository(db: Kysely<Database>) {
      * unresolved hold, whose fields that publication owns. Null when the installation ended or the page moved on.
      * Committed before anything is sent, so a crash during the removal leaves the fence in place.
      */
-    async fence(page: LeftoverFieldsPage, productNumbers: readonly string[]): Promise<string[] | null> {
+    async fence(page: LeftoverFieldsPage, productNumbers: readonly string[]): Promise<LeftoverFieldsFence | null> {
       return withTransaction(db, async (tx) => {
         // The first lock of every publication command and step, so none is between its check and its commit.
         const current = await sql`SELECT 1 FROM shops s
@@ -114,26 +113,31 @@ export function createLeftoverProductFieldsRepository(db: Kysely<Database>) {
             OR EXISTS (SELECT 1 FROM m5_activation_state a WHERE a.shop_id=c.shop_id AND a.config_id=c.config_id
               AND a.hold IS NOT NULL AND a.kind NOT IN ('RESTORED','RESOLVED','ABANDON_RESTORED')))`.execute(tx);
         const free = productNumbers.filter((number) => !busy.rows.some((row) => row.product_id === number));
-        const updated = await sql`UPDATE leftover_product_fields SET skipped=skipped OR ${busy.rows.length > 0},
+        const updated = await sql<{
+          until: string | null;
+        }>`UPDATE leftover_product_fields SET skipped=skipped OR ${busy.rows.length > 0},
             fenced_products=${free}::text[],
             fenced_until=CASE WHEN ${free.length > 0} THEN clock_timestamp()+${FENCE}::interval END
-          WHERE ${pageRow(page)} AND (fenced_until IS NULL OR fenced_until<clock_timestamp())`.execute(tx);
-        return updated.numAffectedRows === 1n ? free : null;
+          WHERE ${pageRow(page)} AND (fenced_until IS NULL OR fenced_until<clock_timestamp())
+          RETURNING fenced_until::text AS until`.execute(tx);
+        const row = updated.rows[0];
+        return row ? { products: free, until: row.until } : null;
       });
     },
 
-    /** Lifts the page's fence: nothing was sent, or Shopify confirmed the removal. */
-    async release(page: LeftoverFieldsPage): Promise<void> {
-      await sql`UPDATE leftover_product_fields SET fenced_products='{}', fenced_until=NULL WHERE ${pageRow(page)}`.execute(
-        db,
-      );
+    /** Lifts this fence only, never one another worker set after it ran out: nothing was sent, or Shopify confirmed
+     * the removal. */
+    async release(page: LeftoverFieldsPage, { until }: LeftoverFieldsFence): Promise<void> {
+      await sql`UPDATE leftover_product_fields SET fenced_products='{}', fenced_until=NULL
+        WHERE shop_id=${page.shopId} AND fenced_until=${until}::timestamptz`.execute(db);
     },
 
     /** Finishes a page. After the last one the shop is done, or starts once more later when a product was skipped. */
     async advance(page: LeftoverFieldsPage, next: string | null): Promise<void> {
       await sql`UPDATE leftover_product_fields SET after_cursor=${next}, skipped=skipped AND ${next !== null},
+          rereads=rereads+CASE WHEN skipped AND ${next === null} THEN 1 ELSE 0 END,
           next_at=CASE WHEN ${next !== null} THEN clock_timestamp()
-            WHEN skipped THEN clock_timestamp()+${REVISIT}::interval END
+            WHEN skipped THEN clock_timestamp()+${REVISIT} END
         WHERE ${pageRow(page)}`.execute(db);
     },
   };

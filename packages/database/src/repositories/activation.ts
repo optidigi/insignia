@@ -19,7 +19,6 @@ import { type Kysely, sql, type Transaction } from 'kysely';
 import type { Database } from '../client/database.js';
 import { canonicalJson, sha256CanonicalJson } from '../hash/canonical.js';
 import { createConfigRepositoryInternal } from './config.js';
-import { createMerchantPreferencesRepository } from './merchant-preferences.js';
 import { publicationProjection } from './production-publication.js';
 import { createPublicationRepository } from './publication.js';
 import { createTenantRepository } from './tenant.js';
@@ -312,12 +311,6 @@ export class PgActivationStore implements ActivationStore {
               )) !== 'activated'
             )
               throw new ActivationFenceError('Effective activation stale');
-            // Only a completed take-off frees Free's one product: one that is restored instead never gets here.
-            if (candidate.mode === 'optional')
-              await createMerchantPreferencesRepository(tx).releaseFreeProduct(
-                identity.shopId,
-                candidate.productId.replace('gid://shopify/Product/', ''),
-              );
             await save({
               ...candidate.state,
               kind: evidence.hold ? 'RESTORATION_PENDING' : 'RESTORED',

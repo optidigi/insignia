@@ -172,7 +172,7 @@ export class PgQuoteRenewalRepository implements QuoteRenewalStore {
             AND r.revision_id=${revision.revisionId} AND r.content_hash=${revision.contentHash}
             AND p.operation_id=${revision.operationId} AND p.revision_id=r.revision_id
             AND p.installation_generation=${input.installationGeneration}::bigint AND p.status='activated'
-            AND p.operation_sequence=c.publication_sequence AND p.observed_projection=p.expected_projection
+            AND publication_is_live(c.shop_id,c.config_id,p.operation_sequence,c.publication_sequence) AND p.observed_projection=p.expected_projection
             AND p.observed_projection_digest=p.expected_projection_digest FOR UPDATE OF c`.execute(transaction);
         if (!fence.rows[0])
           throw new BuyerRejectedError('REVIEW_REQUIRED', 'effective publication changed before renewal');

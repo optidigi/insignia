@@ -484,7 +484,7 @@ for (const ending of [
         assert.equal((await view()).publication.state, 'ACTIVE');
         await pool.query('DELETE FROM leftover_product_fields WHERE shop_id=$1', [shopId]);
 
-        // It stops halfway: the product stays offline or required, never sold plain, and Free's place stays taken.
+        // It stops halfway: the product stays offline or required, never sold plain.
         releaseReady = false;
         const stopped = await (await publish('take-off-1', 'take-off')).json();
         assert.equal(stopped.state, 'ACTIVATION_WAITING_RELEASE');
@@ -493,7 +493,6 @@ for (const ending of [
         assert.equal(during.takingOff, true);
         assert.equal(during.activeRevisionId, revisionId);
         assert.equal(during.requestKey, 'take-off-1');
-        assert.equal(await freeProduct(), productId);
         assert.equal((await publish('take-off-2', 'take-off')).status, 409);
         assert.equal((await publish('publish-meanwhile')).status, 409);
 
@@ -513,7 +512,7 @@ for (const ending of [
         assert.equal(off.publication.takingOff, undefined);
         assert.equal(off.draftVersion, '2');
         assert.equal(required(MerchantDraftSchema.parse(off.draft).labels?.placements).front, 'Newer name');
-        assert.equal(await freeProduct(), null);
+        assert.equal(await freeProduct(), productId, 'Only the store owner chooses another free product');
         assert.equal(await effective(), null);
         assert.equal(await core.configs.hasPublished(shopId), false);
         assert.deepEqual(await core.configs.getValidatedPublishedRevision(shopId, revisionId), original);

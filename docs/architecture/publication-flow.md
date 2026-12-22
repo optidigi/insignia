@@ -134,15 +134,16 @@ The editor's **Take off customization** (action `take-off`) publishes the live v
 
 - **Content.** The live version's, not the draft's ([`take-off-customization.ts`](../../apps/web/src/server/take-off-customization.ts)). The saved draft stays, for publishing again. No plan, currency, method or preview check applies, so a merchant whose plan ended can still sell the product plain. The store must be prepared, as for any publish.
 - **Refused** with 409 when nothing is live, customization is off already, or another publish or hold is open.
-- **Afterwards** the product counts as not published: the editor shows the draft, Designer and new offers are closed, and Free's one product is free once activation commits (never by a take-off that is undone).
+- **Afterwards** the product counts as not published: the editor shows the draft, and Designer and new offers are closed. On Free it stays the chosen product: only the store owner chooses another.
 - **Carts and orders.** `optional` accepts plain and signed lines, so signed lines already in a cart stay valid to the end of their own days. They cannot be renewed, and a design that is not in a cart yet cannot be ordered. Accepted offers and orders keep their own immutable version.
-- **Undone.** After `ABANDON_RESTORED` the product's fields still say required, but customization cannot be ordered until the merchant takes it off again or publishes, as after any abandoned publish of a live product.
+- **Undone.** After `ABANDON_RESTORED` the previous publish is live again: the product is back as it was, its fields still say required, and shoppers can customize and order it. `publication_is_live` in the database decides this for Designer, new offers, renewals and the Products list. It accepts a later request only when that was abandoned, which happens only before any product field was written. After an operator's `resolve` the product needs a new publish.
+- **Meanwhile** nobody can order the product, plain or customized: from the hold until it finishes, or until the worker undoes it (10 quiet minutes at phase `prepared`).
 
 ## After a reinstall
 
 Shopify keeps the product fields through an uninstall. The Functions refuse a field of another installation, so such a product could not be bought, not even plain, until it was published again. The worker removes both fields instead: a product without them is an ordinary product under every shop config, and its next publish starts from nothing.
 
-One row per reinstalled shop (`leftover_product_fields`) holds the place in the shop's products. Each pass takes up to 5 turns of one page (50 products) for 2 shops:
+One row per reinstalled shop (`leftover_product_fields`) holds the place in the shop's products. The first pass comes 10 minutes after the worker starts, because a web process from before the fence could still be finishing a publish after a deploy. Each pass takes one page (50 products) of up to 5 shops:
 
 1. Read the page. A product is left over only when **every** field it has names an ended installation of this shop. Anything else (the current installation, an unknown value) is not touched.
 2. Fence those products in one transaction under the shop lock, leaving out any with an open publish or hold. Until the fence ends, web does not record a publish of them and answers `STORE_PREPARING` with the time.
@@ -152,9 +153,10 @@ One row per reinstalled shop (`leftover_product_fields`) holds the place in the 
 | --- | --- |
 | Before the removal is sent | The fence is lifted, or ends by itself after 2 minutes. The page is read again |
 | The answer is lost | Shopify's delete has no compare-and-set, so the fence stays for its 2 minutes: longer than a late request can take. Then the page is read again; a removal that did arrive reads as clean |
-| Shopify throttles or fails | The shop rests 5 minutes; the place is kept. Other shops go on |
-| A product had an open publish or hold | The products are read once more after an hour, until none is left out |
-| The shop uninstalls | The row goes once its fence ended |
+| Shopify throttles or fails, or less than half of the shop's Admin API budget is left before a removal | The shop rests 5 minutes; the place is kept. Other shops go on |
+| A product had an open publish or hold | The products are read once more after an hour, then after 2, 4, 8 and 16 hours and from then on daily, until none is left out |
+| A worker stalls until after its fence ended | It can lift only its own fence, not the one another worker set since |
+| The shop uninstalls | A database trigger removes the row at once, also with the switch off. The next installation needs no fence of it: its first publish waits at least 30 minutes for its new Functions |
 | The shop reinstalls again | It starts over for every ended installation. A pass of the older one can no longer fence anything |
 
 A product deleted in Shopify is not in the list, so nothing happens for it. `INSIGNIA_LEFTOVER_PRODUCT_FIELDS=off` turns this off ([runbook](../../deployment/m5-runtime/README.md#worker-switches-and-triage)).

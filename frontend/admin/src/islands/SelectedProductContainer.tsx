@@ -390,7 +390,18 @@ function SelectedProductContainer({
       if (value.config?.currentShopCurrency && value.config.currentShopCurrency !== catalogue.currency)
         throw new Error('Shop currency changed while loading');
       ownedMedia = createSelectedProductMedia(productId, prefs.authority, { request: authorizedRequest });
-      const product = await hydrate(value, ownedMedia);
+      const product = await hydrate(value, ownedMedia).catch((error: unknown) => {
+        if (
+          version === requestVersion.current &&
+          (error instanceof UnsupportedHistoricalPricingError || error instanceof LegacyVariantPhotoError)
+        ) {
+          // The editor cannot show this old setup, but its customization can still be taken off.
+          client.current = ownedClient;
+          canEdit.current = prefs.canEdit === true;
+          setView(value);
+        }
+        throw error;
+      });
       if (version !== requestVersion.current) {
         ownedMedia.dispose();
         return;
@@ -443,7 +454,7 @@ function SelectedProductContainer({
     };
   }, [view, initial, settled]);
   const storedCurrency = view?.config ? MerchantDraftSchema.parse(view.config.draft).shopCurrency : currency.current;
-  const currencyReview = !!view?.config && storedCurrency !== currency.current && !adopted;
+  const currencyReview = !!initial && !!view?.config && storedCurrency !== currency.current && !adopted;
   const usedMethods = new Set(
     currentProduct.current?.views.flatMap((entry) => entry.placements.flatMap((placement) => placement.methodIds)) ??
       [],
@@ -624,8 +635,6 @@ function SelectedProductContainer({
     const fresh = await owned.peek().catch(() => null);
     if (client.current !== owned) return;
     if (fresh && owned.adoptObservation(fresh)) showPublication(fresh);
-    // Taking off Free's one live product frees that place.
-    billing.refresh();
     setTakeOff(rejection ? 'idle' : 'sent');
     if (rejection) {
       const refused: Remote = { kind: 'rejected', rejection };
@@ -641,6 +650,18 @@ function SelectedProductContainer({
     if (owned.hasPending() && rejection?.code !== 'PUBLICATION_ANCHOR_CONFLICT') return 'pending';
     return rejection ? { kind: 'rejected', rejection } : otherwise;
   }
+  const askTakeOff =
+    canEdit.current && view?.config?.publication.activeRevisionId ? () => setTakeOff('asking') : undefined;
+  const publicationBlocked =
+    takeOff === 'sending' ||
+    // A new store's wait (spec §6.2): a publish now is refused, so Publish waits with the notice above.
+    storePreparing !== null ||
+    remote === 'conflict' ||
+    remote === 'failed' ||
+    (!!rejected && configRejectionNeedsReload(rejected)) ||
+    (!!view?.config &&
+      (isMerchantPublicationOperatorBlocked(view.config.publication.state) ||
+        isMerchantPublicationContinuing(view.config.publication.state)));
   const adapter: ProductEditorAdapter | null =
     initial && view && copyPorts
       ? {
@@ -662,17 +683,8 @@ function SelectedProductContainer({
             !client.current?.hasPending(),
           publicationProgressing,
           publicationNeedsReview,
-          ...(view.config?.publication.activeRevisionId ? { takeOff: () => setTakeOff('asking') } : {}),
-          publicationBlocked:
-            takeOff === 'sending' ||
-            // A new store's wait (spec §6.2): a publish now is refused, so Publish waits with the notice above.
-            storePreparing !== null ||
-            remote === 'conflict' ||
-            remote === 'failed' ||
-            (!!rejected && configRejectionNeedsReload(rejected)) ||
-            (!!view.config &&
-              (isMerchantPublicationOperatorBlocked(view.config.publication.state) ||
-                isMerchantPublicationContinuing(view.config.publication.state))),
+          ...(askTakeOff ? { takeOff: askTakeOff } : {}),
+          publicationBlocked,
           revision: () => {
             const value = Number(view.config?.draftVersion ?? '0');
             if (!Number.isSafeInteger(value)) throw new Error('Unsupported draft version');
@@ -915,22 +927,31 @@ function SelectedProductContainer({
         }
       : null;
   if (productRead.phase === 'missing' && !initial) return <AdminNotFound t={t} />;
-  if (failed && !initial)
-    return (
-      <s-page heading={t('editor:placementWorkflowPreview.productCouldNotBeLoaded')}>
-        <s-banner tone="critical">
-          {t(
-            historicalReview === 'pricing'
-              ? 'editor:placementWorkflowPreview.realHistoricalPricingReview'
-              : historicalReview === 'appearance'
-                ? 'editor:placementWorkflowPreview.realHistoricalAppearanceReview'
-                : 'editor:placementWorkflowPreview.tryReloadingPage',
-          )}
-        </s-banner>
-        <s-button onClick={() => void load()}>{t('common:actions.retry')}</s-button>
-      </s-page>
-    );
-  if (!initial || !adapter || !view) return null;
+  const loadFailure = failed && !initial && (
+    <s-page heading={t('editor:placementWorkflowPreview.productCouldNotBeLoaded')}>
+      <s-banner tone="critical">
+        {t(
+          historicalReview === 'pricing'
+            ? 'editor:placementWorkflowPreview.realHistoricalPricingReview'
+            : historicalReview === 'appearance'
+              ? 'editor:placementWorkflowPreview.realHistoricalAppearanceReview'
+              : 'editor:placementWorkflowPreview.tryReloadingPage',
+        )}
+      </s-banner>
+      <s-button onClick={() => void load()}>{t('common:actions.retry')}</s-button>
+      {historicalReview && askTakeOff && (
+        <s-button
+          tone="critical"
+          disabled={publicationBlocked || !!client.current?.hasPending()}
+          onClick={() => askTakeOff()}
+        >
+          {t('editor:placementWorkflowPreview.takeOff.action')}
+        </s-button>
+      )}
+    </s-page>
+  );
+  if (loadFailure && !historicalReview) return loadFailure;
+  if (!view || (!loadFailure && !(initial && adapter))) return null;
   return (
     // The host's notices and the editor share one viewport-high column (placement-workflow-preview.css).
     <div class="product-editor-host">
@@ -1131,7 +1152,7 @@ function SelectedProductContainer({
           </s-banner>
         </div>
       )}
-      <PlacementEditor initial={initial} adapter={adapter} />
+      {initial && adapter ? <PlacementEditor initial={initial} adapter={adapter} /> : loadFailure}
       {takeOff === 'asking' && (
         <TakeOffCustomizationDialog
           onClose={() => setTakeOff((previous) => (previous === 'asking' ? 'idle' : previous))}

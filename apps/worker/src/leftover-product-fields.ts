@@ -5,14 +5,18 @@ import {
   createLeftoverProductFieldsAdapter,
   createPublicationAdminHttpTransport,
   type ProductFields,
+  PublicationAdminError,
 } from '@insignia/shopify';
 import { WorkerTargetFailure, withCredentialCause } from './failure-detail.js';
 
-/** A pass takes at most this many turns of one page (50 products) for this many shops. */
-const TURNS_PER_PASS = 5;
-const SHOPS_PER_TURN = 2;
-/** A shop whose page failed is left alone this long. */
+/** A pass takes one page (50 products, at most 4 requests) of this many shops. The shop's own publishes share its
+ * Admin API budget, and one that is throttled halfway can leave a product offline. */
+const SHOPS_PER_PASS = 5;
+/** A shop whose page failed, or that is using its Admin API budget itself, is left alone this long. */
 const SHOP_BACKOFF_MS = 5 * 60_000;
+/** After a deploy, a web process from before the fence can still be finishing a publish, and it would not wait for a
+ * removal. The first pass waits until every such process and its last request are gone. */
+const START_DELAY_MS = 10 * 60_000;
 /** The removal is sent within this of its fence, which lasts two minutes: any late arrival still falls inside it. */
 const DISPATCH_WITHIN_MS = 30_000;
 
@@ -27,7 +31,7 @@ function leftOver({ registration, policy }: ProductFields, ended: ReadonlySet<st
 /**
  * After a reinstall: removes the product fields earlier installations left in Shopify, which keep a product from
  * being bought until it is published again (publication-flow.md). `INSIGNIA_LEFTOVER_PRODUCT_FIELDS=on|off` (default
- * on); any other value fails at startup.
+ * on); any other value fails at startup. The first pass comes some minutes after the start.
  *
  * Each page is read first; only when it has leftovers are those products fenced, read again, cleaned in one request
  * and read back. The place in the shop's products is durable, so a restart, a throttled shop or a failure resumes at
@@ -49,6 +53,7 @@ export function createWorkerLeftoverProductFields(input: {
   if (mode === 'off') return undefined;
   const clock = input.clock ?? Date.now;
   const store = input.core.leftoverProductFields;
+  const startAt = clock() + START_DELAY_MS;
   const backoff = new Map<string, number>();
 
   /** The number of products cleaned. */
@@ -66,19 +71,22 @@ export function createWorkerLeftoverProductFields(input: {
     });
     const ended = new Set(page.endedGenerations);
     const read = async () => {
-      const { products, next } = await admin.read(tenant, page.after);
+      const { products, next, busy } = await admin.read(tenant, page.after);
       const ids = products.filter((product) => leftOver(product, ended)).map((product) => product.productId);
-      return { next, ids };
+      return { next, ids, busy };
     };
     const first = await read();
     let cleaned = 0;
     if (first.ids.length) {
+      // The merchant's own work goes first. The page is read again later.
+      if (first.busy) throw new PublicationAdminError('throttled');
       const fencedAt = clock();
-      const free = await store.fence(
+      const fence = await store.fence(
         page,
         first.ids.map((id) => id.replace('gid://shopify/Product/', '')),
       );
-      if (!free) return 0;
+      if (!fence) return 0;
+      const free = fence.products;
       let sent = false;
       const fenced = async () =>
         (await read()).ids.filter((id) => free.includes(id.replace('gid://shopify/Product/', '')));
@@ -94,10 +102,10 @@ export function createWorkerLeftoverProductFields(input: {
           cleaned = ids.length;
         }
       } catch (error) {
-        if (!sent) await store.release(page);
+        if (!sent) await store.release(page, fence);
         throw error;
       }
-      await store.release(page);
+      await store.release(page, fence);
     }
     await store.advance(page, first.next);
     return cleaned;
@@ -107,30 +115,27 @@ export function createWorkerLeftoverProductFields(input: {
     async runOnce(): Promise<{ pages: number; cleaned: number; failed: number }> {
       const summary = { pages: 0, cleaned: 0, failed: 0 };
       const now = clock();
+      if (now < startAt) return summary;
       for (const [shopId, until] of backoff) if (until <= now) backoff.delete(shopId);
-      for (let turn = 0; turn < TURNS_PER_PASS; turn++) {
-        const pages = await store.selectDue({ shops: SHOPS_PER_TURN, excludeShopIds: [...backoff.keys()] });
-        if (!pages.length) break;
-        for (const page of pages) {
-          summary.pages += 1;
-          try {
-            const cleaned = await withCredentialCause(input.credentials, (credentials) => clean(page, credentials));
-            summary.cleaned += cleaned;
-            if (cleaned)
-              try {
-                input.observability?.logger.info('leftover_product_fields', {
-                  shopId: page.shopId,
-                  installationGeneration: page.installationGeneration,
-                  count: cleaned,
-                });
-              } catch {}
-          } catch (error) {
-            summary.failed += 1;
-            backoff.set(page.shopId, now + SHOP_BACKOFF_MS);
+      for (const page of await store.selectDue({ shops: SHOPS_PER_PASS, excludeShopIds: [...backoff.keys()] })) {
+        summary.pages += 1;
+        try {
+          const cleaned = await withCredentialCause(input.credentials, (credentials) => clean(page, credentials));
+          summary.cleaned += cleaned;
+          if (cleaned)
             try {
-              input.onFailure?.(new WorkerTargetFailure(page, error, 'Leftover product fields not removed'));
+              input.observability?.logger.info('leftover_product_fields', {
+                shopId: page.shopId,
+                installationGeneration: page.installationGeneration,
+                count: cleaned,
+              });
             } catch {}
-          }
+        } catch (error) {
+          summary.failed += 1;
+          backoff.set(page.shopId, now + SHOP_BACKOFF_MS);
+          try {
+            input.onFailure?.(new WorkerTargetFailure(page, error, 'Leftover product fields not removed'));
+          } catch {}
         }
       }
       return summary;

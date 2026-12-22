@@ -1207,7 +1207,7 @@
       "done": "La personalización está desactivada. Los clientes pueden comprar este producto de forma normal.",
       "failed": "No hemos podido confirmar que la personalización se haya desactivado. Inténtalo de nuevo.",
       "stopped": "La desactivación de la personalización se detuvo antes de terminar. Hasta que termine, es posible que este producto no esté disponible en tu tienda.",
-      "undone": "La desactivación de la personalización no se completó. Inténtalo de nuevo o vuelve a publicar para conservar la personalización.",
+      "undone": "La desactivación de la personalización no se completó. Tu producto ha vuelto a como estaba y los clientes pueden seguir personalizándolo. Puedes intentarlo de nuevo.",
       "restoring": "La desactivación de la personalización no se completó. Insignia está devolviendo tu producto a como estaba; esta página se actualizará cuando termine.",
       "continue": "Terminar de desactivar"
     },

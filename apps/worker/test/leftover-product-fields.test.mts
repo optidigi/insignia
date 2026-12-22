@@ -12,6 +12,7 @@ const connectionString = process.env.DATABASE_URL;
 const postgres = { skip: !connectionString && process.env.INSIGNIA_REQUIRE_POSTGRES_TEST !== '1', timeout: 60_000 };
 type Fields = { registration: string | null; policy: string | null };
 const NONE: Fields = { registration: null, policy: null };
+const START_DELAY_MS = 10 * 60_000;
 const gid = (number: number) => `gid://shopify/Product/${number}`;
 
 test('the removal is on by default, off with its switch, and refuses an unknown value at startup', () => {
@@ -49,7 +50,7 @@ async function reinstalledShop(t: TestContext, pageSize = 50) {
     );
   }
   await reinstall(2);
-  // Shops of other tests would take this pass's turns.
+  // Shops of other tests would take this pass's places.
   await core.leftoverProductFields.selectDue({ shops: 1 });
   await pool.query('UPDATE leftover_product_fields SET next_at=NULL WHERE shop_id<>$1', [shopId]);
   const hex = async (generation: number) =>
@@ -70,8 +71,11 @@ async function reinstalledShop(t: TestContext, pageSize = 50) {
     /** Answers instead of the normal one; `land` applies the removal. Null: the normal answer. */
     intercept: null as null | ((kind: 'read' | 'remove', land: () => void) => Response | Promise<Response> | null),
   };
+  /** What Shopify says is left of the shop's 2,000 budget points. */
+  const budget = { left: 2_000 };
   let now = Date.now();
-  const create = () =>
+  let started = true;
+  const createStarting = () =>
     createWorkerLeftoverProductFields({
       core: {
         leftoverProductFields: {
@@ -84,7 +88,7 @@ async function reinstalledShop(t: TestContext, pageSize = 50) {
         },
       },
       env: {},
-      clock: () => now,
+      clock: () => (started ? now : now - START_DELAY_MS),
       credentials: {
         acquire: async () => ({
           kind: 'usable',
@@ -114,6 +118,7 @@ async function reinstalledShop(t: TestContext, pageSize = 50) {
         const nodes = rest.slice(0, pageSize);
         const value = (text: string | null) => (text === null ? null : { value: text });
         return Response.json({
+          extensions: { cost: { throttleStatus: { maximumAvailable: 2_000, currentlyAvailable: budget.left } } },
           data: {
             shop: { id: `gid://shopify/Shop/${shopifyShopId}` },
             products: {
@@ -128,6 +133,22 @@ async function reinstalledShop(t: TestContext, pageSize = 50) {
         });
       },
     })!;
+  /** A worker that has been up long enough to begin. */
+  const create = () => {
+    started = false;
+    const worker = createStarting();
+    started = true;
+    return worker;
+  };
+  /** Passes until every page is done or one fails. */
+  const finish = async (worker = create()) => {
+    const total = { pages: 0, cleaned: 0, failed: 0 };
+    for (;;) {
+      const pass = await worker.runOnce();
+      for (const key of ['pages', 'cleaned', 'failed'] as const) total[key] += pass[key];
+      if (!pass.pages || pass.failed) return total;
+    }
+  };
   const row = async () =>
     (
       await pool.query('SELECT next_at,after_cursor,fenced_products FROM leftover_product_fields WHERE shop_id=$1', [
@@ -142,7 +163,10 @@ async function reinstalledShop(t: TestContext, pageSize = 50) {
     requests,
     failures,
     shopify,
+    budget,
     create,
+    createStarting,
+    finish,
     reinstall,
     fieldsOf,
     row,
@@ -174,7 +198,7 @@ test(
     shop.products.set(7, { registration: `${'f'.repeat(32)}:1:ready`, policy: null });
     const before = structuredClone(shop.products);
     const worker = shop.create();
-    assert.deepEqual(await worker.runOnce(), { pages: 3, cleaned: 2, failed: 0 });
+    assert.deepEqual(await shop.finish(worker), { pages: 3, cleaned: 2, failed: 0 });
     assert.deepEqual(shop.products.get(1), NONE);
     assert.deepEqual(shop.products.get(6), NONE);
     for (const number of [2, 3, 4, 5, 7])
@@ -186,32 +210,65 @@ test(
     assert.deepEqual(await worker.runOnce(), { pages: 0, cleaned: 0, failed: 0 });
     assert.deepEqual(shop.requests, []);
     await shop.reinstall(3);
-    assert.deepEqual(await worker.runOnce(), { pages: 3, cleaned: 2, failed: 0 });
+    assert.deepEqual(await shop.finish(worker), { pages: 3, cleaned: 2, failed: 0 });
     assert.deepEqual(shop.products.get(3), NONE, 'The second installation ended too');
     assert.deepEqual(shop.products.get(4), NONE);
     assert.deepEqual(shop.products.get(5), before.get(5));
   },
 );
 
-test('a pass is bounded, and a throttled shop rests and goes on where it was after a restart', postgres, async (t) => {
-  const shop = await reinstalledShop(t, 1);
-  for (let number = 1; number <= 7; number++) shop.products.set(number, await shop.fieldsOf(1));
-  assert.deepEqual(await shop.create().runOnce(), { pages: 5, cleaned: 5, failed: 0 });
-  assert.equal((await shop.row()).after_cursor, '5');
-  shop.shopify.intercept = () =>
-    Response.json({ errors: [{ message: 'Throttled', extensions: { code: 'THROTTLED' } }] });
+test('the first pass waits until a web process from before the fence is gone', postgres, async (t) => {
+  const shop = await reinstalledShop(t);
+  shop.products.set(1, await shop.fieldsOf(1));
+  const worker = shop.createStarting();
+  await shop.passTime(START_DELAY_MS - 1);
+  assert.deepEqual(await worker.runOnce(), { pages: 0, cleaned: 0, failed: 0 });
+  assert.deepEqual(shop.requests, []);
+  await shop.passTime(1);
+  assert.deepEqual(await worker.runOnce(), { pages: 1, cleaned: 1, failed: 0 });
+});
+
+test('a shop that uses its Shopify budget itself is left alone, and nothing of it is fenced', postgres, async (t) => {
+  const shop = await reinstalledShop(t);
+  shop.products.set(1, await shop.fieldsOf(1));
+  shop.budget.left = 900;
   const worker = shop.create();
   assert.deepEqual(await worker.runOnce(), { pages: 1, cleaned: 0, failed: 1 });
   assert.deepEqual(shop.failures, ['product_fields.throttled']);
-  shop.shopify.intercept = null;
-  shop.requests.length = 0;
-  await shop.passTime(60_000);
-  await worker.runOnce();
-  assert.deepEqual(shop.requests, [], 'Left alone for five minutes');
-  // A new worker process goes on at the sixth product.
-  assert.deepEqual(await shop.create().runOnce(), { pages: 2, cleaned: 2, failed: 0 });
-  assert.ok([...shop.products.values()].every((fields) => !fields.registration && !fields.policy));
+  assert.deepEqual(shop.requests, ['read']);
+  assert.equal(await shop.fenced(1), null);
+  shop.budget.left = 2_000;
+  assert.equal((await worker.runOnce()).pages, 0);
+  await shop.passTime(5 * 60_000);
+  assert.deepEqual(await worker.runOnce(), { pages: 1, cleaned: 1, failed: 0 });
 });
+
+test(
+  'a pass takes one page, and a throttled shop rests and goes on where it was after a restart',
+  postgres,
+  async (t) => {
+    const shop = await reinstalledShop(t, 1);
+    for (let number = 1; number <= 4; number++) shop.products.set(number, await shop.fieldsOf(1));
+    const first = shop.create();
+    assert.deepEqual(await first.runOnce(), { pages: 1, cleaned: 1, failed: 0 });
+    assert.deepEqual(shop.requests, ['read', 'read', 'remove', 'read']);
+    await first.runOnce();
+    assert.equal((await shop.row()).after_cursor, '2');
+    shop.shopify.intercept = () =>
+      Response.json({ errors: [{ message: 'Throttled', extensions: { code: 'THROTTLED' } }] });
+    const worker = shop.create();
+    assert.deepEqual(await worker.runOnce(), { pages: 1, cleaned: 0, failed: 1 });
+    assert.deepEqual(shop.failures, ['product_fields.throttled']);
+    shop.shopify.intercept = null;
+    shop.requests.length = 0;
+    await shop.passTime(60_000);
+    await worker.runOnce();
+    assert.deepEqual(shop.requests, [], 'Left alone for five minutes');
+    // A new worker process goes on at the third product.
+    assert.deepEqual(await shop.finish(), { pages: 2, cleaned: 2, failed: 0 });
+    assert.ok([...shop.products.values()].every((fields) => !fields.registration && !fields.policy));
+  },
+);
 
 test('a removal without an answer keeps publications away until it can no longer arrive', postgres, async (t) => {
   const shop = await reinstalledShop(t);
