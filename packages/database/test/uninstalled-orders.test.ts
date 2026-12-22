@@ -224,6 +224,29 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
         [purchaseId],
       )
     ).rows[0];
+  /** An accepted design of the installation that uses one uploaded file. */
+  async function acceptedDesign(shopId: string, generation: string) {
+    const file = await upload(shopId, generation, 'guest');
+    const request = {
+      groups: [{ group: { design: { placements: [{ artwork: { kind: 'revision', revisionId: file } }] } } }],
+    };
+    await db.transaction().execute(async (tx) => {
+      // An offer without its quote, which these tests do not need.
+      await sql`SET LOCAL session_replication_role='replica'`.execute(tx);
+      await sql`INSERT INTO purchase_offer_payloads VALUES(${shopId},${generation}::bigint,${randomUUID()}::uuid,clock_timestamp(),clock_timestamp()+interval '7 days',${JSON.stringify(request)}::jsonb,NULL)`.execute(
+        tx,
+      );
+    });
+    return file;
+  }
+  /** The installations whose order data the shop may read now. */
+  const readable = async (shopId: string) =>
+    (
+      await pool.query(
+        'SELECT installation_generation::text AS g FROM order_data_readable WHERE shop_id=$1 ORDER BY 1',
+        [shopId],
+      )
+    ).rows.map((row) => row.g);
   /** One pass of the worker, then what the artwork inspector would delete now. */
   async function clean(...ids: string[]) {
     await orders.cleanupDue(1000);
@@ -474,23 +497,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
     const f = await shopWithOffer();
     await lifecycle.privateUninstall(f.shop, 1);
     await lifecycle.reinstall(f.shop, 2);
-    const late = await upload(f.shopId, '2', 'guest');
-    await db.transaction().execute(async (tx) => {
-      // An offer without its quote, which this test does not need.
-      await sql`SET LOCAL session_replication_role='replica'`.execute(tx);
-      await sql`INSERT INTO purchase_offer_payloads VALUES(${f.shopId},2,${randomUUID()}::uuid,clock_timestamp(),clock_timestamp()+interval '7 days',${JSON.stringify(
-        {
-          groups: [{ group: { design: { placements: [{ artwork: { kind: 'revision', revisionId: late } }] } } }],
-        },
-      )}::jsonb,NULL)`.execute(tx);
-    });
-    const readable = async () =>
-      (
-        await pool.query(
-          'SELECT installation_generation::text AS g FROM order_data_readable WHERE shop_id=$1 ORDER BY 1',
-          [f.shopId],
-        )
-      ).rows.map((row) => row.g);
+    const late = await acceptedDesign(f.shopId, '2');
     const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600000).toISOString();
     await sql`UPDATE installation_generations SET activated_at=${hoursAgo(90)}::timestamptz,deactivated_at=${hoursAgo(80)}::timestamptz WHERE shop_id=${f.shopId} AND generation=1`.execute(
       db,
@@ -501,10 +508,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
     const uninstall = await lifecycle.privateUninstall(f.shop, 2);
     await lifecycle.collect(uninstall, hoursAgo(61));
     await lifecycle.reinstall(f.shop, 3);
-    expect(await readable()).toEqual(['1', '2', '3']);
+    expect(await readable(f.shopId)).toEqual(['1', '2', '3']);
     const request = await lifecycle.redact(f.shop);
     await lifecycle.collect(request, hoursAgo(13));
-    expect(await readable()).toEqual(['3']);
+    expect(await readable(f.shopId)).toEqual(['3']);
     expect(await clean(late)).toEqual([true]);
 
     // Without a request the 72 hours count from the same moment.
@@ -512,6 +519,98 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
     await lifecycle.collect(await lifecycle.privateUninstall(g.shop, 1), hoursAgo(73));
     await lifecycle.reinstall(g.shop, 2);
     expect(await g.read('2')).toEqual({ design: false, file: null, state: 'ERASED' });
+  });
+
+  it('counts a request from just before an uninstall only when that uninstall was already reported', async () => {
+    const requested = async (order: 'request first' | 'uninstall first') => {
+      const f = await shopWithOffer();
+      await lifecycle.receive(f.shop, 'app/uninstalled');
+      await lifecycle.privateUninstall(f.shop, 1);
+      await lifecycle.reinstall(f.shop, 2);
+      const design = await acceptedDesign(f.shopId, '2');
+      if (order === 'uninstall first') await lifecycle.receive(f.shop, 'app/uninstalled');
+      await lifecycle.redact(f.shop);
+      if (order === 'request first') await lifecycle.receive(f.shop, 'app/uninstalled');
+      await lifecycle.privateUninstall(f.shop, 2);
+      await lifecycle.reinstall(f.shop, 3);
+      const [erased] = await clean(design);
+      return { erased, readable: await readable(f.shopId) };
+    };
+    // The late request is about the first installation; the paid designs of the second stay.
+    expect(await requested('request first')).toEqual({ erased: false, readable: ['2', '3'] });
+    expect(await requested('uninstall first')).toEqual({ erased: true, readable: ['3'] });
+  });
+
+  it('erases designs while another transaction holds the shop, and releases the replaced file later', async () => {
+    const f = await shopWithOrder();
+    await lifecycle.privateUninstall(f.shop, 1);
+    await lifecycle.reinstall(f.shop, 2);
+    const replacement = await upload(f.shopId, '2', 'merchant');
+    const own = await upload(f.shopId, '2', 'merchant');
+    await orders.appendArtwork(f.scope('2'), {
+      purchaseId: f.purchaseId,
+      expectedVersion: 0,
+      groupIndex: 0,
+      placementId: 'front',
+      assetId: replacement,
+      ownerHash: owner,
+    });
+    await clean();
+    await lifecycle.redact(f.shop);
+    const holding = await pool.connect();
+    try {
+      await holding.query('BEGIN');
+      await holding.query('SELECT 1 FROM shops WHERE shop_id=$1 FOR UPDATE', [f.shopId]);
+      await holding.query('SELECT 1 FROM artwork_assets WHERE asset_id=$1 FOR UPDATE', [replacement]);
+      await orders.cleanupDue(1000);
+      expect(await stored(f.purchaseId)).toEqual({ designs: 0, attachments: 0 });
+      await releaseEndedFiles(orders);
+      expect(await states(replacement)).toEqual(['USABLE']);
+    } finally {
+      await holding.query('ROLLBACK');
+      holding.release();
+    }
+    await releaseEndedFiles(orders);
+    // A file the merchant uploaded but did not attach yet is not touched.
+    expect(await states(f.bought, replacement, own)).toEqual(['DELETING', 'DELETING', 'USABLE']);
+  });
+
+  it('releases the files of an erased shop, also when its rows are gone before the files were looked at', async () => {
+    const f = await shopWithOrder();
+    const photo = randomUUID();
+    await db.transaction().execute(async (tx) => {
+      // A frozen photo of the order's revision, without the capture that made it.
+      await sql`SET LOCAL session_replication_role='replica'`.execute(tx);
+      await sql`INSERT INTO merchant_preview_assets(asset_id,shop_id,installation_generation,product_id,image_revision_id,original_key,preview_key,manifest,collected_at,abandon_at,state)
+        SELECT ${photo}::uuid,${f.shopId},1,'42','product_42','originals/'||path,'previews/'||path||'.png',${JSON.stringify(
+          {
+            version: 'm6-inspection-v1',
+            mimeType: 'image/png',
+            sha256: '1'.repeat(64),
+            previewSha256: '2'.repeat(64),
+            byteLength: 10,
+            previewByteLength: 10,
+            width: 1,
+            height: 1,
+          },
+        )}::jsonb,at,at+interval '168 hours','USABLE'
+        FROM (SELECT ${`merchant-previews/${f.shopId}/1/${photo}`}::text AS path,clock_timestamp() AS at) made`.execute(
+        tx,
+      );
+      await sql`INSERT INTO config_revision_preview_assets SELECT shop_id,config_id,revision_id,1,'42','product_42',${photo}::uuid
+        FROM config_revisions WHERE shop_id=${f.shopId} AND revision_id=${f.revisionId}`.execute(tx);
+    });
+    const state = async () =>
+      (await pool.query('SELECT state FROM merchant_preview_assets WHERE asset_id=$1', [photo])).rows[0]?.state;
+    await lifecycle.privateUninstall(f.shop, 1);
+    await clean();
+    expect(await state()).toBe('USABLE');
+    await lifecycle.redact(f.shop);
+    // The file step fails for a while, and the erasure of the shop goes on without it.
+    expect(await lifecycle.drain(f.shopId, [1])).toEqual(['storage_pending']);
+    expect((await pool.query('SELECT 1 FROM purchase_design_payloads WHERE shop_id=$1', [f.shopId])).rowCount).toBe(0);
+    await releaseEndedFiles(orders);
+    expect(await state()).toBe('RETIRED');
   });
 
   it('looks at a limited number of files per call, at each file once, and again after an erasure', async () => {

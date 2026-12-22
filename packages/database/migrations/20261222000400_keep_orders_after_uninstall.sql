@@ -23,9 +23,11 @@ CREATE INDEX customer_privacy_receipts_shop_erasure ON public.customer_privacy_r
 
 -- May be deleted: the order data of these installations must be erased. An installation ended for order data when
 --   * it is being erased (a shop erasure fence); or
---   * it was uninstalled and Shopify asked to erase the store since, whatever the erasure still waits for. The 5
---     minutes are the uninstall window of shop_redact_follows_uninstall(). A first installation can only be erased
---     by a request of its own, so any request since it started counts, as in recover_uninstall_privacy(); or
+--   * it was uninstalled and Shopify asked to erase the store since, whatever the erasure still waits for. A request
+--     from up to 5 minutes before the uninstall counts under the condition of shop_redact_follows_uninstall(): each
+--     installation up to this one had its generic uninstall by then. (Not that function: a view calls it with the
+--     rights of its reader.) A first installation can only be erased by a request of its own, so any request since
+--     it started counts, as in recover_uninstall_privacy(); or
 --   * the store then stayed uninstalled for the limit below, now or before a later reinstall. Shopify sends its
 --     request after 48 hours; the third day covers a late delivery. This is the only place that sets the limit.
 CREATE VIEW public.order_data_ended AS
@@ -36,8 +38,14 @@ CREATE VIEW public.order_data_ended AS
    OR EXISTS (SELECT 1 FROM public.installation_uninstalls u WHERE u.shop_id = g.shop_id AND u.generation = g.generation AND (
      EXISTS (SELECT 1 FROM public.customer_privacy_receipts r JOIN public.inbox_messages m ON m.id = r.inbox_id
        WHERE r.shop_id = u.shop_id AND r.operation IN ('SHOP_ERASURE_STAGED', 'SHOP_ERASURE_BLOCKED')
-         AND (m.collected_at >= u.uninstalled_at - interval '5 minutes'
-           OR (u.generation = 1 AND m.collected_at >= u.activated_at)))
+         AND (m.collected_at >= u.uninstalled_at
+           OR (u.generation = 1 AND m.collected_at >= u.activated_at)
+           OR (m.collected_at >= u.uninstalled_at - interval '5 minutes' AND NOT EXISTS (
+             SELECT 1 FROM public.installation_generations i WHERE i.shop_id = u.shop_id AND i.generation <= u.generation
+               AND NOT EXISTS (SELECT 1 FROM public.generic_uninstall_scopes c JOIN public.inbox_messages e ON e.id = c.inbox_id
+                 WHERE c.shop_id = i.shop_id AND c.generation_ceiling = i.generation AND e.source = 'shopify'
+                   AND e.retention_class = 'shopify-webhook' AND e.installation_generation IS NULL
+                   AND e.collected_at BETWEEN i.activated_at AND m.collected_at)))))
      OR EXISTS (SELECT 1 FROM public.installation_uninstalls h
        WHERE h.shop_id = u.shop_id AND h.generation >= u.generation
          AND h.uninstalled_at + interval '72 hours' <= coalesce(
@@ -97,7 +105,12 @@ REVOKE ALL ON FUNCTION public.order_data_uses(text, text) FROM PUBLIC;
 -- It runs apart from the erasure of designs, which must never wait for it. Each call looks at p_limit files at most
 -- and returns whether files are left to look at. A walk goes through the files of one installation in order of their
 -- ID; files_checked_through is where it stopped, NULL when it is done. A new walk is due when designs or attachments
--- of the installation were erased since the last one began. The minute covers an erasure that committed during it.
+-- of the installation were erased since the last one began, or the erasure of the shop: that deletes the rows which
+-- say so. The minute covers an erasure that committed during the walk.
+-- A later installation can replace artwork on an earlier installation's order. Such a file belongs to the later
+-- installation, but goes with the order. It is a merchant's file that is kept longer than the 7 days of an upload,
+-- which only an attachment does (retain_purchased_attachment), and nothing uses it any more. An attachment in the
+-- last days of a design is not kept longer; its file goes at its own expiry.
 ALTER TABLE public.installation_generations ADD COLUMN files_checked_at timestamptz,
  ADD COLUMN files_checked_through uuid;
 CREATE INDEX purchase_design_installation ON public.purchase_design_payloads (shop_id, installation_generation, erased_at);
@@ -105,6 +118,8 @@ CREATE INDEX purchase_offer_installation ON public.purchase_offer_payloads (shop
 CREATE INDEX purchase_artwork_installation ON public.purchase_artwork_events (shop_id, installation_generation, erased_at);
 CREATE INDEX artwork_installation_files ON public.artwork_assets (shop_id, installation_generation, asset_id)
  WHERE state NOT IN ('DELETING', 'DELETED');
+CREATE INDEX artwork_attached_files ON public.artwork_assets (shop_id, asset_id)
+ WHERE owner_kind = 'merchant' AND expires_at - collected_at > interval '7 days' AND state NOT IN ('DELETING', 'DELETED');
 CREATE INDEX merchant_preview_installation_files ON public.merchant_preview_assets (shop_id, installation_generation, asset_id)
  WHERE state IN ('PREPARING', 'USABLE');
 CREATE FUNCTION public.release_ended_installation_files(p_limit integer) RETURNS boolean
@@ -122,6 +137,8 @@ BEGIN
  FOR due IN
   SELECT i.shop_id, i.generation FROM public.installation_generations i WHERE i.deactivated_at IS NOT NULL AND (
     i.files_checked_at IS NULL OR i.files_checked_through IS NOT NULL
+    OR EXISTS (SELECT 1 FROM public.shop_privacy_fences e WHERE e.shop_id = i.shop_id
+      AND e.installation_generation = i.generation AND e.created_at > i.files_checked_at - interval '1 minute')
     OR EXISTS (SELECT 1 FROM public.purchase_design_payloads e WHERE e.shop_id = i.shop_id
       AND e.installation_generation = i.generation AND e.erased_at > i.files_checked_at - interval '1 minute')
     OR EXISTS (SELECT 1 FROM public.purchase_offer_payloads e WHERE e.shop_id = i.shop_id
@@ -143,6 +160,10 @@ BEGIN
   END IF;
   files := ARRAY(SELECT f.asset_id FROM (
     (SELECT a.asset_id FROM public.artwork_assets a WHERE a.shop_id = due.shop_id AND a.installation_generation = due.generation
+      AND a.state NOT IN ('DELETING', 'DELETED') AND a.asset_id > walk.files_checked_through ORDER BY a.asset_id LIMIT budget)
+    UNION ALL
+    (SELECT a.asset_id FROM public.artwork_assets a WHERE a.shop_id = due.shop_id AND a.installation_generation > due.generation
+      AND a.owner_kind = 'merchant' AND a.expires_at - a.collected_at > interval '7 days'
       AND a.state NOT IN ('DELETING', 'DELETED') AND a.asset_id > walk.files_checked_through ORDER BY a.asset_id LIMIT budget)
     UNION ALL
     (SELECT a.asset_id FROM public.merchant_preview_assets a WHERE a.shop_id = due.shop_id AND a.installation_generation = due.generation
@@ -193,24 +214,6 @@ BEGIN
  RETURN count_design+count_offer+count_event;
 END $$;
 
--- A later installation can replace artwork on an earlier installation's order. Such a file belongs to the later
--- installation, so erasing the earlier one would leave it behind: it goes with the attachment.
-CREATE FUNCTION public.erase_ended_order_attachment() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-BEGIN
- IF EXISTS (SELECT 1 FROM public.order_data_ended e
-     WHERE e.shop_id = OLD.shop_id AND e.installation_generation = OLD.installation_generation)
-   AND NOT public.order_data_uses(OLD.shop_id, OLD.asset_id::text) THEN
-  UPDATE public.artwork_assets SET state = 'DELETING', updated_at = clock_timestamp()
-   WHERE shop_id = OLD.shop_id AND asset_id = OLD.asset_id AND state NOT IN ('DELETING', 'DELETED');
- END IF;
- RETURN NULL;
-END $$;
-REVOKE ALL ON FUNCTION public.erase_ended_order_attachment() FROM PUBLIC;
-CREATE TRIGGER erase_ended_order_attachment AFTER UPDATE OF asset_id ON public.purchase_artwork_events
- FOR EACH ROW WHEN (OLD.asset_id IS NOT NULL AND NEW.asset_id IS NULL)
- EXECUTE FUNCTION public.erase_ended_order_attachment();
-
 -- Three functions change in one expression each: a product photo of an ended installation can be retired without
 -- having been written just now, and the design of an offer or a data request follows the shared rule.
 DO $$
@@ -255,8 +258,6 @@ BEGIN
   EXECUTE replace(definition, change[2], change[3]);
  END LOOP;
 END $$;
-DROP TRIGGER erase_ended_order_attachment ON public.purchase_artwork_events;
-DROP FUNCTION public.erase_ended_order_attachment();
 CREATE OR REPLACE FUNCTION public.cleanup_purchase_payloads(p_limit integer DEFAULT 100) RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE at_time timestamptz:=clock_timestamp(); count_design integer; count_offer integer; count_event integer;
@@ -288,4 +289,5 @@ ALTER TABLE public.installation_generations DROP COLUMN files_checked_at, DROP C
 DROP INDEX public.uninstall_destinations_installation, public.uninstall_delivery_authority_destination,
  public.customer_privacy_receipts_shop_erasure, public.purchase_design_uses, public.purchase_offer_uses,
  public.purchase_artwork_uses, public.purchase_design_installation, public.purchase_offer_installation,
- public.purchase_artwork_installation, public.artwork_installation_files, public.merchant_preview_installation_files;
+ public.purchase_artwork_installation, public.artwork_installation_files, public.artwork_attached_files,
+ public.merchant_preview_installation_files;
