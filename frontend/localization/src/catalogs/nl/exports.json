@@ -90,7 +90,6 @@
       "sizeUnavailable": "Decoratieformaat niet beschikbaar",
       "methodName": "Decoratiemethode: {{methodName}}",
       "decorationSize": "Decoratieformaat: {{sizeName}}",
-      "physicalSizeUnconfigured": "Fysiek formaat niet ingesteld",
       "artworkNeeded": "Niet beginnen: ontwerp ontbreekt",
       "placementFallback": "Decoratieplek {{formattedNumber}}",
       "artworkReference": "Ontwerp {{formattedNumber}}",

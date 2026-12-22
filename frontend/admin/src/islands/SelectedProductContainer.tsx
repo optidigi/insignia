@@ -6,7 +6,6 @@ import {
   type PlacementProduct,
   type VersionedMethodConfiguration,
 } from '@insignia/contracts';
-import { calibratedDimensions } from '@insignia/visualizer/geometry';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import { AdminNotFound } from '../components/AdminNotFound';
 import { launchCustomerPreview } from '../placement/placement-customer-preview.mts';
@@ -63,7 +62,7 @@ import type { PlacementPublicationIssue } from './selected-product-publication';
 import {
   productPhotoRemovedInShopify,
   removedPhotoIds,
-  removedPhotoStep,
+  removedPhotoIssues,
   selectedProductFromConfig,
   UnsupportedHistoricalPricingError,
 } from './selected-product-view';
@@ -707,8 +706,9 @@ function SelectedProductContainer({
           publicationProgressing,
           publicationNeedsReview,
           ...(askTakeOff ? { takeOff: askTakeOff } : {}),
-          ...(photoRemoved ? { removedPhotoStep: (product) => removedPhotoStep(view, product) } : {}),
+          ...(photoRemoved ? { removedPhotoStep: (product) => removedPhotoIssues(view, product)[0] ?? null } : {}),
           removedPhotoIds: (product) => removedPhotoIds(view, product),
+          liveViewIds: new Set(view.config?.publishedSetup?.product.views.map((row) => row.id)),
           publishedLater,
           publicationBlocked,
           ...(storePreparing === null
@@ -765,17 +765,7 @@ function SelectedProductContainer({
               issues.push({ key: 'capacity', reason: 'capacity-exceeded' });
             for (const row of reviews)
               issues.push({ key: `methods.${row.methodId}.review`, reason: 'method-review-required' });
-            for (const entry of product.views)
-              if (
-                !entry.calibration ||
-                (entry.placements[0] && !calibratedDimensions(entry.calibration, entry.placements[0].rect))
-              )
-                issues.push({
-                  key: `views.${entry.id}.calibration`,
-                  viewId: entry.id,
-                  reason: 'production-dimensions-required',
-                });
-            return issues;
+            return [...issues, ...removedPhotoIssues(view, product)];
           },
           async loadMethods(signal) {
             const version = requestVersion.current;

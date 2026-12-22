@@ -330,7 +330,7 @@
     "cancelMeasurement": "Vermessung abbrechen",
     "chooseEnd": "Wählen Sie das Ende der bekannten Länge aus.",
     "enterKnownLength": "Geben Sie die bekannte Länge in Zentimetern ein.",
-    "chooseKnownPoints": "Wählen Sie zwei Punkte entlang einer bekannten Länge aus.",
+    "chooseKnownPoints": "Wählen Sie zwei Punkte entlang einer bekannten Länge aus, zum Beispiel der Brustbreite.",
     "movementInstructions": "Zeichnen Sie einen Rahmen um den Bewegungsbereich des Motivs. Die Kundschaft kann das Motiv innerhalb dieses Bereichs verschieben.",
     "artworkInstructions": "Zeichnen Sie den maximalen Motivbereich. Der vorherige Bereich bleibt als Referenz sichtbar.",
     "imageStatus": {
@@ -1041,7 +1041,8 @@
     "realDraftChanged": "Übernommene Standardwerte haben sich geändert. Prüfen Sie die gespeicherten Änderungen vor der Veröffentlichung.",
     "realCurrencyReview": "Die Shopwährung ist jetzt {{currency}}. Prüfen Sie alle Preise, bevor Sie einen neuen Vorschlag speichern.",
     "realReviewCurrency": "Preise in Shopwährung prüfen",
-    "realDimensionsRequired": "Vermessen Sie dieses Bild, damit Insignia die Druckgrößen kennt. Verwenden Sie eine Breite am Produkt, die Sie kennen, zum Beispiel die Brustbreite.",
+    "measureImageOptional": "Optional: Vermessen Sie dieses Bild, um echte Druckgrößen hier und auf Produktionsblättern zu sehen.",
+    "measureImageAgain": "Dieses Bild wurde nach dem Vermessen geändert. Deshalb werden keine echten Druckgrößen angezeigt. Vermessen Sie es erneut, um sie zu sehen.",
     "realReviewMethods": "Prüfen Sie gelöschte Methoden vor der Veröffentlichung.",
     "realKeepMethod": "Methode behalten",
     "realRemoveMethod": "Methode entfernen",
@@ -1125,8 +1126,7 @@
       "mediaChanged": "Ein Produktfoto, das diese Einrichtung verwendet, wurde in Shopify geändert oder entfernt. Wählen Sie erneut ein Foto aus und veröffentlichen Sie dann.",
       "requiredMode": "Die Personalisierung muss für dieses Produkt erforderlich sein.",
       "imageRequired": "Wählen Sie für jede Ansicht ein Produktbild aus.",
-      "imageDimensionsChanged": "Die Größe eines Produktbilds hat sich in Shopify geändert. Prüfen Sie die Ausrichtung des Motivs und vermessen Sie das Bild erneut.",
-      "calibrationStale": "Ein Bild wurde nach dem Vermessen geändert. Vermessen Sie es erneut.",
+      "imageDimensionsChanged": "Die Größe eines Produktbilds hat sich in Shopify geändert. Prüfen Sie die Ausrichtung des Motivs.",
       "placementIncomplete": "Wählen Sie für jede Veredelungsposition Verfahren aus und fügen Sie Veredelungsgrößen hinzu.",
       "priceRequired": "Legen Sie für jedes verwendete Verfahren einen Preis fest.",
       "setupIncomplete": "Fügen Sie mindestens eine Ansicht, eine Veredelungsposition und ein Verfahren hinzu."
@@ -1138,7 +1138,7 @@
       "blockedUnknown": "Veröffentlichen ist für dieses Produkt gerade nicht möglich. Wenn das Problem bleibt, wenden Sie sich an den Support unter {{email}}."
     },
     "defaultNamesNotice": "Die Kundschaft sieht die Namen von Ansichten und Veredelungspositionen so, wie sie hier stehen. Diese haben noch ihren Standardnamen: {{names}}. Sie können sie vor dem Veröffentlichen umbenennen.",
-    "productPhotoRemoved": "Ein Produktfoto, das diese Einrichtung verwendet, wurde in Shopify geändert oder entfernt. Wählen Sie ein neues Foto aus, vermessen Sie das Bild erneut und veröffentlichen Sie. Bis dahin sieht die Kundschaft noch das alte Foto.",
+    "productPhotoRemoved": "Ein Produktfoto, das diese Einrichtung verwendet, wurde in Shopify geändert oder entfernt. Wählen Sie ein neues Foto aus und veröffentlichen Sie. Bis dahin sieht die Kundschaft noch das alte Foto.",
     "variantPhotoRemoved": "Ein Variantenfoto, das diese Einrichtung verwendet, wurde in Shopify geändert oder entfernt. Wählen Sie ein neues Foto aus und veröffentlichen Sie. Bis dahin sieht die Kundschaft noch das alte Foto.",
     "productPhotoReplaced": "Sie haben das Foto ersetzt, das in Shopify geändert oder entfernt wurde. Veröffentlichen Sie, damit die Kundschaft das neue Foto sieht.",
     "productNotActive": "Dieses Produkt ist in Shopify nicht aktiv. Die Kundschaft sieht es erst, wenn Sie es dort auf „Aktiv“ setzen.",

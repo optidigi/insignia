@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MerchantDraftSchema } from '@insignia/contracts';
+import { type MerchantDraft, MerchantDraftSchema } from '@insignia/contracts';
+import type { ConfigView } from '../../src/shared/admin-view.ts';
 import { required } from './support/fixtures.mts';
 import {
   catalog,
@@ -20,6 +21,19 @@ type Fixture = Awaited<ReturnType<typeof fixture>>;
 
 const publishButton = (f: Fixture) =>
   f.page.locator('s-button[slot="primary-action"]').filter({ hasText: /^Publish$/ });
+/** The editor reads `value` as the live setup and the current draft, with `fresh` product data from Shopify. */
+const serveLive = (f: Fixture, value: MerchantDraft, fresh: Partial<ConfigView['product']> = {}) =>
+  f.page.route('**/api/admin/products/111/config', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({
+          json: {
+            ...selectedConfigView(structuredClone(value), '1', true, 'ACTIVE', required(value.selectedSetup)),
+            product: { ...product, ...fresh },
+          },
+        })
+      : route.fallback(),
+  );
+
 const clickPublish = (f: Fixture) =>
   publishButton(f).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
 
@@ -120,18 +134,6 @@ test('#1025: with the host, "Published" goes to the Shopify toast like "Draft sa
   ]);
   assert.equal(await f.page.locator('.placement-notice').count(), 0, 'no in-page banner above the fields');
   assert.deepEqual(await fieldBoxes(f), before);
-});
-
-test('#442 item 4: the calibration hint says what to measure', { timeout: 20000 }, async (t) => {
-  const value = structuredClone(draft);
-  const front = required(required(value.selectedSetup).product.views[0]);
-  delete front.calibration;
-  const f = await fixture(t, { initialDraft: MerchantDraftSchema.parse(value) });
-  await f.open();
-  await clickPublish(f);
-  const checklist = f.page.locator('s-modal').filter({ hasText: 'Finish setup' });
-  await checklist.waitFor({ state: 'visible' });
-  assert.match(await checklist.innerText(), /a width you know on the product, such as the chest width/);
 });
 
 test('#442 item 5: a new size starts smaller than the existing sizes and is not a copy of them', {
@@ -341,29 +343,21 @@ test('T3b-2: a published product photo that is gone from the product in Shopify 
   timeout: 20000,
 }, async (t) => {
   const f = await fixture(t);
-  await f.page.route('**/api/admin/products/111/config', (route) =>
-    route.request().method() === 'GET'
-      ? route.fulfill({
-          json: {
-            ...selectedConfigView(
-              structuredClone(draft),
-              '1',
-              true,
-              'ACTIVE',
-              structuredClone(required(draft.selectedSetup)),
-            ),
-            product: { ...product, images: [], imagesTruncated: false },
-          },
-        })
-      : route.fallback(),
-  );
+  await serveLive(f, draft, { images: [], imagesTruncated: false });
   await f.open();
   const notice = f.page.locator('s-banner[tone="warning"][data-product-photo-removed]');
   await notice.waitFor();
   assert.equal(
     (await notice.locator('xpath=self::*').evaluate((node) => node.firstChild?.textContent)) ?? '',
-    'A product photo this setup uses was changed or removed in Shopify. Choose a new photo, measure the image again and publish. Until then, shoppers still see the old photo.',
+    'A product photo this setup uses was changed or removed in Shopify. Choose a new photo and publish. Until then, shoppers still see the old photo.',
   );
+  // The outline and the publish review name the same problem.
+  assert.equal((await f.page.locator('.placement-outline-issue.is-broken').innerText()).trim(), 'Choose image');
+  await clickPublish(f);
+  const review = f.page.locator('s-modal').filter({ hasText: 'Finish setup' });
+  await review.getByText('Front: Choose a working product image.').waitFor();
+  await review.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await review.waitFor({ state: 'detached' });
   await notice.getByRole('button', { name: 'Choose image', exact: true }).click();
   // The removed photo is no longer offered, so nothing is chosen until another one is uploaded.
   const dialog = f.page.locator('s-modal[heading="Change view image"]');
@@ -414,20 +408,50 @@ test('a product that is a draft or archived in Shopify says before and after pub
   }
 });
 
-test('an image that still has to be measured says so in the settings, for the view and for its placement', {
+test('an image can be published without measuring it; its settings offer it as optional', {
   timeout: 30000,
 }, async (t) => {
   const value = structuredClone(draft);
   delete required(required(value.selectedSetup).product.views[0]).calibration;
   const f = await fixture(t, { initialDraft: MerchantDraftSchema.parse(value) });
   await f.open();
-  const needed = f.page.locator('[data-measurement-needed]');
-  await needed.waitFor();
+  await clickPublish(f);
+  const review = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  await review.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await review.waitFor({ state: 'detached' });
+  const offer = f.page.locator('[data-measurement-offer]');
+  assert.match(await offer.innerText(), /^Optional: /);
   await f.page.locator('[data-placement-view-overview]').getByRole('button').click();
-  await needed.getByRole('button', { name: 'Measure image', exact: true }).click();
+  await offer.getByRole('button', { name: 'Measure image', exact: true }).click();
   await f.page.locator('.placement-canvas-ruler.is-active').waitFor();
-  assert.equal(await needed.count(), 0);
-  const measured = await fixture(t);
-  await measured.open();
-  assert.equal(await measured.page.locator('[data-measurement-needed]').count(), 0);
+  assert.equal(await offer.count(), 0);
+});
+
+test('the outline says in words what a new placement still needs, and warns only about what stopped working', {
+  timeout: 30000,
+}, async (t) => {
+  const value = structuredClone(draft);
+  const f = await fixture(t, { initialDraft: MerchantDraftSchema.parse(value) });
+  await f.open();
+  const outline = f.page.locator('#placement-outline');
+  const lines = outline.locator('.placement-outline-issue');
+  assert.equal(await lines.count(), 0);
+  await outline.getByRole('button', { name: 'Add placement', exact: true }).click();
+  // Part of the row's name, so a screen reader and a touch screen get it as well.
+  await outline.getByRole('button', { name: /^Placement 1 Choose methods$/ }).waitFor();
+  assert.equal(await outline.locator('s-icon[type="alert-circle"]').count(), 0);
+
+  const front = required(required(value.selectedSetup).product.views[0]);
+  front.needsAlignmentReview = true;
+  const changed = await fixture(t, { initialDraft: MerchantDraftSchema.parse(value) });
+  // Never published: the check is just the next step.
+  await changed.open();
+  assert.equal((await changed.page.locator('.placement-outline-issue').innerText()).trim(), 'Review alignment');
+  assert.equal(await changed.page.locator('.placement-outline-issue.is-broken').count(), 0);
+  // Shoppers see this view.
+  await serveLive(changed, MerchantDraftSchema.parse(value));
+  await changed.open();
+  const warning = changed.page.locator('.placement-outline-issue.is-broken');
+  assert.equal((await warning.innerText()).trim(), 'Review alignment');
+  assert.equal(await warning.locator('s-icon[type="alert-circle"]').count(), 1);
 });

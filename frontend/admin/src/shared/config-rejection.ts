@@ -106,10 +106,6 @@ function publicationProblemText(problem: NonNullable<ConfigRejection['problem']>
       return t('editor:placementWorkflowPreview.publicationProblems.imageDimensionsChanged');
     case 'alignment-review':
       return t('editor:placementValidation.errors.alignmentReview');
-    case 'calibration-stale':
-      return t('editor:placementWorkflowPreview.publicationProblems.calibrationStale');
-    case 'calibration-required':
-      return t('editor:placementWorkflowPreview.realDimensionsRequired');
     case 'placement-incomplete':
       return t('editor:placementWorkflowPreview.publicationProblems.placementIncomplete');
     case 'price-required':
@@ -182,8 +178,6 @@ export function configRejectionText(rejection: ConfigRejection, t: Translate, fo
             problem: publicationProblemText(rejection.problem, t),
           })
         : t('editor:placementWorkflowPreview.configRejection.publicationIncompleteUnknown', { email: SUPPORT_EMAIL });
-    case 'PRODUCTION_DIMENSIONS_REQUIRED':
-      return t('editor:placementWorkflowPreview.realDimensionsRequired');
     case 'METHOD_REVIEW_REQUIRED':
       return t('editor:placementWorkflowPreview.realReviewMethods');
     case 'PLAN_FEATURE_REQUIRED':

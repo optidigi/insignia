@@ -1,11 +1,7 @@
 /** What the product editor says: notices, setup problems and publish issues as merchant-facing text. */
 import type { CustomerPreviewFailure } from '../placement/placement-customer-preview.mts';
 import { getVariantPhotoGroups } from '../placement/placement-variant-photos.mts';
-import type {
-  PlacementProduct,
-  PlacementSetupIssue,
-  PlacementValidationError,
-} from '../placement/placement-workflow-model.mts';
+import type { PlacementProduct, PlacementValidationError } from '../placement/placement-workflow-model.mts';
 import type { useAdminLocale } from '../shared/admin-i18n.js';
 import { publishIssueStep } from './publish-issue-step.ts';
 import type { PlacementPublicationIssue, PlacementPublicationReason } from './selected-product-publication.ts';
@@ -52,8 +48,6 @@ export function placementIssueProblem(reason: PlacementIssueReason, t: Translate
   switch (reason) {
     case 'capacity-exceeded':
       return t('editor:placementWorkflowPreview.realCapacityExceeded');
-    case 'production-dimensions-required':
-      return t('editor:placementWorkflowPreview.realDimensionsRequired');
     case 'method-review-required':
       return t('editor:placementWorkflowPreview.realReviewMethods');
     case 'product-name-required':
@@ -117,11 +111,6 @@ export function placementIssueProblem(reason: PlacementIssueReason, t: Translate
     case 'image-unavailable':
       return t('editor:placementValidation.errors.imageUnavailableGeneric');
   }
-}
-
-export function placementSetupIssueText(reason: PlacementSetupIssue, t: Translate): string {
-  if (reason === 'name-required') return t('editor:placementValidation.errors.placementNameRequired');
-  return placementIssueProblem(reason, t);
 }
 
 export function publicationIssueText(
@@ -274,14 +263,13 @@ export function placementNoticeText(
   }
 }
 
-/** The button label that takes the merchant to the setting behind a publish issue. */
-export function publicationIssueAction(issue: PlacementPublicationIssue, hasMethods: boolean, t: Translate): string {
+/** What to do about a publish issue, in a few words: the button that opens its setting, and the line in the outline. */
+export function publicationIssueAction(issue: PlacementPublicationIssue, t: Translate): string {
   const { key } = issue;
   const step = publishIssueStep(issue);
   if (step === 'choose-variant-image') return t('editor:placementWorkflowPreview.publicationActions.chooseImage');
   if (step === 'check-variant-alignment')
     return t('editor:placementWorkflowPreview.publicationActions.reviewAlignment');
-  if (key.endsWith('.calibration')) return t('editor:placementWorkflowPreview.measureImage');
   if (key.endsWith('.review')) return t('editor:placementWorkflowPreview.realReviewMethods');
   if (key.endsWith('.placements')) return t('editor:placementWorkflowPreview.publicationActions.addPlacement');
   if (key.endsWith('.imageUrl')) return t('editor:placementWorkflowPreview.publicationActions.chooseImage');
@@ -291,9 +279,9 @@ export function publicationIssueAction(issue: PlacementPublicationIssue, hasMeth
   if (key.includes('.prices.')) return t('editor:placementWorkflowPreview.publicationActions.reviewPrices');
   if (key.endsWith('.methods'))
     return t(
-      hasMethods
-        ? 'editor:placementWorkflowPreview.publicationActions.manageMethods'
-        : 'editor:placementWorkflowPreview.publicationActions.chooseMethods',
+      issue.reason === 'method-required'
+        ? 'editor:placementWorkflowPreview.publicationActions.chooseMethods'
+        : 'editor:placementWorkflowPreview.publicationActions.manageMethods',
     );
   if (key.endsWith('.sizes')) return t('editor:placementWorkflowPreview.publicationActions.addSize');
   if (key.includes('.sizes.'))

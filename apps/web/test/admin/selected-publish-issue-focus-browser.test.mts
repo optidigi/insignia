@@ -143,7 +143,6 @@ for (const viewport of viewports) {
       imageHeight: 1,
       placements: [{ ...structuredClone(chest), id: 'back-print', name: '', methodIds: [] }],
     });
-    delete front.calibration;
     chest.customPlacementAllowed = true;
     const f = await fixture(t, { initialDraft: MerchantDraftSchema.parse(value) });
     await f.page.setViewportSize(viewport);
@@ -156,9 +155,7 @@ for (const viewport of viewports) {
       'Back · Unnamed placement: Choose at least one method, with a price.',
       'Back · Unnamed placement: Enter a placement name.',
       'Back: Choose an image for this view.',
-      'Back: Measure this image so that Insignia knows the print sizes. Use a width you know on the product, such as the chest width.',
       'Front · Right chest: Set a movement area before allowing customers to move artwork.',
-      'Front: Measure this image so that Insignia knows the print sizes. Use a width you know on the product, such as the chest width.',
     ]);
     await f.page.locator('s-modal').filter({ hasText: 'Finish setup' }).getByRole('button', { name: 'Cancel' }).click();
     await f.page.locator('s-modal').filter({ hasText: 'Finish setup' }).waitFor({ state: 'detached' });
@@ -171,7 +168,7 @@ for (const viewport of viewports) {
     await followIssue(f, 'Choose image');
     await dialog.and(f.page.locator('[heading="Change view image"]')).waitFor();
     await close();
-    await followIssue(f, 'Manage methods');
+    await followIssue(f, 'Choose methods');
     await dialog.and(f.page.locator('[heading*="ethod"]')).waitFor();
     assert.equal((await f.page.locator('.placement-view-overview-label').innerText()).trim(), 'Back');
     await close();
@@ -224,7 +221,7 @@ test('a movement area being edited is kept when a photo or measurement button is
   await editing.waitFor();
   const buttons = [
     f.page.locator('[data-product-photo-removed]').getByRole('button', { name: 'Choose image', exact: true }),
-    f.page.locator('[data-measurement-needed]').getByRole('button', { name: 'Measure image', exact: true }),
+    f.page.locator('[data-measurement-offer]').getByRole('button', { name: 'Measure image', exact: true }),
   ];
   const kept: boolean[] = [];
   for (const button of buttons) {

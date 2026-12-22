@@ -443,7 +443,7 @@ export default function PlacementVariantPhotoPanel({
                         ) : failed ? (
                           <s-badge tone="critical">{translateUi('editor:variantPanel.imageUnavailable')}</s-badge>
                         ) : resolved.status === 'missing' ? (
-                          <s-badge tone="critical">{translateUi('editor:variantPanel.imageNeeded')}</s-badge>
+                          <s-badge>{translateUi('editor:variantPanel.imageNeeded')}</s-badge>
                         ) : resolved.needsAlignmentReview ? (
                           <s-badge tone="warning">{translateUi('editor:variantPanel.checkAlignment')}</s-badge>
                         ) : null}

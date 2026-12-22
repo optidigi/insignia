@@ -12,18 +12,6 @@ exports[`a Publish request refuses these drafts before any preparation 1`] = `
     "sql select product_configs",
     "spans authentication product-read"
   ],
-  "no production size": [
-    "422 {\\"kind\\":\\"invalid\\",\\"code\\":\\"PRODUCTION_DIMENSIONS_REQUIRED\\",\\"noEffect\\":true,\\"message\\":\\"Actual production dimensions are required for every configured decoration size before publication.\\"}",
-    "provider product read",
-    "sql select idempotency_records",
-    "sql select shops",
-    "sql select idempotency_records",
-    "sql select m5_current_publication_pointer",
-    "sql select publication_operations",
-    "sql select m5_activation_state",
-    "sql select product_configs",
-    "spans authentication product-read"
-  ],
   "no placements": [
     "422 {\\"kind\\":\\"invalid\\",\\"code\\":\\"GEOMETRY_INVALID\\",\\"noEffect\\":true,\\"message\\":\\"Review the configuration validation errors before saving or publishing.\\",\\"validationIssues\\":[{\\"path\\":\\"geometry\\",\\"message\\":\\"Review placement bounds and view, variant and step references.\\"}]}",
     "provider product read",
@@ -1637,7 +1625,7 @@ exports[`a first publication, its replays and the next one take these steps 1`] 
 }
 `;
 
-exports[`an uninterrupted first publication takes these steps 1`] = `
+exports[`an uninterrupted first publication takes these steps, without a measured size too 1`] = `
 [
   "202 {\\"kind\\":\\"accepted\\",\\"revisionId\\":\\"<id>\\",\\"state\\":\\"ACTIVE\\"}",
   "provider product read",

@@ -90,7 +90,6 @@
       "sizeUnavailable": "Tamaño del diseño no disponible",
       "methodName": "Técnica: {{methodName}}",
       "decorationSize": "Tamaño del diseño: {{sizeName}}",
-      "physicalSizeUnconfigured": "Tamaño físico sin configurar",
       "artworkNeeded": "En espera: falta el diseño",
       "placementFallback": "Zona {{formattedNumber}}",
       "artworkReference": "Diseño {{formattedNumber}}",

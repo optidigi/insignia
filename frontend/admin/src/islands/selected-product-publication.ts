@@ -36,7 +36,6 @@ export type PlacementPublishResult =
 export type PlacementPublicationReason =
   | PlacementValidationError
   | 'capacity-exceeded'
-  | 'production-dimensions-required'
   | 'method-review-required'
   | 'image-required'
   | 'alignment-review'
@@ -106,4 +105,44 @@ export function placementPublicationIssues(product: PlacementProduct, currency: 
       groupKey: issue.groupKey,
     });
   return issues;
+}
+
+/** Something that was right and no longer is, unlike a step the merchant hasn't reached yet. */
+const brokenReasons: ReadonlySet<PlacementPublicationReason> = new Set([
+  'method-review-required',
+  'method-unavailable',
+  'movement-area-invalid',
+  'image-unavailable',
+]);
+
+export type OutlineIssue = { issue: PlacementPublicationIssue; broken: boolean };
+
+/**
+ * What the outline says at each view and placement, by its ID: its first publish problem, and one that broke before a
+ * step not taken yet. A view without placements already says so there, and the photo panel shows the problems of
+ * appearances. Alignment is only broken where shoppers see the view: in a new or copied one it was never checked.
+ */
+export function outlineIssues(
+  product: PlacementProduct,
+  issues: readonly PlacementPublicationIssue[],
+  liveViewIds?: ReadonlySet<string>,
+): ReadonlyMap<string, OutlineIssue> {
+  const found = new Map<string, OutlineIssue>();
+  for (const issue of issues) {
+    if (issue.groupKey || issue.key.endsWith('.placements')) continue;
+    const { viewId, placementId, reason } = issue;
+    const broken =
+      brokenReasons.has(reason) || (reason === 'alignment-review' && !!viewId && !!liveViewIds?.has(viewId));
+    // A deleted method is one problem of the product, shown at each placement that offers it.
+    const ids =
+      reason === 'method-review-required'
+        ? product.views.flatMap((view) =>
+            view.placements
+              .filter(({ methodIds }) => methodIds.some((id) => issue.key === `methods.${id}.review`))
+              .map(({ id }) => id),
+          )
+        : [placementId ?? viewId ?? ''];
+    for (const id of ids) if (!found.has(id) || (broken && !found.get(id)?.broken)) found.set(id, { issue, broken });
+  }
+  return found;
 }

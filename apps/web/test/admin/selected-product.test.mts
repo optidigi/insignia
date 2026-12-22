@@ -2,9 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MerchantDraftSchema, resolveVariantPhotoView, SelectedProductSetupSchema } from '@insignia/contracts';
 import { type GeometryV1, validateGeometry } from '@insignia/visualizer/geometry';
-import { selectedProductFromConfig } from '../../../../frontend/admin/src/islands/selected-product-view.ts';
 import { selectedProductDraft, selectedPublicationProblems } from '../../src/server/selected-product.ts';
-import type { ConfigView } from '../../src/shared/admin-view.ts';
 import { PUBLICATION_PROBLEM_CODES } from '../../src/shared/config-rejection.ts';
 
 const previous = MerchantDraftSchema.parse({
@@ -114,116 +112,6 @@ test('a featured photo that Shopify also lists as media validates under either i
   );
 });
 
-test('a legacy uncalibrated draft keeps its production dimensions through the de-duplicated editor and a price-only save', () => {
-  const url = 'https://cdn.shopify.com/front.jpg';
-  const legacy = MerchantDraftSchema.parse({
-    ...previous,
-    methods: [{ id: 'print' }],
-    placements: [{ id: 'chest', allowedMethodIds: ['print'], allowedStepIds: ['small'], logoLaterAllowed: true }],
-    geometry: {
-      version: 'm5-geometry-v1',
-      views: [
-        {
-          id: 'front',
-          image: { revisionId: 'product_111', width: 1000, height: 1200 },
-          variantImages: [],
-          placements: [{ id: 'chest', rect: { centerX: 0.5, centerY: 0.5, width: 0.2, height: 0.2 } }],
-        },
-      ],
-      steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 72, height: 91 } }],
-    },
-  });
-  const view: ConfigView = {
-    product: {
-      id: 'gid://shopify/Product/111',
-      title: 'T-shirt',
-      status: 'ACTIVE',
-      imageUrl: url,
-      images: [
-        { id: 'product_111', url, width: 1000, height: 1200, alt: 'Front' },
-        { id: 'image_9', url, width: 1000, height: 1200, alt: 'Front' },
-      ],
-      variants: [],
-      variantsTruncated: false,
-    },
-    config: {
-      configId: 'cfg',
-      installationGeneration: '1',
-      draftVersion: '1',
-      currentShopCurrency: 'USD',
-      draft: legacy,
-      publication: {
-        state: 'DRAFT',
-        revisionId: null,
-        sourceDraftVersion: null,
-        requestKey: null,
-        reason: null,
-        requiresAllChannelHold: null,
-        functionReadiness: null,
-      },
-      publishEligibility: { allowed: false, reason: 'Incomplete' },
-    },
-  };
-  const product = selectedProductFromConfig(view);
-  const saved = selectedProductDraft(
-    SelectedProductSetupSchema.parse({ version: 'selected-product-setup-v1', product, methodBindings: {} }),
-    legacy,
-  );
-  assert.deepEqual((saved.geometry as GeometryV1).steps[0]?.physicalMm, { width: 72, height: 91 });
-  assert.deepEqual(
-    product.images.map((image) => image.id),
-    ['product_111'],
-  );
-});
-
-test('price-only adoption retains exact known production dimensions without inventing image calibration', () => {
-  const old = MerchantDraftSchema.parse({
-    ...previous,
-    methods: [{ id: 'print' }],
-    placements: [
-      { id: 'chest', allowedMethodIds: ['print'], allowedStepIds: ['small', 'large'], logoLaterAllowed: true },
-    ],
-    geometry: {
-      version: 'm5-geometry-v1',
-      views: [
-        {
-          id: 'front',
-          image: { revisionId: 'product_111', width: 1000, height: 1200 },
-          variantImages: [],
-          placements: [{ id: 'chest', rect: { centerX: 0.5, centerY: 0.5, width: 0.2, height: 0.2 } }],
-        },
-      ],
-      steps: [
-        { id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 72, height: 91 } },
-        { id: 'large', widthFraction: 1, heightFraction: 1, physicalMm: { width: 144, height: 182 } },
-      ],
-    },
-  });
-  const input = structuredClone(setup);
-  delete input.product.views[0]!.calibration;
-  input.product.methods[0]!.amount = '4.25';
-  const adopted = selectedProductDraft(input, old);
-  assert.deepEqual(
-    (adopted.geometry as GeometryV1).steps.map((step) => step.physicalMm),
-    [
-      { width: 72, height: 91 },
-      { width: 144, height: 182 },
-    ],
-  );
-  assert.equal(adopted.selectedSetup?.product.views[0]?.calibration, undefined);
-  input.product.views[0]!.placements[0]!.rect.width = 0.3;
-  assert.ok(
-    (selectedProductDraft(input, old).geometry as GeometryV1).steps.every((step) => !step.physicalMm),
-    'Changed placement requires actual calibration',
-  );
-  input.product.views[0]!.placements[0]!.rect.width = 0.2;
-  input.product.views[0]!.placements[0]!.sizes[0]!.widthPercent = '25';
-  assert.equal(
-    (selectedProductDraft(input, old).geometry as GeometryV1).steps[0]?.physicalMm,
-    undefined,
-    'Changed scale cannot borrow the old dimensions',
-  );
-});
 test('empty selected drafts can be saved but cannot authorize publication', () => {
   const empty = SelectedProductSetupSchema.parse({
     version: 'selected-product-setup-v1',
@@ -544,6 +432,20 @@ test('calibration cannot use fabricated source pixel dimensions and geometry lim
     placements: [],
   }));
   assert.throws(() => selectedProductDraft(views, previous), /16 views/);
+});
+
+test('a product can be published without measuring; an outdated or cleared measurement gives no sizes', () => {
+  const steps = (input: typeof setup) =>
+    (selectedProductDraft(input, previous).geometry as GeometryV1).steps.map((step) => step.physicalMm);
+  const cleared = structuredClone(setup);
+  delete cleared.product.views[0]!.calibration;
+  assert.deepEqual(steps(cleared), [undefined, undefined]);
+  assert.deepEqual(selectedPublicationProblems(selectedProductDraft(cleared, previous)), []);
+
+  const outdated = structuredClone(setup);
+  outdated.product.views[0]!.calibration!.imageUrl = 'https://cdn.shopify.com/earlier.jpg';
+  assert.deepEqual(steps(outdated), [undefined, undefined]);
+  assert.deepEqual(selectedPublicationProblems(selectedProductDraft(outdated, previous)), []);
 });
 
 test('variant artwork movement scales with its aligned placement while retaining permitted production area', () => {

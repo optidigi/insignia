@@ -671,17 +671,14 @@ export function createBuyerServices(input: {
         geometry,
         imageUrls,
         // Retained revisions remain readable, but the selected Designer must never
-        // present a publication without actual dimensions as a usable selection.
+        // present a publication without prices or variants as a usable selection.
         ready:
-          config.placements.every((placement) =>
-            placement.allowedStepIds.every((id) => !!geometry.steps.find((step) => step.id === id)?.physicalMm),
-          ) &&
-          (!contextual ||
-            (!!editable &&
-              typeof title === 'string' &&
-              !!title.trim() &&
-              title.length <= 256 &&
-              catalog.variants.length > 0)),
+          !contextual ||
+          (!!editable &&
+            typeof title === 'string' &&
+            !!title.trim() &&
+            title.length <= 256 &&
+            catalog.variants.length > 0),
       };
     },
     async session(request: Request) {

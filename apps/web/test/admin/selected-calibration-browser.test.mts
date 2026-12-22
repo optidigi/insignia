@@ -9,7 +9,7 @@ import { draft, fixture, hostSave, imageUrl } from './support/selected-browser.m
 // Scope: real built merchant UI/Polaris in an isolated browser with synthetic provider HTTP (issue #443).
 // These are not native Shopify observations.
 
-/** Front is uncalibrated (the publish checklist asks for it); Back is complete and is the selected view. */
+/** Front was never measured; Back was. */
 function twoViewDraft() {
   const value = structuredClone(draft);
   const setup = required(value.selectedSetup);
@@ -39,13 +39,6 @@ function twoViewDraft() {
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
-async function clickPublish(f: Fixture) {
-  await f.page
-    .locator('s-button[slot="primary-action"]')
-    .filter({ hasText: /^Publish$/ })
-    .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-}
-
 async function setField(f: Fixture, name: string, value: string) {
   await f.page
     .locator(`:is(s-number-field, s-text-field)[name="${name}"]`)
@@ -66,26 +59,23 @@ async function drawAndApply(f: Fixture) {
   await f.page.locator('.placement-measure-controls').waitFor({ state: 'detached' });
 }
 
-async function checklistListsCalibration(f: Fixture) {
-  await clickPublish(f);
-  const checklist = f.page.locator('s-modal').filter({ hasText: 'Finish setup' });
-  await checklist.waitFor({ state: 'visible' });
-  return checklist.getByRole('button', { name: 'Measure image', exact: true });
-}
+const offer = (f: Fixture) => f.page.locator('[data-measurement-offer]');
+const measureOffered = (f: Fixture) => offer(f).getByRole('button', { name: 'Measure image', exact: true }).click();
 
-test('calibrating another view from the publish checklist applies to that view', {
+test('measuring is offered for a view that has no measurement, and applies to that view', {
   timeout: 40000,
 }, async (t) => {
   const f = await fixture(t, { initialDraft: twoViewDraft() });
   await f.open();
   await f.page.locator('#placement-outline').getByText('Back', { exact: true }).first().click();
   assert.equal(await f.page.getByRole('textbox', { name: /^View name/ }).inputValue(), 'Back');
-  const calibrate = await checklistListsCalibration(f);
-  assert.equal(await calibrate.count(), 1, 'Only the uncalibrated Front view is listed');
-  await calibrate.click();
+  assert.equal(await offer(f).count(), 0, 'Back was measured');
+  await f.page.locator('#placement-outline').getByText('Front', { exact: true }).first().click();
   assert.equal(await f.page.getByRole('textbox', { name: /^View name/ }).inputValue(), 'Front');
+  await measureOffered(f);
   await drawAndApply(f);
-  assert.equal(await (await checklistListsCalibration(f)).count(), 0, 'Front is calibrated after Apply');
+  await f.page.getByText('Image measured', { exact: true }).waitFor();
+  assert.equal(await offer(f).count(), 0);
 });
 
 test('calibration started from the canvas still applies to the selected view', {
@@ -93,9 +83,23 @@ test('calibration started from the canvas still applies to the selected view', {
 }, async (t) => {
   const f = await fixture(t, { initialDraft: twoViewDraft() });
   await f.open();
+  await offer(f).waitFor();
   await f.page.locator('.placement-canvas-ruler').getByRole('button', { name: 'Measure image', exact: true }).click();
   await drawAndApply(f);
-  assert.equal(await (await checklistListsCalibration(f)).count(), 0, 'Front is calibrated after Apply');
+  await f.page.locator('.placement-estimate-row').waitFor();
+  assert.equal(await offer(f).count(), 0);
+});
+
+test('a photo that changed in Shopify after it was measured shows no size and says why', {
+  timeout: 30000,
+}, async (t) => {
+  const initialDraft = structuredClone(draft);
+  required(required(initialDraft.selectedSetup).product.views[0]?.calibration).imageUrl =
+    'https://cdn.shopify.com/synthetic-selected/earlier.jpg';
+  const f = await fixture(t, { initialDraft });
+  await f.open();
+  await offer(f).getByText('This image changed after you measured it', { exact: false }).waitFor();
+  assert.equal(await f.page.locator('.placement-row-dimensions, .placement-estimate-row').count(), 0);
 });
 
 test("the browser's own undo in a measuring point restores the exact point", { timeout: 30000 }, async (t) => {
@@ -241,15 +245,15 @@ async function openRedAppearance(f: Awaited<ReturnType<typeof fixture>>) {
   }, redKey);
 }
 
-test('#454: Calibrate image in the publish checklist measures the base image, not the active appearance photo', {
+test('#454: the offer to measure uses the base image, not the active appearance photo', {
   timeout: 45000,
 }, async (t) => {
   const f = await fixture(t, { initialDraft: appearanceDraft() });
   // Choose the Red appearance: the canvas now shows its own photo.
   await openRedAppearance(f);
   await waitForRedShare(f.page, (share) => share > 0.3, 'The Red appearance photo is shown');
-  await (await checklistListsCalibration(f)).click();
-  await f.page.getByText('Choose two points along a length you know.').waitFor();
+  await measureOffered(f);
+  await f.page.getByText('Choose two points along a length you know, such as the chest width.').waitFor();
   await waitForRedShare(
     f.page,
     (share) => share < 0.02,

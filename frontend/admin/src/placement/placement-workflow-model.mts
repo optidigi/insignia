@@ -352,7 +352,7 @@ export function moveEditorItemTo<T extends { id: string }>(
   return result.every((entry, index) => entry === items[index]) ? items : result;
 }
 
-export type PlacementSetupIssue =
+type PlacementSetupIssue =
   | 'name-required'
   | 'method-required'
   | 'size-required'
@@ -371,7 +371,7 @@ export function placementHasPrice(product: PlacementProduct, area: EditorPlaceme
   );
 }
 
-/** Placement readiness for the outline. A blank price excludes only that size. */
+/** What keeps a placement from being ordered. A blank price excludes only that size. */
 export function placementSetupIssue(
   product: PlacementProduct,
   area: EditorPlacement,

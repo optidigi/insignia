@@ -38,7 +38,9 @@ test('the editor says when a new store can publish as soon as it opens, before a
 
 test('during the wait the publish review still lists what is left to set up', { timeout: 30000 }, async (t) => {
   const initialDraft = structuredClone(draft);
-  delete initialDraft.selectedSetup?.product.views[0]?.calibration;
+  const placement = initialDraft.selectedSetup?.product.views[0]?.placements[0];
+  assert.ok(placement);
+  placement.name = '';
   const f = await fixture(t, {
     initialDraft,
     storePreparingUntil: new Date(Date.now() + 20 * 60_000).toISOString(),
@@ -47,7 +49,7 @@ test('during the wait the publish review still lists what is left to set up', { 
   await publishButton(f.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
   const modal = f.page.locator('s-modal').filter({ hasText: 'Finish setup' });
   assert.match(await modal.locator('[data-publish-wait]').innerText(), /You can publish from /);
-  await modal.getByRole('button', { name: 'Measure image', exact: true }).waitFor();
+  await modal.getByRole('button', { name: 'Edit placement name', exact: true }).waitFor();
 });
 
 // A reinstalled store keeps its drafts, so no draft write started its wait and the editor does not know it.

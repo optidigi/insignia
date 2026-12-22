@@ -15,7 +15,6 @@ import {
   calibratedDimensions,
   GEOMETRY_VERSION,
   type GeometryV1,
-  validateGeometry,
   validateGeometryBridge,
 } from '@insignia/visualizer/geometry';
 import type { CatalogProduct } from '../shared/admin-view.js';
@@ -53,12 +52,6 @@ const positive = (value: string) =>
 export function selectedProductDraft(setupInput: SelectedProductSetup, previous: MerchantDraft): MerchantDraft {
   const setup = SelectedProductSetupSchema.parse(setupInput);
   const product = setup.product;
-  let previousGeometry: GeometryV1 | null = null;
-  try {
-    previousGeometry = validateGeometry(previous.geometry as GeometryV1);
-  } catch {
-    // An unconfigured prior draft has no qualified physical instructions to retain.
-  }
   const steps = product.views.reduce(
     (sum, view) => sum + view.placements.reduce((count, placement) => count + placement.sizes.length, 0),
     0,
@@ -169,6 +162,8 @@ export function selectedProductDraft(setupInput: SelectedProductSetup, previous:
         const { fraction, heightFraction } = sizeFractions(size);
         steps.push(id);
         if (size.name.trim()) labels.steps![id] = size.name.trim();
+        // Measuring is optional. Only a current measurement of the image shown gives real sizes: nothing is kept from an
+        // earlier draft, so a cleared or outdated measurement leaves none behind.
         const dimensions =
           view.calibration &&
           view.calibration.imageUrl === view.imageUrl &&
@@ -176,32 +171,6 @@ export function selectedProductDraft(setupInput: SelectedProductSetup, previous:
           view.calibration.imageHeight === view.imageHeight
             ? calibratedDimensions(view.calibration, placement.rect)
             : null;
-        const priorView = previousGeometry?.views.find((candidate) => candidate.id === view.id);
-        const priorArea = priorView?.placements.find((candidate) => candidate.id === placement.id);
-        const allowed = previous.placements.find((candidate) => candidate.id === placement.id)?.allowedStepIds ?? [];
-        const priorId =
-          !previous.selectedSetup && allowed.includes(size.id)
-            ? size.id
-            : readSelectedStepIdentity(placement.id, size.id, allowed);
-        const priorSize = previousGeometry?.steps.find((candidate) => candidate.id === priorId);
-        // Keep actual instructions on unchanged legacy price/text saves. No calibration is inferred from centimetre text.
-        const retainedMm =
-          !view.calibration &&
-          priorArea &&
-          priorSize &&
-          source &&
-          priorView?.image?.revisionId === source.id &&
-          priorView.image.width === source.width &&
-          priorView.image.height === source.height &&
-          view.imageWidth === source.width &&
-          view.imageHeight === source.height &&
-          (['centerX', 'centerY', 'width', 'height'] as const).every(
-            (key) => priorArea.rect[key] === placement.rect[key],
-          ) &&
-          priorSize.widthFraction === fraction &&
-          priorSize.heightFraction === heightFraction
-            ? priorSize.physicalMm
-            : undefined;
         geometry.steps.push({
           id,
           widthFraction: fraction,
@@ -213,9 +182,7 @@ export function selectedProductDraft(setupInput: SelectedProductSetup, previous:
                   height: Math.round(dimensions.heightCm * 10 * heightFraction * 1000) / 1000,
                 },
               }
-            : retainedMm
-              ? { physicalMm: { ...retainedMm } }
-              : {}),
+            : {}),
         });
         for (const methodId of placement.methodIds) {
           const decimal = priceDecimal(methodId, size);
@@ -356,18 +323,9 @@ export function selectedPublicationProblems(draft: MerchantDraft, catalog?: Cata
       add('image-required', 'Choose a product preview image for every view.');
     const source = product.images.find((image) => image.url === view.imageUrl);
     if (source && (view.imageWidth !== source.width || view.imageHeight !== source.height))
-      add('image-dimensions-changed', 'Product preview image dimensions changed. Review alignment and calibration.');
+      add('image-dimensions-changed', 'Product preview image dimensions changed. Review alignment.');
     if (view.needsAlignmentReview) add('alignment-review', 'Review artwork alignment.');
-    if (
-      view.calibration &&
-      (view.calibration.imageUrl !== view.imageUrl ||
-        view.calibration.imageWidth !== view.imageWidth ||
-        view.calibration.imageHeight !== view.imageHeight)
-    )
-      add('calibration-stale', 'Calibrate the selected image again.');
     for (const placement of view.placements) {
-      if (!view.calibration || !calibratedDimensions(view.calibration, placement.rect))
-        add('calibration-required', 'Calibrate the source image to define production dimensions.');
       if (!placementIsComplete(placement)) add('placement-incomplete', 'Configure methods and decoration sizes.');
       for (const methodId of placement.methodIds) {
         const method = product.methods.find((entry) => entry.id === methodId);

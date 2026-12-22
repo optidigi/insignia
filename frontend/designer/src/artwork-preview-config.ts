@@ -165,7 +165,7 @@ function movementContainsPlacement(
   );
 }
 
-/** The placement's physical size: from the draft's calibration line, else as saved. Unknown without either. */
+/** The placement's physical size, in millimetres. Unknown unless the image shown was measured. */
 function physicalMm(
   view: z.infer<typeof viewSchema>,
   placement: z.infer<typeof placementSchema>,
@@ -178,9 +178,7 @@ function physicalMm(
     line.imageHeight === view.imageHeight
       ? calibratedDimensions(line, placement.rect)
       : null;
-  const width = (measured?.widthCm ?? Number(placement.widthCm)) * 10;
-  const height = (measured?.heightCm ?? Number(placement.heightCm)) * 10;
-  return width > 0 && height > 0 ? { width, height } : undefined;
+  return measured ? { width: measured.widthCm * 10, height: measured.heightCm * 10 } : undefined;
 }
 
 /** Adapt an actual editor snapshot into the existing customer designer's option model. */

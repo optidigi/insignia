@@ -8,7 +8,6 @@ import {
   type SelectedProductSetup,
 } from '@insignia/contracts';
 import { type DurableCore, sha256CanonicalJson } from '@insignia/database';
-import { type GeometryV1, validateGeometry } from '@insignia/visualizer/geometry';
 import { selectedProductDraft } from '../../src/server/selected-product.ts';
 import { fixtureCore } from './support/durable-core.mts';
 import {
@@ -331,21 +330,6 @@ test('complete selected capture precedes provider preparation and replay uses fr
 test('a new publication of an older draft cannot bypass complete customer preview capture', async () => {
   const f = fixture({ legacy: true, capture: false });
   await assert.rejects(f.service.publish(actor, productId, f.request), /customer previews/);
-  assert.equal(f.revisions.length, 0);
-  assert.deepEqual(f.stats(), { captureCalls: 0, providerCalls: 0, preparationCalls: 0 });
-});
-
-test('an older draft needs actual production dimensions before a new publication can prepare any effects', async () => {
-  const f = fixture({ legacy: true });
-  const draft = MerchantDraftSchema.parse(f.row.draftValue);
-  const geometry = validateGeometry(draft.geometry as GeometryV1);
-  for (const step of geometry.steps) delete step.physicalMm;
-  draft.geometry = geometry;
-  f.row.draftValue = draft;
-  const result = await f.service.publish(actor, productId, f.request);
-  assert.equal(result.kind, 'invalid');
-  assert.equal(result.noEffect, true);
-  assert.match(result.message ?? '', /production dimensions/i);
   assert.equal(f.revisions.length, 0);
   assert.deepEqual(f.stats(), { captureCalls: 0, providerCalls: 0, preparationCalls: 0 });
 });

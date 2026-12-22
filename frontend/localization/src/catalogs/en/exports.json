@@ -90,7 +90,6 @@
       "sizeUnavailable": "Decoration size unavailable",
       "methodName": "Method: {{methodName}}",
       "decorationSize": "Decoration size: {{sizeName}}",
-      "physicalSizeUnconfigured": "Physical size not configured",
       "artworkNeeded": "Hold: artwork needed",
       "placementFallback": "Placement {{formattedNumber}}",
       "artworkReference": "Artwork {{formattedNumber}}",

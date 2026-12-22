@@ -24,7 +24,7 @@ import { placementDraftEqual, usePlacementDraft } from '../placement/placement-d
 import {
   PlacementImageScale,
   PlacementMeasurementControls,
-  PlacementMeasurementNeeded,
+  PlacementMeasurementOffer,
 } from '../placement/placement-measurement.tsx';
 import PlacementMethodManager from '../placement/placement-method-manager.tsx';
 import PlacementMethodSettings from '../placement/placement-method-settings.tsx';
@@ -77,7 +77,6 @@ import {
   type PlacementProduct,
   type PlacementRect,
   type PlacementValidationError,
-  placementSetupIssue,
   validatePlacementProduct,
 } from '../placement/placement-workflow-model.mts';
 import {
@@ -115,9 +114,10 @@ import {
   type PlacementNotice,
   placementIssueProblem,
   placementNoticeText,
-  placementSetupIssueText,
+  publicationIssueAction,
 } from './selected-product-notices.ts';
 import {
+  outlineIssues,
   type PlacementPublicationIssue,
   type PlacementPublicationState,
   type PlacementPublishResult,
@@ -165,6 +165,8 @@ export interface ProductEditorAdapter {
   removedPhotoStep?(product: PlacementProduct): PlacementPublicationIssue | null;
   /** The listed photos that are gone from Shopify, so they cannot be chosen again. */
   removedPhotoIds?(product: Pick<PlacementProduct, 'images'>): ReadonlySet<string>;
+  /** The views shoppers can customize now. */
+  liveViewIds?: ReadonlySet<string>;
   /** How many publishes went live after the publish request itself had ended without saying so. */
   publishedLater?: number;
   productChanging?(previous: PlacementProduct, next: PlacementProduct): PlacementProduct;
@@ -801,6 +803,26 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       : item.placements.filter((area) => area.name.toLocaleLowerCase(formatLocale).includes(outlineSearch));
     return !outlineSearch || matchesView || areas.length ? [{ view: item, areas }] : [];
   });
+  /** The one list of what blocks publishing, for the review and for the lines in the outline. */
+  function publicationIssues(candidate: PlacementProduct): PlacementPublicationIssue[] {
+    return [
+      ...placementPublicationIssues(candidate, adapter.currency),
+      ...(adapter.publicationIssues?.(candidate) ?? []),
+    ];
+  }
+  const issuesInOutline = outlineIssues(product, publicationIssues(product), adapter.liveViewIds);
+  /** Part of the row's own text, so it is read out with its name. The icon only marks what no longer works. */
+  function outlineIssueLine(id: string) {
+    const found = issuesInOutline.get(id);
+    return (
+      found && (
+        <span class={`placement-outline-issue${found.broken ? ' is-broken' : ''}`}>
+          {found.broken && <s-icon type="alert-circle" size="small" tone="warning" />}
+          {publicationIssueAction(found.issue, translateUi)}
+        </span>
+      )
+    );
+  }
   const nameFocusRevision = useRef(0);
   function focusName(editField = true) {
     const revision = ++nameFocusRevision.current;
@@ -1556,11 +1578,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       id: uid(),
       product: structuredClone(canonicalPlacementDecimals(candidate, adapter.currency)),
       revision: adapter.revision(),
-      issues: [
-        ...placementPublicationIssues(candidate, adapter.currency),
-        ...imageLoadIssues(candidate),
-        ...(adapter.publicationIssues?.(candidate) ?? []),
-      ],
+      issues: [...publicationIssues(candidate), ...imageLoadIssues(candidate)],
     });
     if (adapter.checkPublicationWait) {
       setCheckingWait(true);
@@ -1649,11 +1667,18 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     setNotice(publishSucceeded);
   }
   /** Measures the view's own image, which the measurement is stored for, also while an appearance photo is shown. */
-  function measureViewImage(target: EditorView | undefined, placementId: string | null) {
+  function measureViewImage() {
     // Showing the view's own image ends a movement area edit, so first check that none is open.
     if (!prepareSelectionChange()) return;
     setActivePhotoGroup(null);
-    startMeasurementFor(target, placementId);
+    startMeasurement();
+  }
+  /** What measuring gave for this image, or the offer to measure it. */
+  function measurement(target: EditorView, area?: EditorPlacement) {
+    if (calibration) return <PlacementImageScale view={target} calibration={calibration} placement={area} />;
+    const measured = target.calibration && calibrationMatchesImage(target.calibration, target);
+    if (!production || !target.imageUrl || calibrationEditing || measured) return null;
+    return <PlacementMeasurementOffer outdated={!!target.calibration} onMeasure={measureViewImage} />;
   }
   function reviewAppearanceAlignment(key: string) {
     if (!choosePhotoGroup(key)) return;
@@ -1682,10 +1707,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     if (issue.groupKey || step !== 'field') setActivePhotoGroup(issue.groupKey ?? null);
     const target = product.views.find((item) => item.id === issue.viewId) ?? product.views[0];
     if (target) select(target, issue.placementId ?? null, true, false);
-    if (step === 'measure-image' && target?.imageUrl) {
-      measureViewImage(target, issue.placementId ?? null);
-      return;
-    }
     if (step === 'review-methods') {
       const methods = main.current?.querySelector<HTMLElement>('.placement-method-review');
       requestAnimationFrame(() => goToControl(methods?.querySelector<HTMLElement>('s-button')));
@@ -1693,11 +1714,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     }
     if (step !== 'field' && step !== 'variant-images') {
       // Two frames: the closing dialog gives focus back in the first.
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() =>
-          openIssueStep.current(step === 'measure-image' ? { ...issue, key: `views.${issue.viewId}.imageUrl` } : issue),
-        ),
-      );
+      requestAnimationFrame(() => requestAnimationFrame(() => openIssueStep.current(issue)));
       return;
     }
     if (issue.groupKey)
@@ -1862,6 +1879,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     }
   }
   const removedPhotoStep = adapter.removedPhotoStep?.(product);
+  const imageMeasurement = view ? measurement(view, placement) : null;
   return (
     <div
       class="placement-workflow"
@@ -2269,19 +2287,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                           formattedCount: new Intl.NumberFormat(formatLocale).format(item.placements.length),
                         })}
                       </span>
-                      {(!item.imageUrl || item.needsAlignmentReview) && (
-                        <span
-                          class="placement-setup-warning"
-                          role="img"
-                          aria-label={translateUi(
-                            !item.imageUrl
-                              ? 'editor:placementWorkflowPreview.publicationActions.chooseImage'
-                              : 'editor:placementWorkflowPreview.publicationActions.reviewAlignment',
-                          )}
-                        >
-                          <s-icon type="alert-circle" tone="warning" />
-                        </span>
-                      )}
+                      {outlineIssueLine(item.id)}
                     </button>
                     {outlineActions(
                       { kind: 'view', id: item.id },
@@ -2298,7 +2304,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                     hidden={!outlineSearch && !expandedViews.includes(item.id)}
                   >
                     {areas.map((area) => {
-                      const issue = placementSetupIssue(product, area, priceIn(adapter.currency));
                       const rowSize =
                         item.calibration && calibrationMatchesImage(item.calibration, item)
                           ? approximatePlacementDimensions(item.calibration, area.rect)
@@ -2368,15 +2373,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                                 {sizeLabel}
                               </span>
                             )}
-                            {issue && (
-                              <span
-                                class="placement-setup-warning"
-                                role="img"
-                                aria-label={placementSetupIssueText(issue, translateUi)}
-                              >
-                                <s-icon type="alert-circle" tone="warning" />
-                              </span>
-                            )}
+                            {outlineIssueLine(area.id)}
                           </button>
                           {outlineActions(
                             { kind: 'placement', id: area.id, viewId: item.id },
@@ -2945,12 +2942,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                 </s-button>
               </div>
             )}
-            {production &&
-              view?.imageUrl &&
-              !calibrationEditing &&
-              !(view.calibration && calibrationMatchesImage(view.calibration, view)) && (
-                <PlacementMeasurementNeeded onMeasure={() => measureViewImage(view, selectedId)} />
-              )}
             {notice && !(feedback && hostToast()) && (
               <div class={`placement-notice${feedback ? ' is-feedback' : ''}`}>
                 <s-banner tone={Object.keys(errors).length ? 'critical' : feedback ? 'success' : 'info'}>
@@ -3088,7 +3079,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                       />
                     ))}
                   </div>
-                  {calibration && <PlacementImageScale view={view} calibration={calibration} placement={placement} />}
+                  {imageMeasurement}
                   <s-divider />
                   <div data-placement-positioning>
                     <s-stack gap="base">
@@ -3126,13 +3117,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                               >
                                 <s-stack direction="inline" gap="small" alignItems="center">
                                   <s-text>{translateUi('editor:placementWorkflowPreview.movementArea')}</s-text>
-                                  <s-badge
-                                    tone={
-                                      !view.imageUrl || !placement.movementRect || movementNeedsReview
-                                        ? 'warning'
-                                        : 'auto'
-                                    }
-                                  >
+                                  <s-badge tone={movementNeedsReview ? 'warning' : 'auto'}>
                                     {!view.imageUrl
                                       ? translateUi('editor:placementWorkflowPreview.movementStatus.noImage')
                                       : !placement.movementRect
@@ -3328,11 +3313,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                     />
                   </section>
                 )}
-                {calibration && (
-                  <section class="placement-property-section">
-                    <PlacementImageScale view={view} calibration={calibration} />
-                  </section>
-                )}
+                {imageMeasurement && <section class="placement-property-section">{imageMeasurement}</section>}
                 <div class="placement-property-section placement-remove-action">
                   <s-button
                     variant="tertiary"
@@ -3355,7 +3336,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           production={production}
           published={!!publication?.published}
           hiddenInShopify={hiddenInShopify}
-          hasMethods={!!product.methods.length}
           busy={writeBusy}
           pending={adapter.pending()}
           progressing={!!adapter.publicationProgressing}

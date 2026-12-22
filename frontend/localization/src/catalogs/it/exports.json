@@ -91,7 +91,6 @@
       "sizeUnavailable": "Dimensione di decorazione non disponibile",
       "methodName": "Tecnica: {{methodName}}",
       "decorationSize": "Dimensione di decorazione: {{sizeName}}",
-      "physicalSizeUnconfigured": "Dimensione fisica non configurata",
       "artworkNeeded": "NON PROCEDERE: grafica richiesta",
       "placementFallback": "Posizione {{formattedNumber}}",
       "artworkReference": "Grafica {{formattedNumber}}",

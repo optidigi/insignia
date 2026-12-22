@@ -346,7 +346,8 @@
     "realDraftChanged": "Overgenomen standaardwaarden zijn gewijzigd. Controleer de opgeslagen wijzigingen voordat je opnieuw publiceert.",
     "realCurrencyReview": "De winkelvaluta is nu {{currency}}. Controleer alle prijzen voordat je een nieuw voorstel opslaat.",
     "realReviewCurrency": "Prijzen in de winkelvaluta controleren",
-    "realDimensionsRequired": "Meet deze afbeelding op, zodat Insignia de drukformaten kent. Gebruik een breedte op het product die je kent, zoals de borstbreedte.",
+    "measureImageOptional": "Optioneel: meet deze afbeelding op om echte drukformaten te zien, hier en op productiebladen.",
+    "measureImageAgain": "Deze afbeelding is gewijzigd nadat je hem had opgemeten. Daarom zie je geen echte drukformaten. Meet hem opnieuw op om ze te zien.",
     "realReviewMethods": "Controleer verwijderde methoden voordat je publiceert.",
     "realKeepMethod": "Methode behouden",
     "realRemoveMethod": "Methode verwijderen",
@@ -430,8 +431,7 @@
       "mediaChanged": "Een productfoto die deze configuratie gebruikt, is in Shopify gewijzigd of verwijderd. Kies opnieuw een foto en publiceer daarna.",
       "requiredMode": "Personalisatie moet verplicht zijn voor dit product.",
       "imageRequired": "Kies een productafbeelding voor elk aanzicht.",
-      "imageDimensionsChanged": "Een productafbeelding heeft in Shopify een ander formaat gekregen. Controleer de uitlijning van het ontwerp en meet de afbeelding opnieuw op.",
-      "calibrationStale": "Een afbeelding is gewijzigd nadat je hem had opgemeten. Meet hem opnieuw op.",
+      "imageDimensionsChanged": "Een productafbeelding heeft in Shopify een ander formaat gekregen. Controleer de uitlijning van het ontwerp.",
       "placementIncomplete": "Kies decoratiemethoden en voeg decoratieformaten toe voor elke decoratieplek.",
       "priceRequired": "Stel een prijs in voor elke methode die je gebruikt.",
       "setupIncomplete": "Voeg ten minste één aanzicht, decoratieplek en methode toe."
@@ -443,7 +443,7 @@
       "blockedUnknown": "Publiceren is op dit moment niet mogelijk voor dit product. Blijft dit gebeuren, neem dan contact op met support via {{email}}."
     },
     "defaultNamesNotice": "Klanten zien de namen van aanzichten en decoratieplekken zoals ze hier staan. Deze hebben nog hun standaardnaam: {{names}}. Je kunt ze hernoemen voordat je publiceert.",
-    "productPhotoRemoved": "Een productfoto die deze configuratie gebruikt, is in Shopify gewijzigd of verwijderd. Kies een nieuwe foto, meet de afbeelding opnieuw op en publiceer. Tot die tijd zien klanten nog de oude foto.",
+    "productPhotoRemoved": "Een productfoto die deze configuratie gebruikt, is in Shopify gewijzigd of verwijderd. Kies een nieuwe foto en publiceer. Tot die tijd zien klanten nog de oude foto.",
     "variantPhotoRemoved": "Een variantfoto die deze configuratie gebruikt, is in Shopify gewijzigd of verwijderd. Kies een nieuwe foto en publiceer. Tot die tijd zien klanten nog de oude foto.",
     "productPhotoReplaced": "Je hebt de foto vervangen die in Shopify was gewijzigd of verwijderd. Publiceer om klanten de nieuwe foto te laten zien.",
     "productNotActive": "Dit product is niet actief in Shopify. Klanten zien het pas als je het daar op Actief zet.",
@@ -579,7 +579,7 @@
     "cancelMeasurement": "Opmeten annuleren",
     "chooseEnd": "Kies het eindpunt van de bekende lengte.",
     "enterKnownLength": "Voer de bekende lengte in centimeters in.",
-    "chooseKnownPoints": "Kies twee punten langs een lengte die je kent.",
+    "chooseKnownPoints": "Kies twee punten langs een lengte die je kent, zoals de borstbreedte.",
     "movementInstructions": "Teken een grens rond het ontwerpgebied. Klanten kunnen het ontwerp daarbinnen verplaatsen.",
     "artworkInstructions": "Teken het maximale ontwerpgebied. Het vorige gebied blijft zichtbaar als referentie.",
     "imageStatus": {

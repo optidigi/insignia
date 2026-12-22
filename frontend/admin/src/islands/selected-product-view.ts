@@ -64,7 +64,7 @@ function eachPhotoOnce(product: PlacementProduct, referenced: ReadonlySet<string
  */
 export function productPhotoRemovedInShopify(view: ConfigView): boolean {
   const setup = view.config?.publishedSetup?.product;
-  return !!setup && removedPhotoStep(view, setup) !== null;
+  return !!setup && removedPhotoIssues(view, setup).length > 0;
 }
 
 /** The photos `product` still lists that are gone from the product in Shopify; none without a complete image list. */
@@ -79,29 +79,30 @@ export function removedPhotoIds(
   );
 }
 
-/** The first view or appearance of `product` that shows such a photo, as the step where another one is chosen. */
-export function removedPhotoStep(
+/** Each view and appearance of `product` that shows such a photo, as the step where another one is chosen. */
+export function removedPhotoIssues(
   config: Pick<ConfigView, 'product'>,
   product: PlacementProduct,
-): PlacementPublicationIssue | null {
+): PlacementPublicationIssue[] {
   const byUrl = new Map(product.images.map((image) => [image.url, image.id]));
   const gone = removedPhotoIds(config, product);
   const removed = (id: string | undefined) => !!id && gone.has(id);
-  const view = product.views.find((item) => removed(byUrl.get(item.imageUrl)));
-  if (view) return { key: `views.${view.id}.imageUrl`, reason: 'image-required', viewId: view.id };
   // A photo kept for an earlier grouping is not shown to anyone.
   const groups = new Set(getVariantPhotoGroups(product).map((group) => group.key));
-  const photo = product.variantPhotos?.assignments.find(
-    (assignment) => groups.has(assignment.groupKey) && removed(assignment.imageId),
-  );
-  return photo
-    ? {
-        key: `variantPhotos.${photo.viewId}.${photo.groupKey}`,
-        reason: 'variant-image-required',
-        viewId: photo.viewId,
-        groupKey: photo.groupKey,
-      }
-    : null;
+  return [
+    ...product.views
+      .filter((view) => removed(byUrl.get(view.imageUrl)))
+      .map((view) => ({ key: `views.${view.id}.imageUrl`, reason: 'image-unavailable' as const, viewId: view.id })),
+    ...(product.variantPhotos?.assignments ?? [])
+      .filter((assignment) => groups.has(assignment.groupKey) && removed(assignment.imageId))
+      .map(({ viewId, groupKey }) => ({
+        // The same appearance can also need its alignment checked; the publish dialog lists both by key.
+        key: `variantPhotos.${viewId}.${groupKey}.removed`,
+        reason: 'image-unavailable' as const,
+        viewId,
+        groupKey,
+      })),
+  ];
 }
 
 /** Project real persisted authoring state. Legacy copied values remain product-owned, never inferred inherited. */
@@ -282,15 +283,12 @@ function projectConfig(view: ConfigView): PlacementProduct {
             prices,
           };
         });
-        const largest = placement.allowedStepIds
-          .map((id) => geometry.steps.find((step) => step.id === id))
-          .find((step) => step?.physicalMm);
         return {
           id: area.id,
           name: draft.labels?.placements?.[area.id] ?? area.id,
           rect: area.rect,
-          widthCm: largest?.physicalMm ? String(largest.physicalMm.width / (10 * largest.widthFraction)) : '',
-          heightCm: largest?.physicalMm ? String(largest.physicalMm.height / (10 * largest.heightFraction)) : '',
+          widthCm: '',
+          heightCm: '',
           methodIds: placement.allowedMethodIds,
           sizes,
           logoLaterAllowed: placement.logoLaterAllowed,

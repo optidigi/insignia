@@ -482,15 +482,15 @@ test('unsupported historical economics and missing contextual facts remain reada
   }
 });
 
-test('a retained publication without required production dimensions stays readable but is not ready for customers', async () => {
+test('a publication without measured sizes is ready for customers and claims none', async () => {
   const f = fixture();
   const step = f.geometry.steps[0];
   assert(step);
   Reflect.deleteProperty(step, 'physicalMm');
   for (const query of ['', '?country=US']) {
     const result = BuyerConfigSchema.parse(await f.service.config(new Request(`https://app.example/config${query}`)));
-    assert.equal(result.ready, false);
-    assert.deepEqual(result.geometry, f.geometry, 'readiness never invents dimensions or rewrites retained geometry');
+    assert.equal(result.ready, true);
+    assert.deepEqual(result.geometry, f.geometry, 'no size is invented');
     assert.equal(result.revisionId, f.config.revisionId);
   }
 });

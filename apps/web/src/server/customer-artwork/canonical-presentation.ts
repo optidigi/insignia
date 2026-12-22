@@ -49,7 +49,7 @@ export function canonicalCustomerArtworkPresentation(input: {
         if (!slot || accepted?.methodId !== slot.methodId || accepted.stepId !== slot.stepId)
           throw Error('CUSTOMER_ARTWORK_PREVIEW_UNAVAILABLE');
         const step = scoped.geometry.steps.find((step) => step.id === slot.stepId);
-        if (!step?.physicalMm) throw Error('CUSTOMER_ARTWORK_PREVIEW_UNAVAILABLE');
+        if (!step) throw Error('CUSTOMER_ARTWORK_PREVIEW_UNAVAILABLE');
         stepBindings.push({ placementId: area.id, sizeId: slot.stepId, stepId: slot.stepId });
         return {
           id: area.id,

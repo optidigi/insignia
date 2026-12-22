@@ -3,7 +3,6 @@ import type { PlacementPublicationIssue } from './selected-product-publication.t
 /** What a publish problem's button opens. `field`: the setting is on the page and is brought into view and focused. */
 export type PublishIssueStep =
   | 'choose-image'
-  | 'measure-image'
   | 'choose-variant-image'
   | 'check-variant-alignment'
   | 'variant-images'
@@ -20,7 +19,6 @@ export function publishIssueStep({ key, reason, groupKey }: PlacementPublication
       : reason === 'variant-alignment-review'
         ? 'check-variant-alignment'
         : 'variant-images';
-  if (key.endsWith('.calibration')) return 'measure-image';
   if (key.endsWith('.imageUrl')) return 'choose-image';
   if (key.endsWith('.placements')) return 'add-placement';
   if (key.endsWith('.methods')) return 'choose-methods';

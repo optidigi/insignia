@@ -60,7 +60,7 @@ export function canonicalDesignerSource(source: BuyerConfig): PublishedDesignerS
         if (!policy?.allowedStepIds.length) unavailable();
         const sizes = policy.allowedStepIds.map((id) => {
           const step = geometry.steps.find((value) => value.id === id);
-          if (!step?.physicalMm) unavailable();
+          if (!step) unavailable();
           stepBindings.push({ placementId: placement.id, sizeId: id, stepId: id });
           return {
             id,

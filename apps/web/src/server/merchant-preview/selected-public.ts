@@ -57,6 +57,7 @@ export function publicSelectedSetup(
       ...(imageUrl &&
       geometryView.image &&
       calibration &&
+      calibration.imageUrl === source.imageUrl &&
       calibration.imageWidth === geometryView.image.width &&
       calibration.imageHeight === geometryView.image.height
         ? { calibration: { ...calibration, imageUrl } }

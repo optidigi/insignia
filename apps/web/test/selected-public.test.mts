@@ -345,6 +345,14 @@ test('a post-publication capture outage exposes unavailable previews while keepi
   assert.deepEqual(f, before);
 });
 
+test('a measurement of an earlier image is not passed off as one of the published image', () => {
+  const f = fixture(),
+    calibration = f.selected.product.views[0]?.calibration;
+  assert(calibration);
+  calibration.imageUrl = 'https://cdn.shopify.com/earlier.jpg';
+  assert.equal(publicSelectedSetup(f.selected, f.geometry, f.urls).product.views[0]?.calibration, undefined);
+});
+
 test('variant-only captures and absent default imagery remain explicit without inventing a shared garment', () => {
   const f = fixture(),
     view = f.geometry.views[0];
