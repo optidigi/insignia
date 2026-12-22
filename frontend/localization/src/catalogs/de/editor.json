@@ -236,7 +236,6 @@
     "addSizeStep": "Veredelungsgröße hinzufügen",
     "removeDecorationSize": "Veredelungsgröße entfernen",
     "productionDimensions": "Produktionsmaße",
-    "optionalDimensionsInMillimetresForTheProductionSheetEnterTheIntendedArtworkSizeManuallyThe": "Optionale Maße in Millimetern für das Produktionsblatt. Geben Sie die vorgesehene Motivgröße manuell ein. Diese Werte kalibrieren oder skalieren die Vorschau nicht. Lassen Sie beide Felder leer, wenn keine Maße festgelegt sind.",
     "trySampleArtwork": "Beispielmotiv ausprobieren",
     "chooseAPrintAreaInThePreviewToEditItsMethodsAndDecorationSizes": "Wählen Sie in der Vorschau eine Veredelungsposition aus, um ihre Verfahren und Veredelungsgrößen zu bearbeiten.",
     "thisViewHasNoPrintAreasAddOneToStartPositioningArtwork": "Diese Ansicht hat noch keine Veredelungspositionen. Fügen Sie eine hinzu, um Motive zu platzieren.",

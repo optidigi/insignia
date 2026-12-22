@@ -472,7 +472,6 @@
     "addSizeStep": "Añadir tamaño",
     "removeDecorationSize": "Eliminar tamaño del diseño",
     "productionDimensions": "Dimensiones de producción",
-    "optionalDimensionsInMillimetresForTheProductionSheetEnterTheIntendedArtworkSizeManuallyThe": "Dimensiones opcionales en milímetros para la hoja de producción. Introduce manualmente el tamaño previsto del diseño. Estos valores no calibran ni cambian el tamaño de la vista previa. Deja ambos campos en blanco si no vas a configurar las dimensiones.",
     "trySampleArtwork": "Probar diseño de ejemplo",
     "chooseAPrintAreaInThePreviewToEditItsMethodsAndDecorationSizes": "Elige una zona de diseño en la vista previa para editar sus técnicas y tamaños de diseño.",
     "thisViewHasNoPrintAreasAddOneToStartPositioningArtwork": "Esta vista no tiene zonas de diseño. Añade una para empezar a posicionar el diseño.",

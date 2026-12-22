@@ -90,13 +90,16 @@ export default function PurchaseItems({ purchase, aside = false }: { purchase: P
               {[...products.entries()].map(([key, lines], index) => {
                 const line = lines[0];
                 if (!line) return null;
-                const productQuantity = lines.reduce((sum, item) => sum + BigInt(item.quantity), 0n);
                 const variantCount = new Set(lines.map((item) => item.variantId)).size;
-                const breakdown = t('orders:items.variantBreakdown', {
+                const refunded = lines.reduce((sum, item) => sum + (item.refundedQuantity ?? 0), 0);
+                const variants = t('orders:items.variantBreakdown', {
                   count: variantCount,
                   formattedVariantCount: number.format(variantCount),
-                  formattedItemCount: formatExactCount(productQuantity, formatLocale).formatted,
+                  formattedItemCount: formatExactCount(remainingTotal(lines), formatLocale).formatted,
                 });
+                const breakdown = refunded
+                  ? `${variants} (${t('orders:items.refundedCount', { formattedCount: number.format(refunded) })})`
+                  : variants;
                 const rows = lines.map((item) => (
                   <s-stack key={item.orderLineId} gap="small-300">
                     {lines.length > 1 && variantLabel(item) && <s-text>{variantLabel(item)}</s-text>}

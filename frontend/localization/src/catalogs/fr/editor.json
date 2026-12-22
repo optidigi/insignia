@@ -237,7 +237,6 @@
     "addSizeStep": "Ajouter une taille",
     "removeDecorationSize": "Supprimer la taille du visuel",
     "productionDimensions": "Dimensions de production",
-    "optionalDimensionsInMillimetresForTheProductionSheetEnterTheIntendedArtworkSizeManuallyThe": "Dimensions facultatives en millimètres pour la fiche de production. Saisissez manuellement la taille prévue du visuel. Ces valeurs ne calibrent pas et ne redimensionnent pas l’aperçu. Laissez les deux champs vides si aucune dimension n’est définie.",
     "trySampleArtwork": "Essayer un visuel d’exemple",
     "chooseAPrintAreaInThePreviewToEditItsMethodsAndDecorationSizes": "Choisissez une zone de personnalisation dans l’aperçu pour modifier ses techniques et ses tailles de visuel.",
     "thisViewHasNoPrintAreasAddOneToStartPositioningArtwork": "Cette vue n’a aucune zone de personnalisation. Ajoutez-en une pour commencer à positionner un visuel.",

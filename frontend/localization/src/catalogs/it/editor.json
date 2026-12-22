@@ -237,7 +237,6 @@
     "addSizeStep": "Aggiungi una dimensione",
     "removeDecorationSize": "Rimuovi la dimensione di decorazione",
     "productionDimensions": "Dimensioni di produzione",
-    "optionalDimensionsInMillimetresForTheProductionSheetEnterTheIntendedArtworkSizeManuallyThe": "Dimensioni facoltative in millimetri per la scheda di produzione. Inserisci manualmente le dimensioni desiderate della grafica. Questi valori non calibrano né ridimensionano l'anteprima. Lascia entrambi i campi vuoti se le dimensioni non sono definite.",
     "trySampleArtwork": "Prova una grafica di esempio",
     "chooseAPrintAreaInThePreviewToEditItsMethodsAndDecorationSizes": "Scegli un'area di decorazione nell'anteprima per modificarne le tecniche e le dimensioni.",
     "thisViewHasNoPrintAreasAddOneToStartPositioningArtwork": "Questa vista non ha aree di decorazione. Aggiungine una per iniziare a posizionare la grafica.",

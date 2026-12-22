@@ -620,7 +620,7 @@ export async function renderProductionSheet(
                 },
               ]
             : []),
-          ...(!artwork.has(placement.id)
+          ...(!artwork.has(placement.id) && !nothingToMake(group.variants)
             ? [{ value: localization.t('exports:productionSheet.pdf.artworkNeeded'), size: 21, weight: 650 }]
             : []),
         ];

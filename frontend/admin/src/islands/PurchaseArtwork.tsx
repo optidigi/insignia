@@ -262,17 +262,19 @@ function Placement({
             <s-stack gap="small-300">
               <s-stack direction="inline" gap="small" alignItems="center">
                 <s-text type="strong">{label}</s-text>
-                <s-badge tone={assetUsable ? 'neutral' : 'caution'} icon={assetUsable ? 'enabled' : 'incomplete'}>
-                  {assetUsable
-                    ? replaced
-                      ? t('orders:purchaseArtwork.placement.status.replaced')
-                      : placement.originalArtwork.kind === 'deferred'
-                        ? t('orders:purchaseArtwork.placement.status.attached')
-                        : t('orders:purchaseArtwork.placement.status.provided')
-                    : retentionExpired
-                      ? t('orders:purchaseArtwork.placement.status.unavailable')
-                      : t('orders:purchaseArtwork.placement.status.needed')}
-                </s-badge>
+                {(assetUsable || !nothingToMake(group.variants)) && (
+                  <s-badge tone={assetUsable ? 'neutral' : 'caution'} icon={assetUsable ? 'enabled' : 'incomplete'}>
+                    {assetUsable
+                      ? replaced
+                        ? t('orders:purchaseArtwork.placement.status.replaced')
+                        : placement.originalArtwork.kind === 'deferred'
+                          ? t('orders:purchaseArtwork.placement.status.attached')
+                          : t('orders:purchaseArtwork.placement.status.provided')
+                      : retentionExpired
+                        ? t('orders:purchaseArtwork.placement.status.unavailable')
+                        : t('orders:purchaseArtwork.placement.status.needed')}
+                  </s-badge>
+                )}
               </s-stack>
               <s-text color="subdued">
                 {group.presentation?.labels.methods?.[placement.methodId] ?? t('orders:summary.methodUnavailable')} ·{' '}
@@ -531,7 +533,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
     purchase.artworkState !== 'ARTWORK_LOCKED' &&
     !purchase.artworkEvents.some((event) => event.kind === 'LOCK')
       ? purchase.groups.flatMap((group) =>
-          Date.parse(group.payloadExpiresAt) > Date.now()
+          Date.parse(group.payloadExpiresAt) > Date.now() && !nothingToMake(group.variants)
             ? group.placements
                 .filter(
                   (placement) =>
@@ -718,7 +720,9 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                     >
                       {paymentStatusLabel(purchase.financialStatus, t)}
                     </s-badge>
-                    {shownArtworkStatus && <ArtworkStatusBadge status={shownArtworkStatus} />}
+                    {shownArtworkStatus && !nothingToMake(purchase.groups.flatMap((group) => group.variants)) && (
+                      <ArtworkStatusBadge status={shownArtworkStatus} />
+                    )}
                     {purchase.isTest === true && <s-badge>{t('orders:badges.test')}</s-badge>}
                     {purchase.cancelledAt && <s-badge>{t('orders:badges.cancelled')}</s-badge>}
                   </s-stack>

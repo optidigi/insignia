@@ -85,6 +85,39 @@ test('the first publish review asks for a wait the editor does not know, before 
   assert.equal(f.mutations.length, 0);
 });
 
+test('when that check fails the publish can still be confirmed, and its refusal says when it can publish', {
+  timeout: 30000,
+}, async (t) => {
+  const readyAt = new Date(Date.now() + 30 * 60_000);
+  const f = await fixture(t);
+  await f.page.route('**/api/admin/products/111/config', (route) => {
+    const action = route.request().method() === 'POST' ? route.request().postDataJSON().action : null;
+    if (action === 'prepare') return route.abort('timedout');
+    if (action !== 'publish') return route.fallback();
+    return route.fulfill({
+      status: 422,
+      json: {
+        kind: 'invalid',
+        code: 'STORE_PREPARING',
+        noEffect: true,
+        readyAt: readyAt.toISOString(),
+        message: 'Your store is getting ready for customization.',
+      },
+    });
+  });
+  await f.open();
+  await publishButton(f.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  const confirm = modal.getByRole('button', { name: 'Publish', exact: true });
+  await confirm.click({ trial: true });
+  assert.equal(await modal.locator('[data-publish-wait]').count(), 0, 'nothing is claimed about a wait');
+  await confirm.click();
+  await modal.waitFor({ state: 'hidden' });
+  const refusal = f.page.locator('[data-refusal-notice]');
+  await refusal.waitFor();
+  assert.ok((await refusal.innerText()).includes(`You can publish again from ${time(readyAt)}.`));
+});
+
 test('the editor shows no setup notice once the wait has passed or when the store is ready', {
   timeout: 30000,
 }, async (t) => {

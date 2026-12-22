@@ -1192,7 +1192,6 @@
     "addSizeStep": "Decoratieformaat toevoegen",
     "removeDecorationSize": "Decoratieformaat verwijderen",
     "productionDimensions": "Productieafmetingen",
-    "optionalDimensionsInMillimetresForTheProductionSheetEnterTheIntendedArtworkSizeManuallyThe": "Optionele afmetingen in millimeters voor het productieblad. Voer de bedoelde afmetingen van het ontwerp handmatig in. Deze waarden stellen het voorbeeld niet op schaal in en wijzigen het formaat niet. Laat beide velden leeg als er geen afmetingen zijn ingesteld.",
     "trySampleArtwork": "Voorbeeldontwerp proberen",
     "chooseAPrintAreaInThePreviewToEditItsMethodsAndDecorationSizes": "Kies een decoratieplek in het voorbeeld om de methoden en decoratieformaten ervan te bewerken.",
     "thisViewHasNoPrintAreasAddOneToStartPositioningArtwork": "Dit aanzicht heeft nog geen decoratieplekken. Voeg er een toe om een ontwerp te kunnen positioneren.",

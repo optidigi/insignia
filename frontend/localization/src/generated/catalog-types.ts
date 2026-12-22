@@ -475,7 +475,6 @@ export interface AdminMessageTable {
   'editor:merchantConfigEditor.openStorefrontSetup': object;
   'editor:merchantConfigEditor.openViewNameAndImageThenUseTheSelectedProductImageToPreviewThisView': object;
   'editor:merchantConfigEditor.optional': object;
-  'editor:merchantConfigEditor.optionalDimensionsInMillimetresForTheProductionSheetEnterTheIntendedArtworkSizeManuallyThe': object;
   'editor:merchantConfigEditor.placement': object;
   'editor:merchantConfigEditor.positionOnPreview': object;
   'editor:merchantConfigEditor.positionSetsTheCenterOfThePrintAreaMeasuredFromTheLeftAndTopOfTheImageWidthAndHeightSetIts': object;

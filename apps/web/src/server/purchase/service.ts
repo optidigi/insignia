@@ -67,7 +67,10 @@ export function createPurchaseServices(input: {
   ): Promise<PurchaseView> {
     const lines = purchase.bindings.flatMap((b) => b.lines.map(({ lineIndex, ...line }) => line));
     const refunded = new Map<string, number>();
-    for (const { lineId, quantity } of purchase.refunds.flatMap((refund) => refund.lines))
+    // Not on the list, which shows no counts, nor when the order no longer matches what was recorded: a unit added
+    // later and refunded would then count as one that was recorded.
+    const counted = options?.deferArtworkAuthorization || purchase.observations[0]?.exception ? [] : purchase.refunds;
+    for (const { lineId, quantity } of counted.flatMap((refund) => refund.lines))
       refunded.set(lineId, (refunded.get(lineId) ?? 0) + quantity);
     const refundedOf = (line: { orderLineId: string; quantity: number }) =>
       Math.min(line.quantity, refunded.get(line.orderLineId) ?? 0);

@@ -559,7 +559,7 @@ Use Shopify App Pricing authoritative subscription state through the isolated ad
 
 Per-order original artwork downloads and per-order production sheets are on every plan. Free stays as wide as it is now (owner decision, 11 December 2026).
 
-The order page and the production sheet count only what is left to make: ordered quantity minus the units Shopify refunded or removed, stated per line and per variant. A line or design with nothing left is marked as not to be made; paid amounts and fees stay those of the order. Artwork downloads keep every design. In the ZIP, one logo used on several placements of a design is one file that names each of them. The sheet states the logo's own print size next to the maximum artwork area when the design has a measurement.
+The order page and the production sheet count only what is left to make: ordered quantity minus the units Shopify refunded or removed, stated per line and per variant. An order under review shows no such counts, because its recorded quantities no longer match Shopify; the orders list never does. A line or design with nothing left is marked as not to be made and asks for no artwork; paid amounts and fees stay those of the order. Artwork downloads keep every design. In the ZIP, one logo used on several placements of a design is one file that names each of them. The sheet states the logo's own print size next to the maximum artwork area when the design has a measurement.
 
 Pro's setup copying and batch exports are conveniences gated in the admin UI only. Copying writes through the ordinary draft save, and batch exports loop over the per-order endpoints. Both sit outside the server-enforcement rule below, which covers publication, new offers, acceptance and renewal.
 

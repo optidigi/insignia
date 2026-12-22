@@ -419,6 +419,49 @@ test('each line and the design it belongs to say how many refunds took off, neve
   );
 });
 
+test('refund counts stay off the orders list and off an order that no longer matches what was recorded', async () => {
+  const source = pricedBinding();
+  const lines = wholeSet(source);
+  const observation = (exception: string | null) => ({
+    sourceUpdatedAt: '2026-10-02T10:00:00.000Z',
+    observedAt: '2026-10-02T10:00:00.000Z',
+    financialStatus: 'PARTIALLY_REFUNDED',
+    cancelledAt: null,
+    exception,
+  });
+  const order = (exception: string | null): Partial<PurchaseRecord> => ({
+    currency: 'EUR',
+    observations: [observation(exception)] as never,
+    refunds: [
+      {
+        refundId: 'gid://shopify/Refund/1',
+        occurredAt: '2026-10-02T10:00:00.000Z',
+        currency: 'EUR',
+        amountMinor: '100',
+        lines: [{ lineId: required(lines[0]).orderLineId, quantity: 1, amountMinor: '100' }],
+      },
+    ],
+  });
+  const counted = (result: unknown) => JSON.stringify(result).includes('refundedQuantity');
+  assert.equal(counted(await view([binding(source, lines)], order(null))), true);
+  assert.equal(counted(await view([binding(source, lines)], order('UNSUPPORTED_ORDER_EDIT'))), false);
+
+  const record = purchaseRecord({ shopId: 'shop', bindings: [binding(source, lines)], ...order(null) });
+  const services = createPurchaseServices({
+    core: coreFixture({
+      purchases: {
+        listPage: async () => ({ purchases: [record], nextCursor: null }),
+        getAuthorizedArtworkExpirations: async () => new Map(),
+      },
+    }),
+    appOrigin: 'https://insignia.example',
+    authenticate: async () => actor,
+  });
+  const { items } = await services.list(actor, { limit: 10, before: null });
+  assert.equal(items.length, 1);
+  assert.equal(counted(items), false, 'an open tab with the older, strict list contract keeps reading the list');
+});
+
 test('unverifiable line mapping keeps the accepted vectors rather than inventing a production quantity', async () => {
   const source = pricedBinding();
   const lines = wholeSet(source);

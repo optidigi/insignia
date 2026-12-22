@@ -236,7 +236,6 @@
     "addSizeStep": "Add size step",
     "removeDecorationSize": "Remove decoration size",
     "productionDimensions": "Production dimensions",
-    "optionalDimensionsInMillimetresForTheProductionSheetEnterTheIntendedArtworkSizeManuallyThe": "Optional dimensions in millimetres for the production sheet. Enter the intended artwork size manually. These values do not calibrate or resize the preview. Leave both blank if dimensions are not configured.",
     "trySampleArtwork": "Try sample artwork",
     "chooseAPrintAreaInThePreviewToEditItsMethodsAndDecorationSizes": "Choose a print area in the preview to edit its methods and decoration sizes.",
     "thisViewHasNoPrintAreasAddOneToStartPositioningArtwork": "This view has no print areas. Add one to start positioning artwork.",

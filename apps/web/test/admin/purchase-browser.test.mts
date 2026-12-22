@@ -1117,6 +1117,57 @@ test('refunded items are marked and left out of what is still to make, on the or
   assert.ok(!archive.includes('PENDING'));
 });
 
+test('a fully refunded design without artwork asks for none, and a folded product counts what is left', {
+  timeout: 20000,
+}, async (t) => {
+  const { page, base } = await fixture(t);
+  const current = view();
+  const line = required(current.lines[0]);
+  const group = required(current.groups[0]);
+  current.lines = ['11', '12', '13', '14'].map((variantId, index) => ({
+    ...line,
+    orderLineId: `line${index}`,
+    variantId,
+    quantity: 2,
+    ...(index < 2 && { refundedQuantity: 2 }),
+  }));
+  const [refunded, left] = [current.lines.slice(0, 2), current.lines.slice(2)].map((lines) =>
+    lines.map(({ variantId, quantity, refundedQuantity }) => ({
+      variantId,
+      quantity,
+      ...(refundedQuantity && { refundedQuantity }),
+    })),
+  );
+  const missing = group.placements.map((placement) => ({ ...placement, currentAssetId: null, currentExpiresAt: null }));
+  current.groups = [
+    { ...group, index: 0, variants: required(refunded), placements: missing },
+    { ...group, index: 1, variants: required(left), placements: missing },
+  ];
+  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
+  await page.goto(`${base}/admin/orders/${id}`);
+  await page.getByText('4 variants · 4 items (4 refunded or removed)').first().waitFor();
+  assert.equal(await page.locator('.purchase-placement').count(), 2 * missing.length);
+  assert.equal(
+    await page.locator('.purchase-placement s-badge').count(),
+    missing.length,
+    'only the design still to be made asks for artwork',
+  );
+  assert.equal((await page.getByText('Artwork needed', { exact: true }).filter({ visible: true }).count()) > 0, true);
+
+  current.groups = [required(current.groups[0])];
+  current.lines = current.lines.slice(0, 2);
+  await page.reload();
+  await page.getByText('Refunded or removed: don’t make', { exact: true }).first().waitFor();
+  assert.equal(
+    await page
+      .getByText(/artwork needed/i)
+      .filter({ visible: true })
+      .count(),
+    0,
+  );
+  assert.equal(await page.locator('.purchase-placement s-badge').count(), 0);
+});
+
 test('merchant requests independent reconciliation without claiming current facts changed', {
   timeout: 20000,
 }, async (t) => {

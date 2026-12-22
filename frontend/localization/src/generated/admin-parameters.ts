@@ -493,8 +493,6 @@ export const adminParameterContracts = {
   'editor:merchantConfigEditor.openStorefrontSetup': {},
   'editor:merchantConfigEditor.openViewNameAndImageThenUseTheSelectedProductImageToPreviewThisView': {},
   'editor:merchantConfigEditor.optional': {},
-  'editor:merchantConfigEditor.optionalDimensionsInMillimetresForTheProductionSheetEnterTheIntendedArtworkSizeManuallyThe':
-    {},
   'editor:merchantConfigEditor.placement': {},
   'editor:merchantConfigEditor.positionOnPreview': {},
   'editor:merchantConfigEditor.positionSetsTheCenterOfThePrintAreaMeasuredFromTheLeftAndTopOfTheImageWidthAndHeightSetIts':
