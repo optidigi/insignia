@@ -51,7 +51,14 @@ const context = {
   marketId: '42',
   validThroughDay: 20802,
 };
-const specs: { name: string; ordinaryLines: number; variants: string[]; units: string[]; bases?: string[] }[] = [
+const specs: {
+  name: string;
+  ordinaryLines: number;
+  variants: string[];
+  units: string[];
+  bases?: string[];
+  companyLocationId?: string;
+}[] = [
   { name: 'one_line', ordinaryLines: 0, variants: ['101'], units: ['1999'] },
   { name: 'two_lines', ordinaryLines: 0, variants: ['9007199254740993', '9007199254740994'], units: ['3033', '3034'] },
   // Two designs on one variant are two records with different indices.
@@ -96,6 +103,15 @@ const specs: { name: string; ordinaryLines: number; variants: string[]; units: s
     units: Array.from({ length: 32 }, (_, i) => String(2000 + i)),
     bases: Array.from({ length: 32 }, (_, i) => String(1500 + i)),
   },
+  // flags = 3: a company's own prices, for one Shopify B2B location.
+  {
+    name: 'company_two_lines',
+    ordinaryLines: 1,
+    variants: ['501', '502'],
+    units: ['54000', '4500'],
+    bases: ['50000', '4000'],
+    companyLocationId: '5210341642',
+  },
 ];
 type VectorCase = {
   name: string;
@@ -121,6 +137,7 @@ for (const [i, spec] of specs.entries()) {
   }));
   const claims: HeaderV3Claims = {
     ...context,
+    ...(spec.companyLocationId && { companyLocationId: spec.companyLocationId }),
     quoteHex: `${(i + 1).toString(16).padStart(8, '0')}000040008000000000000001`,
     setHex: `${(i + 1).toString(16).padStart(8, '0')}000040008000000000000002`,
   };
@@ -177,6 +194,7 @@ paddingClaim[tailStart] = 5; // n=5 has padding slots 5..7.
 const otherSet = must(cases.find((c) => c.name === 'three_lines_shared_variant'));
 const withBase = must(cases.find((c) => c.name === 'base_five_lines'));
 const oneWithBase = must(cases.find((c) => c.name === 'base_one_line'));
+const company = must(cases.find((c) => c.name === 'company_two_lines'));
 /** The flag flipped and re-signed with the real key, with a record rebuilt to the length the new flag asks for. */
 function reflagged(c: VectorCase, index: number, flags: number): string {
   const b = raw(resigned(c, index, (h) => (h[5] = flags)));
@@ -341,9 +359,20 @@ const negatives = [
       line(
         withBase,
         0,
-        resigned(withBase, 0, (h) => (h[5] = 3)),
+        resigned(withBase, 0, (h) => (h[5] = 5)),
       ),
     ],
+  },
+  // The flag only says how to read the place, so without a new signature it can't turn one kind of set into the other.
+  {
+    name: 'company_flag_added_unsigned',
+    rust: 'Context',
+    lines: [line(withBase, 0, mutate(must(withBase.carriers[0]), 5, 2))],
+  },
+  {
+    name: 'company_flag_cleared_unsigned',
+    rust: 'Signature',
+    lines: [line(company, 0, mutate(must(company.carriers[0]), 5, 2))],
   },
   {
     name: 'forged_base_in_record',
@@ -579,7 +608,7 @@ const splits = [
   },
 ];
 
-// Another country in the signed currency. `transform` and `validation` say whether each Function accepts the cart.
+// Another country or company location in the signed currency. `transform` and `validation` say whether each Function accepts the cart.
 // Transform observes the garment's own price there, Validation the price Transform left on the line. A set without a
 // base price (flags = 0) stays bound to its signed country and Market.
 const priced = (c: VectorCase, index: number, garment: string, charged = must(c.records[index]).unitMinor) => {
@@ -590,6 +619,8 @@ const base = (c: VectorCase, index: number) => must(must(c.records[index]).baseM
 const elsewhere = { country: 'FR', marketId: '43' };
 const signedPlace = { country: context.country, marketId: context.marketId };
 const allWithBase = withBase.records.map((r) => priced(withBase, r.index, base(withBase, r.index)));
+const atCompany = { companyLocationId: company.header.marketId };
+const companyLines = company.records.map((r) => priced(company, r.index, base(company, r.index)));
 const countries = [
   { name: 'same_base', ...elsewhere, transform: true, validation: true, lines: allWithBase },
   {
@@ -649,6 +680,59 @@ const countries = [
     name: 'plain_records_other_market',
     ...signedPlace,
     marketId: '43',
+    transform: false,
+    validation: false,
+    lines: [priced(five, 0, '100')],
+  },
+  // A company's set serves only a buyer at its location, and only such a set serves a company.
+  { name: 'company', ...signedPlace, ...atCompany, transform: true, validation: true, lines: companyLines },
+  {
+    name: 'company_other_country_same_base',
+    ...elsewhere,
+    ...atCompany,
+    transform: true,
+    validation: true,
+    lines: companyLines,
+  },
+  {
+    name: 'company_other_country_other_base',
+    ...elsewhere,
+    ...atCompany,
+    transform: false,
+    validation: false,
+    lines: [priced(company, 0, '51000', '51000')],
+  },
+  { name: 'company_set_without_company', ...signedPlace, transform: false, validation: false, lines: companyLines },
+  {
+    // The garment costs the signed unit price at the other location, so no price shows that Transform refused.
+    name: 'company_set_at_another_location',
+    ...signedPlace,
+    companyLocationId: '5210341643',
+    transform: false,
+    validation: false,
+    lines: [priced(company, 0, '54000', '54000')],
+  },
+  {
+    name: 'base_set_for_a_company',
+    ...signedPlace,
+    ...atCompany,
+    transform: false,
+    validation: false,
+    lines: allWithBase,
+  },
+  {
+    // The company location has the number of the signed Market.
+    name: 'base_set_for_a_company_numbered_as_its_market',
+    ...signedPlace,
+    companyLocationId: signedPlace.marketId,
+    transform: false,
+    validation: false,
+    lines: allWithBase,
+  },
+  {
+    name: 'plain_records_for_a_company',
+    ...signedPlace,
+    ...atCompany,
     transform: false,
     validation: false,
     lines: [priced(five, 0, '100')],

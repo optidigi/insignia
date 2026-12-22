@@ -47,12 +47,25 @@ fn expected<'a>(c: &'a Context, day: u32) -> ExpectedContext<'a> {
         currency: *b"EUR",
         country: *b"DE",
         market: 42,
+        company_location: None,
         current_day: day,
         max_buckets: 32,
         max_physical_quantity: 10_000,
         allow_no_market: false,
         keys: &c.keys,
     }
+}
+
+/// The same buyer, at the company location when the vector names one.
+fn expected_for<'a>(c: &'a Context, day: u32, case: &Value) -> ExpectedContext<'a> {
+    let mut e = expected(c, day);
+    e.company_location = if case["header"]["flags"] == 3 {
+        case["header"]["marketId"].as_str()
+    } else {
+        case["companyLocationId"].as_str()
+    }
+    .map(|id| id.parse().unwrap());
+    e
 }
 
 fn line<'a>(case: &'a Value, index: usize, quantity: u32) -> CartLineV3<'a> {
@@ -140,7 +153,8 @@ fn every_line_verifies_alone_in_any_subset_order_and_quantity() {
     for case in v["cases"].as_array().unwrap() {
         let n = case["records"].as_array().unwrap().len();
         let all: Vec<CartLineV3<'_>> = (0..n).map(|i| line(case, i, 1)).collect();
-        let verified = verify_lines_v3(&all, &expected(&c, 20800), Stage::Validation).unwrap();
+        let verified =
+            verify_lines_v3(&all, &expected_for(&c, 20800, case), Stage::Validation).unwrap();
         assert_eq!(verified.claims.len(), n);
         for i in 0..n {
             // Each line alone, at a quantity the issuer never saw (u64::MAX units only fit once).
@@ -151,7 +165,7 @@ fn every_line_verifies_alone_in_any_subset_order_and_quantity() {
             };
             let one = verify_lines_v3(
                 &[line(case, i, quantity)],
-                &expected(&c, 20802),
+                &expected_for(&c, 20802, case),
                 Stage::Validation,
             )
             .unwrap();
@@ -159,7 +173,8 @@ fn every_line_verifies_alone_in_any_subset_order_and_quantity() {
         }
         let reversed: Vec<CartLineV3<'_>> =
             (0..n).rev().step_by(2).map(|i| line(case, i, 1)).collect();
-        let subset = verify_lines_v3(&reversed, &expected(&c, 20801), Stage::Transform).unwrap();
+        let subset =
+            verify_lines_v3(&reversed, &expected_for(&c, 20801, case), Stage::Transform).unwrap();
         assert_eq!(subset.claims.len(), reversed.len());
         assert_eq!(subset.set.to_vec(), hex(&case["header"]["setHex"]));
     }
@@ -355,7 +370,7 @@ fn shared_country_vectors_follow_the_base_price_rule_in_each_function() {
     assert!(countries.len() >= 9);
     for case in countries {
         let name = case["name"].as_str().unwrap();
-        let mut e = expected(&c, 20800);
+        let mut e = expected_for(&c, 20800, case);
         e.country = case["country"]
             .as_str()
             .unwrap()

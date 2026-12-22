@@ -23,11 +23,11 @@ export type FunctionLine = Record<string, unknown> & {
     subtotalAmount?: { currencyCode: string; amount?: string };
   };
   sellingPlanAllocation: null | { sellingPlan: { id: string } };
-  merchandise: { __typename: string; id: string; product: { id: string; policy: Attribute; registration: Attribute } };
+  merchandise: { __typename: string; id: string; product: { policy: Attribute; registration: Attribute } };
 };
 export type FunctionInput = Record<string, unknown> & {
   /** `purchasingCompany` is set when a Shopify B2B customer buys for a company. */
-  cart: { buyerIdentity: null | { purchasingCompany: null | { __typename: string } }; lines: FunctionLine[] };
+  cart: { buyerIdentity: null | { purchasingCompany: null | { location: { id: string } } }; lines: FunctionLine[] };
   localization: { country: { isoCode: string }; market: { id: string }; language?: { isoCode: string } };
   shop: { localTime: { date: string }; publicConfig: { value: string } };
   buyerJourney?: { step: string };
@@ -89,6 +89,11 @@ export function fileHash(path: string): string {
     closeSync(fd);
   }
 }
+/** The buyer of a set: a Shopify B2B customer at the location that a company's set signs. */
+export const buyerOf = (companyLocationId?: string): FunctionInput['cart']['buyerIdentity'] => ({
+  purchasingCompany:
+    companyLocationId === undefined ? null : { location: { id: `gid://shopify/CompanyLocation/${companyLocationId}` } },
+});
 /** Match the compact ASCII JSON used by the historical local replay receipts. */
 export function compact(value: unknown): Buffer {
   return Buffer.from(
@@ -111,7 +116,9 @@ export function decodeInput(value: unknown): FunctionInput {
       ...cart,
       buyerIdentity: {
         purchasingCompany:
-          buyer.purchasingCompany === null ? null : { __typename: text(record(buyer.purchasingCompany).__typename) },
+          buyer.purchasingCompany === null
+            ? null
+            : { location: { id: text(record(record(buyer.purchasingCompany).location).id) } },
       },
       lines: array(cart.lines).map((value) => {
         const line = record(value),
@@ -141,7 +148,6 @@ export function decodeInput(value: unknown): FunctionInput {
             id: text(merchandise.id),
             product: {
               ...product,
-              id: text(product.id),
               policy: attribute(product.policy),
               registration: attribute(product.registration),
             },

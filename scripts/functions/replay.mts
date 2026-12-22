@@ -5,6 +5,7 @@ import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   array,
+  buyerOf,
   compact,
   evidence,
   type FunctionInput,
@@ -132,9 +133,9 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
     const altered = structuredClone(valid);
     required(altered.cart.lines[1]).line = { value: 'bad' };
     check(`altered-${label}`, altered, rejected);
-    // A Shopify B2B customer buys for a company: the signed price is not the company's price (#1228).
+    // A Shopify B2B customer buys for a company: this signed price is not the company's (#1228).
     const company = structuredClone(valid);
-    company.cart.buyerIdentity = { purchasingCompany: { __typename: 'PurchasingCompany' } };
+    company.cart.buyerIdentity = buyerOf('1');
     check(`company-buyer-${label}`, company, rejected);
     const companyPlain = structuredClone(company);
     for (const line of companyPlain.cart.lines) {
@@ -172,10 +173,13 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
   if (transform) cost.amountPerQuantity.amount = '25.01';
   else required(cost.subtotalAmount).amount = '25.01';
   check('other-country-other-garment-price', otherPrice, rejected);
-  // The heaviest cart a store can have: another country, only Insignia products and the two keys of a rotation.
+  // The heaviest cart a store can have: a company buyer, another country, only Insignia products and the two keys of a rotation.
   // Its signed lines carry the longest label, which so many lines no longer get at checkout.
   const heaviest = fixture(target, '32-signed-168-managed');
   check('32-plus-168-managed', heaviest, transform ? 32 : 0);
+  const otherLocation = structuredClone(heaviest);
+  otherLocation.cart.buyerIdentity = buyerOf('1');
+  check('32-plus-168-managed-other-company-location', otherLocation, rejected);
   // The most lines that do get one.
   const labelled = structuredClone(heaviest),
     ordinary = required(labelled.cart.lines[199]);

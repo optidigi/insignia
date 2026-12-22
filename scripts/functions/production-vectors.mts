@@ -6,10 +6,11 @@ import { fileURLToPath } from 'node:url';
 import accepted from '../../packages/cart-authorization/fixtures/accepted-quote-example.json' with { type: 'json' };
 import vectors from '../../packages/cart-authorization/fixtures/cart-line-v3.json' with { type: 'json' };
 import persisted from '../../packages/cart-authorization/fixtures/persisted-negative-vector.json' with { type: 'json' };
-import { PREFIX_V3_CHARS } from '../../packages/cart-authorization/src/line-v3.ts';
+import { COMPANY_FLAGS_V3, PREFIX_V3_CHARS } from '../../packages/cart-authorization/src/line-v3.ts';
 import { calculatedQueryCost } from './query-cost.mts';
 import {
   array,
+  buyerOf,
   compact,
   type FunctionInput,
   fixture,
@@ -47,6 +48,7 @@ export function makeInput(target: Target, entry: ReplayCase): FunctionInput {
   input.shop.localTime.date = '2026-12-13';
   input.localization.country.isoCode = header.country;
   input.localization.market.id = `gid://shopify/Market/${header.marketId}`;
+  input.cart.buyerIdentity = buyerOf(header.flags === COMPANY_FLAGS_V3 ? header.marketId : undefined);
   const model = required(input.cart.lines[0]);
   input.cart.lines = [];
   assert.equal(entry.records.length, entry.carriers.length, 'Complete carrier vector required');
@@ -59,7 +61,6 @@ export function makeInput(target: Target, entry: ReplayCase): FunctionInput {
     line.legacy = null;
     line.quantity = quantity;
     line.merchandise.id = `gid://shopify/ProductVariant/${record.variantId}`;
-    line.merchandise.product.id = `gid://shopify/Product/${42 + (index % 3)}`;
     line.merchandise.product.policy = { value: `${header.generationHex}:1:required` };
     line.merchandise.product.registration = { value: `${header.generationHex}:1:ready` };
     line.cost.subtotalAmount ??= { currencyCode: header.currency };
@@ -336,7 +337,7 @@ export function productionVectors(runner: string) {
         priced ? entry : undefined,
       );
     }
-  // Another country in the signed currency: Transform sees the garment's own price there, Validation the charged one.
+  // Another country or company location in the signed currency: Transform sees the garment's own price there, Validation the charged one.
   for (const target of TARGETS)
     for (const country of vectors.countries) {
       const entry: ReplayCase = required(
@@ -346,6 +347,7 @@ export function productionVectors(runner: string) {
         model = required(input.cart.lines[0]);
       input.localization.country.isoCode = country.country;
       input.localization.market.id = `gid://shopify/Market/${country.marketId}`;
+      input.cart.buyerIdentity = buyerOf('companyLocationId' in country ? country.companyLocationId : undefined);
       input.cart.lines = country.lines.map((line, index) => {
         const next = structuredClone(model);
         next.id = `gid://shopify/CartLine/${index + 1}`;

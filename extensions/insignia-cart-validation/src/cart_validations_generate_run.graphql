@@ -1,7 +1,7 @@
 query Input {
   buyerJourney { step }
   cart {
-    buyerIdentity { purchasingCompany { __typename } }
+    buyerIdentity { purchasingCompany { location { id } } }
     lines {
       id
       quantity
@@ -17,7 +17,6 @@ query Input {
         ... on ProductVariant {
           id
           product {
-            id
             registration: metafield(key: "insignia_registration_v2") { value }
             policy: metafield(key: "insignia_policy_v2") { value }
           }

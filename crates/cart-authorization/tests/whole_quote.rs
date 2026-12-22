@@ -91,6 +91,7 @@ fn expected<'a>(keys: &'a [VerificationKey]) -> ExpectedContext<'a> {
         currency: *b"EUR",
         country: *b"DE",
         market: 42,
+        company_location: None,
         current_day: 20803,
         max_buckets: 64,
         max_physical_quantity: 10000,

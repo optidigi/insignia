@@ -1,7 +1,7 @@
 //! Cart-line authorization v3 (exact layout: docs/architecture/CART-LINE-V3.md).
 //!
 //! One Ed25519 signature per issuance covers a 113-byte header that commits to a Merkle root of
-//! per-line records (index, real variant, unit price and, with flags = 1, the garment's own unit price). Each customized cart line carries the shared
+//! per-line records (index, real variant, unit price and, unless flags = 0, the garment's own unit price). Each customized cart line carries the shared
 //! 236-character signed prefix, its own record and its inclusion proof. Quantity is not signed.
 //! A cart holds at most one set: the signature is verified once per cart and every line is checked
 //! against the same prefix and root. Checkout may split one signed line into several cart lines
@@ -62,8 +62,10 @@ pub const fn depth_for_count(count: u8) -> u8 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HeaderV3 {
     pub raw: [u8; HEADER_V3_LEN],
-    /// flags = 1: every record signs the garment's own unit price too.
+    /// flags = 1 or 3: every record signs the garment's own unit price too.
     pub signs_base: bool,
+    /// flags = 3: the set holds a company's own prices, and `market` is that company's location ID.
+    pub company: bool,
     pub key_id: u16,
     pub generation: [u8; 16],
     pub epoch: u32,
@@ -134,7 +136,7 @@ pub fn decode_prefix_v3(value: &[u8]) -> Result<PrefixV3, Error> {
     let mut raw = [0u8; PREFIX_V3_LEN];
     canonical_into(value, &mut raw)?;
     let h: [u8; HEADER_V3_LEN] = raw[..HEADER_V3_LEN].try_into().unwrap();
-    if &h[..4] != b"ISG3" || h[4] != 3 || h[5] > 1 || h[112] != 0 {
+    if &h[..4] != b"ISG3" || h[4] != 3 || !matches!(h[5], 0 | 1 | 3) || h[112] != 0 {
         return Err(Error::Header);
     }
     let count = h[60];
@@ -152,7 +154,8 @@ pub fn decode_prefix_v3(value: &[u8]) -> Result<PrefixV3, Error> {
     Ok(PrefixV3 {
         header: HeaderV3 {
             raw: h,
-            signs_base: h[5] == 1,
+            signs_base: h[5] != 0,
+            company: h[5] == 3,
             key_id: u16::from_be_bytes(h[6..8].try_into().unwrap()),
             generation: h[8..24].try_into().unwrap(),
             epoch: u32::from_be_bytes(h[24..28].try_into().unwrap()),
@@ -344,9 +347,12 @@ pub struct VerifiedLinesV3 {
 /// and the observed price: Validation always requires the signed unit price.
 ///
 /// The currency is always the signed one. A set without base prices (flags = 0) is also bound to its
-/// country and Market. A set with base prices (flags = 1) serves another country: there Transform
+/// country and Market. A set with base prices serves another country: there Transform
 /// requires every garment to cost its signed base price, so the signed unit price is right there too.
 /// Validation can't see the garment's price any more and relies on the signed unit price alone.
+///
+/// A company's prices (flags = 3) hold only for a buyer at the signed company location, and every other
+/// set only for a buyer without a company. Shopify names the location, so no price has to tell them apart.
 ///
 /// A split signed line repeats its index: every
 /// part must carry the byte-identical carrier (so the same signed variant) and pass every per-line
@@ -377,6 +383,7 @@ pub fn verify_lines_v3(
     if h.generation != expected.generation
         || h.epoch != expected.epoch
         || h.currency != expected.currency
+        || h.company.then_some(h.market) != expected.company_location
         || !h.signs_base
             && (other_country
                 || h.market != expected.market

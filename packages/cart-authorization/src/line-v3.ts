@@ -17,8 +17,10 @@ export const SIGNATURE_BYTES = 64;
 export const PREFIX_V3_BYTES = HEADER_V3_BYTES + SIGNATURE_BYTES;
 /** 177 bytes is a multiple of 3, so the prefix is an exact, padding-free 236-character string. */
 export const PREFIX_V3_CHARS = 236;
-/** Header flag bit 0: every record also signs the garment's own unit price (`baseMinor`). No other flag exists. */
-export const BASE_PRICE_FLAG_V3 = 1;
+/** Header flags: bit 0 says that every record also signs the garment's own unit price (`baseMinor`). Bit 1, only beside
+ * bit 0, that these are a company's own prices and that `marketId` holds its Shopify B2B location. */
+const BASE_PRICE_FLAGS_V3 = 1;
+export const COMPANY_FLAGS_V3 = 3;
 const RECORD_V3_BYTES = 17;
 const RECORD_WITH_BASE_V3_BYTES = 25;
 export const HASH_BYTES = 32;
@@ -29,7 +31,7 @@ const U32 = 0xffffffff;
 const U64 = (1n << 64n) - 1n;
 
 export interface HeaderV3 {
-  /** 0, or `BASE_PRICE_FLAG_V3`: it fixes the record length and how checkout treats another country. */
+  /** 0, 1 or `COMPANY_FLAGS_V3`: they fix the record length, whom the set serves and how checkout treats another country. */
   flags: number;
   keyId: number;
   generationHex: string;
@@ -40,6 +42,7 @@ export interface HeaderV3 {
   currency: string;
   exponent: number;
   country: string;
+  /** The Market, or in a company's set the company location. */
   marketId: string;
   validThroughDay: number;
   rootHex: string;
@@ -49,7 +52,7 @@ export interface LineRecordV3 {
   index: number;
   variantId: string;
   unitMinor: string;
-  /** Shopify's own unit price in the signed currency, without the customization. Present exactly when flags = 1. */
+  /** Shopify's own unit price in the signed currency, without the customization. Present unless flags = 0. */
   baseMinor?: string;
 }
 export interface LineCarrierV3 {
@@ -85,11 +88,20 @@ export function depthForCount(count: number): number {
   return depth;
 }
 function recordBytes(flags: number): number {
-  if (flags !== 0 && flags !== BASE_PRICE_FLAG_V3) throw new Error('unknown v3 flags');
-  return flags === BASE_PRICE_FLAG_V3 ? RECORD_WITH_BASE_V3_BYTES : RECORD_V3_BYTES;
+  if (![0, BASE_PRICE_FLAGS_V3, COMPANY_FLAGS_V3].includes(flags)) throw new Error('unknown v3 flags');
+  return flags === 0 ? RECORD_V3_BYTES : RECORD_WITH_BASE_V3_BYTES;
 }
-function flagsOf(record: LineRecordV3): number {
-  return record.baseMinor === undefined ? 0 : BASE_PRICE_FLAG_V3;
+const signsBase = (record: LineRecordV3) => record.baseMinor !== undefined;
+/** Whether a set was signed for this country and Market or, for a company, this country and company location. */
+export function signedForV3(
+  header: { flags?: number; country: string; marketId: string },
+  context: { country: string; marketId: string; companyLocationId?: string },
+): boolean {
+  return (
+    header.country === context.country &&
+    (header.flags === COMPANY_FLAGS_V3) === (context.companyLocationId !== undefined) &&
+    header.marketId === (context.companyLocationId ?? context.marketId)
+  );
 }
 export function carrierBytes(depth: number, flags: number): number {
   unsigned(depth, MAX_DEPTH_V3, 'depth');
@@ -170,7 +182,7 @@ export function decodeHeaderV3(raw: Uint8Array): HeaderV3 {
 }
 export function encodeRecordV3(r: LineRecordV3): Buffer {
   checkRecord(r);
-  const b = Buffer.alloc(recordBytes(flagsOf(r)));
+  const b = Buffer.alloc(signsBase(r) ? RECORD_WITH_BASE_V3_BYTES : RECORD_V3_BYTES);
   b[0] = r.index;
   b.writeBigUInt64BE(decimalU64(r.variantId, 'variant'), 1);
   b.writeBigUInt64BE(decimalU64(r.unitMinor, 'unit minor'), 9);
@@ -212,7 +224,8 @@ function completeRecords(records: readonly LineRecordV3[]): void {
   for (const [i, r] of records.entries()) {
     checkRecord(r, records.length);
     if (r.index !== i) throw new Error('records must be complete and index-ordered');
-    if (flagsOf(r) !== flagsOf(at(records, 0))) throw new Error('every record of a set signs a base price, or none');
+    if (signsBase(r) !== signsBase(at(records, 0)))
+      throw new Error('every record of a set signs a base price, or none');
   }
 }
 function at<T>(values: readonly T[], index: number): T {
@@ -308,7 +321,7 @@ export function encodeLineCarrierV3(prefix: Uint8Array, record: LineRecordV3, pr
   if (prefix.length !== PREFIX_V3_BYTES) throw new Error('invalid prefix');
   const header = decodeHeaderV3(prefix.subarray(0, HEADER_V3_BYTES));
   checkRecord(record, header.count);
-  if (flagsOf(record) !== header.flags) throw new Error('record does not match the signed flags');
+  if (signsBase(record) !== (header.flags !== 0)) throw new Error('record does not match the signed flags');
   if (proof.length !== depthForCount(header.count) || proof.some((p) => p.length !== HASH_BYTES))
     throw new Error('invalid proof');
   return Buffer.from(prefix).toString('base64url') + encodeLineTailV3(record, proof);
@@ -317,10 +330,13 @@ export function encodeLineCarrierV3(prefix: Uint8Array, record: LineRecordV3, pr
 export function lineRefV3(setHex: string, index: number): string {
   return Buffer.concat([hexBytes(setHex, 16, 'set'), Buffer.of(unsigned(index, 0xff, 'index'))]).toString('base64url');
 }
-/** The records decide `flags`: with a base price on every record it is `BASE_PRICE_FLAG_V3`, without one 0. */
-export type HeaderV3Claims = Omit<HeaderV3, 'rootHex' | 'count' | 'flags'>;
+/** The records decide `flags`: 0 without base prices, 1 with them, and 3 when they are a company's own. */
+export type HeaderV3Claims = Omit<HeaderV3, 'rootHex' | 'count' | 'flags'> & {
+  /** Signs for this Shopify B2B location instead of `marketId`; needs base prices. */
+  companyLocationId?: string;
+};
 export async function issueLineSetV3(
-  claims: HeaderV3Claims,
+  { companyLocationId, ...claims }: HeaderV3Claims,
   records: readonly LineRecordV3[],
   issuanceDay: number,
   signer: AuthorizationSigner,
@@ -336,9 +352,12 @@ export async function issueLineSetV3(
   unsigned(issuanceDay, U32 - 2, 'issuance day');
   if (claims.validThroughDay !== issuanceDay + 2) throw new Error('expiry must be D+2');
   const tree = levels(records);
+  const based = signsBase(at(records, 0));
+  if (companyLocationId !== undefined && !based) throw new Error('a company set signs base prices');
   const header: HeaderV3 = {
     ...claims,
-    flags: flagsOf(at(records, 0)),
+    ...(companyLocationId !== undefined && { marketId: companyLocationId }),
+    flags: companyLocationId !== undefined ? COMPANY_FLAGS_V3 : based ? BASE_PRICE_FLAGS_V3 : 0,
     count: records.length,
     rootHex: at(at(tree, tree.length - 1), 0).toString('hex'),
   };

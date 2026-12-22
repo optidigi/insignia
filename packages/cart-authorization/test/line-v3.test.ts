@@ -24,6 +24,7 @@ import {
   nodeHashV3,
   PREFIX_V3_CHARS,
   proofRootV3,
+  signedForV3,
   verifyLineSetV3,
 } from '../src/line-v3.ts';
 import { InjectedEd25519Signer } from '../src/whole-quote.ts';
@@ -85,13 +86,14 @@ test('the signed flag fixes the carrier length; both kinds of record have their 
   const lengths = (flags: number) => [0, 1, 2, 3, 4, 5].map((depth) => carrierChars(depth, flags));
   assert.deepEqual(lengths(0), [259, 302, 344, 387, 430, 472]);
   assert.deepEqual(lengths(1), [270, 312, 355, 398, 440, 483]);
+  assert.deepEqual(lengths(3), lengths(1));
   assert.equal(carrierBytes(0, 1) - carrierBytes(0, 0), 8);
   assert.throws(() => carrierBytes(0, 2), /flags/);
   assert.throws(() => encodeHeaderV3({ ...must(vector.cases[0]).header, flags: 2 }), /flags/);
   for (const { header, records } of vector.cases)
     assert.equal(
       records.every((record) => (record as LineRecordV3).baseMinor !== undefined),
-      header.flags === 1,
+      header.flags !== 0,
     );
   for (const country of vector.countries)
     assert.ok(
@@ -203,7 +205,21 @@ test('issuer signs domain-separated header bytes once and refuses incomplete or 
   const based = await issueLineSetV3(claims, withBase, 20800, signer);
   assert.equal(based.header.flags, 1);
   assert.deepEqual(verifyLineSetV3(based.carriers, raw).records, withBase);
+  const forCompany = await issueLineSetV3({ ...claims, companyLocationId: '77' }, withBase, 20800, signer);
+  assert.equal(forCompany.header.flags, 3);
+  assert.deepEqual(verifyLineSetV3(forCompany.carriers, raw).records, withBase);
+  for (const [companyLocationId, own, company] of [
+    [undefined, true, false],
+    ['77', false, true],
+    ['42', false, false],
+  ] as const) {
+    const context = { country: 'DE', marketId: '42', ...(companyLocationId && { companyLocationId }) };
+    assert.equal(signedForV3(based.header, context), own);
+    assert.equal(signedForV3(forCompany.header, context), company);
+    assert.equal(signedForV3(forCompany.header, { ...context, country: 'FR' }), false);
+  }
   messages.length = 1;
+  await assert.rejects(issueLineSetV3({ ...claims, companyLocationId: '77' }, records, 20800, signer), /base prices/);
   for (const mixed of [
     [must(withBase[0]), ...records.slice(1)],
     [must(records[0]), ...withBase.slice(1)],

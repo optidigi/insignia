@@ -43,18 +43,6 @@ fn required_message(language: &str) -> &'static str {
         _ => "Your cart contains a product that has to be customized. Return to your cart, remove it, and customize it on its product page.",
     }
 }
-/// For a Shopify B2B customer: reviewing can't help, because Insignia has no company prices (#1228). One message for a
-/// customized line and for a product that requires customization but was added plain.
-fn company_message(language: &str) -> &'static str {
-    match language {
-        "NL" => "Producten met personalisatie kun je niet voor een bedrijf kopen. Ga terug naar je winkelwagen en verwijder ze om af te rekenen.",
-        "DE" => "Produkte mit Personalisierung können Sie nicht für ein Unternehmen kaufen. Kehren Sie zu Ihrem Warenkorb zurück und entfernen Sie sie, um zu bezahlen.",
-        "FR" => "Les produits avec personnalisation ne peuvent pas être achetés pour une entreprise. Revenez à votre panier et retirez-les pour passer au paiement.",
-        "ES" => "Los productos con personalización no se pueden comprar para una empresa. Vuelve a tu carrito y elimínalos para pagar.",
-        "IT" => "I prodotti con personalizzazione non si possono acquistare per un'azienda. Torna al carrello e rimuovili per procedere al pagamento.",
-        _ => "Products with customization can't be bought for a company. Return to your cart and remove them to check out.",
-    }
-}
 fn reject_with(message: &str) -> schema::CartValidationsGenerateRunResult {
     schema::CartValidationsGenerateRunResult {
         operations: vec![schema::Operation::ValidationAdd(
@@ -75,16 +63,7 @@ fn cart_validations_generate_run(
     if input.buyer_journey().step() == Some(&schema::BuyerJourneyStep::CartInteraction) {
         return Ok(empty()); // Leave cart repair available; checkout steps must pass below.
     }
-    let company_buyer = input
-        .cart()
-        .buyer_identity()
-        .is_some_and(|buyer| buyer.purchasing_company().is_some());
     let refuse = |message: fn(&str) -> &'static str| {
-        let message = if company_buyer {
-            company_message
-        } else {
-            message
-        };
         reject_with(message(input.localization().language().iso_code()))
     };
     let reject = || refuse(review_message);
@@ -126,6 +105,15 @@ fn cart_validations_generate_run(
     // Only a set without base prices (flags = 0) is bound to its Market. `localization.market` is deprecated: stop
     // querying it when no such set can be in a cart any more.
     let Ok(market) = parse_gid_suffix(input.localization().market().id(), "Market") else {
+        return Ok(reject());
+    };
+    let Ok(company_location) = input
+        .cart()
+        .buyer_identity()
+        .and_then(|buyer| buyer.purchasing_company())
+        .map(|company| parse_gid_suffix(company.location().id(), "CompanyLocation"))
+        .transpose()
+    else {
         return Ok(reject());
     };
     let country = input.localization().country().iso_code().to_string();
@@ -222,15 +210,13 @@ fn cart_validations_generate_run(
     let Some(currency) = currency else {
         return Ok(empty()); // No customized line; unmarked lines passed product policy above.
     };
-    if company_buyer {
-        return Ok(reject()); // Never a signed price for a company, even one that equals the company's price.
-    }
     let expected = ExpectedContext {
         generation: config.generation,
         epoch: config.epoch,
         currency,
         country,
         market,
+        company_location,
         current_day: today,
         max_buckets: config.max_buckets,
         max_physical_quantity: config.max_physical_quantity,
@@ -454,10 +440,6 @@ mod tests {
             expired["shop"]["localTime"]["date"] = "2026-12-18".into();
             assert!(!accepted(expired), "expired D+3 at {step}");
         }
-        let mut company = named("other-country");
-        company["cart"]["buyerIdentity"] =
-            json!({"purchasingCompany": {"__typename": "PurchasingCompany"}});
-        assert!(!accepted(company));
     }
 
     /// Checkout may split one signed line into parts with the identical carrier, e.g. a "Buy X get Y"
@@ -633,45 +615,41 @@ mod tests {
     }
 
     #[test]
-    fn a_company_buyer_cannot_check_out_customization_and_is_told_why() {
-        let message = |input: Value| {
-            run(input)["operations"][0]["validationAdd"]["errors"][0]["message"].clone()
-        };
+    fn a_company_checks_out_only_the_prices_signed_for_its_location() {
         for step in checkout_steps() {
-            let mut input = fixture();
-            input["buyerJourney"]["step"] = step.into();
-            for shopper in [Value::Null, json!({"purchasingCompany": null})] {
-                input["cart"]["buyerIdentity"] = shopper;
-                assert!(accepted(input.clone()), "{step}");
+            let mut company = named("32-signed-168-managed");
+            company["buyerJourney"]["step"] = step.into();
+            let mut other = fixture();
+            other["buyerJourney"]["step"] = step.into();
+            let own = company["cart"]["buyerIdentity"].clone();
+            let mut elsewhere = own.clone();
+            elsewhere["purchasingCompany"]["location"]["id"] =
+                "gid://shopify/CompanyLocation/1".into();
+            let mut unreadable = own.clone();
+            unreadable["purchasingCompany"]["location"]["id"] = "gid://shopify/Company/1".into();
+            for (buyer, for_company, for_others) in [
+                (own.clone(), true, false),
+                (elsewhere, false, false),
+                (unreadable, false, false),
+                (json!({"purchasingCompany": null}), false, true),
+                (Value::Null, false, true),
+            ] {
+                for (input, expected) in [(&company, for_company), (&other, for_others)] {
+                    let mut input = input.clone();
+                    input["cart"]["buyerIdentity"] = buyer.clone();
+                    assert_eq!(accepted(input), expected, "{buyer} at {step}");
+                }
             }
-            input["cart"]["buyerIdentity"] =
-                json!({"purchasingCompany": {"__typename": "PurchasingCompany"}});
-            for code in ["EN", "NL", "DE", "FR", "ES", "IT", "PL"] {
-                input["localization"]["language"]["isoCode"] = code.into();
-                assert_eq!(message(input.clone()), company_message(code), "{code}");
-            }
-            // A product that requires customization stays blocked when it was added plain, with the same message.
-            let required = plain(input.clone());
-            assert_eq!(message(required), company_message("PL"));
             // Everything else in a company cart is Shopify's business.
-            let mut optional = plain(input.clone());
-            let mut ordinary = plain(input.clone());
-            for line in optional["cart"]["lines"].as_array_mut().unwrap() {
-                line["merchandise"]["product"]["policy"]["value"] =
-                    "11111111111111111111111111111111:1:optional".into();
-            }
+            let mut ordinary = plain(other);
+            ordinary["cart"]["buyerIdentity"] = own;
+            assert!(!accepted(ordinary.clone()), "required at {step}");
             for line in ordinary["cart"]["lines"].as_array_mut().unwrap() {
                 line["merchandise"]["product"]["registration"] = Value::Null;
                 line["merchandise"]["product"]["policy"] = Value::Null;
             }
-            assert!(accepted(optional), "optional at {step}");
             assert!(accepted(ordinary), "ordinary at {step}");
         }
-        let mut cart = fixture();
-        cart["cart"]["buyerIdentity"] =
-            json!({"purchasingCompany": {"__typename": "PurchasingCompany"}});
-        cart["buyerJourney"]["step"] = "CART_INTERACTION".into();
-        assert!(accepted(cart), "the cart stays open for removal");
     }
 
     #[test]
