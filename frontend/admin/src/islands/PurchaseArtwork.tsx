@@ -744,6 +744,9 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                   <s-paragraph>{t('orders:purchaseArtwork.warnings.orderReviewBody')}</s-paragraph>
                 </s-banner>
               )}
+              {purchase.priceDiffers && (
+                <s-banner tone="warning">{t('orders:purchaseArtwork.warnings.priceDiffers')}</s-banner>
+              )}
               <s-stack gap="base">
                 {missingArtwork.length > 0 && (
                   <s-banner tone="warning" heading={t('orders:purchaseArtwork.warnings.artworkNeededHeading')}>
@@ -810,7 +813,9 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                       {t(
                         purchase.erasedByUninstall
                           ? 'orders:purchaseArtwork.verification.erasedByUninstall'
-                          : 'orders:purchaseArtwork.verification.erasedUnavailable',
+                          : purchase.recordedWithoutDesign
+                            ? 'orders:purchaseArtwork.verification.recordedWithoutDesign'
+                            : 'orders:purchaseArtwork.verification.erasedUnavailable',
                       )}
                     </s-paragraph>
                   </s-section>

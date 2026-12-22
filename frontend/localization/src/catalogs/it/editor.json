@@ -1066,7 +1066,7 @@
     "realPublish": "Pubblica",
     "realPublishQuestion": "Pubblicare questa configurazione? Una volta online, i clienti potranno personalizzare questo prodotto nel tuo negozio. Le modifiche successive resteranno in bozza fino alla pubblicazione.",
     "realPublishCustomizedOnly": "Una volta online, questo prodotto potrà essere acquistato solo personalizzato.",
-    "realPublishCompanyBuyers": "Un’azienda (Shopify B2B) con prezzi a volume o una regola sulle quantità per questo prodotto non può personalizzarlo né acquistarlo.",
+    "realPublishCompanyBuyers": "Un’azienda (Shopify B2B) con prezzi a volume o una regola sulle quantità per questo prodotto non può personalizzarlo né acquistarlo. Approva presto gli ordini aziendali inviati come bozza: la grafica può essere eliminata 3 giorni dopo l’aggiunta al carrello.",
     "realPublishNoCompanyBuyers": "I clienti che acquistano per un’azienda (Shopify B2B) non possono ancora personalizzarlo o acquistarlo.",
     "realReplacePublishedQuestion": "Sostituire la configurazione online con questa? Una volta online, i clienti potranno personalizzare questo prodotto con la nuova configurazione. Le modifiche successive resteranno in bozza fino alla pubblicazione.",
     "realSaveFailed": "Non è stato possibile confermare le modifiche. Riprova la richiesta originale prima di salvare modifiche diverse.",

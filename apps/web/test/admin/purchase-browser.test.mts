@@ -216,6 +216,20 @@ test('merchant sees exact historical economics and erased detail never offers ne
       { exact: true },
     )
     .waitFor();
+  current = { ...view('ERASED'), recordedWithoutDesign: true, priceDiffers: true };
+  await refreshPurchase(page);
+  await page
+    .getByText(
+      'The design is no longer available for this order. If this is a copy of an earlier order, check that one. Otherwise ask the customer for the artwork before you start production.',
+      { exact: true },
+    )
+    .waitFor();
+  await page
+    .getByText(
+      'The price in this order differs from the price the customer saw when customizing. Check that it includes the customization.',
+      { exact: true },
+    )
+    .waitFor();
   await page.getByRole('heading', { name: 'Order 1', exact: true }).waitFor();
   assert.equal(await page.locator('s-drop-zone input[type=file]').count(), 0);
   // #816: erased design detail cannot be collected, so the order says so and offers no export that cannot succeed.
@@ -629,7 +643,7 @@ test('erased selected artwork permits explicit replacement only while bound desi
   await refreshPurchase(page);
   await page
     .getByText(
-      'Insignia couldn’t match this order to its design. This can happen when the app is uninstalled right after an order is placed. Check the order in Shopify and ask the customer for the artwork before you start production.',
+      'Insignia couldn’t match this order to its design. Check the order in Shopify and ask the customer for the artwork before you start production.',
       { exact: true },
     )
     .waitFor();

@@ -3,6 +3,7 @@ import {
   attachPurchaseArtwork,
   lockPurchaseArtwork,
   orderedGroupVariants,
+  orderPriceDiffers,
   purchaseArtworkDownload,
   purchaseArtworkPreview,
   purchaseConversions,
@@ -195,6 +196,18 @@ export function createPurchaseServices(input: {
       )
         ? { erasedByUninstall: true }
         : {}),
+      // A design stored with its order is kept for almost six months from its collection. The short deadline of an
+      // accepted offer, at most 10 days, therefore says that the design was gone before the order was matched.
+      ...(purchase.bindings.length > 0 &&
+      purchase.bindings.every(
+        ({ designPayload, payloadExpiresAt, erasedForCustomer }) =>
+          !designPayload &&
+          !erasedForCustomer &&
+          +new Date(payloadExpiresAt) < +new Date(purchase.orderCreatedAt) + 30 * 86_400_000,
+      )
+        ? { recordedWithoutDesign: true }
+        : {}),
+      ...(orderPriceDiffers(purchase.bindings) && { priceDiffers: true }),
       ...(purchase.beingMatched && { beingMatched: true }),
       orderName: presentation?.orderName ?? null,
       orderCreatedAt: purchase.orderCreatedAt,

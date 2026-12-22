@@ -3,6 +3,7 @@ import {
   type ExpectedFunctionBuild,
   type FunctionArtifactScope,
   isAcceptedShopifyApiVersion,
+  isStaffDraftOrder,
   type ProviderTenantScopePort,
   parseExpectedFunctionBuild,
   type SupportedCheckoutPurchasePort,
@@ -12,7 +13,8 @@ import { createFunctionOwnershipReconciler, expectedFunctionOwnership } from '..
 import { createPublicationAdminHttpTransport } from '../publication-admin.js';
 
 /** Trusted native qualification, never derived from a source label or browser input. It names the
- * checkout channel and the first supported order time; it applies to every store, whose own active
+ * checkout channel and the first supported order time. Orders staff made from a draft are admitted
+ * beside that channel, under the same checks. It applies to every store, whose own active
  * installation, release evidence and Function ownership are checked per order below. */
 export type QualifiedCheckoutOrigin = Readonly<{
   creatorAppId: string;
@@ -45,14 +47,18 @@ export function createShopifyCheckoutPurchaseAdmission(config: CheckoutAdmission
   return {
     async admit({ order }) {
       try {
+        const creatorAppId = order.checkoutOrigin?.creatorAppId;
         const observed = Date.parse(order.observedAt),
           created = Date.parse(order.createdAt);
         if (
           !origin ||
           !/^gid:\/\/shopify\/App\/[1-9][0-9]{0,19}$/.test(origin.creatorAppId) ||
-          order.checkoutOrigin?.creatorAppId !== origin.creatorAppId ||
-          order.checkoutOrigin.sourceName !== 'web' ||
-          !/^[a-f0-9]{64}$/.test(order.checkoutOrigin.checkoutTokenDigest ?? '') ||
+          !creatorAppId ||
+          !(
+            (creatorAppId === origin.creatorAppId && order.checkoutOrigin?.sourceName === 'web') ||
+            isStaffDraftOrder(order)
+          ) ||
+          !/^[a-f0-9]{64}$/.test(order.checkoutOrigin?.checkoutTokenDigest ?? '') ||
           !Number.isFinite(created) ||
           !Number.isFinite(observed) ||
           created > observed ||
@@ -130,7 +136,7 @@ export function createShopifyCheckoutPurchaseAdmission(config: CheckoutAdmission
           now: finished,
           maxObservationAgeMs: 30_000,
         });
-        return { creatorAppId: origin.creatorAppId, enforcementObservedAt: finished.toISOString() };
+        return { creatorAppId, enforcementObservedAt: finished.toISOString() };
       } catch {
         // A failed read never authorizes purchase, changes resources or exposes provider/credential details.
         return null;

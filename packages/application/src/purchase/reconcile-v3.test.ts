@@ -606,3 +606,152 @@ describe('cart-line v3 purchase reconciliation', () => {
     expect((await run(ports)).exception).toBeNull();
   });
 });
+
+describe('orders made from a draft by the merchant’s staff', () => {
+  /** As Shopify reports an approved draft (staging, 22 December 2026): no context, and the approval as creation time. */
+  async function draft(change: Partial<NonNullable<VerifiedOrder['checkoutOrigin']>> = {}) {
+    const f = await fixture(undefined, true);
+    const checkoutOrigin = {
+      creatorAppId: 'gid://shopify/App/1354745',
+      sourceName: 'shopify_draft_order',
+      checkoutTokenDigest: 'a'.repeat(64),
+      ...change,
+    };
+    Object.assign(f.order, { country: null, marketId: null, contextVerified: false, checkoutOrigin });
+    // Whatever the origin: only the reconciliation itself can refuse one here.
+    const checkout = {
+      admit: vi.fn(async ({ order }: { order: VerifiedOrder }) => ({
+        creatorAppId: String(order.checkoutOrigin?.creatorAppId),
+        enforcementObservedAt: order.observedAt,
+      })),
+    };
+    const at = (createdAt: string) =>
+      Object.assign(f.order, { createdAt, updatedAt: createdAt, observedAt: createdAt, transactions: [] });
+    return { ...f, at, ports: { ...f.ports, checkout } };
+  }
+  const web = { creatorAppId: 'gid://shopify/App/580111', sourceName: 'web' };
+  const afterDays = '2026-11-30T10:00:00.000Z';
+
+  it('binds an unchanged draft, also when it was approved long after the signed days', async () => {
+    const { ports, at } = await draft();
+    const observation = await run(ports);
+    expect(observation.exception).toBeNull();
+    expect(observation.bindings[0]?.designPayload).toEqual({ historical: true });
+    expect(observation.bindings[0]?.evidence).toMatchObject({ creatorAppId: 'gid://shopify/App/1354745' });
+    at(afterDays);
+    expect(await run(ports)).toMatchObject({ exception: null, bindings: [{ designPayload: { historical: true } }] });
+  });
+
+  it('binds a draft approved after its design was deleted without the design', async () => {
+    const { ports, at, offer } = await draft();
+    at(afterDays);
+    offer.payloadExpiresAt = '2026-10-27T08:00:00.000Z';
+    expect(await run(ports)).toMatchObject({ exception: null, bindings: [{ designPayload: null }] });
+  });
+
+  it('records the price and quantity staff agreed, never the signed ones', async () => {
+    const { ports, order, orderLine } = await draft();
+    order.lines = [{ ...orderLine(0, 2), originalUnitPriceMinor: '2500' }, orderLine(2, 1)];
+    const observation = await run(ports);
+    expect(observation.exception).toBeNull();
+    expect(observation.bindings[0]?.lines.map((line) => [line.lineIndex, line.quantity, line.unitPriceMinor])).toEqual([
+      [0, 2, '2500'],
+      [2, 1, '1000'],
+    ]);
+  });
+
+  it.each<[string, string, Parameters<typeof draft>[0], (f: Awaited<ReturnType<typeof draft>>) => void]>([
+    ['a web order after D+2', 'AUTHORIZATION_HISTORY_MISMATCH', web, ({ at }) => at('2026-10-23T10:00:00.000Z')],
+    [
+      'a web order at another price',
+      'ORDER_LINE_MISMATCH',
+      web,
+      ({ order }) => {
+        must(order.lines[0]).originalUnitPriceMinor = '3033';
+      },
+    ],
+    ['the draft source with another app', 'CHECKOUT_ORIGIN_UNVERIFIED', { creatorAppId: web.creatorAppId }, () => {}],
+    [
+      'the draft app with source web, late',
+      'AUTHORIZATION_HISTORY_MISMATCH',
+      { sourceName: 'web' },
+      ({ at }) => at(afterDays),
+    ],
+    [
+      'the draft app with source web, at another price',
+      'ORDER_LINE_MISMATCH',
+      { sourceName: 'web' },
+      ({ order }) => {
+        must(order.lines[0]).originalUnitPriceMinor = '3033';
+      },
+    ],
+    ['no checkout token', 'CHECKOUT_ORIGIN_UNVERIFIED', { checkoutTokenDigest: null }, () => {}],
+    [
+      'no checkout token, late',
+      'AUTHORIZATION_HISTORY_MISMATCH',
+      { checkoutTokenDigest: null },
+      ({ at }) => at(afterDays),
+    ],
+    [
+      'an altered carrier',
+      'INVALID_AUTHORIZATION_SIGNATURE',
+      {},
+      ({ order, issued, orderLine }) => {
+        const bytes = Buffer.from(must(issued.carriers[0]), 'base64url');
+        bytes[200] = must(bytes[200]) ^ 1;
+        order.lines = [orderLine(0, 1, bytes.toString('base64url'))];
+      },
+    ],
+    [
+      'another variant',
+      'ORDER_LINE_MISMATCH',
+      {},
+      ({ order }) => {
+        order.lines = [{ ...must(order.lines[0]), variantId: 'gid://shopify/ProductVariant/9' }];
+      },
+    ],
+    [
+      'another product',
+      'ORDER_LINE_MISMATCH',
+      {},
+      ({ order }) => {
+        order.lines = [{ ...must(order.lines[0]), productId: 'gid://shopify/Product/99' }];
+      },
+    ],
+    [
+      // The store keeps one price per signed line.
+      'parts of one signed line at two prices',
+      'ORDER_LINE_MISMATCH',
+      {},
+      ({ order, orderLine }) => {
+        order.lines = [orderLine(0, 1), { ...orderLine(0, 2), lineId: split, originalUnitPriceMinor: '2500' }];
+      },
+    ],
+    [
+      'an order from before the issuance',
+      'AUTHORIZATION_HISTORY_MISMATCH',
+      {},
+      ({ at }) => at('2026-10-20T07:59:59.000Z'),
+    ],
+    [
+      'a key revoked before the approval',
+      'AUTHORIZATION_REVOKED_AT_PURCHASE',
+      {},
+      ({ offer }) => {
+        offer.keyRevokedAt = '2026-10-20T09:00:00.000Z';
+      },
+    ],
+    [
+      'an installation that ended before the approval',
+      'INSTALLATION_INACTIVE_AT_PURCHASE',
+      {},
+      ({ offer }) => {
+        offer.installationWindow.deactivatedAt = '2026-10-20T09:00:00.000Z';
+      },
+    ],
+  ])('refuses %s', async (_name, exception, origin, mutate) => {
+    const f = await draft(origin);
+    mutate(f);
+    expect(await run(f.ports)).toMatchObject({ exception, bindings: [] });
+  });
+});

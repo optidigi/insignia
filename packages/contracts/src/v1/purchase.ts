@@ -136,6 +136,10 @@ export const PurchaseViewSchema = z.strictObject({
     .max(1000),
   /** The designs were deleted by an uninstall: they belong to an installation of this shop that has ended. */
   erasedByUninstall: z.literal(true).optional(),
+  /** The order charges another unit price than the shopper accepted: staff or Shopify changed it in a draft. */
+  priceDiffers: z.literal(true).optional(),
+  /** The design was already deleted when the order was matched to it, so this order never had one. */
+  recordedWithoutDesign: z.literal(true).optional(),
   /** Not matched to its design yet, but the next automatic read still can; it has no lines or designs until then. */
   beingMatched: z.literal(true).optional(),
   /** The shop's IANA time zone, on the order detail read only; times show in it (UTC when absent). */
