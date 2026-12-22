@@ -25,6 +25,7 @@ async function openDesigner(t: TestContext, engine: BrowserType, { artwork = tru
  import {createDesignerFrame} from '/host.js';
  const later=()=>new Promise((resolve,reject)=>{window.answer={resolve,reject}});
  const review={prepare:async(request)=>{
+  await window.reviewHeld;
   const total={quantity:1,totalMinor:'1000',baseTotalMinor:'1000'};
   live.review({currency:'USD',exponent:2,totalMinor:'1000',customizedQuantity:1,currentGroupId:'g',groups:[{id:'g',label:'Shirt',...total}]},request);
   return{expiresAt:new Date(Date.now()+3600000).toISOString()}}};
@@ -135,12 +136,23 @@ for (const engine of [chromium, firefox]) {
     const { page, ui } = await openDesigner(t, engine);
     await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
     await ui.getByRole('textbox', { name: 'White Small quantity' }).fill('1');
+    await page.evaluate(() => {
+      Reflect.set(window, 'reviewHeld', new Promise((resolve) => Reflect.set(window, 'releaseReview', resolve)));
+    });
     await ui.locator('.panel-footer .primary-button').click();
     // Review takes the focus one frame after the step changes. Its button is the one that Add to cart becomes, so a
     // press before that frame loses the focus to Review.
     await focused(ui, ui.getByRole('region', { name: 'Review', exact: true }), 'Review');
-    const add = ui.getByRole('button', { name: 'Add to cart', exact: true });
-    await press(page, add);
+    // The earliest press there is: at the moment the button can be used.
+    await ui.locator('.cart-button').evaluate((button: HTMLButtonElement) => {
+      new MutationObserver((_, observer) => {
+        if (button.disabled) return;
+        observer.disconnect();
+        button.focus();
+        button.click();
+      }).observe(button, { attributes: true });
+    });
+    await page.evaluate(() => Reflect.get(window, 'releaseReview')());
     await ui.getByRole('button', { name: 'Adding to cart…' }).waitFor();
     await page.waitForFunction(() => Reflect.has(window, 'answer'));
     await page.evaluate(() =>
