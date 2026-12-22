@@ -52,6 +52,7 @@ test('the Products list marks the Free product and products shoppers cannot see 
   await f.page.goto(`${f.base}/admin/products?locale=en`);
   const row = (title: string) => f.page.locator('#admin-route-content tbody tr').filter({ hasText: title });
   await row('Draft polo').waitFor();
+  assert.equal(await f.page.getByText('Configure product').count(), 0, 'no picker in this host, no button');
   await row('Heavyweight').locator('s-badge', { hasText: 'Free product' }).waitFor();
   assert.equal(await f.page.locator('s-badge', { hasText: 'Free product' }).count(), 1, 'only the chosen product');
   for (const [title, status] of [
@@ -95,4 +96,79 @@ test('the Products list marks the Free product and products shoppers cannot see 
       `the Products list with a selection fits a ${width}px viewport`,
     );
   }
+});
+
+// The page's own way to set up a product: Shopify's picker, then the editor a row click opens.
+test('the Products list opens the picked product, and sends a store without products to Shopify', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t, { billing: {} });
+  let newActionsAllowed = true;
+  await f.page.route('**/api/admin/billing', (route) => route.fulfill({ json: { ...free, newActionsAllowed } }));
+  let products = [{ ...product, id: 'gid://shopify/Product/300', title: 'Plain tee' }];
+  await f.page.addInitScript(() => {
+    const host = window as unknown as {
+      shopify: { resourcePicker?: unknown };
+      pickerCalls: unknown[];
+      answerPicker: (selection?: { id: string }[]) => void;
+    };
+    host.pickerCalls = [];
+    host.shopify.resourcePicker = (options: unknown) => {
+      host.pickerCalls.push(options);
+      return new Promise((resolve) => {
+        host.answerPicker = resolve;
+      });
+    };
+  });
+  await f.page.route('**/api/admin/products?*', (route) => route.fulfill({ json: { products, nextCursor: null } }));
+  await f.page.goto(`${f.base}/admin/products?locale=en&shop=selected-browser.myshopify.com`);
+  await f.page.getByRole('link', { name: 'Plain tee' }).waitFor();
+  const configure = f.page.locator('s-button[slot="primary-action"]', { hasText: 'Configure product' });
+  const calls = () => f.page.evaluate(() => (window as unknown as { pickerCalls: unknown[] }).pickerCalls);
+  const answer = (selection?: { id: string }[]) =>
+    f.page.evaluate(
+      (value) => (window as unknown as { answerPicker: (selection?: { id: string }[]) => void }).answerPicker(value),
+      selection,
+    );
+
+  // Page actions belong to Shopify's title bar, which presses the element itself. A second press while
+  // the picker is open does not open another one; cancelling does nothing.
+  await configure.dispatchEvent('click');
+  await configure.dispatchEvent('click');
+  assert.deepEqual(await calls(), [
+    {
+      type: 'product',
+      action: 'select',
+      multiple: false,
+      filter: { variants: false, hidden: true, archived: false },
+    },
+  ]);
+  const listUrl = f.page.url();
+  await answer();
+  await configure.and(f.page.locator(':not([loading])')).waitFor({ state: 'attached' });
+  assert.equal(f.page.url(), listUrl);
+
+  await configure.dispatchEvent('click');
+  await answer([]);
+  await f.page.locator('s-banner[tone="warning"]', { hasText: 'The product could not be selected' }).waitFor();
+
+  await configure.dispatchEvent('click');
+  await answer([{ id: 'gid://shopify/Product/111' }]);
+  await f.page.waitForURL((url) => url.pathname === '/admin/products/111/config');
+  assert.equal(new URL(f.page.url()).searchParams.get('shop'), 'selected-browser.myshopify.com');
+
+  // Without a plan the button goes, as Home's does.
+  newActionsAllowed = false;
+  await f.page.goto(listUrl);
+  await f.page.getByRole('link', { name: 'Plain tee' }).waitFor();
+  await configure.waitFor({ state: 'detached' });
+
+  newActionsAllowed = true;
+  products = [];
+  await f.page.goto(`${f.base}/admin/products?locale=en`);
+  const add = f.page.locator('s-empty-state s-button', { hasText: 'Add product' });
+  await add.waitFor();
+  assert.equal(await add.getAttribute('href'), 'shopify://admin/products/new');
+  assert.equal(await add.getAttribute('target'), '_top');
+  assert.equal(await configure.count(), 0);
 });
