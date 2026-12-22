@@ -382,6 +382,7 @@
       "customer_artwork_loadingPreviews": "Cargando vistas previas",
       "customer_artwork_unavailable": "No disponible",
       "customer_artwork_printQuality": "Aviso de calidad de impresión",
+      "customer_artwork_printQualityLargerImage": "Aviso de calidad de impresión sin tamaño más pequeño",
       "customer_artwork_placementMessage": "Nombre de la posición delante de un mensaje",
       "customer_artwork_emptyTitle": "Título vacío",
       "customer_artwork_emptyDescription": "Descripción vacía",
@@ -629,6 +630,7 @@
       "customer_chrome_designerTitle": "Título de la ventana de personalización",
       "customer_chrome_designerTitleGeneric": "Título de la ventana de personalización sin nombre de producto",
       "customer_review_designTotals": "Título de totales por personalización",
+      "customer_review_cartDesigns": "Título sobre las personalizaciones del carrito",
       "customer_review_currentDesign": "Etiqueta de la personalización actual",
       "customer_artwork_addPositionArtwork": "Acción para añadir diseño a una posición",
       "customer_positioning_adjustPosition": "Botón para ajustar la posición"

@@ -45,6 +45,7 @@
     "loadingPreviews": "Chargement des aperçus…",
     "unavailable": "Impossible de charger ce visuel. Choisissez une autre image.",
     "printQuality": "Cette image risque d’être floue à l’impression à cette taille. Utilisez une image plus grande ou réduisez-la.",
+    "printQualityLargerImage": "Cette image risque d’être floue à l’impression à cette taille. Utilisez une image plus grande.",
     "placementMessage": "{{positionName}} : {{message}}",
     "emptyTitle": "Ajoutez votre visuel",
     "emptyDescription": "Choisissez où placer votre visuel.",
@@ -216,6 +217,7 @@
     "itemCount_many": "{{formattedCount}} articles",
     "itemCount_other": "{{formattedCount}} articles",
     "designTotals": "Totaux par création",
+    "cartDesigns": "Créations dans votre panier",
     "currentDesign": "Création actuelle",
     "customizedProduct": "Produit personnalisé"
   },

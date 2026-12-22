@@ -45,6 +45,7 @@
     "loadingPreviews": "Vorschauen werden geladen …",
     "unavailable": "Dieses Motiv konnte nicht geladen werden. Wählen Sie ein anderes Bild.",
     "printQuality": "Dieses Bild kann in dieser Größe unscharf gedruckt werden. Verwenden Sie ein größeres Bild oder verkleinern Sie es.",
+    "printQualityLargerImage": "Dieses Bild kann in dieser Größe unscharf gedruckt werden. Verwenden Sie ein größeres Bild.",
     "placementMessage": "{{positionName}}: {{message}}",
     "emptyTitle": "Fügen Sie Ihr Motiv hinzu",
     "emptyDescription": "Wählen Sie aus, wo Ihr Motiv platziert wird.",
@@ -212,6 +213,7 @@
     "itemCount_one": "{{formattedCount}} Artikel",
     "itemCount_other": "{{formattedCount}} Artikel",
     "designTotals": "Summen je Design",
+    "cartDesigns": "Designs in Ihrem Warenkorb",
     "currentDesign": "Aktuelles Design",
     "customizedProduct": "Personalisiertes Produkt"
   },

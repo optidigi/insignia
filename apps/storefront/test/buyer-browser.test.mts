@@ -563,6 +563,8 @@ async function withRetainedBuyer(
   run: (context: RetainedScenario) => Promise<void>,
   {
     multipleProducts = false,
+    // A second design of the same product, for its other size.
+    secondDesign = false,
     clock = false,
     unknownOwned = false,
     productionOptions = false,
@@ -633,6 +635,27 @@ async function withRetainedBuyer(
         },
       ];
     const configurations = new Map<string, BuyerConfig>([['111', initialConfig]]);
+    if (secondDesign) {
+      initialConfig.variants.push({
+        ...structuredClone(required(initialConfig.variants[0])),
+        id: '223',
+        label: 'Blue / L',
+        selectedOptions: [
+          { name: 'Color', value: 'Blue' },
+          { name: 'Size', value: 'L' },
+        ],
+      });
+      const second = { ...structuredClone(group), variants: [{ variantId: '223', quantity: 2 }] };
+      required(second.design.placements[0]).artwork = { kind: 'deferred', intentId: 'second-intent' };
+      groups.push(second);
+      items.push({
+        key: 'second-custom',
+        variant_id: 223,
+        product_id: 111,
+        quantity: 2,
+        properties: { _insignia_line_v3: v3Carrier('223') },
+      });
+    }
     if (multipleProducts) {
       groups.push({ ...structuredClone(group), productId: '333', variants: [{ variantId: '444', quantity: 2 }] });
       items.push({
@@ -3573,6 +3596,88 @@ test('an owned selection made during pending review remains editable after the f
     },
     { multipleProducts: true },
   );
+});
+
+for (const width of [390, 1280])
+  test(`a cart with designs of two products offers both on opening, by keyboard, at ${width} pixels`, async () => {
+    await withRetainedBuyer(
+      async ({ page, host, mutations, proposals }) => {
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+        const designs = host.getByRole('region', { name: 'Designs in your cart', exact: true });
+        const rows = designs.getByRole('listitem');
+        await rows.nth(1).waitFor();
+        assert.deepEqual(
+          (await rows.allInnerTexts()).map((text) => text.split(/\s*\n\s*/)),
+          [
+            ['Synthetic shirt', 'Current design'],
+            ['Other synthetic shirt', '2 items', 'Edit'],
+          ],
+        );
+        // Seen at once: inside the window, unscrolled and above the page's fixed footer.
+        const box = required(await rows.nth(1).boundingBox());
+        const footer = required(await host.locator('.panel-footer').boundingBox());
+        assert.ok(box.x >= 0 && box.x + box.width <= width && box.y + box.height <= footer.y, JSON.stringify(box));
+        const other = designs.getByRole('button', { name: 'Other synthetic shirt 2 items Edit', exact: true });
+        assert.equal(await designs.getByRole('button').count(), 1, 'the open design is no button');
+
+        // Unsaved work keeps its question, and Cancel keeps the work.
+        await host.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+        await host.locator('input[inputmode=numeric]:enabled').first().fill('4');
+        assert.equal(await designs.count(), 0, 'only where the design is edited first');
+        await host.getByRole('button', { name: 'Previous step', exact: true }).click();
+        await other.focus();
+        await page.keyboard.press('Enter');
+        await host.getByRole('dialog', { name: 'Discard changes?', exact: true }).waitFor();
+        await host.getByRole('button', { name: 'Cancel', exact: true }).click();
+        assert.match(await host.locator('.footer-price').innerText(), /^4 items/);
+        await other.focus();
+        await page.keyboard.press('Enter');
+        await host.getByRole('button', { name: 'Discard and edit', exact: true }).click();
+        await host.getByRole('heading', { name: 'Other synthetic shirt', exact: true, level: 1 }).waitFor();
+        await rows.nth(1).waitFor();
+        assert.deepEqual(
+          (await rows.allInnerTexts()).map((text) => text.split(/\s*\n\s*/)),
+          [
+            ['Synthetic shirt', '3 items', 'Edit'],
+            ['Other synthetic shirt', 'Current design'],
+          ],
+        );
+        assert.equal(mutations(), 0);
+        assert.ok(proposals.length <= 1, 'Review was not needed');
+      },
+      { multipleProducts: true },
+    );
+  });
+
+test('two designs of one product are told apart by their garments and follow the cart when reopened', async () => {
+  await withRetainedBuyer(
+    async ({ page, host, trigger, editCart }) => {
+      const rows = host.getByRole('region', { name: 'Designs in your cart', exact: true }).getByRole('listitem');
+      const other = rows.getByRole('button');
+      assert.match(await other.innerText(), /^Synthetic shirt\s+Blue \/ L\s+2 items\s+Edit$/);
+      await other.click();
+      await other.filter({ hasText: 'Blue / M' }).waitFor();
+      assert.equal(await host.getByRole('dialog', { name: 'Discard changes?', exact: true }).count(), 0);
+      assert.match(await host.locator('.footer-price').innerText(), /^2 items/);
+      assert.match(await other.innerText(), /^Synthetic shirt\s+Blue \/ M\s+3 items\s+Edit$/);
+
+      await host.getByRole('button', { name: 'Close customizer', exact: true }).click();
+      await page.locator('iframe:not([hidden])').waitFor({ state: 'detached' });
+      editCart(5);
+      await trigger.getByRole('button', { name: 'Review customized cart', exact: true }).click();
+      await other.filter({ hasText: '5 items' }).click();
+      await other.filter({ hasText: 'Blue / L' }).waitFor();
+      assert.match(await host.locator('.footer-price').innerText(), /^5 items/);
+    },
+    { secondDesign: true, observedQuantities: true },
+  );
+});
+
+test('a cart with one design shows no list of designs', async () => {
+  await withRetainedBuyer(async ({ host }) => {
+    await host.getByRole('button', { name: 'Choose quantities', exact: true }).waitFor();
+    assert.equal(await host.locator('.cart-designs').count(), 0);
+  });
 });
 
 test('switching an unchanged cart design skips discard confirmation and disconnect aborts its loading modal', async () => {

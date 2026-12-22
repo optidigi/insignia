@@ -382,6 +382,7 @@
       "customer_artwork_loadingPreviews": "Chargement des aperçus…",
       "customer_artwork_unavailable": "Impossible de charger ce visuel. Choisissez une autre image.",
       "customer_artwork_printQuality": "Remarque sur la qualité d’impression",
+      "customer_artwork_printQualityLargerImage": "Remarque sur la qualité d’impression sans taille plus petite",
       "customer_artwork_placementMessage": "Nom de l’emplacement devant un message",
       "customer_artwork_emptyTitle": "Ajoutez votre visuel",
       "customer_artwork_emptyDescription": "Choisissez où placer votre visuel.",
@@ -629,6 +630,7 @@
       "customer_chrome_designerTitle": "Titre de la fenêtre de personnalisation",
       "customer_chrome_designerTitleGeneric": "Titre de la fenêtre de personnalisation sans nom de produit",
       "customer_review_designTotals": "Titre des totaux par création",
+      "customer_review_cartDesigns": "Titre au-dessus des créations du panier",
       "customer_review_currentDesign": "Libellé de la création actuelle",
       "customer_artwork_addPositionArtwork": "Action pour ajouter un visuel à un emplacement",
       "customer_positioning_adjustPosition": "Bouton pour ajuster la position"

@@ -45,6 +45,7 @@
     "loadingPreviews": "Loading previews…",
     "unavailable": "This artwork could not load. Choose another image.",
     "printQuality": "This image may print blurry at this size. Use a larger image or make it smaller.",
+    "printQualityLargerImage": "This image may print blurry at this size. Use a larger image.",
     "placementMessage": "{{positionName}}: {{message}}",
     "emptyTitle": "Add your artwork",
     "emptyDescription": "Choose where your artwork goes.",
@@ -212,6 +213,7 @@
     "itemCount_one": "{{formattedCount}} item",
     "itemCount_other": "{{formattedCount}} items",
     "designTotals": "Design totals",
+    "cartDesigns": "Designs in your cart",
     "currentDesign": "Current design",
     "customizedProduct": "Customized product"
   },

@@ -103,6 +103,7 @@ type Initial = {
   initialBaseline?: Design;
   initialPrints?: Print[];
   initialArtworks?: Artwork[];
+  cartDesigns?: Pick<DesignerQuoteReview, 'currentGroupId' | 'groups'>;
   resumeDraft?: Design;
   draftUnavailable?: boolean;
   requiresCartReview?: boolean;
@@ -151,6 +152,7 @@ function Frame({ initial }: { initial: Initial }) {
   const [entryFocus, setEntryFocus] = useState<{ keyboard: boolean }>();
   const [productPageSelection, setProductPageSelection] = useState<ProductPageSelection>();
   const [cartLine, setCartLine] = useState<{ design: Design }>();
+  const [cartDesigns, setCartDesigns] = useState(initial.cartDesigns);
   const [wording, setWording] = useState(initial.wording);
   const [language, setLanguage] = useState(readCustomerLanguagePreference());
   const wordingLocale = language ?? resolveCustomerHostLocale(initial.locale, navigator.languages);
@@ -192,6 +194,7 @@ function Frame({ initial }: { initial: Initial }) {
         setPendingGroup(null);
       }
       if (event.data.type === 'insignia:designer:cart-line') setCartLine({ design: event.data.design });
+      if (event.data.type === 'insignia:designer:cart-designs') setCartDesigns(event.data.designs);
       if (event.data.type === 'insignia:designer:prices') {
         setConfig(event.data.config);
         if (event.data.wording) setWording(event.data.wording);
@@ -249,6 +252,7 @@ function Frame({ initial }: { initial: Initial }) {
           entryFocusSignal={entryFocus}
           productPageSelection={productPageSelection}
           observedCartLine={cartLine}
+          cartDesigns={cartDesigns}
           onSelectQuoteGroup={(id) => {
             setPendingGroup(id);
             setOpen(false);

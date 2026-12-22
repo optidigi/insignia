@@ -50,6 +50,7 @@ export function ArtworkDialogBody({
     if (fileRef.current) fileRef.current.value = '';
     onFile(file);
   }
+  const dropHint = <span className="drop-hint">{t('customer:artwork.dropFile')}</span>;
   return (
     <div className="artwork-dialog-body">
       <section
@@ -84,7 +85,7 @@ export function ArtworkDialogBody({
                 : upload.kind === 'reading' && upload.phase === 'uploading'
                   ? t('customer:artwork.uploadingFile')
                   : t('customer:artwork.openingFile')
-              : t('customer:artwork.dropFile')}
+              : dropHint}
         </strong>
         {fileName && (
           <div className="upload-filename">
@@ -138,7 +139,7 @@ export function ArtworkDialogBody({
           </button>
         ) : (
           <span>
-            {t('customer:artwork.or')}{' '}
+            <span className="drop-hint">{t('customer:artwork.or')} </span>
             <button
               type="button"
               aria-description={t('customer:artwork.uploadArtworkFile')}

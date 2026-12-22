@@ -1042,6 +1042,18 @@ button svg {
   font-size: 13px;
   color: var(--muted);
 }
+/* Without a mouse, trackpad or pen there is nothing to drop with: only the button to choose a file stays. */
+@media not all and (any-pointer: fine) {
+  .drop-hint {
+    display: none;
+  }
+  .drop-hint + button {
+    display: inline-block;
+  }
+  .drop-hint + button::first-letter {
+    text-transform: uppercase;
+  }
+}
 .upload-zone button {
   color: var(--accent);
   min-height: 44px;

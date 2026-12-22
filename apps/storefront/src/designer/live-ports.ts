@@ -119,6 +119,19 @@ export function createLiveDesignerPorts(input: {
     const shown = labels.slice(0, 3).join(', ');
     return { detail: labels.length > 3 ? `${shown} +${labels.length - 3}` : shown };
   }
+  /** A cart design as a row to choose. */
+  function designRow(group: DesiredGroup, labels: Record<string, string>) {
+    return {
+      editable: true,
+      // No real title: leave it out. The Designer names the row in its current language (#424).
+      ...labelled(
+        labels[group.productId] ??
+          (group.productId === source.productId ? (source.title ?? source.selectedSetup?.product.title) : undefined),
+      ),
+      ...variantDetail(group),
+      quantity: group.variants.reduce((total, variant) => total + variant.quantity, 0),
+    };
+  }
   /** The design a removal takes out: its product, garments and sides, so that designs of one product differ. */
   function removedDesign(group: DesiredGroup) {
     const sides = group.design.placements.flatMap(
@@ -140,6 +153,8 @@ export function createLiveDesignerPorts(input: {
   const issuanceAttempted = new Set<string>();
   const prepared = new Map<string, Prepared>();
   const reviewSelections = new Map<string, DesiredGroup>();
+  /** The designs last named by `cartDesigns`, by the same IDs. */
+  const cartSelections = new Map<string, DesiredGroup>();
   const draftSaves = new Map<string, { group: DesiredGroup; original?: DesiredGroup }>();
   /** The design last sent to Review. */
   let reviewedId: string | undefined;
@@ -297,19 +312,7 @@ export function createLiveDesignerPorts(input: {
         signal.throwIfAborted();
         if (key === currentKey) currentGroupId = id;
         reviewSelections.set(id, candidate);
-        pendingRows.push({
-          id,
-          editable: true,
-          // No real title: leave it out. The Designer names the row in its current language (#424).
-          ...labelled(
-            observed.labels[candidate.productId] ??
-              (candidate.productId === source.productId
-                ? (source.title ?? source.selectedSetup?.product.title)
-                : undefined),
-          ),
-          ...variantDetail(candidate),
-          quantity: candidate.variants.reduce((total, variant) => total + variant.quantity, 0),
-        });
+        pendingRows.push({ id, ...designRow(candidate, observed.labels) });
       }
       if (!refreshingDisplayed)
         input.onReview?.(
@@ -941,7 +944,22 @@ export function createLiveDesignerPorts(input: {
     discardDrafts,
     prepareRemoval,
     confirmRemoval,
-    selectionFor: (id: string) => reviewSelections.get(id),
+    selectionFor: (id: string) => reviewSelections.get(id) ?? cartSelections.get(id),
+    /** The observed cart's designs, to open another one than `current`. */
+    async cartDesigns({ groups, labels }: Awaited<ReturnType<typeof observe>>, current: DesiredGroup) {
+      const rows = await Promise.all(
+        groups.map(async (group) => ({
+          id: await advisoryFingerprint(desiredGroupKey(group)),
+          ...designRow(group, labels),
+        })),
+      );
+      cartSelections.clear();
+      rows.forEach(({ id }, index) => {
+        const group = groups[index];
+        if (group) cartSelections.set(id, group);
+      });
+      return { currentGroupId: await advisoryFingerprint(desiredGroupKey(current)), groups: rows };
+    },
     registerDesign: (designId: string, group: DesiredGroup) => designs.set(designId, structuredClone(group)),
   };
 }

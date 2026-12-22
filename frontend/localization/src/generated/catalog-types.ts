@@ -2417,6 +2417,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_artwork_or': object;
   'settings:translations.fields.customer_artwork_placementMessage': object;
   'settings:translations.fields.customer_artwork_printQuality': object;
+  'settings:translations.fields.customer_artwork_printQualityLargerImage': object;
   'settings:translations.fields.customer_artwork_processingFailed': object;
   'settings:translations.fields.customer_artwork_processingFile': object;
   'settings:translations.fields.customer_artwork_processingTimeout': object;
@@ -2621,6 +2622,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_review_artworkRequiredBeforeProduction': object;
   'settings:translations.fields.customer_review_artworkToFollow': object;
   'settings:translations.fields.customer_review_baseItem': object;
+  'settings:translations.fields.customer_review_cartDesigns': object;
   'settings:translations.fields.customer_review_currentDesign': object;
   'settings:translations.fields.customer_review_customizationPrice': object;
   'settings:translations.fields.customer_review_customizedProduct': object;
@@ -2818,6 +2820,7 @@ export interface CustomerMessageTable {
   'customer:artwork.or': object;
   'customer:artwork.placementMessage': { message: string; positionName: string };
   'customer:artwork.printQuality': object;
+  'customer:artwork.printQualityLargerImage': object;
   'customer:artwork.processingFailed': object;
   'customer:artwork.processingFile': object;
   'customer:artwork.processingTimeout': object;
@@ -3022,6 +3025,7 @@ export interface CustomerMessageTable {
   'customer:review.artworkRequiredBeforeProduction': object;
   'customer:review.artworkToFollow': object;
   'customer:review.baseItem': object;
+  'customer:review.cartDesigns': object;
   'customer:review.currentDesign': object;
   'customer:review.customizationPrice': object;
   'customer:review.customizedProduct': object;

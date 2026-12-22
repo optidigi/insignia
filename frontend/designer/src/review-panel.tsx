@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import type { ProductConfig } from './config';
 import { useLocale } from './customer-locale';
+import { DesignRow } from './design-rows';
 import { FileName, useArtworkName } from './file-name';
 import { itemCount } from './item-count';
 import { IconChevronDown, IconChevronUp, IconCloudUpload } from './legacy-icons';
@@ -8,7 +9,7 @@ import type { Artwork, Print, Quantities } from './model';
 import { createProductModel } from './model';
 import { resolveOptionPresentation } from './option-presentation';
 import { printSizeLabel } from './position-geometry';
-import { blurryPlacements } from './print-quality';
+import { blurryPlacements, printQualityNotes } from './print-quality';
 import { type DesignerQuoteReview, reviewMoney } from './quote-review';
 
 interface ReviewPanelProps {
@@ -41,10 +42,8 @@ export function ReviewPanel({
   const { t, formatLocale, moneyLocale } = useLocale();
   const optionPresentation = resolveOptionPresentation(config.optionPresentation);
   const { rowOption } = optionPresentation;
-  const { positionFor, methodFor, printPrice, unitPrice, money, basePriceRange, moneyRange } = createProductModel(
-    config,
-    moneyLocale,
-  );
+  const { positionFor, methodFor, printPrice, unitPrice, money, basePriceRange, moneyRange, isCombinationAvailable } =
+    createProductModel(config, moneyLocale);
   function displayPrintSizeLabel(position: ProductConfig['positions'][number], sizeIndex: number): string {
     return printSizeLabel(position, sizeIndex, (dimension) =>
       t('customer:positioning.centimeters', { dimension: String(dimension) }),
@@ -65,7 +64,7 @@ export function ReviewPanel({
     }))
     .filter((row) => row.color && row.sizes.length);
   const firstPrint = prints[0];
-  const blurry = blurryPlacements(prints, artworks, positionFor);
+  const blurry = blurryPlacements(prints, artworks, positionFor, isCombinationAvailable);
   return (
     <>
       <div className="section-heading">
@@ -125,14 +124,11 @@ export function ReviewPanel({
             );
           })}
         </div>
-        {blurry.length > 0 && (
-          <p className="print-quality-note">
-            {t('customer:artwork.placementMessage', {
-              positionName: blurry.map((placement) => placement.name).join(', '),
-              message: t('customer:artwork.printQuality'),
-            })}
+        {printQualityNotes(blurry, t).map((note) => (
+          <p className="print-quality-note" key={note}>
+            {note}
           </p>
-        )}
+        ))}
       </section>
       <section className="review-section" aria-labelledby="review-items-title">
         <div className="section-label">
@@ -236,41 +232,28 @@ export function ReviewPanel({
           <ul className="review-groups">
             {quoteReview.groups.map((group) => {
               const current = group.id === quoteReview.currentGroupId;
-              const content = (
-                <>
-                  <span className="review-group-info">
-                    <strong className="review-group-name">
-                      {group.label || t('customer:review.customizedProduct')}
-                    </strong>
-                    <span className="review-group-meta">
-                      {group.detail && <bdi className="review-group-detail">{group.detail}</bdi>}
-                      <span>{t('customer:review.itemCount', itemCount(group.quantity, formatLocale))}</span>
-                      {current && <span>{t('customer:review.currentDesign')}</span>}
-                    </span>
-                  </span>
-                  <bdi className="review-group-total">
-                    {quoteStatus
-                      ? t(quoteStatus === 'loading' ? 'customer:chrome.calculatingQuote' : 'common:summary.unavailable')
-                      : group.totalMinor !== undefined
-                        ? reviewMoney(quoteReview, group.totalMinor, moneyLocale)
-                        : t('common:summary.unavailable')}
-                  </bdi>
-                </>
-              );
               return (
-                <li key={group.id}>
-                  {group.editable && onSelectQuoteGroup && !current ? (
-                    <button
-                      type="button"
-                      className="review-group-row review-group-link"
-                      onClick={() => onSelectQuoteGroup(group.id)}
-                    >
-                      {content}
-                    </button>
-                  ) : (
-                    <div className="review-group-row">{content}</div>
-                  )}
-                </li>
+                <DesignRow
+                  key={group.id}
+                  group={group}
+                  current={current}
+                  aside={
+                    <bdi className="review-group-total">
+                      {quoteStatus
+                        ? t(
+                            quoteStatus === 'loading'
+                              ? 'customer:chrome.calculatingQuote'
+                              : 'common:summary.unavailable',
+                          )
+                        : group.totalMinor !== undefined
+                          ? reviewMoney(quoteReview, group.totalMinor, moneyLocale)
+                          : t('common:summary.unavailable')}
+                    </bdi>
+                  }
+                  onSelect={
+                    group.editable && onSelectQuoteGroup && !current ? () => onSelectQuoteGroup(group.id) : undefined
+                  }
+                />
               );
             })}
           </ul>

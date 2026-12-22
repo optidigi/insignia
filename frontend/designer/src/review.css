@@ -333,6 +333,27 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* A long list scrolls by itself, with part of the next row in view, so the open design stays within reach. */
+.cart-designs {
+  margin-bottom: 20px;
+}
+.cart-designs h2 {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.cart-designs .review-groups {
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid var(--border-card);
+  border-radius: 12px;
+}
+.cart-design-edit {
+  align-self: center;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 500;
+}
 .review-group-link {
   cursor: pointer;
 }
