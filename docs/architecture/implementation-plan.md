@@ -325,6 +325,8 @@ An expired set can renew automatically only when the full economic/production/co
 
 **Another country or Market at the same price (owner decision, 22 December 2026).** A set is signed for one country and Market, so checkout refuses it after the buyer switches to another one, also at an equal price. An owned set may then be renewed for the current country and Market if the currency and every other compared value, to the last minor unit, are what the buyer accepted; only the country and Market themselves may differ. Availability is checked for the new country. Any difference, and any purchase for a company (§5.3), keeps the buyer's review: no price goes up or down without it. The new set's signed header records its country and Market, and purchase reconciliation reads them from there; the accepted quote keeps the original ones. Signature, wire format and Functions are unchanged.
 
+The cart compares the signed currency, country and Market with its own even when every price looks right: checkout refuses another country at any price, and a free decoration costs the same everywhere. At equal prices it first reads the cart page again, because a page left open from before the change still names the old country; such a page neither warns nor renews.
+
 On the cart page the storefront does this without a click, once per set and country in a tab, says so, holds the theme's Check out buttons meanwhile and loads the cart again. It offers one button instead when it could not get an answer, when another country change ran less than 30 seconds ago, or outside the cart page. After a refusal, or a failed click, the Designer's review remains. An expired set still waits for the buyer's click.
 
 ### 5.5 Key/configuration rollout

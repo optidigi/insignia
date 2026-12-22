@@ -2,7 +2,7 @@ import { type AcceptedCart, advisoryFingerprint, cartJournal, createBuyerApi, ty
 import type { BuyerSessionStorage } from './buyer-session.ts';
 import { type CartLine, createAjaxCartAdapter } from './cart.ts';
 import { LINE, PREFIX_CHARS } from './cart-line.ts';
-import type { CartMove } from './cart-review.ts';
+import type { CartMove } from './cart-move.ts';
 
 /** Signed record index of a v3 line carrier: the first tail byte after the shared prefix
  * (layout owner packages/cart-authorization/src/line-v3.ts). Presentation-side matching only. */

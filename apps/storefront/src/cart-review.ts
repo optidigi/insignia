@@ -12,7 +12,7 @@ export type CartJsLine = {
 /** A per-line v3 carrier decoded for presentation only. Layout owner: packages/cart-authorization/src/line-v3.ts
  * (113-byte header, 64-byte signature, 17-byte record: u8 index, u64 variant, u64 unit minor; then the proof).
  * Nothing is verified here: Shopify Functions remain the price/checkout authority. */
-type SignedLine = {
+export type SignedLine = {
   prefix: string;
   unitMinor: bigint;
   exponent: number;
@@ -21,7 +21,8 @@ type SignedLine = {
   marketId: string;
   validThroughDay: number;
 };
-function signedLine(carrier: unknown): SignedLine | undefined {
+export function signedLine(line: CartJsLine): SignedLine | undefined {
+  const carrier = line.properties?.[LINE];
   if (typeof carrier !== 'string' || !/^[A-Za-z0-9_-]{259,472}$/.test(carrier)) return;
   try {
     const bytes = Uint8Array.from(atob(carrier.replace(/-/g, '+').replace(/_/g, '/')), (char) => char.charCodeAt(0));
@@ -47,30 +48,15 @@ function signedLine(carrier: unknown): SignedLine | undefined {
 
 const marketNumber = (id: string) => id.replace(/^gid:\/\/shopify\/Market\//, '');
 
-/** One signed set (its shared prefix) and the other country or Market the buyer shops in now. */
-export type CartMove = { set: string; country: string; marketId: string };
-/**
- * The cart's lines are one signed set, accepted in another country or Market but in the cart's currency. The server
- * may then sign the same offer for the new country without the Designer, if every price there is the same.
- */
-export function cartMove(
-  lines: CartJsLine[],
-  { currency, country, marketId }: { currency?: string; country?: string; marketId?: string },
-): CartMove | undefined {
-  const [first, ...others] = lines.map((line) => signedLine(line.properties?.[LINE]));
-  if (!first || !country || !marketId || first.currency !== currency) return;
-  if (others.some((line) => line?.prefix !== first.prefix)) return;
-  if (first.country === country && first.marketId === marketNumber(marketId)) return;
-  return { set: first.prefix, country, marketId };
-}
-
 export type CartReviewReason = 'changed' | 'context' | 'expired' | 'company';
 /**
  * Why designed lines no longer carry their signed prices, for presentation only. Native quantity changes and
  * removed lines are never a reason: each v3 line carries its own authorization and quantity is not signed.
  * - `company`: the customer buys for a company (Shopify B2B). Checkout refuses every designed line then, whatever its
  *   observed price, and signing again cannot help;
- * - `context`: cart currency or the storefront country/Market differs from the signed context;
+ * - `context`: cart currency or the storefront country/Market differs from the signed context. Checkout refuses that at
+ *   any price, and a free decoration's price looks right in every country, so the price is not asked. A page can be
+ *   older than the cart: at equal prices the caller checks that first (`pageIsCurrent`);
  * - `expired`: the shared valid-through day may have passed. The day is shop-local and the browser cannot know
  *   the shop zone, so this only excludes sets that are certainly still valid (any zone is within one day of
  *   UTC). The server decides renewal;
@@ -82,11 +68,10 @@ export function cartReviewReason(
   utcDay = Math.floor(Date.now() / 86400000),
 ): CartReviewReason | undefined {
   if (context.companyBuyer && lines.length) return 'company';
-  const signed = lines.map((line) => signedLine(line.properties?.[LINE]));
+  const signed = lines.map(signedLine);
   const prefix = signed[0]?.prefix;
   // Checkout accepts one signed set per cart, so lines from different sets need review too.
   const oneSet = signed.every((line) => line?.prefix === prefix);
-  if (oneSet && !lines.some(customizedLineNeedsReview)) return;
   const market = context.marketId && marketNumber(context.marketId);
   if (
     signed.some(
@@ -98,6 +83,7 @@ export function cartReviewReason(
     )
   )
     return 'context';
+  if (oneSet && !lines.some(customizedLineNeedsReview)) return;
   const day = signed[0]?.validThroughDay;
   return oneSet && day !== undefined && day <= utcDay ? 'expired' : 'changed';
 }
@@ -115,6 +101,6 @@ function samePrice(hundredths: number | undefined, signed: SignedLine): boolean 
 /** A designed line no longer shows its signed customization price (quantity is never compared). */
 export function customizedLineNeedsReview(line: CartJsLine): boolean {
   if (!isCustomized(line)) return false;
-  const signed = signedLine(line.properties?.[LINE]);
+  const signed = signedLine(line);
   return !signed || !samePrice(line.original_price, signed);
 }

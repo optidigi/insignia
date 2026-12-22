@@ -1,4 +1,21 @@
-import type { CartMove } from './cart-review.ts';
+// Types only: this file loads after a country change, and sharing code with the page entry would split that entry.
+import type { SignedLine } from './cart-review.ts';
+
+/** One signed set (its shared prefix) and the other country or Market the buyer shops in now. */
+export type CartMove = { set: string; country: string; marketId: string };
+/**
+ * For lines whose review reason is `context`: they are one signed set in the cart's currency, so only the country or
+ * Market changed. The server may then sign the same offer for the new country without the Designer, if every price
+ * there is the same.
+ */
+export function cartMove(
+  [first, ...others]: (SignedLine | undefined)[],
+  { currency, country, marketId }: { currency?: string; country?: string; marketId?: string },
+): CartMove | undefined {
+  if (!first || !country || !marketId || first.currency !== currency) return;
+  if (others.some((line) => line?.prefix !== first.prefix)) return;
+  return { set: first.prefix, country, marketId };
+}
 
 /**
  * What the cart may do after the buyer moved to another country or Market (`cartMove`):
@@ -47,4 +64,19 @@ export function holdCheckout(held: () => void): () => void {
   };
   addEventListener('click', hold, true);
   return () => removeEventListener('click', hold, true);
+}
+
+/**
+ * Whether the store still shows this page's country and Market. After a change in another tab an open page names the old
+ * one, and would call a cart that is valid in the new one wrong, or sign it back. The cart page names the current one.
+ */
+export async function pageIsCurrent(cartRoot: string, { country, marketId }: { country?: string; marketId?: string }) {
+  try {
+    const response = await fetch(`${cartRoot}cart`, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+    const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const now = page.querySelector('insignia-cart-repair');
+    return !!now && now.getAttribute('country') === country && now.getAttribute('market-id') === marketId;
+  } catch {
+    return false;
+  }
 }

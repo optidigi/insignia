@@ -2,14 +2,13 @@ import type { BuyerConfig } from './buyer';
 import { adoptTabSession, proxyBasePattern, readBuyerSession, sharedBuyerStorage } from './buyer-session';
 import type { trackCartFocus } from './cart-focus';
 import { isCustomized, LEGACY_QUOTE } from './cart-line';
-import { holdCheckout, moveStep, rememberMove } from './cart-move';
+import type { CartMove } from './cart-move';
 import {
   type CartJsLine,
-  type CartMove,
   type CartReviewReason,
-  cartMove,
   cartReviewReason,
   customizedLineNeedsReview,
+  signedLine,
 } from './cart-review';
 import type { mountLiveDesigner } from './designer/controller';
 
@@ -809,6 +808,8 @@ export class InsigniaCartRepair extends HTMLElement {
   private renewableNow = false;
   /** The country change behind that answer. */
   private move?: CartMove;
+  /** Loaded with the first country change. */
+  private mover?: typeof import('./cart-move');
   /** This element has read the cart: the page's `cart-clean` hint describes an older cart from then on. */
   private hasRead = false;
   private readonly refresh = () => this.load();
@@ -893,15 +894,26 @@ export class InsigniaCartRepair extends HTMLElement {
           marketId: this.getAttribute('market-id') ?? undefined,
           companyBuyer: this.hasAttribute('company-buyer'),
         };
-        const reason = cartReviewReason(customized, context);
+        let reason = cartReviewReason(customized, context);
+        if (reason === 'context') this.mover ??= await import('./cart-move').catch(() => undefined);
+        const mover = this.mover;
+        // At equal prices only the page says that the country changed, and an outdated page says it wrongly.
+        if (
+          reason === 'context' &&
+          !customized.some(customizedLineNeedsReview) &&
+          !(await mover?.pageIsCurrent(cartRoot, context))
+        )
+          reason = cartReviewReason(customized, { currency: context.currency });
+        if (controller.signal.aborted || this.abort !== controller) return;
         if (!reason) this.renewFailed = false;
         const line = customized.find(customizedLineNeedsReview) ?? customized[0];
         if (line) {
           const proxyBase = this.getAttribute('proxy-base') ?? '/apps/insignia';
           // Renew is offered only when the stored session can renew this set; asking never mints a session.
           const session = hasBuyerSession(proxyBase);
-          const move = reason === 'context' && session ? cartMove(customized, context) : undefined;
-          const step = move && moveStep(sessionStorage, move);
+          const move =
+            reason === 'context' && session ? mover?.cartMove(customized.map(signedLine), context) : undefined;
+          const step = move && mover?.moveStep(sessionStorage, move);
           // The country changed, not what the buyer agreed to pay: on the cart page the same offer is signed for the
           // new country without asking. Elsewhere it would reload a page the buyer is using, so there it is a button.
           if (move && step === 'automatic' && this.onCartPage && !this.designerInUse()) {
@@ -910,7 +922,7 @@ export class InsigniaCartRepair extends HTMLElement {
               document.addEventListener('visibilitychange', this.refresh, { once: true });
               return;
             }
-            if (rememberMove(sessionStorage, move, 'button'))
+            if (mover?.rememberMove(sessionStorage, move, 'button'))
               return void this.renew(String(line.product_id), move, true);
           }
           this.move = move;
@@ -1053,7 +1065,7 @@ export class InsigniaCartRepair extends HTMLElement {
     const cartRoot = this.cartRoot;
     let renewed = false;
     let next: 'button' | 'review' = 'review';
-    const release = move && holdCheckout(() => this.notice?.scrollIntoView({ block: 'nearest' }));
+    const release = move && this.mover?.holdCheckout(() => this.notice?.scrollIntoView({ block: 'nearest' }));
     try {
       const { renewCartPrices, renewalMayPass } = await import('./renewal');
       renewed = await renewCartPrices({
@@ -1081,7 +1093,7 @@ export class InsigniaCartRepair extends HTMLElement {
       window.location.assign(`${cartRoot}cart`);
       return;
     }
-    if (move) rememberMove(sessionStorage, move, next);
+    if (move) this.mover?.rememberMove(sessionStorage, move, next);
     else this.renewFailed = true;
     this.renewableNow = false;
     this.render(productId, reason);

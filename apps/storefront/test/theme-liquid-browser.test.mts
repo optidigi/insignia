@@ -1422,7 +1422,7 @@ test('an expired offer renews in one click at the edited cart quantity and other
 });
 
 /** A store whose cart page renders the theme for `country`; the cart holds one line signed for the Netherlands. */
-async function movedCart(t: TestContext, options: { path?: string; company?: boolean } = {}) {
+async function movedCart(t: TestContext, options: { path?: string; company?: boolean; free?: boolean } = {}) {
   const customer = options.company ? { 'b2b?': true, name: 'Buyer', current_company: { name: 'Company' } } : undefined;
   const themes = new Map<string, string>();
   for (const country of ['NL', 'DE'])
@@ -1451,12 +1451,14 @@ async function movedCart(t: TestContext, options: { path?: string; company?: boo
     renewals: [] as { country: string }[],
     checkouts: 0,
   };
-  /** The Function charges the signed price only where the set was signed for. */
+  /** The Function charges the signed price only where the set was signed for; a free decoration costs the same without it. */
   const cart = () => ({
     currency: 'EUR',
     attributes: {},
     items: state.items.map((item) =>
-      item.product_id === 111 ? { ...item, original_price: item.key === `signed-${state.country}` ? 1745 : 995 } : item,
+      item.product_id === 111
+        ? { ...item, original_price: options.free || item.key === `signed-${state.country}` ? 1745 : 995 }
+        : item,
     ),
   });
   await page.route('**/cart.js', (route) => route.fulfill({ json: cart() }));
@@ -1636,6 +1638,51 @@ test('outside the cart page a country change asks first, and a company buyer is 
   await company.repair.getByText('Not available for a company & its buyers; remove them.').waitFor();
   assert.equal(await company.confirm.count(), 0);
   assert.deepEqual(company.state.renewals, []);
+});
+
+test('a free decoration, whose price looks right in every country, is confirmed for the new country too', async (t) => {
+  const { page, state, repair, visit, settled } = await movedCart(t, { free: true });
+  await visit('NL');
+  await settled('NL');
+  await visit('DE');
+  await settled('DE');
+  assert.deepEqual(state.renewals, [{ country: 'DE' }]);
+
+  // Right after a country change elsewhere this page still names the old country. The cart is valid, so an outdated
+  // page must neither complain nor sign it back.
+  await page.evaluate(() => {
+    const element = document.querySelector('insignia-cart-repair');
+    element?.setAttribute('country', 'NL');
+    sessionStorage.removeItem('insignia-cart-move-v1');
+  });
+  const checked = page.waitForResponse((response) => new URL(response.url()).pathname === '/cart');
+  await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
+  await checked;
+  await page.waitForTimeout(300);
+  assert.equal(await repair.locator('p').isVisible(), false);
+  assert.equal(state.renewals.length, 1);
+
+  // What is wrong in any country is still named on an outdated page: here lines of two signed sets.
+  const other = {
+    _insignia_line_v3: v3Line({ currency: 'EUR', country: 'DE', set: 9, validThroughDay: utcDay() + 2 }),
+  };
+  state.items.push({ key: 'other', product_id: 111, variant_id: 101, quantity: 1, properties: other });
+  await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
+  await repair.getByText('Customized items changed & need review.').waitFor();
+  state.items.pop();
+
+  // A theme that names no country or Market gives no reason to complain either.
+  await page.evaluate(() => {
+    const element = document.querySelector('insignia-cart-repair');
+    element?.setAttribute('country', '');
+    element?.setAttribute('market-id', '');
+  });
+  const read = page.waitForResponse('**/cart.js');
+  await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
+  await read;
+  await page.waitForTimeout(300);
+  assert.equal(await repair.locator('p').isVisible(), false);
+  assert.equal(state.renewals.length, 1);
 });
 
 async function expectEventually(check: () => boolean) {

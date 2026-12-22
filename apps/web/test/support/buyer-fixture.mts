@@ -163,8 +163,14 @@ export async function fixture(
     signerFault: Error | null = null,
     catalogUnavailable = false,
     available: boolean | (() => boolean | Promise<boolean>) = true;
+  type CatalogAnswer = Awaited<ReturnType<QuoteAuthorityPorts['catalog']['resolveVariantContext']>>[number];
   /** Shopify's price in a country that differs from `amount` in euros. */
-  const abroad = new Map<string, { amount: string; currencyCode: string }>();
+  const abroad = new Map<string, Partial<CatalogAnswer>>();
+  /** The catalog answers for the country and Market it was asked about. */
+  const answerIn = (context: CatalogAnswer['context']): Partial<CatalogAnswer> => ({
+    context,
+    ...abroad.get(context.country),
+  });
   const createGuest = () =>
     createArtworkGuestAuthority({
       core,
@@ -237,7 +243,7 @@ export async function fixture(
       },
       catalog: {
         resolveStoreConversions: value.catalog.resolveStoreConversions,
-        resolveVariantContext: async ({ context: { country } }) => {
+        resolveVariantContext: async ({ context }) => {
           if (catalogUnavailable) throw new Error('Synthetic catalog outage');
           return [
             {
@@ -246,15 +252,14 @@ export async function fixture(
               productId,
               variantId: '222',
               productIdVerified: true,
-              context: { country },
+              context: { country: 'NL', marketId: '42' },
               amount,
               currencyCode: 'EUR',
-              conversion: { fromCurrency: 'EUR', toCurrency: 'USD', rateDecimal: '1', feeDecimal: '1' },
-              ...abroad.get(country),
               sourceApiVersion: '2026-07',
               observedAt: now.toISOString(),
               freshUntil: new Date(+now + 60000).toISOString(),
               correlation: { requestId: 'synthetic' },
+              ...answerIn(context),
             },
           ];
         },
@@ -416,7 +421,8 @@ export async function fixture(
       amount = value;
     },
     amountIn: (country: string, value: string, currencyCode = 'EUR') => {
-      abroad.set(country, { amount: value, currencyCode });
+      const conversion = { fromCurrency: 'EUR', toCurrency: currencyCode, rateDecimal: '1', feeDecimal: '1' };
+      abroad.set(country, { amount: value, currencyCode, ...(currencyCode === 'EUR' ? {} : { conversion }) });
     },
     unavailable: (value: boolean) => {
       catalogUnavailable = value;
