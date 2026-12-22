@@ -50,11 +50,11 @@ export const CURRENT_FUNCTION_BUILD = {
   apiVersion: '2026-10' as const,
   transform: {
     inputQuerySha256: 'b2839750c8c3c5eb324abe77b89a276aea0f96d852e09d2b8e6be5d79f1e3520',
-    wasmSha256: '7de5d01396fb2edb76c24784893351e1ecd5ef1c905d7c055fefa489ba9229e6',
+    wasmSha256: '537854cac5f933e52ac5eeda66c2913eec387305083dcc4e9114f412d1642bec',
   },
   validation: {
     inputQuerySha256: 'a2adb4d16d6be035cec3bf3f3891274660210e3492093af13bff3ae3dd91f208',
-    wasmSha256: 'c5268fe5dd4aa25375e5b6db5a00eb0dca3deeb654aef0b698b64ca0aa20dbba',
+    wasmSha256: '89df9ffa827a79a183ec8ac43921a6638e0bbe4c489eaef336b8bc14e595ab5b',
   },
 };
 /** Reads header flag 1: a set that signs each garment's own price also checks out in another country at equal prices

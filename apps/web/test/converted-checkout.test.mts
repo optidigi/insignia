@@ -354,7 +354,6 @@ async function buy(country: string, currency: string, own: string, others: strin
               ...line.merchandise,
               id: 'gid://shopify/ProductVariant/222',
               product: {
-                id: 'gid://shopify/Product/111',
                 policy: { value: `${generation}:1:required` },
                 registration: { value: `${generation}:1:ready` },
               },
