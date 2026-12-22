@@ -195,6 +195,13 @@ export function createPurchaseServices(input: {
       )
         ? { erasedByUninstall: true }
         : {}),
+      ...(purchase.bindings.length > 0 &&
+      purchase.bindings.every(
+        ({ designPayload, payloadExpiresAt, erasedForCustomer }) =>
+          !designPayload && !erasedForCustomer && new Date(payloadExpiresAt) <= new Date(purchase.orderCreatedAt),
+      )
+        ? { designExpiredBeforeOrder: true }
+        : {}),
       ...(purchase.beingMatched && { beingMatched: true }),
       orderName: presentation?.orderName ?? null,
       orderCreatedAt: purchase.orderCreatedAt,

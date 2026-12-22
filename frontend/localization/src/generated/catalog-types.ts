@@ -2019,6 +2019,7 @@ export interface AdminMessageTable {
   'orders:purchaseArtwork.verification.customizationUnavailable': object;
   'orders:purchaseArtwork.verification.erasedByUninstall': object;
   'orders:purchaseArtwork.verification.erasedUnavailable': object;
+  'orders:purchaseArtwork.verification.expiredBeforeOrder': object;
   'orders:purchaseArtwork.verification.placementDetailsMissing': object;
   'orders:purchaseArtwork.warnings.artworkNeededHeading': object;
   'orders:purchaseArtwork.warnings.missingArtwork': { count: number; formattedCount: string };

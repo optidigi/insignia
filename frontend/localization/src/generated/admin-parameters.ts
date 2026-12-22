@@ -2054,6 +2054,7 @@ export const adminParameterContracts = {
   'orders:purchaseArtwork.verification.customizationUnavailable': {},
   'orders:purchaseArtwork.verification.erasedByUninstall': {},
   'orders:purchaseArtwork.verification.erasedUnavailable': {},
+  'orders:purchaseArtwork.verification.expiredBeforeOrder': {},
   'orders:purchaseArtwork.verification.placementDetailsMissing': {},
   'orders:purchaseArtwork.warnings.artworkNeededHeading': {},
   'orders:purchaseArtwork.warnings.missingArtwork': { count: 'number', formattedCount: 'string' },

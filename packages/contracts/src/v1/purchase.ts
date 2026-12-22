@@ -136,6 +136,8 @@ export const PurchaseViewSchema = z.strictObject({
     .max(1000),
   /** The designs were deleted by an uninstall: they belong to an installation of this shop that has ended. */
   erasedByUninstall: z.literal(true).optional(),
+  /** The order is younger than its design's retention: staff approved a draft too late. */
+  designExpiredBeforeOrder: z.literal(true).optional(),
   /** Not matched to its design yet, but the next automatic read still can; it has no lines or designs until then. */
   beingMatched: z.literal(true).optional(),
   /** The shop's IANA time zone, on the order detail read only; times show in it (UTC when absent). */

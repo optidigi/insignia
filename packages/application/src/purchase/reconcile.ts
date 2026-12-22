@@ -105,6 +105,18 @@ export function firstFullyPaid(order: VerifiedOrder): string | null {
   }
   return firstPaidAt;
 }
+/**
+ * Shopify's own Draft Orders app made this order from a draft: the merchant's staff approved it, or the customer paid the
+ * draft's checkout link. A company's buyer can submit a draft, but only staff, or an app the merchant installed, can
+ * approve or reprice it. So its day and its price are the merchant's decision; everything else about the signed set is checked as for any order.
+ */
+export function isStaffDraftOrder({ checkoutOrigin }: Pick<VerifiedOrder, 'checkoutOrigin'>): boolean {
+  return (
+    checkoutOrigin?.creatorAppId === 'gid://shopify/App/1354745' &&
+    checkoutOrigin.sourceName === 'shopify_draft_order' &&
+    /^[a-f0-9]{64}$/.test(checkoutOrigin.checkoutTokenDigest ?? '')
+  );
+}
 /** Context evidence, retention metadata and the binding record; shared by v2 and v3 verification. */
 async function bind(
   order: VerifiedOrder,
@@ -125,7 +137,7 @@ async function bind(
       !origin ||
       !origin.creatorAppId ||
       !/^gid:\/\/shopify\/App\/[1-9][0-9]{0,19}$/.test(origin.creatorAppId) ||
-      origin.sourceName !== 'web' ||
+      (origin.sourceName !== 'web' && !isStaffDraftOrder(order)) ||
       !origin.checkoutTokenDigest ||
       !/^[a-f0-9]{64}$/.test(origin.checkoutTokenDigest)
     )
@@ -220,7 +232,8 @@ function verifyHistory(
     authorization.firstValidDay > issuance.issuedDay ||
     authorization.lastValidDay < issuance.validThroughDay ||
     orderDay < issuance.issuedDay ||
-    orderDay > issuance.validThroughDay ||
+    // Staff may approve a draft after the signed days.
+    (orderDay > issuance.validThroughDay && !isStaffDraftOrder(order)) ||
     validTime(order.createdAt) < validTime(issuance.issuedAt)
   )
     fail('AUTHORIZATION_HISTORY_MISMATCH');
@@ -355,6 +368,9 @@ async function verifyOfferV3(
   } catch {
     return fail('INVALID_AUTHORIZATION_SIGNATURE');
   }
+  // Staff may agree another price on a draft: the order's price is then the purchase's, one per signed line.
+  const staffDraft = isStaffDraftOrder(order);
+  const agreedUnits = new Map<number, string>();
   let units = 0;
   const mapped = lines
     .map((line, i) => {
@@ -365,6 +381,8 @@ async function verifyOfferV3(
       const stored = authorization.members[record.index];
       const economic = quote.economics.lines[record.index];
       units += line.quantity;
+      const unitMinor = staffDraft ? (agreedUnits.get(record.index) ?? line.originalUnitPriceMinor) : record.unitMinor;
+      agreedUnits.set(record.index, unitMinor);
       if (
         refs.length > 1 ||
         (refs.length === 1 && refs[0]?.value !== lineRefV3(header.setHex, record.index)) ||
@@ -377,7 +395,7 @@ async function verifyOfferV3(
         numericId(line.variantId, 'ProductVariant') !== record.variantId ||
         economic.variantId !== record.variantId ||
         economic.unitPriceMinor !== record.unitMinor ||
-        line.originalUnitPriceMinor !== record.unitMinor ||
+        line.originalUnitPriceMinor !== unitMinor ||
         line.sellingPlanId !== null ||
         !Number.isSafeInteger(line.quantity) ||
         line.quantity < 1 ||
@@ -390,7 +408,7 @@ async function verifyOfferV3(
         productId: economic.productId,
         variantId: record.variantId,
         quantity: line.quantity,
-        unitPriceMinor: record.unitMinor,
+        unitPriceMinor: unitMinor,
       };
     })
     // Stable whatever order Shopify lists split parts in.

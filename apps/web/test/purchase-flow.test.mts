@@ -606,6 +606,87 @@ test('after a reinstall an order keeps its designs, and says so only when the un
   assert.equal((await read(f.now))?.erasedByUninstall, true, 'the erasure of the store, then a quick reinstall');
 });
 
+/** What the production order reader reports for an order that staff made from a draft. */
+const fromDraft = {
+  country: null,
+  marketId: null,
+  contextVerified: false,
+  checkoutOrigin: {
+    creatorAppId: 'gid://shopify/App/1354745',
+    sourceName: 'shopify_draft_order',
+    checkoutTokenDigest: 'a'.repeat(64),
+  },
+} satisfies Partial<VerifiedOrder>;
+const admitted = {
+  admit: async ({ order }: { order: VerifiedOrder }) => ({
+    creatorAppId: String(order.checkoutOrigin?.creatorAppId),
+    enforcementObservedAt: order.observedAt,
+  }),
+};
+
+test('a draft order recorded with an exception gets its design on its next read, at the price staff agreed', {
+  skip: !database,
+}, async (t) => {
+  const f = await purchase(t);
+  const [line] = f.order.lines;
+  Object.assign(f.order, fromDraft, {
+    lines: [{ ...required(line), quantity: 2, currentQuantity: 2, originalUnitPriceMinor: '2500' }],
+    totalPriceMinor: '5000',
+    transactions: [],
+    financialStatus: 'PENDING',
+  });
+  // As a server from before this rule recorded it.
+  const refused = await f.core.purchases.reconcile({
+    order: structuredClone(f.order),
+    bindings: [],
+    exception: 'ORDER_LINE_MISMATCH',
+    firstPaidAt: null,
+  });
+  assert('purchaseId' in refused);
+  // Any change to the order in Shopify makes discovery and the webhook read it again.
+  f.order.updatedAt = new Date(+f.now() + 4000).toISOString();
+  f.order.observedAt = new Date(+f.now() + 5000).toISOString();
+  const result = await reconcilePurchase(
+    { shopId: f.shopId, installationGeneration: '1', orderId: f.order.orderId },
+    { ...f.ports, checkout: admitted },
+  );
+  assert.equal(result.purchaseId, refused.purchaseId);
+  const view = required(await f.services.get(f.actor, result.purchaseId));
+  assert.deepEqual(view.exceptions, []);
+  assert.equal(view.artworkState, 'READY');
+  assert.equal(view.originalTotalMinor, '5000');
+  assert.deepEqual(
+    view.lines.map(({ quantity, unitPriceMinor }) => [quantity, unitPriceMinor]),
+    [[2, '2500']],
+  );
+  assert.equal(required(required(view.groups[0]).variants[0]).quantity, 2, 'production makes the ordered quantity');
+  assert.equal(view.designExpiredBeforeOrder, undefined);
+});
+
+test('a draft approved after its design was deleted says so and keeps the order lines', {
+  skip: !database,
+}, async (t) => {
+  const f = await purchase(t);
+  const approvedAt = new Date(+new Date(f.offer.payloadExpiresAt) + 86_400_000).toISOString();
+  Object.assign(f.order, fromDraft, {
+    createdAt: approvedAt,
+    updatedAt: approvedAt,
+    observedAt: approvedAt,
+    transactions: [],
+  });
+  const result = await reconcilePurchase(
+    { shopId: f.shopId, installationGeneration: '1', orderId: f.order.orderId },
+    { ...f.ports, checkout: admitted },
+  );
+  const view = required(await f.services.get(f.actor, result.purchaseId));
+  assert.deepEqual(view.exceptions, []);
+  assert.deepEqual(view.groups, []);
+  assert.equal(view.lines.length, f.order.lines.length);
+  assert.equal(view.artworkState, 'ERASED');
+  assert.equal(view.canShareCustomerArtwork, false);
+  assert.equal(view.designExpiredBeforeOrder, true);
+});
+
 test('an order first read after a reinstall stays without its design (spec §5.5)', {
   skip: !database,
 }, async (t) => {

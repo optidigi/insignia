@@ -810,7 +810,9 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                       {t(
                         purchase.erasedByUninstall
                           ? 'orders:purchaseArtwork.verification.erasedByUninstall'
-                          : 'orders:purchaseArtwork.verification.erasedUnavailable',
+                          : purchase.designExpiredBeforeOrder
+                            ? 'orders:purchaseArtwork.verification.expiredBeforeOrder'
+                            : 'orders:purchaseArtwork.verification.erasedUnavailable',
                       )}
                     </s-paragraph>
                   </s-section>

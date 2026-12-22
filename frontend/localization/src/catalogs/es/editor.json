@@ -1162,7 +1162,7 @@
     "realPublish": "Publicar",
     "realPublishQuestion": "¿Publicar esta configuración? Cuando esté activa, los clientes podrán personalizar este producto en tu tienda. Los cambios posteriores permanecerán en un borrador hasta que los publiques.",
     "realPublishCustomizedOnly": "Cuando esté activo, este producto solo se podrá comprar personalizado.",
-    "realPublishCompanyBuyers": "Una empresa (Shopify B2B) con precios por volumen o una regla de cantidad para este producto no puede personalizarlo ni comprarlo.",
+    "realPublishCompanyBuyers": "Una empresa (Shopify B2B) con precios por volumen o una regla de cantidad para este producto no puede personalizarlo ni comprarlo. Aprueba pronto los pedidos de empresas que llegan como borrador: el diseño puede eliminarse 3 días después de añadirlo al carrito.",
     "realPublishNoCompanyBuyers": "Los clientes que compran para una empresa (Shopify B2B) todavía no pueden personalizarlo ni comprarlo.",
     "realReplacePublishedQuestion": "¿Reemplazar la configuración activa por esta? Cuando la nueva esté activa, los clientes podrán personalizar este producto con ella. Los cambios posteriores permanecerán en un borrador hasta que los publiques.",
     "realSaveFailed": "No se pudieron confirmar los cambios. Reintenta la solicitud original antes de guardar otros cambios.",

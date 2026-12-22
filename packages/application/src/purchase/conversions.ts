@@ -22,9 +22,12 @@ function multipliedRate({ rateDecimal, feeDecimal }: FxResolution): string {
   return fraction ? `${digits.slice(0, at)}.${fraction}` : digits.slice(0, at);
 }
 
-/** The distinct conversions behind the ordered designs' surcharges; none when the shopper paid in the store's currency. */
+/**
+ * The distinct conversions behind the ordered designs' surcharges; none when the shopper paid in the store's currency.
+ * Nor for a line whose price staff changed in a draft: that order was not charged the signed surcharge.
+ */
 export function purchaseConversions(
-  bindings: readonly { economics: unknown; lines: readonly { lineIndex: number }[] }[],
+  bindings: readonly { economics: unknown; lines: readonly { lineIndex: number; unitPriceMinor: string }[] }[],
 ): PurchaseConversion[] {
   const found = new Map<string, PurchaseConversion>();
   for (const binding of bindings) {
@@ -34,7 +37,11 @@ export function purchaseConversions(
     if (!economics || fx?.version !== FX_RESOLUTION_VERSION) continue;
     const shopExponent = currencyExponent(fx.fromCurrency);
     if (shopExponent === undefined) continue;
-    const ordered = new Set(binding.lines.map((line) => line.lineIndex));
+    const ordered = new Set(
+      binding.lines
+        .filter((line) => line.unitPriceMinor === economics.lines[line.lineIndex]?.unitPriceMinor)
+        .map((line) => line.lineIndex),
+    );
     let lineIndex = 0;
     for (const group of economics.groups) {
       // Signed lines are numbered in the order of the groups' buckets.

@@ -263,10 +263,11 @@
     },
     "verification": {
       "placementDetailsMissing": "Les détails des emplacements manquent. Vérifiez cette commande dans Shopify avant de préparer les visuels.",
-      "customizationUnavailable": "Insignia n’a pas pu associer cette commande à sa personnalisation. Cela peut arriver si l’application est désinstallée juste après une commande. Vérifiez la commande dans Shopify et demandez le visuel au client avant de lancer la production.",
+      "customizationUnavailable": "Insignia n’a pas pu associer cette commande à sa personnalisation. Vérifiez la commande dans Shopify et demandez le visuel au client avant de lancer la production.",
       "beingMatched": "Insignia associe encore cette commande à sa personnalisation. Cela prend généralement quelques minutes. Rouvrez la commande plus tard.",
       "erasedUnavailable": "Les détails de personnalisation et le visuel original ne sont plus disponibles. Les montants de la commande restent disponibles.",
-      "erasedByUninstall": "Les détails de personnalisation et le visuel original de cette commande ont été supprimés après la désinstallation d’Insignia. Les montants de la commande restent disponibles."
+      "erasedByUninstall": "Les détails de personnalisation et le visuel original de cette commande ont été supprimés après la désinstallation d’Insignia. Les montants de la commande restent disponibles.",
+      "expiredBeforeOrder": "La personnalisation avait déjà été supprimée lorsque cette commande a été créée. Vérifiez la commande dans Shopify et demandez le visuel au client avant de lancer la production."
     },
     "design": {
       "productUnavailable": "Produit personnalisé",

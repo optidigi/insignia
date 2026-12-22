@@ -260,6 +260,28 @@ describe('current checkout purchase admission', () => {
     expect(graphqlRequest(String(init.body)).query).toMatch(/query InsigniaOwnedFunctions/);
     expect(config.release.read).toHaveBeenCalledWith({ scope, now });
   });
+  it('admits an order staff made from a draft, and no other order of that app or source', async () => {
+    const { config, order } = fixture();
+    const draft = {
+      creatorAppId: 'gid://shopify/App/1354745',
+      sourceName: 'shopify_draft_order',
+      checkoutTokenDigest: 'e'.repeat(64),
+    };
+    const admit = (change: Partial<NonNullable<VerifiedOrder['checkoutOrigin']>>) =>
+      createShopifyCheckoutPurchaseAdmission(config).admit({
+        order: { ...order, checkoutOrigin: { ...draft, ...change } },
+      });
+    expect(await admit({})).toEqual({
+      creatorAppId: 'gid://shopify/App/1354745',
+      enforcementObservedAt: now.toISOString(),
+    });
+    config.fetchImpl.mockClear();
+    expect(await admit({ sourceName: 'web' })).toBeNull();
+    expect(await admit({ creatorAppId: config.origin.creatorAppId })).toBeNull();
+    expect(await admit({ creatorAppId: 'gid://shopify/App/88' })).toBeNull();
+    expect(await admit({ checkoutTokenDigest: null })).toBeNull();
+    expect(config.fetchImpl).not.toHaveBeenCalled();
+  });
   it('admits Functions Shopify reports at 2026-10 when the release build names 2026-10', async () => {
     const { config, order } = fixture('2026-10');
     expect(await createShopifyCheckoutPurchaseAdmission(config).admit({ order })).toEqual({

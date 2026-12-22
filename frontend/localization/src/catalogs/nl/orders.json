@@ -256,10 +256,11 @@
     },
     "verification": {
       "placementDetailsMissing": "Gegevens over decoratieplekken ontbreken. Controleer deze bestelling in Shopify voordat je het ontwerp klaarmaakt.",
-      "customizationUnavailable": "Insignia kon deze bestelling niet aan het ontwerp koppelen. Dat kan gebeuren als de app direct na een bestelling wordt verwijderd. Controleer de bestelling in Shopify en vraag de klant om het ontwerp voordat je met de productie begint.",
+      "customizationUnavailable": "Insignia kon deze bestelling niet aan het ontwerp koppelen. Controleer de bestelling in Shopify en vraag de klant om het ontwerp voordat je met de productie begint.",
       "beingMatched": "Insignia koppelt deze bestelling nog aan het ontwerp. Dat duurt meestal een paar minuten. Open de bestelling later opnieuw.",
       "erasedUnavailable": "De personalisatiegegevens en het oorspronkelijke ontwerpbestand zijn niet meer beschikbaar. De bestelbedragen zijn nog wel beschikbaar.",
-      "erasedByUninstall": "De personalisatiegegevens en het oorspronkelijke ontwerpbestand van deze bestelling zijn verwijderd nadat Insignia was gedeïnstalleerd. De bestelbedragen zijn nog wel beschikbaar."
+      "erasedByUninstall": "De personalisatiegegevens en het oorspronkelijke ontwerpbestand van deze bestelling zijn verwijderd nadat Insignia was gedeïnstalleerd. De bestelbedragen zijn nog wel beschikbaar.",
+      "expiredBeforeOrder": "Het ontwerp was al verwijderd toen deze bestelling werd aangemaakt. Controleer de bestelling in Shopify en vraag de klant om het ontwerp voordat je met de productie begint."
     },
     "design": {
       "productUnavailable": "Gepersonaliseerd product",

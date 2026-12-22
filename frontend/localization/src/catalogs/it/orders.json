@@ -263,10 +263,11 @@
     },
     "verification": {
       "placementDetailsMissing": "Mancano i dettagli della posizione. Controlla questo ordine in Shopify prima di preparare la grafica.",
-      "customizationUnavailable": "Insignia non è riuscita ad associare questo ordine alla sua personalizzazione. Può succedere se l'app viene disinstallata subito dopo un ordine. Controlla l'ordine in Shopify e chiedi la grafica al cliente prima di iniziare la produzione.",
+      "customizationUnavailable": "Insignia non è riuscita ad associare questo ordine alla sua personalizzazione. Controlla l'ordine in Shopify e chiedi la grafica al cliente prima di iniziare la produzione.",
       "beingMatched": "Insignia sta ancora associando questo ordine alla sua personalizzazione. Di solito bastano pochi minuti. Riapri l'ordine più tardi.",
       "erasedUnavailable": "I dettagli della personalizzazione e la grafica originale non sono più disponibili. Gli importi dell'ordine restano disponibili.",
-      "erasedByUninstall": "I dettagli della personalizzazione e la grafica originale di questo ordine sono stati eliminati dopo la disinstallazione di Insignia. Gli importi dell’ordine restano disponibili."
+      "erasedByUninstall": "I dettagli della personalizzazione e la grafica originale di questo ordine sono stati eliminati dopo la disinstallazione di Insignia. Gli importi dell’ordine restano disponibili.",
+      "expiredBeforeOrder": "La personalizzazione era già stata eliminata quando questo ordine è stato creato. Controlla l'ordine in Shopify e chiedi la grafica al cliente prima di iniziare la produzione."
     },
     "design": {
       "productUnavailable": "Prodotto personalizzato",

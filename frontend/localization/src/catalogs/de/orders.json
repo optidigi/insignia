@@ -256,10 +256,11 @@
     },
     "verification": {
       "placementDetailsMissing": "Details zur Veredelungsposition fehlen. Prüfen Sie diese Bestellung in Shopify, bevor Sie Motive vorbereiten.",
-      "customizationUnavailable": "Insignia konnte diese Bestellung keiner Gestaltung zuordnen. Das kann passieren, wenn die App direkt nach einer Bestellung deinstalliert wird. Prüfen Sie die Bestellung in Shopify und fragen Sie bei der Kundschaft nach dem Motiv, bevor Sie mit der Produktion beginnen.",
+      "customizationUnavailable": "Insignia konnte diese Bestellung keiner Gestaltung zuordnen. Prüfen Sie die Bestellung in Shopify und fragen Sie bei der Kundschaft nach dem Motiv, bevor Sie mit der Produktion beginnen.",
       "beingMatched": "Insignia ordnet diese Bestellung noch der Gestaltung zu. Das dauert meist einige Minuten. Öffnen Sie die Bestellung später noch einmal.",
       "erasedUnavailable": "Details zur Produktanpassung und Originalmotive sind nicht mehr verfügbar. Bestellbeträge sind weiterhin verfügbar.",
-      "erasedByUninstall": "Details zur Produktanpassung und Originalmotive dieser Bestellung wurden gelöscht, nachdem Insignia deinstalliert wurde. Bestellbeträge sind weiterhin verfügbar."
+      "erasedByUninstall": "Details zur Produktanpassung und Originalmotive dieser Bestellung wurden gelöscht, nachdem Insignia deinstalliert wurde. Bestellbeträge sind weiterhin verfügbar.",
+      "expiredBeforeOrder": "Die Gestaltung war bereits gelöscht, als diese Bestellung erstellt wurde. Prüfen Sie die Bestellung in Shopify und fragen Sie bei der Kundschaft nach dem Motiv, bevor Sie mit der Produktion beginnen."
     },
     "design": {
       "productUnavailable": "Produkt mit Produktanpassung",
