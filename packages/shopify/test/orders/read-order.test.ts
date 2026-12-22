@@ -69,7 +69,7 @@ function fixture() {
   };
   const dependencies = {
     credentials: { acquire: vi.fn(async () => credential) },
-    currency: { exponent: (code: string) => (code === 'EUR' ? 2 : null) },
+    currency: { exponent: (code: string): number | null => (code === 'EUR' ? 2 : null) },
     clock: () => now,
     fetchImpl: vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: { order: order() } }))),
   };
@@ -474,6 +474,39 @@ describe('independent Shopify order reconciliation', () => {
     expect(url).toBe('https://owned.myshopify.com/admin/api/2026-10/graphql.json');
     expect(init.redirect).toBe('error');
     expect(graphqlRequest(String(init.body)).query).not.toMatch(/email|customer|shippingAddress|billingAddress/);
+  });
+  it('reads amounts in currencies with no or three decimals exactly, as Shopify writes them', async () => {
+    const read = (currency: string, exponent: number, unit: string, total: string) => {
+      const amount = (value: string) => ({ presentmentMoney: { amount: value, currencyCode: currency } });
+      const d = fixture();
+      d.currency.exponent = (code: string) => (code === currency ? exponent : null);
+      d.fetchImpl.mockImplementation(
+        async () =>
+          new Response(
+            JSON.stringify({
+              data: {
+                order: {
+                  ...order(),
+                  presentmentCurrencyCode: currency,
+                  originalTotalPriceSet: amount(total),
+                  transactions: [{ ...tx, amountSet: amount(total) }],
+                  lineItems: connection([{ ...line(), originalUnitPriceSet: amount(unit) }]),
+                },
+              },
+            }),
+          ),
+      );
+      return readShopifyOrder(target, d);
+    };
+    expect(await read('JPY', 0, '1500.0', '4500.0')).toMatchObject({
+      totalPriceMinor: '4500',
+      lines: [{ originalUnitPriceMinor: '1500' }],
+    });
+    expect(await read('KWD', 3, '1.5', '4.505')).toMatchObject({
+      totalPriceMinor: '4505',
+      lines: [{ originalUnitPriceMinor: '1500' }],
+    });
+    await expect(read('JPY', 0, '1500.5', '4500.0')).rejects.toThrow();
   });
   it('follows line connection cursors and rejects duplicate, stalled or changing pages', async () => {
     const d = fixture();

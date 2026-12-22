@@ -129,7 +129,6 @@
     "choiceNone": "Noch keine",
     "thisMethod": "dieses Verfahren",
     "prices": {
-      "inputError": "Geben Sie einen nicht negativen Betrag mit höchstens zwei Nachkommastellen ein.",
       "draftCurrency": "Shop-Währung für den Entwurf: {{currency}}",
       "currentCurrencyWarning": "Aktuelle Shop-Währung: {{currency}}. Bestehende Beträge werden nicht umgerechnet. Prüfen Sie jeden Preis, bevor Sie speichern oder veröffentlichen.",
       "invalid": "Korrigieren Sie den ungültigen Preis, bevor Sie speichern oder veröffentlichen.",

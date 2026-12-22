@@ -1,5 +1,6 @@
 import type { ProductConfig } from './config';
 import { type PercentPoint, printWidthPercent, resolvePrintCenter } from './position-geometry';
+import { priceFormatter } from './price-format';
 
 export type View = string;
 export type PositionId = string;
@@ -81,11 +82,8 @@ export const totalQuantity = (quantities: Quantities): number =>
 
 // Config is parsed at the fixture boundary. State belongs to that config and
 // resets when scenarios change; width indexes are not portable between configs.
-export function createProductModel(config: ProductConfig, formatLocale = config.locale, activeColor?: ColorId) {
-  const formatter = new Intl.NumberFormat(formatLocale, {
-    style: 'currency',
-    currency: config.currency,
-  });
+export function createProductModel(config: ProductConfig, moneyLocale = config.locale, activeColor?: ColorId) {
+  const money = priceFormatter(config.currency, moneyLocale);
 
   function positionFor(id: PositionId, colorId = activeColor): Position {
     const position = config.positions.find((entry) => entry.id === id);
@@ -181,10 +179,6 @@ export function createProductModel(config: ProductConfig, formatLocale = config.
     );
     if (!prices.length) throw new Error(`No priced print options configured for ${positionId}`);
     return Math.min(...prices);
-  }
-
-  function money(cents: number): string {
-    return formatter.format(cents / 100);
   }
 
   function imageFor(colorId: ColorId, viewId: View): string | undefined {

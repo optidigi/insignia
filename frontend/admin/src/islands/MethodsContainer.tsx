@@ -1,13 +1,11 @@
 import { MethodCatalogViewSchema, type MethodConfiguration } from '@insignia/contracts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { z } from 'zod';
-import UnsupportedCurrencyNotice from '../components/UnsupportedCurrencyNotice.js';
 import { type MethodProduct, methodProductSchema } from '../methods/method-configuration.mts';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready.js';
 import { authenticatedJson, isShopifyBusy } from '../shared/admin-request.js';
 import { sessionStore } from '../shared/browser-storage';
-import { unsupportedCatalogCurrency } from '../shared/shop-currency';
 import { createMethodCatalogTransport, methodConfigurationForPicker } from './method-catalog-transport';
 import SelectedMethods from './SelectedMethods';
 
@@ -27,17 +25,17 @@ type Ready = {
   canEdit: boolean;
   methods: MethodConfiguration[];
   products: MethodProduct[];
-  currency: 'USD' | 'EUR';
-  methodCurrencies: Record<string, 'USD' | 'EUR'>;
+  currency: string;
+  methodCurrencies: Record<string, string>;
   persist(next: MethodConfiguration[]): Promise<void>;
 };
 
 /** Real data/persistence boundary; the selected presentation and reducer are unchanged. */
 function MethodsContainer() {
   const { t } = useAdminLocale();
-  const [state, setState] = useState<
-    Ready | { kind: 'loading' } | { kind: 'failed'; busy?: true } | { kind: 'unsupported-currency'; currency: string }
-  >({ kind: 'loading' });
+  const [state, setState] = useState<Ready | { kind: 'loading' } | { kind: 'failed'; busy?: true }>({
+    kind: 'loading',
+  });
   const requestVersion = useRef(0);
   const activeRead = useRef<AbortController | null>(null);
   useAdminPageReady(state.kind !== 'loading');
@@ -63,13 +61,7 @@ function MethodsContainer() {
     }
     setState({ kind: 'loading' });
     try {
-      const answer = await read('/api/admin/methods?view=catalog');
-      const unsupported = unsupportedCatalogCurrency(answer);
-      if (unsupported) {
-        setState({ kind: 'unsupported-currency', currency: unsupported });
-        return;
-      }
-      let catalog = MethodCatalogViewSchema.parse(answer);
+      let catalog = MethodCatalogViewSchema.parse(await read('/api/admin/methods?view=catalog'));
       if (!catalog.shop || !catalog.authority || !catalog.currency || typeof catalog.canEdit !== 'boolean')
         throw new Error('Method authorization context unavailable');
       let transport = createMethodCatalogTransport({
@@ -181,12 +173,6 @@ function MethodsContainer() {
       />
     );
   if (state.kind === 'loading') return null;
-  if (state.kind === 'unsupported-currency')
-    return (
-      <s-page heading={t('methods:workflow.title')}>
-        <UnsupportedCurrencyNotice currency={state.currency} />
-      </s-page>
-    );
   return (
     <s-page heading={t('methods:workflow.title')}>
       <s-section>

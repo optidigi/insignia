@@ -54,7 +54,7 @@ export function newMethod(): MethodConfiguration {
     tagMatch: 'any',
   };
 }
-export function methodErrors(method: MethodConfiguration): MethodErrors {
+export function methodErrors(method: MethodConfiguration, currency: string): MethodErrors {
   const errors: MethodErrors = {};
   if (
     !method.name.trim() ||
@@ -62,7 +62,8 @@ export function methodErrors(method: MethodConfiguration): MethodErrors {
     [...method.name].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)
   )
     errors.name = 'invalid-name';
-  if (method.pricing === 'fixed' && parsePrice(method.amount).kind !== 'valid') errors.amount = 'invalid-price';
+  if (method.pricing === 'fixed' && parsePrice(method.amount, currency).kind !== 'valid')
+    errors.amount = 'invalid-price';
   return errors;
 }
 /** Products whose setup uses this method; every product can add it. */

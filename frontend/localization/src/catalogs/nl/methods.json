@@ -123,7 +123,7 @@
       "duplicateNameError": "Voer een methodenaam van maximaal 80 tekens in.",
       "duplicateStorageError": "Je browser kon deze kopie niet opslaan. Probeer het opnieuw.",
       "nameRequired": "Voer een methodenaam van maximaal 80 tekens in.",
-      "priceRequired": "Voer een prijs van 0 tot en met 99.999,99 in.",
+      "priceRequired": "Voer een prijs van 0 tot en met {{formattedMaximum}} in.",
       "duplicateWarning": "Er bestaat al een methode met deze naam. Kies een andere naam zodat klanten de methoden van elkaar kunnen onderscheiden.",
       "duplicateWarningShort": "Er bestaat al een methode met deze naam. Kies een andere naam als klanten de methoden van elkaar moeten kunnen onderscheiden.",
       "defaultsDescription": "Standaardwaarden worden gekopieerd wanneer je een methode aan een product toevoegt. Bestaande productprijzen blijven ongewijzigd.",

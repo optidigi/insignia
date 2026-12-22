@@ -6,7 +6,7 @@ import { buildPublishedDesigner, designerAlias } from './live-config';
 
 type Configuration = CustomerArtworkPublicViewDto['configurations'][number];
 /** Customer upload-only availability is not a financial quote and cannot acquire cart authority. */
-export function buildCustomerArtworkConfig(value: Configuration, currency: 'USD' | 'EUR'): ProductConfig {
+export function buildCustomerArtworkConfig(value: Configuration, currency: string): ProductConfig {
   const geometry = validateGeometry(value.geometry as Parameters<typeof validateGeometry>[0]),
     product = value.readProduct ?? value.selectedSetup?.product;
   if (!product) throw new Error('Purchased configuration unavailable');
@@ -64,7 +64,7 @@ export function buildCustomerArtworkConfig(value: Configuration, currency: 'USD'
     )
       throw new Error('Purchased appearance metadata unavailable');
     if (!value.selectedSetup) throw new Error('Purchased appearance unavailable');
-    config = buildCustomerPreviewConfig(value.selectedSetup.product, undefined, currency);
+    config = buildCustomerPreviewConfig(value.selectedSetup.product);
   }
   config = {
     ...config,

@@ -129,7 +129,6 @@
     "choiceNone": "None yet",
     "thisMethod": "this method",
     "prices": {
-      "inputError": "Enter a nonnegative amount with at most two decimal places.",
       "draftCurrency": "Draft shop currency: {{currency}}",
       "currentCurrencyWarning": "Current shop currency: {{currency}}. Existing amounts are not converted. Review every price before saving or publishing.",
       "invalid": "Correct the invalid price before saving or publishing.",

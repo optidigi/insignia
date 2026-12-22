@@ -139,10 +139,6 @@
   "errors": {
     "shopifyBusy": "Shopify est actuellement surchargé, rien n’a donc été modifié. Patientez quelques secondes et réessayez."
   },
-  "unsupportedCurrency": {
-    "heading": "La devise de votre boutique n’est pas prise en charge",
-    "body": "Insignia fonctionne uniquement dans les boutiques qui utilisent le dollar américain (USD) ou l’euro (EUR). Votre boutique utilise {{currency}}, vous ne pouvez donc pas configurer ni vendre de produits avec Insignia. Le propriétaire de la boutique peut changer la devise de la boutique dans Shopify, sous Paramètres > Général."
-  },
   "help": {
     "heading": "Aide",
     "contactSupport": "Contacter le support",

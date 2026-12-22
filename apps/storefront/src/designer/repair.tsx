@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { itemCount } from '../../../../frontend/designer/src/item-count';
 import { portFailure } from '../../../../frontend/designer/src/port-failure';
 import type { DesignerQuoteReview } from '../../../../frontend/designer/src/quote-review';
-import { quoteReviewMoney } from '../../../../frontend/designer/src/quote-review';
+import { reviewMoney } from '../../../../frontend/designer/src/quote-review';
 import { repairFailureView } from './repair-failure';
 import { type RepairAction, type RepairOffer, type RepairState, repairView } from './repair-state';
 export function DesignerRepair({
@@ -19,7 +19,7 @@ export function DesignerRepair({
   onAction(action: RepairAction): Promise<DesignerQuoteReview | undefined>;
   onClose(): void;
 }) {
-  const { t, message, formatLocale } = createCustomerTranslator(locale, {
+  const { t, message, formatLocale, moneyLocale } = createCustomerTranslator(locale, {
     wordingOverlay: wording?.overlays[createCustomerTranslator(locale).canonicalRequestedLocale ?? 'en'] ?? null,
   });
   const [busy, setBusy] = useState(false),
@@ -104,7 +104,7 @@ export function DesignerRepair({
                         <dd>
                           {group.totalMinor === undefined
                             ? t('common:summary.unavailable')
-                            : quoteReviewMoney(group.totalMinor, review.currency, review.exponent, formatLocale)}
+                            : reviewMoney(review, group.totalMinor, moneyLocale)}
                         </dd>
                       </div>
                     ))}
@@ -112,7 +112,7 @@ export function DesignerRepair({
                   <strong>
                     {review.totalMinor === undefined
                       ? t('common:summary.unavailable')
-                      : quoteReviewMoney(review.totalMinor, review.currency, review.exponent, formatLocale)}
+                      : reviewMoney(review, review.totalMinor, moneyLocale)}
                   </strong>
                 </>
               ) : (

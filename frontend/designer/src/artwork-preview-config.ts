@@ -92,7 +92,6 @@ const dataMessageSchema = z.strictObject({
   type: z.literal('insignia:customer-preview:data'),
   nonce: nonceSchema,
   product: placementProductSchema,
-  currency: z.enum(['USD', 'EUR']).optional(),
 });
 export const cacheSchema = z.strictObject({
   expiresAt: z.number().int().positive(),
@@ -126,7 +125,7 @@ export class AdminPreviewBuildError extends Error {
 type ArtworkPreviewMessage =
   | { status: 'ignored' }
   | { status: 'error'; reason: 'unrepresentable-draft-data' }
-  | { status: 'ready'; product: PlacementProductSnapshot; currency?: 'USD' | 'EUR' };
+  | { status: 'ready'; product: PlacementProductSnapshot };
 
 /** Call only after checking the opener source and origin. */
 export function readArtworkPreviewMessage(input: unknown, nonce: string): ArtworkPreviewMessage {
@@ -146,14 +145,11 @@ export function readArtworkPreviewMessage(input: unknown, nonce: string): Artwor
   return {
     status: 'ready',
     product: parsed.data.product,
-    ...(parsed.data.currency ? { currency: parsed.data.currency } : {}),
   };
 }
-function cents(value: string): number | null {
-  const match = /^(0|[1-9]\d{0,4})(?:[.,](\d{1,2}))?$/.exec(value.trim());
-  if (!match?.[1]) return null;
-  const amount = BigInt(match[1]) * 100n + BigInt((match[2] ?? '').padEnd(2, '0') || '0');
-  return amount <= 9_999_999n ? Number(amount) : null;
+/** The draft's currency isn't known here, so this says only whether a price is filled in. */
+function hasPrice(value: string): boolean {
+  return /^(?:0|[1-9]\d{0,10})(?:[.,]\d{1,3})?$/.test(value.trim());
 }
 
 function movementContainsPlacement(
@@ -172,7 +168,6 @@ function movementContainsPlacement(
 export function buildCustomerPreviewConfig(
   input: PlacementProductSnapshot,
   productImageLabel = createAdminTranslator().t('admin-preview:preview.productImage'),
-  currency: 'USD' | 'EUR' = 'EUR',
 ): ProductConfig {
   const product = placementProductSchema.parse(input);
   if (!product.title.trim()) throw new AdminPreviewBuildError('empty-product-name');
@@ -226,11 +221,10 @@ export function buildCustomerPreviewConfig(
         const previewMethodId = methodIds.get(sourceMethodId);
         if (!method || !previewMethodId || !method.name.trim()) continue;
         const prices = placement.sizes.map((size) =>
-          cents(method.pricing === 'fixed' ? method.amount : (size.prices[sourceMethodId] ?? '')),
+          hasPrice(method.pricing === 'fixed' ? method.amount : (size.prices[sourceMethodId] ?? '')),
         );
-        if (!prices.some((price) => price !== null)) continue;
-        // Amounts have no known shop currency here. Retain only option availability.
-        methodSizePrices[previewMethodId] = prices.map((price) => (price === null ? null : 0));
+        if (!prices.includes(true)) continue;
+        methodSizePrices[previewMethodId] = prices.map((priced) => (priced ? 0 : null));
         eligibleMethodIds.push(previewMethodId);
       }
       if (!eligibleMethodIds.length) continue;
@@ -287,7 +281,7 @@ export function buildCustomerPreviewConfig(
     // Required internal model placeholders. Artwork-only rendering must never show
     // these as shop currency, a base price, a variant size or purchasable quantity.
     basePrice: 0,
-    currency,
+    currency: 'EUR',
     locale: 'en-GB',
     preview: 'photo' as const,
     maxQuantity: 1,

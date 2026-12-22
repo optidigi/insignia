@@ -19,9 +19,9 @@ function priceLabel(
   value: string,
   t: ReturnType<typeof useAdminLocale>['t'],
   locale: string,
-  currency = 'EUR',
+  currency: string,
 ): string {
-  const result = parsePrice(value);
+  const result = parsePrice(value, currency);
   if (result.kind === 'invalid') return t('editor:placementMethodManager.priceUnavailable');
   return result.minor === 0n ? t('editor:placementMethodManager.free') : formatPrice(result.minor, locale, currency);
 }
@@ -31,8 +31,9 @@ function sizeCoverage(
   sizes: MethodChanges['sizes'],
   t: ReturnType<typeof useAdminLocale>['t'],
   locale: string,
+  currency: string,
 ): string {
-  const priced = sizes.filter((size) => parsePrice(size.prices[methodId] ?? '').kind === 'valid').length;
+  const priced = sizes.filter((size) => parsePrice(size.prices[methodId] ?? '', currency).kind === 'valid').length;
   return t('editor:placementMethodManager.sizeCoverage', {
     count: sizes.length,
     priced: new Intl.NumberFormat(locale).format(priced),
@@ -40,9 +41,9 @@ function sizeCoverage(
   });
 }
 
-function priceState(value: string): 'not-offered' | 'price-invalid' | 'free' | null {
+function priceState(value: string, currency: string): 'not-offered' | 'price-invalid' | 'free' | null {
   if (!value.trim()) return 'not-offered';
-  const result = parsePrice(value);
+  const result = parsePrice(value, currency);
   if (result.kind === 'invalid') return 'price-invalid';
   return result.minor === 0n ? 'free' : null;
 }
@@ -82,9 +83,9 @@ export default function PlacementMethodManager({
   onClose,
   onApply,
   loadCatalog,
-  currency = 'EUR',
+  currency,
 }: {
-  currency?: string;
+  currency: string;
   loadCatalog: (signal: AbortSignal) => Promise<PlacementMethodCatalog>;
   methods: EditorMethod[];
   product?: PlacementProduct;
@@ -290,7 +291,7 @@ export default function PlacementMethodManager({
   function apply() {
     const current = stateRef.current;
     if (current.status !== 'open' || claimedCommit.current) return;
-    const next = send({ type: 'apply-requested', sessionId });
+    const next = send({ type: 'apply-requested', sessionId, currency });
     if (next.status !== 'applied' || !next.applied) {
       const invalidMethodId = next.screen.kind === 'prices' ? next.screen.methodId : undefined;
       if (invalidMethodId) {
@@ -511,7 +512,7 @@ export default function PlacementMethodManager({
                           <div class="pm-manager__product-price">
                             <div class="pm-manager__coverage">
                               <s-text color="subdued">
-                                {sizeCoverage(method.id, draft.sizes, translateUi, formatLocale)}
+                                {sizeCoverage(method.id, draft.sizes, translateUi, formatLocale, currency)}
                               </s-text>
                             </div>
                             <div class="pm-manager__price-action">
@@ -571,7 +572,9 @@ export default function PlacementMethodManager({
           >
             {activeMethod?.pricing !== 'fixed' && (
               <div class="pm-manager__price-heading">
-                <s-text color="subdued">{sizeCoverage(screen.methodId, draft.sizes, translateUi, formatLocale)}</s-text>
+                <s-text color="subdued">
+                  {sizeCoverage(screen.methodId, draft.sizes, translateUi, formatLocale, currency)}
+                </s-text>
               </div>
             )}
             <div class={activeMethod?.pricing === 'fixed' ? 'pm-manager__price-form' : 'pm-manager__price-list'}>
@@ -603,7 +606,7 @@ export default function PlacementMethodManager({
                   const value = size.prices[screen.methodId] ?? '';
                   const key = `${size.id}:${screen.methodId}`;
                   const error = managerErrorMessage(errors[key] ?? null, translateUi);
-                  const stateReason = priceState(value);
+                  const stateReason = priceState(value, currency);
                   return (
                     <div class="pm-manager__price-row" key={size.id}>
                       <div class="pm-manager__size-label">

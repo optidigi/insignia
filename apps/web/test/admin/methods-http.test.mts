@@ -179,6 +179,24 @@ test('rich method commands preserve the selected configuration while enforcing i
     (await handleAdminRequest(request('PUT', { configuration, version: '1' }), services, route)).status,
     422,
   );
+  // The price is refused before anything is written when it doesn't fit the currency, or the currency is unknown.
+  for (const currency of ['JPY', 'XXX'])
+    assert.equal(
+      (
+        await handleAdminRequest(
+          rich(
+            'PUT',
+            { configuration: { ...configuration, amount: '3.50' }, version: '1' },
+            { 'X-Insignia-Method-Currency': currency },
+          ),
+          services,
+          route,
+        )
+      ).status,
+      422,
+      currency,
+    );
+  assert.equal(writes, 0);
   const response = await handleAdminRequest(rich('PUT', { configuration, version: '1' }), services, route);
   assert.equal(response.status, 200);
   assert.equal((await response.json()).method.version, '2');

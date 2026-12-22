@@ -20,7 +20,7 @@ it('validates rich Methods and exact decimal prices, still accepting stored lega
     MethodConfigurationSchema.parse({ ...method, assignment: 'manual', productIds: ['gid://shopify/Product/12'] })
       .productIds,
   ).toEqual(['12']);
-  for (const amount of ['', '-1', '3.001', 'NaN'])
+  for (const amount of ['', '-1', '3.0001', 'NaN'])
     expect(MethodConfigurationSchema.safeParse({ ...method, amount }).success).toBe(false);
   expect(MethodConfigurationSchema.safeParse({ ...method, tenantShopId: 'other' }).success).toBe(false);
   expect(MethodConfigurationSchema.safeParse({ ...method, explanation: 'x'.repeat(241) }).success).toBe(false);

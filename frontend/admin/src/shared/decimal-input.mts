@@ -50,7 +50,10 @@ export function percentFraction(shown: ShownPercents, field: string, text: strin
  */
 export function localizedDecimalText(value: string, formatLocale: string, currency?: string): string {
   if (!parseDecimalText(value)) return value;
-  const separator = new Intl.NumberFormat(formatLocale, currency ? { style: 'currency', currency } : undefined)
+  const separator = new Intl.NumberFormat(formatLocale, {
+    ...(currency ? { style: 'currency', currency } : {}),
+    minimumFractionDigits: 1,
+  })
     .formatToParts(1.5)
     .find(({ type }) => type === 'decimal')?.value;
   const canonical = canonicalDecimalText(value);

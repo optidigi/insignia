@@ -5,7 +5,7 @@ import {
   type CustomizationGroup,
   type ProposalEconomics,
   type PublishedConfig,
-  parseMinor,
+  parseShopifyMinor,
   priceLeanProposal,
   ROUNDING_POLICY_VERSION,
 } from '@insignia/domain';
@@ -745,7 +745,7 @@ async function prepareValidatedQuote(
       productId: snapshot.productId,
       variantId: snapshot.variantId,
       currency: presentment,
-      minor: parseMinor(snapshot.amount, exponent).toString(),
+      minor: parseShopifyMinor(snapshot.amount, exponent).toString(),
       contextId: `${request.country}:${marketId}:${snapshot.observedAt}:${snapshot.correlation.requestId ?? ''}`,
     })),
     currency: {

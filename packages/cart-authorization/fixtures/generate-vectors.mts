@@ -149,11 +149,11 @@ const vector = {
 };
 const matrix = {
   version: CURRENCY_MATRIX_VERSION,
-  exponents: Object.fromEntries(Object.entries(CURRENCY_EXPONENTS).sort(([a], [b]) => a.localeCompare(b))),
+  exponents: Object.fromEntries([...CURRENCY_EXPONENTS].sort(([a], [b]) => a.localeCompare(b))),
 };
 for (const [filename, data] of [
   ['whole-quote-v2.json', vector],
-  ['currency-matrix-v1.json', matrix],
+  ['currency-matrix-v2.json', matrix],
 ] as const) {
   const serialized = `${JSON.stringify(data, null, 2)}\n`;
   const target = new URL(filename, import.meta.url);

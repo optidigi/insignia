@@ -1,5 +1,9 @@
-import { MerchantDraftSchema, MerchantPresentationSchema, type SelectedProductSetup } from '@insignia/contracts';
-import { parseMinor } from '@insignia/domain';
+import {
+  MerchantDraftSchema,
+  MerchantPresentationSchema,
+  parsePriceMinor,
+  type SelectedProductSetup,
+} from '@insignia/contracts';
 import type { CatalogProduct } from './contracts.js';
 
 type SummaryRecord = { draft: unknown; published: boolean; publishedPresentation: unknown };
@@ -36,14 +40,7 @@ export function productSummary(product: CatalogProduct, record?: SummaryRecord):
       ? placements.flatMap((placement) => placement.methodIds)
       : draft.placements.flatMap((placement) => placement.allowedMethodIds),
   );
-  const priced = (value: string) => {
-    try {
-      parseMinor(value, 2);
-      return true;
-    } catch {
-      return false;
-    }
-  };
+  const priced = (value: string) => parsePriceMinor(value, draft.shopCurrency) !== null;
   const methodSetup = methods
     .filter((method) => used.has(method.id))
     .map((method) => {

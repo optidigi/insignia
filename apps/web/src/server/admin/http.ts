@@ -1,5 +1,5 @@
 import { CommandDigestConflictError } from '@insignia/application';
-import { MethodConfigurationSchema } from '@insignia/contracts';
+import { currencyExponent, MethodConfigurationSchema, parsePriceMinor } from '@insignia/contracts';
 import {
   type AdminFailureDiagnostic,
   type ConfigTimingDiagnostic,
@@ -487,12 +487,17 @@ async function handleAuthenticatedAdminRequest(
       if (methodAuthority !== undefined && !/^[a-f0-9]{64}$/.test(methodAuthority))
         return adminJson(422, { error: 'Invalid Method authority' });
       if (body && 'configuration' in body && request.method !== 'DELETE') {
-        if (methodAuthority === undefined || (methodCurrency !== 'USD' && methodCurrency !== 'EUR'))
+        if (
+          methodAuthority === undefined ||
+          methodCurrency === undefined ||
+          currencyExponent(methodCurrency) === undefined
+        )
           return adminJson(422, { error: 'Method authority and currency required' });
         if (!services.methods.saveConfiguration) return adminJson(503, { error: 'Method catalog unavailable' });
         const parsed = MethodConfigurationSchema.safeParse(body.configuration);
         if (
           !parsed.success ||
+          (parsed.data.amount && parsePriceMinor(parsed.data.amount, methodCurrency) === null) ||
           Object.keys(body).sort().join(',') !== (item ? 'configuration,version' : 'configuration') ||
           (item &&
             (parsed.data.id !== route.methodId.toLowerCase() ||

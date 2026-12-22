@@ -18,7 +18,6 @@ import {
   homeSetupStatusFromResponse,
   homeStatisticsFromAggregate,
   homeStatisticsFromResponse,
-  homeUnsupportedCurrencyFromResponse,
 } from '../shared/merchant-home-source';
 import { createMerchantPreferencesClient } from '../shared/merchant-preferences-client';
 import { claimPlanSelectionPrompt, planSelectionTarget } from '../shared/plan-prompt';
@@ -27,8 +26,6 @@ import MerchantHome from './MerchantHome';
 
 /** Quiet retries of Home's first read while a fresh install's access is still being set up. */
 const GUIDANCE_RETRIES = 2;
-/** How long the plan prompt waits for the store's currency before it goes ahead without. */
-const PLAN_PROMPT_CURRENCY_WAIT_MS = 2000;
 const GUIDANCE_RETRY_MS = 2000;
 
 /** A 403 is a missing permission (app scope or staff access), not a lost session or a transient failure. */
@@ -44,9 +41,6 @@ function MerchantHomeContainer() {
   const [theme, setTheme] = useState<ThemeSetupStatus>('unknown');
   const [published, setPublished] = useState(false);
   const [storePreparingUntil, setStorePreparingUntil] = useState<string | undefined>();
-  const [unsupportedCurrency, setUnsupportedCurrency] = useState<string | null>(null);
-  /** The same answer, for the plan prompt of a billing read already running. */
-  const currencyUnsupported = useRef(false);
   // Both are derived from the store's observations, never stored separately. Any order in the store-wide
   // recent-orders read (test orders included) proves a customization was tested.
   const setup = homeSetupFromTheme(theme, published);
@@ -74,8 +68,7 @@ function MerchantHomeContainer() {
   const guidanceCompletedSteps = guidance.completedSteps;
   const mounted = useRef(false);
   const requests = useRef<Partial<Record<HomePanel, AbortController>>>({});
-  /** `answered` runs once: when the panel's first answer is in, or its read ended without one. */
-  async function load(panel: HomePanel, answered?: () => void) {
+  async function load(panel: HomePanel) {
     requests.current[panel]?.abort();
     const controller = new AbortController();
     requests.current[panel] = controller;
@@ -91,10 +84,6 @@ function MerchantHomeContainer() {
       );
       if (!mounted.current || controller.signal.aborted) return;
       if (panel === 'products') {
-        const unsupported = homeUnsupportedCurrencyFromResponse(value);
-        currencyUnsupported.current = unsupported !== null;
-        setUnsupportedCurrency(unsupported);
-        answered?.();
         // The default list is one page; Insignia's database alone says whether any product is published.
         let anyPublished: boolean | undefined;
         try {
@@ -130,8 +119,6 @@ function MerchantHomeContainer() {
       if (panel === 'orders') setStatistics(undefined);
       if (status === 403) update({ state: 'restricted' });
       else update(isShopifyBusy(error) ? { state: 'failed', reason: 'busy' } : { state: 'failed' });
-    } finally {
-      answered?.();
     }
   }
   useEffect(() => {
@@ -192,7 +179,7 @@ function MerchantHomeContainer() {
         if (timer) timers.delete(timer);
       }
     }
-    async function billing(currencyAnswered: Promise<void>) {
+    async function billing() {
       billingController?.abort();
       const current = new AbortController();
       billingController = current;
@@ -212,25 +199,17 @@ function MerchantHomeContainer() {
         // Where the browser denies storage (third-party cookies blocked) the automatic prompt cannot be
         // limited to once per session, so the banner offers plan selection directly instead.
         setPlanSelectionUrl(planSelection);
-        if (!planSelection) return;
-        // A store whose currency isn't supported must read that here, not be sent to buy a plan. The product list
-        // names the currency; when it can't be read, or takes too long, the prompt goes ahead as usual.
-        await Promise.race([
-          currencyAnswered,
-          new Promise<void>((resolve) => setTimeout(resolve, PLAN_PROMPT_CURRENCY_WAIT_MS)),
-        ]);
-        if (!mounted.current || current.signal.aborted || currencyUnsupported.current) return;
-        if (claimPlanSelectionPrompt(() => window.sessionStorage)) window.open(planSelection, '_top');
+        if (planSelection && claimPlanSelectionPrompt(() => window.sessionStorage)) window.open(planSelection, '_top');
       } catch {
         /* A failed observation never implies an inactive plan. Billing owns recovery. */
       }
     }
     const reload = () => {
       void loadGuidance();
-      const currencyAnswered = new Promise<void>((resolve) => void load('products', resolve));
+      void load('products');
       void load('orders');
       void theme();
-      void billing(currencyAnswered);
+      void billing();
     };
     const leave = () => {
       departed = true;
@@ -300,13 +279,10 @@ function MerchantHomeContainer() {
         : { state: 'unavailable', reason: 'permission', reopenHref: '/admin/settings/permissions' }
       : {
           state: 'ready',
-          products:
-            products.state === 'ready'
-              ? { ...products, canConfigure: !restrictedPlan && !unsupportedCurrency }
-              : products,
+          products: products.state === 'ready' ? { ...products, canConfigure: !restrictedPlan } : products,
           orders,
           ...(statistics ? { statistics } : {}),
-          ...(unsupportedCurrency ? { unsupportedCurrency } : storePreparingUntil ? { storePreparingUntil } : {}),
+          ...(storePreparingUntil ? { storePreparingUntil } : {}),
           ...(products.state === 'ready'
             ? {
                 guidance: homeGuidanceWithObservedSteps(
@@ -318,7 +294,7 @@ function MerchantHomeContainer() {
           ...(setup
             ? { setup: { ...setup, initiallyCollapsed: orders.state === 'ready' && orders.items.length > 0 } }
             : {}),
-          ...(restrictedPlan && !unsupportedCurrency
+          ...(restrictedPlan
             ? {
                 notice: {
                   kind: 'plan-restriction' as const,

@@ -15,7 +15,7 @@ import Dialog from '../methods/method-dialog.tsx';
 import MethodIndex from '../methods/method-index.tsx';
 import { downloadMethodSummary, duplicateConfiguration, methodPreviewLimit } from '../methods/method-management.mts';
 import MethodSummary from '../methods/method-summary.tsx';
-import { canonicalPriceText } from '../methods/method-workflow-prices.mts';
+import { canonicalPriceText, formattedMaximumPrice } from '../methods/method-workflow-prices.mts';
 import {
   confirmMethodNavigation,
   createMethodWorkflowState,
@@ -61,7 +61,7 @@ export default function SelectedMethods({
   products,
   persist,
   translationsEnabled = false,
-  currency = 'EUR',
+  currency,
   methodCurrencies = {},
   production = false,
   readOnly = false,
@@ -72,8 +72,8 @@ export default function SelectedMethods({
   products: MethodProduct[];
   persist(next: MethodConfiguration[]): Promise<void>;
   translationsEnabled?: boolean;
-  currency?: 'USD' | 'EUR';
-  methodCurrencies?: Record<string, 'USD' | 'EUR'>;
+  currency: string;
+  methodCurrencies?: Record<string, string>;
 }) {
   const [pending, setPending] = useState(false);
   const [translationLocale, setTranslationLocale] = useState('');
@@ -301,7 +301,7 @@ export default function SelectedMethods({
     const currentState = workflowRef.current;
     const currentEditor = currentState.editor;
     if (!currentEditor) return;
-    const invalid = methodErrors(currentEditor);
+    const invalid = methodErrors(currentEditor, currency);
     if (
       currentEditor.pricing === 'fixed' &&
       methodCurrencies[currentEditor.id] &&
@@ -325,7 +325,7 @@ export default function SelectedMethods({
       id: currentEditor.id || operationIdentity(currentState.editorSessionId),
       name: currentEditor.name.trim(),
       explanation: currentEditor.explanation.trim(),
-      amount: currentEditor.pricing === 'product' ? '' : canonicalPriceText(currentEditor.amount),
+      amount: currentEditor.pricing === 'product' ? '' : canonicalPriceText(currentEditor.amount, currency),
       translations:
         currentEditor.translations &&
         Object.fromEntries(
@@ -386,7 +386,7 @@ export default function SelectedMethods({
       ...duplicateConfiguration(dialog.source, currentState.methods, operationIdentity(dialog.id)),
       name: dialog.name.trim(),
     };
-    const invalid = methodErrors(copy);
+    const invalid = methodErrors(copy, currency);
     if (invalid.name) {
       sendWorkflow({ type: 'duplicate-failed', id: dialog.id, reason: 'invalid-name' });
       return;
@@ -701,7 +701,13 @@ export default function SelectedMethods({
                             label={t('methods:workflow.fields.pricePerLocation')}
                             name="method-amount"
                             value={currencyMismatch && !priceCurrencyReviewed ? '' : editor.amount}
-                            error={errors.amount ? t('methods:workflow.copy.priceRequired') : ''}
+                            error={
+                              errors.amount
+                                ? t('methods:workflow.copy.priceRequired', {
+                                    formattedMaximum: formattedMaximumPrice(formatLocale, currency),
+                                  })
+                                : ''
+                            }
                             details={t('methods:workflow.fields.priceHelp')}
                             onValue={(value) => {
                               if (readOnly || writing.current) return;

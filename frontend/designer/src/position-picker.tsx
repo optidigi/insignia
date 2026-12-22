@@ -17,10 +17,10 @@ interface PositionPickerProps {
 }
 
 export function PositionPicker({ config, color, usedIds, initialView, onChoose }: PositionPickerProps) {
-  const { t, formatLocale } = useLocale();
+  const { t, formatLocale, moneyLocale } = useLocale();
   const [query, setQuery] = useState('');
   const [view, setView] = useState(initialView ?? '');
-  const { imageFor, money, minimumPrintPrice } = createProductModel(config, formatLocale);
+  const { imageFor, money, minimumPrintPrice } = createProductModel(config, moneyLocale);
   const searchable = config.positions.length > 8;
   const resultsId = useId();
   const resultsRef = useRef<HTMLElement>(null);

@@ -1,3 +1,5 @@
+import { currencyExponent } from '@insignia/contracts';
+
 /**
  * Conditions a buyer can act on. The buyer API answers each with a specific 4xx status, because
  * Shopify's app proxy replaces every app 5xx with a bare 500 and drops the body and headers.
@@ -32,7 +34,7 @@ export type BuyerRejectionReason = 'NOT_OWNED' | 'NOT_OWNED_EXPIRED' | 'CART_LIN
  * by `@insignia/observability` (the compiler rejects a code the log vocabulary lacks).
  * STOREFRONT_MARKET_UNAVAILABLE: the storefront Market ID is not a valid Market ID.
  * COUNTRY_UNRECOGNISED: the country is neither an ISO 3166-1 code nor one Shopify Markets adds to it.
- * CURRENCY_UNSUPPORTED: the currency is not USD or EUR.
+ * CURRENCY_UNSUPPORTED: not a currency Insignia knows (every currency Shopify offered at the last review).
  * CURRENCY_MISMATCH: the presentment currency differs from the shop currency.
  */
 export type MarketRefusalReason =
@@ -53,7 +55,7 @@ export class BuyerRejectedError extends Error {
   }
 }
 
-/** Any active Market qualifies; the buyer must pay in the store's own currency, which must be USD or EUR. */
+/** Any active Market qualifies; the buyer must pay in the store's own currency, whichever that is. */
 export function assertSupportedCurrency(input: { shopCurrency: string; presentment: string; marketId: string }): void {
   const refuse = (reason: MarketRefusalReason) =>
     new BuyerRejectedError('UNSUPPORTED_MARKET', `unsupported currency: ${reason}`, undefined, {
@@ -61,7 +63,7 @@ export function assertSupportedCurrency(input: { shopCurrency: string; presentme
       storefrontMarketId: input.marketId,
     });
   if (input.presentment !== input.shopCurrency) throw refuse('CURRENCY_MISMATCH');
-  if (!['USD', 'EUR'].includes(input.shopCurrency)) throw refuse('CURRENCY_UNSUPPORTED');
+  if (currencyExponent(input.shopCurrency) === undefined) throw refuse('CURRENCY_UNSUPPORTED');
 }
 
 /**

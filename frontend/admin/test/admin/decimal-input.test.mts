@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { canonicalPriceText, formatPrice, parsePrice } from '../../src/methods/method-workflow-prices.mts';
+import {
+  canonicalPriceText,
+  currencyPrefix,
+  formatPrice,
+  parsePrice,
+} from '../../src/methods/method-workflow-prices.mts';
 import {
   canonicalDecimalText,
   localizedDecimalText,
@@ -9,8 +14,8 @@ import {
   rememberShownPercent,
 } from '../../src/shared/decimal-input.mts';
 
-const minor = (text: string) => {
-  const result = parsePrice(text);
+const minor = (text: string, currency = 'EUR') => {
+  const result = parsePrice(text, currency);
   return result.kind === 'valid' ? result.minor : null;
 };
 
@@ -20,7 +25,7 @@ test('a comma or a dot is the same decimal separator for prices, exactly in mino
   assert.equal(minor('12,50'), 1250n);
   assert.equal(minor(' 12.05 '), 1205n);
   assert.equal(minor('0'), 0n);
-  assert.equal(minor('99999,99'), 9_999_999n);
+  assert.equal(minor('999999999,99'), 99_999_999_999n);
 });
 
 test('ambiguous or unreadable prices are rejected instead of becoming another amount', () => {
@@ -40,18 +45,45 @@ test('ambiguous or unreadable prices are rejected instead of becoming another am
     '',
     ' ',
     '7,505',
-    '100000',
+    '1000000000',
+    '1000000000,00',
   ])
     assert.equal(minor(text), null, text);
 });
 
+test('a price takes exactly the decimals its currency has, and a wrong number of them is never rounded', () => {
+  assert.equal(minor('1500', 'JPY'), 1500n);
+  assert.equal(minor('150000', 'IDR'), 15_000_000n);
+  assert.equal(minor('1,5', 'KWD'), 1500n);
+  assert.equal(minor('0.005', 'KWD'), 5n);
+  for (const [text, currency] of [
+    ['1500.00', 'JPY'],
+    ['7,5', 'JPY'],
+    ['1.505', 'EUR'],
+    ['1.5005', 'KWD'],
+    ['100000000000', 'JPY'],
+    ['5', 'XXX'],
+  ] as const)
+    assert.equal(minor(text, currency), null, `${text} ${currency}`);
+  assert.equal(canonicalPriceText('1500', 'JPY'), '1500');
+  assert.equal(canonicalPriceText('1500.00', 'JPY'), '1500.00', 'A price of another currency is not reinterpreted');
+  assert.equal(canonicalPriceText('1,5', 'KWD'), '1.500');
+  assert.equal(formatPrice(1500n, 'en', 'JPY'), '¥1,500');
+  assert.equal(formatPrice(1500n, 'de', 'KWD').replace(/\s/g, ' '), '1,500 KWD');
+  assert.equal(formatPrice(1_500_000n, 'nl', 'IDR').replace(/\s/g, ' '), 'IDR 15.000,00');
+  assert.equal(localizedDecimalText('15000.00', 'nl', 'IDR'), '15000,00');
+  assert.equal(currencyPrefix('USD', 'en'), '$');
+  assert.equal(currencyPrefix('GBP', 'nl'), '£');
+  assert.equal(currencyPrefix('KWD', 'en'), 'KWD');
+});
+
 test('canonical price text is exact two-decimal dot text, and invalid text is left for the error to show', () => {
-  assert.equal(canonicalPriceText('7,5'), '7.50');
-  assert.equal(canonicalPriceText('7.5'), '7.50');
-  assert.equal(canonicalPriceText('12,50'), '12.50');
-  assert.equal(canonicalPriceText('0'), '0.00');
-  assert.equal(canonicalPriceText('1.234,5'), '1.234,5');
-  assert.equal(canonicalPriceText(''), '');
+  assert.equal(canonicalPriceText('7,5', 'EUR'), '7.50');
+  assert.equal(canonicalPriceText('7.5', 'EUR'), '7.50');
+  assert.equal(canonicalPriceText('12,50', 'EUR'), '12.50');
+  assert.equal(canonicalPriceText('0', 'EUR'), '0.00');
+  assert.equal(canonicalPriceText('1.234,5', 'EUR'), '1.234,5');
+  assert.equal(canonicalPriceText('', 'EUR'), '');
 });
 
 test('general decimals share the separator rule and keep their exact value', () => {

@@ -11,7 +11,6 @@ import {
 } from './merchant-home.ts';
 import { PurchaseListViewSchema } from './purchase-presentation.ts';
 import { offsetCalendarDay, orderCalendarDay, orderDayBoundary } from './purchase-view.ts';
-import { unsupportedShopCurrency } from './shop-currency.ts';
 import { type ThemeSetupStatus, themeConnected } from './storefront-setup.ts';
 
 const productsSchema = z.object({
@@ -26,12 +25,7 @@ const productsSchema = z.object({
     )
     .max(100),
   nextCursor: z.string().nullable(),
-  shopCurrency: z.string().optional(),
 });
-/** The store's currency from the product list, when Insignia doesn't support it. */
-export function homeUnsupportedCurrencyFromResponse(input: unknown): string | null {
-  return unsupportedShopCurrency(productsSchema.parse(input).shopCurrency);
-}
 type ReadyProducts = Extract<HomeProductsPanel, { state: 'ready' }>;
 /** The first title-sorted page cannot establish store-wide configuration absence when more pages exist. */
 export function homeProductsFromResponse(input: unknown): ReadyProducts {

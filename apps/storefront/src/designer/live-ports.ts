@@ -1,4 +1,4 @@
-import { buyerCartCapacityExceeded } from '@insignia/contracts';
+import { buyerCartCapacityExceeded, currencyExponent } from '@insignia/contracts';
 import type { Design } from '../../../../frontend/designer/src/model';
 import type { DesignerQuoteReview } from '../../../../frontend/designer/src/quote-review';
 import type { CartReceipt, CartRequest, DesignerPorts } from '../../../../frontend/designer/src/runtime';
@@ -251,7 +251,8 @@ export function createLiveDesignerPorts(input: {
       reviewSelections.clear();
       const currentMapped = buildBuyerDesigner(source, { locale: input.locale, storeName: input.storeName });
       const currentGroup = currentMapped.desired(request.design);
-      if (!source.shopCurrency) throw new Error('Shop currency unavailable');
+      const exponent = currencyExponent(source.shopCurrency ?? '');
+      if (!source.shopCurrency || exponent === undefined) throw new Error('Shop currency unavailable');
       const previous = designs.get(request.design.id);
       const oldIndex = previous
         ? observed.groups.findIndex((group) => desiredGroupKey(group) === desiredGroupKey(previous))
@@ -291,7 +292,7 @@ export function createLiveDesignerPorts(input: {
           {
             currency: source.shopCurrency,
             currentGroupId,
-            exponent: 2,
+            exponent,
             customizedQuantity: pendingRows.reduce((total, row) => total + row.quantity, 0),
             groups: pendingRows,
           },
@@ -373,7 +374,7 @@ export function createLiveDesignerPorts(input: {
       signal.throwIfAborted();
       if (
         proposal.currency !== source.shopCurrency ||
-        proposal.exponent !== 2 ||
+        proposal.exponent !== exponent ||
         Date.parse(proposal.expiresAt) <= Date.now()
       )
         throw new Error('Current quote unavailable');
@@ -767,6 +768,8 @@ export function createLiveDesignerPorts(input: {
       groups = owned.groups.filter((_group, index) => index !== matches[0]);
     }
     const labels = await refreshGroups(groups);
+    const exponent = currencyExponent(source.shopCurrency ?? '');
+    if (!source.shopCurrency || exponent === undefined) throw new Error('Shop currency unavailable');
     let proposal: QuoteProposal | undefined;
     if (groups.length) {
       // Native cart edits may have taken the retained designs over the limit: named as when adding (#371).
@@ -783,16 +786,15 @@ export function createLiveDesignerPorts(input: {
       });
       if (
         proposal.currency !== source.shopCurrency ||
-        proposal.exponent !== 2 ||
+        proposal.exponent !== exponent ||
         Date.parse(proposal.expiresAt) <= Date.now()
       )
         throw new Error('Current quote unavailable');
     }
     removal = { baseline, groups, proposal, key: crypto.randomUUID() };
-    if (!source.shopCurrency) throw new Error('Shop currency unavailable');
     return {
       currency: source.shopCurrency,
-      exponent: 2,
+      exponent,
       totalMinor: proposal?.totalMinor ?? '0',
       customizedQuantity: proposal?.customizedQuantity ?? 0,
       groups:

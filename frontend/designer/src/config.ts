@@ -1,3 +1,4 @@
+import { CurrencyCodeSchema } from '@insignia/contracts';
 import { z } from 'zod';
 
 const id = z
@@ -68,7 +69,7 @@ export const configSchema = z
       .optional(),
     basePrice: cents,
     variantBasePrices: z.record(z.string().regex(/^[1-9][0-9]{0,19}$/), cents).optional(),
-    currency: z.string().regex(/^[A-Z]{3}$/, 'Use a three-letter currency code.'),
+    currency: CurrencyCodeSchema,
     locale: label,
     garment: z.enum(['tshirt', 'hoodie', 'polo', 'apron']).optional(),
     preview: z.enum(['photo', 'illustration']),
@@ -280,12 +281,9 @@ export const configSchema = z
       }
     });
     try {
-      new Intl.NumberFormat(config.locale, {
-        style: 'currency',
-        currency: config.currency,
-      });
+      new Intl.NumberFormat(config.locale);
     } catch {
-      issue(['locale'], 'Provide a valid locale and currency for price formatting.');
+      issue(['locale'], 'Provide a valid locale for price formatting.');
     }
   });
 

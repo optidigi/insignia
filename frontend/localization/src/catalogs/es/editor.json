@@ -365,7 +365,6 @@
     "choiceNone": "Todavía no hay ninguno",
     "thisMethod": "esta técnica",
     "prices": {
-      "inputError": "Introduce un importe no negativo con un máximo de dos decimales.",
       "draftCurrency": "Moneda del borrador de la tienda: {{currency}}",
       "currentCurrencyWarning": "Moneda actual de la tienda: {{currency}}. Los importes existentes no se convierten. Revisa todos los precios antes de guardar o publicar.",
       "invalid": "Corrige el precio no válido antes de guardar o publicar.",

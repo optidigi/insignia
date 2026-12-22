@@ -1,4 +1,4 @@
-import { parsePrice } from '../methods/method-workflow-prices.mts';
+import { readablePrice } from '../methods/method-workflow-prices.mts';
 import { parseDecimalNumber } from '../shared/decimal-input.mts';
 import { getVariantPhotoGroups, resolveVariantPhotoView } from './placement-variant-photos.mts';
 import { type PlacementProduct, placementProductSchema, placementSetupIssue } from './placement-workflow-model.mts';
@@ -73,12 +73,12 @@ function placementReadyForCustomerPreview(
   product: PlacementProduct,
   placement: PlacementProduct['views'][number]['placements'][number],
 ): boolean {
-  if (placementSetupIssue(product, placement)) return false;
+  if (placementSetupIssue(product, placement, readablePrice)) return false;
   const hasNamedPricedMethod = product.methods.some((method) => {
     if (!placement.methodIds.includes(method.id) || !method.name.trim()) return false;
     return method.pricing === 'fixed'
-      ? parsePrice(method.amount).kind === 'valid'
-      : placement.sizes.some((size) => parsePrice(size.prices[method.id] ?? '').kind === 'valid');
+      ? readablePrice(method.amount)
+      : placement.sizes.some((size) => readablePrice(size.prices[method.id] ?? ''));
   });
   if (!hasNamedPricedMethod) return false;
   const factors = placement.sizes.map((size) => parseDecimalNumber(size.widthPercent) ?? Number.NaN);

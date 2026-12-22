@@ -1,3 +1,4 @@
+import { priceIn } from '../methods/method-workflow-prices.mts';
 import { variantPhotoCoverageIssues } from '../placement/placement-variant-photos.mts';
 import {
   type PlacementProduct,
@@ -69,9 +70,10 @@ function contextualIssue(
 }
 
 /** Return all actionable issues that block the local preview from being published. */
-export function placementPublicationIssues(product: PlacementProduct): PlacementPublicationIssue[] {
+export function placementPublicationIssues(product: PlacementProduct, currency: string): PlacementPublicationIssue[] {
   const issues: PlacementPublicationIssue[] = [];
-  for (const [key, reason] of Object.entries(validatePlacementProduct(product))) {
+  const isPrice = priceIn(currency);
+  for (const [key, reason] of Object.entries(validatePlacementProduct(product, isPrice))) {
     if (key.endsWith('.unavailable') || dimensionsAreNotPublicationFields.test(key)) continue;
     issues.push(contextualIssue(product, key, reason as PlacementValidationError));
   }
@@ -88,7 +90,7 @@ export function placementPublicationIssues(product: PlacementProduct): Placement
         const key = `views.${view.id}.placements.${placement.id}.movementRect`;
         issues.push(contextualIssue(product, key, 'movement-area-required'));
       }
-      if (placementSetupIssue(product, placement) === 'price-required') {
+      if (placementSetupIssue(product, placement, isPrice) === 'price-required') {
         const key = `views.${view.id}.placements.${placement.id}.prices`;
         issues.push(contextualIssue(product, key, 'price-required'));
       }

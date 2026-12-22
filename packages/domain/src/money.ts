@@ -23,6 +23,14 @@ export function parseMinor(lexical: string, exponent: number): bigint {
   return amount;
 }
 
+/** An amount as Shopify writes it. Shopify adds zeros a currency doesn't have ("1500.0" for JPY); a real fraction
+ * beyond the currency's decimals is still refused. */
+export function parseShopifyMinor(lexical: string, exponent: number): bigint {
+  const match = /^([0-9]+)\.([0-9]+)$/.exec(lexical);
+  const significant = match?.[2]?.replace(/0+$/, '');
+  return parseMinor(match ? `${match[1]}${significant ? `.${significant}` : ''}` : lexical, exponent);
+}
+
 export function checkedMinor(amount: bigint): bigint {
   if (amount < 0n || amount > U64_MAX) throw new Error('minor amount out of u64 range');
   return amount;

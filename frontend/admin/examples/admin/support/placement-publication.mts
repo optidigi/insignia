@@ -48,7 +48,7 @@ export function publishPlacementPreviewProduct(
   if (expectedRevision !== undefined && expectedRevision !== currentRevision)
     return { status: 'conflict', currentRevision };
 
-  const issues = placementPublicationIssues(candidate);
+  const issues = placementPublicationIssues(candidate, 'EUR');
   if (issues.length) return { status: 'invalid', issues };
 
   const state: PlacementPreviewState = {

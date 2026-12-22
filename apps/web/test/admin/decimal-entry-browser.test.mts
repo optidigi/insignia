@@ -63,6 +63,38 @@ for (const dot of ['7.5', '12,50'])
     assert.equal(f.records()[0]?.configuration.amount, dot === '7.5' ? '7.50' : '12.50');
   });
 
+for (const { currency, typed, amount, keypad, refused, maximum } of [
+  { currency: 'JPY', typed: '1500', amount: '1500', keypad: 'numeric', refused: '1500,5', maximum: '¥99,999,999,999' },
+  {
+    currency: 'KWD',
+    typed: '1,25',
+    amount: '1.250',
+    keypad: 'decimal',
+    refused: '1.2505',
+    maximum: 'KWD 99,999,999.999',
+  },
+])
+  test(`a Method price in ${currency} has that currency’s decimals`, { timeout: 20000 }, async (t) => {
+    const f = await methodsFixture(t, { empty: true, currency });
+    await f.open('/admin/methods/new');
+    await f.page.getByRole('textbox', { name: /^Method name/ }).fill('Embroidery');
+    const price = f.page.getByRole('textbox', { name: 'Price per location per item', exact: true });
+    assert.equal(await price.evaluate((input: HTMLInputElement) => input.inputMode), keypad);
+    await typeInto(price, refused);
+    await price.blur();
+    await f.page
+      .locator('ui-save-bar button[variant="primary"]')
+      .evaluate((button: HTMLButtonElement) => button.click());
+    await f.page.getByText(`Enter a price from 0 to ${maximum}.`, { exact: true }).waitFor();
+    assert.equal(f.writes.length, 0);
+    await typeInto(price, typed);
+    await price.blur();
+    assert.equal(await price.inputValue(), amount);
+    assert.equal((await saveMethod(f.page)).status(), 201);
+    await f.page.getByText('Method created.', { exact: true }).waitFor();
+    assert.equal(f.records()[0]?.configuration.amount, amount);
+  });
+
 for (const text of ambiguous)
   test(`a Method price typed as ${text} shows an error and cannot be saved`, { timeout: 20000 }, async (t) => {
     const f = await methodsFixture(t, { empty: true });
@@ -75,7 +107,7 @@ for (const text of ambiguous)
     await f.page
       .locator('ui-save-bar button[variant="primary"]')
       .evaluate((button: HTMLButtonElement) => button.click());
-    await f.page.getByText('Enter a price from 0 to 99,999.99.', { exact: true }).waitFor();
+    await f.page.getByText('Enter a price from 0 to $999,999,999.99.', { exact: true }).waitFor();
     assert.equal(f.writes.length, 0);
   });
 

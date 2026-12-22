@@ -5,19 +5,19 @@ import type { MethodConfiguration } from './method-configuration.mts';
 import { formatPrice, parsePrice } from './method-workflow-prices.mts';
 export default function MethodSummary({
   method,
-  currency = 'EUR',
+  currency,
   count,
   needsSetup,
   onReview,
 }: {
   method: MethodConfiguration;
-  currency?: string;
+  currency: string;
   count: number;
   needsSetup: number;
   onReview(needsOnly: boolean): void;
 }) {
   const { t, formatLocale } = useAdminLocale();
-  const price = parsePrice(method.amount);
+  const price = parsePrice(method.amount, currency);
   return (
     <aside class="method-summary" aria-label={t('methods:summary.region')}>
       <s-stack gap="base">

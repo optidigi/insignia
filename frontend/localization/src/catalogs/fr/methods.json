@@ -129,7 +129,7 @@
       "duplicateNameError": "Saisissez un nom de technique de 80 caractères maximum.",
       "duplicateStorageError": "Votre navigateur n’a pas pu enregistrer cette copie. Réessayez.",
       "nameRequired": "Saisissez un nom de technique de 80 caractères maximum.",
-      "priceRequired": "Saisissez un prix compris entre 0 et 99 999,99.",
+      "priceRequired": "Saisissez un prix compris entre 0 et {{formattedMaximum}}.",
       "duplicateWarning": "Une technique porte déjà ce nom. Choisissez un nom différent pour que vos clients puissent les distinguer.",
       "duplicateWarningShort": "Une technique porte déjà ce nom. Choisissez-en un autre si vos clients doivent les distinguer.",
       "defaultsDescription": "Les valeurs par défaut sont copiées lorsqu’une technique est ajoutée à un produit. Les prix des produits existants ne changent pas.",

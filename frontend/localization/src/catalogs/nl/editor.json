@@ -1064,7 +1064,6 @@
     "choiceNone": "Nog geen",
     "thisMethod": "deze methode",
     "prices": {
-      "inputError": "Voer een niet-negatief bedrag in met maximaal twee decimalen.",
       "draftCurrency": "Valuta van winkelconcept: {{currency}}",
       "currentCurrencyWarning": "Huidige winkelvaluta: {{currency}}. Bestaande bedragen worden niet omgerekend. Controleer alle prijzen voordat je opslaat of publiceert.",
       "invalid": "Corrigeer de ongeldige prijs voordat je opslaat of publiceert.",

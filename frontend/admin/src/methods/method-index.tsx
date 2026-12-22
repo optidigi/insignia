@@ -25,10 +25,10 @@ function pricingLabel(
   method: MethodConfiguration,
   t: ReturnType<typeof useAdminLocale>['t'],
   locale: string,
-  currency = 'EUR',
+  currency: string,
 ): string {
   if (method.pricing !== 'fixed') return t('methods:index.price.productSpecific');
-  const price = parsePrice(method.amount);
+  const price = parsePrice(method.amount, currency);
   return price.kind !== 'valid'
     ? t('methods:index.price.notSet')
     : price.minor === 0n
@@ -36,7 +36,7 @@ function pricingLabel(
       : formatPrice(price.minor, locale, currency);
 }
 
-function MethodPriceSummary({ method, currency = 'EUR' }: { method: MethodConfiguration; currency?: string }) {
+function MethodPriceSummary({ method, currency }: { method: MethodConfiguration; currency: string }) {
   const { t, formatLocale } = useAdminLocale();
   return <s-text>{pricingLabel(method, t, formatLocale, currency)}</s-text>;
 }
@@ -47,7 +47,7 @@ const perPage = 25;
 export default function MethodIndex({
   methods,
   readOnly = false,
-  currency = 'EUR',
+  currency,
   methodCurrencies = {},
   products,
   onCreate,
@@ -56,7 +56,7 @@ export default function MethodIndex({
 }: {
   methods: MethodConfiguration[];
   readOnly?: boolean;
-  currency?: string;
+  currency: string;
   methodCurrencies?: Record<string, string>;
   products: MethodProduct[];
   onCreate(): void;
@@ -92,6 +92,7 @@ export default function MethodIndex({
       }),
     [methods, products],
   );
+  const amountOf = (method: MethodConfiguration) => parsePrice(method.amount, methodCurrencies[method.id] ?? currency);
   const matching = summaries
     .filter(({ method, used, needs }) => {
       const queryText = query.trim().toLocaleLowerCase(formatLocale);
@@ -106,8 +107,8 @@ export default function MethodIndex({
     .sort((a, b) => {
       const name = a.method.name.localeCompare(b.method.name, formatLocale, { numeric: true, sensitivity: 'base' });
       if (sort.startsWith('price-')) {
-        const aPrice = a.method.pricing === 'fixed' ? parsePrice(a.method.amount) : { kind: 'invalid' as const };
-        const bPrice = b.method.pricing === 'fixed' ? parsePrice(b.method.amount) : { kind: 'invalid' as const };
+        const aPrice = a.method.pricing === 'fixed' ? amountOf(a.method) : { kind: 'invalid' as const };
+        const bPrice = b.method.pricing === 'fixed' ? amountOf(b.method) : { kind: 'invalid' as const };
         if (aPrice.kind === 'valid' && bPrice.kind === 'valid') {
           const direction = aPrice.minor < bPrice.minor ? -1 : aPrice.minor > bPrice.minor ? 1 : 0;
           return (sort === 'price-desc' ? -direction : direction) || name;

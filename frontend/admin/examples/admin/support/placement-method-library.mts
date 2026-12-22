@@ -17,7 +17,7 @@ export async function loadPlacementMethodCatalog(signal: AbortSignal): Promise<M
   const methods = stored === null ? data.methods : methodPreviewSchema.shape.methods.parse(JSON.parse(stored));
   const ids = new Set<string>();
   for (const method of methods) {
-    if (!method.id.trim() || ids.has(method.id) || Object.keys(methodErrors(method)).length)
+    if (!method.id.trim() || ids.has(method.id) || Object.keys(methodErrors(method, 'EUR')).length)
       throw new Error('The saved method library needs review.');
     ids.add(method.id);
   }

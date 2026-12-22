@@ -10,7 +10,7 @@ export async function methodsFixture(
     loseFirstReply?: boolean;
     readOnly?: boolean;
     holdWrite?: boolean;
-    currency?: 'USD' | 'EUR';
+    currency?: string;
     shopifyModal?: boolean;
     deferShopifyModalDismiss?: boolean;
   } = {},

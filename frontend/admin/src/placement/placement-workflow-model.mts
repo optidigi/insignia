@@ -11,7 +11,7 @@ import {
   type PlacementSize,
   placementRectSchema,
 } from '@insignia/contracts';
-import { canonicalPriceText, parsePrice } from '../methods/method-workflow-prices.mts';
+import { canonicalPriceText, type PriceCheck } from '../methods/method-workflow-prices.mts';
 import { canonicalDecimalText, parseDecimalNumber } from '../shared/decimal-input.mts';
 
 export {
@@ -361,7 +361,11 @@ export type PlacementSetupIssue =
   | 'movement-area-invalid';
 
 /** Placement readiness for the outline. A blank price excludes only that size. */
-export function placementSetupIssue(product: PlacementProduct, area: EditorPlacement): PlacementSetupIssue | null {
+export function placementSetupIssue(
+  product: PlacementProduct,
+  area: EditorPlacement,
+  isPrice: PriceCheck,
+): PlacementSetupIssue | null {
   if (!area.name.trim()) return 'name-required';
   if (!area.methodIds.length) return 'method-required';
   if (!area.sizes.length) return 'size-required';
@@ -369,8 +373,8 @@ export function placementSetupIssue(product: PlacementProduct, area: EditorPlace
     (method) =>
       area.methodIds.includes(method.id) &&
       (method.pricing === 'fixed'
-        ? parsePrice(method.amount).kind === 'valid'
-        : area.sizes.some((size) => parsePrice(size.prices[method.id] ?? '').kind === 'valid')),
+        ? isPrice(method.amount)
+        : area.sizes.some((size) => isPrice(size.prices[method.id] ?? ''))),
   );
   if (!available) return 'price-required';
   if (area.customPlacementAllowed) {
@@ -468,11 +472,11 @@ function validSizeFactor(value: string): boolean {
 }
 
 /** Typed decimals ("7,5", "62,5") become the dot-separated text the server contract and exact-money paths read. */
-export function canonicalPlacementDecimals(product: PlacementProduct): PlacementProduct {
+export function canonicalPlacementDecimals(product: PlacementProduct, currency: string): PlacementProduct {
   return {
     ...product,
     methods: product.methods.map((method) =>
-      method.pricing === 'fixed' ? { ...method, amount: canonicalPriceText(method.amount) } : method,
+      method.pricing === 'fixed' ? { ...method, amount: canonicalPriceText(method.amount, currency) } : method,
     ),
     views: product.views.map((view) => ({
       ...view,
@@ -482,14 +486,19 @@ export function canonicalPlacementDecimals(product: PlacementProduct): Placement
           ...size,
           widthPercent: canonicalDecimalText(size.widthPercent),
           ...(size.heightPercent === undefined ? {} : { heightPercent: canonicalDecimalText(size.heightPercent) }),
-          prices: Object.fromEntries(Object.entries(size.prices).map(([id, price]) => [id, canonicalPriceText(price)])),
+          prices: Object.fromEntries(
+            Object.entries(size.prices).map(([id, price]) => [id, canonicalPriceText(price, currency)]),
+          ),
         })),
       })),
     })),
   };
 }
 
-export function validatePlacementProduct(product: PlacementProduct): Record<string, PlacementValidationError> {
+export function validatePlacementProduct(
+  product: PlacementProduct,
+  isPrice: PriceCheck,
+): Record<string, PlacementValidationError> {
   const errors: Record<string, PlacementValidationError> = {};
   if (!nonblank(product.title)) addError(errors, 'title', 'product-name-required');
 
@@ -498,7 +507,7 @@ export function validatePlacementProduct(product: PlacementProduct): Record<stri
     if (!nonblank(method.name)) addError(errors, `methods.${method.id}.name`, 'method-name-required');
     if (methodsById.has(method.id)) addError(errors, 'methods', 'method-ids-not-unique');
     methodsById.set(method.id, method);
-    if (method.pricing === 'fixed' && parsePrice(method.amount).kind === 'invalid')
+    if (method.pricing === 'fixed' && !isPrice(method.amount))
       addError(errors, `methods.${method.id}.amount`, 'fixed-price-invalid');
   }
 
@@ -548,7 +557,7 @@ export function validatePlacementProduct(product: PlacementProduct): Record<stri
           const pricePath = `${sizePath}.prices.${methodId}`;
           if (price === undefined || price.trim() === '') {
             addError(errors, `${pricePath}.unavailable`, 'size-unavailable');
-          } else if (parsePrice(price).kind === 'invalid') {
+          } else if (!isPrice(price)) {
             addError(errors, pricePath, 'price-invalid');
           }
         }

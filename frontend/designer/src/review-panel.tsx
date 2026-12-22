@@ -8,7 +8,7 @@ import type { Artwork, Print, Quantities } from './model';
 import { createProductModel } from './model';
 import { resolveOptionPresentation } from './option-presentation';
 import { printSizeLabel } from './position-geometry';
-import { type DesignerQuoteReview, quoteReviewMoney } from './quote-review';
+import { type DesignerQuoteReview, reviewMoney } from './quote-review';
 
 interface ReviewPanelProps {
   quoteStatus?: 'loading' | 'unavailable';
@@ -37,12 +37,12 @@ export function ReviewPanel({
   quoteStatus,
   onSelectQuoteGroup,
 }: ReviewPanelProps) {
-  const { t, formatLocale } = useLocale();
+  const { t, formatLocale, moneyLocale } = useLocale();
   const optionPresentation = resolveOptionPresentation(config.optionPresentation);
   const { rowOption } = optionPresentation;
   const { positionFor, methodFor, printPrice, unitPrice, money, basePriceRange, moneyRange } = createProductModel(
     config,
-    formatLocale,
+    moneyLocale,
   );
   function displayPrintSizeLabel(position: ProductConfig['positions'][number], sizeIndex: number): string {
     return printSizeLabel(position, sizeIndex, (dimension) =>
@@ -240,7 +240,7 @@ export function ReviewPanel({
                     {quoteStatus
                       ? t(quoteStatus === 'loading' ? 'customer:chrome.calculatingQuote' : 'common:summary.unavailable')
                       : group.totalMinor !== undefined
-                        ? quoteReviewMoney(group.totalMinor, quoteReview.currency, quoteReview.exponent, formatLocale)
+                        ? reviewMoney(quoteReview, group.totalMinor, moneyLocale)
                         : t('common:summary.unavailable')}
                   </bdi>
                 </>

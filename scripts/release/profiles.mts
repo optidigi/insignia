@@ -43,12 +43,25 @@ const targetModules = (transform: string, validation: string) => ({
   },
 });
 /** The Wasm the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI Functions suite) fails
- * when the rebuilt Wasm differs. Change it only with a reviewed new build. This one accepts a split signed cart line
- * (owner decision, 21 December 2026; docs/architecture/CART-LINE-V3.md) with the same API version and input queries,
- * merged as 75db1b4c (#1198). Staging 13 is the first release that ships it. */
+ * when the rebuilt Wasm differs. Change it only with a reviewed new build. This one knows every currency Shopify
+ * offers, with the same API version and input queries as the build before it. No app version runs it yet: the first
+ * one that does adds its source commit to `functionBuilds`. */
 export const CURRENT_FUNCTION_BUILD = {
-  sourceCommit: '75db1b4c1a9113fc1d3f9576a7b45ab598997bc2',
   /** Its extensions' `api_version`. */
+  apiVersion: '2026-10' as const,
+  transform: {
+    inputQuerySha256: '02ab5bcee805fba94dff9309a2e55cb1998651ca42fdba8564872ba891fd16ac',
+    wasmSha256: 'ee9cc55c98073a5c097c1ebf1836488d4575971176104871e4333f91702dfa2a',
+  },
+  validation: {
+    inputQuerySha256: '5867e61f07dbb4d6417df401b5ffbc47f0175eca1d00f7792621150713b18d7e',
+    wasmSha256: '19281ecc009f2c61b43db0e7dd645e1dd612ca0756d8835b4f021891ca3f9c11',
+  },
+};
+/** Accepts a split signed cart line (owner decision, 21 December 2026; docs/architecture/CART-LINE-V3.md), merged as
+ * 75db1b4c (#1198). Staging 13 is the first release that ships it. Currencies: the 43 of the first list. */
+const SPLIT_LINE_BUILD = {
+  sourceCommit: '75db1b4c1a9113fc1d3f9576a7b45ab598997bc2',
   apiVersion: '2026-10' as const,
   transform: {
     inputQuerySha256: '02ab5bcee805fba94dff9309a2e55cb1998651ca42fdba8564872ba891fd16ac',
@@ -64,14 +77,14 @@ const functionBuilds = [
   {
     app: SHOPIFY_APPS.production,
     functions: {
-      ...CURRENT_FUNCTION_BUILD,
+      ...SPLIT_LINE_BUILD,
       targetModules: targetModules('45533d90-f2ea-4aa2-9ffc-cc57cf9d032e', 'b4a9ec5e-ae07-4e46-8893-782669405f21'),
     },
   },
   {
     app: SHOPIFY_APPS.staging,
     functions: {
-      ...CURRENT_FUNCTION_BUILD,
+      ...SPLIT_LINE_BUILD,
       targetModules: targetModules('b53db9d8-e652-41c5-9612-b70a606d4714', '0e569f5b-5877-479b-8393-f9e55d84b99b'),
     },
   },

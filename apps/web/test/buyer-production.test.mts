@@ -1805,7 +1805,7 @@ test('storefront config opens in any Market and rejects unsupported currencies b
     ['USD', '10.99', 'EUR', 'CURRENCY_MISMATCH'],
     ['USD', '1500.0', 'JPY', 'CURRENCY_MISMATCH'],
     ['USD', '1.125', 'KWD', 'CURRENCY_MISMATCH'],
-    ['GBP', '10.99', 'GBP', 'CURRENCY_UNSUPPORTED'],
+    ['XXX', '10.99', 'XXX', 'CURRENCY_UNSUPPORTED'],
   ] as const) {
     shopCurrency = store;
     price = { amount, currencyCode };
@@ -1816,6 +1816,12 @@ test('storefront config opens in any Market and rejects unsupported currencies b
     const entry = required(logged.pop());
     assert.deepEqual([entry.refusalReason, entry.storefrontMarketId], [refusalReason, '43']);
   }
+  // Shopify writes a yen price as "1500.0"; the shopper's page gets exact whole yen.
+  shopCurrency = 'JPY';
+  price = { amount: '1500.0', currencyCode: 'JPY' };
+  const yen = await read();
+  assert.equal(yen.status, 200);
+  assert.equal((await yen.json()).variants[0].baseUnitMinor, '1500');
   shopCurrency = 'USD';
   price = { amount: '10.99', currencyCode: 'USD' };
   assert.equal((await read()).status, 200, 'a rejected context is not kept in the config cache');

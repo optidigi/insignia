@@ -37,7 +37,7 @@ export function createMethodCatalogTransport(input: {
   records: readonly VersionedMethodConfiguration[];
   shop: string;
   authority: string;
-  currency: 'USD' | 'EUR';
+  currency: string;
   storage: MethodJournalStorage;
   request?: RequestPort;
   now?: () => number;
@@ -159,7 +159,7 @@ export async function createLibraryMethod(input: {
   key: string;
   name: string;
   authority: string;
-  currency: 'USD' | 'EUR';
+  currency: string;
   request?: RequestPort;
 }): Promise<VersionedMethodConfiguration> {
   if (!/^[a-f0-9]{64}$/.test(input.authority)) throw new Error('Method authority unavailable');

@@ -132,7 +132,7 @@ export interface AdminServices {
     list(
       actor: AdminActor,
       input: import('./catalog-query.js').CatalogListInput,
-    ): Promise<import('./catalog-query.js').CatalogPage>;
+    ): Promise<{ products: CatalogProduct[]; nextCursor: string | null }>;
     get(actor: AdminActor, productId: string): Promise<CatalogProduct | null>;
     /** One light read of the product's identity and the shop currency, for draft save and create (#713). */
     identity(actor: AdminActor, productId: string): Promise<CatalogProductIdentity>;

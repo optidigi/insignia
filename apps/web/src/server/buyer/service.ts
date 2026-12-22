@@ -17,7 +17,13 @@ import {
   quoteRequestDigest,
   renewQuote,
 } from '@insignia/application';
-import { decodeLineCarrierV3, type HeaderV3, LINE_ATTRIBUTE, PREFIX_V3_CHARS } from '@insignia/cart-authorization';
+import {
+  currencyExponent,
+  decodeLineCarrierV3,
+  type HeaderV3,
+  LINE_ATTRIBUTE,
+  PREFIX_V3_CHARS,
+} from '@insignia/cart-authorization';
 import {
   BUYER_CART_CAPACITY,
   type BuyerDesired,
@@ -555,15 +561,16 @@ export function createBuyerServices(input: {
       // Editable financial metadata requires actual contextual catalogue facts, independently of authoring sidecars.
       let editable:
         | {
-            shopCurrency: 'USD' | 'EUR';
+            shopCurrency: string;
             decorationPrices: { placementId: string; methodId: string; stepId: string; minor: string }[];
           }
         | undefined;
       const currency = config.shopCurrency;
+      const exponent = currencyExponent(currency);
       const optionNames = catalog.variants[0]?.selectedOptions?.map((option) => option.name) ?? [];
       if (
         contextual &&
-        (currency === 'USD' || currency === 'EUR') &&
+        exponent !== undefined &&
         catalog.currency === currency &&
         optionNames.length > 0 &&
         optionNames.length <= 3 &&
@@ -592,7 +599,7 @@ export function createBuyerServices(input: {
               placementId: rule.scope.placementId,
               methodId: rule.scope.methodId,
               stepId: rule.scope.stepId,
-              minor: parseMinor(rule.rate.amount.shopDecimal, 2).toString(),
+              minor: parseMinor(rule.rate.amount.shopDecimal, exponent).toString(),
             };
           });
           editable = { shopCurrency: currency, decorationPrices };

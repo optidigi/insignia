@@ -1,3 +1,5 @@
+import { formatMoney } from '@insignia/ui-localization/money';
+
 export type DesignerQuoteReview = {
   intentId?: string;
   expiresAt?: string;
@@ -21,17 +23,13 @@ export type DesignerQuoteReview = {
     editable?: boolean;
   }[];
 };
-/** Format server minor-unit strings without converting authoritative amounts to floating point. */
-export function quoteReviewMoney(minor: string, currency: string, exponent: number, locale: string): string {
-  if (!/^(?:0|-?[1-9][0-9]{0,19})$/.test(minor) || exponent !== 2 || !['USD', 'EUR'].includes(currency))
-    throw new Error('Invalid reviewed quote amount');
-  const value = BigInt(minor);
-  const magnitude = value < 0n ? -value : value;
-  const fraction = (magnitude % 100n).toString().padStart(2, '0');
-  return new Intl.NumberFormat(locale, { style: 'currency', currency })
-    .formatToParts(value < 0n && magnitude < 100n ? -0 : value / 100n)
-    .map((part) => (part.type === 'fraction' ? fraction : part.value))
-    .join('');
+/** One of the review's server amounts as text. */
+export function reviewMoney(
+  review: Pick<DesignerQuoteReview, 'currency' | 'exponent'>,
+  minor: string,
+  locale: string,
+): string {
+  return formatMoney(minor, { currency: review.currency, exponent: review.exponent, locale });
 }
 
 export function quoteReviewBreakdown(review: DesignerQuoteReview | undefined) {

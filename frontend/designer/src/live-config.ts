@@ -20,7 +20,7 @@ export type PublishedDesignerSource = {
   revisionId: string;
   contentHash: string;
   title?: string;
-  shopCurrency?: 'USD' | 'EUR';
+  shopCurrency?: string;
   selectedSetup?: SelectedProductSetup;
   readProduct?: CustomerCanonicalProduct;
   placements: { id: string; allowedStepIds: string[] }[];
@@ -67,7 +67,7 @@ export function buildPublishedDesigner(
       throw new Error('Published decoration size binding unavailable');
     return id;
   };
-  if (!product || !source.shopCurrency || !['USD', 'EUR'].includes(source.shopCurrency) || !source.decorationPrices)
+  if (!product || !source.shopCurrency || !source.decorationPrices)
     throw new Error('Published designer configuration unavailable');
   const grouping = product.variantPhotos?.groupingOptionIds.map(
     (id) => product.variantPhotos?.options.find((option) => option.id === id)?.name ?? '',

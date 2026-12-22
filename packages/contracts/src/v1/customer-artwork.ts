@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CurrencyCodeSchema } from './currency.js';
 import { SelectedProductSetupSchema } from './merchant-draft.js';
 import { MerchantCustomerWordingViewSchema } from './merchant-preferences.js';
 import { placementProductSchema, placementRectSchema, variantPhotoSetupSchema } from './selected-product.js';
@@ -53,7 +54,7 @@ export const CustomerArtworkSlotSchema = z.strictObject({
 export const CustomerArtworkPublicViewSchema = z.strictObject({
   purchaseId: z.uuid(),
   expiresAt: z.iso.datetime(),
-  currency: z.enum(['USD', 'EUR']).optional(),
+  currency: CurrencyCodeSchema.optional(),
   wording: MerchantCustomerWordingViewSchema.optional(),
   artworkVersion: z.number().int().nonnegative(),
   slots: z.array(CustomerArtworkSlotSchema).max(1024),

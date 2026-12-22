@@ -15,6 +15,7 @@ export type CartJsLine = {
 type SignedLine = {
   prefix: string;
   unitMinor: bigint;
+  exponent: number;
   currency: string;
   country: string;
   marketId: string;
@@ -34,6 +35,7 @@ function signedLine(carrier: unknown): SignedLine | undefined {
       prefix: carrier.slice(0, PREFIX_CHARS),
       unitMinor: view.getBigUint64(186),
       currency: ascii(62, 65),
+      exponent: bytes[65] ?? 0,
       country: ascii(66, 68),
       marketId: view.getBigUint64(68).toString(),
       validThroughDay: view.getUint32(76),
@@ -78,9 +80,16 @@ export function cartReviewReason(
   return oneSet && day !== undefined && day <= utcDay ? 'expired' : 'changed';
 }
 
+/** Shopify's `cart.js` gives every amount in hundredths, whatever the currency's decimals: ¥1500 is 150000. A price
+ * with a third decimal (KWD 1.505) doesn't fit in hundredths, so it never counts as the same. */
+function samePrice(hundredths: number | undefined, signed: SignedLine): boolean {
+  if (hundredths === undefined || !Number.isInteger(hundredths)) return false;
+  return BigInt(hundredths) * 10n ** BigInt(signed.exponent) === signed.unitMinor * 100n;
+}
+
 /** A designed line no longer shows its signed customization price (quantity is never compared). */
 export function customizedLineNeedsReview(line: CartJsLine): boolean {
   if (!isCustomized(line)) return false;
   const signed = signedLine(line.properties?.[LINE]);
-  return !signed || typeof line.original_price !== 'number' || BigInt(line.original_price) !== signed.unitMinor;
+  return !signed || !samePrice(line.original_price, signed);
 }
