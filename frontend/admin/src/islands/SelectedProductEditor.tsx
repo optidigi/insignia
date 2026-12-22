@@ -151,6 +151,8 @@ export interface ProductEditorAdapter {
   publicationBlocked?: boolean;
   /** Why publishing isn't possible yet, in words, while a new store is still being set up. */
   publicationWait?: string;
+  /** Finds out about that wait before a first publish; `publicationWait` then says it. Absent once nothing can wait. */
+  checkPublicationWait?(): Promise<void>;
   publicationFailed?: boolean;
   /** A publish request ended without an answer and is being followed until it settles. */
   publicationProgressing?: boolean;
@@ -161,6 +163,8 @@ export interface ProductEditorAdapter {
   takeOff?(): void;
   /** Present while the live setup shows a photo that is gone from Shopify: where this draft still uses one, if it does. */
   removedPhotoStep?(product: PlacementProduct): PlacementPublicationIssue | null;
+  /** The listed photos that are gone from Shopify, so they cannot be chosen again. */
+  removedPhotoIds?(product: Pick<PlacementProduct, 'images'>): ReadonlySet<string>;
   /** How many publishes went live after the publish request itself had ended without saying so. */
   publishedLater?: number;
   productChanging?(previous: PlacementProduct, next: PlacementProduct): PlacementProduct;
@@ -232,6 +236,7 @@ function draftSaveProblems(product: PlacementProduct, currency: string): Record<
 export function PlacementEditor({ initial, adapter }: { initial: PlacementProduct; adapter: ProductEditorAdapter }) {
   const { t: translateUi, formatLocale } = useAdminLocale();
   const [writeBusy, setWriteBusy] = useState(false);
+  const [checkingWait, setCheckingWait] = useState(false);
   const writeBusyRef = useRef(false);
   /** The product together with its prices' origin, which the adapter owns: they are edited, saved and undone as one. */
   const snapshot = (product: PlacementProduct): EditorSnapshot => ({
@@ -442,6 +447,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     );
   }
   const [pickerImages, setPickerImages] = useState(initial.images);
+  const removedPhotos = adapter.removedPhotoIds?.({ images: pickerImages });
   const [interactionRevision, setInteractionRevision] = useState(0);
   const main = useRef<HTMLDivElement>(null);
   const view = product.views.find((item) => item.id === viewId) ?? product.views[0];
@@ -1431,6 +1437,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
         currentView.placements.map((area) => area.name),
       ),
       id,
+      translateUi('editor:placementWorkflowPreview.defaultNames.standardSize'),
     );
     setProduct({ ...base, views: base.views.map((item) => (item.id === currentView.id ? updated : item)) });
     setExpandedViews((current) => (current.includes(currentView.id) ? current : [...current, currentView.id]));
@@ -1555,9 +1562,14 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
         ...(adapter.publicationIssues?.(candidate) ?? []),
       ],
     });
+    if (adapter.checkPublicationWait) {
+      setCheckingWait(true);
+      void adapter.checkPublicationWait().finally(() => setCheckingWait(false));
+    }
   }
   async function confirmPublish() {
     if (adapter.readOnly || adapter.publicationBlocked || writeBusyRef.current || adapter.pending()) return;
+    if (adapter.publicationWait || checkingWait) return;
     if (!publishReview || dialog.kind !== 'publish' || dialog.id !== publishReview.id) return;
     const imageIssues = imageLoadIssues(publishReview.product);
     if (imageIssues.length) {
@@ -1951,7 +1963,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             {adapter.takeOff && (
               <s-button
                 tone="critical"
-                disabled={!!adapter.publicationBlocked || writeBusy || adapter.pending()}
+                disabled={!!adapter.publicationBlocked || !!adapter.publicationWait || writeBusy || adapter.pending()}
                 onClick={adapter.takeOff}
               >
                 {translateUi('editor:placementWorkflowPreview.takeOff.action')}
@@ -2118,6 +2130,10 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             >
               {translateUi('editor:placementWorkflowPreview.settings')}
             </button>
+          </div>
+          {/* The outline's heading says this on wide screens; here it is said beside either tab. */}
+          <div class="placement-narrow-status" data-setup-status="">
+            {setupStatus}
           </div>
           <div
             id="placement-outline"
@@ -3344,6 +3360,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           pending={adapter.pending()}
           progressing={!!adapter.publicationProgressing}
           wait={adapter.publicationWait}
+          checkingWait={checkingWait}
           onClose={() => dispatchDialog({ type: 'dialog-closed', id: publishReview.id })}
           onConfirm={confirmPublish}
           onReviewIssue={reviewPublishIssue}
@@ -3566,7 +3583,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       {addingView && (
         <PlacementViewImageDialog
           picker={photoPicker}
-          images={pickerImages}
+          images={pickerImages.filter((image) => !removedPhotos?.has(image.id))}
           product={product}
           view={view}
           nextTarget={nextPhotoTarget}

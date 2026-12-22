@@ -142,6 +142,9 @@
     "hideVariantBreakdown": "{{summary}} ausblenden",
     "variant": "Variante",
     "quantity": "Menge",
+    "refundedCount": "{{formattedCount}} erstattet oder entfernt",
+    "leftToMake": "Noch {{formattedCount}} herzustellen",
+    "nothingToMake": "Erstattet oder entfernt: nicht herstellen",
     "conversion": "Produktanpassung: {{storeAmount}} zum Kurs {{rate}} = {{paidAmount}}",
     "empty": "Gekaufte Artikel müssen geprüft werden."
   },

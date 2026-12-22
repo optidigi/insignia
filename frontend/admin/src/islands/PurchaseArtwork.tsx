@@ -26,7 +26,9 @@ import { artworkDownloadPath } from '../shared/artwork-file-name.ts';
 import { artworkStatus } from '../shared/artwork-status';
 import { ordersReturnPath } from '../shared/orders-return-path';
 import { startOriginalArtworkDownload } from '../shared/original-artwork-download';
+import { paymentStatusLabel } from '../shared/payment-status-label.ts';
 import { artworkDeletionWarning, formatShopDateTime } from '../shared/purchase-presentation.ts';
+import { nothingToMake } from '../shared/purchase-remaining.ts';
 import { localizedPurchaseMoney } from '../shared/purchase-view';
 import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
 import { scrollInPage } from '../shared/scroll-in-page.ts';
@@ -260,17 +262,19 @@ function Placement({
             <s-stack gap="small-300">
               <s-stack direction="inline" gap="small" alignItems="center">
                 <s-text type="strong">{label}</s-text>
-                <s-badge tone={assetUsable ? 'neutral' : 'caution'} icon={assetUsable ? 'enabled' : 'incomplete'}>
-                  {assetUsable
-                    ? replaced
-                      ? t('orders:purchaseArtwork.placement.status.replaced')
-                      : placement.originalArtwork.kind === 'deferred'
-                        ? t('orders:purchaseArtwork.placement.status.attached')
-                        : t('orders:purchaseArtwork.placement.status.provided')
-                    : retentionExpired
-                      ? t('orders:purchaseArtwork.placement.status.unavailable')
-                      : t('orders:purchaseArtwork.placement.status.needed')}
-                </s-badge>
+                {(assetUsable || !nothingToMake(group.variants)) && (
+                  <s-badge tone={assetUsable ? 'neutral' : 'caution'} icon={assetUsable ? 'enabled' : 'incomplete'}>
+                    {assetUsable
+                      ? replaced
+                        ? t('orders:purchaseArtwork.placement.status.replaced')
+                        : placement.originalArtwork.kind === 'deferred'
+                          ? t('orders:purchaseArtwork.placement.status.attached')
+                          : t('orders:purchaseArtwork.placement.status.provided')
+                      : retentionExpired
+                        ? t('orders:purchaseArtwork.placement.status.unavailable')
+                        : t('orders:purchaseArtwork.placement.status.needed')}
+                  </s-badge>
+                )}
               </s-stack>
               <s-text color="subdued">
                 {group.presentation?.labels.methods?.[placement.methodId] ?? t('orders:summary.methodUnavailable')} ·{' '}
@@ -445,28 +449,6 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
   // Shop time zone from the detail read; a command result keeps the last known zone.
   const recordDate = (value: string) =>
     formatShopDateTime(formatLocale, value, shopTimeZone, (date) => t('orders:artworkHistory.dateUtc', { date }));
-  const paymentLabel = (status: string) => {
-    switch (status) {
-      case 'PAID':
-        return t('orders:payment.paid');
-      case 'REFUNDED':
-        return t('orders:payment.refunded');
-      case 'PARTIALLY_REFUNDED':
-        return t('orders:payment.partiallyRefunded');
-      case 'PARTIALLY_PAID':
-        return t('orders:payment.partiallyPaid');
-      case 'AUTHORIZED':
-        return t('orders:payment.authorized');
-      case 'VOIDED':
-        return t('orders:payment.voided');
-      case 'PENDING':
-        return t('orders:payment.pending');
-      case 'EXPIRED':
-        return t('orders:payment.expired');
-      default:
-        return t('orders:payment.unknown');
-    }
-  };
   const busy = read.phase === 'loading' || commandPhase !== null;
   const [now, setNow] = useState(Date.now);
   const retentionDeadlines =
@@ -551,7 +533,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
     purchase.artworkState !== 'ARTWORK_LOCKED' &&
     !purchase.artworkEvents.some((event) => event.kind === 'LOCK')
       ? purchase.groups.flatMap((group) =>
-          Date.parse(group.payloadExpiresAt) > Date.now()
+          Date.parse(group.payloadExpiresAt) > Date.now() && !nothingToMake(group.variants)
             ? group.placements
                 .filter(
                   (placement) =>
@@ -736,9 +718,11 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                       }
                       tone={purchase.financialStatus === 'PENDING' ? 'caution' : 'neutral'}
                     >
-                      {paymentLabel(purchase.financialStatus)}
+                      {paymentStatusLabel(purchase.financialStatus, t)}
                     </s-badge>
-                    {shownArtworkStatus && <ArtworkStatusBadge status={shownArtworkStatus} />}
+                    {shownArtworkStatus && !nothingToMake(purchase.groups.flatMap((group) => group.variants)) && (
+                      <ArtworkStatusBadge status={shownArtworkStatus} />
+                    )}
                     {purchase.isTest === true && <s-badge>{t('orders:badges.test')}</s-badge>}
                     {purchase.cancelledAt && <s-badge>{t('orders:badges.cancelled')}</s-badge>}
                   </s-stack>
@@ -873,6 +857,11 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                                           : title}
                                       </s-heading>
                                       <PurchaseVariants group={group} lines={purchase.lines} />
+                                      {nothingToMake(group.variants) && (
+                                        <s-stack direction="inline">
+                                          <s-badge tone="warning">{t('orders:items.nothingToMake')}</s-badge>
+                                        </s-stack>
+                                      )}
                                     </s-stack>
 
                                     <PurchaseDesignPreview
@@ -929,7 +918,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
           <div slot="aside" class="purchase-detail-support">
             <s-section heading={t('orders:purchaseArtwork.payment.heading')}>
               <s-badge slot="graphic" icon="receipt" size="large" />
-              <s-badge slot="supplemental">{paymentLabel(purchase.financialStatus)}</s-badge>
+              <s-badge slot="supplemental">{paymentStatusLabel(purchase.financialStatus, t)}</s-badge>
               <s-box padding="base">
                 <div class="admin-record-id">
                   <s-stack gap="base">

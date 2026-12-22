@@ -61,6 +61,7 @@ import { IDLE_POLL_MS } from './selected-product-polling';
 import type { PlacementPublicationIssue } from './selected-product-publication';
 import {
   productPhotoRemovedInShopify,
+  removedPhotoIds,
   removedPhotoStep,
   selectedProductFromConfig,
   UnsupportedHistoricalPricingError,
@@ -134,6 +135,8 @@ function SelectedProductContainer({
   const [takeOff, setTakeOff] = useState<'idle' | 'asking' | 'sending' | 'sent'>('idle');
   /** Publishes that went live after their own request ended without saying so; the editor confirms each. */
   const [publishedLater, setPublishedLater] = useState(0);
+  // What the publish review was told about the wait; a status read may not know it yet.
+  const [preparingUntil, setPreparingUntil] = useState<string | null>(null);
   /** The client that is sending it: a reload's new client is free to send. */
   const continueBusy = useRef<Client | null>(null);
   /** The banner with the publication's own state: progress, stopped, finished or a server-projected notice. */
@@ -474,7 +477,9 @@ function SelectedProductContainer({
   const publicationNeedsReview = !!view?.config && isMerchantPublicationOperatorBlocked(view.config.publication.state);
   const rejected = typeof remote === 'object' ? remote.rejection : null;
   // A new store's wait (spec §6.2), said before a publish; a refused publish already says it in its own banner.
-  const storePreparing = useStorePreparingUntil(view?.storePreparingUntil);
+  const storePreparing = useStorePreparingUntil(
+    [view?.storePreparingUntil, preparingUntil].filter(Boolean).sort().at(-1),
+  );
   // A published product photo removed in Shopify stays in the Designer until the merchant chooses again (T3b-2).
   const photoRemoved = useMemo(
     () => !!view?.config?.publication.activeRevisionId && productPhotoRemovedInShopify(view),
@@ -661,12 +666,16 @@ function SelectedProductContainer({
     if (owned.hasPending() && rejection?.code !== 'PUBLICATION_ANCHOR_CONFLICT') return 'pending';
     return rejection ? { kind: 'rejected', rejection } : otherwise;
   }
+  /** A failed check says nothing: the server still refuses a publish that is too early. */
+  async function checkPublicationWait() {
+    const owned = client.current;
+    const until = await owned?.preparingUntil().catch(() => null);
+    if (client.current === owned) setPreparingUntil(until ?? null);
+  }
   const askTakeOff =
     canEdit.current && view?.config?.publication.activeRevisionId ? () => setTakeOff('asking') : undefined;
   const publicationBlocked =
     takeOff === 'sending' ||
-    // A new store's wait (spec §6.2): a publish now is refused, so Publish waits with the notice above.
-    storePreparing !== null ||
     remote === 'conflict' ||
     remote === 'failed' ||
     (!!rejected && configRejectionNeedsReload(rejected)) ||
@@ -696,10 +705,13 @@ function SelectedProductContainer({
           publicationNeedsReview,
           ...(askTakeOff ? { takeOff: askTakeOff } : {}),
           ...(photoRemoved ? { removedPhotoStep: (product) => removedPhotoStep(view, product) } : {}),
+          removedPhotoIds: (product) => removedPhotoIds(view, product),
           publishedLater,
           publicationBlocked,
           ...(storePreparing === null
-            ? {}
+            ? view.config?.publication.activeRevisionId
+              ? {}
+              : { checkPublicationWait }
             : { publicationWait: storePreparingNoticeText(storePreparing, t, formatLocale, 'editor') }),
           revision: () => {
             const value = Number(view.config?.draftVersion ?? '0');
@@ -953,7 +965,7 @@ function SelectedProductContainer({
       {historicalReview && askTakeOff && (
         <s-button
           tone="critical"
-          disabled={publicationBlocked || !!client.current?.hasPending()}
+          disabled={publicationBlocked || storePreparing !== null || !!client.current?.hasPending()}
           onClick={() => askTakeOff()}
         >
           {t('editor:placementWorkflowPreview.takeOff.action')}

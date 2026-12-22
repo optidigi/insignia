@@ -21,6 +21,7 @@
     "close": "Schließen",
     "pageSelectLabel": "Seite des Produktionsblatts",
     "pdfTitle": "{{orderName}} · Produktionsblatt",
+    "fileName": "produktionsblatt",
     "designTitle": "Gestaltung {{formattedNumber}}",
     "pageContext": "{{designName}} von {{formattedDesignCount}} · Seite {{formattedPage}}",
     "pageLabel": "{{designName}} · Seite {{formattedPage}}",
@@ -98,7 +99,8 @@
       "decorationInstructions": "Veredelungshinweise",
       "garmentPlacementUnavailable": "Vorschau der Veredelungsposition am Produkt nicht verfügbar.",
       "endOfDesign": "Ende der Gestaltung {{formattedNumber}}",
-      "printArea": "Druckbereich: max. {{width}} × {{height}} mm"
+      "printArea": "Druckbereich: max. {{width}} × {{height}} mm",
+      "artworkSize": "Motivgröße: {{width}} × {{height}} mm"
     }
   },
   "batch": {
@@ -144,7 +146,8 @@
       "downloadUnavailable": "Download nicht verfügbar. Bereiten Sie die Arbeitsblätter erneut vor."
     },
     "pdfTitle_one": "{{formattedCount}} Bestellung · Produktionsblatt",
-    "pdfTitle_other": "{{formattedCount}} Bestellungen · Produktionsblatt"
+    "pdfTitle_other": "{{formattedCount}} Bestellungen · Produktionsblatt",
+    "fileName": "produktionsblaetter-{{formattedCount}}-bestellungen"
   },
   "artworkArchive": {
     "action": "Motive herunterladen",

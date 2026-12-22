@@ -107,7 +107,7 @@ test('a reloaded editor follows a publication the server is carrying out, then f
   carrying = false;
   await f.page.clock.runFor(FOLLOWING_MS);
   await settle();
-  await f.page.getByText('Published', { exact: true }).first().waitFor();
+  await f.page.getByText('Published', { exact: true }).filter({ visible: true }).first().waitFor();
   const settled = reads();
   await f.page.clock.runFor(IDLE_MS - 5000);
   await settle();

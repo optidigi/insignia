@@ -67,15 +67,26 @@ export function productPhotoRemovedInShopify(view: ConfigView): boolean {
   return !!setup && removedPhotoStep(view, setup) !== null;
 }
 
+/** The photos `product` still lists that are gone from the product in Shopify; none without a complete image list. */
+export function removedPhotoIds(
+  { product: { images, imagesTruncated } }: Pick<ConfigView, 'product'>,
+  product: Pick<PlacementProduct, 'images'>,
+): ReadonlySet<string> {
+  if (!images || imagesTruncated !== false) return new Set();
+  const inShopify = new Set(images.map((image) => image.id));
+  return new Set(
+    product.images.map((image) => image.id).filter((id) => !id.startsWith('upload_') && !inShopify.has(id)),
+  );
+}
+
 /** The first view or appearance of `product` that shows such a photo, as the step where another one is chosen. */
 export function removedPhotoStep(
-  { product: { images, imagesTruncated } }: Pick<ConfigView, 'product'>,
+  config: Pick<ConfigView, 'product'>,
   product: PlacementProduct,
 ): PlacementPublicationIssue | null {
-  if (!images || imagesTruncated !== false) return null;
   const byUrl = new Map(product.images.map((image) => [image.url, image.id]));
-  const inShopify = new Set(images.map((image) => image.id));
-  const removed = (id: string | undefined) => !!id && !id.startsWith('upload_') && !inShopify.has(id);
+  const gone = removedPhotoIds(config, product);
+  const removed = (id: string | undefined) => !!id && gone.has(id);
   const view = product.views.find((item) => removed(byUrl.get(item.imageUrl)));
   if (view) return { key: `views.${view.id}.imageUrl`, reason: 'image-required', viewId: view.id };
   // A photo kept for an earlier grouping is not shown to anyone.

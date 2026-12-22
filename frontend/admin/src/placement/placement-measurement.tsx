@@ -135,7 +135,7 @@ export function PlacementMeasurementNeeded({ onMeasure }: { onMeasure(): void })
     <div class="placement-alignment-review" data-measurement-needed="">
       <s-text>{translateUi('editor:placementWorkflowPreview.realDimensionsRequired')}</s-text>
       <s-button variant="tertiary" onClick={onMeasure}>
-        {translateUi('editor:placementWorkflowPreview.realCalibrateImage')}
+        {translateUi('editor:placementWorkflowPreview.measureImage')}
       </s-button>
     </div>
   );

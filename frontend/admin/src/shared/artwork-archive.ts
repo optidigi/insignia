@@ -4,6 +4,7 @@ import { strToU8, Zip, ZipPassThrough } from 'fflate';
 import { authenticatedJson } from './admin-request.js';
 import { type ArtworkArchiveEntryReasonCode, ArtworkArchiveError } from './artwork-archive-error.js';
 import { artworkFileNames, designProductName, fileNamePart } from './artwork-file-name.ts';
+import { paymentStatusLabel } from './payment-status-label.ts';
 import {
   type ExportMessage,
   productionArtworkAvailable,
@@ -239,7 +240,7 @@ export async function prepareArtworkArchive(
                 adminMessage('exports:artworkArchive.errors.checksumUnverified'),
               );
             const extension = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/svg+xml': 'svg' }[access.contentType];
-            const names = artworkFileNames(purchase, group, placement);
+            const names = artworkFileNames(purchase, group, placement.currentAssetId, placement);
             const path = `${folder}/${names.design}/${names.placement}.${extension}`;
             files.set(path, original);
             used.set(key, path);
@@ -331,7 +332,7 @@ export async function prepareArtworkArchive(
             return [
               outputLocale.t('exports:artworkArchive.readme.orderSummary', {
                 orderName,
-                financialStatus: purchase.financialStatus,
+                financialStatus: paymentStatusLabel(purchase.financialStatus, outputLocale.t),
                 testTag,
                 cancelledTag,
               }),

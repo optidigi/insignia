@@ -16,6 +16,7 @@ export default function ProductPublishDialog({
   pending,
   progressing,
   wait,
+  checkingWait,
   onClose,
   onConfirm,
   onReviewIssue,
@@ -35,6 +36,8 @@ export default function ProductPublishDialog({
   progressing: boolean;
   /** Why publishing isn't possible yet, in words: a new store is still being set up. */
   wait?: string;
+  /** Whether there is such a wait is still being read. */
+  checkingWait: boolean;
   onClose(): void;
   onConfirm(): void;
   onReviewIssue(issue: PlacementPublicationIssue): void;
@@ -73,8 +76,8 @@ export default function ProductPublishDialog({
           <s-button
             slot="primary-action"
             variant="primary"
-            disabled={busy || pending || !!wait}
-            loading={busy || pending}
+            disabled={busy || pending || checkingWait || !!wait}
+            loading={busy || pending || checkingWait}
             onClick={onConfirm}
           >
             {translateUi(
@@ -87,6 +90,11 @@ export default function ProductPublishDialog({
       }
     >
       <s-stack gap="base">
+        {wait && (
+          <s-banner tone="info" data-publish-wait="">
+            {wait}
+          </s-banner>
+        )}
         {review.issues.length ? (
           <div class="placement-publication-issues">
             {review.issues.map((issue) => (
@@ -100,11 +108,6 @@ export default function ProductPublishDialog({
           </div>
         ) : (
           <>
-            {wait && (
-              <s-banner tone="info" data-publish-wait="">
-                {wait}
-              </s-banner>
-            )}
             {hiddenInShopify && (
               <s-banner tone="warning" data-not-active-in-shopify="">
                 {translateUi('editor:placementWorkflowPreview.productNotActive')}

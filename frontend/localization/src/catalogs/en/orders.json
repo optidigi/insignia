@@ -142,6 +142,9 @@
     "hideVariantBreakdown": "Hide {{summary}}",
     "variant": "Variant",
     "quantity": "Quantity",
+    "refundedCount": "{{formattedCount}} refunded or removed",
+    "leftToMake": "{{formattedCount}} left to make",
+    "nothingToMake": "Refunded or removed: don’t make",
     "conversion": "Customization: {{storeAmount}} at {{rate}} = {{paidAmount}}",
     "empty": "Purchased items need verification."
   },

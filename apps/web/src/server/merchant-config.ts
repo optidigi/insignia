@@ -486,9 +486,10 @@ export function createMerchantConfigService(input: {
    * and durable-request replay must never initialize technical resources.
    * `resend`: preparation needs the session token itself (first signing key) and the request's token
    * is too short for it; nothing was dispatched, and the request is resent with a new token. */
-  /** After a staff draft write commits (create or save): starts a new store's Function setup early, so the
-   * wait before checkout Functions can block overlaps setup (spec §6.2). Runs in the background; its failure or
-   * delay never changes the draft write's outcome. Reads never call it. */
+  /** After a staff draft write commits (create or save), or when staff open the review of a first publish: starts a
+   * new store's Function setup early, so the wait before checkout Functions can block overlaps setup (spec §6.2).
+   * For a draft write it runs in the background; its failure or delay never changes the write's outcome. Reads never
+   * call it. */
   prepareDraft?(actor: Actor): Promise<void> | void;
   /** Until when a new store is preparing (spec §6.2), from checks already made; no I/O. Null when not known. */
   storePreparingUntil?(actor: Actor): string | null;
@@ -1475,6 +1476,14 @@ export function createMerchantConfigService(input: {
       if (result.resultRef === 'occupied') return { kind: 'conflict', message: 'Product already has a configuration' };
       draftWritten(actor);
       return createdOutcome(result.resultRef, actor);
+    },
+    async preparingUntil(actor: Actor, productId: string): Promise<string | null> {
+      await input.prepareDraft?.(actor);
+      const fenced = await commandTransactions(actor).run((tx) =>
+        core.leftoverProductFields.fencedUntil(tx, actor.tenantShopId, productNumber(productId)),
+      );
+      const known = [input.storePreparingUntil?.(actor), fenced?.toISOString()].filter((at) => !!at) as string[];
+      return known.sort().at(-1) ?? null;
     },
     async save(
       actor: Actor,

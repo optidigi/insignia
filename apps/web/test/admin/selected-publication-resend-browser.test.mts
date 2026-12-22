@@ -70,7 +70,7 @@ async function timedPublication(t: TestContext, remainingMs: number, workMs: num
   return { ...f, modal, publishes, clicked };
 }
 async function published(f: Awaited<ReturnType<typeof timedPublication>>) {
-  await f.page.getByText('Published', { exact: true }).first().waitFor({ timeout: 90_000 });
+  await f.page.getByText('Published', { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 90_000 });
   await f.modal.waitFor({ state: 'hidden' });
   assert.equal(await storedIntent(f.page), null, 'the publish custody settled');
   return Date.now() - f.clicked;

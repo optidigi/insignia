@@ -19,6 +19,7 @@ import {
   productionSheetIdentity,
 } from '../shared/production-sheet';
 import type { ProductionSheetResult } from '../shared/production-sheet-render';
+import { hasRefunded, remainingTotal } from '../shared/purchase-remaining.ts';
 import AdminSkeleton from './AdminSkeleton';
 import ProductionSheetPreview from './ProductionSheetPreview';
 
@@ -189,7 +190,7 @@ export default function PurchaseProductionSheet({
         productionOrderName(source)
           .replace(/[^a-zA-Z0-9_-]/g, '')
           .slice(0, 70) || source.purchaseId;
-      anchor.download = `production-sheet-${name}.pdf`;
+      anchor.download = `${localization.t('exports:productionSheet.fileName')}-${name}.pdf`;
       anchor.click();
       anchor.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -210,13 +211,11 @@ export default function PurchaseProductionSheet({
     }
   }
   const source = snapshot.current ?? purchase;
-  const quantity = source.groups.reduce(
-    (total, group) => total + group.variants.reduce((sum, variant) => sum + BigInt(variant.quantity), 0n),
-    0n,
-  );
-  const formattedQuantity = formatExactCount(quantity, localization.formatLocale);
-  const itemSummary =
-    formattedQuantity.kind === 'plural'
+  const sheetVariants = source.groups.flatMap((group) => group.variants);
+  const formattedQuantity = formatExactCount(remainingTotal(sheetVariants), localization.formatLocale);
+  const itemSummary = hasRefunded(sheetVariants)
+    ? localization.t('orders:items.leftToMake', { formattedCount: formattedQuantity.formatted })
+    : formattedQuantity.kind === 'plural'
       ? localization.t('common:counts.items', { count: formattedQuantity.count })
       : localization.t('common:counts.exactTotal', { formattedCount: formattedQuantity.formatted });
   const orderContext = localization.message(productionOrderMessage(source));

@@ -21,6 +21,7 @@
     "close": "Sluiten",
     "pageSelectLabel": "Pagina van productieblad",
     "pdfTitle": "{{orderName}} · Productieblad",
+    "fileName": "productieblad",
     "designTitle": "Ontwerp {{formattedNumber}}",
     "pageContext": "{{designName}} van {{formattedDesignCount}} · Pagina {{formattedPage}}",
     "pageLabel": "{{designName}} · Pagina {{formattedPage}}",
@@ -98,7 +99,8 @@
       "decorationInstructions": "Decoratie-instructies",
       "garmentPlacementUnavailable": "Voorbeeld van de decoratieplek op het product is niet beschikbaar.",
       "endOfDesign": "Einde van ontwerp {{formattedNumber}}",
-      "printArea": "Drukvlak: max. {{width}} × {{height}} mm"
+      "printArea": "Drukvlak: max. {{width}} × {{height}} mm",
+      "artworkSize": "Formaat van ontwerp: {{width}} × {{height}} mm"
     }
   },
   "batch": {
@@ -144,7 +146,8 @@
       "downloadUnavailable": "Download niet beschikbaar. Maak de productiebladen opnieuw."
     },
     "pdfTitle_one": "Productieblad voor {{formattedCount}} bestelling",
-    "pdfTitle_other": "Productieblad voor {{formattedCount}} bestellingen"
+    "pdfTitle_other": "Productieblad voor {{formattedCount}} bestellingen",
+    "fileName": "productiebladen-{{formattedCount}}-bestellingen"
   },
   "artworkArchive": {
     "action": "Ontwerp downloaden",

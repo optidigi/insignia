@@ -177,6 +177,9 @@ export interface AdminServices {
       productId: string,
       input: { configId: string; draftVersion: string; idempotencyKey: string },
     ): import('../merchant-config.js').PublishReadAhead;
+    /** Makes sure a new store's Function wait has started and answers until when this product cannot be published yet
+     * (spec §6.2); null when nothing is known to hold it. */
+    preparingUntil?(actor: AdminActor, productId: string): Promise<string | null>;
     /** `input.product` is the route's own catalog read for this request (#656); publish reads none again. */
     publish(
       actor: AdminActor,

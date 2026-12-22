@@ -254,7 +254,7 @@ test('an accepted publication left in progress continues automatically until Pub
     .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
   const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
   await modal.getByRole('button', { name: 'Publish', exact: true }).click();
-  await f.page.getByText('Published', { exact: true }).first().waitFor({ timeout: 20000 });
+  await f.page.getByText('Published', { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 20000 });
   await modal.waitFor({ state: 'hidden' });
   await f.page.getByText('Shopify: Draft', { exact: true }).waitFor({ timeout: 3000 });
   assert.equal(sends, 3);

@@ -3,11 +3,11 @@
     "choose": "Product voor Free kiezen",
     "explanation": "Met Free kan één product personalisatie hebben: het product dat je hier kiest. Met Free kunnen klanten je andere producten waarvan de personalisatie aanstaat niet kopen. Bestaande bestellingen en geldige winkelwagens behouden hun voorwaarden.",
     "confirm": "Dit product gebruiken",
-    "saved": "Free-product geselecteerd.",
-    "failed": "Het Free-product kon niet worden geselecteerd. Controleer je abonnement en probeer het opnieuw.",
-    "ownerRequired": "Alleen de winkeleigenaar kan het Free-product kiezen.",
+    "saved": "Product voor Free gekozen.",
+    "failed": "Het product voor Free kon niet worden gekozen. Controleer je abonnement en probeer het opnieuw.",
+    "ownerRequired": "Alleen de winkeleigenaar kan het product voor Free kiezen.",
     "deleted": "Het product dat je voor Free hebt gekozen, is verwijderd in Shopify. Kies een ander product.",
-    "badge": "Free-product"
+    "badge": "Voor Free"
   },
   "pageTitle": "Producten",
   "actions": {

@@ -66,6 +66,7 @@ function sharedServer(t: TestContext, initial: { state?: PublicationState; quiet
         server.version++;
         return route.fulfill({ json: { kind: 'saved', draftVersion: String(server.version) } });
       }
+      if (body.action === 'prepare') return route.fulfill({ json: {} });
       if (body.action === 'reconcile') return route.fulfill({ json: { kind: 'resolved' } });
       assert.equal(body.action, 'publish');
       server.sent.push({ key: request.headers()['idempotency-key'], body });
