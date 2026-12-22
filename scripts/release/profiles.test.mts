@@ -81,6 +81,16 @@ const RELEASED_FUNCTION_BUILDS: Record<string, Pick<typeof CURRENT_FUNCTION_BUIL
       wasmSha256: 'd236c364ecfb861b148deff906733a34ccffc7a250407892e42db62d23783dcf',
     },
   },
+  '4d16bfb64c5e5d8bc631653049c20f490f73d739': {
+    transform: {
+      inputQuerySha256: 'cabeeee0ec266246d60ee9ceca2a77e8354067785fa40061cbf4d434aec8fe8a',
+      wasmSha256: '175cdb40550b942c865322afa3a7ffd8cbef0f01d8e18dd5efa8738c6765ad78',
+    },
+    validation: {
+      inputQuerySha256: '0d9db52b381ade3c5bfd6afb864e76b0c15b9bcc6c30d64ee196a49a29aa96f5',
+      wasmSha256: '4bae948461efd4f3daaed8c29dead30b808dd50617752b8e891429eeb6b65d97',
+    },
+  },
 };
 
 test('every profile keeps the hashes its Function build was reviewed with', () => {

@@ -43,9 +43,10 @@ const targetModules = (transform: string, validation: string) => ({
 });
 /** The Wasm the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI Functions suite) fails
  * when the rebuilt Wasm differs. Change it only with a reviewed new build. This one only
- * changes a refusal text: a product that must be customized but was added plain gets its own (#1222). No app version
- * runs it yet: the first one that does adds its source commit to `functionBuilds`. */
+ * changes a refusal text: a product that must be customized but was added plain gets its own, merged as 4d16bfb6
+ * (#1241). Staging 17 is the first release that ships it. */
 export const CURRENT_FUNCTION_BUILD = {
+  sourceCommit: '4d16bfb64c5e5d8bc631653049c20f490f73d739',
   /** Its extensions' `api_version`. */
   apiVersion: '2026-10' as const,
   transform: {
@@ -97,15 +98,15 @@ const functionBuilds = [
   {
     app: SHOPIFY_APPS.staging,
     functions: {
-      ...COMPANY_REFUSAL_BUILD,
-      targetModules: targetModules('d29ee1fc-6f65-4b8d-922d-09e9da090590', '7d59257b-4fbb-4b26-9eef-906c0025a1b9'),
+      ...CURRENT_FUNCTION_BUILD,
+      targetModules: targetModules('d29ee1fc-6f65-4b8d-922d-09e9da090590', 'df8841fb-9c17-4a6e-b05f-7f551809d4b3'),
     },
   },
   {
     app: SHOPIFY_APPS.staging,
     functions: {
-      ...SPLIT_LINE_BUILD,
-      targetModules: targetModules('b53db9d8-e652-41c5-9612-b70a606d4714', '0e569f5b-5877-479b-8393-f9e55d84b99b'),
+      ...COMPANY_REFUSAL_BUILD,
+      targetModules: targetModules('d29ee1fc-6f65-4b8d-922d-09e9da090590', '7d59257b-4fbb-4b26-9eef-906c0025a1b9'),
     },
   },
 ];
