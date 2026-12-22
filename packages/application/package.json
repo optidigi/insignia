@@ -17,7 +17,7 @@
     "@insignia/cart-authorization": "workspace:*",
     "@insignia/contracts": "workspace:*",
     "@insignia/domain": "workspace:*",
-    "@noble/curves": "2.5.0"
+    "@noble/curves": "2.5.1"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

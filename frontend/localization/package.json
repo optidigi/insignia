@@ -38,7 +38,7 @@
     "test": "vitest run src && node --test scripts/*.test.mts"
   },
   "dependencies": {
-    "i18next": "27.2.13"
+    "i18next": "27.2.15"
   },
   "peerDependencies": {
     "preact": "11.3.0"
