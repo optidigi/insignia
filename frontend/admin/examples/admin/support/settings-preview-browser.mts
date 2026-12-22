@@ -131,7 +131,6 @@ const allScopes = [
   'write_cart_transforms',
   'write_validations',
   'write_app_proxy',
-  'read_markets',
 ];
 const granted = new Set(
   allScopes.filter(
