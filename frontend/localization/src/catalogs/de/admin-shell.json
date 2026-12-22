@@ -146,7 +146,7 @@
     "terms": "Nutzungsbedingungen"
   },
   "priceField": {
-    "range": "Geben Sie einen Preis von 0 bis {{formattedMaximum}} ohne Tausendertrennzeichen ein.",
+    "range": "Geben Sie einen Preis von 0 bis {{formattedMaximum}} mit höchstens {{formattedDecimals}} Nachkommastellen und ohne Tausendertrennzeichen ein.",
     "wholeRange": "Geben Sie eine ganze Zahl von 0 bis {{formattedMaximum}} ohne Nachkommastellen und Tausendertrennzeichen ein.",
     "twoMeanings": "„{{enteredPrice}}“ kann zwei Preise bedeuten. Geben Sie {{formattedWhole}} oder {{formattedDecimal}} ein."
   }

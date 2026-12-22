@@ -5,12 +5,11 @@ import { authenticatedJson } from '../shared/admin-request';
 import { startOriginalArtworkDownload } from '../shared/original-artwork-download';
 
 export default function OriginalArtworkDownload({
-  purchaseId,
-  assetId,
+  path,
   deny,
 }: {
-  purchaseId: string;
-  assetId: string;
+  /** From `artworkDownloadPath`. */
+  path: string;
   deny: (error: unknown) => void;
 }) {
   const { t } = useAdminLocale();
@@ -25,7 +24,7 @@ export default function OriginalArtworkDownload({
     return () => {
       request.current?.abort();
     };
-  }, [purchaseId, assetId]);
+  }, [path]);
   async function download() {
     request.current?.abort();
     const controller = new AbortController();
@@ -33,12 +32,7 @@ export default function OriginalArtworkDownload({
     setBusy(true);
     setNotice(null);
     try {
-      const result = PurchasePrivateUrlSchema.parse(
-        await authenticatedJson(
-          `/api/purchases/v1/${encodeURIComponent(purchaseId)}/artwork/${encodeURIComponent(assetId)}/download`,
-          { signal: controller.signal },
-        ),
-      );
+      const result = PurchasePrivateUrlSchema.parse(await authenticatedJson(path, { signal: controller.signal }));
       if (controller.signal.aborted) return;
       if (Date.parse(result.expiresAt) <= Date.now()) throw Object.assign(new Error(), { status: 410 });
       startOriginalArtworkDownload(result.url);

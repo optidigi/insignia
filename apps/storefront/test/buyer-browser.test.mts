@@ -2791,10 +2791,11 @@ function cartNavigation(page: Page) {
 }
 /**
  * Cart repair for a line signed elsewhere (NL), opened in another storefront context. `unsupported`: the shop's
- * Insignia cannot serve this country or Market (a Canada-like Market), so the config read answers 422.
+ * Insignia cannot serve this country or Market (a Canada-like Market), so the config read answers 422. `no-live-setup`:
+ * customization was taken off or the product is being published again, so the config read answers 404 until `publish`.
  */
 async function withContextRepair(
-  context: 'unsupported' | 'supported',
+  context: 'unsupported' | 'supported' | 'no-live-setup',
   run: (input: {
     page: Page;
     ui: FrameLocator;
@@ -2802,6 +2803,7 @@ async function withContextRepair(
     items: () => AjaxItem[];
     updates: () => number;
     configReads: () => URLSearchParams[];
+    publish: () => void;
     otherRequests: () => string[];
     cartNavigations: () => number;
   }) => Promise<void>,
@@ -2818,9 +2820,29 @@ async function withContextRepair(
     const origin = `http://127.0.0.1:${serverPort(server.httpServer)}`;
     await prepareSelectedPage(page, origin);
     let items: AjaxItem[] = [
-      { key: 'custom', variant_id: 222, quantity: 1, properties: { _insignia_line_v3: v3Carrier('222') } },
+      {
+        key: 'custom',
+        variant_id: 222,
+        quantity: 1,
+        properties: { _insignia_line_v3: v3Carrier('222') },
+        ...(context === 'no-live-setup'
+          ? {
+              product_title: 'Team shirt',
+              original_price: 1000,
+              // Signed for Germany (Market 42) and still valid.
+              properties: {
+                _insignia_line_v3: required(
+                  lineCarriers([{ variantId: '222', unitMinor: '1000' }], {
+                    validThroughDay: Math.floor(Date.now() / 86400000) + 2,
+                  }).carriers[0],
+                ),
+              },
+            }
+          : {}),
+      },
     ];
     let updates = 0;
+    let published = false;
     const configReads: URLSearchParams[] = [];
     const otherRequests: string[] = [];
     await page.route('**/cart.js', (route) => route.fulfill({ json: { items, attributes: {}, currency: 'EUR' } }));
@@ -2839,7 +2861,9 @@ async function withContextRepair(
               status: 422,
               json: { code: 'UNSUPPORTED_MARKET', message: 'Storefront Market is unavailable', requestId: 'r' },
             })
-          : route.fulfill({ json: config });
+          : context === 'no-live-setup' && !published
+            ? route.fulfill({ status: 404, json: { code: 'NOT_FOUND', message: 'Not found', requestId: 'r' } })
+            : route.fulfill({ json: config });
       }
       // Sessions, owned cart state, proposals and acceptances: none may start in an unsupported context.
       otherRequests.push(url.pathname);
@@ -2873,6 +2897,9 @@ async function withContextRepair(
       items: () => items,
       updates: () => updates,
       configReads: () => configReads,
+      publish: () => {
+        published = true;
+      },
       otherRequests: () => otherRequests,
       cartNavigations: () => cartNavigations,
     });
@@ -2929,6 +2956,80 @@ test('cart repair in an unsupported country or Market explains it at once and re
     assert.deepEqual(items(), []);
     assert.equal(cartNavigations(), 1, 'the confirmed removal opens the native cart once');
     assert.deepEqual(otherRequests(), [], 'no session, cart-state, proposal or acceptance request');
+  });
+});
+
+test('cart repair of a product without a live setup says so and names what a removal takes out', async () => {
+  await withContextRepair('no-live-setup', async ({ page, ui, items }) => {
+    await ui.getByRole('heading', { name: 'Unavailable', exact: true }).waitFor(firstLoad);
+    await ui.getByText(/^This product can't be customized right now\./).waitFor();
+    await ui.getByRole('button', { name: 'Review removing all customized items', exact: true }).click();
+    await ui.getByRole('heading', { name: 'To be removed', exact: true }).waitFor();
+    assert.equal(await ui.getByRole('listitem').innerText(), 'Team shirt · 1 item');
+    const navigated = cartNavigation(page);
+    await ui.getByRole('button', { name: 'Confirm cart update', exact: true }).click();
+    await navigated;
+    await page.waitForURL((url) => url.pathname === '/cart');
+    assert.deepEqual(items(), []);
+  });
+});
+
+// While a merchant publishes a product again, the config read answers 404 for a moment.
+for (const again of ['Retry', 'closing and opening it again'])
+  test(`cart repair of a product without a live setup works once it is live, after ${again}`, async () => {
+    await withContextRepair('no-live-setup', async ({ page, ui, trigger, updates, configReads, publish }) => {
+      const notNow = ui.getByText(/^This product can't be customized right now\./);
+      const tryAgain = async () => {
+        const reads = configReads().length;
+        if (again === 'Retry') await ui.getByRole('button', { name: 'Retry', exact: true }).click();
+        else {
+          await ui.getByRole('button', { name: 'Close', exact: true }).click();
+          await page.locator('dialog[open]').waitFor({ state: 'detached' });
+          assert.equal(await trigger.evaluate((element) => element === document.activeElement), true);
+          await trigger.click();
+        }
+        for (let waited = 0; configReads().length === reads; waited += 50) {
+          assert.ok(waited < 10000, 'the product is read again');
+          await page.waitForTimeout(50);
+        }
+      };
+      await notNow.waitFor(firstLoad);
+      await tryAgain();
+      await notNow.waitFor();
+      publish();
+      await tryAgain();
+      await ui.getByRole('heading', { name: 'Customized in an earlier session', exact: true }).waitFor(firstLoad);
+      assert.equal(updates(), 0);
+    });
+  });
+
+// The buyer may have changed country in another tab: only a page that still shows the store's country knows what checkout does.
+test('cart repair of a product without a live setup speaks of checkout only from a page of the current country', async () => {
+  await withContextRepair('no-live-setup', async ({ page, ui, trigger }) => {
+    const notNow = ui.getByText(/^This product can't be customized right now\./);
+    const remove = ui.getByRole('button', { name: 'Review removing all customized items', exact: true });
+    await notNow.waitFor(firstLoad);
+    for (const { shown, store, checkOut, removalLeads } of [
+      { shown: 'DE', store: 'DE', checkOut: true, removalLeads: false },
+      { shown: 'DE', store: 'NL', checkOut: false, removalLeads: false },
+      { shown: 'NL', store: 'DE', checkOut: false, removalLeads: false },
+      { shown: 'NL', store: 'NL', checkOut: false, removalLeads: true },
+    ]) {
+      const name = `page ${shown}, store ${store}`;
+      await ui.getByRole('button', { name: 'Close', exact: true }).click();
+      await page.locator('dialog[open]').waitFor({ state: 'detached' });
+      await page.route('**/cart', (route) =>
+        route.fulfill({
+          contentType: 'text/html',
+          body: `<insignia-cart-repair country="${store}" market-id="42"></insignia-cart-repair>`,
+        }),
+      );
+      await page.locator('insignia-buyer').evaluate((buyer, country) => buyer.setAttribute('country', country), shown);
+      await trigger.click();
+      await notNow.waitFor();
+      assert.equal((await notNow.innerText()).includes('You can still check out'), checkOut, name);
+      assert.equal((await remove.getAttribute('class')) === 'primary-button', removalLeads, name);
+    }
   });
 });
 

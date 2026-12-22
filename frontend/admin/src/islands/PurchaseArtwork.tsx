@@ -22,6 +22,7 @@ import PurchaseVariants from '../components/PurchaseVariants';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson, isShopifyBusy } from '../shared/admin-request';
+import { artworkDownloadPath } from '../shared/artwork-file-name.ts';
 import { artworkStatus } from '../shared/artwork-status';
 import { ordersReturnPath } from '../shared/orders-return-path';
 import { startOriginalArtworkDownload } from '../shared/original-artwork-download';
@@ -163,7 +164,9 @@ function Placement({
     try {
       const result = PurchasePrivateUrlSchema.parse(
         await authenticatedJson(
-          `${endpoint(purchase.purchaseId)}/artwork/${encodeURIComponent(placement.currentAssetId)}/${kind}`,
+          kind === 'download'
+            ? artworkDownloadPath(purchase, placement.currentAssetId, group, placement)
+            : `${endpoint(purchase.purchaseId)}/artwork/${encodeURIComponent(placement.currentAssetId)}/preview`,
         ),
       );
       if (current !== generation.current || requestedIdentity !== latestIdentity.current) return;
@@ -366,8 +369,7 @@ function Placement({
           placement.originalArtwork.revisionId !== placement.currentAssetId && (
             <AdminDisclosure label={t('orders:purchaseArtwork.placement.originalArtwork')}>
               <OriginalArtworkDownload
-                purchaseId={purchase.purchaseId}
-                assetId={placement.originalArtwork.revisionId}
+                path={artworkDownloadPath(purchase, placement.originalArtwork.revisionId, group, placement)}
                 deny={deny}
               />
             </AdminDisclosure>
@@ -811,7 +813,13 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                   </s-section>
                 ) : designErased ? (
                   <s-section>
-                    <s-paragraph>{t('orders:purchaseArtwork.verification.erasedUnavailable')}</s-paragraph>
+                    <s-paragraph>
+                      {t(
+                        purchase.erasedByUninstall
+                          ? 'orders:purchaseArtwork.verification.erasedByUninstall'
+                          : 'orders:purchaseArtwork.verification.erasedUnavailable',
+                      )}
+                    </s-paragraph>
                   </s-section>
                 ) : (
                   <>

@@ -31,6 +31,18 @@ fn review_message(language: &str) -> &'static str {
         _ => "Your customized items need review before checkout. Return to your cart to update them.",
     }
 }
+/// For a product that must be customized but was added plain, for example by a "quick add" button of the theme.
+/// Reviewing can't help: the line has no customization to update.
+fn required_message(language: &str) -> &'static str {
+    match language {
+        "NL" => "Je winkelwagen bevat een product dat gepersonaliseerd moet worden. Ga terug naar je winkelwagen, verwijder het en personaliseer het op de productpagina.",
+        "DE" => "Dein Warenkorb enthält ein Produkt, das personalisiert werden muss. Kehre zu deinem Warenkorb zurück, entferne es und personalisiere es auf der Produktseite.",
+        "FR" => "Votre panier contient un produit qui doit être personnalisé. Revenez à votre panier, retirez-le et personnalisez-le sur la page du produit.",
+        "ES" => "Tu carrito contiene un producto que se debe personalizar. Vuelve a tu carrito, elimínalo y personalízalo en la página del producto.",
+        "IT" => "Il carrello contiene un prodotto che deve essere personalizzato. Torna al carrello, rimuovilo e personalizzalo nella pagina del prodotto.",
+        _ => "Your cart contains a product that has to be customized. Return to your cart, remove it, and customize it on its product page.",
+    }
+}
 /// For a Shopify B2B customer: reviewing can't help, because Insignia has no company prices (#1228). One message for a
 /// customized line and for a product that requires customization but was added plain.
 fn company_message(language: &str) -> &'static str {
@@ -67,14 +79,15 @@ fn cart_validations_generate_run(
         .cart()
         .buyer_identity()
         .is_some_and(|buyer| buyer.purchasing_company().is_some());
-    let reject = || {
-        let language = input.localization().language().iso_code();
-        reject_with(if company_buyer {
-            company_message(language)
+    let refuse = |message: fn(&str) -> &'static str| {
+        let message = if company_buyer {
+            company_message
         } else {
-            review_message(language)
-        })
+            message
+        };
+        reject_with(message(input.localization().language().iso_code()))
     };
+    let reject = || refuse(review_message);
     let relevant = input.cart().lines().iter().any(|line| {
         line.line().is_some()
             || line.legacy().is_some()
@@ -161,13 +174,13 @@ fn cart_validations_generate_run(
             }
         }
         let Some(Some(carrier)) = carrier else {
-            if matches!(
-                decision.plain,
-                PlainPolicy::Required | PlainPolicy::Uncertain
-            ) {
-                return Ok(reject());
+            match decision.plain {
+                PlainPolicy::Required => return Ok(refuse(required_message)),
+                PlainPolicy::Uncertain => return Ok(reject()),
+                PlainPolicy::Unmanaged | PlainPolicy::Optional | PlainPolicy::WrongGeneration => {
+                    continue
+                }
             }
-            continue;
         };
         if lines.len() >= usize::from(config.max_buckets) {
             return Ok(reject());
@@ -531,6 +544,47 @@ mod tests {
             assert!(message.starts_with(start), "{code}: {message}");
             assert!(!message.contains("Insignia"), "{code}: shop voice");
             assert_eq!(error["target"], "$.cart");
+        }
+    }
+
+    #[test]
+    fn a_plain_product_that_requires_customization_says_what_to_do() {
+        let message = |input: &Value| {
+            run(input.clone())["operations"][0]["validationAdd"]["errors"][0]["message"].clone()
+        };
+        for step in checkout_steps() {
+            let mut input = plain(fixture());
+            input["buyerJourney"]["step"] = step.into();
+            for (code, start) in [
+                (
+                    "EN",
+                    "Your cart contains a product that has to be customized.",
+                ),
+                ("NL", "Je winkelwagen bevat een product"),
+                ("DE", "Dein Warenkorb enthält ein Produkt"),
+                ("FR", "Votre panier contient un produit"),
+                ("ES", "Tu carrito contiene un producto"),
+                ("IT", "Il carrello contiene un prodotto"),
+                (
+                    "PL",
+                    "Your cart contains a product that has to be customized.",
+                ),
+            ] {
+                input["localization"]["language"]["isoCode"] = code.into();
+                let text = message(&input);
+                assert!(text.as_str().unwrap().starts_with(start), "{code}: {text}");
+            }
+            input["localization"]["language"]["isoCode"] = "EN".into();
+            // A line whose customization is damaged is not a plain product.
+            let mut damaged = input.clone();
+            damaged["cart"]["lines"][0]["line"] = json!({"value": null});
+            assert_eq!(message(&damaged), review_message("EN"), "{step}");
+            // While the product's own policy is unknown, nobody can say that it has to be customized.
+            let mut pending = input.clone();
+            for line in pending["cart"]["lines"].as_array_mut().unwrap() {
+                line["merchandise"]["product"]["policy"] = Value::Null;
+            }
+            assert_eq!(message(&pending), review_message("EN"), "{step}");
         }
     }
 

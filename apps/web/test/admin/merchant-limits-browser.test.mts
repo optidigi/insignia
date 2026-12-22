@@ -12,7 +12,8 @@ test('a failed read of the methods keeps the general message and its Retry', { t
   await f.page.getByRole('button', { name: 'Retry' }).waitFor();
 });
 
-const customizedOnly = 'Once live, this product can only be bought customized.';
+const customizedOnly =
+  'Once live, this product can only be bought customized. Customers who buy for a company (Shopify B2B) can’t customize or buy it yet.';
 const storeCurrency =
   'Prices are in your store currency. Shoppers who pay in another currency see them converted at Shopify’s rate.';
 

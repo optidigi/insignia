@@ -16,6 +16,9 @@ export function priceProblemText(
   }
   const { formattedMaximum } = problem;
   return problem.kind === 'range'
-    ? t('admin-shell:priceField.range', { formattedMaximum })
+    ? t('admin-shell:priceField.range', {
+        formattedMaximum,
+        formattedDecimals: new Intl.NumberFormat(formatLocale).format(problem.decimals),
+      })
     : t('admin-shell:priceField.wholeRange', { formattedMaximum });
 }

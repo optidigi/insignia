@@ -1,7 +1,7 @@
 {
   "freeProduct": {
     "choose": "Choisir le produit pour Free",
-    "explanation": "Free inclut un seul produit personnalisable en ligne : celui que vous choisissez ici. Avec Free, les clients ne peuvent pas acheter vos autres produits publiés. Les commandes existantes et les paniers valides conservent leurs conditions.",
+    "explanation": "Free permet la personnalisation d’un seul produit : celui que vous choisissez ici. Avec Free, les clients ne peuvent pas acheter vos autres produits dont la personnalisation est activée. Les commandes existantes et les paniers valides conservent leurs conditions.",
     "confirm": "Utiliser ce produit",
     "saved": "Produit Free sélectionné.",
     "failed": "Impossible de sélectionner le produit Free. Vérifiez votre forfait et réessayez.",

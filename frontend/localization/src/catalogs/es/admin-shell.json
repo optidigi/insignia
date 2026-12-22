@@ -146,7 +146,7 @@
     "terms": "Términos"
   },
   "priceField": {
-    "range": "Introduce un precio entre 0 y {{formattedMaximum}}, sin separadores de miles.",
+    "range": "Introduce un precio entre 0 y {{formattedMaximum}}, con un máximo de {{formattedDecimals}} decimales y sin separadores de miles.",
     "wholeRange": "Introduce un número entero entre 0 y {{formattedMaximum}}, sin decimales ni separadores de miles.",
     "twoMeanings": "«{{enteredPrice}}» puede significar dos precios. Introduce {{formattedWhole}} o {{formattedDecimal}}."
   }

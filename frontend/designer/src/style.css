@@ -1248,6 +1248,19 @@ button svg {
   gap: 10px;
   margin-top: 20px;
 }
+/* A label that wraps stays in line with the shorter ones. */
+.dialog-actions > .text-action {
+  text-align: start;
+}
+.removed-items {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
 /* Each preview control owns layout space, including at narrow widths. */
 .preview-toolbar {
   display: grid;

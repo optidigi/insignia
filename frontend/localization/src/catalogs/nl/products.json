@@ -1,7 +1,7 @@
 {
   "freeProduct": {
     "choose": "Product voor Free kiezen",
-    "explanation": "Free bevat één live product met personalisatie: het product dat je hier kiest. Met Free kunnen klanten je andere gepubliceerde producten niet kopen. Bestaande bestellingen en geldige winkelwagens behouden hun voorwaarden.",
+    "explanation": "Met Free kan één product personalisatie hebben: het product dat je hier kiest. Met Free kunnen klanten je andere producten waarvan de personalisatie aanstaat niet kopen. Bestaande bestellingen en geldige winkelwagens behouden hun voorwaarden.",
     "confirm": "Dit product gebruiken",
     "saved": "Free-product geselecteerd.",
     "failed": "Het Free-product kon niet worden geselecteerd. Controleer je abonnement en probeer het opnieuw.",

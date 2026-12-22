@@ -1,5 +1,8 @@
 import type { EarlierSessionCart } from '../buyer.ts';
 
+/** Whether checkout surely accepts or surely refuses the cart's customized lines now. */
+export type CheckoutOutlook = 'accepted' | 'refused' | 'unknown';
+
 export type RepairAction = 'start' | 'remove-group' | 'remove-all' | 'confirm' | 'retry' | 'cart';
 
 /**
@@ -21,6 +24,11 @@ export type RepairState =
    * help, and observed removal is offered beside it.
    */
   | { cause: 'unavailable'; canRemoveAll: boolean }
+  /**
+   * The product has no live customization now (#1222): the store took it off, or is publishing it again, which can't be
+   * told apart here. Another try may help. `checkout`: what checkout does now with the items already in the cart.
+   */
+  | { cause: 'not-customizable-now'; canRemoveAll: boolean; checkout: CheckoutOutlook }
   /**
    * The server refused the cart's customized lines (cart-state `REVIEW_REQUIRED`: a changed, mixed or expired set), so
    * no design can be added beside them: removing them is the remedy and the primary action.
@@ -59,6 +67,8 @@ type RepairCopy =
   | 'customer:recovery.unverifiedHelp'
   | 'customer:recovery.unsupportedMarket'
   | 'customer:recovery.companyBuyer'
+  | 'customer:recovery.notCustomizableNow'
+  | 'customer:recovery.notCustomizableNowCheckOut'
   | 'customer:recovery.startNew'
   | 'customer:recovery.reopenFromCart'
   | 'customer:recovery.removeGroup'
@@ -134,6 +144,18 @@ export function repairView(state: RepairState): RepairView {
       );
     case 'unavailable':
       return review(undefined, false, state.canRemoveAll);
+    // The product's state says nothing about the cart: removal leads only when checkout refuses these items anyway.
+    case 'not-customizable-now':
+      return {
+        heading: 'customer:chrome.unavailable',
+        label: 'customer:chrome.unavailable',
+        help: !state.canRemoveAll
+          ? 'customer:recovery.unavailableHelp'
+          : state.checkout === 'accepted'
+            ? 'customer:recovery.notCustomizableNowCheckOut'
+            : 'customer:recovery.notCustomizableNow',
+        actions: [...(state.canRemoveAll ? [{ ...removeAll, primary: state.checkout === 'refused' }] : []), retry],
+      };
     // Removal is the only remedy for these two, so it is the primary action and the help says why it is needed.
     case 'unverified-cart':
       return onlyRemoval('customer:recovery.unverifiedHelp');
@@ -197,6 +219,12 @@ export function parseRepairState(value: unknown): RepairState | undefined {
     case 'unsupported-context':
     case 'company-buyer':
       return canRemoveAll === undefined ? undefined : { cause: value.cause, canRemoveAll };
+    case 'not-customizable-now': {
+      const checkout = 'checkout' in value ? value.checkout : undefined;
+      return canRemoveAll !== undefined && (checkout === 'accepted' || checkout === 'refused' || checkout === 'unknown')
+        ? { cause: value.cause, canRemoveAll, checkout }
+        : undefined;
+    }
     case 'earlier-session': {
       const lines = 'lines' in value ? value.lines : undefined;
       return (lines === 'valid' || lines === 'expired') && canRemoveAll !== undefined

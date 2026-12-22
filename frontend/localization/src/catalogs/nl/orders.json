@@ -253,7 +253,8 @@
     "verification": {
       "placementDetailsMissing": "Gegevens over decoratieplekken ontbreken. Controleer deze bestelling in Shopify voordat je het ontwerp klaarmaakt.",
       "customizationUnavailable": "De personalisatie van deze bestelling moet worden gecontroleerd. Begin niet met de productie voordat de gegevens zijn gecontroleerd.",
-      "erasedUnavailable": "De personalisatiegegevens en het oorspronkelijke ontwerpbestand zijn niet meer beschikbaar. De bestelbedragen zijn nog wel beschikbaar."
+      "erasedUnavailable": "De personalisatiegegevens en het oorspronkelijke ontwerpbestand zijn niet meer beschikbaar. De bestelbedragen zijn nog wel beschikbaar.",
+      "erasedByUninstall": "De personalisatiegegevens en het oorspronkelijke ontwerpbestand van deze bestelling zijn verwijderd toen Insignia werd gedeïnstalleerd. De bestelbedragen zijn nog wel beschikbaar."
     },
     "design": {
       "productUnavailable": "Gepersonaliseerd product",

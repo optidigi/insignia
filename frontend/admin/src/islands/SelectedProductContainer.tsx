@@ -15,6 +15,7 @@ import { authenticatedJson, isShopifyBusy, isUnansweredRequest } from '../shared
 import type { ConfigView } from '../shared/admin-view';
 import { sessionStore } from '../shared/browser-storage';
 import {
+  blockedPublicationRejection,
   type ConfigRejection,
   configRejectionFrom,
   configRejectionNeedsReload,
@@ -697,6 +698,9 @@ function SelectedProductContainer({
           ...(photoRemoved ? { removedPhotoStep: (product) => removedPhotoStep(view, product) } : {}),
           publishedLater,
           publicationBlocked,
+          ...(storePreparing === null
+            ? {}
+            : { publicationWait: storePreparingNoticeText(storePreparing, t, formatLocale, 'editor') }),
           revision: () => {
             const value = Number(view.config?.draftVersion ?? '0');
             if (!Number.isSafeInteger(value)) throw new Error('Unsupported draft version');
@@ -873,17 +877,12 @@ function SelectedProductContainer({
             } catch (error) {
               if (error instanceof SelectedProductPublicationBlocked) {
                 publishSaved.current = await observe(error.view);
-                const blocked = error.view.config;
-                if (
-                  blocked?.publishEligibility.code === 'FREE_PRODUCT_TAKEN' &&
-                  !isMerchantPublicationOperatorBlocked(blocked.publication.state)
-                ) {
-                  // Free's one product is held elsewhere: the same refusal, and ways out, as the publish request's 422.
-                  const rejection: ConfigRejection = {
-                    code: 'FREE_PRODUCT_TAKEN',
-                    reason: blocked.publishEligibility.reason ?? '',
-                    path: null,
-                  };
+                const state = error.view.config?.publication.state;
+                const rejection =
+                  state && isMerchantPublicationOperatorBlocked(state)
+                    ? null
+                    : blockedPublicationRejection(error.view, Date.now());
+                if (rejection) {
                   setRemote({ kind: 'rejected', rejection });
                   throw Object.assign(new Error(rejection.reason), { status: 422, code: rejection.code });
                 }
@@ -1162,6 +1161,7 @@ function SelectedProductContainer({
       {initial && adapter ? <PlacementEditor initial={initial} adapter={adapter} /> : loadFailure}
       {takeOff === 'asking' && (
         <TakeOffCustomizationDialog
+          holdsFree={free.holdsFree}
           onClose={() => setTakeOff((previous) => (previous === 'asking' ? 'idle' : previous))}
           onConfirm={() => void takeOffCustomization()}
         />

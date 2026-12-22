@@ -28,14 +28,16 @@ import {
 } from './customer-translations-workflow';
 import '../styles/merchant-translations.css';
 
-// Not offered: old developer-only copy (saved overlays stay readable data), and the refusal for a company buyer, which
-// the storefront shows before it reads the shop's wording.
+// Not offered: old developer-only copy (saved overlays stay readable data), and what the storefront says without
+// having read the shop's wording: to a company buyer, and for a product that can't be customized now.
 const unofferedCopy = new Set([
   'customer:host.personalise',
   'customer:host.savedDesigns',
   'customer:host.openSaved',
   'customer:host.startNew',
   'customer:recovery.companyBuyer',
+  'customer:recovery.notCustomizableNow',
+  'customer:recovery.notCustomizableNowCheckOut',
 ]);
 const CUSTOMER_WORDING_MANIFEST = allCustomerWording.filter(({ key }) => !unofferedCopy.has(key));
 

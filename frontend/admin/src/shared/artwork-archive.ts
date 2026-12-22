@@ -3,6 +3,7 @@ import { type AdminLocaleSnapshot, adminMessage, createAdminTranslator } from '@
 import { strToU8, Zip, ZipPassThrough } from 'fflate';
 import { authenticatedJson } from './admin-request.js';
 import { type ArtworkArchiveEntryReasonCode, ArtworkArchiveError } from './artwork-archive-error.js';
+import { artworkFileNames, designProductName, fileNamePart } from './artwork-file-name.ts';
 import {
   type ExportMessage,
   productionArtworkAvailable,
@@ -40,17 +41,6 @@ const maxBytes = 64 * 1024 * 1024;
 const maxFiles = 200;
 const english = createAdminTranslator('en');
 const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-function archiveName(value: string): string {
-  return (
-    value
-      .normalize('NFKC')
-      .replace(/[\p{Cc}\p{Cf}/\\:*?"<>|]/gu, '-')
-      .replace(/^\.+|\.+$/g, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 64) || 'unnamed'
-  );
-}
 function requireLive(expiresAt: number, signal: AbortSignal): void {
   signal.throwIfAborted();
   if (Date.now() >= expiresAt)
@@ -134,7 +124,7 @@ export async function prepareArtworkArchive(
       const order = productionOrderName(purchase);
       const orderLabel = productionOrderMessage(purchase);
       const archiveOrderLabel = productionSheetOrderMessage(purchase);
-      const folder = `${String(orderIndex + 1).padStart(2, '0')}-${archiveName(order)}`;
+      const folder = `${String(orderIndex + 1).padStart(2, '0')}-${fileNamePart(order)}`;
       if (!purchase.groups.length) {
         entries.push({
           order,
@@ -150,7 +140,7 @@ export async function prepareArtworkArchive(
         });
       }
       for (const [designIndex, group] of purchase.groups.entries()) {
-        const productPathName = purchase.lines.find((line) => line.productId === group.productId)?.title ?? 'Product';
+        const productPathName = designProductName(purchase, group);
         const productName =
           purchase.lines.find((line) => line.productId === group.productId)?.title ??
           localization.t('exports:artworkArchive.entries.productFallback');
@@ -159,7 +149,6 @@ export async function prepareArtworkArchive(
           formattedNumber: new Intl.NumberFormat(localization.formatLocale).format(designIndex + 1),
           productName,
         });
-        const designFolder = `${folder}/${String(designIndex + 1).padStart(2, '0')}-${archiveName(productPathName)}`;
         for (const [placementIndex, placement] of group.placements.entries()) {
           const suppliedPlacementName = group.presentation?.labels.placements?.[placement.id];
           const label = suppliedPlacementName ?? `Placement ${placementIndex + 1}`;
@@ -250,7 +239,8 @@ export async function prepareArtworkArchive(
                 adminMessage('exports:artworkArchive.errors.checksumUnverified'),
               );
             const extension = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/svg+xml': 'svg' }[access.contentType];
-            const path = `${designFolder}/P${placementIndex + 1}-${archiveName(label)}.${extension}`;
+            const names = artworkFileNames(purchase, group, placement);
+            const path = `${folder}/${names.design}/${names.placement}.${extension}`;
             files.set(path, original);
             used.set(key, path);
             entry.file = path;
@@ -305,7 +295,7 @@ export async function prepareArtworkArchive(
     const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
     const filename =
       firstOrder && purchases.length === 1
-        ? `order-${archiveName(productionOrderName(firstOrder)).replace(/^#+/, '')}-artwork-v${firstOrder.artworkVersion}-${stamp}.zip`
+        ? `order-${fileNamePart(productionOrderName(firstOrder)).replace(/^#+/, '')}-artwork-v${firstOrder.artworkVersion}-${stamp}.zip`
         : `artwork-${purchases.length}-orders-${stamp}.zip`;
     return {
       entries,

@@ -149,6 +149,8 @@ export interface ProductEditorAdapter {
   /** Whether the plan includes orders without artwork; null or omitted while unknown. */
   logoLaterAllowed?: boolean | null;
   publicationBlocked?: boolean;
+  /** Why publishing isn't possible yet, in words, while a new store is still being set up. */
+  publicationWait?: string;
   publicationFailed?: boolean;
   /** A publish request ended without an answer and is being followed until it settles. */
   publicationProgressing?: boolean;
@@ -2173,6 +2175,11 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                 </s-button>
               </s-menu>
             </div>
+            {hiddenInShopify && (
+              <s-box paddingInline="base" paddingBlockEnd="small">
+                <s-text color="subdued">{translateUi('editor:placementWorkflowPreview.productNotActive')}</s-text>
+              </s-box>
+            )}
             {(count > 8 || product.views.length > 6 || outlineQuery) && (
               <div class="placement-outline-search">
                 <s-search-field
@@ -3336,6 +3343,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           busy={writeBusy}
           pending={adapter.pending()}
           progressing={!!adapter.publicationProgressing}
+          wait={adapter.publicationWait}
           onClose={() => dispatchDialog({ type: 'dialog-closed', id: publishReview.id })}
           onConfirm={confirmPublish}
           onReviewIssue={reviewPublishIssue}

@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { PurchaseView } from '@insignia/contracts';
+import { artworkDownloadPath } from '../../src/shared/artwork-file-name.ts';
+
+const [original, second, current] = ['1a2b3c4d', '2a2b3c4d', '3a2b3c4d'].map(
+  (start) => `${start}-2075-4101-b3bc-429ad31a4059`,
+) as [string, string, string];
+
+test('only the artwork to produce now is downloaded under the name it has in the ZIP', () => {
+  const placement = {
+    id: 'chest',
+    originalArtwork: { kind: 'revision', revisionId: original },
+    currentAssetId: current,
+  };
+  const group = {
+    index: 0,
+    productId: '1',
+    placements: [placement],
+    presentation: { labels: { placements: { chest: 'Left chest' } } },
+  };
+  const purchase = {
+    purchaseId: 'p',
+    orderName: '#1001',
+    orderId: 'gid://shopify/Order/1',
+    lines: [{ productId: '1', title: 'T-shirt' }],
+    groups: [group],
+  } as unknown as PurchaseView;
+  const name = (assetId: string, version?: number) =>
+    new URL(
+      artworkDownloadPath(purchase, assetId, purchase.groups[0], purchase.groups[0]?.placements[0], version),
+      'https://app.example.test',
+    ).searchParams.get('name');
+  assert.equal(name(current), '1001-01-T-shirt-P1-Left chest');
+  assert.equal(name(current, 2), '1001-01-T-shirt-P1-Left chest', 'the newest attached version');
+  assert.equal(name(second, 1), '1001-01-T-shirt-P1-Left chest-v1');
+  assert.equal(name(original), '1001-01-T-shirt-P1-Left chest-1a2b3c4d');
+});

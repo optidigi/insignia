@@ -84,6 +84,18 @@ it('issues attachment-only original and safe raster URLs with response MIME pinn
   );
   expect(original.searchParams.get('response-content-type')).toBe('application/octet-stream');
   expect(original.searchParams.get('response-content-disposition')).toBe('attachment; filename="artwork.svg"');
+  const named = async (downloadFilename: string) =>
+    new URL(
+      await storage.presignRead({
+        key: 'originals/a.svg',
+        expiresAt: new Date(now.getTime() + 60_000),
+        downloadFilename,
+      }),
+    ).searchParams.get('response-content-disposition');
+  expect(await named("1001-Größe (M) 100% d'or.svg")).toBe(
+    'attachment; filename="1001-Gr--e -M- 100- d-or.svg"; filename*=UTF-8\'\'1001-Gr%C3%B6%C3%9Fe%20%28M%29%20100%25%20d%27or.svg',
+  );
+  for (const bad of ['a/b.svg', 'a"b.svg', 'a\nb.svg', '.hidden', '']) await expect(named(bad), bad).rejects.toThrow();
   const preview = new URL(
     await storage.presignRead({ key: 'previews/a.png', expiresAt: new Date(now.getTime() + 60_000) }),
   );

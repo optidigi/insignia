@@ -2,14 +2,21 @@ import type { DesignerQuoteReview } from '../../../../frontend/designer/src/quot
 import { cartJournal } from '../buyer.ts';
 import { createAjaxCartAdapter } from '../cart.ts';
 import { leaveDesigner } from './back-entry.ts';
+import { type CartReview, checkoutOutlook } from './checkout-outlook.ts';
 import { createDesignerFrame } from './frame-host.ts';
 import { type createDesignerModal, type DesignerRefusal, prepareDesignerLanguage } from './modal';
+import { removedProducts } from './removed-items.ts';
+import type { CheckoutOutlook } from './repair-state.ts';
 /**
  * Missing editable facts do not create a dummy catalogue or quote. Only observed cart removal is available.
- * `refusal`: why Insignia does not serve this shopper here, which the view says at once.
+ * `refusal`: why Insignia does not serve this shopper here, or that the product has no live customization now; the view
+ * says it at once.
  */
 export async function mountUnavailableDesigner(input: {
-  refusal?: DesignerRefusal;
+  refusal?: DesignerRefusal | 'not-customizable-now';
+  cartReview: CartReview;
+  /** The element that carries this page's country and Market. */
+  page: Element;
   modal?: ReturnType<typeof createDesignerModal>;
   title?: string;
   locale: string;
@@ -24,8 +31,24 @@ export async function mountUnavailableDesigner(input: {
   const cart = createAjaxCartAdapter({ root: input.cartRoot, journal: cartJournal(input.storage, input.cartRoot) });
   await prepareDesignerLanguage(input.locale);
   let canRemoveAll = false;
+  let checkout: CheckoutOutlook = 'unknown';
   try {
-    canRemoveAll = (await cart.read()).customized.length > 0;
+    const { customized, currency, shown } = await cart.read();
+    canRemoveAll = customized.length > 0;
+    checkout = checkoutOutlook(
+      input.cartReview,
+      customized.map(({ key, properties }) => ({ properties, original_price: shown.get(key)?.unitPrice })),
+      {
+        currency,
+        country: input.page.getAttribute('country') ?? undefined,
+        marketId: input.page.getAttribute('market-id') ?? undefined,
+      },
+    );
+    // The buyer may have changed country in another tab: an outdated page can't say what checkout does.
+    if (input.refusal === 'not-customizable-now' && checkout !== 'unknown') {
+      const { pageIsCurrent } = await import('../cart-move');
+      if (!(await pageIsCurrent(input.cartRoot, input.page))) checkout = 'unknown';
+    }
   } catch {
     /* Unobserved contents cannot offer removal. */
   }
@@ -45,11 +68,18 @@ export async function mountUnavailableDesigner(input: {
     title: input.title,
     locale: input.locale,
     wording: input.wording,
-    repair: {
-      cause:
-        input.refusal === 'company-buyer' ? 'company-buyer' : input.refusal ? 'unsupported-context' : 'unavailable',
-      canRemoveAll,
-    },
+    repair:
+      input.refusal === 'not-customizable-now'
+        ? { cause: 'not-customizable-now', canRemoveAll, checkout }
+        : {
+            cause:
+              input.refusal === 'company-buyer'
+                ? 'company-buyer'
+                : input.refusal
+                  ? 'unsupported-context'
+                  : 'unavailable',
+            canRemoveAll,
+          },
     onClose: input.onClose,
     async onRepair(action) {
       if (action === 'retry') {
@@ -66,6 +96,7 @@ export async function mountUnavailableDesigner(input: {
           exponent: 0,
           customizedQuantity: 0,
           groups: [],
+          removed: removedProducts(actual),
         };
         return review;
       }

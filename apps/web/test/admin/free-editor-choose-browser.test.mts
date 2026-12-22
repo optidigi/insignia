@@ -16,7 +16,7 @@ const notice = (page: Page) => page.locator('s-banner[tone="info"]').filter({ ha
 const chooseButton = (page: Page) =>
   notice(page).getByRole('button', { name: 'Choose this product for Free', exact: true });
 const dialog = (page: Page) =>
-  page.locator('s-modal').filter({ hasText: 'Free includes one live customizable product: the one you choose' });
+  page.locator('s-modal').filter({ hasText: 'Free covers customization for one product: the one you choose' });
 
 const freePlan = (free: Pick<BillingView, 'freeProductId' | 'freeProductDeleted'>): BillingView => ({
   status: 'active',
@@ -91,7 +91,7 @@ test('Free: a published product shows the notice while a product marked deleted 
   // Nobody live loses Free, so the confirmation names no product that will stop.
   await chooseButton(f.page).click();
   await dialog(f.page).getByRole('button', { name: 'Use this product', exact: true }).waitFor();
-  assert.equal(await dialog(f.page).getByText('Customers won’t be able to buy', { exact: false }).count(), 0);
+  assert.equal(await dialog(f.page).getByText('still has customization on', { exact: false }).count(), 0);
 });
 
 test('Free: no notice while a live product holds Free, nor when this product is the Free product', {
@@ -180,7 +180,7 @@ test('Free: a choice made meanwhile changes nothing and the notice says so', { t
   await chooseButton(f.page).click();
   await dialog(f.page)
     .getByText(
-      'Customers won’t be able to buy the product currently on Free until you choose it again or upgrade your plan.',
+      'If the product now chosen for Free still has customization on, customers can’t buy it until you choose it again or upgrade your plan.',
       { exact: true },
     )
     .waitFor();
@@ -303,3 +303,29 @@ declare global {
     freeNoticeSeen: boolean;
   }
 }
+
+test('Free: taking customization off the Free product says that it stays the Free product', {
+  timeout: 45000,
+}, async (t) => {
+  const stays = 'This product stays your Free product until you choose another one.';
+  let free = freePlan({ freeProductId: '111', freeProductDeleted: false });
+  const { f, billingReads } = await openPublished(t, () => free);
+  const question = f.page.locator('s-modal').filter({ hasText: 'Take off customization?' });
+  const ask = () =>
+    f.page
+      .locator('#placement-page-actions s-button')
+      .filter({ hasText: /^Take off customization$/ })
+      .evaluate((button: HTMLElement) => button.click());
+  await settled(f.page, billingReads);
+  await ask();
+  await question.getByText(stays, { exact: true }).waitFor();
+  // On a paid plan the earlier choice means nothing.
+  const plan = freePlan({ freeProductId: '111', freeProductDeleted: false });
+  free = { ...plan, plan: { name: 'Insignia Pro', monthlyAmount: '49.99' } };
+  billingReads.count = 0;
+  await f.page.reload();
+  await settled(f.page, billingReads);
+  await ask();
+  await question.waitFor();
+  assert.equal(await question.getByText(stays, { exact: true }).count(), 0);
+});

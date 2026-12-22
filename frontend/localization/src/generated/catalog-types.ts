@@ -59,7 +59,7 @@ export interface AdminMessageTable {
   'admin-shell:ordersTableSkeleton.loadingOrders': object;
   'admin-shell:ordersTableSkeleton.order': object;
   'admin-shell:pageTitle': { title: string };
-  'admin-shell:priceField.range': { formattedMaximum: string };
+  'admin-shell:priceField.range': { formattedDecimals: string; formattedMaximum: string };
   'admin-shell:priceField.twoMeanings': { enteredPrice: string; formattedDecimal: string; formattedWhole: string };
   'admin-shell:priceField.wholeRange': { formattedMaximum: string };
   'admin-shell:productsTableSkeleton.configuration': object;
@@ -1105,6 +1105,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.realPublicationPending': object;
   'editor:placementWorkflowPreview.realPublicationProgress': object;
   'editor:placementWorkflowPreview.realPublish': object;
+  'editor:placementWorkflowPreview.realPublishCompanyBuyers': object;
   'editor:placementWorkflowPreview.realPublishCustomizedOnly': object;
   'editor:placementWorkflowPreview.realPublished': object;
   'editor:placementWorkflowPreview.realPublishQuestion': object;
@@ -1171,6 +1172,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.takeOff.done': object;
   'editor:placementWorkflowPreview.takeOff.effect': object;
   'editor:placementWorkflowPreview.takeOff.failed': object;
+  'editor:placementWorkflowPreview.takeOff.freeProduct': object;
   'editor:placementWorkflowPreview.takeOff.heading': object;
   'editor:placementWorkflowPreview.takeOff.progress': object;
   'editor:placementWorkflowPreview.takeOff.restoring': object;
@@ -2036,6 +2038,7 @@ export interface AdminMessageTable {
   'orders:purchaseArtwork.read.notFound': object;
   'orders:purchaseArtwork.read.refreshFailed': object;
   'orders:purchaseArtwork.verification.customizationUnavailable': object;
+  'orders:purchaseArtwork.verification.erasedByUninstall': object;
   'orders:purchaseArtwork.verification.erasedUnavailable': object;
   'orders:purchaseArtwork.verification.placementDetailsMissing': object;
   'orders:purchaseArtwork.warnings.artworkNeededHeading': object;
@@ -2577,6 +2580,8 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_recovery_editDesign': object;
   'settings:translations.fields.customer_recovery_entitlementDenied': object;
   'settings:translations.fields.customer_recovery_itemsRestored': object;
+  'settings:translations.fields.customer_recovery_notCustomizableNow': object;
+  'settings:translations.fields.customer_recovery_notCustomizableNowCheckOut': object;
   'settings:translations.fields.customer_recovery_positionInvalid': object;
   'settings:translations.fields.customer_recovery_priceUnavailable': object;
   'settings:translations.fields.customer_recovery_productUnavailable': object;
@@ -2585,6 +2590,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_recovery_remainingItems': object;
   'settings:translations.fields.customer_recovery_removeAll': object;
   'settings:translations.fields.customer_recovery_removeAllSummary': object;
+  'settings:translations.fields.customer_recovery_removedItems': object;
   'settings:translations.fields.customer_recovery_removeGroup': object;
   'settings:translations.fields.customer_recovery_reopenFromCart': object;
   'settings:translations.fields.customer_recovery_repairHelp': object;
@@ -2973,6 +2979,8 @@ export interface CustomerMessageTable {
   'customer:recovery.editDesign': object;
   'customer:recovery.entitlementDenied': object;
   'customer:recovery.itemsRestored': object;
+  'customer:recovery.notCustomizableNow': object;
+  'customer:recovery.notCustomizableNowCheckOut': object;
   'customer:recovery.positionInvalid': object;
   'customer:recovery.priceUnavailable': object;
   'customer:recovery.productUnavailable': object;
@@ -2981,6 +2989,7 @@ export interface CustomerMessageTable {
   'customer:recovery.remainingItems': object;
   'customer:recovery.removeAll': object;
   'customer:recovery.removeAllSummary': object;
+  'customer:recovery.removedItems': object;
   'customer:recovery.removeGroup': object;
   'customer:recovery.reopenFromCart': object;
   'customer:recovery.repairHelp': object;

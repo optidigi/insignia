@@ -274,6 +274,9 @@ export const customerWordingLabels = {
   'customer:recovery.productUnavailable': 'settings:translations.fields.customer_recovery_productUnavailable',
   'customer:recovery.unsupportedMarket': 'settings:translations.fields.customer_recovery_unsupportedMarket',
   'customer:recovery.companyBuyer': 'settings:translations.fields.customer_recovery_companyBuyer',
+  'customer:recovery.notCustomizableNow': 'settings:translations.fields.customer_recovery_notCustomizableNow',
+  'customer:recovery.notCustomizableNowCheckOut':
+    'settings:translations.fields.customer_recovery_notCustomizableNowCheckOut',
   'customer:recovery.countryRequired': 'settings:translations.fields.customer_recovery_countryRequired',
   'customer:recovery.entitlementDenied': 'settings:translations.fields.customer_recovery_entitlementDenied',
   'customer:recovery.rateLimited': 'settings:translations.fields.customer_recovery_rateLimited',
@@ -296,6 +299,7 @@ export const customerWordingLabels = {
   'customer:recovery.removeAllSummary': 'settings:translations.fields.customer_recovery_removeAllSummary',
   'customer:recovery.confirmRemoval': 'settings:translations.fields.customer_recovery_confirmRemoval',
   'customer:recovery.remainingItems': 'settings:translations.fields.customer_recovery_remainingItems',
+  'customer:recovery.removedItems': 'settings:translations.fields.customer_recovery_removedItems',
   'customer:recovery.earlierSession': 'settings:translations.fields.customer_recovery_earlierSession',
   'customer:recovery.earlierSessionHelp': 'settings:translations.fields.customer_recovery_earlierSessionHelp',
   'customer:recovery.earlierSessionExpiredHelp':

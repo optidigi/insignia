@@ -146,7 +146,7 @@
     "terms": "Terms"
   },
   "priceField": {
-    "range": "Enter a price from 0 to {{formattedMaximum}}, without thousands separators.",
+    "range": "Enter a price from 0 to {{formattedMaximum}} with at most {{formattedDecimals}} decimals, without thousands separators.",
     "wholeRange": "Enter a whole number from 0 to {{formattedMaximum}}, without decimals or thousands separators.",
     "twoMeanings": "“{{enteredPrice}}” can mean two prices. Enter {{formattedWhole}} or {{formattedDecimal}}."
   }

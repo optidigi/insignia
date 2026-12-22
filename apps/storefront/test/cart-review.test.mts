@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { isCustomized, LINE } from '../src/cart-line.ts';
 import { cartMove, moveStep, rememberMove } from '../src/cart-move.ts';
 import { type CartJsLine, cartReviewReason, customizedLineNeedsReview, signedLine } from '../src/cart-review.ts';
+import { checkoutOutlook } from '../src/designer/checkout-outlook.ts';
 import { lineCarriers } from './support.mts';
 
 const TODAY = 20800;
@@ -168,4 +169,16 @@ test('a country change runs by itself once per set and country, and not in quick
   };
   assert.equal(moveStep({ getItem: blocked }, toGermany), 'button');
   assert.equal(rememberMove({ setItem: blocked }, toGermany, 'button'), false);
+});
+
+test('checkout is called certain only when every time zone and price agrees', () => {
+  const outlook = (lines: CartJsLine[], context = here) =>
+    checkoutOutlook({ cartReviewReason, signedLine }, lines, context, TODAY);
+  assert.equal(outlook([first, second]), 'accepted');
+  assert.equal(outlook([]), 'unknown');
+  assert.equal(outlook(signedSet({ validThroughDay: TODAY })), 'unknown', 'the last day may be over in the shop');
+  assert.equal(outlook(signedSet({ validThroughDay: TODAY - 1 })), 'unknown', 'a zone behind UTC may still be in it');
+  assert.equal(outlook(signedSet({ validThroughDay: TODAY - 2 })), 'refused');
+  assert.equal(outlook([{ ...first, original_price: 900 }]), 'unknown');
+  assert.equal(outlook([first, second], { ...here, country: 'FR' }), 'refused');
 });

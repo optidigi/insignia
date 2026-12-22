@@ -146,8 +146,8 @@
     "terms": "Conditions d’utilisation"
   },
   "priceField": {
-    "range": "Saisissez un prix compris entre 0 et {{formattedMaximum}}, sans séparateur de milliers.",
+    "range": "Saisissez un prix compris entre 0 et {{formattedMaximum}}, avec {{formattedDecimals}} décimales au maximum et sans séparateur de milliers.",
     "wholeRange": "Saisissez un nombre entier compris entre 0 et {{formattedMaximum}}, sans décimales ni séparateur de milliers.",
-    "twoMeanings": "« {{enteredPrice}} » peut désigner deux prix. Saisissez {{formattedWhole}} ou {{formattedDecimal}}."
+    "twoMeanings": "« {{enteredPrice}} » peut désigner deux prix. Saisissez {{formattedWhole}} ou {{formattedDecimal}}."
   }
 }

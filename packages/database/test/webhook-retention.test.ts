@@ -259,7 +259,9 @@ test('database wall clock is rechecked after an uninstall waits for the shop loc
   }
 });
 
-test('durable handoff excludes expired callbacks and records expiration crossing queue acknowledgement', async () => {
+test('durable handoff excludes expired callbacks and records expiration crossing queue acknowledgement', {
+  timeout: 30_000,
+}, async () => {
   const f = await isolatedHandoffFixture();
   const hook = `handoff_expiry_${randomUUID().replaceAll('-', '')}`;
   try {

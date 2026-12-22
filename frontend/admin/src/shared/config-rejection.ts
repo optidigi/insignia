@@ -9,7 +9,7 @@ import {
 import type { ConfigView, PublicationState } from './admin-view.ts';
 
 import { SUPPORT_EMAIL } from './help-links.ts';
-import { storeReadyTime } from './store-preparing.ts';
+import { storePreparingUntil, storeReadyTime } from './store-preparing.ts';
 
 export { EDIT_PERMISSION_REQUIRED } from '../../../../apps/web/src/shared/config-rejection.ts';
 
@@ -228,6 +228,25 @@ export function configRejectionText(rejection: ConfigRejection, t: Translate, fo
       return unhandled;
     }
   }
+}
+
+/**
+ * A publish that stopped after its save because the saved product can't be published now, as the refusal the publish
+ * request itself would get; null when only the general message fits. Free held elsewhere keeps its ways out. When the
+ * server couldn't check the plan or currency, a new store's known wait is the reason to show; without one, the
+ * merchant can publish again. Neither is an unconfirmed change (#1222).
+ */
+export function blockedPublicationRejection(
+  view: Pick<ConfigView, 'config' | 'storePreparingUntil'>,
+  now: number,
+): ConfigRejection | null {
+  const eligibility = view.config?.publishEligibility;
+  const code = eligibility?.refusalCode ?? eligibility?.code;
+  if (code !== 'FREE_PRODUCT_TAKEN' && code !== 'PUBLICATION_UNAVAILABLE') return null;
+  const reason = eligibility?.reason ?? '';
+  return code === 'PUBLICATION_UNAVAILABLE' && storePreparingUntil(view.storePreparingUntil, now) !== null
+    ? { code: 'STORE_PREPARING', reason, path: null, readyAt: view.storePreparingUntil }
+    : { code, reason, path: null };
 }
 
 /** What the editor read says about a product that cannot be published right now (`publishEligibility.refusalCode`), in the

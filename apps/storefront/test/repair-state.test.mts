@@ -84,6 +84,43 @@ const cases: { state: RepairState; view: ReturnType<typeof summary> }[] = [
     },
   },
   {
+    // Taken off or being published again: Retry may help, and the items are fine as they are.
+    state: { cause: 'not-customizable-now', canRemoveAll: true, checkout: 'accepted' },
+    view: {
+      heading: 'customer:chrome.unavailable',
+      label: 'customer:chrome.unavailable',
+      help: 'customer:recovery.notCustomizableNowCheckOut',
+      actions: [removeAll, retry],
+    },
+  },
+  {
+    state: { cause: 'not-customizable-now', canRemoveAll: true, checkout: 'unknown' },
+    view: {
+      heading: 'customer:chrome.unavailable',
+      label: 'customer:chrome.unavailable',
+      help: 'customer:recovery.notCustomizableNow',
+      actions: [removeAll, retry],
+    },
+  },
+  {
+    state: { cause: 'not-customizable-now', canRemoveAll: true, checkout: 'refused' },
+    view: {
+      heading: 'customer:chrome.unavailable',
+      label: 'customer:chrome.unavailable',
+      help: 'customer:recovery.notCustomizableNow',
+      actions: ['remove-all*:customer:recovery.removeAll', retry],
+    },
+  },
+  {
+    state: { cause: 'not-customizable-now', canRemoveAll: false, checkout: 'unknown' },
+    view: {
+      heading: 'customer:chrome.unavailable',
+      label: 'customer:chrome.unavailable',
+      help: 'customer:recovery.unavailableHelp',
+      actions: [retry],
+    },
+  },
+  {
     // The product changed under the open Designer: say so, and lead with Retry, which keeps the design.
     state: { cause: 'product-changed', canRemoveGroup: false, canRemoveAll: false },
     view: {
@@ -165,6 +202,7 @@ test('every repair cause derives its copy and actions in one place', () => {
     'cart-changed',
     'company-buyer',
     'earlier-session',
+    'not-customizable-now',
     'product-changed',
     'review-required',
     'unavailable',

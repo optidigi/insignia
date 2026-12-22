@@ -21,6 +21,7 @@ import { createSelectedDesignCustody } from './design-custody';
 import { createDraftAutosave } from './draft-autosave';
 import { desiredGroupKey } from './group-key';
 import { buildBuyerDesigner } from './published';
+import { removedProducts } from './removed-items.ts';
 import type { RepairState } from './repair-state';
 
 const ARTWORK_RESTORE_CONCURRENCY = 4;
@@ -114,6 +115,20 @@ export function createLiveDesignerPorts(input: {
     if (!labels.length) return {};
     const shown = labels.slice(0, 3).join(', ');
     return { detail: labels.length > 3 ? `${shown} +${labels.length - 3}` : shown };
+  }
+  /** The design a removal takes out: its product, garments and sides, so that designs of one product differ. */
+  function removedDesign(group: DesiredGroup) {
+    const sides = group.design.placements.flatMap(
+      ({ placementId }) => source.placements.find(({ id }) => id === placementId)?.label ?? [],
+    );
+    const detail = [variantDetail(group).detail, sides.join(', ')].filter(Boolean).join(' · ');
+    return {
+      ...labelled(
+        group.productId === source.productId ? (source.title ?? source.selectedSetup?.product.title) : undefined,
+      ),
+      ...(detail ? { detail } : {}),
+      quantity: group.variants.reduce((sum, { quantity }) => sum + quantity, 0),
+    };
   }
   const designs = new Map<string, DesiredGroup>();
   const completed = new Map<string, CartReceipt>();
@@ -799,6 +814,7 @@ export function createLiveDesignerPorts(input: {
       exponent: proposal?.exponent ?? 0,
       totalMinor: proposal?.totalMinor ?? '0',
       customizedQuantity: proposal?.customizedQuantity ?? 0,
+      removed: target ? [removedDesign(target)] : removedProducts(baseline),
       groups:
         proposal?.groups.map((group) => ({
           id: group.canonicalIdentitySha256 ?? group.productId,
