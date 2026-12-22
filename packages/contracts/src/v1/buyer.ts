@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CurrencyCodeSchema } from './currency.js';
 import { CustomerSelectedSetupSchema } from './customer-artwork.js';
 import { MerchantCustomerWordingViewSchema } from './merchant-preferences.js';
 import { CustomizationGroupSchema } from './pricing-config.js';
@@ -203,7 +204,7 @@ export const BuyerConfigSchema = z.strictObject({
     .max(250),
   selectedSetup: CustomerSelectedSetupSchema.optional(),
   wording: MerchantCustomerWordingViewSchema.optional(),
-  shopCurrency: z.enum(['USD', 'EUR']).optional(),
+  shopCurrency: CurrencyCodeSchema.optional(),
   title: label.optional(),
   decorationPrices: z
     .array(

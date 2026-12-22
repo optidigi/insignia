@@ -18,6 +18,7 @@ import {
   printWidthPercentForArtwork,
   resolvePrintCenter,
 } from './position-geometry';
+import { priceFormatter } from './price-format';
 import './inline-positioning.css';
 
 interface SharedProps {
@@ -140,13 +141,6 @@ function contentSize(imageAspectRatio: number) {
     width: Math.min(1, imageAspectRatio),
     height: Math.min(1, 1 / imageAspectRatio),
   };
-}
-
-function currencyFormatter(config: ProductConfig, formatLocale: string): Intl.NumberFormat {
-  return new Intl.NumberFormat(formatLocale, {
-    style: 'currency',
-    currency: config.currency,
-  });
 }
 
 function useGeometry(position: Position, print: Print, artwork: Artwork, imageAspectRatios: readonly number[]) {
@@ -473,7 +467,7 @@ export function InlinePositionControls({
   onUndo,
   priceForSize,
 }: InlinePositionControlsProps) {
-  const { t, formatLocale } = useLocale();
+  const { t, moneyLocale } = useLocale();
   const hintId = useId();
   const area = position.movementArea;
   const {
@@ -488,7 +482,7 @@ export function InlinePositionControls({
   const imageReady = isPositiveAspect(imageAspectRatio);
   const fitImageAspect = imageAspectRatios.length ? Math.max(...imageAspectRatios) : imageAspectRatio;
   const widthPercent = printWidthPercentForArtwork(position, print.size, artworkAspectRatio, fitImageAspect);
-  const formatter = currencyFormatter(config, formatLocale);
+  const money = priceFormatter(config.currency, moneyLocale);
   const canEdit = Boolean(
     area && imageReady && constraintsReady && !constraintMessage && artwork.width > 0 && artwork.height > 0,
   );
@@ -557,10 +551,10 @@ export function InlinePositionControls({
     if (priceForSize) {
       const cents = priceForSize(sizeIndex);
       if (cents === null) return t('customer:chrome.unavailable');
-      return cents > 0 ? `+${formatter.format(cents / 100)}` : t('customer:chrome.included');
+      return cents > 0 ? `+${money(cents)}` : t('customer:chrome.included');
     }
     const cents = position.sizePrices[sizeIndex] ?? 0;
-    return cents > 0 ? `+${formatter.format(cents / 100)}` : t('customer:chrome.included');
+    return cents > 0 ? `+${money(cents)}` : t('customer:chrome.included');
   };
 
   return (

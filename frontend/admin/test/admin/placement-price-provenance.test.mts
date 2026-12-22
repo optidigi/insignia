@@ -77,7 +77,7 @@ test('Add method waits for the library create; a failure keeps the name for an i
   // While the library create is pending, the name, the screen and Done stay put.
   assert.equal(send(state, { type: 'create-name-edited', sessionId: 's', value: 'Other' }), state);
   assert.equal(send(state, { type: 'methods-screen-selected', sessionId: 's' }), state);
-  assert.equal(send(state, { type: 'apply-requested', sessionId: 's' }), state);
+  assert.equal(send(state, { type: 'apply-requested', sessionId: 's', currency: 'EUR' }), state);
   const failed = send(state, { type: 'create-failed', sessionId: 's' });
   assert.equal(failed.creating, false);
   assert.equal(failed.nameError, 'method-add-failed');

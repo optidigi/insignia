@@ -138,8 +138,6 @@ export type MerchantHomeModel =
       notice?: HomeNotice;
       statistics?: HomeStatistics;
       guidance?: HomeGuidance;
-      /** The store's currency, when Insignia doesn't support it: nothing can be set up or sold. */
-      unsupportedCurrency?: string;
       /** A new store's checkout Functions are in their wait (spec §6.2): when a publish can succeed. */
       storePreparingUntil?: string;
     };

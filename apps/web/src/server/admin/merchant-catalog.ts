@@ -76,7 +76,6 @@ export function createMerchantCatalog(
               productSummary(project(product), byProduct.get(product.id.split('/').at(-1)!)),
             ),
             nextCursor: result.nextCursor,
-            ...(result.shopCurrency === undefined ? {} : { shopCurrency: result.shopCurrency }),
           };
         },
       );

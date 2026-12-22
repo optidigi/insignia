@@ -132,8 +132,7 @@ export function createMethodLibrary(
       const currency = options.currency ? await options.currency(actor) : undefined;
       if (expectedCurrency !== undefined && currency !== expectedCurrency)
         throw new MethodCurrencyConflictError('Shop currency changed. Review the Method price before saving.');
-      if (value.pricing === 'fixed' && currency !== 'USD' && currency !== 'EUR')
-        throw new Error('Current Method currency unavailable');
+      if (value.pricing === 'fixed' && currency === undefined) throw new Error('Current Method currency unavailable');
       return core.transactions.run(async (tx) => {
         const scope = await authorized(actor, tx);
         if (expectedAuthority !== undefined && authority(scope) !== expectedAuthority)

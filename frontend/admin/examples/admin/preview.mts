@@ -149,7 +149,7 @@ const methodData = {
       pricedLocations: method.locationIds.filter((locationId) =>
         product.locations
           .find((location) => location.id === locationId)
-          ?.sizes.some((size) => parsePrice(method.prices[cellKey(locationId, size.id)] ?? '').kind === 'valid'),
+          ?.sizes.some((size) => parsePrice(method.prices[cellKey(locationId, size.id)] ?? '', 'EUR').kind === 'valid'),
       ).length,
     })),
   })),

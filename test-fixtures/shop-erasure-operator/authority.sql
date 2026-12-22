@@ -14,7 +14,7 @@ BEGIN
     OR current_setting('server_version_num')::integer/10000<>18
     OR current_setting('listen_addresses')<>'' OR inet_server_addr() IS NOT NULL
     OR current_setting('unix_socket_directories') !~ '^/[^,]*/insignia-isolated-pg-[a-zA-Z0-9]+/socket$'
-    OR (SELECT count(*)<>93 OR max(version)<>'20261221000300' FROM public.schema_migrations)
+    OR (SELECT count(*)<>94 OR max(version)<>'20261222000200' FROM public.schema_migrations)
     OR shop_erasure_operator.fixture_version()<>'insignia-shop-erasure-rehearsal-v1'
  THEN RAISE EXCEPTION 'isolated PostgreSQL rehearsal required'; END IF;
  -- Named operator and owner must authenticate independently, even in a fixture.

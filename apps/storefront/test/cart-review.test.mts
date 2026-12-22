@@ -83,6 +83,25 @@ test('only a customized line whose signed price is not shown needs review', () =
     assert.equal(customizedLineNeedsReview(withByte(index, value)), true, field);
 });
 
+test('cart.js amounts are hundredths in every currency, so signed prices compare without a false change', () => {
+  const shown = (unitMinor: string, currency: string, exponent: number, original_price: number) =>
+    customizedLineNeedsReview({
+      original_price,
+      properties: { [LINE]: lineCarriers([{ variantId: '101', unitMinor }], { currency, exponent }).carriers[0] },
+    });
+  assert.equal(shown('1500', 'JPY', 0, 150000), false);
+  assert.equal(shown('1500', 'JPY', 0, 1500), true);
+  assert.equal(shown('1500', 'JPY', 0, 149900), true);
+  assert.equal(shown('1500', 'KWD', 3, 150), false);
+  // A third decimal doesn't fit in hundredths, whichever way Shopify rounds it.
+  assert.equal(shown('1505', 'KWD', 3, 150), false);
+  assert.equal(shown('1505', 'KWD', 3, 151), false);
+  assert.equal(shown('1505', 'KWD', 3, 149), true);
+  assert.equal(shown('1505', 'KWD', 3, 152), true);
+  assert.equal(shown('1500', 'KWD', 3, 149), true);
+  assert.equal(shown('1500', 'KWD', 3, 100), true);
+});
+
 test('every Insignia line property marks a line as customized, and nothing else does', () => {
   for (const key of ['_insignia_line_v3', '_insignia_quote_v2', '_insignia_member_v2'])
     assert.equal(isCustomized({ properties: { [key]: '' } }), true, key);

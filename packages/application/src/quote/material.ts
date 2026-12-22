@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { parseMinor } from '@insignia/domain';
+import { parseShopifyMinor } from '@insignia/domain';
 import type { AcceptedQuote } from './accept-quote.js';
 import { canonicalJson } from './canonical-json.js';
 
@@ -38,7 +38,7 @@ export function quoteMaterial(quote: AcceptedQuote) {
         variantId: snapshot.variantId,
         country: snapshot.context.country,
         currency: snapshot.currencyCode,
-        amountMinor: parseMinor(snapshot.amount, quote.presentmentExponent).toString(),
+        amountMinor: parseShopifyMinor(snapshot.amount, quote.presentmentExponent).toString(),
         productIdVerified: snapshot.productIdVerified,
       }))
       .sort((a, b) => `${a.productId}:${a.variantId}`.localeCompare(`${b.productId}:${b.variantId}`)),

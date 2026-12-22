@@ -101,13 +101,11 @@ const variantNode =
 // whole-product total so the list can show it while still fetching only the first eight variants.
 const listFields = `${productFields} ${listMetadata} variantsCount { count precision }
   variants(first: 8) { nodes { ${variantNode} } pageInfo { hasNextPage } }`;
-// The shop's currency rides on this read: Home says when it isn't supported, without a call of its own.
 const listQuery = `query M5001Products($first: Int!, $after: String, $search: String) {
   products(first: $first, after: $after, query: $search, sortKey: TITLE) {
     nodes { ${listFields} }
     pageInfo { hasNextPage endCursor }
   }
-  shop { currencyCode }
 }`;
 const detailQuery = `query M5001Product($id: ID!, $after: String) { product(id: $id) {
   ${productFields} ${detailMetadata}
@@ -408,7 +406,6 @@ export function createCatalogReader(transport: CatalogTransport) {
         throw new Error('Invalid catalog pagination');
       const response = await transport.read<{
         products: { nodes: RawProduct[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
-        shop?: { currencyCode?: unknown } | null;
       }>('list', { first, after: input.after ?? null, search: input.search ?? null });
       if (
         !response?.products ||
@@ -424,11 +421,9 @@ export function createCatalogReader(transport: CatalogTransport) {
       const products = response.products.nodes.map((item) => project(item));
       if (new Set(products.map((item) => item.id)).size !== products.length)
         throw new Error('Duplicate catalog product identity');
-      const currency = response.shop?.currencyCode;
       return {
         products,
         nextCursor: response.products.pageInfo.hasNextPage ? response.products.pageInfo.endCursor : null,
-        ...(typeof currency === 'string' && /^[A-Z]{3}$/.test(currency) ? { shopCurrency: currency } : {}),
       };
     },
     async get(productId: string): Promise<CatalogProduct | null> {

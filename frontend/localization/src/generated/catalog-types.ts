@@ -59,6 +59,9 @@ export interface AdminMessageTable {
   'admin-shell:ordersTableSkeleton.loadingOrders': object;
   'admin-shell:ordersTableSkeleton.order': object;
   'admin-shell:pageTitle': { title: string };
+  'admin-shell:priceField.range': { formattedMaximum: string };
+  'admin-shell:priceField.twoMeanings': { enteredPrice: string; formattedDecimal: string; formattedWhole: string };
+  'admin-shell:priceField.wholeRange': { formattedMaximum: string };
   'admin-shell:productsTableSkeleton.configuration': object;
   'admin-shell:productsTableSkeleton.loadingProducts': object;
   'admin-shell:productsTableSkeleton.methods': object;
@@ -123,8 +126,6 @@ export interface AdminMessageTable {
   'admin-shell:unavailable.recoveryBody': object;
   'admin-shell:unavailable.recoveryHeading': object;
   'admin-shell:unavailable.return': object;
-  'admin-shell:unsupportedCurrency.body': { currency: string };
-  'admin-shell:unsupportedCurrency.heading': object;
   'artwork:preview.imageUnavailable': object;
   'artwork:preview.preparing': { imageDescription: string };
   'artwork:upload.accessDenied': object;
@@ -280,7 +281,6 @@ export interface AdminMessageTable {
   'editor:configuration.previewStatus.unavailable': object;
   'editor:configuration.prices.currentCurrencyWarning': { currency: string };
   'editor:configuration.prices.draftCurrency': { currency: string };
-  'editor:configuration.prices.inputError': object;
   'editor:configuration.prices.invalid': object;
   'editor:configuration.prices.range': { end: string; start: string; total: string };
   'editor:configuration.prices.reviewInvalid': object;
@@ -619,7 +619,6 @@ export interface AdminMessageTable {
   'editor:placementMethodManager.notOffered': object;
   'editor:placementMethodManager.perSize': object;
   'editor:placementMethodManager.priceForSize': { sizeName: string };
-  'editor:placementMethodManager.priceInvalid': object;
   'editor:placementMethodManager.pricePerPlacementPerGarment': object;
   'editor:placementMethodManager.pricesForMethod': { methodName: string };
   'editor:placementMethodManager.priceStates.free': object;
@@ -1767,7 +1766,6 @@ export interface AdminMessageTable {
   'methods:workflow.copy.manualAssignmentDescription': object;
   'methods:workflow.copy.nameRequired': object;
   'methods:workflow.copy.needsSetupCount': { count: number; formattedCount: string };
-  'methods:workflow.copy.priceRequired': object;
   'methods:workflow.copy.productPageRange': { first: string; formattedCount: string; last: string };
   'methods:workflow.copy.productPricingDescription': object;
   'methods:workflow.copy.productSpecificDescription': object;

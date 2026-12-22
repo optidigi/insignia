@@ -294,13 +294,31 @@ test('EUR metadata uses actual Netherlands catalogue context without converting 
   assert.deepEqual(f.contexts, [{ country: 'NL' }]);
 });
 
+test('a store in a currency with no or three decimals offers its exact configured prices', async () => {
+  for (const [currency, shopDecimal, minor] of [
+    ['JPY', '350', '350'],
+    ['KWD', '3.505', '3505'],
+  ] as const) {
+    const f = fixture();
+    f.config.shopCurrency = currency;
+    f.catalog.currency = currency;
+    for (const rule of f.config.pricingRules)
+      if (rule.rate.kind === 'fixed') rule.rate.amount.shopDecimal = shopDecimal;
+    const result = BuyerConfigSchema.parse(
+      await f.service.config(new Request('https://app.example/config?country=JP')),
+    );
+    assert.equal(result.shopCurrency, currency);
+    assert.equal(result.decorationPrices?.[0]?.minor, minor);
+  }
+});
+
 test('unsupported historical economics and missing contextual facts remain readable but do not advertise editable financial metadata', async () => {
   const cases: [string, (f: ReturnType<typeof fixture>) => void][] = [
     [
       'unsupported shop currency',
       (f) => {
-        f.config.shopCurrency = 'GBP';
-        f.catalog.currency = 'GBP';
+        f.config.shopCurrency = 'XXX';
+        f.catalog.currency = 'XXX';
       },
     ],
     [

@@ -1,11 +1,9 @@
 import { type PublishedConfig, validatePublishedConfig } from '../config/model.js';
-import { parseMinor } from '../money.js';
 import { type PricingInput, priceProposal } from './evaluate.js';
 
-/** Authoring targets only; which currencies a buyer can pay in is a separate check. */
+/** Authoring targets only. Draft validation and pricing each check the amounts against the currency's decimals. */
 export function validateLeanConfig(input: PublishedConfig): PublishedConfig {
   const config = validatePublishedConfig(input);
-  if (!['EUR', 'USD', 'GBP'].includes(config.shopCurrency)) throw new Error('Lean shop currency is unsupported');
   for (const rule of config.pricingRules) {
     if (
       rule.role !== 'unit' ||
@@ -17,7 +15,6 @@ export function validateLeanConfig(input: PublishedConfig): PublishedConfig {
       rule.methodUnitMultiplicity !== undefined
     )
       throw new Error('Lean prices require one final nonnegative method/placement/size surcharge');
-    parseMinor(rule.rate.amount.shopDecimal, 2);
   }
   return config;
 }

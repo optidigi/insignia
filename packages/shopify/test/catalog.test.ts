@@ -88,23 +88,6 @@ describe('bounded Admin catalog reader', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]?.operation).toBe('list');
     expect(calls[0]?.variables).toEqual({ first: 1, after: 'previous', search: 'shirt' });
-    expect(page).not.toHaveProperty('shopCurrency');
-  });
-
-  it('names the shop currency from the same product list read, and leaves out one it cannot read', async () => {
-    const list = async (shop: unknown) => {
-      let calls = 0;
-      const page = await createCatalogReader({
-        async read<T>(): Promise<T> {
-          calls++;
-          return { products: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }, shop } as T;
-        },
-      }).list();
-      expect(calls).toBe(1);
-      return page.shopCurrency;
-    };
-    expect(await list({ currencyCode: 'GBP' })).toBe('GBP');
-    for (const shop of [undefined, null, {}, { currencyCode: 'gbp' }]) expect(await list(shop)).toBeUndefined();
   });
 
   it('rejects response identity drift and unbounded pagination', async () => {

@@ -139,14 +139,15 @@
   "errors": {
     "shopifyBusy": "Shopify è occupato in questo momento, quindi non è stato modificato nulla. Attendi qualche secondo e riprova."
   },
-  "unsupportedCurrency": {
-    "heading": "La valuta del tuo negozio non è supportata",
-    "body": "Insignia funziona solo nei negozi che usano dollari statunitensi (USD) o euro (EUR). Il tuo negozio usa {{currency}}, quindi non puoi configurare né vendere prodotti con Insignia. Il proprietario del negozio può cambiare la valuta del negozio in Shopify, da Impostazioni > Generali."
-  },
   "help": {
     "heading": "Assistenza",
     "contactSupport": "Contatta l’assistenza",
     "privacy": "Informativa sulla privacy",
     "terms": "Termini"
+  },
+  "priceField": {
+    "range": "Inserisci un prezzo da 0 a {{formattedMaximum}}, senza separatori delle migliaia.",
+    "wholeRange": "Inserisci un numero intero da 0 a {{formattedMaximum}}, senza decimali né separatori delle migliaia.",
+    "twoMeanings": "«{{enteredPrice}}» può indicare due prezzi. Inserisci {{formattedWhole}} o {{formattedDecimal}}."
   }
 }

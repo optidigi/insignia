@@ -139,14 +139,15 @@
   "errors": {
     "shopifyBusy": "Shopify is op dit moment druk, dus er is niets gewijzigd. Wacht een paar seconden en probeer het opnieuw."
   },
-  "unsupportedCurrency": {
-    "heading": "De valuta van je winkel wordt niet ondersteund",
-    "body": "Insignia werkt alleen in winkels die Amerikaanse dollars (USD) of euro’s (EUR) gebruiken. Je winkel gebruikt {{currency}}, dus je kunt met Insignia geen producten instellen of verkopen. De winkeleigenaar kan de winkelvaluta in Shopify wijzigen via Instellingen > Algemeen."
-  },
   "help": {
     "heading": "Hulp",
     "contactSupport": "Contact opnemen met support",
     "privacy": "Privacybeleid",
     "terms": "Voorwaarden"
+  },
+  "priceField": {
+    "range": "Voer een prijs van 0 tot en met {{formattedMaximum}} in, zonder scheidingstekens voor duizendtallen.",
+    "wholeRange": "Voer een heel getal van 0 tot en met {{formattedMaximum}} in, zonder decimalen of scheidingstekens voor duizendtallen.",
+    "twoMeanings": "‘{{enteredPrice}}’ kan twee prijzen betekenen. Voer {{formattedWhole}} of {{formattedDecimal}} in."
   }
 }

@@ -29,6 +29,11 @@
       "import": "./dist/preact.js",
       "default": "./dist/preact.js"
     },
+    "./money": {
+      "types": "./dist/money.d.ts",
+      "import": "./dist/money.js",
+      "default": "./dist/money.js"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {

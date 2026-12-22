@@ -57,10 +57,10 @@ export async function mountUnavailableDesigner(input: {
         reviewed = actual;
         const review: DesignerQuoteReview = {
           currency: actual.currency,
-          exponent: 2,
+          // Nothing customized remains, so the review shows no amount.
+          exponent: 0,
           customizedQuantity: 0,
           groups: [],
-          ...(['USD', 'EUR'].includes(actual.currency) ? { totalMinor: '0' } : {}),
         };
         return review;
       }

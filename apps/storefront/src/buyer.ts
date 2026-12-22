@@ -52,7 +52,7 @@ export type BuyerConfig = {
   }[];
   selectedSetup?: SelectedProductSetup;
   wording?: MerchantCustomerWordingView;
-  shopCurrency?: 'USD' | 'EUR';
+  shopCurrency?: string;
   title?: string;
   decorationPrices?: { placementId: string; methodId: string; stepId: string; minor: string }[];
   geometry: GeometryV1;

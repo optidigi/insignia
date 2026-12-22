@@ -129,7 +129,6 @@
     "choiceNone": "None yet",
     "thisMethod": "this method",
     "prices": {
-      "inputError": "Enter a nonnegative amount with at most two decimal places.",
       "draftCurrency": "Draft shop currency: {{currency}}",
       "currentCurrencyWarning": "Current shop currency: {{currency}}. Existing amounts are not converted. Review every price before saving or publishing.",
       "invalid": "Correct the invalid price before saving or publishing.",
@@ -560,8 +559,7 @@
     "freePriceDetails": "Enter 0 for free decoration.",
     "unnamedSize": "Unnamed size",
     "priceForSize": "Price for {{sizeName}}",
-    "sizeFallback": "size",
-    "priceInvalid": "Enter a valid nonnegative price."
+    "sizeFallback": "size"
   },
   "placementSetupCopyDialog": {
     "someProductsCanTReceiveThisSetup": "Some products can’t receive this setup",

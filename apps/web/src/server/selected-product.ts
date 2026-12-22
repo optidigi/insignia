@@ -1,7 +1,9 @@
 import {
+  currencyExponent,
   getVariantPhotoGroups,
   type MerchantDraft,
   MerchantDraftSchema,
+  parsePriceMinor,
   readSelectedStepIdentity,
   resolveVariantPhotoView,
   type SelectedProductSetup,
@@ -9,7 +11,6 @@ import {
   selectedPriceIdentity,
   selectedStepIdentity,
 } from '@insignia/contracts';
-import { parseMinor } from '@insignia/domain';
 import {
   calibratedDimensions,
   GEOMETRY_VERSION,
@@ -69,8 +70,8 @@ export function selectedProductDraft(setupInput: SelectedProductSetup, previous:
     );
   if (new Set(product.images.map((image) => image.id)).size !== product.images.length)
     throw invalid('SETUP_MEDIA_NOT_OWNED', 'Repeated product preview media identity');
-  const exponent = previous.shopCurrency === 'USD' || previous.shopCurrency === 'EUR' ? 2 : null;
-  if (exponent === null) throw invalid('SETUP_CURRENCY_UNSUPPORTED', 'Selected product currency is not qualified');
+  const currency = previous.shopCurrency;
+  if (currencyExponent(currency) === undefined) throw invalid('SETUP_CURRENCY_UNSUPPORTED', 'Unknown shop currency');
   const usedMethodIds = new Set(
     product.views.flatMap((view) =>
       view.placements.filter(placementIsComplete).flatMap((placement) => placement.methodIds),
@@ -91,13 +92,9 @@ export function selectedProductDraft(setupInput: SelectedProductSetup, previous:
   };
   const exactDecimal = (amount: string) => {
     if (amount === '') return '';
-    const decimal = amount.trim().replace(',', '.');
-    try {
-      parseMinor(decimal, exponent);
-    } catch {
+    if (parsePriceMinor(amount, currency) === null)
       throw invalid('PRICE_AMOUNT_INVALID', 'Review amount precision; amounts are never rounded.');
-    }
-    return decimal;
+    return amount.trim().replace(',', '.');
   };
   /** The exact configured amount for a method and size; '' is unavailable and never becomes free. */
   const priceDecimal = (methodId: string, size: SelectedSize) => {

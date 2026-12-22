@@ -219,6 +219,7 @@ export function lineCarriers(
   context: {
     set?: number;
     currency?: string;
+    exponent?: number;
     country?: string;
     marketId?: string;
     validThroughDay?: number;
@@ -234,7 +235,7 @@ export function lineCarriers(
     setHex: `${set}000040008000000000000002`,
     count: records.length,
     currency: context.currency ?? 'EUR',
-    exponent: 2,
+    exponent: context.exponent ?? 2,
     country: context.country ?? 'DE',
     marketId: context.marketId ?? '42',
     validThroughDay: context.validThroughDay ?? 20802,

@@ -8,8 +8,6 @@ export type CatalogListInput = {
   limit: number;
   configuration?: ProductConfigurationFilter;
 };
-/** `shopCurrency` is absent only when Shopify's answer had none; Home and Products read it. */
-export type CatalogPage = { products: CatalogProduct[]; nextCursor: string | null; shopCurrency?: string };
 export class CatalogQueryError extends Error {
   readonly status: 422 | 503;
   constructor(status: 422 | 503, message: string) {
@@ -28,8 +26,8 @@ const configState = (product: CatalogProduct) => product.configurationSummary?.s
 export async function filteredCatalogPage(
   scope: string,
   input: CatalogListInput,
-  read: (cursor: string | null, limit: number) => Promise<CatalogPage>,
-): Promise<CatalogPage> {
+  read: (cursor: string | null, limit: number) => Promise<{ products: CatalogProduct[]; nextCursor: string | null }>,
+): Promise<{ products: CatalogProduct[]; nextCursor: string | null }> {
   if (!input.configuration || input.configuration === 'all') return read(input.cursor, input.limit);
   const binding = createHash('sha256')
     .update(JSON.stringify([scope, input.query, input.configuration, input.limit]))
@@ -69,18 +67,11 @@ export async function filteredCatalogPage(
   const products: CatalogProduct[] = [],
     seenPages = new Set<string | null>(),
     seenProducts = new Set<string>();
-  let continuation: string | null = null,
-    shopCurrency: string | undefined;
-  const result = (nextCursor: string | null): CatalogPage => ({
-    products,
-    nextCursor,
-    ...(shopCurrency ? { shopCurrency } : {}),
-  });
+  let continuation: string | null = null;
   for (let scan = 0; scan < 25; scan++) {
     if (seenPages.has(after)) throw new CatalogQueryError(503, 'Product catalog pagination did not advance');
     seenPages.add(after);
     const page = await read(after, 20);
-    shopCurrency = page.shopCurrency;
     if (page.products.length > 20 || offset > page.products.length)
       throw new CatalogQueryError(503, 'Product catalog changed; reload the list');
     for (let index = offset; index < page.products.length; index++) {
@@ -89,15 +80,15 @@ export async function filteredCatalogPage(
         throw new CatalogQueryError(503, 'Duplicate product catalog identity');
       seenProducts.add(product.id);
       if (configState(product) !== input.configuration) continue;
-      if (products.length === input.limit) return result(continuation);
+      if (products.length === input.limit) return { products, nextCursor: continuation };
       products.push(product);
       if (products.length === input.limit) continuation = token(after, index + 1);
     }
-    if (!page.nextCursor) return result(null);
+    if (!page.nextCursor) return { products, nextCursor: null };
     if (page.nextCursor.length > 512) throw new CatalogQueryError(503, 'Invalid provider product cursor');
     after = page.nextCursor;
     offset = 0;
   }
   // Scan budget spent: return what was collected and resume after the last scanned position.
-  return result(continuation ?? token(after, 0));
+  return { products, nextCursor: continuation ?? token(after, 0) };
 }

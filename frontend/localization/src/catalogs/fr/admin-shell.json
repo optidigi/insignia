@@ -139,14 +139,15 @@
   "errors": {
     "shopifyBusy": "Shopify est actuellement surchargé, rien n’a donc été modifié. Patientez quelques secondes et réessayez."
   },
-  "unsupportedCurrency": {
-    "heading": "La devise de votre boutique n’est pas prise en charge",
-    "body": "Insignia fonctionne uniquement dans les boutiques qui utilisent le dollar américain (USD) ou l’euro (EUR). Votre boutique utilise {{currency}}, vous ne pouvez donc pas configurer ni vendre de produits avec Insignia. Le propriétaire de la boutique peut changer la devise de la boutique dans Shopify, sous Paramètres > Général."
-  },
   "help": {
     "heading": "Aide",
     "contactSupport": "Contacter le support",
     "privacy": "Politique de confidentialité",
     "terms": "Conditions d’utilisation"
+  },
+  "priceField": {
+    "range": "Saisissez un prix compris entre 0 et {{formattedMaximum}}, sans séparateur de milliers.",
+    "wholeRange": "Saisissez un nombre entier compris entre 0 et {{formattedMaximum}}, sans décimales ni séparateur de milliers.",
+    "twoMeanings": "« {{enteredPrice}} » peut désigner deux prix. Saisissez {{formattedWhole}} ou {{formattedDecimal}}."
   }
 }

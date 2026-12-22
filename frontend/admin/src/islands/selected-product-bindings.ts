@@ -103,7 +103,7 @@ export function applyMethodImport(input: {
 }
 
 /** Typed prices ("7,5") leave the editor as the exact dot-decimal text the server and reconciliation read. */
-export function canonicalBindingPrices(bindings: ProductMethodBindings): ProductMethodBindings {
+export function canonicalBindingPrices(bindings: ProductMethodBindings, currency: string): ProductMethodBindings {
   return Object.fromEntries(
     Object.entries(bindings).map(([methodId, binding]) => [
       methodId,
@@ -112,7 +112,7 @@ export function canonicalBindingPrices(bindings: ProductMethodBindings): Product
         prices: Object.fromEntries(
           Object.entries(binding.prices).map(([key, price]) => [
             key,
-            { ...price, value: canonicalPriceText(price.value) },
+            { ...price, value: canonicalPriceText(price.value, currency) },
           ]),
         ),
       },

@@ -164,9 +164,22 @@ test('differing variant base prices produce the actual total while old demo conf
   assert.throws(() => live.buildPublishedDesigner(malformed, { locale: 'en', storeName: 'Store' }), /display amount/);
 });
 test('quote review formatting keeps exact cents beyond numeric precision', () => {
-  const formatted = quote.quoteReviewMoney('900719925474099199', 'EUR', 2, 'en-US');
-  assert.equal(formatted, '€9,007,199,254,740,991.99');
-  assert.equal(quote.quoteReviewMoney('-25', 'EUR', 2, 'en-US'), '-€0.25');
+  const euros = { currency: 'EUR', exponent: 2 };
+  assert.equal(quote.reviewMoney(euros, '900719925474099199', 'en-US'), '€9,007,199,254,740,991.99');
+  assert.equal(quote.reviewMoney(euros, '-25', 'en-US'), '-€0.25');
+  assert.equal(quote.reviewMoney({ currency: 'JPY', exponent: 0 }, '1500', 'en-US'), '¥1,500');
+});
+
+test('a published product in any currency shows its configured prices with that currency’s decimals', () => {
+  const shown = (shopCurrency: string) => {
+    const mapped = live.buildPublishedDesigner({ ...fixture(), shopCurrency }, { locale: 'en', storeName: 'Store' });
+    return models.createProductModel(mapped.config).money(2500).replace(/\s/g, ' ');
+  };
+  assert.equal(shown('GBP'), '£25.00');
+  assert.equal(shown('JPY'), '¥2,500');
+  assert.equal(shown('KWD'), 'KWD 2.500');
+  assert.equal(shown('HUF'), 'HUF 25.00');
+  assert.throws(() => shown('XXX'));
 });
 
 test('quote review adds base subtotals and shows the signed difference including setup and credits', () => {

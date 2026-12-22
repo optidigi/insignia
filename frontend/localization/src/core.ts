@@ -74,6 +74,8 @@ export interface ResolvedLocale {
   readonly canonicalRequestedLocale: string | null;
   readonly activeLanguage: SupportedLanguage | 'en-XA';
   readonly formatLocale: string;
+  /** For shoppers' prices: the requested language even without a catalog, so they read like the theme's prices. */
+  readonly moneyLocale: string;
   readonly lang: SupportedLanguage | 'en-XA';
   readonly dir: 'ltr';
 }
@@ -139,7 +141,7 @@ function supportsFormattingLocale(locale: string): boolean {
  * Resolves a host-provided language into the language actually rendered and
  * the independent locale used by Intl formatters. Supported language families share a complete catalog while regional tags
  * remain formatting preferences. Unsupported language families use English
- * copy and formatting together.
+ * copy and formatting together, except for prices (`moneyLocale`).
  */
 export function resolveLocale(requestedLocale: LocaleInput, options: LocaleResolutionOptions = {}): ResolvedLocale {
   const requested = typeof requestedLocale === 'string' ? requestedLocale : null;
@@ -151,6 +153,7 @@ export function resolveLocale(requestedLocale: LocaleInput, options: LocaleResol
       canonicalRequestedLocale: canonical,
       activeLanguage: 'en-XA',
       formatLocale: 'en',
+      moneyLocale: 'en',
       lang: 'en-XA',
       dir: 'ltr',
     });
@@ -158,15 +161,15 @@ export function resolveLocale(requestedLocale: LocaleInput, options: LocaleResol
 
   const family = canonical?.split('-')[0]?.toLowerCase();
   const activeLanguage = SUPPORTED_LANGUAGES.find((language) => language === family) ?? 'en';
-  const supported = family === activeLanguage;
-  const formatLocale =
-    supported && canonical !== null && supportsFormattingLocale(canonical) ? canonical : activeLanguage;
+  const moneyLocale = canonical !== null && supportsFormattingLocale(canonical) ? canonical : activeLanguage;
+  const formatLocale = family === activeLanguage ? moneyLocale : activeLanguage;
 
   return Object.freeze({
     requestedLocale: requested,
     canonicalRequestedLocale: canonical,
     activeLanguage,
     formatLocale,
+    moneyLocale,
     lang: activeLanguage,
     dir: 'ltr',
   });

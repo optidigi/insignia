@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { test } from 'node:test';
-import matrix from '../fixtures/currency-matrix-v1.json' with { type: 'json' };
+import matrix from '../fixtures/currency-matrix-v2.json' with { type: 'json' };
 import persisted from '../fixtures/persisted-negative-vector.json' with { type: 'json' };
 // Static JSON imports retain the exact immutable fixture values and expose their real DTO shapes to tsc.
 import vector from '../fixtures/whole-quote-v2.json' with { type: 'json' };
@@ -11,10 +11,12 @@ import { DOMAIN, decodeEnvelope, decodeMemberCarrier, encodeHeader, encodeMember
 test('every admitted code matches the versioned matrix and unknown/digital values reject', () => {
   assert.equal(matrix.version, CURRENCY_MATRIX_VERSION);
   assert.deepEqual(
-    Object.fromEntries(Object.entries(CURRENCY_EXPONENTS).sort(([a], [b]) => a.localeCompare(b))),
+    Object.fromEntries([...CURRENCY_EXPONENTS].sort(([a], [b]) => a.localeCompare(b))),
     matrix.exponents,
   );
-  for (const code of ['XXX', 'BTC', 'USX', 'BGN', 'MGA', 'MRU', 'usd']) assert.equal(currencyExponent(code), undefined);
+  // Shopify gives these two no decimals, where ISO 4217 gives them two.
+  for (const code of ['MGA', 'MRU']) assert.equal(currencyExponent(code), 0);
+  for (const code of ['XXX', 'CFP', 'BTC', 'USX', 'usd', '']) assert.equal(currencyExponent(code), undefined);
 });
 test('production-generated carriers decode, conserve and verify for every complete set', () => {
   const key = createPublicKey({

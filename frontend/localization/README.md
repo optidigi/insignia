@@ -15,7 +15,7 @@ The public entry points separate audiences:
 
 Controllers prepare a complete snapshot before publishing it. A newer request supersedes older preparation; a failure keeps the previous snapshot. Locale changes must not recreate product configuration, dispatch commerce events, clear drafts, restart uploads or change request identities.
 
-Keep the requested locale, active catalog language and formatting locale distinct. An unsupported language uses complete English copy and formatting. Supported language families retain their requested region for `Intl`, for example `de-CH` uses German copy and Swiss formatting. Locale is presentation context, never authorization, a currency, a Shopify Market or a shop time zone.
+Keep the requested locale, active catalog language and formatting locale distinct. An unsupported language uses complete English copy and formatting, except that Designer writes prices as the storefront's own language does (`moneyLocale`). All prices go through `formatMoney` (`./money`) with Shopify's number of decimals; `Intl` has other numbers for some currencies. Supported language families retain their requested region for `Intl`, for example `de-CH` uses German copy and Swiss formatting. Locale is presentation context, never authorization, a currency, a Shopify Market or a shop time zone.
 
 ## Interface language preferences
 

@@ -392,8 +392,20 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy finalizer', () =
     while ((await hooks.cleanupExpiredQueueJobs(100, async () => true)).length);
   }
   async function workerPasses() {
-    // Shops that other tests left on hold share this database, so rotate until every one was visited.
-    for (let pass = 0; pass < 40; pass++) await sql`SELECT public.finalize_pending_shop_privacy(10)`.execute(db);
+    // Shops that other tests left on hold share this database, so rotate until a whole round moved none of them.
+    for (let still = 0, pending = 1; still < pending; ) {
+      const row = (
+        await sql<{ summary: Record<string, number>; pending: number }>`
+          SELECT public.finalize_pending_shop_privacy(10) summary,
+            (SELECT count(*)::integer FROM shop_privacy_finalization_targets t
+             LEFT JOIN shop_privacy_finalization f USING(shop_id,installation_generation)
+             WHERE f.drained_at IS NULL) pending`.execute(db)
+      ).rows[0];
+      if (!row) throw new Error('No finalizer summary');
+      const { progress = 0, drained = 0, ...held } = row.summary;
+      still = progress + drained ? 0 : still + Object.values(held).reduce((sum, count) => sum + count, 0);
+      pending = row.pending;
+    }
   }
   const receiptOf = async (inboxId: string) =>
     (

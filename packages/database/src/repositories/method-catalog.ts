@@ -1,4 +1,5 @@
 import {
+  CurrencyCodeSchema,
   type MethodConfiguration,
   MethodConfigurationSchema,
   type VersionedMethodConfiguration,
@@ -75,10 +76,8 @@ export function createMethodCatalogRepository(db: DatabaseExecutor) {
       currency?: string,
     ): Promise<VersionedMethodConfiguration | null> {
       const value = MethodConfigurationSchema.parse(configuration);
-      if (value.pricing === 'fixed' && currency !== 'USD' && currency !== 'EUR')
-        throw new Error('Method price currency required');
-      if (currency !== undefined && currency !== 'USD' && currency !== 'EUR')
-        throw new Error('Unsupported Method currency');
+      if (value.pricing === 'fixed' && currency === undefined) throw new Error('Method price currency required');
+      if (currency !== undefined) CurrencyCodeSchema.parse(currency);
       const encoded = JSON.stringify(value);
       const result =
         expectedVersion === null

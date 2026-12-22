@@ -178,11 +178,18 @@ test('#713: an optional, incomplete or historical draft keeps its reason and mak
   const required = 'Configured products require customization. Review and save the required policy.';
   const unavailable = 'Draft or entitlement unavailable';
   const historical = 'This historical configuration needs a new Lean price proposal before publication.';
+  // Lean prices have no setup charge; only an older configuration can hold one.
+  const setupCharge = {
+    id: 'setup',
+    scope: { kind: 'general' as const },
+    role: 'setup' as const,
+    rate: { kind: 'fixed' as const, amount: { shopDecimal: '20.00', presentmentOverrides: [] } },
+  };
   const cases: [string, unknown, string, string][] = [
     ['optional', draft({ mode: 'optional' }), 'REQUIRED_MODE_REQUIRED', required],
     ['incomplete', draft({ methods: [] }), 'PUBLICATION_UNAVAILABLE', unavailable],
     ['unparseable', { version: 'm5-merchant-draft-v1' }, 'PUBLICATION_UNAVAILABLE', unavailable],
-    ['historical', draft({ shopCurrency: 'JPY' }), 'LEAN_PRICING_INVALID', historical],
+    ['historical', draft({ pricingRules: [setupCharge] }), 'LEAN_PRICING_INVALID', historical],
   ];
   for (const [name, value, code, reason] of cases) {
     const { eligibility: result, calls } = await eligibility({ draft: value });

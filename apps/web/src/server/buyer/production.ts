@@ -13,7 +13,7 @@ import {
 } from '@insignia/application';
 import { currencyExponent } from '@insignia/cart-authorization';
 import type { DurableCore } from '@insignia/database';
-import { parseMinor } from '@insignia/domain';
+import { parseShopifyMinor } from '@insignia/domain';
 import {
   type ActiveSubscriptionSnapshot,
   type AdminCredentialSource,
@@ -587,14 +587,14 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
       const availability = new Map(inventory.variants.map((variant) => [variant.id, variant.available]));
       const prices = new Map<string, { minor?: string; currency: string }>();
       if (context) {
-        for (const snapshot of pricesResult.value)
+        for (const snapshot of pricesResult.value) {
+          // A currency Insignia does not know has no price here; the config read then refuses it.
+          const exponent = currencyExponent(snapshot.currencyCode);
           prices.set(snapshot.variantId, {
-            // Another precision (KWD, JPY) is never the store's USD or EUR: the config read refuses that currency.
-            ...(currencyExponent(snapshot.currencyCode) === 2 && {
-              minor: parseMinor(snapshot.amount, 2).toString(),
-            }),
+            ...(exponent !== undefined && { minor: parseShopifyMinor(snapshot.amount, exponent).toString() }),
             currency: snapshot.currencyCode,
           });
+        }
         if (new Set([...prices.values()].map((price) => price.currency)).size !== 1)
           throw new Error('Mixed variant currency');
       }

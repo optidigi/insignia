@@ -9,7 +9,6 @@ export type PlacementMethodCatalog =
   | { kind: 'ready'; attempt: number; requestId: number }
   | { kind: 'loading'; attempt: number; requestId: number }
   | { kind: 'error'; attempt: number; requestId: number };
-export type PlacementMethodManagerError = 'price-invalid' | 'methods-unavailable';
 export type PlacementMethodNameError = 'name-invalid' | 'name-duplicate' | 'method-add-failed';
 
 export interface PlacementMethodManagerState {
@@ -91,7 +90,7 @@ export type PlacementMethodManagerEvent =
   | { type: 'create-requested'; sessionId: string }
   | { type: 'library-method-created'; sessionId: string; method: EditorMethod }
   | { type: 'create-failed'; sessionId: string }
-  | { type: 'apply-requested'; sessionId: string };
+  | { type: 'apply-requested'; sessionId: string; currency: string };
 
 function isCurrentOpenSession(state: PlacementMethodManagerState, sessionId: string): boolean {
   return state.status === 'open' && state.sessionId === sessionId;
@@ -106,7 +105,7 @@ function normalizedUniqueName(name: string, methods: readonly EditorMethod[]): b
   return !methods.some((method) => method.name.trim().toLocaleLowerCase() === normalized);
 }
 
-function applyStagedMethods(state: PlacementMethodManagerState): PlacementMethodManagerState {
+function applyStagedMethods(state: PlacementMethodManagerState, currency: string): PlacementMethodManagerState {
   const unavailableIds = state.draft.methodIds.filter((id) => !state.methods.some((method) => method.id === id));
   if (unavailableIds.length) {
     return { ...state, unavailableError: 'methods-unavailable' };
@@ -117,7 +116,7 @@ function applyStagedMethods(state: PlacementMethodManagerState): PlacementMethod
   for (const method of state.methods) {
     if (!state.draft.methodIds.includes(method.id)) continue;
     if (method.pricing === 'fixed') {
-      if (parsePrice(method.amount).kind === 'invalid') {
+      if (parsePrice(method.amount, currency).kind === 'invalid') {
         errors[method.id] = 'price-invalid';
         firstInvalidMethodId ??= method.id;
       }
@@ -125,7 +124,7 @@ function applyStagedMethods(state: PlacementMethodManagerState): PlacementMethod
     }
     for (const size of state.draft.sizes) {
       const value = size.prices[method.id] ?? '';
-      if (value.trim() && parsePrice(value).kind === 'invalid') {
+      if (value.trim() && parsePrice(value, currency).kind === 'invalid') {
         errors[`${size.id}:${method.id}`] = 'price-invalid';
         firstInvalidMethodId ??= method.id;
       }
@@ -288,6 +287,6 @@ export function placementMethodManagerReducer(
     }
     case 'apply-requested':
       if (state.screen.kind === 'create' || state.creating || state.catalog.kind === 'loading') return state;
-      return applyStagedMethods(state);
+      return applyStagedMethods(state, event.currency);
   }
 }

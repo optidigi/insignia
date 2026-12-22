@@ -123,7 +123,6 @@
       "duplicateNameError": "Geben Sie einen Verfahrensnamen mit höchstens 80 Zeichen ein.",
       "duplicateStorageError": "Ihr Browser konnte diese Kopie nicht speichern. Versuchen Sie es erneut.",
       "nameRequired": "Geben Sie einen Verfahrensnamen mit höchstens 80 Zeichen ein.",
-      "priceRequired": "Geben Sie einen Preis von 0 bis 99.999,99 ein.",
       "duplicateWarning": "Ein Verfahren mit diesem Namen ist bereits vorhanden. Verwenden Sie einen anderen Namen, damit die Kundschaft die Verfahren unterscheiden kann.",
       "duplicateWarningShort": "Ein Verfahren mit diesem Namen ist bereits vorhanden. Verwenden Sie einen anderen Namen, wenn die Kundschaft die Verfahren unterscheiden muss.",
       "defaultsDescription": "Preisvorgaben werden übernommen, wenn Sie ein Verfahren zu einem Produkt hinzufügen. Preise vorhandener Produkte bleiben unverändert.",

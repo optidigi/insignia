@@ -243,6 +243,21 @@ test('price precision is never rounded and unowned image references cannot be pr
   assert.throws(() => selectedProductDraft(changed, previous));
 });
 
+test('a price takes the decimals of the store currency', () => {
+  const amounts = (shopCurrency: string, amount: string) => {
+    const changed = structuredClone(setup);
+    changed.product.methods[0]!.amount = amount;
+    const draft = selectedProductDraft(changed, { ...previous, shopCurrency });
+    return draft.pricingRules.flatMap((rule) => (rule.rate.kind === 'fixed' ? [rule.rate.amount.shopDecimal] : []));
+  };
+  assert.ok(amounts('JPY', '1500').includes('1500'));
+  assert.ok(amounts('KWD', '1.505').includes('1.505'));
+  assert.throws(() => amounts('KWD', '1,505'), /precision/, 'It can also mean 1505');
+  assert.ok(amounts('IDR', '150000').includes('150000'));
+  assert.throws(() => amounts('JPY', '3.50'), /precision/);
+  assert.throws(() => amounts('XXX', '3.50'), /currency/);
+});
+
 function groupedSetup() {
   const value = structuredClone(setup);
   value.product.images.push({

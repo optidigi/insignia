@@ -6,7 +6,6 @@ import AdminResourceName from '../components/AdminResourceName.js';
 import HomeActivity from '../components/HomeActivity.js';
 import HomeGettingStarted from '../components/HomeGettingStarted.js';
 import HomeSkeleton from '../components/HomePanelSkeleton.js';
-import UnsupportedCurrencyNotice from '../components/UnsupportedCurrencyNotice.js';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready.js';
 import { safePluralCount } from '../shared/home-activity-period.js';
@@ -851,7 +850,6 @@ export default function MerchantHome({
         aria-label={t('home:sections.home')}
         data-home-state="ready"
       >
-        {model.unsupportedCurrency && <UnsupportedCurrencyNotice currency={model.unsupportedCurrency} />}
         {model.notice && (
           <s-banner heading={t('home:notice.planRestriction.heading')} tone="warning">
             <s-stack gap="base">

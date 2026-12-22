@@ -33,6 +33,26 @@ describe('acceptQuote', () => {
     });
     expect(saved).toHaveLength(1);
   });
+  it.each([
+    ['JPY', 0, '1500.0', '300', '1800', '3600'],
+    ['KWD', 3, '1.5', '0.305', '1805', '3610'],
+    ['IDR', 2, '150000.0', '25000.00', '17500000', '35000000'],
+  ])('prices %s exactly in its own %i decimals', async (currency, exponent, base, surcharge, unit, total) => {
+    const { ports } = quoteFixture();
+    const shop = await ports.shop.getContext({} as never);
+    const [variant] = await ports.catalog.resolveVariantContext({} as never);
+    if (!shop || !variant) throw new Error('fixture unavailable');
+    ports.shop.getContext = async () => ({ ...shop, currency });
+    ports.catalog.resolveVariantContext = async () => [{ ...variant, amount: base, currencyCode: currency }];
+    ports.currency = { exponent: () => exponent };
+    const priced = structuredClone(config);
+    priced.shopCurrency = currency;
+    for (const rule of priced.pricingRules) rule.rate.amount.shopDecimal = surcharge;
+    ports.publication.getEffective = async () => ({ config: priced, configId: 'cfg', operationId: 'op' });
+    const { economics } = await proposeQuote(request, ports).then(({ quote }) => quote);
+    expect(economics.lines.map((line) => line.unitPriceMinor)).toEqual([unit]);
+    expect(economics.totalMinor).toBe(total);
+  });
   it('default issuance rejects advanced setup pricing without a profile switch', async () => {
     const { ports, saved } = quoteFixture();
     const rule = config.pricingRules[0];
@@ -971,17 +991,17 @@ describe('buyer-actionable acceptance conditions are typed, not plain errors (#3
     }
   });
 
-  it('a store currency other than USD or EUR is an unsupported market', async () => {
+  it('a store currency Insignia does not know is an unsupported market', async () => {
     const { ports } = quoteFixture();
     const [snapshot] = await ports.catalog.resolveVariantContext({} as never);
     const shop = await ports.shop.getContext({} as never);
-    vi.mocked(ports.shop.getContext).mockResolvedValue({ ...shop, currency: 'GBP' });
+    vi.mocked(ports.shop.getContext).mockResolvedValue({ ...shop, currency: 'XXX' });
     vi.mocked(ports.publication.getEffective).mockResolvedValue({
-      config: { ...config, shopCurrency: 'GBP' },
+      config: { ...config, shopCurrency: 'XXX' },
       configId: 'cfg',
       operationId: 'op',
     });
-    vi.mocked(ports.catalog.resolveVariantContext).mockResolvedValue([{ ...snapshot!, currencyCode: 'GBP' }]);
+    vi.mocked(ports.catalog.resolveVariantContext).mockResolvedValue([{ ...snapshot!, currencyCode: 'XXX' }]);
     await expect(acceptQuote(request, ports)).rejects.toMatchObject({
       ...rejected('UNSUPPORTED_MARKET'),
       market: { reason: 'CURRENCY_UNSUPPORTED' },

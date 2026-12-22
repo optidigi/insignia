@@ -1,5 +1,6 @@
 /** Read product-owned saved snapshots for Methods. Eligibility does not establish usage or readiness. */
 import type { MethodProduct } from '../../../src/methods/method-configuration.mts';
+import { priceIn } from '../../../src/methods/method-workflow-prices.mts';
 import { type PlacementProduct, placementSetupIssue } from '../../../src/placement/placement-workflow-model.mts';
 import {
   inspectPlacementPreviewState,
@@ -34,7 +35,11 @@ export function projectMethodProducts(
             ({ view, area }) =>
               !!view.imageUrl &&
               !view.needsAlignmentReview &&
-              placementSetupIssue({ ...draft, methods: [method] }, { ...area, methodIds: [method.id] }) === null,
+              placementSetupIssue(
+                { ...draft, methods: [method] },
+                { ...area, methodIds: [method.id] },
+                priceIn('EUR'),
+              ) === null,
           ).length,
         };
       }),

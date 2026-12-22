@@ -53,7 +53,7 @@ import {
 import { PositionPicker } from './position-picker';
 import { QuantityEntry } from './quantity-entry';
 import { quantityLayout } from './quantity-layout';
-import { type DesignerQuoteReview, quoteReviewBreakdown, quoteReviewMoney } from './quote-review';
+import { type DesignerQuoteReview, quoteReviewBreakdown, reviewMoney } from './quote-review';
 import { ReviewPanel } from './review-panel';
 import { type CartReceipt, createDesignerRuntime, type DesignerPorts, designerIntentKey } from './runtime';
 import { ThemeControl } from './theme';
@@ -241,7 +241,7 @@ function DesignerSession({
   languageChangeFailed,
   onLanguagePreferenceSelect,
 }: DesignerSessionProps) {
-  const { t, message, formatLocale, lang, dir } = useLocale();
+  const { t, message, formatLocale, moneyLocale, lang, dir } = useLocale();
   const artworkName = useArtworkName();
   useLayoutEffect(() => {
     if (!ownsDocumentLanguage) return;
@@ -337,7 +337,7 @@ function DesignerSession({
     modal,
     recovery,
   } = workflow;
-  const model = useMemo(() => createProductModel(config, formatLocale, color), [config, formatLocale, color]);
+  const model = useMemo(() => createProductModel(config, moneyLocale, color), [config, moneyLocale, color]);
   const {
     positionFor,
     methodFor,
@@ -2138,12 +2138,7 @@ function DesignerSession({
                             )
                           : step === 2 && quoteReview
                             ? quoteReview.totalMinor !== undefined
-                              ? quoteReviewMoney(
-                                  quoteReview.totalMinor,
-                                  quoteReview.currency,
-                                  quoteReview.exponent,
-                                  formatLocale,
-                                )
+                              ? reviewMoney(quoteReview, quoteReview.totalMinor, moneyLocale)
                               : t('common:summary.unavailable')
                             : money(qty ? (hasQuantityErrors ? unit * qty : totalPrice(prints, quantities)) : unit)}
                       </strong>
@@ -2153,27 +2148,13 @@ function DesignerSession({
                         <div>
                           <dt>{t('customer:review.items')}</dt>
                           <dd>
-                            <bdi>
-                              {quoteReviewMoney(
-                                quoteBreakdown.base,
-                                quoteReview.currency,
-                                quoteReview.exponent,
-                                formatLocale,
-                              )}
-                            </bdi>
+                            <bdi>{reviewMoney(quoteReview, quoteBreakdown.base, moneyLocale)}</bdi>
                           </dd>
                         </div>
                         <div>
                           <dt>{t('customer:review.customizationPrice')}</dt>
                           <dd>
-                            <bdi>
-                              {quoteReviewMoney(
-                                quoteBreakdown.customization,
-                                quoteReview.currency,
-                                quoteReview.exponent,
-                                formatLocale,
-                              )}
-                            </bdi>
+                            <bdi>{reviewMoney(quoteReview, quoteBreakdown.customization, moneyLocale)}</bdi>
                           </dd>
                         </div>
                       </dl>

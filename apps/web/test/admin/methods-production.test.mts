@@ -219,6 +219,17 @@ test('rich Method price currency remains frozen until an explicit current-curren
     );
     assert.equal(saved.kind, 'saved');
     if (saved.kind === 'saved') assert.equal(saved.method.currency, 'EUR');
+    currency = 'JPY';
+    const yen = await methods.saveConfiguration(
+      actor,
+      { ...configuration, amount: '1500' },
+      '2',
+      'price-currency-yen',
+      undefined,
+      'JPY',
+    );
+    assert.equal(yen.kind, 'saved');
+    assert.equal((await methods.catalog(actor)).methods[0]?.currency, 'JPY');
   } finally {
     await core.close();
   }

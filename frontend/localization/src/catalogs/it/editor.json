@@ -130,7 +130,6 @@
     "choiceNone": "Nessuna per ora",
     "thisMethod": "questa tecnica",
     "prices": {
-      "inputError": "Inserisci un importo non negativo con al massimo due cifre decimali.",
       "draftCurrency": "Valuta del negozio nella bozza: {{currency}}",
       "currentCurrencyWarning": "Valuta attuale del negozio: {{currency}}. Gli importi esistenti non vengono convertiti. Controlla tutti i prezzi prima di salvare o pubblicare.",
       "invalid": "Correggi il prezzo non valido prima di salvare o pubblicare.",
@@ -575,8 +574,7 @@
     "freePriceDetails": "Inserisci 0 per una decorazione gratuita.",
     "unnamedSize": "Dimensione senza nome",
     "priceForSize": "Prezzo per {{sizeName}}",
-    "sizeFallback": "dimensione",
-    "priceInvalid": "Inserisci un prezzo non negativo valido."
+    "sizeFallback": "dimensione"
   },
   "placementSetupCopyDialog": {
     "someProductsCanTReceiveThisSetup": "Questa configurazione non è compatibile con alcuni prodotti",

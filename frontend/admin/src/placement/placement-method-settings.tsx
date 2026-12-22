@@ -1,7 +1,8 @@
 /** The decoration methods offered at one placement, with their prices. */
 import type { EditorMethod } from '@insignia/contracts';
 import { DecimalField } from '../components/DecimalField.tsx';
-import { formatPrice, parsePrice } from '../methods/method-workflow-prices.mts';
+import { formatPrice, parsePrice, priceIn } from '../methods/method-workflow-prices.mts';
+import { priceProblemText } from '../methods/price-problem.ts';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { type EditorPlacement, type PlacementProduct, placementSetupIssue } from './placement-workflow-model.mts';
 
@@ -33,11 +34,12 @@ export default function PlacementMethodSettings({
   onPriceEdited(sizeId: string, methodId: string, amount: string): void;
   onManage(methodId?: string): void;
 }) {
-  const { t: translateUi, formatLocale } = useAdminLocale();
+  const locale = useAdminLocale();
+  const { t: translateUi, formatLocale } = locale;
   const { methods } = product;
   const enabledMethods = methods.filter((method) => placement.methodIds.includes(method.id));
   function fixedPrice(method: EditorMethod) {
-    const price = parsePrice(method.amount);
+    const price = parsePrice(method.amount, currency);
     return price.kind === 'valid'
       ? formatPrice(price.minor, formatLocale, currency)
       : translateUi('editor:placementWorkflowPreview.priceUnavailable');
@@ -110,7 +112,7 @@ export default function PlacementMethodSettings({
                     >
                       {(() => {
                         const priced = placement.sizes.filter(
-                          (size) => parsePrice(size.prices[method.id] ?? '').kind === 'valid',
+                          (size) => parsePrice(size.prices[method.id] ?? '', currency).kind === 'valid',
                         ).length;
                         return translateUi('editor:placementWorkflowPreview.pricedSizeCount', {
                           count: placement.sizes.length,
@@ -197,7 +199,11 @@ export default function PlacementMethodSettings({
                             labelAccessibilityVisibility="exclusive"
                             value={size.prices[method.id] ?? ''}
                             placeholder={translateUi('editor:placementWorkflowPreview.notOffered')}
-                            error={fieldError(`sizes.${size.id}.prices.${method.id}`)}
+                            error={
+                              fieldError(`sizes.${size.id}.prices.${method.id}`) &&
+                              (priceProblemText(size.prices[method.id] ?? '', currency, locale) ??
+                                fieldError(`sizes.${size.id}.prices.${method.id}`))
+                            }
                             data-field-invalid={!!fieldError(`sizes.${size.id}.prices.${method.id}`)}
                             onValue={(text) => {
                               onPriceEdited(size.id, method.id, text);
@@ -234,7 +240,7 @@ export default function PlacementMethodSettings({
           </div>
         </div>
       )}
-      {placementSetupIssue(product, placement) === 'price-required' && (
+      {placementSetupIssue(product, placement, priceIn(currency)) === 'price-required' && (
         <s-text tone="warning">{translateUi('editor:placementValidation.errors.priceRequired')}</s-text>
       )}
       {!!methods.length && !placement.methodIds.length && (

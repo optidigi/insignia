@@ -1,3 +1,4 @@
+import { formatMoney } from '@insignia/ui-localization/money';
 export function orderCalendarDay(instant: Date, timeZone: string): string {
   return new Intl.DateTimeFormat('en-CA-u-ca-iso8601-nu-latn', {
     timeZone,
@@ -83,25 +84,7 @@ export function orderDayRange(
   return { createdFrom, createdBefore, isEmpty: createdFrom === createdBefore };
 }
 
-/** Format integer and fractional parts separately so historical money never passes through Number. */
+/** An order amount with its currency's code: a merchant's orders can be in several dollar currencies. */
 export function localizedPurchaseMoney(minor: string, exponent: number, currency: string, locale: string): string {
-  const scale = 10n ** BigInt(exponent);
-  const value = BigInt(minor);
-  const fraction = exponent
-    ? new Intl.NumberFormat(locale, {
-        useGrouping: false,
-        minimumIntegerDigits: exponent,
-        maximumFractionDigits: 0,
-      }).format(value % scale)
-    : '';
-  return new Intl.NumberFormat(locale, {
-    style: 'currency',
-    currency,
-    currencyDisplay: 'code',
-    minimumFractionDigits: exponent,
-    maximumFractionDigits: exponent,
-  })
-    .formatToParts(value / scale)
-    .map((part) => (part.type === 'fraction' ? fraction : part.value))
-    .join('');
+  return formatMoney(minor, { currency, exponent, locale, display: 'code' });
 }

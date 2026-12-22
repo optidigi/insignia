@@ -52,6 +52,7 @@ async function start() {
         <SelectedMethods
           initial={methods}
           products={products}
+          currency="EUR"
           persist={async (next) => {
             sessionStorage.setItem(storageKey, JSON.stringify(next));
           }}

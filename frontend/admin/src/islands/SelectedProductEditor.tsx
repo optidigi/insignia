@@ -13,6 +13,7 @@ import AdminSaveBar, { productSaveBarId } from '../components/AdminSaveBar.tsx';
 import AdminTruncatedLabel from '../components/AdminTruncatedLabel.tsx';
 import { DecimalField } from '../components/DecimalField.tsx';
 import Dialog from '../methods/method-dialog.tsx';
+import { priceIn } from '../methods/method-workflow-prices.mts';
 import {
   approximatePlacementDimensions,
   calibrationMatchesImage,
@@ -196,8 +197,8 @@ function finishNameEdit(event: KeyboardEvent) {
 /**
  * Problems that block saving. Incomplete setup is a valid draft; input errors such as invalid dimensions still block.
  */
-function draftSaveProblems(product: PlacementProduct): Record<string, PlacementValidationError> {
-  const problems: Record<string, PlacementValidationError> = validatePlacementProduct(product);
+function draftSaveProblems(product: PlacementProduct, currency: string): Record<string, PlacementValidationError> {
+  const problems: Record<string, PlacementValidationError> = validatePlacementProduct(product, priceIn(currency));
   return Object.fromEntries(
     Object.entries(problems).filter(
       ([key]) =>
@@ -1223,7 +1224,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     if (adapter.setupCopyAllowed === false) return;
     const candidate = prepareSelectionChange();
     if (!candidate) return;
-    const blocking = draftSaveProblems(candidate);
+    const blocking = draftSaveProblems(candidate, adapter.currency);
     if (Object.keys(blocking).length) {
       setErrors(blocking);
       setNotice({ kind: 'message', reason: 'copy-validation-failed' });
@@ -1234,7 +1235,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     dispatchDialog({
       type: 'copy-setup-opened',
       id: uid(),
-      source: structuredClone(canonicalPlacementDecimals(candidate)),
+      source: structuredClone(canonicalPlacementDecimals(candidate, adapter.currency)),
     });
   }
   /**
@@ -1445,7 +1446,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       // The value was refused for this appearance and the notice says why: don't save without it.
       if (candidate === product) return false;
     }
-    const blocking = draftSaveProblems(candidate);
+    const blocking = draftSaveProblems(candidate, adapter.currency);
     if (Object.keys(blocking).length) {
       setErrors(blocking);
       setNotice({ kind: 'message', reason: 'invalid-setup' });
@@ -1470,7 +1471,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       return false;
     }
     setErrors({});
-    candidate = canonicalPlacementDecimals(candidate);
+    candidate = canonicalPlacementDecimals(candidate, adapter.currency);
     writeBusyRef.current = true;
     setWriteBusy(true);
     try {
@@ -1513,10 +1514,10 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     dispatchDialog({
       type: 'publish-opened',
       id: uid(),
-      product: structuredClone(canonicalPlacementDecimals(candidate)),
+      product: structuredClone(canonicalPlacementDecimals(candidate, adapter.currency)),
       revision: adapter.revision(),
       issues: [
-        ...placementPublicationIssues(candidate),
+        ...placementPublicationIssues(candidate, adapter.currency),
         ...imageLoadIssues(candidate),
         ...(adapter.publicationIssues?.(candidate) ?? []),
       ],
@@ -1902,7 +1903,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             disabled={movementEditing || drawing || calibrationEditing}
             onClick={() =>
               adapter.preview(
-                canonicalPlacementDecimals(product),
+                canonicalPlacementDecimals(product, adapter.currency),
                 (reason) => {
                   setNotice({ kind: 'customer-preview-failed', reason });
                   setPanel('settings');
@@ -2194,7 +2195,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                     hidden={!outlineSearch && !expandedViews.includes(item.id)}
                   >
                     {areas.map((area) => {
-                      const issue = placementSetupIssue(product, area);
+                      const issue = placementSetupIssue(product, area, priceIn(adapter.currency));
                       const rowSize =
                         item.calibration && calibrationMatchesImage(item.calibration, item)
                           ? approximatePlacementDimensions(item.calibration, area.rect)

@@ -270,7 +270,9 @@ export async function readShopifyOrder(
             !/^(0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(lexical)
           )
             return fail();
-          const [whole, fraction = ''] = lexical.split('.');
+          // Shopify adds zeros a currency doesn't have ("1500.0" for JPY); they carry no value.
+          const [whole, decimals = ''] = lexical.split('.');
+          const fraction = decimals.replace(/0+$/, '');
           if (fraction.length > exp) return fail();
           const minor = BigInt(whole!) * 10n ** BigInt(exp) + BigInt(fraction.padEnd(exp, '0') || '0');
           if (minor > 18446744073709551615n) return fail();

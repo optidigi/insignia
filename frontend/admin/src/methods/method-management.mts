@@ -5,7 +5,7 @@ import {
   productReadiness,
   productsUsing,
 } from './method-configuration.mts';
-import { parsePrice } from './method-workflow-prices.mts';
+import { canonicalPriceText, priceIn } from './method-workflow-prices.mts';
 
 export const methodPreviewLimit = 100;
 export function duplicateConfiguration(
@@ -43,7 +43,7 @@ function csvCell(value: string): string {
 function methodSummaryCsv(
   methods: readonly MethodConfiguration[],
   products: readonly MethodProduct[],
-  currency = 'EUR',
+  currency: string,
   methodCurrencies: Record<string, string> = {},
 ): string {
   const rows = [
@@ -60,17 +60,17 @@ function methodSummaryCsv(
     ],
     ...methods.map((method) => {
       const scope = productsUsing(method, products);
-      const price = parsePrice(method.amount);
+      const priceCurrency = methodCurrencies[method.id] ?? currency;
       const amount =
-        method.pricing === 'fixed' && price.kind === 'valid'
-          ? `${price.minor / 100n}.${String(price.minor % 100n).padStart(2, '0')}`
+        method.pricing === 'fixed' && priceIn(priceCurrency)(method.amount)
+          ? canonicalPriceText(method.amount, priceCurrency)
           : '';
       return [
         method.name,
         method.explanation,
         method.pricing === 'fixed' ? 'Fixed price' : 'Product-specific prices',
         amount,
-        method.pricing === 'fixed' ? (methodCurrencies[method.id] ?? currency) : '',
+        method.pricing === 'fixed' ? priceCurrency : '',
         method.pricing === 'fixed' ? 'Per location per item' : '',
         'All products',
         String(scope.length),
@@ -83,7 +83,7 @@ function methodSummaryCsv(
 export function downloadMethodSummary(
   methods: readonly MethodConfiguration[],
   products: readonly MethodProduct[],
-  currency = 'EUR',
+  currency: string,
   methodCurrencies: Record<string, string> = {},
 ): void {
   const url = URL.createObjectURL(

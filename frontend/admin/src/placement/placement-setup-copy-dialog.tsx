@@ -1,6 +1,7 @@
 /** Selected staged copy dialog; persistence and catalog ownership are supplied by its host. */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { readablePrice } from '../methods/method-workflow-prices.mts';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { productNumber } from '../shared/product-number.ts';
 import PlacementCopyDestinations from './placement-copy-destinations.tsx';
@@ -131,7 +132,7 @@ function isCopyableSource(product: PlacementProduct): boolean {
   if (methodIds.size !== product.methods.length) return false;
   if (product.views.some((view) => view.placements.some((area) => area.methodIds.some((id) => !methodIds.has(id)))))
     return false;
-  return Object.keys(validatePlacementProduct(product)).every(isIncompleteDraftIssue);
+  return Object.keys(validatePlacementProduct(product, readablePrice)).every(isIncompleteDraftIssue);
 }
 
 function makeReportKey(example: string): string {

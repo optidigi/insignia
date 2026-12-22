@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CurrencyCodeSchema } from './currency.js';
 
 const id = z.uuid().transform((value) => value.toLowerCase());
 const version = z.string().regex(/^[1-9][0-9]{0,17}$/);
@@ -24,10 +25,11 @@ const locale = z
   .string()
   .max(35)
   .regex(/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/);
+/** Plain decimal text; how many decimals fit depends on the currency saved with it (`parsePriceMinor`). */
 const amount = z
   .string()
   .trim()
-  .regex(/^(?:|(?:0|[1-9][0-9]{0,4})(?:[.,][0-9]{1,2})?)$/)
+  .regex(/^(?:|(?:0|[1-9][0-9]{0,10})(?:[.,][0-9]{1,3})?)$/)
   .transform((value) => value.replace(',', '.'));
 const productId = z
   .string()
@@ -66,12 +68,12 @@ export const MethodConfigurationSchema = z
 export const VersionedMethodConfigurationSchema = z.strictObject({
   configuration: MethodConfigurationSchema,
   version,
-  currency: z.enum(['USD', 'EUR']).optional(),
+  currency: CurrencyCodeSchema.optional(),
 });
 export const MethodCatalogViewSchema = z.strictObject({
   canEdit: z.boolean().optional(),
   methods: z.array(VersionedMethodConfigurationSchema).max(100),
-  currency: z.enum(['USD', 'EUR']).optional(),
+  currency: CurrencyCodeSchema.optional(),
   shop: z
     .string()
     .regex(/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/)

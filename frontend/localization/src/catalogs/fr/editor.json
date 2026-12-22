@@ -130,7 +130,6 @@
     "choiceNone": "Aucun pour le moment",
     "thisMethod": "cette technique",
     "prices": {
-      "inputError": "Saisissez un montant positif ou nul comportant au maximum deux décimales.",
       "draftCurrency": "Devise de la boutique pour le brouillon : {{currency}}",
       "currentCurrencyWarning": "Devise actuelle de la boutique : {{currency}}. Les montants existants ne sont pas convertis. Vérifiez chaque prix avant d’enregistrer ou de publier.",
       "invalid": "Corrigez le prix invalide avant d’enregistrer ou de publier.",
@@ -573,7 +572,6 @@
     "unnamedSize": "Taille sans nom",
     "priceForSize": "Prix de {{sizeName}}",
     "sizeFallback": "taille",
-    "priceInvalid": "Saisissez un prix positif ou nul valide.",
     "sizeCoverage_many": "{{priced}} tailles tarifées sur {{total}}",
     "enabledMethods_many": "{{formattedCount}} techniques activées",
     "unavailableMethod_many": "Technique indisponible {{number}}"
