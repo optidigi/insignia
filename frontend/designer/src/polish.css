@@ -38,6 +38,13 @@
 .print-card.has-error {
   border-color: var(--danger);
 }
+.print-quality-note {
+  color: var(--text-warning);
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
 .field-error {
   color: var(--danger);
   font-size: 12px;

@@ -223,6 +223,8 @@ export function createArtworkService(input: {
     return {
       url: await input.storage.presignRead({ key: row.previewKey, expiresAt }),
       expiresAt: expiresAt.toISOString(),
+      // A vector file has no pixel size of its own: the browser needs the type to tell.
+      mimeType: row.manifest.mimeType,
       width: row.manifest.width,
       height: row.manifest.height,
     };

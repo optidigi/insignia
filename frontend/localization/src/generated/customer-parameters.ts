@@ -50,6 +50,8 @@ export const customerParameterContracts = {
   'customer:artwork.openingFile': {},
   'customer:artwork.optionsAvailable': {},
   'customer:artwork.or': {},
+  'customer:artwork.placementMessage': { message: 'string', positionName: 'string' },
+  'customer:artwork.printQuality': {},
   'customer:artwork.processingFailed': {},
   'customer:artwork.processingFile': {},
   'customer:artwork.processingTimeout': {},

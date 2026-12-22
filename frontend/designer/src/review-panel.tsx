@@ -8,6 +8,7 @@ import type { Artwork, Print, Quantities } from './model';
 import { createProductModel } from './model';
 import { resolveOptionPresentation } from './option-presentation';
 import { printSizeLabel } from './position-geometry';
+import { blurryPlacements } from './print-quality';
 import { type DesignerQuoteReview, reviewMoney } from './quote-review';
 
 interface ReviewPanelProps {
@@ -64,6 +65,7 @@ export function ReviewPanel({
     }))
     .filter((row) => row.color && row.sizes.length);
   const firstPrint = prints[0];
+  const blurry = blurryPlacements(prints, artworks, positionFor);
   return (
     <>
       <div className="section-heading">
@@ -123,6 +125,14 @@ export function ReviewPanel({
             );
           })}
         </div>
+        {blurry.length > 0 && (
+          <p className="print-quality-note">
+            {t('customer:artwork.placementMessage', {
+              positionName: blurry.map((placement) => placement.name).join(', '),
+              message: t('customer:artwork.printQuality'),
+            })}
+          </p>
+        )}
       </section>
       <section className="review-section" aria-labelledby="review-items-title">
         <div className="section-label">
@@ -208,7 +218,9 @@ export function ReviewPanel({
                   <bdi>
                     {quoteStatus
                       ? t(quoteStatus === 'loading' ? 'customer:chrome.calculatingQuote' : 'common:summary.unavailable')
-                      : money(printPrice(print))}
+                      : printPrice(print)
+                        ? money(printPrice(print))
+                        : t('customer:chrome.included')}
                   </bdi>
                 </dd>
               </div>

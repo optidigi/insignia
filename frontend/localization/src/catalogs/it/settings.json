@@ -382,6 +382,8 @@
       "customer_artwork_selectedPreviewFailed": "Impossibile caricare l'anteprima selezionata",
       "customer_artwork_loadingPreviews": "Caricamento delle anteprime",
       "customer_artwork_unavailable": "Non disponibile",
+      "customer_artwork_printQuality": "Avviso sulla qualità di stampa",
+      "customer_artwork_placementMessage": "Nome della posizione prima di un messaggio",
       "customer_artwork_emptyTitle": "Titolo quando non ci sono elementi",
       "customer_artwork_emptyDescription": "Testo quando non ci sono elementi",
       "customer_artwork_addArtwork": "Aggiungi grafica",

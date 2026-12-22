@@ -57,6 +57,8 @@ async function renderTheme(
     cart?: ThemeCart;
     /** Shopify's `customer` object; nil for a guest. */
     customer?: { 'b2b?': boolean; name: string; current_company: { name: string } | null };
+    /** A page that is not a product page, as the cart: Liquid has no `product` there. */
+    noProduct?: boolean;
   } = {},
 ) {
   const directory = await mkdtemp(join(tmpdir(), 'insignia-liquid-'));
@@ -116,7 +118,7 @@ async function renderTheme(
     const value = translations[key as string] ?? '';
     return key.endsWith('_html') ? value : shopifyTranslationEscape(value);
   });
-  const values = {
+  const values: Record<string, unknown> = {
     ...(options.cart ? { cart: options.cart } : {}),
     product: {
       id: '111',
@@ -138,6 +140,7 @@ async function renderTheme(
       },
     },
   };
+  if (options.noProduct) delete values.product;
   const render = async (name: string) => {
     const template = (await readFile(new URL(`blocks/${name}.liquid`, source), 'utf8')).replace(
       /{% schema %}[\s\S]*?{% endschema %}/g,
@@ -553,8 +556,26 @@ const reviewLine = (product_id: number) => ({
 const reviewedProducts = (repair: Locator) =>
   repair.locator('insignia-buyer').evaluateAll((buyers) => buyers.map((buyer) => buyer.getAttribute('product-id')));
 
-test('removing the reviewed product with the theme control leaves one review entry, for the product still in the cart', async (t) => {
+test('on a product page the cart entry opens that product, not the newest line in the cart', async (t) => {
   const html = await renderTheme(t, null);
+  const page = await browserFixture(t);
+  const signed = (product_id: number) => ({ ...reviewLine(product_id), original_price: 1745 });
+  let items = [signed(222), signed(111)];
+  await page.route('**/cart.js', (route) => route.fulfill({ json: { items } }));
+  await page.route('**/cart/change.js', (route) => route.fulfill({ json: {} }));
+  await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
+  const repair = page.locator('insignia-cart-repair');
+  await repair.getByRole('button', { name: 'Edit customized items', exact: true }).waitFor();
+  assert.deepEqual(await reviewedProducts(repair), ['111']);
+  // A line that needs review still comes first, whatever the page.
+  items = [reviewLine(222), signed(111)];
+  await page.evaluate(() => fetch('/cart/change.js', { method: 'POST', body: '{}' }));
+  await repair.getByRole('button', { name: 'Review customized items', exact: true }).waitFor();
+  assert.deepEqual(await reviewedProducts(repair), ['222']);
+});
+
+test('removing the reviewed product with the theme control leaves one review entry, for the product still in the cart', async (t) => {
+  const html = await renderTheme(t, null, false, { noProduct: true });
   const page = await browserFixture(t);
   let items = [reviewLine(222), reviewLine(111)];
   await page.route('**/cart.js', (route) => route.fulfill({ json: { items } }));
@@ -583,7 +604,7 @@ test('removing the reviewed product with the theme control leaves one review ent
 
 /** The review Designer of product 222 open over a cart that `setItems` changes behind it. */
 async function openReviewDesigner(t: TestContext) {
-  const html = await renderTheme(t, null);
+  const html = await renderTheme(t, null, false, { noProduct: true });
   const page = await browserFixture(t, [selectedFrameAssets()]);
   let items = [reviewLine(222), reviewLine(111)];
   await page.route('**/cart.js', (route) => route.fulfill({ json: { items, attributes: {}, currency: 'USD' } }));

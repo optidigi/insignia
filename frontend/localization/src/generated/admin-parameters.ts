@@ -2460,6 +2460,8 @@ export const adminParameterContracts = {
   'settings:translations.fields.customer_artwork_openingFile': {},
   'settings:translations.fields.customer_artwork_optionsAvailable': {},
   'settings:translations.fields.customer_artwork_or': {},
+  'settings:translations.fields.customer_artwork_placementMessage': {},
+  'settings:translations.fields.customer_artwork_printQuality': {},
   'settings:translations.fields.customer_artwork_processingFailed': {},
   'settings:translations.fields.customer_artwork_processingFile': {},
   'settings:translations.fields.customer_artwork_processingTimeout': {},

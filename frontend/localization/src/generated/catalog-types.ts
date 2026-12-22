@@ -2416,6 +2416,8 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_artwork_openingFile': object;
   'settings:translations.fields.customer_artwork_optionsAvailable': object;
   'settings:translations.fields.customer_artwork_or': object;
+  'settings:translations.fields.customer_artwork_placementMessage': object;
+  'settings:translations.fields.customer_artwork_printQuality': object;
   'settings:translations.fields.customer_artwork_processingFailed': object;
   'settings:translations.fields.customer_artwork_processingFile': object;
   'settings:translations.fields.customer_artwork_processingTimeout': object;
@@ -2815,6 +2817,8 @@ export interface CustomerMessageTable {
   'customer:artwork.openingFile': object;
   'customer:artwork.optionsAvailable': object;
   'customer:artwork.or': object;
+  'customer:artwork.placementMessage': { message: string; positionName: string };
+  'customer:artwork.printQuality': object;
   'customer:artwork.processingFailed': object;
   'customer:artwork.processingFile': object;
   'customer:artwork.processingTimeout': object;

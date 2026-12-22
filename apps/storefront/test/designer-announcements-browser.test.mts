@@ -219,7 +219,7 @@ for (const engine of [chromium, firefox]) {
     await press(page, ui.locator('.print-card-heading'));
     await heard(ui);
     await press(page, ui.getByRole('button', { name: 'Remove artwork', exact: true }));
-    assert.deepEqual(await heard(ui), ['Artwork removed.']);
+    assert.deepEqual(await heard(ui), ['Chest: Artwork removed.']);
     await press(page, ui.getByRole('button', { name: 'Undo', exact: true }));
     assert.deepEqual(await heard(ui), ['Artwork restored.']);
   });

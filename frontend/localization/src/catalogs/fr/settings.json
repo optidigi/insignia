@@ -381,6 +381,8 @@
       "customer_artwork_selectedPreviewFailed": "Impossible de charger un aperçu sélectionné. Choisissez une autre option.",
       "customer_artwork_loadingPreviews": "Chargement des aperçus…",
       "customer_artwork_unavailable": "Impossible de charger ce visuel. Choisissez une autre image.",
+      "customer_artwork_printQuality": "Remarque sur la qualité d’impression",
+      "customer_artwork_placementMessage": "Nom de l’emplacement devant un message",
       "customer_artwork_emptyTitle": "Ajoutez votre visuel",
       "customer_artwork_emptyDescription": "Choisissez où placer votre visuel.",
       "customer_artwork_addArtwork": "Ajouter un visuel",
