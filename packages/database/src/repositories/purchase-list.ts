@@ -86,6 +86,16 @@ const unavailableArtwork = (shopId: string) => sql<boolean>`
   EXISTS(SELECT 1 FROM purchase_lines pl WHERE pl.purchase_id=o.purchase_id)
   AND NOT EXISTS(SELECT 1 FROM purchase_design_payloads p WHERE p.purchase_id=o.purchase_id AND p.payload IS NOT NULL AND p.erased_at IS NULL AND p.expires_at>clock_timestamp() AND ${orderDataReadable('p', shopId)})`;
 
+// Units refunds took off, by order and line. It reads nothing of the order being filtered, so PostgreSQL computes it once
+// per query: refunds have no index on their order. Counted as on the order page: not while the order's newest observation
+// is under review.
+const refundedUnits = (shopId: string) => sql`(
+  SELECT jsonb_object_agg(t.purchase_id||' '||t.line_id,t.quantity) FROM (
+    SELECT r.purchase_id,l.value->>'lineId' AS line_id,sum((l.value->>'quantity')::bigint) AS quantity
+    FROM purchase_refund_facts r CROSS JOIN LATERAL jsonb_array_elements(r.lines) l(value)
+    WHERE r.shop_id=${shopId} GROUP BY 1,2
+  ) t WHERE (SELECT x.exception FROM purchase_observations x WHERE x.purchase_id=t.purchase_id ORDER BY x.source_updated_at DESC,x.observed_at DESC,x.observation_id DESC LIMIT 1) IS NULL)`;
+
 // Same currently-usable artwork requirement as the selected list presentation.
 // A lock remains audit state, not a promise that expired originals are available.
 const availableArtwork = (shopId: string) => sql<boolean>`
@@ -105,19 +115,11 @@ const availableArtwork = (shopId: string) => sql<boolean>`
       sum((l.value->>'quantity')::bigint) OVER(PARTITION BY b.set_id ORDER BY l.ordinality)-(l.value->>'quantity')::bigint AS first_unit
     FROM purchase_bindings b CROSS JOIN LATERAL jsonb_array_elements(b.economics#>'{economics,lines}') WITH ORDINALITY l(value,ordinality)
     WHERE b.purchase_id=o.purchase_id
-  ), refunded AS (
-    -- Counted as on the order page: not while the order's newest observation is under review.
-    SELECT l.value->>'lineId' AS line_id,sum((l.value->>'quantity')::bigint) AS quantity
-    FROM purchase_refund_facts r CROSS JOIN LATERAL jsonb_array_elements(r.lines) l(value)
-    WHERE r.shop_id=o.shop_id AND r.purchase_id=o.purchase_id
-      AND (SELECT x.exception FROM purchase_observations x WHERE x.purchase_id=o.purchase_id ORDER BY x.source_updated_at DESC,x.observed_at DESC,x.observation_id DESC LIMIT 1) IS NULL
-    GROUP BY 1
   ), groups AS (
     -- Only designs with a line left to make need artwork. If the spans do not reconcile, every design counts.
     SELECT s.group_index,s.placements,
       EXISTS(SELECT 1 FROM economic e JOIN purchase_lines pl ON pl.purchase_id=o.purchase_id AND pl.set_id=e.set_id AND pl.line_index=e.line_index
-        LEFT JOIN refunded f ON f.line_id=pl.line_id
-        WHERE pl.quantity>COALESCE(f.quantity,0) AND e.set_id=s.set_id AND e.first_unit>=s.first_unit AND e.first_unit<s.first_unit+s.quantity)
+        WHERE pl.quantity>COALESCE((${refundedUnits(shopId)}->>(pl.purchase_id||' '||pl.line_id))::bigint,0) AND e.set_id=s.set_id AND e.first_unit>=s.first_unit AND e.first_unit<s.first_unit+s.quantity)
       OR (SELECT COALESCE(sum(quantity),0) FROM designs x WHERE x.set_id=s.set_id) IS DISTINCT FROM
         (SELECT COALESCE(sum((l.value->>'quantity')::bigint),0) FROM purchase_bindings b CROSS JOIN LATERAL jsonb_array_elements(b.economics#>'{economics,lines}') l(value) WHERE b.purchase_id=o.purchase_id AND b.set_id=s.set_id) AS ordered
     FROM spans s

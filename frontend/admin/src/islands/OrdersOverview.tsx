@@ -719,7 +719,7 @@ function OrdersOverview({
                           if (key === 'artwork')
                             return (
                               <ResourceTableCell column={key} key={key}>
-                                {!nothingToMake(item.groups.flatMap((group) => group.variants)) && (
+                                {!nothingToMake(item.lines) && (
                                   <ArtworkStatusBadge status={artworkStatus(item, now.getTime())} />
                                 )}
                               </ResourceTableCell>

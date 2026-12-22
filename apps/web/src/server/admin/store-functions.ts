@@ -128,7 +128,7 @@ export function storeFunctionsStatus(result: AutomaticFunctionResult): StoreFunc
 }
 
 /** Results after which a draft write need not check the store again in this process: its Functions exist,
- * or only the owner can change them. A stop or an unreadable store is checked again on the next write. */
+ * or only the owner can change them. A stop or an unreadable store is checked again after a pause. */
 export const draftCheckSettled = (result: AutomaticFunctionResult): boolean =>
   result.state !== 'STOPPED' && result.state !== 'UNREAD';
 

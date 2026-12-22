@@ -116,6 +116,8 @@ async function openMerchantPage(
     storePreparingUntil?: string;
     /** The same, but only once Home has asked to start the wait, as on a new store's first view. */
     storePreparedUntil?: string;
+    /** Asking to start the wait fails, after the read answered. */
+    prepareFails?: boolean;
     /** Open the page in a frame of another origin, as Shopify Admin does. Read it through `appFrame`. */
     embedded?: boolean;
   },
@@ -208,7 +210,7 @@ async function openMerchantPage(
   await page.route(/\/api\/admin\/setup-status$/, (route) =>
     scenario.setupStatusHangs
       ? undefined
-      : scenario.setupStatusFails
+      : scenario.setupStatusFails || (scenario.prepareFails && route.request().method() === 'POST')
         ? route.fulfill({ status: 503, json: { error: 'Setup status unavailable' } })
         : route.fulfill({
             json: {
@@ -738,6 +740,8 @@ test('Home says when a new store can publish while its checkout setup is still p
   for (const known of [
     { product: 'draft', storePreparingUntil: readyAt.toISOString() },
     { product: 'not_configured', storePreparedUntil: readyAt.toISOString() },
+    // Not knowing whether the store has products does not keep the wait from starting.
+    { product: 'not_configured', products: 'catalog-fails', storePreparedUntil: readyAt.toISOString() },
   ] as const) {
     const preparing = await openMerchantPage(t, '/admin/home', { embed: 'active', ...known });
     await preparing.getByText(notice, { exact: true }).waitFor();
@@ -756,6 +760,14 @@ test('Home says when a new store can publish while its checkout setup is still p
     assert.equal(await page.getByText(/still being set up/).count(), 0);
     await page.close();
   }
+});
+
+test('Home stays complete and claims no time when starting a new store’s wait fails', { timeout: 30000 }, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', { embed: 'active', product: 'draft', prepareFails: true });
+  await page.waitForResponse((response) => response.request().method() === 'POST' && response.status() === 503);
+  await page.getByText('1 of 3 complete', { exact: true }).waitFor();
+  assert.equal(await page.locator('[data-home-section="store-preparing"]').count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Try again', exact: true }).count(), 0);
 });
 
 /** App Bridge answers `user()` now, and the page has had its turn to handle that. */

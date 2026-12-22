@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { PublicationAdminTransport } from '@insignia/shopify';
 import type { AdminActor } from '../../src/server/admin/contracts.ts';
 import type { AutomaticFunctionResult } from '../../src/server/admin/function-automatic.ts';
+import { createStoreFunctionSetup } from '../../src/server/admin/store-function-setup.ts';
 import {
   createStorePreparation,
   draftCheckSettled,
@@ -257,4 +258,35 @@ test('expired times are dropped on every write, not only when read', () => {
   now = Date.parse('2026-12-13T18:00:00Z');
   preparation.record('shop:other', { state: 'STOPPED' });
   assert.equal(preparation.size(), 0, 'record() prunes');
+});
+
+test('after a failed check, early checks wait a minute before the next one; a publish checks at once', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: START });
+  const shopify = t.mock.method(globalThis, 'fetch', async () => {
+    throw new Error('Shopify is unavailable');
+  });
+  const setup = createStoreFunctionSetup({
+    app: { id: tenant.appId, clientId: expected.appKey },
+    sessions: {
+      active: async () => {},
+      grant: () => ({ shop: actor.shop, accessToken: 'token', expiresAtMs: START + 3_600_000 }),
+      authenticateFresh: async () => null,
+      correlationId: () => undefined,
+    } as unknown as Parameters<typeof createStoreFunctionSetup>[0]['sessions'],
+    storedRelease: async () => null,
+    logger: { info() {}, warn() {} } as unknown as Parameters<typeof createStoreFunctionSetup>[0]['logger'],
+  });
+  const asksShopify = async (mode: 'draft' | 'publish', who = actor) => {
+    const before = shopify.mock.callCount();
+    await setup.check({ ...who, expiresAtMs: Date.now() + 60_000 }, mode);
+    return shopify.mock.callCount() > before;
+  };
+  assert.equal(await asksShopify('draft'), true);
+  assert.equal(await asksShopify('draft'), false, 'the next view does not repeat it');
+  assert.equal(await asksShopify('draft', { ...actor, tenantShopId: 'other' }), true, 'another store is not held up');
+  assert.equal(await asksShopify('publish'), true);
+  t.mock.timers.tick(59_000);
+  assert.equal(await asksShopify('draft'), false);
+  t.mock.timers.tick(1_000);
+  assert.equal(await asksShopify('draft'), true);
 });

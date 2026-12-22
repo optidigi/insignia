@@ -25,10 +25,14 @@ export function orderItemCount(lines: readonly Counted[], t: AdminLocaleSnapshot
     : t('orders:counts.itemsExact', { formattedCount: exact.formatted });
 }
 
-/** Whether the refunds leave no doubt about what to make: each one names the units it took off, the counts include
- * exactly those, and Shopify says the rest is paid for. A refund of only an amount, a refund whose money has not moved
- * (still `PAID`) or a full refund with units left on the order says nothing certain. */
-export function refundsSettled({ financialStatus, refunds, lines }: PurchaseView): boolean {
+const refundedTotal = (entries: readonly Counted[]): number =>
+  entries.reduce((sum, { refundedQuantity = 0 }) => sum + refundedQuantity, 0);
+
+/** Whether the refunds leave no doubt about what to make: each one names the units it took off, the counts of the lines
+ * and of the designs include exactly those, and Shopify calls the order partially refunded, or refunded with nothing
+ * left. The status is the whole order's: while it is still `PAID` no money has moved, but a later refund still pending
+ * does not show. Nor does money returned beyond the units a refund names. Either way the named units are not made. */
+export function refundsSettled({ financialStatus, refunds, lines, groups }: PurchaseView): boolean {
   const refundLines = refunds.flatMap((refund) => refund.lines);
   return (
     refunds.length > 0 &&
@@ -38,6 +42,8 @@ export function refundsSettled({ financialStatus, refunds, lines }: PurchaseView
       ({ orderLineId, refundedQuantity = 0 }) =>
         refundedQuantity ===
         refundLines.reduce((sum, { lineId, quantity }) => sum + (lineId === orderLineId ? quantity : 0), 0),
-    )
+    ) &&
+    // The sheet prints the designs, whose counts are missing when the order's lines cannot be matched to them.
+    refundedTotal(lines) === refundedTotal(groups.flatMap((group) => group.variants))
   );
 }

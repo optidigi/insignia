@@ -91,6 +91,10 @@ test('the hold stays while the payment or a refund leaves a doubt', () => {
       financialStatus: 'PARTIALLY_REFUNDED',
       refunds: [refund(1)],
     }),
+    'units counted on the line but not in the design the sheet prints': {
+      ...order(1),
+      groups: order(0).groups,
+    },
     'more units refunded than counted': order(1, { refunds: [refund(1), refund(1, 'refund2')] }),
   };
   for (const [doubt, purchase] of Object.entries(doubts)) assert.equal(held(purchase), true, doubt);
@@ -115,4 +119,5 @@ test('Home counts what is left and asks no artwork for a refunded design', () =>
   assert.equal(home(missing(order(1)))?.status, 'artwork-needed');
   assert.equal(home(missing(order(2)))?.itemCount, 0n);
   assert.equal(home(missing(order(2)))?.status, undefined);
+  assert.equal(home({ ...order(2), groups: [], artworkState: 'ERASED' })?.status, undefined, 'also once erased');
 });
