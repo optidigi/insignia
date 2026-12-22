@@ -100,7 +100,7 @@ export function resolveVariantPhotoView(
       const movementRect = placement.movementRect
         ? transformedRect(placement.movementRect, placement.rect, rect)
         : undefined;
-      if (movementRect && !rectInImage(movementRect)) alignmentValid = false;
+      if (placement.customPlacementAllowed && movementRect && !rectInImage(movementRect)) alignmentValid = false;
       return { ...placement, rect, ...(movementRect ? { movementRect } : {}) };
     }),
   };

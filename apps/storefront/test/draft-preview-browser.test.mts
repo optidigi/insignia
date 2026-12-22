@@ -18,6 +18,7 @@ const productPage = (productId = '111') =>
   `<!doctype html><html lang="en"><body><h1>Shirt</h1><insignia-cart-repair cart-clean page-product-id="${productId}" proxy-base="/apps/insignia" cart-root="/" country="US" market-id="42"></insignia-cart-repair><script defer src="/cdn/insignia-storefront.js"></script></body></html>`;
 
 const uploaded = 'uploaded-photo';
+/** Its image was never measured, which is optional. */
 const draft = {
   id: 'gid://shopify/Product/111',
   title: 'Shirt <img src=x onerror=alert(1)>',
@@ -183,6 +184,7 @@ test('a draft opens in the Designer on the product page, can be tried but not or
     .locator('input[type=file]')
     .setInputFiles(new URL('../../../frontend/designer/public/trail-logo.svg', import.meta.url).pathname);
   await designer(tab).locator(`img[src^="blob:${storeDomain}/"]`).nth(1).waitFor();
+  assert.doesNotMatch(await designer(tab).locator('body').innerText(), /\d\s?(cm|mm)\b/, 'no size it does not know');
   assert.deepEqual(
     requests.filter((request) => !request.startsWith('GET ') || /\/cart[/.]|\/apps\/insignia/.test(request)),
     [],
@@ -209,6 +211,21 @@ test('a live setup opens the plain product page, which never gets a handle on th
     requests.some((request) => request.includes('draft-preview')),
     false,
     'an ordinary page never loads the preview code',
+  );
+  assert.deepEqual(await errors(admin), []);
+});
+
+test('a draft opens for a customer who buys for a company, and nothing asks for that company’s prices', {
+  timeout: 60_000,
+}, async (t) => {
+  const { context, page, requests } = await stores(t);
+  page(productPage().replace('page-product-id="111" ', '$&company-location="9" '));
+  const { admin, tab } = await press(context);
+  await designer(tab).getByText('Preview of your draft. It can’t be ordered.', { exact: true }).waitFor();
+  assert.equal(await tab.locator('insignia-cart-repair[company-location="9"]').count(), 1);
+  assert.deepEqual(
+    requests.filter((request) => /\.js(\?|$)|\/apps\/insignia/.test(request) && !request.includes('/cdn/')),
+    [],
   );
   assert.deepEqual(await errors(admin), []);
 });

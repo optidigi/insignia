@@ -196,35 +196,38 @@ export function clampArtworkCenter(
   };
 }
 
-/** Clamp against every selected source image that shares this normalized point. */
+/** Clamp so that the artwork, at this size, stays within the area on every selected image. */
 export function clampArtworkCenterForImages(
   requested: PercentPoint,
-  movementArea: MovementArea,
-  widthPercent: number,
+  position: PositionGeometry,
+  sizeIndex: number,
   artworkAspectRatio: number,
   imageAspectRatios: readonly number[],
 ): PercentPoint | null {
+  const area = position.movementArea;
   if (!Number.isFinite(requested.x) || !Number.isFinite(requested.y)) return null;
-  if (!areaInImage(movementArea) || imageAspectRatios.length === 0) return null;
+  if (!area || !areaInImage(area) || imageAspectRatios.length === 0) return null;
 
-  let maxHeight = 0;
+  // The same print is widest on one image and highest on another.
+  let width = 0;
+  let height = 0;
   for (const imageAspectRatio of imageAspectRatios) {
-    const footprint = artworkFootprint({ x: 50, y: 50 }, widthPercent, artworkAspectRatio, imageAspectRatio);
-    if (
-      !footprint ||
-      footprint.width > movementArea.width + EDGE_EPSILON ||
-      footprint.height > movementArea.height + EDGE_EPSILON
-    )
+    const footprint = artworkFootprint(
+      { x: 50, y: 50 },
+      printWidthPercentForArtwork(position, sizeIndex, artworkAspectRatio, imageAspectRatio),
+      artworkAspectRatio,
+      imageAspectRatio,
+    );
+    if (!footprint || footprint.width > area.width + EDGE_EPSILON || footprint.height > area.height + EDGE_EPSILON)
       return null;
-    maxHeight = Math.max(maxHeight, footprint.height);
+    width = Math.max(width, footprint.width);
+    height = Math.max(height, footprint.height);
   }
 
-  const halfWidth = widthPercent / 2;
-  const halfHeight = maxHeight / 2;
-  const minX = movementArea.x - movementArea.width / 2 + halfWidth;
-  const maxX = movementArea.x + movementArea.width / 2 - halfWidth;
-  const minY = movementArea.y - movementArea.height / 2 + halfHeight;
-  const maxY = movementArea.y + movementArea.height / 2 - halfHeight;
+  const minX = area.x - area.width / 2 + width / 2;
+  const maxX = area.x + area.width / 2 - width / 2;
+  const minY = area.y - area.height / 2 + height / 2;
+  const maxY = area.y + area.height / 2 - height / 2;
   return {
     x: Math.min(maxX, Math.max(minX, requested.x)),
     y: Math.min(maxY, Math.max(minY, requested.y)),
@@ -250,28 +253,6 @@ export function isArtworkCenterAllowed(
   );
 }
 
-/** True only when a full artwork raster fits every selected image without movement. */
-export function isArtworkCenterAllowedForImages(
-  center: PercentPoint,
-  movementArea: MovementArea,
-  widthPercent: number,
-  artworkAspectRatio: number,
-  imageAspectRatios: readonly number[],
-): boolean {
-  const clamped = clampArtworkCenterForImages(
-    center,
-    movementArea,
-    widthPercent,
-    artworkAspectRatio,
-    imageAspectRatios,
-  );
-  return (
-    clamped !== null &&
-    Math.abs(clamped.x - center.x) <= POSITION_EPSILON &&
-    Math.abs(clamped.y - center.y) <= POSITION_EPSILON
-  );
-}
-
 /** Preset indexes whose complete artwork can fit inside this movement area. */
 export function availablePrintSizes(
   position: PositionGeometry,
@@ -289,13 +270,7 @@ export function availablePrintSizesForImages(
 ): number[] {
   const area = position.movementArea;
   if (!area || imageAspectRatios.length === 0) return [];
-  const mostRestrictiveImageAspect = Math.max(...imageAspectRatios);
-  return position.dimensions.flatMap((_, sizeIndex) => {
-    const width = printWidthPercentForArtwork(position, sizeIndex, artworkAspectRatio, mostRestrictiveImageAspect);
-    if (width <= 0) return [];
-    return clampArtworkCenterForImages({ x: area.x, y: area.y }, area, width, artworkAspectRatio, imageAspectRatios) !==
-      null
-      ? [sizeIndex]
-      : [];
-  });
+  return position.dimensions.flatMap((_, sizeIndex) =>
+    clampArtworkCenterForImages(area, position, sizeIndex, artworkAspectRatio, imageAspectRatios) ? [sizeIndex] : [],
+  );
 }

@@ -1,7 +1,7 @@
 import { readablePrice } from '../methods/method-workflow-prices.mts';
 import type { useAdminLocale } from '../shared/admin-i18n.js';
 import type { ConfigView } from '../shared/admin-view.ts';
-import { canonicalDecimalText, parseDecimalNumber } from '../shared/decimal-input.mts';
+import { parseDecimalNumber } from '../shared/decimal-input.mts';
 import { themeSetupStatus } from '../shared/storefront-setup.ts';
 import { getVariantPhotoGroups, resolveVariantPhotoView } from './placement-variant-photos.mts';
 import { type PlacementProduct, placementProductSchema, placementSetupIssue } from './placement-workflow-model.mts';
@@ -21,6 +21,7 @@ export type CustomerPreviewFailure =
   | 'view-required'
   | 'product-image-required'
   | 'images-for-placement-views-required'
+  | 'areas-outside-image'
   | 'view-name-required'
   | 'priced-placement-required'
   | 'placement-limit-exceeded'
@@ -58,9 +59,8 @@ function buildArtworkPreviewSnapshot(
   ) {
     throw new CustomerPreviewError('appearance-unavailable');
   }
-  const views = options.appearanceGroupKey
-    ? product.views.map((view) => resolveVariantPhotoView(product, view.id, options.appearanceGroupKey).view)
-    : product.views;
+  const resolved = product.views.map((view) => resolveVariantPhotoView(product, view.id, options.appearanceGroupKey));
+  const views = resolved.map(({ view }) => view);
   if (
     product.variantPhotos?.groupingOptionIds.length &&
     views.some((view) => view.placements.length && !view.imageUrl)
@@ -70,6 +70,7 @@ function buildArtworkPreviewSnapshot(
       options.appearanceGroupKey ? 'images-for-placement-views-required' : 'assigned-images-required',
     );
   }
+  if (resolved.some(({ alignmentValid }) => !alignmentValid)) throw new CustomerPreviewError('areas-outside-image');
   // Without an active choice, these are the explicitly configured shared view images.
   // Never select a variant assignment by its ordering, title or image shape.
   return { id: product.id, title: product.title, images: product.images, views, methods: product.methods };
@@ -94,7 +95,7 @@ function placementReadyForCustomerPreview(
   return (
     placement.sizes.every((size) => size.name.trim().length > 0) &&
     new Set(names).size === names.length &&
-    factors.flat().every((factor) => factor > 0 && factor <= 100) &&
+    factors.flat().every((value) => value > 0 && value <= 100) &&
     new Set(factors.map(String)).size === factors.length
   );
 }
@@ -147,6 +148,9 @@ export function customerPreviewReadiness(
 /** Prices stay in the admin: the preview only needs to know which sizes have one. */
 const priced = (value: string) => (readablePrice(value) ? '0' : '');
 
+/** A size as a number the store page reads the same way, or empty when the admin can't read it either. */
+const factor = (value: string) => String(parseDecimalNumber(value) ?? '');
+
 /**
  * What the store page needs to show the draft, field by field: the storefront refuses anything else, so a field added
  * to the setup later is never sent by accident.
@@ -198,12 +202,14 @@ function draftMessage(draft: StorePreviewDraft, t: Translate, options: CustomerP
           ...(placement.customPlacementAllowed === undefined
             ? {}
             : { customPlacementAllowed: placement.customPlacementAllowed }),
-          ...(placement.movementRect ? { movementRect: placement.movementRect } : {}),
+          ...(placement.customPlacementAllowed && placement.movementRect
+            ? { movementRect: placement.movementRect }
+            : {}),
           sizes: placement.sizes.map((size) => ({
             id: size.id,
             name: size.name,
-            widthPercent: canonicalDecimalText(size.widthPercent),
-            ...(size.heightPercent === undefined ? {} : { heightPercent: canonicalDecimalText(size.heightPercent) }),
+            widthPercent: factor(size.widthPercent),
+            ...(size.heightPercent === undefined ? {} : { heightPercent: factor(size.heightPercent) }),
             prices: Object.fromEntries(Object.entries(size.prices).map(([method, value]) => [method, priced(value)])),
           })),
         })),

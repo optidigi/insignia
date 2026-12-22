@@ -66,12 +66,38 @@ test('once every placement view of the selected appearance has an image, the pre
   assert.deepEqual(customerPreviewReadiness(product as never, { appearanceGroupKey: wit }), { ready: true });
 });
 
+test('a movement area that ends outside an appearance’s photo stops the preview at once, unless customers can’t move', async () => {
+  const product = partiallyAssigned();
+  const [front] = product.views;
+  const [print] = front?.placements ?? [];
+  assert(front && print);
+  Object.assign(print, {
+    customPlacementAllowed: true,
+    movementRect: { centerX: 0.5, centerY: 0.4, width: 0.6, height: 0.3 },
+  });
+  Object.assign(product, { views: [front] });
+  Object.assign(product.variantPhotos.assignments[0] ?? {}, {
+    placementRects: { [print.id]: { centerX: 0.2, centerY: 0.4, width: 0.2, height: 0.15 } },
+  });
+  const options = { appearanceGroupKey: wit };
+  const stopped = await press({ product, options });
+  assert.deepEqual(stopped.failures, ['areas-outside-image']);
+  assert.equal(stopped.opened, 0);
+  print.customPlacementAllowed = false;
+  const { failures, posted, say } = await press({ product, options });
+  say('insignia:draft-preview:ready');
+  assert.deepEqual(failures, []);
+  assert.doesNotMatch(JSON.stringify(posted[0]?.message), /movementRect/);
+  say('insignia:draft-preview:opened');
+});
+
 /** One press of "Preview in store" with a made-up browser tab; `answer` is what the store page says back. */
 async function press(input: {
   live?: boolean;
   pages?: { onlineStoreUrl: string | null; onlineStorePreviewUrl: string | null };
   embed?: 'active' | 'available';
   product?: object;
+  options?: object;
   blocked?: 'null' | 'closed' | 'error';
   status?: string;
   /** What the read of the product waits for. */
@@ -145,6 +171,7 @@ async function press(input: {
     },
     t: ((key: string, values?: object) => [key.split('.').at(-1), values]) as never,
     onError: (reason) => failures.push(reason),
+    options: input.options,
   });
   await new Promise((resolve) => setImmediate(resolve));
   return {
@@ -204,6 +231,13 @@ test('the notice counts the placements only when an unfinished one is left out',
   assert.equal(complete.product.views[0]?.placements[0]?.sizes[0]?.widthPercent, '62.5');
   const { notice } = await message([typed, { ...print, id: 'sleeve', name: '' }]);
   assert.deepEqual(notice, ['noticeWithPlacements', { shown: '1', total: '2' }]);
+  // What the admin can't read as a size, the store page can't either: `Number('50.')` is 50.
+  for (const size of [{ widthPercent: '50.' }, { widthPercent: '50', heightPercent: '.5' }]) {
+    const unread = { ...print, id: 'back', sizes: [{ id: 'small', name: 'Small', prices: {}, ...size }] };
+    const { notice, product } = await message([typed, unread]);
+    assert.deepEqual(notice, ['noticeWithPlacements', { shown: '1', total: '2' }]);
+    assert.ok(Object.values(product.views[0]?.placements[1]?.sizes[0] ?? {}).includes(''));
+  }
 });
 
 test('a store page that never opens the draft is given up after ten seconds and stays open', async (t) => {

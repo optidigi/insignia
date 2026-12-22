@@ -160,6 +160,8 @@ export function customerPreviewProblem(reason: CustomerPreviewFailure, t: Transl
       return t('editor:placementWorkflowPreview.customerPreview.productImageRequired');
     case 'images-for-placement-views-required':
       return t('editor:placementWorkflowPreview.customerPreview.imagesForPlacementViewsRequired');
+    case 'areas-outside-image':
+      return t('editor:placementValidation.errors.variantAlignmentReviewGeneric');
     case 'view-name-required':
       return t('editor:placementWorkflowPreview.customerPreview.viewNameRequired');
     case 'priced-placement-required':

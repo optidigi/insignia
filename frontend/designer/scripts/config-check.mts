@@ -45,7 +45,6 @@ const {
   clampArtworkCenter,
   clampArtworkCenterForImages,
   isArtworkCenterAllowed,
-  isArtworkCenterAllowedForImages,
   printSizeLabel,
   printWidthPercent,
   printWidthPercentForArtwork,
@@ -373,6 +372,21 @@ test('a store page shows a draft only when all of it is what the app sends', () 
     return Object.values(draft.config.colors[0]?.images ?? {})[0];
   };
   assert.match(read(message()) ?? '', /^blob:nodedata:/, 'the page shows its own copy of the photo');
+  // Measuring is optional: a size in centimetres comes only from a measurement of the image shown.
+  const unmeasured = message();
+  assert.equal(buildCustomerPreviewConfig(unmeasured.product).positions[0]?.printAreasMm, undefined);
+  Object.assign(unmeasured.product.views[0] ?? {}, {
+    calibration: {
+      imageUrl: uploaded,
+      imageWidth: 1000,
+      imageHeight: 1000,
+      a: { x: 0, y: 0.5 },
+      b: { x: 1, y: 0.5 },
+      distanceCm: 100,
+    },
+  });
+  const [measured] = buildCustomerPreviewConfig(unmeasured.product).positions[0]?.printAreasMm ?? [];
+  assert.equal(Math.round(measured?.width ?? 0), 300);
   const shopify = 'https://cdn.shopify.com/s/files/tote.png';
   assert.equal(read(message(shopify)), shopify);
   // An area that ends at the image's edge; as percentages it ends a rounding error past it.
@@ -780,10 +794,9 @@ test('available print sizes follow the complete artwork footprint without changi
 test('shared custom positions satisfy every selected garment image aspect ratio', () => {
   const area = { x: 63, y: 28, width: 32, height: 28 };
   const selectedImageAspects = [0.8, 1.2];
-  assert.deepEqual(clampArtworkCenterForImages({ x: 63, y: 40 }, area, 15, 1, selectedImageAspects), { x: 63, y: 33 });
-  assert.equal(isArtworkCenterAllowedForImages({ x: 63, y: 28 }, area, 15, 1, selectedImageAspects), true);
-  assert.equal(isArtworkCenterAllowedForImages({ x: 63, y: 40 }, area, 15, 1, selectedImageAspects), false);
-  assert.equal(clampArtworkCenterForImages({ x: 63, y: 28 }, area, 15, 0.5, [0.8, 2]), null);
+  const print = { x: 63, y: 28, width: 15, dimensions: [15], movementArea: area };
+  assert.deepEqual(clampArtworkCenterForImages({ x: 63, y: 40 }, print, 0, 1, selectedImageAspects), { x: 63, y: 33 });
+  assert.equal(clampArtworkCenterForImages({ x: 63, y: 28 }, print, 0, 0.5, [0.8, 2]), null);
   const leftChest = configSchema.parse(classic!).positions[0];
   assert.deepEqual(availablePrintSizesForImages(leftChest, 0.5, selectedImageAspects), [0]);
   assert.deepEqual(availablePrintSizesForImages(leftChest, 0.9375, selectedImageAspects), [0, 1, 2]);

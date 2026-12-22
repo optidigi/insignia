@@ -155,6 +155,11 @@ test('a position the Designer allows at any edge is accepted, allowed again when
   const view = geometry.views[0];
   const step = geometry.steps[0];
   assert(placement && selection && view?.image && view.placements[0] && step);
+  // A second colour, whose photo has another shape.
+  view.variantImages = [{ variantId: '102', image: { revisionId: 'photo-2', width: 1, height: 1 } }];
+  const other = view.variantImages[0]?.image;
+  assert(other);
+  group.variants.push({ variantId: '102', quantity: 1 });
   const edges = { left: [-1, 50], right: [101, 50], top: [50, -1], bottom: [50, 101] } as const;
   const failed: Record<string, number> = {};
   const count = (what: string) => {
@@ -174,29 +179,30 @@ test('a position the Designer allows at any edge is accepted, allowed again when
     step.widthFraction = random(0.2, 1);
     step.heightFraction = random(0.2, 1);
     const manifest = { width: Math.round(random(50, 4000)), height: Math.round(random(50, 4000)) };
-    const imageAspect = view.image.width / view.image.height;
+    other.width = Math.round(random(300, 4000));
+    other.height = Math.round(random(300, 4000));
+    const imageAspects = [view.image, other].map((image) => image.width / image.height);
     const artworkAspect = manifest.width / manifest.height;
     const size = {
       width: rect.width * step.widthFraction * 100,
       maximumHeight: rect.height * step.heightFraction * 100,
     };
-    const bounds = { width: size.width, dimensions: [1], sizeBounds: [size] };
-    const width = printWidthPercentForArtwork(bounds, 0, artworkAspect, imageAspect);
     const area = {
       x: movement.centerX * 100,
       y: movement.centerY * 100,
       width: movement.width * 100,
       height: movement.height * 100,
     };
+    const position = { ...area, width: size.width, dimensions: [1], sizeBounds: [size], movementArea: area };
     for (const [edge, [x, y]] of Object.entries(edges)) {
       // What the browser does with a drag: clamp it, then round it to a millionth of the photo (live-config.ts).
-      const center = clampArtworkCenterForImages({ x, y }, area, width, artworkAspect, [imageAspect]);
+      const center = clampArtworkCenterForImages({ x, y }, position, 0, artworkAspect, imageAspects);
       if (!center) {
         count('no room in the area');
         continue;
       }
-      const position = { xMicros: Math.round(center.x * 10000), yMicros: Math.round(center.y * 10000) };
-      selection.position = position;
+      const micros = { xMicros: Math.round(center.x * 10000), yMicros: Math.round(center.y * 10000) };
+      selection.position = micros;
       await validateBuyerProductionPositions([group], {
         ...ports,
         geometry: async () => ({ value: geometry }),
@@ -205,36 +211,40 @@ test('a position the Designer allows at any edge is accepted, allowed again when
         assert.equal(error.code, 'POSITION_INVALID', String(error));
         count(`refused at the ${edge}`);
       });
-      const saved = { x: position.xMicros / 10000, y: position.yMicros / 10000 };
-      if (!isArtworkCenterAllowed(saved, area, width, artworkAspect, imageAspect))
-        count('not allowed when it comes back');
-      try {
-        // The order page and the print sheet.
-        const scene = projectScene(
-          {
-            version: 0,
-            geometry,
-            viewId: 'front',
-            selectedPlacementId: 'chest',
-            selectedStepId: 'chest:small',
-            artworkPosition: position,
-            artwork: { kind: 'raster', url: 'blob:artwork', aspectRatio: artworkAspect },
-          },
-          { width: 1000, height: 1000, pixelRatio: 1 },
-        );
-        const { artwork, contentRect: photo } = scene;
-        assert(artwork && photo);
-        const drawn = artwork.bounds;
-        // Whole on the photo, in its own shape, and less than a hundredth of a pixel from where the shopper put it.
-        assert(drawn.x >= photo.x && drawn.x + drawn.width <= photo.x + photo.width + 1e-9);
-        assert(drawn.y >= photo.y && drawn.y + drawn.height <= photo.y + photo.height + 1e-9);
-        assert(Math.abs(drawn.width / drawn.height / artworkAspect - 1) < 1e-9);
-        assert(Math.abs(drawn.x + drawn.width / 2 - photo.x - (center.x / 100) * photo.width) < 0.01);
-        assert(Math.abs(drawn.y + drawn.height / 2 - photo.y - (center.y / 100) * photo.height) < 0.01);
-      } catch (error) {
-        assert.equal((error as Error).message, 'production artwork outside image');
-        count('not drawn');
+      const saved = { x: micros.xMicros / 10000, y: micros.yMicros / 10000 };
+      for (const imageAspect of imageAspects) {
+        const width = printWidthPercentForArtwork(position, 0, artworkAspect, imageAspect);
+        if (!isArtworkCenterAllowed(saved, area, width, artworkAspect, imageAspect)) count('not allowed on a photo');
       }
+      for (const variantId of ['101', '102'])
+        try {
+          // The order page and the print sheet.
+          const scene = projectScene(
+            {
+              version: 0,
+              geometry,
+              viewId: 'front',
+              variantId,
+              selectedPlacementId: 'chest',
+              selectedStepId: 'chest:small',
+              artworkPosition: micros,
+              artwork: { kind: 'raster', url: 'blob:artwork', aspectRatio: artworkAspect },
+            },
+            { width: 1000, height: 1000, pixelRatio: 1 },
+          );
+          const { artwork, contentRect: photo } = scene;
+          assert(artwork && photo);
+          const drawn = artwork.bounds;
+          // Whole on the photo, in its own shape, and less than a hundredth of a pixel from where the shopper put it.
+          assert(drawn.x >= photo.x && drawn.x + drawn.width <= photo.x + photo.width + 1e-9);
+          assert(drawn.y >= photo.y && drawn.y + drawn.height <= photo.y + photo.height + 1e-9);
+          assert(Math.abs(drawn.width / drawn.height / artworkAspect - 1) < 1e-9);
+          assert(Math.abs(drawn.x + drawn.width / 2 - photo.x - (center.x / 100) * photo.width) < 0.01);
+          assert(Math.abs(drawn.y + drawn.height / 2 - photo.y - (center.y / 100) * photo.height) < 0.01);
+        } catch (error) {
+          assert.equal((error as Error).message, 'production artwork outside image');
+          count('not drawn');
+        }
     }
   }
   assert.deepEqual(failed, {});
