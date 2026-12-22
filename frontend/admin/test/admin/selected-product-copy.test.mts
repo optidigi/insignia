@@ -136,6 +136,7 @@ function prepare(target: ReturnType<typeof placementProductSchema.parse>) {
     selectedViewIds: ['front'],
     includeMethods: true,
     includePrices: true,
+    defaultSizeName: 'Standard',
   });
   if (copied.kind !== 'copied') throw new Error('Copy should prepare an empty target');
   return copied.product;
@@ -201,6 +202,7 @@ test('independent copied methods do not share mutable translated descriptions wi
     selectedViewIds: ['front'],
     includeMethods: true,
     includePrices: true,
+    defaultSizeName: 'Standard',
   });
   if (copied.kind !== 'copied') throw new Error('Copy expected');
   assert.ok(method.translations?.nl);
@@ -220,6 +222,7 @@ test('independent copy preserves retained production definitions and labels usin
     selectedViewIds: ['front'],
     includeMethods: true,
     includePrices: true,
+    defaultSizeName: 'Standard',
     createId: (kind) => `${kind}-${++next}`,
   });
   assert.equal(result.kind, 'copied');

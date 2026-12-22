@@ -15,6 +15,8 @@ const line = z.strictObject({
   productId: id,
   variantId: id,
   quantity: z.number().int().positive(),
+  /** How many of `quantity` refunds or removals took off the order again; absent for none. */
+  refundedQuantity: z.number().int().positive().optional(),
   unitPriceMinor: minor,
 });
 export const PurchasePlacementSchema = z.strictObject({
@@ -36,7 +38,15 @@ export const PurchaseGroupSchema = z.strictObject({
   index: z.number().int().nonnegative(),
   productId: id,
   configRevisionId: id,
-  variants: z.array(z.strictObject({ variantId: id, quantity: z.number().int().positive() })).max(32),
+  variants: z
+    .array(
+      z.strictObject({
+        variantId: id,
+        quantity: z.number().int().positive(),
+        refundedQuantity: z.number().int().positive().optional(),
+      }),
+    )
+    .max(32),
   placements: z.array(PurchasePlacementSchema).max(32),
   geometry: z.unknown().nullable(),
   presentation: MerchantPresentationSchema.nullable(),

@@ -155,10 +155,10 @@ for (const viewport of viewports) {
     assert.deepEqual((await problems.allInnerTexts()).sort(), [
       'Back · Unnamed placement: Choose at least one method, with a price.',
       'Back · Unnamed placement: Enter a placement name.',
-      'Back: Calibrate this image to define production dimensions. Measure a known width on the garment, such as the chest width.',
       'Back: Choose an image for this view.',
+      'Back: Measure this image so that Insignia knows the print sizes. Use a width you know on the product, such as the chest width.',
       'Front · Right chest: Set a movement area before allowing customers to move artwork.',
-      'Front: Calibrate this image to define production dimensions. Measure a known width on the garment, such as the chest width.',
+      'Front: Measure this image so that Insignia knows the print sizes. Use a width you know on the product, such as the chest width.',
     ]);
     await f.page.locator('s-modal').filter({ hasText: 'Finish setup' }).getByRole('button', { name: 'Cancel' }).click();
     await f.page.locator('s-modal').filter({ hasText: 'Finish setup' }).waitFor({ state: 'detached' });
@@ -224,7 +224,7 @@ test('a movement area being edited is kept when a photo or measurement button is
   await editing.waitFor();
   const buttons = [
     f.page.locator('[data-product-photo-removed]').getByRole('button', { name: 'Choose image', exact: true }),
-    f.page.locator('[data-measurement-needed]').getByRole('button', { name: 'Calibrate image', exact: true }),
+    f.page.locator('[data-measurement-needed]').getByRole('button', { name: 'Measure image', exact: true }),
   ];
   const kept: boolean[] = [];
   for (const button of buttons) {

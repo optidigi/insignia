@@ -66,6 +66,14 @@ export function createPurchaseServices(input: {
     options?: { deferArtworkAuthorization: true },
   ): Promise<PurchaseView> {
     const lines = purchase.bindings.flatMap((b) => b.lines.map(({ lineIndex, ...line }) => line));
+    const refunded = new Map<string, number>();
+    // Not on the list, which shows no counts, nor when the order no longer matches what was recorded: a unit added
+    // later and refunded would then count as one that was recorded.
+    const counted = options?.deferArtworkAuthorization || purchase.observations[0]?.exception ? [] : purchase.refunds;
+    for (const { lineId, quantity } of counted.flatMap((refund) => refund.lines))
+      refunded.set(lineId, (refunded.get(lineId) ?? 0) + quantity);
+    const refundedOf = (line: { orderLineId: string; quantity: number }) =>
+      Math.min(line.quantity, refunded.get(line.orderLineId) ?? 0);
     let presentation: import('@insignia/shopify').OrderPresentation | null = null;
     if (names) presentation = { orderName: names[purchase.orderId] ?? null, lines: [] };
     if (!names && actor.canReadOrders && actor.expiresAtMs > now().getTime()) {
@@ -83,6 +91,10 @@ export function createPurchaseServices(input: {
     for (const binding of purchase.bindings) {
       if (!binding.designPayload) continue;
       const ordered = orderedGroupVariants(binding);
+      const refundedVariants = orderedGroupVariants({
+        ...binding,
+        lines: binding.lines.map((line) => ({ ...line, quantity: refundedOf(line) })),
+      });
       for (const [position, { group: selected }] of binding.designPayload.request.groups.entries()) {
         index++;
         // Ordered lines are the production truth; a design with no ordered line is not shown.
@@ -136,7 +148,12 @@ export function createPurchaseServices(input: {
           index,
           productId: selected.productId,
           configRevisionId: selected.configRevisionId,
-          variants,
+          variants: variants.map((variant) => {
+            const refundedQuantity = refundedVariants?.[position]?.find(
+              ({ variantId }) => variantId === variant.variantId,
+            )?.quantity;
+            return { ...variant, ...(refundedQuantity && { refundedQuantity }) };
+          }),
           placements,
           geometry,
           presentation: presentation.success ? presentation.data : null,
@@ -225,7 +242,7 @@ export function createPurchaseServices(input: {
             const scoped = scopeCustomerArtworkGeometry(
               geometry,
               {
-                variants: group.variants,
+                variants: group.variants.map(({ variantId, quantity }) => ({ variantId, quantity })),
                 design: {
                   placements: group.placements.map((placement) => ({
                     placementId: placement.id,
@@ -248,7 +265,13 @@ export function createPurchaseServices(input: {
       refunds: purchase.refunds,
       lines: lines.map((line) => {
         const label = presentation?.lines.find((item) => item.orderLineId === line.orderLineId);
-        return { ...line, title: label?.title ?? null, variantTitle: label?.variantTitle ?? null };
+        const refundedQuantity = refundedOf(line);
+        return {
+          ...line,
+          ...(refundedQuantity && { refundedQuantity }),
+          title: label?.title ?? null,
+          variantTitle: label?.variantTitle ?? null,
+        };
       }),
       ...(conversions.length && { conversions }),
       groups,

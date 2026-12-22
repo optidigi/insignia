@@ -478,3 +478,28 @@ test('Choose-for-Free confirmation supports keyboard navigation and Escape, and 
   await dialog.waitFor({ state: 'hidden' });
   await opener.and(focused).waitFor();
 });
+
+test('the editor says whether the setup is published at every width, on either tab', { timeout: 40000 }, async (t) => {
+  const f = await fixture(t);
+  await f.open();
+  const status = f.page.locator('.placement-editor').getByText(/^(Draft|Published)$/);
+  const publish = f.page.locator('s-button[slot="primary-action"]').filter({ hasText: /^Publish$/ });
+  for (const width of [390, 700, 1000, 1280]) {
+    await f.page.setViewportSize({ width, height: 844 });
+    assert.deepEqual(await status.filter({ visible: true }).allInnerTexts(), ['Draft'], String(width));
+  }
+  await f.page.setViewportSize({ width: 700, height: 844 });
+  await publish.evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
+  await f.page
+    .locator('s-modal')
+    .filter({ hasText: 'Publish setup' })
+    .getByRole('button', { name: 'Publish', exact: true })
+    .click();
+  await status.filter({ visible: true, hasText: 'Published' }).waitFor();
+  for (const width of [390, 700])
+    for (const tab of ['Settings', 'Views & placements']) {
+      await f.page.setViewportSize({ width, height: 844 });
+      await f.page.getByRole('tab', { name: tab, exact: true }).click();
+      assert.deepEqual(await status.filter({ visible: true }).allInnerTexts(), ['Published'], `${width} ${tab}`);
+    }
+});

@@ -147,7 +147,7 @@ export default function BatchProductionSheets({
       const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = `production-sheets-${count}-orders.pdf`;
+      anchor.download = `${localization.t('exports:batch.fileName', { formattedCount: String(count) })}.pdf`;
       anchor.click();
       anchor.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);

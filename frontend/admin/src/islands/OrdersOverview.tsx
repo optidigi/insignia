@@ -27,6 +27,7 @@ import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson } from '../shared/admin-request';
 import { type ArtworkFilter, artworkStatus, orderMethods, parseArtworkFilter } from '../shared/artwork-status';
 import { isOrderCursorStack, orderCursorTrail, orderDetailHref } from '../shared/orders-return-path';
+import { paymentStatusLabel } from '../shared/payment-status-label.ts';
 import { formatShopDateTime, PurchaseListViewSchema } from '../shared/purchase-presentation.ts';
 import { localizedPurchaseMoney } from '../shared/purchase-view.js';
 import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
@@ -46,28 +47,6 @@ function formatOrderItemCount(quantity: bigint, locale: string, t: ReturnType<ty
 }
 function hidePopover(id: string) {
   document.getElementById(id)?.dispatchEvent(Object.assign(new Event('command'), { command: '--hide' }));
-}
-function paymentStatusLabel(status: string, t: ReturnType<typeof useAdminLocale>['t']): string {
-  switch (status) {
-    case 'PAID':
-      return t('orders:payment.paid');
-    case 'REFUNDED':
-      return t('orders:payment.refunded');
-    case 'PARTIALLY_REFUNDED':
-      return t('orders:payment.partiallyRefunded');
-    case 'PARTIALLY_PAID':
-      return t('orders:payment.partiallyPaid');
-    case 'AUTHORIZED':
-      return t('orders:payment.authorized');
-    case 'VOIDED':
-      return t('orders:payment.voided');
-    case 'PENDING':
-      return t('orders:payment.pending');
-    case 'EXPIRED':
-      return t('orders:payment.expired');
-    default:
-      return t('orders:payment.unknown');
-  }
 }
 
 function artworkStatusLabel(status: ArtworkFilter, t: ReturnType<typeof useAdminLocale>['t']): string {

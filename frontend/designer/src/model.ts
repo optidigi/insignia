@@ -14,6 +14,8 @@ export interface Artwork {
   url: string;
   width: number;
   height: number;
+  /** The image file's own size in pixels, only for a raster image; `width` and `height` may keep just its shape. */
+  pixels?: { width: number; height: number };
   sample?: boolean;
   /** Presentation leases only; the server remains artwork authority. */
   previewExpiresAt?: string;
@@ -174,7 +176,7 @@ export function createProductModel(config: ProductConfig, moneyLocale = config.l
     return range[0] === range[1] ? money(range[0]) : `${money(range[0])}–${money(range[1])}`;
   }
 
-  function minimumPrintPrice(positionId: PositionId): number {
+  function printPriceRange(positionId: PositionId): [number, number] {
     const position = positionFor(positionId);
     const prices = position.dimensions.flatMap((_, size) =>
       position.methodIds.flatMap((method) =>
@@ -184,7 +186,7 @@ export function createProductModel(config: ProductConfig, moneyLocale = config.l
       ),
     );
     if (!prices.length) throw new Error(`No priced print options configured for ${positionId}`);
-    return Math.min(...prices);
+    return [Math.min(...prices), Math.max(...prices)];
   }
 
   function imageFor(colorId: ColorId, viewId: View): string | undefined {
@@ -252,7 +254,7 @@ export function createProductModel(config: ProductConfig, moneyLocale = config.l
     totalPrice,
     basePriceRange,
     moneyRange,
-    minimumPrintPrice,
+    printPriceRange,
     money,
     imageFor,
     initialPrint,

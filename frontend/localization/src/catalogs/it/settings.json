@@ -1,7 +1,7 @@
 {
   "storefrontTest": {
     "region": "Prova del flusso del negozio online",
-    "heading": "Prova il percorso del cliente",
+    "heading": "Prova come cliente",
     "status": {
       "published": "Personalizzazioni pubblicate",
       "unpublished": "Personalizzazioni non pubblicate",
@@ -27,7 +27,7 @@
     },
     "copy": {
       "confirmProduct": "Conferma il prodotto per continuare la prova.",
-      "chooseProduct": "Dopo aver salvato il tema, scegli un prodotto per provare il percorso del cliente.",
+      "chooseProduct": "Dopo aver salvato il tema, scegli un prodotto e provalo come farebbe un cliente.",
       "publishBeforeTesting": "Pubblica le personalizzazioni del prodotto prima di provarle nel tuo negozio.",
       "openFromAdmin": "Apri Insignia da Shopify Admin per scegliere un prodotto da provare.",
       "choosePublishedProductInEditor": "Scegli un prodotto con personalizzazioni pubblicate nell'editor del tema Shopify."
@@ -382,6 +382,8 @@
       "customer_artwork_selectedPreviewFailed": "Impossibile caricare l'anteprima selezionata",
       "customer_artwork_loadingPreviews": "Caricamento delle anteprime",
       "customer_artwork_unavailable": "Non disponibile",
+      "customer_artwork_printQuality": "Avviso sulla qualità di stampa",
+      "customer_artwork_placementMessage": "Nome della posizione prima di un messaggio",
       "customer_artwork_emptyTitle": "Titolo quando non ci sono elementi",
       "customer_artwork_emptyDescription": "Testo quando non ci sono elementi",
       "customer_artwork_addArtwork": "Aggiungi grafica",

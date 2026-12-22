@@ -1,4 +1,5 @@
 import type { PurchaseView } from '@insignia/contracts';
+import { nothingToMake } from './purchase-remaining.ts';
 
 export type ArtworkStatus = 'needed' | 'complete' | 'unavailable';
 export type ArtworkFilter = ArtworkStatus | 'all';
@@ -24,7 +25,8 @@ function artworkUnavailable(purchase: PurchaseView, now = Date.now()): boolean {
   );
 }
 
-/** Merchant availability is separate from the immutable artwork lock/audit state. */
+/** Merchant availability is separate from the immutable artwork lock/audit state. A design with nothing left to make
+ * needs no artwork; list items carry no refund counts, so there it still follows the list query's filter. */
 export function artworkStatus(purchase: PurchaseView, now = Date.now()): ArtworkStatus {
   if (artworkUnavailable(purchase, now)) return 'unavailable';
   return purchase.lines.length > 0 &&
@@ -33,13 +35,14 @@ export function artworkStatus(purchase: PurchaseView, now = Date.now()): Artwork
       (group) =>
         Date.parse(group.payloadExpiresAt) > now &&
         group.placements.length > 0 &&
-        group.placements.every(
-          (placement) =>
-            placement.currentAssetId &&
-            !placement.expired &&
-            placement.currentExpiresAt &&
-            Date.parse(placement.currentExpiresAt) > now,
-        ),
+        (nothingToMake(group.variants) ||
+          group.placements.every(
+            (placement) =>
+              placement.currentAssetId &&
+              !placement.expired &&
+              placement.currentExpiresAt &&
+              Date.parse(placement.currentExpiresAt) > now,
+          )),
     )
     ? 'complete'
     : 'needed';

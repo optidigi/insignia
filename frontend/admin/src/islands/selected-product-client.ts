@@ -112,6 +112,7 @@ const resendSchema = z.object({
   /** #1161: the server is stopping for a deploy; the next one takes the request after this wait. */
   retryAfterMs: z.number().optional(),
 });
+const preparingSchema = z.object({ storePreparingUntil: z.string().optional() });
 const publishSchema = z.discriminatedUnion('kind', [acceptedSchema, resendSchema]);
 // Each resend waits for a new session token; the server makes progress with every one. Counted per
 // run of consecutive `resend` answers: an `accepted` answer in between shows the request is advancing.
@@ -839,6 +840,22 @@ export function createSelectedProductClient(input: {
         draftVersion: config.draftVersion,
         takeOff: true,
       });
+    },
+    /** Until when the store cannot publish this product yet; asking also starts a new store's wait. */
+    preparingUntil: async () => {
+      if (!scope?.canEdit) return null;
+      const answer = preparingSchema.parse(
+        await request(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Idempotency-Key': `${(input.newKey ?? (() => crypto.randomUUID()))()}:prepare`,
+            'X-Insignia-Setup-Authority': scope.authority,
+          },
+          body: jsonBody({ action: 'prepare' }),
+        }),
+      );
+      return answer.storePreparingUntil ?? null;
     },
     save: (setup: SelectedProductSetup) => write(setup, false),
     publish: (setup: SelectedProductSetup) => write(setup, true),

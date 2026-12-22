@@ -1,7 +1,7 @@
 {
   "storefrontTest": {
     "region": "Webshopproduct testen",
-    "heading": "De klantstroom testen",
+    "heading": "Testen als klant",
     "status": {
       "published": "Personalisaties gepubliceerd",
       "unpublished": "Personalisaties niet gepubliceerd",
@@ -27,7 +27,7 @@
     },
     "copy": {
       "confirmProduct": "Bevestig je product om verder te gaan met testen.",
-      "chooseProduct": "Kies een product nadat je je thema hebt opgeslagen om de klantstroom te testen.",
+      "chooseProduct": "Sla je thema op, kies daarna een product en probeer het uit zoals een klant dat doet.",
       "publishBeforeTesting": "Publiceer de personalisaties van dit product voordat je ze in je winkel test.",
       "openFromAdmin": "Open Insignia via Shopify-beheercentrum om een product te kiezen om te testen.",
       "choosePublishedProductInEditor": "Kies een product met gepubliceerde personalisaties in de Shopify-themabewerker."
@@ -116,7 +116,7 @@
     "failedAnnouncement": "Thema-status kon niet worden gecontroleerd.",
     "unsupportedAnnouncement": "Thema-status is niet beschikbaar.",
     "finishedAnnouncement": "Controle van gepubliceerd thema voltooid.",
-    "productTemplatesGuidance": "Schakel de Insignia-storefront-embed één keer in voor automatische plaatsing op ondersteunde producttemplates. Gebruik het optionele personalisatie-appblok voor een specifieke positie.",
+    "productTemplatesGuidance": "Schakel “Insignia storefront” één keer in bij App-embeds om de knop automatisch op ondersteunde producttemplates te plaatsen. Gebruik het optionele personalisatie-appblok voor een specifieke positie.",
     "addCustomizationBlock": "Personalisatieblok toevoegen",
     "unpublishedThemesGuidance": "Open het thema via Onlinewinkel → Thema’s om Insignia toe te voegen. De statussen hier gelden alleen voor het gepubliceerde thema.",
     "compatibilityGuidance": "Automatische plaatsing ondersteunt Horizon en Dawn. Test bij aangepaste thema’s de product- en sneltoevoegknoppen of gebruik het optionele appblok."
@@ -156,7 +156,7 @@
   },
   "themeTask": {
     "title": "Insignia storefront inschakelen",
-    "description": "Deze app-embed voegt de personalisatieknop toe aan personaliseerbare producten en laat klanten hun ontwerpen in de winkelwagen controleren en bewerken.",
+    "description": "Dit thema-onderdeel zet de personalisatieknop op personaliseerbare producten en laat klanten hun ontwerpen in de winkelwagen controleren en bewerken.",
     "checking": "Controleren",
     "enabled": "Ingeschakeld",
     "notEnabled": "Niet ingeschakeld",
@@ -409,6 +409,8 @@
       "customer_artwork_selectedPreviewFailed": "Gekozen voorbeeld kon niet worden geladen",
       "customer_artwork_loadingPreviews": "Voorbeelden laden",
       "customer_artwork_unavailable": "Niet beschikbaar",
+      "customer_artwork_printQuality": "Melding over afdrukkwaliteit",
+      "customer_artwork_placementMessage": "Naam van de plaatsing vóór een melding",
       "customer_artwork_emptyTitle": "Lege titel",
       "customer_artwork_emptyDescription": "Lege beschrijving",
       "customer_artwork_addArtwork": "Ontwerp toevoegen",

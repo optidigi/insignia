@@ -932,7 +932,9 @@ export class InsigniaCartRepair extends HTMLElement {
           reason = cartReviewReason(customized, { currency: context.currency });
         if (controller.signal.aborted || this.abort !== controller) return;
         if (!reason) this.renewFailed = false;
-        const line = customized.find(customizedLineNeedsReview) ?? customized[0];
+        // On a product page the entry opens that product's design, not the newest one in the cart.
+        const onPage = customized.filter((line) => String(line.product_id) === this.getAttribute('page-product-id'));
+        const line = [...onPage, ...customized].find(customizedLineNeedsReview) ?? onPage[0] ?? customized[0];
         if (line) {
           const proxyBase = this.getAttribute('proxy-base') ?? '/apps/insignia';
           // Renew is offered only when the stored session can renew this set; asking never mints a session.
@@ -1223,6 +1225,8 @@ export class InsigniaCartRepair extends HTMLElement {
       renew.type = 'button';
       renew.className = 'button insignia-cart-renew';
       renew.style.marginInlineEnd = '0.5rem';
+      // The two buttons wrap onto two rows in a narrow cart.
+      renew.style.marginBlockEnd = '0.5rem';
       notice.querySelector('p')?.after(renew);
     }
     if (renew) {

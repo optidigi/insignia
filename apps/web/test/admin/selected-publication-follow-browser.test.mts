@@ -102,7 +102,7 @@ test('#436: an unanswered publish shows progress and settles to Published withou
   f.activate();
   await custodyCleared(f.page, 12000);
   await f.modal.waitFor({ state: 'hidden' });
-  await f.page.getByText('Published', { exact: true }).first().waitFor();
+  await f.page.getByText('Published', { exact: true }).filter({ visible: true }).first().waitFor();
   assert.equal(
     f.mutations.filter((entry) => JSON.parse(entry.body).action === 'publish').length,
     0,
@@ -153,7 +153,7 @@ test('#436: a hidden tab catches up as soon as it becomes visible again', { time
   const shown = Date.now();
   await setVisibility(f.page, 'visible');
   await custodyCleared(f.page, 2000);
-  await f.page.getByText('Published', { exact: true }).first().waitFor();
+  await f.page.getByText('Published', { exact: true }).filter({ visible: true }).first().waitFor();
   assert.ok(Date.now() - shown < 2500, 'visible again, the editor reads at once instead of at the next poll');
 });
 

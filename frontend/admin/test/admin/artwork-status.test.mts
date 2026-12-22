@@ -98,6 +98,16 @@ test('missing artwork the merchant can still collect stays needed; usable artwor
   assert.equal(artworkStatus({ ...order('PENDING_ARTWORK', null), lines: [] }, now), 'needed');
 });
 
+test('a design with nothing left to make needs no artwork; the others still do', () => {
+  const purchase = order('PENDING_ARTWORK', { currentAssetId: null, currentExpiresAt: null });
+  const refunded = purchase.groups.map((group) => ({
+    ...group,
+    variants: group.variants.map((variant) => ({ ...variant, refundedQuantity: variant.quantity })),
+  }));
+  assert.equal(artworkStatus({ ...purchase, groups: refunded }, now), 'complete');
+  assert.equal(artworkStatus({ ...purchase, groups: [...refunded, ...purchase.groups] }, now), 'needed');
+});
+
 test('order links keep the three artwork filters and map older state links', () => {
   assert.equal(parseArtworkFilter('unavailable'), 'unavailable');
   assert.equal(parseArtworkFilter('ERASED'), 'unavailable');
