@@ -602,6 +602,11 @@ export default function MerchantHome({
           ) : undefined
         }
       >
+        {panel.items.length > 0 && panel.lookingForOrders && (
+          <s-box paddingInline="base" paddingBlock="small">
+            <s-text color="subdued">{t('orders:empty.stillLooking')}</s-text>
+          </s-box>
+        )}
         {panel.items.length === 0 ? (
           <EmptyState
             heading={t('home:orders.emptyHeading')}
@@ -622,11 +627,6 @@ export default function MerchantHome({
           </EmptyState>
         ) : (
           <ul class="merchant-home__list">
-            {panel.lookingForOrders && (
-              <li class="merchant-home__orders-looking">
-                <s-text color="subdued">{t('orders:empty.stillLooking')}</s-text>
-              </li>
-            )}
             {panel.items.slice(0, 5).map((order, index) => {
               const reference = orderName(order.orderName, order.orderNumber);
               const productNames = order.productTitles.map((title) => title ?? t('home:orders.customizedProduct'));

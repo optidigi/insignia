@@ -61,9 +61,6 @@
 .merchant-home__resource-name {
   min-inline-size: 0;
 }
-.merchant-home__orders-looking {
-  padding: 12px 16px;
-}
 .merchant-home__order {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
