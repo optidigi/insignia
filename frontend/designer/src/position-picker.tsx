@@ -20,7 +20,7 @@ export function PositionPicker({ config, color, usedIds, initialView, onChoose }
   const { t, formatLocale, moneyLocale } = useLocale();
   const [query, setQuery] = useState('');
   const [view, setView] = useState(initialView ?? '');
-  const { imageFor, money, minimumPrintPrice } = createProductModel(config, moneyLocale);
+  const { imageFor, money, printPriceRange } = createProductModel(config, moneyLocale);
   const searchable = config.positions.length > 8;
   const resultsId = useId();
   const resultsRef = useRef<HTMLElement>(null);
@@ -97,9 +97,9 @@ export function PositionPicker({ config, color, usedIds, initialView, onChoose }
                         </>
                       ) : (
                         <>
-                          {t('customer:chrome.fromPrice', {
-                            price: money(minimumPrintPrice(p.id)),
-                          })}
+                          {printPriceRange(p.id)[1] === 0
+                            ? t('customer:chrome.included')
+                            : t('customer:chrome.fromPrice', { price: money(printPriceRange(p.id)[0]) })}
                         </>
                       )}
                     </span>

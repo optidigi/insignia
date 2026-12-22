@@ -129,6 +129,10 @@ export const configSchema = z
           maximumHeight: z.number().positive().max(100).optional(),
           sizeLabels: z.array(label).optional(),
           sizeBounds: sizeBounds.optional(),
+          /** The physical box of each size, where known. */
+          printAreasMm: z
+            .array(z.strictObject({ width: z.number().positive(), height: z.number().positive() }))
+            .optional(),
           price: cents,
           dimensions: z.array(z.number().positive()).min(1),
           sizePrices: z.array(cents).min(1),
@@ -221,6 +225,8 @@ export const configSchema = z
           }
         }
       }
+      if (position.printAreasMm && position.printAreasMm.length !== position.dimensions.length)
+        issue(['positions', index, 'printAreasMm'], 'Provide one physical size per print size.');
       if (position.sizeBounds && position.sizeBounds.length !== position.dimensions.length)
         issue(['positions', index, 'sizeBounds'], 'Provide one footprint per size.');
       if (

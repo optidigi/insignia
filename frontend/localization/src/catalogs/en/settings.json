@@ -380,6 +380,8 @@
       "customer_artwork_selectedPreviewFailed": "Selected preview failed",
       "customer_artwork_loadingPreviews": "Loading previews",
       "customer_artwork_unavailable": "Unavailable",
+      "customer_artwork_printQuality": "Print quality note",
+      "customer_artwork_placementMessage": "Placement name before a message",
       "customer_artwork_emptyTitle": "Empty title",
       "customer_artwork_emptyDescription": "Empty description",
       "customer_artwork_addArtwork": "Add artwork",

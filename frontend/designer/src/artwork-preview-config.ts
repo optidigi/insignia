@@ -1,5 +1,6 @@
 import { placementProductSchema as selectedAuthoringProductSchema, variantPhotoSetupSchema } from '@insignia/contracts';
 import { createAdminTranslator } from '@insignia/ui-localization/admin';
+import { calibratedDimensions } from '@insignia/visualizer/geometry';
 import { z } from 'zod';
 import { configSchema, type ProductConfig } from './config';
 import { designerAlias, designerMethod } from './live-config';
@@ -164,6 +165,24 @@ function movementContainsPlacement(
   );
 }
 
+/** The placement's physical size: from the draft's calibration line, else as saved. Unknown without either. */
+function physicalMm(
+  view: z.infer<typeof viewSchema>,
+  placement: z.infer<typeof placementSchema>,
+): { width: number; height: number } | undefined {
+  const line = view.calibration;
+  const measured =
+    line &&
+    line.imageUrl === view.imageUrl &&
+    line.imageWidth === view.imageWidth &&
+    line.imageHeight === view.imageHeight
+      ? calibratedDimensions(line, placement.rect)
+      : null;
+  const width = (measured?.widthCm ?? Number(placement.widthCm)) * 10;
+  const height = (measured?.heightCm ?? Number(placement.heightCm)) * 10;
+  return width > 0 && height > 0 ? { width, height } : undefined;
+}
+
 /** Adapt an actual editor snapshot into the existing customer designer's option model. */
 export function buildCustomerPreviewConfig(
   input: PlacementProductSnapshot,
@@ -239,6 +258,7 @@ export function buildCustomerPreviewConfig(
               height: placement.movementRect.height * 100,
             }
           : undefined;
+      const area = physicalMm(view, placement);
       positions.push({
         id: designerAlias(placement.id),
         name: placement.name.trim(),
@@ -255,6 +275,14 @@ export function buildCustomerPreviewConfig(
         sizeLabels: placement.sizes.map((size) => size.name.trim()),
         price: 0,
         dimensions: widthFactors,
+        ...(area
+          ? {
+              printAreasMm: widthFactors.map((width, index) => ({
+                width: (area.width * width) / 100,
+                height: (area.height * (heightFactors[index] ?? width)) / 100,
+              })),
+            }
+          : {}),
         sizePrices: widthFactors.map(() => 0),
         methodSizePrices,
         methodIds: eligibleMethodIds,

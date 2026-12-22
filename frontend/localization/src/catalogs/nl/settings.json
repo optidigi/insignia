@@ -409,6 +409,8 @@
       "customer_artwork_selectedPreviewFailed": "Gekozen voorbeeld kon niet worden geladen",
       "customer_artwork_loadingPreviews": "Voorbeelden laden",
       "customer_artwork_unavailable": "Niet beschikbaar",
+      "customer_artwork_printQuality": "Melding over afdrukkwaliteit",
+      "customer_artwork_placementMessage": "Naam van de plaatsing vóór een melding",
       "customer_artwork_emptyTitle": "Lege titel",
       "customer_artwork_emptyDescription": "Lege beschrijving",
       "customer_artwork_addArtwork": "Ontwerp toevoegen",

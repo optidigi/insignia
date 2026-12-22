@@ -52,6 +52,7 @@ import {
   resolvePrintCenter,
 } from './position-geometry';
 import { PositionPicker } from './position-picker';
+import { blurryPlacements } from './print-quality';
 import { QuantityEntry } from './quantity-entry';
 import { quantityLayout } from './quantity-layout';
 import { type DesignerQuoteReview, quoteReviewBreakdown, reviewMoney } from './quote-review';
@@ -390,7 +391,10 @@ function DesignerSession({
     recovery.kind === 'none'
       ? ''
       : recovery.kind === 'removed-position'
-        ? t('customer:recovery.artworkRemoved')
+        ? t('customer:artwork.placementMessage', {
+            positionName: positionFor(recovery.print.id).name,
+            message: t('customer:recovery.artworkRemoved'),
+          })
         : recovery.kind === 'removed-color'
           ? t('customer:recovery.colorItemsRemoved', {
               colorName:
@@ -401,6 +405,7 @@ function DesignerSession({
           : recovery.reason === 'draft-unavailable'
             ? t('customer:recovery.draftUnavailable')
             : t(`customer:recovery.${recovery.reason === 'artwork-restored' ? 'artworkRestored' : 'itemsRestored'}`);
+  const blurry = blurryPlacements(prints, artworks, positionFor);
   const removed = recovery.kind === 'removed-position' ? recovery.print : null;
   const removedColor =
     recovery.kind === 'removed-color'
@@ -932,9 +937,10 @@ function DesignerSession({
             ]
           : [],
       );
-      return prices.length
-        ? t('customer:chrome.fromPrice', { price: money(Math.min(...prices)) })
-        : t('customer:chrome.unavailable');
+      if (!prices.length) return t('customer:chrome.unavailable');
+      return Math.max(...prices) === 0
+        ? t('customer:chrome.included')
+        : t('customer:chrome.fromPrice', { price: money(Math.min(...prices)) });
     }
     const surcharge = methodFor(methodId).surcharge;
     return surcharge > 0 ? `+${money(surcharge)}` : '';
@@ -1718,7 +1724,11 @@ function DesignerSession({
                                   </small>
                                 )}
                               </span>
-                              {!artworkOnly && <span className="print-card-price">+{money(printPrice(p))}</span>}
+                              {!artworkOnly && (
+                                <span className="print-card-price">
+                                  {printPrice(p) ? `+${money(printPrice(p))}` : t('customer:chrome.included')}
+                                </span>
+                              )}
                               <span className="chevron">
                                 {isExpanded ? <IconChevronUp size={20} /> : <IconChevronDown size={20} />}
                               </span>
@@ -1887,6 +1897,9 @@ function DesignerSession({
                                   ))}
                                 </div>
                               </fieldset>
+                            )}
+                            {blurry.some((placement) => placement.id === p.id) && (
+                              <p className="print-quality-note">{t('customer:artwork.printQuality')}</p>
                             )}
                             {pos.methodIds.length === 1 ? (
                               <div className="fixed-method-detail">
@@ -2230,6 +2243,17 @@ function DesignerSession({
           </section>
         </main>
         <LiveMessage event={recovery} text={notice} />
+        {/* Only its own change is said: choosing another size that is still too large stays quiet. */}
+        <LiveMessage
+          text={
+            blurry.length
+              ? t('customer:artwork.placementMessage', {
+                  positionName: blurry.map((placement) => placement.name).join(', '),
+                  message: t('customer:artwork.printQuality'),
+                })
+              : ''
+          }
+        />
         {notice && (
           <div className="toast">
             {recovery.kind === 'message' && recovery.reason === 'draft-unavailable' ? (
