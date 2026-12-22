@@ -331,7 +331,7 @@ An expired set may also be renewed when the buyer is in another country or Marke
 
 The cart notice names the country or currency when the cart's currency isn't the signed one, or when a set without base prices was signed for another country or Market. That also holds at equal prices, because checkout refuses such a set at any price. For a set with base prices it looks only at the price in the cart: if that isn't the signed one, checkout refuses too, and in another country than the signed one the notice names the country as the likely cause. A set whose days are over in every time zone also gets the notice at its signed price, because checkout refuses it.
 
-When the browser shows a page with customized items again as it was left, such as with Back from checkout, the storefront loads the page again, because it still has the old country and prices. It doesn't while the Designer is open or a renewal runs.
+When the browser shows a page with customized items again as it was left, such as with Back from checkout, the storefront reads the cart again. If that shows a reason for review, it loads the page again, because the page may still have the old country. It doesn't while the Designer is open or a renewal runs.
 
 ### 5.5 Key/configuration rollout
 

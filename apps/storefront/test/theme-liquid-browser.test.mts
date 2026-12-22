@@ -644,21 +644,33 @@ async function restoredPage(page: Page) {
   };
 }
 
-test('a page with customized items that Back from checkout restores is loaded again', async (t) => {
+test('a page that Back restores is loaded again only when its customized items need review', async (t) => {
   const html = await renderTheme(t, null);
   const page = await browserFixture(t);
-  let items: ReturnType<typeof reviewLine>[] = [];
-  await page.route('**/cart.js', (route) => route.fulfill({ json: { items } }));
-  const read = page.waitForResponse('**/cart.js');
+  const signed = { ...reviewLine(111), original_price: 1745 };
+  let items = [signed];
+  let failing = false;
+  let reads = 0;
+  await page.route('**/cart.js', (route) => {
+    reads++;
+    return failing ? route.fulfill({ status: 503, json: {} }) : route.fulfill({ json: { items } });
+  });
   await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
-  await read;
+  await page.getByRole('button', { name: 'Edit customized items', exact: true }).waitFor();
   const restore = await restoredPage(page);
-  assert.equal(await restore(), 0, 'nothing customized: the page stays');
+  reads = 0;
+  assert.equal(await restore(), 0, 'the signed prices still hold: the page stays');
+  assert.equal(reads, 1);
+  // In checkout the buyer chose a country with another garment price.
   items = [reviewLine(111)];
-  await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
-  await page.getByRole('button', { name: 'Review customized items', exact: true }).waitFor();
   assert.equal(await restore(false), 0, 'an ordinary page load is no restore');
+  assert.equal(reads, 1);
+  failing = true;
+  assert.equal(await restore(), 0, 'without an answer the page stays');
+  failing = false;
   assert.equal(await restore(), 1);
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('insignia-cart-repair').count(), 0, 'this is the page loaded again');
 });
 
 test('a restored page keeps an open review Designer', async (t) => {

@@ -818,14 +818,9 @@ export class InsigniaCartRepair extends HTMLElement {
   /** This element has read the cart: the page's `cart-clean` hint describes an older cart from then on. */
   private hasRead = false;
   private readonly refresh = () => this.load();
-  /**
-   * A page the browser shows again as it was left, as with Back from checkout, has the old country, prices and Designer:
-   * only loading it again corrects them. An open Designer or a running renewal keeps the page.
-   */
+  /** The browser shows the page again as it was left, as with Back from checkout. */
   private readonly restored = ({ persisted }: PageTransitionEvent) => {
-    if (!persisted || this.renewing || !this.lines.some(isCustomized)) return;
-    if ([...document.querySelectorAll<InsigniaBuyer>('insignia-buyer')].some((buyer) => buyer.inUse)) return;
-    location.reload();
+    if (persisted && this.lines.some(isCustomized)) this.load(true);
   };
   /** Puts keyboard focus back in the cart after a removed line took it away. Loaded once focus enters the cart lines. */
   private cartFocus?: ReturnType<typeof trackCartFocus>;
@@ -875,7 +870,7 @@ export class InsigniaCartRepair extends HTMLElement {
     const navigation = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
     if (!this.hasAttribute('cart-clean') || this.hasRead || navigation?.type === 'back_forward') this.load();
   }
-  private load() {
+  private load(restored = false) {
     // Renewal's own verified cart writes pass through transient states; it reloads when settled.
     if (this.renewing) return;
     this.hasRead = true;
@@ -904,6 +899,15 @@ export class InsigniaCartRepair extends HTMLElement {
           companyBuyer: this.hasAttribute('company-buyer'),
         };
         let reason = cartReviewReason(customized, context);
+        // A restored page can have an old country and Designer, which only loading it again corrects. An open Designer or
+        // a running renewal keeps the page.
+        if (
+          restored &&
+          reason &&
+          !this.renewing &&
+          ![...document.querySelectorAll<InsigniaBuyer>('insignia-buyer')].some((buyer) => buyer.inUse)
+        )
+          return location.reload();
         if (!reason) this.renewFailed = false;
         // On a product page the entry opens that product's design, not the newest one in the cart.
         const onPage = customized.filter((line) => String(line.product_id) === this.getAttribute('page-product-id'));
