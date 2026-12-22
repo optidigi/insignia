@@ -6,6 +6,7 @@ import {
 } from '@insignia/contracts';
 import { z } from 'zod';
 import { authenticatedJson } from '../shared/admin-request.ts';
+import { readChunks, whileMoving } from '../shared/file-transfer.ts';
 import { productNumber } from '../shared/product-number.ts';
 import { StoredPreviewUnreadableError } from '../shared/stored-preview-error.ts';
 
@@ -38,13 +39,13 @@ export function createSelectedProductMedia(
     active();
     return value;
   }
-  async function read(url: string) {
+  async function read(url: string, signal: AbortSignal) {
     active();
     const response = await fetchImpl(url, {
       credentials: 'omit',
       cache: 'no-store',
       redirect: 'error',
-      signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(10000)]),
+      signal,
     });
     active();
     return response;
@@ -70,24 +71,35 @@ export function createSelectedProductMedia(
    * expired URL is refused (403, or a blocked cross-origin answer), which is `'refused'`. Aborts, timeouts and
    * other failures are not a refusal and propagate.
    */
-  async function load(descriptor: Descriptor): Promise<EditorProductImage | 'refused'> {
+  async function load(
+    descriptor: Descriptor,
+    signal: AbortSignal,
+    moved: () => void,
+  ): Promise<EditorProductImage | 'refused'> {
     active();
     if (!descriptor.image.id.startsWith('upload_')) throw new Error('Preview media is unavailable');
     let response: Response;
     try {
-      response = await read(descriptor.previewUrl);
+      response = await read(descriptor.previewUrl, signal);
     } catch (cause) {
       active();
       if (cause instanceof TypeError) return 'refused';
       throw cause;
     }
     if (response.status === 403) return 'refused';
-    const length = Number(response.headers.get('Content-Length') ?? 0);
-    if (!response.ok || !response.headers.get('Content-Type')?.startsWith('image/') || length > 10 * 1024 * 1024)
-      throw new Error('Private preview unavailable');
-    const blob = await response.blob();
+    const type = response.headers.get('Content-Type');
+    if (!response.ok || !response.body || !type?.startsWith('image/')) throw new Error('Private preview unavailable');
+    const chunks: Uint8Array<ArrayBuffer>[] = [];
+    let size = 0;
+    await readChunks(response.body, signal, (chunk) => {
+      moved();
+      size += chunk.byteLength;
+      if (size > 10 * 1024 * 1024) throw new Error('Private preview unavailable');
+      chunks.push(chunk);
+    });
     active();
-    if (!blob.size || blob.size > 10 * 1024 * 1024) throw new Error('Private preview unavailable');
+    if (!size) throw new Error('Private preview unavailable');
+    const blob = new Blob(chunks, { type });
     const url = URL.createObjectURL(blob);
     objectUrls.add(url);
     originals.set(descriptor.image.id, descriptor.image);
@@ -95,22 +107,25 @@ export function createSelectedProductMedia(
     visible.set(image.id, image);
     return image;
   }
+  const loadAll = (descriptors: readonly Descriptor[]) =>
+    whileMoving(lifetime.signal, (signal, moved) =>
+      Promise.all(descriptors.map((descriptor) => load(descriptor, signal, moved))),
+    );
   /** Load descriptors; the refused ones are re-described together in one request and tried once more. */
   async function prepareAll(descriptors: readonly Descriptor[]): Promise<EditorProductImage[]> {
-    const first = await Promise.all(descriptors.map(load));
+    const first = await loadAll(descriptors);
     const refused = descriptors.filter((_, index) => first[index] === 'refused').map((entry) => entry.image.id);
     if (!refused.length) return first as EditorProductImage[];
-    const fresh = new Map((await describe(refused)).map((entry) => [entry.image.id, entry]));
-    return Promise.all(
-      descriptors.map(async (entry, index) => {
-        const done = first[index];
-        if (done !== undefined && done !== 'refused') return done;
-        const replacement = fresh.get(entry.image.id);
-        const second = replacement ? await load(replacement) : 'refused';
-        if (second === 'refused') throw new Error('Private preview unavailable');
-        return second;
-      }),
-    );
+    const fresh = await describe(refused);
+    const second = await loadAll(fresh);
+    return first.map((image, index) => {
+      const loaded =
+        image === 'refused'
+          ? second[fresh.findIndex((entry) => entry.image.id === descriptors[index]?.image.id)]
+          : image;
+      if (!loaded || loaded === 'refused') throw new Error('Private preview unavailable');
+      return loaded;
+    });
   }
   async function prepare(descriptor: Descriptor) {
     const [image] = await prepareAll([descriptor]);
@@ -140,7 +155,7 @@ export function createSelectedProductMedia(
         type: mimeType,
       });
     } else {
-      const source = await read(prepared.url);
+      const source = await read(prepared.url, AbortSignal.any([lifetime.signal, AbortSignal.timeout(10_000)]));
       if (!source.ok) throw new Error('Image preparation unavailable');
       bytes = await source.blob();
     }

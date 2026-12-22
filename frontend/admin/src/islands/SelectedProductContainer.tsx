@@ -1,4 +1,5 @@
 import {
+  MERCHANT_PHOTO_LATE,
   MerchantDraftSchema,
   MerchantPreferencesViewSchema,
   MethodCatalogViewSchema,
@@ -319,7 +320,9 @@ function SelectedProductContainer({
         error &&
         typeof error === 'object' &&
         'status' in error &&
-        (error.status === 401 || error.status === 403)
+        (error.status === 401 || error.status === 403) &&
+        // Only that photo arrived too late; the merchant still has access.
+        !('code' in error && error.code === MERCHANT_PHOTO_LATE)
       ) {
         client.current?.dispose(true);
         denied();
