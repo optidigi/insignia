@@ -74,7 +74,7 @@ test('private artwork uses the Polaris drop zone and keeps verified upload actio
     };
     return r.fulfill({ json: current });
   });
-  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/download`, (r) => {
+  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/download?name=*`, (r) => {
     downloads++;
     return r.fulfill({ json: { url: 'https://private.example/original.svg', expiresAt } });
   });
