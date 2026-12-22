@@ -19,6 +19,7 @@ query CartTransformRunInput {
           }
         }
       }
+      label: attribute(key: "_customized_label") { value }
     }
   }
   localization { country { isoCode } market { id } }

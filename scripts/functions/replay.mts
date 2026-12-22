@@ -21,6 +21,8 @@ import {
 
 /** Shopify's instruction limit for a cart of up to 200 lines. */
 const MAX_INSTRUCTIONS = 11_000_000;
+/** `MAX_LABELLED_LINES` in crates/cart-authorization/src/capacity.rs. */
+const MAX_LABELLED_LINES = 24;
 export type SemanticCase = {
   case: string;
   operations: number;
@@ -40,11 +42,29 @@ export type SemanticEvidence = {
   cases: SemanticCase[];
 };
 function replayTarget(target: Target, runner: string): SemanticEvidence {
-  const records: SemanticCase[] = [];
-  function check(name: string, payload: FunctionInput, expected: number, prices?: string[]) {
+  const records: SemanticCase[] = [],
+    transform = target === 'transform';
+  /** `labels`: per operation, the unsigned text beside the signed reference (`key: value`), or null for none. */
+  function check(
+    name: string,
+    payload: FunctionInput,
+    expected: number,
+    prices?: string[],
+    labels?: (string | null)[],
+  ) {
     const result = invoke(target, payload, runner, join(targetPaths(target).extension, 'target')),
       operations = result.output.operations;
     assert.equal(operations.length, expected, `${target}/${name}`);
+    const actualLabels = transform
+      ? operations.map((value) => {
+          const item = record(array(record(record(value).lineExpand).expandedCartItems)[0]),
+            [reference, label, ...more] = array(item.attributes).map(record);
+          assert.equal(required(reference).key, '_insignia_ref_v3', `${target}/${name}`);
+          assert.equal(more.length, 0, `${target}/${name}`);
+          return label ? `${text(label.key)}: ${text(label.value)}` : null;
+        })
+      : [];
+    assert.deepEqual(actualLabels, labels ?? actualLabels.map(() => null));
     if (prices) {
       const actual = operations.map((value) => {
         const expanded = record(record(value).lineExpand),
@@ -65,7 +85,6 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
   }
   const base = fixture(target),
     other = fixture(target, '33-signed-0-ordinary'),
-    transform = target === 'transform',
     rejected = transform ? 0 : 1;
   const carrierOf = (input: FunctionInput, index: number) => required(required(input.cart.lines[index]).line).value;
   for (const step of transform ? [undefined] : ['CHECKOUT_INTERACTION', 'CHECKOUT_COMPLETION']) {
@@ -154,7 +173,28 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
   else required(cost.subtotalAmount).amount = '25.01';
   check('other-country-other-garment-price', otherPrice, rejected);
   // The heaviest cart a store can have: another country, only Insignia products and the two keys of a rotation.
-  check('32-plus-168-managed', fixture(target, '32-signed-168-managed'), transform ? 32 : 0);
+  // Its signed lines carry the longest label, which so many lines no longer get at checkout.
+  const heaviest = fixture(target, '32-signed-168-managed');
+  check('32-plus-168-managed', heaviest, transform ? 32 : 0);
+  // The most lines that do get one.
+  const labelled = structuredClone(heaviest),
+    ordinary = required(labelled.cart.lines[199]);
+  for (const line of labelled.cart.lines.slice(MAX_LABELLED_LINES, 32))
+    Object.assign(line, structuredClone({ ...ordinary, id: line.id }));
+  check(
+    '24-plus-176-managed-labelled',
+    labelled,
+    transform ? MAX_LABELLED_LINES : 0,
+    undefined,
+    transform ? labelled.cart.lines.slice(0, MAX_LABELLED_LINES).map((line) => required(line.label).value) : undefined,
+  );
+  if (transform) {
+    // The label is only copied: with or without a usable one, the price is the signed price.
+    const named = structuredClone(base);
+    required(named.cart.lines[0]).label = { value: 'Gepersonaliseerd: Voorkant, "Linkerborst"' };
+    required(named.cart.lines[1]).label = { value: '_insignia_ref_v3: x' };
+    check('labels', named, 2, ['30.33', '30.34'], ['Gepersonaliseerd: Voorkant, "Linkerborst"', null]);
+  }
   check(
     '10000-physical-units',
     fixture(target, '10k-physical'),

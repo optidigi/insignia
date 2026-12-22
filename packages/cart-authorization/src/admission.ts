@@ -22,7 +22,11 @@ const maxOperation = {
       {
         merchandiseId: `gid://shopify/ProductVariant/${'9'.repeat(20)}`,
         quantity: 1,
-        attributes: [{ key: REF_ATTRIBUTE, value: 'A'.repeat(REF_V3_CHARS) }],
+        attributes: [
+          { key: REF_ATTRIBUTE, value: 'A'.repeat(REF_V3_CHARS) },
+          // A readable label `K: xxx`: MAX_LABEL_JSON_BYTES in crates/cart-authorization/src/capacity.rs.
+          { key: 'K', value: 'x'.repeat(120 - 'K: '.length) },
+        ],
         price: { adjustment: { fixedPricePerUnit: { amount: '9'.repeat(21) } } },
       },
     ],

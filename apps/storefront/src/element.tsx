@@ -361,6 +361,7 @@ export class InsigniaBuyer extends HTMLElement {
       locale: this.getAttribute('language') || document.documentElement.lang || 'en',
       storeName:
         this.getAttribute('store-name') ?? source.title ?? source.selectedSetup?.product.title ?? 'Customization',
+      lineLabel: this.getAttribute('line-label') || undefined,
       storage: sessionStorage,
       repair: this.hasAttribute('repair'),
       productPageSelection: () => this.productPageSelection(),
@@ -1095,7 +1096,7 @@ export class InsigniaCartRepair extends HTMLElement {
       buyer.addEventListener('insignia-designer-left', () => {
         if (this.entryOutdated) this.load();
       });
-      for (const attribute of ['proxy-base', 'cart-root', 'country', 'market-id', 'company-buyer']) {
+      for (const attribute of ['proxy-base', 'cart-root', 'country', 'market-id', 'company-buyer', 'line-label']) {
         const value = this.getAttribute(attribute);
         if (value) buyer.setAttribute(attribute, value);
       }

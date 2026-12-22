@@ -42,6 +42,6 @@ test('33 lines are refused before the v3 signer is called', async () => {
   );
   assert.equal(called, 0);
 });
-test('transform output bound uses the short v3 child reference', () => {
-  assert.equal(transformOutputUpperBytes(32), 11_312);
+test('transform output bound covers the short v3 child reference and the longest label', () => {
+  assert.equal(transformOutputUpperBytes(32), 15_792);
 });

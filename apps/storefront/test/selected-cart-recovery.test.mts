@@ -87,6 +87,7 @@ function fixture(hooks: Hooks = {}) {
           groups: [
             {
               productId: '111',
+              selection: proposedGroups[0],
               quantity: 1,
               setupMinor: '0',
               customizationUnitMinor: '500',
@@ -206,6 +207,7 @@ test('a cart changed while the accept was in flight re-proposes; the next Add ac
   assert.equal((receipt as CartReceipt).kind, 'applied');
   assert.deepEqual(app.accepted, app.proposed, 'the second Add accepts the fresh proposal, not the cached one');
   assert.equal(app.customized().length, 1);
+  assert.equal(app.customized()[0]?.properties._customized_label, 'Customized: Front');
   assert.equal(app.items.length, 2, 'the ordinary line added meanwhile is kept');
 });
 

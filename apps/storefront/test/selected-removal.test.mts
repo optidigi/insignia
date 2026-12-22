@@ -132,6 +132,7 @@ test('removing one design reviews and preserves its sibling and retries identica
     marketId: '42',
     locale: 'en',
     storeName: 'Store',
+    lineLabel: 'Personalizado',
     storage: {
       getItem: (key) => values.get(key) ?? null,
       setItem: (key, value) => {
@@ -166,6 +167,7 @@ test('removing one design reviews and preserves its sibling and retries identica
           groups: [
             {
               productId: '11',
+              selection: sibling,
               quantity: 1,
               setupMinor: '0',
               customizationUnitMinor: '500',
@@ -231,7 +233,9 @@ test('removing one design reviews and preserves its sibling and retries identica
   assert.equal(quoteCount, 1);
   assert.deepEqual(applied, [sibling]);
   assert.equal(items.find((item) => item.key === 'ordinary')?.quantity, 3);
-  assert.equal(items.find((item) => item.key === 'new-custom')?.quantity, 1);
+  const kept = items.find((item) => item.key === 'new-custom');
+  assert.equal(kept?.quantity, 1);
+  assert.equal(kept?.properties._customized_label, 'Personalizado: Front', 'the re-signed sibling is labelled again');
 });
 
 /** Two owned designs in the cart; `removed` is the one the buyer removes. Every request is counted by route. */

@@ -178,6 +178,40 @@ describe('independent Shopify order reconciliation', () => {
       { key: '_insignia_ref_v3', value: ref },
       { key: '_insignia_line_v3', value: carrier },
     ]);
+    // The readable label is on both lines, in whatever words; the signed ones stay the same.
+    d.fetchImpl.mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            data: {
+              order: {
+                ...order(),
+                lineItems: connection([
+                  {
+                    ...line(),
+                    customAttributes: [
+                      { key: '_insignia_ref_v3', value: ref },
+                      { key: 'Gepersonaliseerd', value: 'Voorkant' },
+                    ],
+                    lineItemGroup: {
+                      ...parent,
+                      customAttributes: [
+                        ...parent.customAttributes,
+                        { key: '_customized_label', value: 'Changed by the shopper' },
+                      ],
+                    },
+                  },
+                ]),
+              },
+            },
+          }),
+        ),
+    );
+    expect((await readShopifyOrder(target, d)).lines[0]?.attributes).toEqual([
+      { key: '_insignia_ref_v3', value: ref },
+      { key: 'Gepersonaliseerd', value: 'Voorkant' },
+      { key: '_insignia_line_v3', value: carrier },
+    ]);
     const otherIndex = Buffer.concat([Buffer.alloc(16, 0x33), Buffer.of(5)]).toString('base64url');
     for (const customAttributes of [
       [],

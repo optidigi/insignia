@@ -13,6 +13,8 @@ export type FunctionLine = Record<string, unknown> & {
   quantity: number;
   /** `_insignia_line_v3` carrier. */
   line: Attribute;
+  /** The unsigned `_customized_label` that only Transform reads. */
+  label?: Attribute;
   /** A leftover `_insignia_member_v2` property; any value makes the cart need review. */
   legacy: Attribute;
   cost: {

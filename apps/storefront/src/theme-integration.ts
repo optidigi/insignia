@@ -11,6 +11,7 @@ const contextAttributes = [
   'language',
   'store-name',
   'trigger-label',
+  'line-label',
   'company-buyer',
 ];
 type HiddenControl = { display: string; priority: string };

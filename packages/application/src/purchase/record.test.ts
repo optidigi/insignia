@@ -78,6 +78,13 @@ describe('isOrdinaryOrder', () => {
   it.each([
     ['no markers and no binding', [line('1', { attributes: [] })], [], true],
     ['other line properties', [line('1', { attributes: [{ key: 'gift_note', value: '_insignia_' }] })], [], true],
+    [
+      // Text for people: without a carrier it says nothing, whoever wrote it.
+      'only a readable label',
+      [line('1', { attributes: [{ key: '_customized_label', value: 'Customized: Front' }] })],
+      [],
+      true,
+    ],
     ['no lines', [], [], true],
     ['a marker on one line', [line('1', { attributes: [] }), line('2')], [], false],
     ['a binding', [line('1', { attributes: [] })], [binding()], false],

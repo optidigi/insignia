@@ -28,6 +28,7 @@ export async function mountLiveDesigner(input: {
   marketId: string;
   locale: string;
   storeName: string;
+  lineLabel?: string;
   repair: boolean;
   storage: Pick<Storage, 'getItem' | 'setItem'>;
   onClose(): void;
