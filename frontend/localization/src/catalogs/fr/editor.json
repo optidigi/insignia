@@ -1065,7 +1065,7 @@
     "realPublish": "Publier",
     "realPublishQuestion": "Publier cette configuration ? Une fois en ligne, les clients pourront personnaliser ce produit dans votre boutique. Les modifications suivantes resteront dans un brouillon jusqu’à leur publication.",
     "realPublishCustomizedOnly": "Une fois en ligne, ce produit ne pourra être acheté que personnalisé.",
-    "realPublishCompanyBuyers": "Les clients qui achètent pour une entreprise (Shopify B2B) ne peuvent pas encore le personnaliser ni l’acheter.",
+    "realPublishCompanyBuyers": "Une entreprise (Shopify B2B) qui a des prix dégressifs ou une règle de quantité pour ce produit ne peut ni le personnaliser ni l’acheter.",
     "realReplacePublishedQuestion": "Remplacer la configuration en ligne par celle-ci ? Une fois en ligne, les clients pourront personnaliser ce produit avec la nouvelle configuration. Les modifications suivantes resteront dans un brouillon jusqu’à leur publication.",
     "realSaveFailed": "Vos modifications n’ont pas pu être confirmées. Réessayez la demande initiale avant d’enregistrer d’autres modifications.",
     "realSaveFailedNothingToRetry": "Vos modifications n’ont pas pu être confirmées et il n’y a rien à réessayer. Recharger le brouillon actuel affiche la version enregistrée et supprime les modifications non enregistrées de cette page.",

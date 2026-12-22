@@ -61,6 +61,7 @@ export function createLiveDesignerPorts(input: {
   cartRoot: string;
   country: string;
   marketId: string;
+  companyLocationId?: string;
   locale: string;
   storeName: string;
   /** What the store's language calls a customized cart line; starts the line's readable label. */
@@ -86,6 +87,7 @@ export function createLiveDesignerPorts(input: {
     productId: input.productId,
     country: input.country,
     marketId: input.marketId || undefined,
+    companyLocationId: input.companyLocationId,
     fetchImpl,
   });
   const shared = sharedBuyerStorage();
@@ -203,6 +205,8 @@ export function createLiveDesignerPorts(input: {
   }
   /** Per product, the placement names behind the groups last sent to the server. */
   const placements = new Map<string, BuyerConfig['placements']>();
+  /** Per variant, the garment price shown for the groups last sent to the server. */
+  const garmentPrices = new Map<string, string | undefined>();
   const withLabels = (accepted: AcceptedCart, proposal: QuoteProposal | undefined) =>
     labelledBuckets(accepted.buckets, proposal, placements, input.lineLabel ?? 'Customized');
   async function refreshGroups(groups: DesiredGroup[], signal?: AbortSignal) {
@@ -245,12 +249,39 @@ export function createLiveDesignerPorts(input: {
             revisionContentHash: config.contentHash,
           };
           placements.set(candidate.productId, config.placements);
+          for (const variant of config.variants) garmentPrices.set(bareVariantId(variant.id), variant.baseUnitMinor);
           const title = config.title ?? config.selectedSetup?.product.title;
           if (title) labels.set(candidate.productId, title);
         }),
       );
     }
     return labels;
+  }
+  async function propose(
+    groups: DesiredGroup[],
+    observed: Awaited<ReturnType<typeof cart.read>>,
+    signal?: AbortSignal,
+  ) {
+    const { companyLocationId: locationId } = input;
+    const chosen = groups.flatMap((group) => group.variants.map((variant) => bareVariantId(variant.variantId)));
+    return api.private<QuoteProposal>(
+      'quote-proposals',
+      {
+        country: input.country,
+        marketId: input.marketId,
+        // The server quotes a company's prices only to a page that was shown them.
+        ...(locationId && {
+          company: { locationId, prices: Object.fromEntries(chosen.map((id) => [id, garmentPrices.get(id)])) },
+        }),
+        groups,
+        capacity: {
+          ordinaryLineCount: observed.ordinary.length,
+          inputBytes: new TextEncoder().encode(JSON.stringify(observed.items)).byteLength,
+        },
+        observedFingerprint: await advisoryFingerprint(observed.fingerprint),
+      },
+      signal,
+    );
   }
   let prepareController: AbortController | undefined;
   async function prepare(request: CartRequest) {
@@ -342,20 +373,7 @@ export function createLiveDesignerPorts(input: {
         const proposing = refreshGroups(groups, signal).then(async (labels) => {
           signal.throwIfAborted();
           assertCartCapacity(groups, observed.cart.ordinary.length);
-          const proposal = await api.private<QuoteProposal>(
-            'quote-proposals',
-            {
-              country: input.country,
-              marketId: input.marketId,
-              groups,
-              capacity: {
-                ordinaryLineCount: observed.cart.ordinary.length,
-                inputBytes: new TextEncoder().encode(JSON.stringify(observed.cart.items)).byteLength,
-              },
-              observedFingerprint: await advisoryFingerprint(observed.cart.fingerprint),
-            },
-            signal,
-          );
+          const proposal = await propose(groups, observed.cart, signal);
           return { labels, proposal, groups };
         });
         quoting = Promise.all([saving, proposing]).then(([, quoted]) => quoted);
@@ -807,16 +825,7 @@ export function createLiveDesignerPorts(input: {
     if (groups.length) {
       // Native cart edits may have taken the retained designs over the limit: named as when adding (#371).
       assertCartCapacity(groups, baseline.ordinary.length);
-      proposal = await api.private<QuoteProposal>('quote-proposals', {
-        country: input.country,
-        marketId: input.marketId,
-        groups,
-        capacity: {
-          ordinaryLineCount: baseline.ordinary.length,
-          inputBytes: new TextEncoder().encode(JSON.stringify(baseline.items)).byteLength,
-        },
-        observedFingerprint: await advisoryFingerprint(baseline.fingerprint),
-      });
+      proposal = await propose(groups, baseline);
       if (
         proposal.currency !== currency ||
         proposal.exponent !== currencyExponent(currency) ||

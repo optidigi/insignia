@@ -1030,7 +1030,7 @@
     "realPublish": "Veröffentlichen",
     "realPublishQuestion": "Diese Einrichtung veröffentlichen? Sobald sie live ist, kann die Kundschaft dieses Produkt in Ihrem Shop anpassen. Spätere Änderungen bleiben bis zur Veröffentlichung im Entwurf.",
     "realPublishCustomizedOnly": "Sobald dieses Produkt live ist, kann es nur personalisiert gekauft werden.",
-    "realPublishCompanyBuyers": "Kunden, die für ein Unternehmen einkaufen (Shopify B2B), können es noch nicht personalisieren oder kaufen.",
+    "realPublishCompanyBuyers": "Ein Unternehmen (Shopify B2B) mit Staffelpreisen oder einer Mengenregel für dieses Produkt kann es nicht personalisieren oder kaufen.",
     "realReplacePublishedQuestion": "Die live geschaltete Einrichtung durch diese ersetzen? Sobald die neue Einrichtung live ist, kann die Kundschaft dieses Produkt damit anpassen. Spätere Änderungen bleiben bis zur Veröffentlichung im Entwurf.",
     "realSaveFailed": "Ihre Änderungen konnten nicht bestätigt werden. Wiederholen Sie die ursprüngliche Anfrage, bevor Sie andere Änderungen speichern.",
     "realSaveFailedNothingToRetry": "Ihre Änderungen konnten nicht bestätigt werden, und es gibt nichts zu wiederholen. Wenn Sie den aktuellen Entwurf neu laden, wird die gespeicherte Version angezeigt und nicht gespeicherte Änderungen auf dieser Seite werden verworfen.",

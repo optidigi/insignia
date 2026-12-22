@@ -161,7 +161,13 @@ test('production quote composition rejects unsupported prices and signs complete
                   __typename: 'ProductVariant',
                   id: `gid://shopify/ProductVariant/${variantId}`,
                   product: { id: `gid://shopify/Product/${productId}` },
-                  contextualPricing: { price: required(prices[request.variables.country]) },
+                  contextualPricing: {
+                    price: required(prices[request.variables.companyLocationId ?? request.variables.country]),
+                    ...(request.variables.companyLocationId && {
+                      quantityRule: { isDefault: true },
+                      quantityPriceBreaks: { nodes: [] },
+                    }),
+                  },
                 },
               ],
             },
@@ -204,7 +210,7 @@ test('production quote composition rejects unsupported prices and signs complete
     },
     // This isolated composition fixture explicitly supplies synthetic readiness.
     readiness: { assertReady: async () => {} },
-    signsBasePrices: false,
+    maxLineFlags: 0,
   };
   const ports = createQuoteAuthorityPorts(composition);
   const request: QuoteRequest = {
@@ -317,7 +323,7 @@ test('production quote composition rejects unsupported prices and signs complete
   }
   // Once the active Functions read it, the garment price of the claimed country is signed too. A claim that is not
   // the live cart's then only passes where every garment costs that same price (`countries` in cart-line-v3.json).
-  const withBase = createQuoteAuthorityPorts({ ...composition, signsBasePrices: true });
+  const withBase = createQuoteAuthorityPorts({ ...composition, maxLineFlags: 1 });
   for (const [country, unitMinor, baseMinor] of [
     ['CA', '501', '500'],
     ['US', '2001', '2000'],
@@ -331,6 +337,21 @@ test('production quote composition rejects unsupported prices and signs complete
     assert.deepEqual([header.flags, header.country, header.marketId], [1, country, '42']);
     assert.deepEqual(records, [{ index: 0, variantId, unitMinor, baseMinor }]);
   }
+  // A company's own price is signed for its location, and only once the active Functions read such a set.
+  prices['gid://shopify/CompanyLocation/5210341642'] = { amount: '15.00', currencyCode: 'USD' };
+  const company = { ...request, companyLocationId: '5210341642' };
+  signatures = 0;
+  saved = null;
+  await assert.rejects(acceptQuote(company, withBase), { code: 'REVIEW_REQUIRED' });
+  assert.equal(signatures, 0);
+  const bought = await acceptQuote(company, createQuoteAuthorityPorts({ ...composition, maxLineFlags: 3 }));
+  const signed = verifyLineSetV3(
+    bought.authorization.members.map((item) => item.carrier),
+    raw,
+  );
+  assert.deepEqual([signed.header.flags, signed.header.country, signed.header.marketId], [3, 'US', '5210341642']);
+  assert.deepEqual(signed.records, [{ index: 0, variantId, unitMinor: '1501', baseMinor: '1500' }]);
+  assert.equal(bought.quote.marketId, '42');
   // A price in another currency than the store's is never signed while Shopify shows no rate for it.
   signatures = 0;
   saved = null;
@@ -354,7 +375,7 @@ test('default artwork composition binds verified guest authority and denies unsc
   };
   const input: Parameters<typeof createQuoteAuthorityPorts>[0] = {
     core: coreFixture({ artwork: { readUsability: async () => [row] } }),
-    signsBasePrices: false,
+    maxLineFlags: 0,
     clock: () => now,
     appId: 'gid://shopify/App/1',
     entitlementPolicy: { policyVersion: 'test', maxAgeMs: 1000, plans: [] },

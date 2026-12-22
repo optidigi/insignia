@@ -1,5 +1,7 @@
 import {
   type AcceptedShopifyApiVersion,
+  BuyerRejectedError,
+  type CatalogCountryContext,
   CREDENTIAL_MARGIN_MS,
   type CurrencyConversion,
   hasControlCharacters,
@@ -15,19 +17,32 @@ export const CONTEXTUAL_PRICING_BATCH_SIZE = 25;
 export const CONTEXTUAL_PRICING_MAX_VARIANTS = 100;
 export const CONTEXTUAL_PRICING_FRESHNESS_MS = 5 * 60 * 1000;
 
-const QUERY = `query InsigniaVariantContext($ids: [ID!]!, $country: CountryCode!) {
+const variantQuery = (
+  variables: string,
+  context: string,
+  fields = '',
+) => `query InsigniaVariantContext($ids: [ID!]!, ${variables}) {
   nodes(ids: $ids) {
     __typename
     id
     ... on ProductVariant {
       product { id }
-      contextualPricing(context: {country: $country}) {
-        price { amount currencyCode }
+      contextualPricing(context: {${context}}) {
+        price { amount currencyCode }${fields}
         ${AUDIT_TRAIL}
       }
     }
   }
 }`;
+const QUERY = variantQuery('$country: CountryCode!', 'country: $country');
+/** A company's own prices, with what would make them depend on the quantity. */
+const COMPANY_QUERY = variantQuery(
+  '$country: CountryCode!, $companyLocationId: ID!',
+  'country: $country, companyLocationId: $companyLocationId',
+  `
+        quantityRule { isDefault }
+        quantityPriceBreaks(first: 1) { nodes { minimumQuantity } }`,
+);
 /** One variant each of the store's first 50 products: a rate shows on any product without a fixed price. */
 const STORE_QUERY = `query InsigniaStoreConversions($country: CountryCode!) {
   products(first: 50) {
@@ -49,7 +64,7 @@ export type VariantContextRequest = {
   installationGeneration: string;
   productId: string;
   variantIds: readonly string[];
-  context: { country: string };
+  context: CatalogCountryContext;
 };
 
 export type VariantContextSnapshot = {
@@ -58,7 +73,7 @@ export type VariantContextSnapshot = {
   productId: string;
   variantId: string;
   productIdVerified: true;
-  context: { country: string };
+  context: CatalogCountryContext;
   amount: string;
   currencyCode: string;
   /** How Shopify converted this price, when its record shows that. */
@@ -108,7 +123,7 @@ export type AdminGraphqlRead = {
   installationGeneration: string;
   apiVersion: typeof CONTEXTUAL_PRICING_API_VERSION;
   query: string;
-  variables: { ids?: readonly string[]; country: string };
+  variables: { ids?: readonly string[]; country: string; companyLocationId?: string };
 };
 
 export interface AdminGraphqlReadTransport {
@@ -147,10 +162,12 @@ export function createShopifyAdminGraphqlReadTransport(config: {
   const now = config.now ?? (() => new Date());
   return {
     async execute(request) {
-      const { ids, country } = request.variables ?? {};
+      const { ids, country, companyLocationId } = request.variables ?? {};
       if (
         request.apiVersion !== CONTEXTUAL_PRICING_API_VERSION ||
-        !(request.query === QUERY ? ids : request.query === STORE_QUERY && !ids)
+        !(request.query === (companyLocationId === undefined ? QUERY : COMPANY_QUERY)
+          ? ids
+          : request.query === STORE_QUERY && !ids && companyLocationId === undefined)
       ) {
         throw new ContextualPricingError('invalid_request');
       }
@@ -163,7 +180,8 @@ export function createShopifyAdminGraphqlReadTransport(config: {
             ids.length > CONTEXTUAL_PRICING_BATCH_SIZE ||
             !ids.every((id) => /^gid:\/\/shopify\/ProductVariant\/[1-9][0-9]*$/.test(id)) ||
             new Set(ids).size !== ids.length)) ||
-        !/^[A-Z]{2}$/.test(country)
+        !/^[A-Z]{2}$/.test(country) ||
+        (companyLocationId !== undefined && !/^gid:\/\/shopify\/CompanyLocation\/[1-9][0-9]*$/.test(companyLocationId))
       )
         throw new ContextualPricingError('invalid_request');
       let credential: AdminCredentialAcquire;
@@ -270,7 +288,8 @@ function assertRequest(input: VariantContextRequest): void {
     !input.variantIds.every((id) => gid('ProductVariant', id)) ||
     new Set(input.variantIds).size !== input.variantIds.length ||
     !input.context ||
-    !/^[A-Z]{2}$/.test(input.context.country)
+    !/^[A-Z]{2}$/.test(input.context.country) ||
+    (input.context.companyLocationId !== undefined && !/^[1-9][0-9]*$/.test(input.context.companyLocationId))
   ) {
     throw new ContextualPricingError('invalid_request');
   }
@@ -292,6 +311,7 @@ function parseNode(
   value: unknown,
   expectedVariantId: string,
   productId: string,
+  company: boolean,
   requestId: string | null,
 ): {
   amount: string;
@@ -309,6 +329,15 @@ function parseNode(
   const contextual = jsonObject(node.contextualPricing);
   const price = jsonObject(contextual?.price);
   if (!price) throw new ContextualPricingError('invalid_provider_shape', requestId);
+  if (company) {
+    const isDefault = jsonObject(contextual?.quantityRule)?.isDefault;
+    const breaks = jsonObject(contextual?.quantityPriceBreaks)?.nodes;
+    if (typeof isDefault !== 'boolean' || !Array.isArray(breaks))
+      throw new ContextualPricingError('invalid_provider_shape', requestId);
+    // The signed unit price holds at any quantity, so neither can be honoured.
+    if (!isDefault || breaks.length > 0)
+      throw new BuyerRejectedError('REVIEW_REQUIRED', 'the company has volume prices or a quantity rule');
+  }
   const amount = price.amount;
   const currencyCode = price.currencyCode;
   if (
@@ -385,13 +414,18 @@ export async function resolveVariantContext(
   assertRequest(input);
   const now = dependencies.now ?? (() => new Date());
   const results: VariantContextSnapshot[] = [];
+  const { country, companyLocationId } = input.context;
   for (let offset = 0; offset < input.variantIds.length; offset += CONTEXTUAL_PRICING_BATCH_SIZE) {
     const ids = input.variantIds.slice(offset, offset + CONTEXTUAL_PRICING_BATCH_SIZE);
     const { data, requestId } = await readData(dependencies, {
       shopId: input.shopId,
       installationGeneration: input.installationGeneration,
-      query: QUERY,
-      variables: { ids, country: input.context.country },
+      ...(companyLocationId === undefined
+        ? { query: QUERY, variables: { ids, country } }
+        : {
+            query: COMPANY_QUERY,
+            variables: { ids, country, companyLocationId: `gid://shopify/CompanyLocation/${companyLocationId}` },
+          }),
     });
     const nodes = data?.nodes;
     if (!Array.isArray(nodes) || nodes.length !== ids.length) {
@@ -407,14 +441,14 @@ export async function resolveVariantContext(
     for (let index = 0; index < ids.length; index++) {
       const variantId = ids[index];
       if (variantId === undefined) throw new ContextualPricingError('invalid_provider_shape', requestId);
-      const price = parseNode(nodes[index], variantId, input.productId, requestId);
+      const price = parseNode(nodes[index], variantId, input.productId, companyLocationId !== undefined, requestId);
       results.push({
         shopId: input.shopId,
         installationGeneration: input.installationGeneration,
         productId: input.productId,
         variantId,
         productIdVerified: true,
-        context: { country: input.context.country },
+        context: { country, ...(companyLocationId !== undefined && { companyLocationId }) },
         ...price,
         sourceApiVersion: CONTEXTUAL_PRICING_API_VERSION,
         observedAt,
@@ -448,6 +482,7 @@ export function assertFreshVariantContext(
     snapshot.productId !== target.productId ||
     snapshot.variantId !== target.variantId ||
     snapshot.context?.country !== target.context.country ||
+    snapshot.context.companyLocationId !== target.context.companyLocationId ||
     snapshot.productIdVerified !== true ||
     !isAcceptedShopifyApiVersion(snapshot.sourceApiVersion) ||
     observedMs > currentMs ||

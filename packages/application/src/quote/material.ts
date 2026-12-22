@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { parseShopifyMinor } from '@insignia/domain';
-import { type AcceptedQuote, marketContext, type QuoteContext } from './accept-quote.js';
+import { type AcceptedQuote, companyContext, marketContext, type QuoteContext } from './accept-quote.js';
 import { canonicalJson } from './canonical-json.js';
 
 /** Material comparison excludes refreshed observation/issuance evidence, never economic or production facts.
@@ -15,6 +15,7 @@ export function quoteMaterial(quote: AcceptedQuote) {
     authorizationEpoch: quote.authorizationEpoch,
     country: quote.country,
     marketId: quote.marketId,
+    ...companyContext(quote),
     shopCurrency: quote.shopCurrency,
     shopTimezone: quote.shopTimezone,
     presentmentCurrency: quote.presentmentCurrency,

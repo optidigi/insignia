@@ -15,6 +15,7 @@ import type { CheckoutOutlook } from './repair-state.ts';
 export async function mountUnavailableDesigner(input: {
   refusal?: DesignerRefusal | 'not-customizable-now';
   cartReview: CartReview;
+  companyLocationId?: string;
   modal?: ReturnType<typeof createDesignerModal>;
   title?: string;
   locale: string;
@@ -36,7 +37,7 @@ export async function mountUnavailableDesigner(input: {
     checkout = checkoutOutlook(
       input.cartReview,
       customized.map(({ key, properties }) => ({ properties, original_price: shown.get(key)?.unitPrice })),
-      currency,
+      { currency, companyLocationId: input.companyLocationId },
     );
   } catch {
     /* Unobserved contents cannot offer removal. */

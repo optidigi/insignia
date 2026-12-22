@@ -590,6 +590,54 @@ test('a buyer who moves to another country or Market renews the same offer there
   assert.equal(f.signings(), 3, 'nothing is signed for a refused renewal');
 });
 
+test("a company buys and renews at its own location's price, and a wrong price tells a guesser nothing", {
+  skip: !connectionString,
+}, async (t) => {
+  const f = await fixture(t, { maxLineFlags: 3 });
+  const locationId = '5210341642';
+  f.amountIn(locationId, '8.00');
+  const propose = (minor: string | undefined, location = locationId) =>
+    f.http('quote-proposals', {
+      ...f.body,
+      company: { locationId: location, prices: minor === undefined ? {} : { 222: minor } },
+    });
+  const proposal = await (await propose('800')).json();
+  assert.equal(proposal.totalMinor, '1800');
+  const accepted = BuyerAcceptedCartSchema.parse(
+    await (
+      await f.http(`quote-proposals/${proposal.proposalId}/accept`, {
+        capability: f.session.capability,
+        hash: proposal.hash,
+        idempotencyKey: randomUUID(),
+      })
+    ).json(),
+  );
+  const renewal = await f.http(`quotes/${accepted.quoteId}/renew`, { ...f.body, idempotencyKey: randomUUID() });
+  assert.equal(renewal.status, 200, await renewal.clone().text());
+  const renewed = BuyerAcceptedCartSchema.parse(await renewal.json());
+  const { rows } = await f.pool.query('SELECT public_key FROM signing_keys WHERE shop_id=$1', [f.shopId]);
+  for (const cart of [accepted, renewed]) {
+    const { header, records } = verifyLineSetV3(
+      cart.buckets.map((bucket) => String(bucket.properties._insignia_line_v3)),
+      rows[0].public_key,
+    );
+    assert.deepEqual([header.flags, header.country, header.marketId], [3, 'NL', locationId]);
+    assert.deepEqual(records, [{ index: 0, variantId: '222', unitMinor: '900', baseMinor: '800' }]);
+  }
+
+  // Shopify answers another location with the normal price: the same refusal as for a wrong or a missing price.
+  const refusals = [await propose('799'), await propose(undefined), await propose('800', '1')];
+  const answers = await Promise.all(refusals.map(async (response) => [response.status, await response.json()]));
+  assert.equal(answers[0]?.[0], 409);
+  assert.equal(answers[0]?.[1].code, 'REVIEW_REQUIRED');
+  assert.doesNotMatch(JSON.stringify(answers), /800|8\.00/);
+  for (const answer of answers) assert.deepEqual(Object.keys(answer[1]), Object.keys(answers[0]?.[1]));
+  // Every guess uses up the session's request limit.
+  let limited = 0;
+  for (let guess = 0; guess < 60 && !limited; guess++) if ((await propose('1')).status === 429) limited = guess;
+  assert.ok(limited > 0);
+});
+
 test('changed authoritative price requires review before signing or immutable acceptance', {
   skip: !connectionString,
 }, async (t) => {

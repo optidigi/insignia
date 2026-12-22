@@ -83,10 +83,16 @@ for (const [name, lines, context, expected] of reasons)
     assert.equal(cartReviewReason(lines, context, TODAY), expected);
   });
 
-test('every customized line of a company buyer needs review, even at its signed price', () => {
-  assert.equal(cartReviewReason([first], { companyBuyer: true }), 'company');
-  assert.equal(cartReviewReason([first], { country: 'XX', companyBuyer: true }), 'company');
-  assert.equal(cartReviewReason([], { companyBuyer: true }), undefined);
+test('a set belongs to the company location it was signed for, or to buyers without one', () => {
+  const company = (validThroughDay = TODAY + 1) => signedSet({ companyLocationId: '77', validThroughDay });
+  const at = (companyLocationId: string) => ({ ...here, companyLocationId });
+  assert.equal(cartReviewReason(company(), at('77'), TODAY), undefined);
+  assert.equal(cartReviewReason(lost(company(TODAY)), at('77'), TODAY), 'expired');
+  // Even at its signed prices, and never `expired`: renewal keeps the set's buyer.
+  assert.equal(cartReviewReason(company(), at('78'), TODAY), 'changed');
+  assert.equal(cartReviewReason(company(TODAY), here, TODAY), 'changed');
+  assert.equal(cartReviewReason([first], at('77'), TODAY), 'changed');
+  assert.equal(cartReviewReason(lost(signedSet({ validThroughDay: TODAY })), at('77'), TODAY), 'changed');
 });
 
 test('only a customized line whose signed price is not shown needs review', () => {
@@ -134,8 +140,8 @@ test('every Insignia line property marks a line as customized, and nothing else 
 });
 
 test('checkout is called certain only when every time zone and price agrees', () => {
-  const outlook = (lines: CartJsLine[], currency = 'EUR') =>
-    checkoutOutlook({ cartReviewReason, signedLine }, lines, currency, TODAY);
+  const outlook = (lines: CartJsLine[], currency = 'EUR', companyLocationId?: string) =>
+    checkoutOutlook({ cartReviewReason, signedLine }, lines, { currency, companyLocationId }, TODAY);
   const based = (context: Parameters<typeof signedSet>[0] = {}) => signedSet({ signsBase: true, ...context });
   assert.equal(outlook(based()), 'accepted');
   assert.equal(outlook([first, second]), 'unknown', 'a set for one country only: this page may be older than the cart');
@@ -146,4 +152,6 @@ test('checkout is called certain only when every time zone and price agrees', ()
   assert.equal(outlook(based().map((line) => ({ ...line, original_price: 900 }))), 'unknown');
   assert.equal(outlook(based(), 'USD'), 'refused');
   assert.equal(outlook([first, second], 'USD'), 'refused');
+  assert.equal(outlook(signedSet({ companyLocationId: '77' }), 'EUR', '77'), 'accepted');
+  assert.equal(outlook(signedSet({ companyLocationId: '77' })), 'unknown');
 });

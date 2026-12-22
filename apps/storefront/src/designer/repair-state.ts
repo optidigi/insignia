@@ -39,7 +39,7 @@ export type RepairState =
    * the cart's customized lines cannot be re-signed here: only observed removal is offered, as the primary action.
    */
   | { cause: 'unsupported-context'; canRemoveAll: boolean }
-  /** The same for a customer who buys for a company (Shopify B2B): Insignia has no company prices (#1228). */
+  /** The same for a company (Shopify B2B) whose price for this product can't be signed, such as a volume price (#1228). */
   | { cause: 'company-buyer'; canRemoveAll: boolean }
   /**
    * The product changed under the open Designer: it was republished, or its price or stock declined the acceptance for

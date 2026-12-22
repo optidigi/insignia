@@ -14,7 +14,7 @@ import {
   type QuoteContext,
   type QuoteRequest,
 } from '@insignia/application';
-import { decodePrefixV3 } from '@insignia/cart-authorization';
+import { COMPANY_FLAGS_V3, decodePrefixV3 } from '@insignia/cart-authorization';
 import type { PurchaseListQuery } from '@insignia/contracts';
 import { normalizeCustomizationGroups, type PublishedConfig } from '@insignia/domain';
 import { type Kysely, sql } from 'kysely';
@@ -159,9 +159,12 @@ function bounded(value: unknown, max = 1048576) {
   return text;
 }
 /** Where the set of a stored v3 prefix is valid. */
-function signedContext(prefix: string): QuoteContext {
-  const { country, marketId } = decodePrefixV3(prefix).header;
-  return { country, marketId };
+function signedContext(prefix: string, quote: AcceptedQuote): QuoteContext {
+  const { flags, country, marketId } = decodePrefixV3(prefix).header;
+  // A company's set names its location where another set names the Market.
+  return flags === COMPANY_FLAGS_V3
+    ? { country, marketId: quote.marketId, companyLocationId: marketId }
+    : { country, marketId };
 }
 function economics({ quote, evidence, context }: PurchaseBinding) {
   const { country, marketId } = context ?? quote;
@@ -989,7 +992,9 @@ export function createPurchaseRepository(db: Kysely<Database>) {
         // Only a renewal (`issued_at`) can be for another country or Market than its quote. The stored prefix is
         // immutable and signed, so it is the record of where. v2 sets were never renewed for another one.
         ...(result.issued_at &&
-          !isWholeQuoteV2(result.envelope_carrier) && { context: signedContext(result.envelope_carrier) }),
+          !isWholeQuoteV2(result.envelope_carrier) && {
+            context: signedContext(result.envelope_carrier, result.quote_value),
+          }),
         publicKey: new Uint8Array(result.public_key),
         keyRevokedAt: result.revoked_at?.toISOString() ?? null,
         installationWindow: {

@@ -277,7 +277,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
           },
           credentials,
           maxObservationAgeMs: 30000,
-          signsBasePrices: true,
+          maxLineFlags: 1,
           expectedFunctions: { appKey: build.appClientId },
           artifactPorts: {
             expectedBuild: {

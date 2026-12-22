@@ -11,6 +11,7 @@ import {
 } from '@insignia/domain';
 import {
   type CatalogContextPort,
+  type CatalogCountryContext,
   type CatalogVariantContextSnapshot,
   resolveFreshCatalogContext,
 } from '../pricing/catalog-context.js';
@@ -71,6 +72,8 @@ export type QuoteRequest = {
   idempotencyKey: string;
   country: string;
   marketId: string;
+  /** The numeric Shopify B2B location of a company buyer, as claimed: checkout sells the set only there. */
+  companyLocationId?: string;
   groups: readonly { group: CustomizationGroup; sellingPlanId?: string | null }[];
   capacity: { ordinaryLineCount: number; inputBytes: number };
 };
@@ -96,6 +99,8 @@ export type AcceptedQuote = {
   validThroughDay: number;
   country: string;
   marketId: string;
+  /** Present when a company bought at its own prices. */
+  companyLocationId?: string;
   shopCurrency: string;
   shopTimezone: string;
   presentmentCurrency: string;
@@ -208,8 +213,15 @@ export type QuoteIssuanceWindow = {
 };
 
 /** Where the prices of a set were read. In another country or Market both Functions refuse a set without signed base
- * prices; one with them passes there only while every garment costs the same (docs/architecture/CART-LINE-V3.md). */
-export type QuoteContext = { country: string; marketId: string };
+ * prices; one with them passes there only while every garment costs the same, and a company's only at its own location
+ * (docs/architecture/CART-LINE-V3.md). */
+export type QuoteContext = { country: string; marketId: string; companyLocationId?: string };
+export const companyContext = ({ companyLocationId }: { companyLocationId?: string }) =>
+  companyLocationId === undefined ? {} : { companyLocationId };
+const catalogCountry = (request: QuoteRequest): CatalogCountryContext => ({
+  country: request.country,
+  ...companyContext(request),
+});
 export const marketContext = ({ country, marketId }: QuoteContext) => `${country}:${marketId}`;
 
 export interface CartAuthorizationPort {
@@ -485,6 +497,7 @@ function validatedRequest(
     request.idempotencyKey.length > 128 ||
     typeof request.country !== 'string' ||
     !/^[A-Z]{2}$/.test(request.country) ||
+    (request.companyLocationId !== undefined && !/^[1-9][0-9]{0,18}$/.test(request.companyLocationId)) ||
     !Array.isArray(request.groups) ||
     request.groups.length === 0
   )
@@ -615,7 +628,7 @@ export async function assertCurrentAtSigning(
         installationGeneration: request.installationGeneration,
         productId: product,
         variantIds: snapshots.map((snapshot) => snapshot.variantId),
-        context: { country: request.country },
+        context: catalogCountry(request),
       },
       clock,
     );
@@ -652,7 +665,7 @@ async function freshCatalog(request: QuoteRequest, ports: QuoteAuthorityPorts, p
                   .flatMap(({ group }) => group.variants.map((variant) => variant.variantId)),
               ),
             ],
-            context: { country: request.country },
+            context: catalogCountry(request),
           },
           ports.clock,
         ),
@@ -812,6 +825,7 @@ async function prepareValidatedQuote(
     validThroughDay: day.ordinal + 2,
     country: request.country,
     marketId,
+    ...companyContext(request),
     shopCurrency: shop.currency,
     shopTimezone: shop.timezone,
     presentmentCurrency: presentment,

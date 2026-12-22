@@ -225,17 +225,20 @@ export function lineCarriers(
     validThroughDay?: number;
     /** Sign the base prices too; these lines have no surcharge, so the base is the unit price. */
     signsBase?: boolean;
+    /** A set for this company location, which always signs the base prices. */
+    companyLocationId?: string;
   } = {},
 ): { prefix: string; carriers: string[] } {
+  const flags = context.companyLocationId ? 3 : context.signsBase ? 1 : 0;
   const records = lines.map((line, index) => ({
     index,
     variantId: line.variantId,
     unitMinor: line.unitMinor,
-    ...(context.signsBase ? { baseMinor: line.unitMinor } : {}),
+    ...(flags ? { baseMinor: line.unitMinor } : {}),
   }));
   const set = (context.set ?? 1).toString(16).padStart(8, '0');
   const header = encodeHeaderV3({
-    flags: context.signsBase ? 1 : 0,
+    flags,
     keyId: 7,
     generationHex: '11111111111141118111111111111111',
     epoch: 4,
@@ -245,7 +248,7 @@ export function lineCarriers(
     currency: context.currency ?? 'EUR',
     exponent: context.exponent ?? 2,
     country: context.country ?? 'DE',
-    marketId: context.marketId ?? '42',
+    marketId: context.companyLocationId ?? context.marketId ?? '42',
     validThroughDay: context.validThroughDay ?? 20802,
     rootHex: merkleRootV3(records).toString('hex'),
   });

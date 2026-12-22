@@ -1,7 +1,11 @@
 import { isAcceptedShopifyApiVersion } from '../shopify/api-version.js';
 
 /** Application-facing catalog pricing authority, independent of provider transport. */
-export type CatalogCountryContext = { country: string };
+export type CatalogCountryContext = {
+  country: string;
+  /** The Shopify B2B location a company buys for: its own prices. Shopify answers an unknown one with the normal prices. */
+  companyLocationId?: string;
+};
 
 export type CatalogContextRequest = {
   shopId: string;
@@ -100,6 +104,7 @@ export async function resolveFreshCatalogContext(
       snapshot.productId !== input.productId ||
       snapshot.productIdVerified !== true ||
       snapshot.context.country !== input.context.country ||
+      snapshot.context.companyLocationId !== input.context.companyLocationId ||
       !input.variantIds.includes(snapshot.variantId)
     )
       throw new CatalogContextUnavailable('wrong_identity');

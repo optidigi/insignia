@@ -4,6 +4,7 @@ import type { GeometryV1 } from '@insignia/visualizer/geometry';
 import { createArtworkUpload } from '../../web/src/islands/artwork-upload.ts';
 import type { DesiredGroup } from '../src/buyer.ts';
 import { createBuyerApi, replaceGroup } from '../src/buyer.ts';
+import { shirtConfig } from './buyer-configs.mts';
 import { jsonRecord, record, requestUrl, required } from './support.mts';
 
 /** One tab's view of the browser-wide store: a distinct object over the same entries. */
@@ -463,6 +464,49 @@ test('browser rejects malformed successful responses and validates geometry befo
     fetchImpl: async () => Response.json({ ready: true }),
   });
   await assert.rejects(malformed.config(), /Customization response unavailable/);
+});
+test('a company sees the garment prices of its own Shopify session, or is refused', async () => {
+  const requests: string[] = [];
+  const read = async (variant: object, { currency = 'EUR', handle = 'shirt' as string | null } = {}) => {
+    const config = await createBuyerApi({
+      proxyBase: '/nl/apps/insignia',
+      productId: '111',
+      country: 'NL',
+      companyLocationId: '77',
+      fetchImpl: async (url) => {
+        requests.push(String(url));
+        return Response.json(
+          String(url).includes('/products/')
+            ? { title: 'Shirt', variants: [{ id: 101, title: 'S', ...variant }] }
+            : {
+                ...shirtConfig,
+                shopCurrency: currency,
+                ...(handle && { handle }),
+              },
+        );
+      },
+    }).config();
+    return config.variants[0]?.baseUnitMinor;
+  };
+  const rule = { min: 1, max: null, increment: 1 };
+  assert.equal(await read({ price: 54000, quantity_rule: rule, quantity_price_breaks: [] }), '54000');
+  assert.deepEqual(requests, [
+    '/nl/apps/insignia/v1/config?productId=111&country=NL&company=1',
+    '/nl/products/shirt.js',
+  ]);
+  // Shopify gives hundredths in every currency.
+  assert.equal(await read({ price: 150000 }, { currency: 'JPY' }), '1500');
+  assert.equal(await read({ price: 150 }, { currency: 'KWD' }), '1500');
+  for (const refused of [
+    { price: 54000, quantity_rule: { ...rule, min: 5 } },
+    { price: 54000, quantity_rule: { ...rule, max: 10 } },
+    { price: 54000, quantity_rule: { ...rule, increment: 5 } },
+    { price: 54000, quantity_price_breaks: [{ minimum_quantity: 10, price: 50000 }] },
+    { price: 54000, id: 102 },
+  ])
+    await assert.rejects(read(refused), { code: 'COMPANY_BUYER' });
+  // A server whose checkout can't sell at company prices names no handle.
+  await assert.rejects(read({ price: 54000 }, { handle: null }), { code: 'COMPANY_BUYER' });
 });
 test('numeric buyer variants select existing GID-specific preview images and geometry overrides', async () => {
   const { normalizeBuyerGeometry } = await import('../src/buyer.ts');

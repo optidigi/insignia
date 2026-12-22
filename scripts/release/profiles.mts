@@ -42,13 +42,26 @@ const targetModules = (transform: string, validation: string) => ({
   },
 });
 /** The Wasm the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI Functions suite) fails
- * when the rebuilt Wasm differs. Change it only with a reviewed new build. This one reads header flag 1: a set that signs
- * each garment's own price also checks out in another country at equal prices (#1237, docs/architecture/CART-LINE-V3.md).
- * Its Transform also copies a line's readable label, with a new input query. Merged as ec2dcfc3 (#1247); Staging 18 is
- * the first release that ships it. */
+ * when the rebuilt Wasm differs. Change it only with a reviewed new build. This one reads header flags 3: a set signed at
+ * a company's own garment prices, for its Shopify location only (#1228, docs/architecture/CART-LINE-V3.md). Both input
+ * queries ask for that location. No app version runs it yet, so it names no source commit. */
 export const CURRENT_FUNCTION_BUILD = {
-  sourceCommit: 'ec2dcfc3705a5641e91975152cbe4e542a9bcdbc',
   /** Its extensions' `api_version`. */
+  apiVersion: '2026-10' as const,
+  transform: {
+    inputQuerySha256: 'b2839750c8c3c5eb324abe77b89a276aea0f96d852e09d2b8e6be5d79f1e3520',
+    wasmSha256: '7de5d01396fb2edb76c24784893351e1ecd5ef1c905d7c055fefa489ba9229e6',
+  },
+  validation: {
+    inputQuerySha256: 'a2adb4d16d6be035cec3bf3f3891274660210e3492093af13bff3ae3dd91f208',
+    wasmSha256: 'c5268fe5dd4aa25375e5b6db5a00eb0dca3deeb654aef0b698b64ca0aa20dbba',
+  },
+};
+/** Reads header flag 1: a set that signs each garment's own price also checks out in another country at equal prices
+ * (#1237). Its Transform also copies a line's readable label. Merged as ec2dcfc3 (#1247); Staging 18 is the first release
+ * that ships it. */
+const BASE_PRICE_BUILD = {
+  sourceCommit: 'ec2dcfc3705a5641e91975152cbe4e542a9bcdbc',
   apiVersion: '2026-10' as const,
   transform: {
     inputQuerySha256: 'a8f7773d7d36eb9da82f00a779c66c5b671d738e39af9dcb0a731d59f1f645bb',
@@ -99,7 +112,7 @@ const functionBuilds = [
   {
     app: SHOPIFY_APPS.staging,
     functions: {
-      ...CURRENT_FUNCTION_BUILD,
+      ...BASE_PRICE_BUILD,
       targetModules: targetModules('2cd55e55-6f43-4c67-872b-af38b866ba41', '4612a500-669b-455a-95a8-4fa2224536a8'),
     },
   },

@@ -7,6 +7,7 @@ import {
   BuyerAcceptanceDeclinedError,
   BuyerRejectedError,
   type CurrencyConversion,
+  companyContext,
   localDay,
   materialHash,
   normalizeMarketId,
@@ -33,6 +34,7 @@ import {
   BuyerDesiredGroupsSchema,
   type BuyerDraftGroup,
   BuyerDraftGroupSchema,
+  type BuyerProposalRequest,
   PublishedConfigSchema,
 } from '@insignia/contracts';
 import { type BuyerScope, BuyerStateError, type DurableCore, sha256CanonicalJson } from '@insignia/database';
@@ -69,6 +71,8 @@ type GuestAuthority = ReturnType<typeof createArtworkGuestAuthority>;
 const PROPOSAL_TTL_MS = 300000;
 /** Buyers count as active (release evidence kept warm) for five minutes after a proposal (owner, 11 Nov 2026). */
 const RELEASE_ACTIVITY_MS = 300_000;
+/** A renewal names no company: its location comes from the accepted quote. */
+type BuyerProposal = BuyerDesired & Pick<BuyerProposalRequest, 'company'>;
 type Bucket = { variantId: string; quantity: number; properties: Record<string, string> };
 /**
  * Eligibility reads (cache misses) in flight across all requests of this process. The buyer pool has ten
@@ -177,6 +181,8 @@ export function createBuyerServices(input: {
     context?: { country: string },
   ): Promise<{
     title?: string;
+    /** Only when checkout can sell at a company's own prices. */
+    handle?: string;
     currency?: string;
     variants: {
       id: string;
@@ -226,12 +232,13 @@ export function createBuyerServices(input: {
     if (!value || !/^[a-f0-9]{64}$/.test(value)) throw new Error('Resource authority missing');
     return value;
   };
-  const requestFor = (scope: BuyerScope, body: BuyerDesired, key: string): QuoteRequest => ({
+  const requestFor = (scope: BuyerScope, body: BuyerProposal, key: string): QuoteRequest => ({
     shopId: scope.shopId,
     installationGeneration: scope.installationGeneration,
     idempotencyKey: key,
     country: body.country,
     marketId: body.marketId,
+    ...companyContext({ companyLocationId: body.company?.locationId }),
     capacity: body.capacity,
     groups: body.groups.map((group) => ({
       group: { ...group, version: 'm2-customization-group-v1', shopId: scope.shopId },
@@ -653,6 +660,9 @@ export function createBuyerServices(input: {
         ...editable,
         version: 'm7-config-v1',
         productId: scope.productId,
+        // Where the storefront reads a company's own garment prices, in the company's own session. Only on request: a page
+        // from before company prices refuses a config with a field it doesn't know.
+        ...(params.has('company') && catalog.handle !== undefined && { handle: catalog.handle }),
         revisionId: config.revisionId,
         contentHash: config.revisionContentHash,
         methods: config.methods.map((v) => ({ id: v.id, label: label('methods', v.id) })),
@@ -773,7 +783,7 @@ export function createBuyerServices(input: {
         now: clock(),
       });
     },
-    async propose(scope: BuyerScope, body: BuyerDesired) {
+    async propose(scope: BuyerScope, body: BuyerProposal) {
       const id = randomUUID(),
         ports = checkedPorts(scope, body.groups, body.country),
         request = requestFor(scope, body, id);
@@ -805,6 +815,15 @@ export function createBuyerServices(input: {
       if (prepared.status === 'rejected') throw prepared.reason;
       const candidate = prepared.value,
         hash = materialHash(candidate.quote);
+      // Whoever cannot see a company's prices learns nothing here: not the price, nor why the offer is refused.
+      const { company } = body;
+      if (
+        company &&
+        candidate.quote.economics.groups.some((group) =>
+          group.variants.some((variant) => company.prices[variant.variantId] !== variant.contextualBaseMinor),
+        )
+      )
+        return review();
       const retainPrivateUntil = await proposalStage('private-retention', () => privateUntil(scope, body.groups));
       const expiresAt = new Date(Math.min(+clock() + PROPOSAL_TTL_MS, +retainPrivateUntil));
       await proposalStage('persistence', () =>

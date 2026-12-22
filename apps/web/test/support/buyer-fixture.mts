@@ -52,6 +52,8 @@ export async function fixture(
     artworkRetentionDays?: number;
     /** The shop's IANA time zone as the provider reports it; UTC by default. */
     timezone?: string;
+    /** What the active Functions read; 0 by default. */
+    maxLineFlags?: 0 | 1 | 3;
   } = {},
 ) {
   const isolated = options.isolated ? await isolatedDatabase('buyer_cleanup') : undefined;
@@ -180,12 +182,12 @@ export async function fixture(
     catalogUnavailable = false,
     available: boolean | (() => boolean | Promise<boolean>) = true;
   type CatalogAnswer = Awaited<ReturnType<QuoteAuthorityPorts['catalog']['resolveVariantContext']>>[number];
-  /** Shopify's price in a country that differs from `amount` in euros. */
+  /** Shopify's price in a country, or at a company location, that differs from `amount` in euros. */
   const abroad = new Map<string, Partial<CatalogAnswer>>();
   /** The catalog answers for the country and Market it was asked about. */
   const answerIn = (context: CatalogAnswer['context']): Partial<CatalogAnswer> => ({
     context,
-    ...abroad.get(context.country),
+    ...abroad.get(context.companyLocationId ?? context.country),
   });
   const createGuest = () =>
     createArtworkGuestAuthority({
@@ -199,7 +201,7 @@ export async function fixture(
   function ports(scope: ArtworkScope): QuoteAuthorityPorts {
     const value = createQuoteAuthorityPorts({
       core,
-      signsBasePrices: false,
+      maxLineFlags: options.maxLineFlags ?? 0,
       appId: 'synthetic',
       entitlementPolicy: { policyVersion: 'synthetic-unused', maxAgeMs: 60000, plans: [] },
       readSubscription: async () => {

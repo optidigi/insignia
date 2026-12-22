@@ -259,8 +259,10 @@ test('Back and Close both leave the explanation for a company buyer, on the prod
   timeout: BROWSER_TEST_TIMEOUT_MS,
 }, async (t) => {
   const { page, origin } = await fixture(t, chromium);
-  const reason = "Customization isn't available when you buy for a company. We didn't change your cart.";
-  await renderTheme(page, 'company-buyer="true"');
+  // The configuration names no handle, so checkout can't sell at a company's prices.
+  const reason =
+    "This product can't be customized for your company, for example because it has volume prices or a quantity rule. We didn't change your cart.";
+  await renderTheme(page, 'company-location="77"');
   for (const way of ['Back', 'Close'] as const) {
     await trigger(page).click();
     await page.getByText(reason, { exact: true }).waitFor();
@@ -270,7 +272,7 @@ test('Back and Close both leave the explanation for a company buyer, on the prod
     await assertPageRestored(page);
   }
   await page.goto(`${origin}/?cart`);
-  await renderTheme(page, 'repair company-buyer="true"');
+  await renderTheme(page, 'repair company-location="77"');
   for (const way of ['Back', 'Close'] as const) {
     await open(page);
     await designer(page).getByText(reason, { exact: true }).waitFor();

@@ -11,10 +11,10 @@ export type CartReview = { cartReviewReason: typeof cartReviewReason; signedLine
 export function checkoutOutlook(
   review: CartReview,
   lines: CartJsLine[],
-  currency: string,
+  context: { currency: string; companyLocationId?: string },
   utcDay = Math.floor(Date.now() / 86400000),
 ): CheckoutOutlook {
-  const reason = review.cartReviewReason(lines, { currency }, utcDay);
+  const reason = review.cartReviewReason(lines, context, utcDay);
   const signed = lines.map(review.signedLine);
   if (reason === 'context' || signed.some((line) => line && line.validThroughDay < utcDay - 1)) return 'refused';
   const certain = signed.every((line) => line?.signsBase && line.validThroughDay > utcDay);

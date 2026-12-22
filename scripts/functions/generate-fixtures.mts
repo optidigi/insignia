@@ -10,7 +10,16 @@ import {
   type LineRecordV3,
 } from '../../packages/cart-authorization/src/line-v3.ts';
 import type { AuthorizationSigner } from '../../packages/cart-authorization/src/whole-quote.ts';
-import { buyerOf, compact, type FunctionInput, type FunctionLine, money, ROOT, TARGETS, type Target } from './runtime.mts';
+import {
+  buyerOf,
+  compact,
+  type FunctionInput,
+  type FunctionLine,
+  money,
+  ROOT,
+  TARGETS,
+  type Target,
+} from './runtime.mts';
 
 // Never use these synthetic seeds for runtime keys.
 const syntheticKey = (seed: number) =>

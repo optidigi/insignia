@@ -28,8 +28,12 @@ const retained = (entries: number, quantity = 1): DesiredGroup => ({
   variants: Array.from({ length: entries }, (_, index) => ({ variantId: String(900 + index), quantity })),
 });
 
-function fixture(cartGroups: DesiredGroup[], options: { ordinary?: number; proposalError?: unknown } = {}) {
+function fixture(
+  cartGroups: DesiredGroup[],
+  options: { ordinary?: number; proposalError?: unknown; company?: boolean } = {},
+) {
   const routes: string[] = [];
+  const proposals: Record<string, unknown>[] = [];
   const values = new Map<string, string>();
   const carrier = lineCarriers([{ variantId: '900', unitMinor: '1500' }]).carriers[0] ?? '';
   const items = cartGroups.length
@@ -44,6 +48,7 @@ function fixture(cartGroups: DesiredGroup[], options: { ordinary?: number; propo
     cartRoot: '/',
     country: 'US',
     marketId: '42',
+    ...(options.company && { companyLocationId: '77' }),
     locale: 'en',
     storeName: 'Store',
     storage: { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => void values.set(key, value) },
@@ -56,10 +61,13 @@ function fixture(cartGroups: DesiredGroup[], options: { ordinary?: number; propo
           sessionId: '11111111-1111-4111-8111-111111111111',
           expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
         });
-      if (path.endsWith('/config')) return Response.json(source);
+      if (path.endsWith('/config')) return Response.json({ ...source, handle: 'shirt' });
+      if (path === '/products/shirt.js')
+        return Response.json({ variants: source.variants.map(({ id }) => ({ id: Number(id), price: 900 })) });
       if (path.endsWith('/cart-state')) return Response.json({ groups: cartGroups, repairRequired: false });
       if (/\/designs\/[^/]+$/.test(path))
         return Response.json({ id: path.split('/').at(-1), version: 1, value: JSON.parse(String(init.body)).group });
+      if (path.endsWith('/quote-proposals')) proposals.push(JSON.parse(String(init.body)));
       if (path.endsWith('/quote-proposals') && options.proposalError)
         return Response.json(options.proposalError, { status: 422 });
       if (path.endsWith('/quote-proposals'))
@@ -86,7 +94,7 @@ function fixture(cartGroups: DesiredGroup[], options: { ordinary?: number; propo
       return Response.json({ items, attributes: {}, currency: 'USD' });
     },
   });
-  return { live, routes };
+  return { live, routes, proposals };
 }
 const request = (variants: { variantId: string; quantity: number }[]): CartRequest => ({
   requestId: 'request',
@@ -165,4 +173,13 @@ test('more than 200 cart lines in total is reported as its own cart limit, befor
     code: 'CAPACITY_EXCEEDED',
     cartLines: true,
   });
+});
+
+test('a proposal names the company location and the garment prices the page showed for it', async () => {
+  const shopper = fixture([]);
+  await shopper.live.ports.review!.prepare(request([{ variantId: '101', quantity: 1 }]));
+  assert.equal('company' in (shopper.proposals[0] ?? {}), false);
+  const company = fixture([], { company: true });
+  await company.live.ports.review!.prepare(request([{ variantId: '101', quantity: 1 }]));
+  assert.deepEqual(company.proposals[0]?.company, { locationId: '77', prices: { '101': '1000' } });
 });
