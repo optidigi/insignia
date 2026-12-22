@@ -213,44 +213,48 @@ CREATE TRIGGER erase_ended_order_attachment AFTER UPDATE OF asset_id ON public.p
 
 -- Three functions change in one expression each: a product photo of an ended installation can be retired without
 -- having been written just now, and the design of an offer or a data request follows the shared rule.
-CREATE FUNCTION pg_temp.replace_in(p_function regprocedure, p_before text, p_after text) RETURNS void
-LANGUAGE plpgsql AS $$
-DECLARE definition text := pg_get_functiondef(p_function);
+DO $$
+DECLARE change text[]; definition text;
 BEGIN
- IF strpos(definition, p_before) = 0 THEN RAISE EXCEPTION 'unexpected definition of %', p_function; END IF;
- EXECUTE replace(definition, p_before, p_after);
+ FOREACH change SLICE 1 IN ARRAY ARRAY[
+  ['public.guard_merchant_preview_asset()',
+   '(OLD.state IN (''USABLE'',''RETIRED'') AND NEW.state=''DELETING'')',
+   '(OLD.state IN (''PREPARING'',''USABLE'') AND NEW.state=''RETIRED'') OR (OLD.state IN (''USABLE'',''RETIRED'') AND NEW.state=''DELETING'')'],
+  ['public.read_purchase_offer_history(text,bigint,uuid,uuid)',
+   'i.deactivated_at IS NULL AND q.installation_generation=p_generation',
+   'EXISTS(SELECT 1 FROM public.order_data_readable d WHERE d.shop_id=q.shop_id AND d.installation_generation=q.installation_generation)'],
+  ['public.export_customer_privacy_order(text,bigint,uuid,uuid,uuid)',
+   'p.installation_generation=p_generation',
+   'EXISTS(SELECT 1 FROM public.order_data_readable d WHERE d.shop_id=p.shop_id AND d.installation_generation=p.installation_generation)']
+ ] LOOP
+  definition := pg_get_functiondef(change[1]::regprocedure);
+  IF strpos(definition, change[2]) = 0 THEN RAISE EXCEPTION 'unexpected definition of %', change[1]; END IF;
+  EXECUTE replace(definition, change[2], change[3]);
+ END LOOP;
 END $$;
-SELECT pg_temp.replace_in('public.guard_merchant_preview_asset()',
- '(OLD.state IN (''USABLE'',''RETIRED'') AND NEW.state=''DELETING'')',
- '(OLD.state IN (''PREPARING'',''USABLE'') AND NEW.state=''RETIRED'') OR (OLD.state IN (''USABLE'',''RETIRED'') AND NEW.state=''DELETING'')');
-SELECT pg_temp.replace_in('public.read_purchase_offer_history(text,bigint,uuid,uuid)',
- 'i.deactivated_at IS NULL AND q.installation_generation=p_generation',
- 'EXISTS(SELECT 1 FROM public.order_data_readable d WHERE d.shop_id=q.shop_id AND d.installation_generation=q.installation_generation)');
-SELECT pg_temp.replace_in('public.export_customer_privacy_order(text,bigint,uuid,uuid,uuid)',
- 'p.installation_generation=p_generation',
- 'EXISTS(SELECT 1 FROM public.order_data_readable d WHERE d.shop_id=p.shop_id AND d.installation_generation=p.installation_generation)');
-DROP FUNCTION pg_temp.replace_in(regprocedure, text, text);
 
 -- migrate:down
 -- Put the images from before this migration back first. The next cleanup then erases the kept data of every ended
 -- installation at once, as before, and their inspector deletes the files.
-CREATE FUNCTION pg_temp.replace_in(p_function regprocedure, p_before text, p_after text) RETURNS void
-LANGUAGE plpgsql AS $$
-DECLARE definition text := pg_get_functiondef(p_function);
+DO $$
+DECLARE change text[]; definition text;
 BEGIN
- IF strpos(definition, p_before) = 0 THEN RAISE EXCEPTION 'unexpected definition of %', p_function; END IF;
- EXECUTE replace(definition, p_before, p_after);
+ FOREACH change SLICE 1 IN ARRAY ARRAY[
+  ['public.guard_merchant_preview_asset()',
+   '(OLD.state IN (''PREPARING'',''USABLE'') AND NEW.state=''RETIRED'') OR (OLD.state IN (''USABLE'',''RETIRED'') AND NEW.state=''DELETING'')',
+   '(OLD.state IN (''USABLE'',''RETIRED'') AND NEW.state=''DELETING'')'],
+  ['public.read_purchase_offer_history(text,bigint,uuid,uuid)',
+   'EXISTS(SELECT 1 FROM public.order_data_readable d WHERE d.shop_id=q.shop_id AND d.installation_generation=q.installation_generation)',
+   'i.deactivated_at IS NULL AND q.installation_generation=p_generation'],
+  ['public.export_customer_privacy_order(text,bigint,uuid,uuid,uuid)',
+   'EXISTS(SELECT 1 FROM public.order_data_readable d WHERE d.shop_id=p.shop_id AND d.installation_generation=p.installation_generation)',
+   'p.installation_generation=p_generation']
+ ] LOOP
+  definition := pg_get_functiondef(change[1]::regprocedure);
+  IF strpos(definition, change[2]) = 0 THEN RAISE EXCEPTION 'unexpected definition of %', change[1]; END IF;
+  EXECUTE replace(definition, change[2], change[3]);
+ END LOOP;
 END $$;
-SELECT pg_temp.replace_in('public.guard_merchant_preview_asset()',
- '(OLD.state IN (''PREPARING'',''USABLE'') AND NEW.state=''RETIRED'') OR (OLD.state IN (''USABLE'',''RETIRED'') AND NEW.state=''DELETING'')',
- '(OLD.state IN (''USABLE'',''RETIRED'') AND NEW.state=''DELETING'')');
-SELECT pg_temp.replace_in('public.read_purchase_offer_history(text,bigint,uuid,uuid)',
- 'EXISTS(SELECT 1 FROM public.order_data_readable d WHERE d.shop_id=q.shop_id AND d.installation_generation=q.installation_generation)',
- 'i.deactivated_at IS NULL AND q.installation_generation=p_generation');
-SELECT pg_temp.replace_in('public.export_customer_privacy_order(text,bigint,uuid,uuid,uuid)',
- 'EXISTS(SELECT 1 FROM public.order_data_readable d WHERE d.shop_id=p.shop_id AND d.installation_generation=p.installation_generation)',
- 'p.installation_generation=p_generation');
-DROP FUNCTION pg_temp.replace_in(regprocedure, text, text);
 DROP TRIGGER erase_ended_order_attachment ON public.purchase_artwork_events;
 DROP FUNCTION public.erase_ended_order_attachment();
 CREATE OR REPLACE FUNCTION public.cleanup_purchase_payloads(p_limit integer DEFAULT 100) RETURNS integer

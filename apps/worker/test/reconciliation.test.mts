@@ -51,6 +51,7 @@ test('outbox payload expiry runs every pass in batches of 100 and a failure is r
 
 test('erasing order designs does not depend on releasing the files of uninstalled shops', async () => {
   const input = fixture();
+  input.queue.removeExpiredWebhookJob = async () => true;
   let erased = 0;
   input.core.purchases.cleanupDue = async () => ++erased;
   input.core.purchases.releaseEndedFiles = async () => {
@@ -60,8 +61,10 @@ test('erasing order designs does not depend on releasing the files of uninstalle
   await maintenance.runOnce();
   await maintenance.runOnce();
   assert.equal(erased, 2);
-  assert.ok(input.errors.every((entry) => entry.metadata?.errorClass === 'ORDER_FILE_RELEASE_UNAVAILABLE'));
-  assert.ok(input.errors.length > 0);
+  assert.deepEqual(
+    [...new Set(input.errors.map((entry) => entry.metadata?.errorClass))],
+    ['ORDER_FILE_RELEASE_UNAVAILABLE'],
+  );
   await maintenance.stop();
 });
 
@@ -605,7 +608,7 @@ test('every class reconciliation reports reaches the operator through the real l
   await maintenance.runOnce();
   await maintenance.stop();
 
-  assert.equal(emitted.length, 20);
+  assert.equal(emitted.length, 21);
   assert.ok(emitted.every((errorClass) => typeof errorClass === 'string'));
   assert.deepEqual(
     lines.filter((line) => line.level === 50).map((line) => [line.event, line.errorClass]),
