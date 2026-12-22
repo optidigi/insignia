@@ -73,6 +73,8 @@ function MerchantBilling() {
         ? { amount: view.plan.monthlyAmount, currency: 'USD', intervalDays: 30 }
         : view.standardPrice
       : null;
+  // Free has no billing period, even when Shopify reports a cycle for it.
+  const billingCycle = view?.plan?.monthlyAmount === '0.00' ? null : view?.currentCycle;
   const managementLabel =
     view?.status === 'inactive'
       ? translateUi('settings:merchantBilling.choosePlan')
@@ -160,7 +162,7 @@ function MerchantBilling() {
                   : translateUi('settings:merchantBilling.priceUnverified')}
               </s-paragraph>
             )}
-            {(standardPrice || view.trialEndsAt || view.currentCycle) && (
+            {(standardPrice || view.trialEndsAt || billingCycle) && (
               <>
                 <s-divider />
                 <dl class="billing-facts">
@@ -189,20 +191,20 @@ function MerchantBilling() {
                       </dd>
                     </div>
                   )}
-                  {view.currentCycle && (
+                  {billingCycle && (
                     <div>
                       <dt>
                         <s-text color="subdued">{translateUi('settings:merchantBilling.currentBillingPeriod')}</s-text>
                       </dt>
                       <dd>
-                        <s-text data-date-time={view.currentCycle.startTime}>
-                          {date(view.currentCycle.startTime, formatLocale)}
+                        <s-text data-date-time={billingCycle.startTime}>
+                          {date(billingCycle.startTime, formatLocale)}
                         </s-text>
                         <span class="billing-date-separator">
                           <s-text color="subdued">–</s-text>
                         </span>
-                        <s-text data-date-time={view.currentCycle.endTime}>
-                          {date(view.currentCycle.endTime, formatLocale)}
+                        <s-text data-date-time={billingCycle.endTime}>
+                          {date(billingCycle.endTime, formatLocale)}
                         </s-text>
                       </dd>
                     </div>

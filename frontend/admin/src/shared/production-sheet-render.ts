@@ -452,7 +452,7 @@ export async function renderProductionSheet(
       // Retain arbitrarily long merchant text in the body; compact repeated page headers remain readable.
       if (compact(orderLabel, 42, 750, (contentWidth - 48) / 2) !== orderLabel) await paragraph(orderLabel, 22);
       if (compact(productTitle, 29, 650, productWidth) !== productTitle) await paragraph(productTitle, 25, 600);
-      // A single-variant (Default Title) product row shows only its quantity.
+      // Empty for a product without variants (Default Title): its row is named after the product.
       const variantName = (variantId: string) =>
         purchasedVariantLabel(
           purchase.lines.find((line) => line.productId === group.productId && line.variantId === variantId),
@@ -473,8 +473,8 @@ export async function renderProductionSheet(
       };
       tableHeader();
       for (const variant of group.variants) {
-        const name = wrapped(variantName(variant.variantId), 22, 400, contentWidth - quantityColumnWidth);
-        const lines = name.length ? name : [''];
+        const label = variantName(variant.variantId) || productTitle;
+        const lines = wrapped(label, 22, 400, contentWidth - quantityColumnWidth);
         for (let index = 0; index < lines.length; index++) {
           if (await room(35)) tableHeader();
           draw(lines[index] ?? '', margin + 12, y + 23, 22);
@@ -738,7 +738,8 @@ export async function renderProductionSheet(
           draw(viewName, margin, y + 29, 24, 650);
           y += 44;
           if (variants.length !== group.variants.length) {
-            await paragraph(variants.map((entry) => variantName(entry.variantId)).join(' / '), 20, 400);
+            // Shopify joins one variant's options with " / ", so variants need another separator.
+            await paragraph(variants.map((entry) => variantName(entry.variantId)).join(' · '), 20, 400);
             await room(beside ? Math.max(imageHeight, detailHeight) : imageHeight);
           }
           const startY = y;

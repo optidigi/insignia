@@ -877,6 +877,75 @@ test('a single-variant (Default Title) line shows no variant label; only a faile
   await page.getByText('Variant name unavailable', { exact: true }).first().waitFor();
 });
 
+test('the production sheet names a product without variants and keeps several variant names apart', {
+  timeout: 20000,
+}, async (t) => {
+  const { page, base } = await fixture(t);
+  const current = view();
+  const line = required(current.lines[0]);
+  const group = required(current.groups[0]);
+  line.variantTitle = 'Black / M';
+  current.lines.push(
+    { ...line, orderLineId: 'line2', variantId: '12', variantTitle: 'Black / L' },
+    { ...line, orderLineId: 'line3', variantId: '13', variantTitle: 'White / M' },
+  );
+  group.variants.push({ variantId: '12', quantity: 2 }, { variantId: '13', quantity: 2 });
+  // The white garment has its own photo, so each preview says which variants it shows.
+  group.geometry = readGeometry({
+    version: 'm5-geometry-v1',
+    views: [
+      {
+        id: 'front',
+        image: { revisionId: 'black', width: 100, height: 100 },
+        variantImages: [{ variantId: '13', image: { revisionId: 'white', width: 100, height: 100 } }],
+        placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.5, height: 0.5 } }],
+      },
+    ],
+    steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5 }],
+  });
+  group.imageUrls = { black: 'https://private.example/black.png', white: 'https://private.example/white.png' };
+  // Shopify gives a product without variants no variant title.
+  current.lines.push({ ...line, orderLineId: 'line4', productId: '222', title: 'Plain mug', variantTitle: null });
+  current.groups.push({ ...group, index: 1, productId: '222', variants: [{ variantId: '11', quantity: 2 }] });
+  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
+  await page.route('https://private.example/**', (route) =>
+    route.fulfill({
+      contentType: 'image/png',
+      body: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGO4IycHAALyARlzRAvLAAAAAElFTkSuQmCC',
+        'base64',
+      ),
+    }),
+  );
+  // The worksheet is a raster image, so the text is observed where it is drawn.
+  await page.addInitScript(() => {
+    const drawn: string[] = [];
+    Object.assign(window, { drawn });
+    const fillText = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (...args) {
+      drawn.push(args[0]);
+      fillText.apply(this, args);
+    };
+  });
+  await page.goto(`${base}/admin/orders/${id}`);
+  // The page action lives in Shopify's title bar; dispatch its declared command on the dialog it targets.
+  await exportActions(page)
+    .filter({ hasText: 'Production sheet' })
+    .evaluate((button: HTMLElementTagNameMap['s-button']) =>
+      (document.getElementById(button.commandFor) as HTMLElementTagNameMap['s-modal']).showOverlay(),
+    );
+  await page.getByRole('button', { name: 'Download PDF', exact: true }).waitFor();
+  const drawn = await page.evaluate(() => (window as unknown as { drawn: string[] }).drawn);
+
+  const rows = (from: number) => drawn.slice(drawn.indexOf('Product variant', from) + 2);
+  const mugRows = rows(drawn.indexOf('Plain mug'));
+  assert.equal(mugRows[0], 'Plain mug', 'the row of a product without variants is named, not left empty');
+  assert.deepEqual(
+    drawn.filter((text) => text.includes('Black / M') && text.includes('Black / L')),
+    ['Black / M · Black / L'],
+  );
+});
+
 test('merchant requests independent reconciliation without claiming current facts changed', {
   timeout: 20000,
 }, async (t) => {

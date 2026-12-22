@@ -1,10 +1,12 @@
 import { useEffect, useReducer, useRef } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import {
+  accessReadBlocked,
   initialPermissionState,
   type PermissionNeeds,
   type PermissionOperation,
   permissionReducer,
+  withImpliedReadScopes,
 } from './permissions-state';
 
 const readinessScopes = ['read_cart_transforms', 'read_validations'];
@@ -53,6 +55,16 @@ export default function ReadinessPermissions({
   const { missing, missingProduct, status, access, setupAccess, orderAccess, productAccess } = state;
   const busy = state.phase === 'checking' || state.phase === 'requesting';
   const failed = state.phase === 'failed';
+  // Once a check has run, a row without a result says so and why; "Not checked" means nobody asked yet.
+  const ran = state.attempt > 0 && !busy;
+  const blocked = ran && state.blocked;
+  const unknown = translateUi(
+    busy
+      ? 'settings:themeTask.checking'
+      : ran
+        ? 'settings:readinessPermissions.notVerified'
+        : 'settings:readinessPermissions.notChecked',
+  );
   const inFlight = useRef(false);
   const sequence = useRef(0);
   const mounted = useRef(true);
@@ -75,12 +87,13 @@ export default function ReadinessPermissions({
       !detail.optional.every((scope) => typeof scope === 'string')
     )
       throw new Error('Invalid scope response');
-    const checkout = readinessScopes.filter((scope) => !detail.granted.includes(scope));
-    const product = productAppScopes.filter((scope) => !detail.granted.includes(scope));
+    const granted = withImpliedReadScopes(detail.granted);
+    const checkout = readinessScopes.filter((scope) => !granted.includes(scope));
+    const product = productAppScopes.filter((scope) => !granted.includes(scope));
     if ([...checkout, ...product].some((scope) => !detail.optional.includes(scope)))
       throw new Error('Permissions unavailable');
     const needs = { checkout, product };
-    if (owns(attempt)) dispatch({ type: 'scopes-observed', attempt, needs, granted: detail.granted });
+    if (owns(attempt)) dispatch({ type: 'scopes-observed', attempt, needs, granted });
     return needs;
   }
   async function inspectCurrent(attempt: number) {
@@ -114,14 +127,16 @@ export default function ReadinessPermissions({
         const response = await bounded(() => api().request(scopes), 120_000);
         if (!owns(attempt)) return;
         if (response.result === 'declined-all') {
-          dispatch({ type: 'consent-declined', attempt });
+          const requested =
+            operation === 'checkout-consent' ? { checkout: scopes, product: [] } : { checkout: [], product: scopes };
+          dispatch({ type: 'consent-declined', attempt, requested });
           return;
         }
         if (response.result !== 'granted-all') throw new Error('Invalid permission response');
       }
       const needs = await queryScopeNeeds(attempt);
       if (!owns(attempt)) return;
-      if (!needs.product.includes('write_products') && !needs.checkout.length) await inspectCurrent(attempt);
+      if (!accessReadBlocked(needs)) await inspectCurrent(attempt);
       if (owns(attempt)) dispatch({ type: 'verification-finished', attempt, needs });
     } catch (error) {
       if (owns(attempt)) dispatch({ type: 'verification-failed', attempt, refused: accessRefused(error) });
@@ -147,14 +162,16 @@ export default function ReadinessPermissions({
                   <s-heading>{translateUi('settings:readinessPermissions.yourProductAccess')}</s-heading>
                 </div>
                 <div class="admin-permission-status">
-                  <s-badge tone={access ? (access.canEdit ? 'success' : 'warning') : 'neutral'}>
+                  <s-badge tone={access ? (access.canEdit ? 'success' : 'warning') : blocked ? 'warning' : 'neutral'}>
                     {access
                       ? access.canEdit
                         ? translateUi('settings:readinessPermissions.canEdit')
                         : access.canRead
                           ? translateUi('settings:readinessPermissions.viewOnly')
                           : translateUi('settings:readinessPermissions.unavailable')
-                      : translateUi('settings:readinessPermissions.notChecked')}
+                      : blocked
+                        ? translateUi('settings:readinessPermissions.permissionNeeded')
+                        : unknown}
                   </s-badge>
                 </div>
               </div>
@@ -167,9 +184,14 @@ export default function ReadinessPermissions({
                         ? translateUi('settings:readinessPermissions.needsProductWrite')
                         : translateUi('settings:readinessPermissions.staffWrite')
                       : translateUi('settings:readinessPermissions.unverifiedDescription')
-                  : setupAccess === false
-                    ? translateUi('settings:readinessPermissions.notCheckedDescription')
-                    : translateUi('settings:readinessPermissions.accessDescription')}
+                  : !ran
+                    ? translateUi('settings:readinessPermissions.accessDescription')
+                    : blocked
+                      ? translateUi('settings:readinessPermissions.blockedDescription')
+                      : // Only a refused read leaves the phase idle after a check.
+                        state.phase === 'idle'
+                        ? translateUi('settings:readinessPermissions.unverifiedDescription')
+                        : translateUi('settings:readinessPermissions.unfinishedDescription')}
               </s-paragraph>
               {productAccess && (
                 <s-paragraph>
@@ -202,9 +224,7 @@ export default function ReadinessPermissions({
                       ? translateUi('settings:readinessPermissions.allowed')
                       : setupAccess === false
                         ? translateUi('settings:readinessPermissions.permissionNeeded')
-                        : failed
-                          ? translateUi('settings:readinessPermissions.notVerified')
-                          : translateUi('settings:readinessPermissions.notChecked')}
+                        : unknown}
                   </s-badge>
                 </div>
               </div>
@@ -213,6 +233,9 @@ export default function ReadinessPermissions({
                   'settings:readinessPermissions.readAccessToCartTransformsAndCheckoutValidationsTheseChecksDoNotChangeYourStore',
                 )}
               </s-paragraph>
+              {ran && setupAccess === null && (
+                <s-paragraph>{translateUi('settings:readinessPermissions.unfinishedDescription')}</s-paragraph>
+              )}
             </s-stack>
           </s-box>
           <s-divider />
@@ -228,13 +251,16 @@ export default function ReadinessPermissions({
                       ? translateUi('settings:readinessPermissions.orderAllowed')
                       : orderAccess === false
                         ? translateUi('settings:readinessPermissions.orderNeeded')
-                        : translateUi('settings:readinessPermissions.notChecked')}
+                        : unknown}
                   </s-badge>
                 </div>
               </div>
               <s-paragraph color="subdued">
                 {translateUi('settings:readinessPermissions.requiresTheStoreOwnerSAccountAndShopifyOrderAccess')}
               </s-paragraph>
+              {ran && orderAccess === null && (
+                <s-paragraph>{translateUi('settings:readinessPermissions.unfinishedDescription')}</s-paragraph>
+              )}
               {orderAccess === false && (
                 <s-paragraph>
                   {translateUi(

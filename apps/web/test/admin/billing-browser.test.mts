@@ -209,6 +209,14 @@ test('a scheduled cancellation is the one billing status, never shown as an unqu
   assert.equal((await notice.innerText()).trim(), 'This subscription won’t renew. It stays active until Dec 31, 2026.');
   assert.equal(await page.getByText('Subscription active', { exact: true }).count(), 0);
   assert.equal(await page.getByText('Cancellation scheduled', { exact: true }).count(), 0);
+  // Free has no billing period, though Shopify reports a cycle for it. A paid plan shows its own.
+  const period = page.getByText('Current billing period', { exact: true });
+  assert.equal(await period.count(), 0);
+  assert.equal(await page.locator('s-text[data-date-time]').count(), 0);
+  view.plan = { name: 'Insignia Pro', monthlyAmount: '69.99' };
+  await page.reload();
+  await period.waitFor();
+  view.plan = { name: 'Insignia Free', monthlyAmount: '0.00' };
 
   // A cancelled trial ends with the trial.
   Object.assign(view, { status: 'trial', trialEndsAt: '2026-12-14T00:00:00.000Z', currentCycle: null });
