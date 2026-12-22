@@ -147,7 +147,7 @@ export function homeSetupFromTheme(input: ThemeSetupStatus, hasPublishedProduct:
               id: 'test',
               kind: 'test',
               state: 'pending',
-              action: { href: '/admin/settings/storefront#test-product' },
+              action: { href: '/admin/products' },
             },
           ],
         }

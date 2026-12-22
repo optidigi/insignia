@@ -1,5 +1,4 @@
 import type { TranslationCatalog } from '../internal/fixed-translator.js';
-import adminPreview from './nl/admin-preview.json' with { type: 'json' };
 import adminShell from './nl/admin-shell.json' with { type: 'json' };
 import artwork from './nl/artwork.json' with { type: 'json' };
 import common from './nl/common.json' with { type: 'json' };
@@ -12,7 +11,6 @@ import products from './nl/products.json' with { type: 'json' };
 import settings from './nl/settings.json' with { type: 'json' };
 
 export default {
-  'admin-preview': adminPreview,
   'admin-shell': adminShell,
   artwork,
   common,

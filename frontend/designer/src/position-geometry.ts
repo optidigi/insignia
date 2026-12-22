@@ -1,3 +1,5 @@
+import { POSITION_TOLERANCE, RECT_TOLERANCE } from '@insignia/contracts';
+
 /** Coordinates are percentages of the fitted garment image content rectangle. */
 export interface PercentPoint {
   x: number;
@@ -33,22 +35,25 @@ export interface PrintGeometry {
   position?: PercentPoint | undefined;
 }
 
-const EPSILON = 1e-9;
+/** The shared tolerances, as percentages. */
+const EDGE_EPSILON = RECT_TOLERANCE * 100;
+const POSITION_EPSILON = POSITION_TOLERANCE * 100;
 
 function finitePositive(value: number): boolean {
   return Number.isFinite(value) && value > 0;
 }
 
-function validArea(area: MovementArea): boolean {
+/** An area that touches the image's edge can land a rounding error outside it. */
+export function areaInImage(area: MovementArea): boolean {
   return (
     Number.isFinite(area.x) &&
     Number.isFinite(area.y) &&
     finitePositive(area.width) &&
     finitePositive(area.height) &&
-    area.x - area.width / 2 >= 0 &&
-    area.x + area.width / 2 <= 100 &&
-    area.y - area.height / 2 >= 0 &&
-    area.y + area.height / 2 <= 100
+    area.x - area.width / 2 >= -EDGE_EPSILON &&
+    area.x + area.width / 2 <= 100 + EDGE_EPSILON &&
+    area.y - area.height / 2 >= -EDGE_EPSILON &&
+    area.y + area.height / 2 <= 100 + EDGE_EPSILON
   );
 }
 
@@ -152,7 +157,7 @@ export function artworkFootprint(
     return null;
 
   const height = (widthPercent * imageAspectRatio) / artworkAspectRatio;
-  if (!finitePositive(height) || height > 100) return null;
+  if (!finitePositive(height) || height > 100 + EDGE_EPSILON) return null;
   return {
     x: center.x - widthPercent / 2,
     y: center.y - height / 2,
@@ -170,9 +175,13 @@ export function clampArtworkCenter(
   imageAspectRatio: number,
 ): PercentPoint | null {
   if (!Number.isFinite(requested.x) || !Number.isFinite(requested.y)) return null;
-  if (!validArea(movementArea)) return null;
+  if (!areaInImage(movementArea)) return null;
   const footprint = artworkFootprint({ x: 50, y: 50 }, widthPercent, artworkAspectRatio, imageAspectRatio);
-  if (!footprint || footprint.width > movementArea.width + EPSILON || footprint.height > movementArea.height + EPSILON)
+  if (
+    !footprint ||
+    footprint.width > movementArea.width + EDGE_EPSILON ||
+    footprint.height > movementArea.height + EDGE_EPSILON
+  )
     return null;
 
   const halfWidth = footprint.width / 2;
@@ -187,42 +196,48 @@ export function clampArtworkCenter(
   };
 }
 
-/** Clamp against every selected source image that shares this normalized point. */
+/** Clamp so that the artwork, at this size, stays within the area on every selected image. */
 export function clampArtworkCenterForImages(
   requested: PercentPoint,
-  movementArea: MovementArea,
-  widthPercent: number,
+  position: PositionGeometry,
+  sizeIndex: number,
   artworkAspectRatio: number,
   imageAspectRatios: readonly number[],
 ): PercentPoint | null {
+  const area = position.movementArea;
   if (!Number.isFinite(requested.x) || !Number.isFinite(requested.y)) return null;
-  if (!validArea(movementArea) || imageAspectRatios.length === 0) return null;
+  if (!area || !areaInImage(area) || imageAspectRatios.length === 0) return null;
 
-  let maxHeight = 0;
+  // The same print is widest on one image and highest on another.
+  let width = 0;
+  let height = 0;
   for (const imageAspectRatio of imageAspectRatios) {
-    const footprint = artworkFootprint({ x: 50, y: 50 }, widthPercent, artworkAspectRatio, imageAspectRatio);
-    if (
-      !footprint ||
-      footprint.width > movementArea.width + EPSILON ||
-      footprint.height > movementArea.height + EPSILON
-    )
+    const footprint = artworkFootprint(
+      { x: 50, y: 50 },
+      printWidthPercentForArtwork(position, sizeIndex, artworkAspectRatio, imageAspectRatio),
+      artworkAspectRatio,
+      imageAspectRatio,
+    );
+    if (!footprint || footprint.width > area.width + EDGE_EPSILON || footprint.height > area.height + EDGE_EPSILON)
       return null;
-    maxHeight = Math.max(maxHeight, footprint.height);
+    width = Math.max(width, footprint.width);
+    height = Math.max(height, footprint.height);
   }
 
-  const halfWidth = widthPercent / 2;
-  const halfHeight = maxHeight / 2;
-  const minX = movementArea.x - movementArea.width / 2 + halfWidth;
-  const maxX = movementArea.x + movementArea.width / 2 - halfWidth;
-  const minY = movementArea.y - movementArea.height / 2 + halfHeight;
-  const maxY = movementArea.y + movementArea.height / 2 - halfHeight;
+  const minX = area.x - area.width / 2 + width / 2;
+  const maxX = area.x + area.width / 2 - width / 2;
+  const minY = area.y - area.height / 2 + height / 2;
+  const maxY = area.y + area.height / 2 - height / 2;
   return {
     x: Math.min(maxX, Math.max(minX, requested.x)),
     y: Math.min(maxY, Math.max(minY, requested.y)),
   };
 }
 
-/** True only when the whole artwork already fits; this never moves the design. */
+/**
+ * True only when the whole artwork already fits; this never moves the design. A saved position comes back rounded to a
+ * millionth of the image, so it may be that much outside.
+ */
 export function isArtworkCenterAllowed(
   center: PercentPoint,
   movementArea: MovementArea,
@@ -231,25 +246,11 @@ export function isArtworkCenterAllowed(
   imageAspectRatio: number,
 ): boolean {
   const clamped = clampArtworkCenter(center, movementArea, widthPercent, artworkAspectRatio, imageAspectRatio);
-  return clamped !== null && Math.abs(clamped.x - center.x) <= EPSILON && Math.abs(clamped.y - center.y) <= EPSILON;
-}
-
-/** True only when a full artwork raster fits every selected image without movement. */
-export function isArtworkCenterAllowedForImages(
-  center: PercentPoint,
-  movementArea: MovementArea,
-  widthPercent: number,
-  artworkAspectRatio: number,
-  imageAspectRatios: readonly number[],
-): boolean {
-  const clamped = clampArtworkCenterForImages(
-    center,
-    movementArea,
-    widthPercent,
-    artworkAspectRatio,
-    imageAspectRatios,
+  return (
+    clamped !== null &&
+    Math.abs(clamped.x - center.x) <= POSITION_EPSILON &&
+    Math.abs(clamped.y - center.y) <= POSITION_EPSILON
   );
-  return clamped !== null && Math.abs(clamped.x - center.x) <= EPSILON && Math.abs(clamped.y - center.y) <= EPSILON;
 }
 
 /** Preset indexes whose complete artwork can fit inside this movement area. */
@@ -269,13 +270,7 @@ export function availablePrintSizesForImages(
 ): number[] {
   const area = position.movementArea;
   if (!area || imageAspectRatios.length === 0) return [];
-  const mostRestrictiveImageAspect = Math.max(...imageAspectRatios);
-  return position.dimensions.flatMap((_, sizeIndex) => {
-    const width = printWidthPercentForArtwork(position, sizeIndex, artworkAspectRatio, mostRestrictiveImageAspect);
-    if (width <= 0) return [];
-    return clampArtworkCenterForImages({ x: area.x, y: area.y }, area, width, artworkAspectRatio, imageAspectRatios) !==
-      null
-      ? [sizeIndex]
-      : [];
-  });
+  return position.dimensions.flatMap((_, sizeIndex) =>
+    clampArtworkCenterForImages(area, position, sizeIndex, artworkAspectRatio, imageAspectRatios) ? [sizeIndex] : [],
+  );
 }

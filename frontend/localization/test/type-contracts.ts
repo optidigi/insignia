@@ -10,7 +10,7 @@ const customerBindings = createPreactLocaleBindings(createCustomerTranslator);
 const adminController = createAdminLocaleController('en');
 const customerController = createCustomerLocaleController('en');
 
-admin.t('admin-preview:preview.documentTitle');
+admin.t('products:actions.previewInStore');
 customer.t('customer:steps.addToCart');
 customer.t('customer:quantities.quantityCount', { count: 3, formattedCount: '3' });
 customer.t('common:resources.remove', { resourceName: 'View' });
@@ -26,8 +26,8 @@ customer.t('customer:quantities.quantityCount', { count: 'two', formattedCount: 
 customer.t('customer:quantities.quantityCount', { count: 3 });
 // @ts-expect-error Formatted BigInt count text remains a string.
 customer.t('common:counts.exactTotal', { formattedCount: 9007199254740992 });
-// @ts-expect-error Admin preview messages are excluded from the customer entry.
-customer.t('admin-preview:preview.documentTitle');
+// @ts-expect-error Admin messages are excluded from the customer entry.
+customer.t('products:actions.previewInStore');
 // @ts-expect-error Resource names are required.
 customer.t('common:resources.remove');
 // @ts-expect-error Descriptor parameters stay required when state stores a message.

@@ -16,7 +16,7 @@ const steps = [
   },
   {
     id: 'test',
-    href: '/admin/settings/storefront#test-product',
+    href: '/admin/products',
   },
 ] as const;
 

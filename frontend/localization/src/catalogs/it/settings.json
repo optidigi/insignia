@@ -1,46 +1,4 @@
 {
-  "storefrontTest": {
-    "region": "Prova del flusso del negozio online",
-    "heading": "Prova come cliente",
-    "status": {
-      "published": "Personalizzazioni pubblicate",
-      "unpublished": "Personalizzazioni non pubblicate",
-      "unverified": "Stato di pubblicazione non verificato",
-      "checking": "Verifica delle personalizzazioni pubblicate"
-    },
-    "actions": {
-      "viewFullProductName": "Visualizza il nome completo del prodotto",
-      "viewFullName": "Visualizza il nome completo",
-      "changeProduct": "Cambia prodotto",
-      "confirmProduct": "Conferma il prodotto",
-      "chooseProduct": "Scegli un prodotto",
-      "previewAccessible": "Visualizza l'anteprima del prodotto nell'editor del tema Shopify (si apre in una nuova scheda)",
-      "previewInThemeEditor": "Visualizza l'anteprima nell'editor del tema",
-      "openProductSetup": "Apri la configurazione del prodotto",
-      "checkProduct": "Controlla il prodotto"
-    },
-    "errors": {
-      "productUnavailable": "Questo prodotto non è disponibile. Scegli un altro prodotto.",
-      "accessDenied": "Non è stato possibile accedere alla configurazione del prodotto. Controlla le autorizzazioni dell'app prima di fare la prova.",
-      "selectionFailed": "Non è stato possibile selezionare il prodotto. Prova a sceglierlo di nuovo.",
-      "checkFailed": "Non è stato possibile verificare le personalizzazioni pubblicate del prodotto. Riprova."
-    },
-    "copy": {
-      "confirmProduct": "Conferma il prodotto per continuare la prova.",
-      "chooseProduct": "Dopo aver salvato il tema, scegli un prodotto e provalo come farebbe un cliente.",
-      "publishBeforeTesting": "Pubblica le personalizzazioni del prodotto prima di provarle nel tuo negozio.",
-      "openFromAdmin": "Apri Insignia da Shopify Admin per scegliere un prodotto da provare.",
-      "choosePublishedProductInEditor": "Scegli un prodotto con personalizzazioni pubblicate nell'editor del tema Shopify."
-    },
-    "steps": {
-      "customizeProduct": "Nell'anteprima, personalizza il prodotto e aggiungi una personalizzazione al carrello.",
-      "reviewCart": "Apri “Modifica articoli personalizzati” e controlla che la personalizzazione salvata si possa modificare."
-    },
-    "announcements": {
-      "published": "Personalizzazioni pubblicate verificate. Apri l'anteprima del tema per provare questo prodotto.",
-      "unpublished": "Le personalizzazioni di questo prodotto non sono pubblicate."
-    }
-  },
   "merchantSettings": {
     "settings": "Impostazioni"
   },
@@ -350,7 +308,7 @@
       "customer_resume_startNew": "Pulsante per iniziare una nuova personalizzazione",
       "customer_chrome_skipToDesignControls": "Vai ai controlli della personalizzazione",
       "customer_chrome_closeCustomizer": "Chiudi la finestra di personalizzazione",
-      "customer_chrome_closeArtworkPreview": "Chiudi l'anteprima della grafica",
+      "customer_chrome_closeArtworkPreview": "Chiudi l'anteprima",
       "customer_chrome_productPreview": "Anteprima del prodotto",
       "customer_chrome_productView": "Vista del prodotto",
       "customer_chrome_productViewAlt": "Testo alternativo della vista del prodotto",

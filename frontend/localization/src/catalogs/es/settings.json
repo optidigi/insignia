@@ -1,46 +1,4 @@
 {
-  "storefrontTest": {
-    "region": "Prueba de producto en la tienda",
-    "heading": "Prueba como cliente",
-    "status": {
-      "published": "Personalizaciones publicadas",
-      "unpublished": "Personalizaciones sin publicar",
-      "unverified": "Estado de publicación sin verificar",
-      "checking": "Comprobando las personalizaciones publicadas"
-    },
-    "actions": {
-      "viewFullProductName": "Ver el nombre completo del producto",
-      "viewFullName": "Ver el nombre completo",
-      "changeProduct": "Cambiar producto",
-      "confirmProduct": "Confirmar producto",
-      "chooseProduct": "Elige un producto",
-      "previewAccessible": "Vista previa de este producto en el editor de temas de Shopify (se abre en una pestaña nueva)",
-      "previewInThemeEditor": "Vista previa en el editor de temas",
-      "openProductSetup": "Abrir la configuración del producto",
-      "checkProduct": "Comprobar producto"
-    },
-    "errors": {
-      "productUnavailable": "Este producto no está disponible. Elige otro.",
-      "accessDenied": "No se pudo acceder a la configuración del producto. Revisa los permisos de la aplicación antes de hacer la prueba.",
-      "selectionFailed": "No se pudo seleccionar el producto. Vuelve a elegirlo.",
-      "checkFailed": "No se pudieron comprobar las personalizaciones publicadas del producto. Inténtalo de nuevo."
-    },
-    "copy": {
-      "confirmProduct": "Confirma el producto para continuar con la prueba.",
-      "chooseProduct": "Después de guardar el tema, elige un producto y pruébalo como lo haría un cliente.",
-      "publishBeforeTesting": "Publica las personalizaciones de este producto antes de probarlas en tu tienda.",
-      "openFromAdmin": "Abre Insignia desde el panel de control de Shopify para elegir un producto de prueba.",
-      "choosePublishedProductInEditor": "Elige en el editor de temas de Shopify un producto con personalizaciones publicadas."
-    },
-    "steps": {
-      "customizeProduct": "Personaliza el producto en la vista previa y añade una personalización al carrito.",
-      "reviewCart": "Abre «Editar artículos personalizados» y comprueba que se pueda editar la personalización guardada."
-    },
-    "announcements": {
-      "published": "Personalizaciones publicadas comprobadas. Abre la vista previa del tema para probar este producto.",
-      "unpublished": "Las personalizaciones de este producto no están publicadas."
-    }
-  },
   "merchantSettings": {
     "settings": "Configuración"
   },
@@ -349,7 +307,7 @@
       "customer_resume_startNew": "Botón para empezar una nueva personalización",
       "customer_chrome_skipToDesignControls": "Ir a los controles de personalización",
       "customer_chrome_closeCustomizer": "Cerrar el personalizador",
-      "customer_chrome_closeArtworkPreview": "Cerrar la vista previa del diseño",
+      "customer_chrome_closeArtworkPreview": "Cerrar vista previa",
       "customer_chrome_productPreview": "Vista previa del producto",
       "customer_chrome_productView": "Vista del producto",
       "customer_chrome_productViewAlt": "Vista alternativa del producto",

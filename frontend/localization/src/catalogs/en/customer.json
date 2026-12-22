@@ -2,7 +2,7 @@
   "chrome": {
     "skipToDesignControls": "Skip to design controls",
     "closeCustomizer": "Close customizer",
-    "closeArtworkPreview": "Close artwork preview",
+    "closeArtworkPreview": "Close preview",
     "productPreview": "Product preview",
     "productView": "Product view",
     "productViewAlt": "{{colorName}} {{productName}}, {{viewName}}",

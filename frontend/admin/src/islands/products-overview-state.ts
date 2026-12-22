@@ -1,8 +1,9 @@
+import type { CustomerPreviewFailure } from '../placement/placement-customer-preview.mts';
 import type { CatalogProduct } from '../shared/admin-view.js';
 
 export type ProductPage = { products: CatalogProduct[]; nextCursor: string | null };
 export type ConfigurationFilter = 'all' | 'draft' | 'published';
-type ProductNotice = 'preview-failed' | 'summary-download-failed';
+type ProductNotice = CustomerPreviewFailure | 'summary-download-failed';
 type CatalogState =
   { kind: 'loading'; page?: ProductPage } | { kind: 'ready'; page: ProductPage } | { kind: 'error'; denied: boolean };
 export type ProductsState = {

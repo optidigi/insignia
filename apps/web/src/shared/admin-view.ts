@@ -29,6 +29,10 @@ export interface CatalogProduct {
   collections?: { id: string; title: string }[];
   collectionsTruncated?: boolean;
   methodSetup?: { methodId: string; locations: number; pricedLocations: number }[];
+  /** The product's page in the store; null while shoppers can't open it there. */
+  onlineStoreUrl?: string | null;
+  /** Shopify's preview of that page, also for a draft product. */
+  onlineStorePreviewUrl?: string | null;
 }
 
 export type PublicationState =

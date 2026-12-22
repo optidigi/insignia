@@ -1,122 +1,5 @@
 /** Explicit loopback-only preview controls and fake consent outcomes. No native authority. */
-import {
-  createTranslationsPreviewStoragePort,
-  type StorefrontPreviewProduct,
-  settingsArea,
-  settingsExamples,
-  storefrontProductsForExample,
-} from './settings-preview-fixtures.mts';
-
-type PreviewResourcePickerOptions = {
-  type: 'product';
-  action: 'select';
-  multiple?: false;
-  filter?: { variants?: false; hidden?: false; draft?: false; archived?: false };
-  selectionIds?: readonly { id: string }[];
-};
-type PreviewModal = HTMLElement & { showOverlay(): void; hideOverlay(): void };
-type PreviewChoiceList = HTMLElement & { values: string[] };
-type PreviewButton = HTMLElement & { disabled: boolean };
-
-async function openLocalProductPicker(
-  options: PreviewResourcePickerOptions,
-  example: string,
-): Promise<StorefrontPreviewProduct[] | undefined> {
-  await Promise.all(
-    ['s-modal', 's-choice-list', 's-choice', 's-button'].map((name) => customElements.whenDefined(name)),
-  );
-  const products = storefrontProductsForExample(example);
-  let selectedProduct = products.find((product) => options.selectionIds?.some(({ id }) => id === product.id));
-  const modal = document.createElement('s-modal') as PreviewModal;
-  modal.id = 'settings-preview-product-picker';
-  modal.setAttribute('heading', 'Choose a product');
-  modal.setAttribute('size', 'base');
-  modal.setAttribute('accessibilityLabel', 'Choose a product in the local preview');
-
-  const note = document.createElement('s-paragraph');
-  note.setAttribute('color', 'subdued');
-  note.textContent = 'Local preview only. Choose a product from the demo catalog.';
-
-  const choiceList = document.createElement('s-choice-list') as PreviewChoiceList;
-  choiceList.setAttribute('label', 'Products');
-  choiceList.setAttribute('name', 'storefront-preview-product');
-  for (const product of products) {
-    const choice = document.createElement('s-choice');
-    choice.setAttribute('value', product.id);
-    if (product.id === selectedProduct?.id) choice.setAttribute('selected', '');
-    choice.textContent = product.title;
-    choiceList.append(choice);
-  }
-
-  const cancelButton = document.createElement('s-button') as PreviewButton;
-  cancelButton.setAttribute('slot', 'secondary-actions');
-  cancelButton.setAttribute('variant', 'secondary');
-  cancelButton.textContent = 'Cancel';
-
-  const selectButton = document.createElement('s-button') as PreviewButton;
-  selectButton.setAttribute('slot', 'primary-action');
-  selectButton.setAttribute('variant', 'primary');
-  selectButton.textContent = 'Select';
-  selectButton.disabled = !selectedProduct;
-
-  choiceList.addEventListener('change', () => {
-    selectedProduct = products.find((product) => product.id === choiceList.values[0]);
-    selectButton.disabled = !selectedProduct;
-  });
-
-  let result: StorefrontPreviewProduct[] | undefined;
-  let selectionMade = false;
-  let resolved = false;
-  let tornDown = false;
-  let resolvePicker: (value: StorefrontPreviewProduct[] | undefined) => void = () => {};
-  const resultPromise = new Promise<StorefrontPreviewProduct[] | undefined>((resolve) => {
-    resolvePicker = resolve;
-  });
-  function teardown() {
-    if (tornDown) return;
-    tornDown = true;
-    modal.removeEventListener('hide', onHide);
-    modal.removeEventListener('afterhide', onAfterHide);
-    window.removeEventListener('pagehide', onPageHide);
-    cancelButton.removeEventListener('click', hide);
-    selectButton.removeEventListener('click', select);
-    modal.remove();
-  }
-  function resolveOnce() {
-    if (resolved) return;
-    resolved = true;
-    teardown();
-    resolvePicker(result);
-  }
-  function onHide() {
-    if (!selectionMade) result = undefined;
-  }
-  function onAfterHide() {
-    resolveOnce();
-  }
-  function onPageHide() {
-    result = undefined;
-    resolveOnce();
-  }
-  function hide() {
-    modal.hideOverlay();
-  }
-  function select() {
-    if (!selectedProduct) return;
-    selectionMade = true;
-    result = [{ ...selectedProduct }];
-    modal.hideOverlay();
-  }
-  cancelButton.addEventListener('click', hide);
-  selectButton.addEventListener('click', select);
-  modal.addEventListener('hide', onHide);
-  modal.addEventListener('afterhide', onAfterHide, { once: true });
-  window.addEventListener('pagehide', onPageHide, { once: true });
-  modal.append(note, choiceList, cancelButton, selectButton);
-  document.body.append(modal);
-  modal.showOverlay();
-  return resultPromise;
-}
+import { createTranslationsPreviewStoragePort, settingsArea, settingsExamples } from './settings-preview-fixtures.mts';
 
 const area = settingsArea(location.pathname);
 const exampleParameter = area === 'translations' ? '__translations_example' : '__settings_example';
@@ -148,7 +31,6 @@ const previewWindow = window as unknown as {
   shopify: {
     config: { locale: string; shop?: string };
     app?: { extensions(): Promise<unknown> };
-    resourcePicker?: (options: PreviewResourcePickerOptions) => Promise<StorefrontPreviewProduct[] | undefined>;
     idToken(): Promise<string>;
     loading(): void;
     scopes: {
@@ -201,23 +83,8 @@ if (area === 'translations' && example !== 'initial' && isLoopbackHost(location.
   ).__insigniaCustomerTranslationsPreview = { example, readOnly, storagePort };
 }
 
-if (area === 'storefront' && example !== 'outside') {
-  // Loopback-only stand-in for App Bridge ResourcePicker. This modal is preview support, not shipped product UI.
-  let pickerOpen = false;
-  previewWindow.shopify.resourcePicker = async (options) => {
-    if (pickerOpen || options.type !== 'product' || options.action !== 'select') return undefined;
-    pickerOpen = true;
-    try {
-      return await openLocalProductPicker(options, example);
-    } finally {
-      pickerOpen = false;
-    }
-  };
-}
-
 if (area === 'storefront') {
   let attempts = 0;
-  const isProductTestExample = example.startsWith('test-');
   if (example !== 'unsupported')
     previewWindow.shopify.app = {
       extensions: async () => {
@@ -243,10 +110,7 @@ if (area === 'storefront') {
           {
             handle: 'insignia',
             type: 'theme_app_extension',
-            activations: [
-              block('customize', isProductTestExample || example === 'active'),
-              block('cart-repair', isProductTestExample || example === 'active'),
-            ],
+            activations: [block('customize', example === 'active'), block('cart-repair', example === 'active')],
           },
         ];
       },
@@ -267,17 +131,10 @@ if (area === 'storefront') {
       const handoff = new URL('/__preview/settings/theme-handoff', location.origin);
       handoff.searchParams.set(
         'task',
-        url.searchParams.has('addAppBlockId')
-          ? 'button'
-          : url.searchParams.has('activateAppId')
-            ? 'cart'
-            : url.searchParams.has('previewPath')
-              ? 'preview'
-              : 'editor',
+        url.searchParams.has('addAppBlockId') ? 'button' : url.searchParams.has('activateAppId') ? 'cart' : 'editor',
       );
       handoff.searchParams.set('example', example);
-      if (control?.getAttribute('target') === '_blank') window.open(handoff.href, '_blank', 'noopener,noreferrer');
-      else window.top?.location.assign(handoff.href);
+      window.top?.location.assign(handoff.href);
     },
     true,
   );
@@ -307,13 +164,10 @@ if (area) {
   window.fetch = (input, init) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
-    const storefrontProductConfig =
-      area === 'storefront' && /^\/api\/admin\/products\/(?:15464675246464|15468416336256)\/config$/.test(url.pathname);
     if (
       url.origin === location.origin &&
       (['/api/admin/billing', '/api/admin/readiness'].includes(url.pathname) ||
-        url.pathname.startsWith('/api/purchases/v1/privacy') ||
-        storefrontProductConfig)
+        url.pathname.startsWith('/api/purchases/v1/privacy'))
     ) {
       url.searchParams.set(
         '__settings_example',

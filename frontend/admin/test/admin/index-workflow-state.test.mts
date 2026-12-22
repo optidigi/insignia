@@ -35,8 +35,8 @@ test('Products notices retain only semantic reasons in reducer state', () => {
     ...initialProductsState(),
     catalog: { kind: 'ready' as const, page: { products: [], nextCursor: null } },
   };
-  const failed = productsReducer(start, { type: 'selection-notice', reason: 'preview-failed' });
-  assert.equal(failed.selectionNotice, 'preview-failed');
+  const failed = productsReducer(start, { type: 'selection-notice', reason: 'no-store-page' });
+  assert.equal(failed.selectionNotice, 'no-store-page');
   const cleared = productsReducer(failed, { type: 'selection-notice', reason: null });
   assert.equal(cleared.selectionNotice, null);
 });

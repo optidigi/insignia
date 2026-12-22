@@ -1,9 +1,17 @@
 import { readablePrice } from '../methods/method-workflow-prices.mts';
+import type { useAdminLocale } from '../shared/admin-i18n.js';
+import type { ConfigView } from '../shared/admin-view.ts';
 import { parseDecimalNumber } from '../shared/decimal-input.mts';
+import { themeSetupStatus } from '../shared/storefront-setup.ts';
 import { getVariantPhotoGroups, resolveVariantPhotoView } from './placement-variant-photos.mts';
 import { type PlacementProduct, placementProductSchema, placementSetupIssue } from './placement-workflow-model.mts';
 
-const handshakeTimeoutMs = 10_000;
+type Translate = ReturnType<typeof useAdminLocale>['t'];
+
+/** How long the store page may take to load and open the draft. */
+const openMs = 10_000;
+/** Shopify usually answers at once whether Insignia is on in the theme; the preview does not wait longer for it. */
+const themeCheckMs = 3000;
 
 export type CustomerPreviewFailure =
   | 'appearance-unavailable'
@@ -13,13 +21,15 @@ export type CustomerPreviewFailure =
   | 'view-required'
   | 'product-image-required'
   | 'images-for-placement-views-required'
+  | 'areas-outside-image'
   | 'view-name-required'
   | 'priced-placement-required'
   | 'placement-limit-exceeded'
-  | 'snapshot-copy-failed'
   | 'draft-load-failed'
   | 'preview-open-failed'
-  | 'preview-send-failed';
+  | 'theme-off'
+  | 'no-store-page'
+  | 'preview-not-started';
 export type CustomerPreviewReadiness = { ready: true } | { ready: false; reason: CustomerPreviewFailure };
 
 class CustomerPreviewError extends Error {
@@ -32,7 +42,6 @@ class CustomerPreviewError extends Error {
 }
 
 export interface CustomerPreviewOptions {
-  hostUrl?: string;
   appearanceGroupKey?: string;
 }
 
@@ -50,9 +59,8 @@ function buildArtworkPreviewSnapshot(
   ) {
     throw new CustomerPreviewError('appearance-unavailable');
   }
-  const views = options.appearanceGroupKey
-    ? product.views.map((view) => resolveVariantPhotoView(product, view.id, options.appearanceGroupKey).view)
-    : product.views;
+  const resolved = product.views.map((view) => resolveVariantPhotoView(product, view.id, options.appearanceGroupKey));
+  const views = resolved.map(({ view }) => view);
   if (
     product.variantPhotos?.groupingOptionIds.length &&
     views.some((view) => view.placements.length && !view.imageUrl)
@@ -62,12 +70,11 @@ function buildArtworkPreviewSnapshot(
       options.appearanceGroupKey ? 'images-for-placement-views-required' : 'assigned-images-required',
     );
   }
+  if (resolved.some(({ alignmentValid }) => !alignmentValid)) throw new CustomerPreviewError('areas-outside-image');
   // Without an active choice, these are the explicitly configured shared view images.
   // Never select a variant assignment by its ordering, title or image shape.
   return { id: product.id, title: product.title, images: product.images, views, methods: product.methods };
 }
-
-type CustomerPreviewSource = PlacementProduct | (() => PlacementProduct | Promise<PlacementProduct>);
 
 function placementReadyForCustomerPreview(
   product: PlacementProduct,
@@ -81,14 +88,27 @@ function placementReadyForCustomerPreview(
       : placement.sizes.some((size) => readablePrice(size.prices[method.id] ?? ''));
   });
   if (!hasNamedPricedMethod) return false;
-  const factors = placement.sizes.map((size) => parseDecimalNumber(size.widthPercent) ?? Number.NaN);
+  const factors = placement.sizes.map((size) =>
+    [size.widthPercent, size.heightPercent ?? size.widthPercent].map((text) => parseDecimalNumber(text) ?? Number.NaN),
+  );
   const names = placement.sizes.map((size) => size.name.trim().toLowerCase());
   return (
     placement.sizes.every((size) => size.name.trim().length > 0) &&
     new Set(names).size === names.length &&
-    factors.every((factor) => Number.isFinite(factor) && factor > 0 && factor <= 100) &&
-    new Set(factors).size === factors.length
+    factors.flat().every((value) => value > 0 && value <= 100) &&
+    new Set(factors.map(String)).size === factors.length
   );
+}
+
+/** The placements the preview shows, of all placements. It leaves out what is not finished. */
+function shownPlacements({ views, ...product }: ArtworkPreviewProduct): { shown: number; total: number } {
+  const all = views.flatMap((view) => view.placements.map((placement) => ({ view, placement })));
+  return {
+    shown: all.filter(
+      ({ view, placement }) => view.imageUrl && placementReadyForCustomerPreview({ ...product, views }, placement),
+    ).length,
+    total: all.length,
+  };
 }
 
 export function customerPreviewReadiness(
@@ -112,147 +132,218 @@ export function customerPreviewReadiness(
   if (product.views.some((view) => view.imageUrl && !view.name.trim())) {
     return { ready: false, reason: 'view-name-required' };
   }
-  const readyPlacements = product.views.reduce(
-    (count, view) =>
-      count +
-      (view.imageUrl
-        ? view.placements.filter((placement) => placementReadyForCustomerPreview(product, placement)).length
-        : 0),
-    0,
-  );
-  if (readyPlacements === 0) {
+  const { shown } = shownPlacements(product);
+  if (shown === 0) {
     return {
       ready: false,
       reason: 'priced-placement-required',
     };
   }
-  if (readyPlacements > 100) {
+  if (shown > 100) {
     return { ready: false, reason: 'placement-limit-exceeded' };
   }
   return { ready: true };
 }
 
-function nonce(): string {
-  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  const values = new Uint8Array(24);
-  crypto.getRandomValues(values);
-  return Array.from(values, (value) => value.toString(16).padStart(2, '0')).join('');
+/** Prices stay in the admin: the preview only needs to know which sizes have one. */
+const priced = (value: string) => (readablePrice(value) ? '0' : '');
+
+/** A size as a number the store page reads the same way, or empty when the admin can't read it either. */
+const factor = (value: string) => String(parseDecimalNumber(value) ?? '');
+
+/**
+ * What the store page needs to show the draft, field by field: the storefront refuses anything else, so a field added
+ * to the setup later is never sent by accident.
+ */
+function draftMessage(draft: StorePreviewDraft, t: Translate, options: CustomerPreviewOptions) {
+  const product = buildArtworkPreviewSnapshot(draft.product, options);
+  const { id, title, views, methods } = product;
+  const { shown, total } = shownPlacements(product);
+  const urls = new Set(views.map((view) => view.imageUrl).filter(Boolean));
+  return {
+    type: 'insignia:draft-preview:data',
+    // What the preview says about itself in the store.
+    notice:
+      shown < total
+        ? t('editor:placementWorkflowPreview.customerPreview.noticeWithPlacements', {
+            shown: String(shown),
+            total: String(total),
+          })
+        : t('editor:placementWorkflowPreview.customerPreview.notice'),
+    product: {
+      id,
+      title,
+      views: views.map(({ id, name, imageUrl, imageWidth, imageHeight, calibration, placements }) => ({
+        id,
+        name,
+        imageUrl,
+        imageWidth,
+        imageHeight,
+        ...(calibration
+          ? {
+              calibration: {
+                imageUrl: calibration.imageUrl,
+                imageWidth: calibration.imageWidth,
+                imageHeight: calibration.imageHeight,
+                a: { x: calibration.a.x, y: calibration.a.y },
+                b: { x: calibration.b.x, y: calibration.b.y },
+                distanceCm: calibration.distanceCm,
+              },
+            }
+          : {}),
+        placements: placements.map((placement) => ({
+          id: placement.id,
+          name: placement.name,
+          rect: placement.rect,
+          widthCm: placement.widthCm,
+          heightCm: placement.heightCm,
+          methodIds: placement.methodIds,
+          logoLaterAllowed: placement.logoLaterAllowed,
+          ...(placement.customPlacementAllowed === undefined
+            ? {}
+            : { customPlacementAllowed: placement.customPlacementAllowed }),
+          ...(placement.customPlacementAllowed && placement.movementRect
+            ? { movementRect: placement.movementRect }
+            : {}),
+          sizes: placement.sizes.map((size) => ({
+            id: size.id,
+            name: size.name,
+            widthPercent: factor(size.widthPercent),
+            ...(size.heightPercent === undefined ? {} : { heightPercent: factor(size.heightPercent) }),
+            prices: Object.fromEntries(Object.entries(size.prices).map(([method, value]) => [method, priced(value)])),
+          })),
+        })),
+      })),
+      methods: methods.map(({ id, name, explanation, pricing, amount }) => ({
+        id,
+        name,
+        ...(explanation ? { explanation } : {}),
+        pricing,
+        amount: priced(amount),
+      })),
+    },
+    photos: [...urls].flatMap((url) => {
+      const file = draft.photo(url);
+      return file ? [{ url, file }] : [];
+    }),
+  };
 }
 
-function report(onError: (reason: CustomerPreviewFailure) => void, reason: CustomerPreviewFailure): void {
+export interface StorePreviewDraft {
+  product: PlacementProduct;
+  /** Shoppers have exactly this setup, so the product's page itself is the preview. */
+  live: boolean;
+  /** The bytes behind an uploaded photo's URL. The store can't read that URL, so it gets the file. */
+  photo(url: string): Blob | undefined;
+}
+
+/** Whether the published theme is known to have Insignia switched off. An unanswered check does not hold the preview. */
+async function insigniaOffInTheme(): Promise<boolean> {
+  const { app } = (window as unknown as { shopify?: { app?: { extensions?: () => Promise<unknown> } } }).shopify ?? {};
+  const answer = await Promise.race([
+    app?.extensions?.().catch(() => undefined),
+    new Promise<undefined>((resolve) => setTimeout(resolve, themeCheckMs)),
+  ]);
+  return themeSetupStatus(answer) === 'available';
+}
+
+/** Ends what the previous press still waits for: one preview at a time, so an older one never speaks for a newer. */
+let endPrevious = () => {};
+
+/** A blocked tab is null, already closed or, in some app browsers, an error. */
+function openTab(): Window {
+  let tab: Window | null = null;
   try {
-    onError(reason);
-  } catch {
-    // A notification callback must not keep the preview listener alive.
-  }
+    tab = window.open('about:blank', '_blank');
+  } catch {}
+  if (!tab || tab.closed) throw new CustomerPreviewError('preview-open-failed');
+  return tab;
 }
 
-/** Open the existing customer designer with a one-use, validated draft snapshot. */
-export function launchCustomerPreview(
-  source: CustomerPreviewSource,
-  onError: (reason: CustomerPreviewFailure) => void,
-  options: CustomerPreviewOptions = {},
-): void {
-  let copiedProduct: ArtworkPreviewProduct | null = null;
-  if (typeof source !== 'function') {
-    const readiness = customerPreviewReadiness(source, options);
-    if (!readiness.ready) {
-      report(onError, readiness.reason);
-      return;
-    }
-    try {
-      copiedProduct = buildArtworkPreviewSnapshot(source, options);
-    } catch {
-      report(onError, 'snapshot-copy-failed');
-      return;
-    }
-  }
-
-  const id = nonce();
-  const url = new URL(options.hostUrl ?? '/designer-preview', window.location.origin);
-  const prototypeOrigin = url.origin;
-  url.searchParams.set('adminPreview', id);
-  url.searchParams.set('adminOrigin', window.location.origin);
-
-  let child: Window | null = null;
-  let receivedReady = false;
-  let finished = false;
-  let timeout: number | undefined;
-
-  function cleanup(): void {
-    window.removeEventListener('message', onMessage);
-    if (timeout !== undefined) window.clearTimeout(timeout);
-  }
-
-  function fail(reason: CustomerPreviewFailure): void {
-    if (finished) return;
-    finished = true;
-    cleanup();
-    if (child && !child.closed) child.close();
-    report(onError, reason);
-  }
-
-  function sendIfReady(): void {
-    if (finished || !receivedReady || !copiedProduct || !child) return;
-    try {
-      child.postMessage({ type: 'insignia:customer-preview:data', nonce: id, product: copiedProduct }, prototypeOrigin);
-      finished = true;
-      cleanup();
-    } catch {
-      fail('preview-send-failed');
-    }
-  }
-
-  function onMessage(event: MessageEvent<unknown>): void {
-    if (!child || event.source !== child || event.origin !== prototypeOrigin) return;
-    if (
-      !event.data ||
-      typeof event.data !== 'object' ||
-      !('type' in event.data) ||
-      !('nonce' in event.data) ||
-      event.data.type !== 'insignia:customer-preview:ready' ||
-      event.data.nonce !== id
-    )
-      return;
-    receivedReady = true;
-    sendIfReady();
-  }
-
-  window.addEventListener('message', onMessage);
-  child = window.open(url.toString(), '_blank');
-  if (!child) {
-    fail('preview-open-failed');
+/**
+ * "Preview in store": the product's own page, in a new tab. A setup shoppers already have opens as it is. Any other
+ * draft goes from this tab to that one, which opens the Designer with it (apps/storefront/src/designer/draft-preview.ts);
+ * it passes no server and no address. Call it in the click itself, or the browser blocks the tab.
+ */
+export function previewInStore(input: {
+  /** The draft, or how to make it from the stored setup. `page`: shoppers can open this product's page. */
+  draft: StorePreviewDraft | ((view: ConfigView, page: boolean) => Promise<StorePreviewDraft>);
+  /** Reads the product as it is now, with the address of its page. */
+  read(): Promise<ConfigView>;
+  t: Translate;
+  onError(reason: CustomerPreviewFailure): void;
+  options?: CustomerPreviewOptions;
+}): void {
+  const { options = {}, onError } = input;
+  const check = (draft: StorePreviewDraft) => {
+    const readiness = customerPreviewReadiness(draft.product, options);
+    if (!readiness.ready) throw new CustomerPreviewError(readiness.reason);
+  };
+  const reasonOf = (error: unknown) => (error instanceof CustomerPreviewError ? error.reason : 'draft-load-failed');
+  let tab: Window;
+  try {
+    if (typeof input.draft !== 'function' && !input.draft.live) check(input.draft);
+    tab = openTab();
+  } catch (error) {
+    onError(reasonOf(error));
     return;
   }
-  timeout = window.setTimeout(() => {
-    fail('preview-open-failed');
-  }, handshakeTimeoutMs);
-
-  function acceptProduct(product: PlacementProduct): void {
-    const readiness = customerPreviewReadiness(product, options);
-    if (!readiness.ready) {
-      fail(readiness.reason);
+  endPrevious();
+  let ended = false;
+  endPrevious = () => {
+    ended = true;
+  };
+  void (async () => {
+    const [view, off] = await Promise.all([input.read(), insigniaOffInTheme()]);
+    if (off) throw new CustomerPreviewError('theme-off');
+    const { status, onlineStoreUrl, onlineStorePreviewUrl } = view.product;
+    // Shoppers can't open the page of a draft or archived product, whatever address Shopify still gives.
+    const page = ['ACTIVE', 'UNLISTED'].includes(status) ? onlineStoreUrl : null;
+    const published = !!page && !!view.config?.publication.activeRevisionId;
+    const draft = typeof input.draft === 'function' ? await input.draft(view, published) : input.draft;
+    if (ended) return tab.close();
+    if (draft.live && published) {
+      // The store never gets a handle on the admin.
+      tab.opener = null;
+      tab.location.replace(page);
       return;
     }
-    try {
-      copiedProduct = buildArtworkPreviewSnapshot(product, options);
-      sendIfReady();
-    } catch {
-      fail('snapshot-copy-failed');
-    }
-  }
+    check(draft);
+    const address = page ?? onlineStorePreviewUrl;
+    if (!address) throw new CustomerPreviewError('no-store-page');
+    const url = new URL(address);
+    url.hash = 'insignia-preview';
+    endPrevious = handOver(tab, draftMessage(draft, input.t, options), onError);
+    tab.location.replace(url);
+  })().catch((error) => {
+    tab.close();
+    if (!ended) onError(reasonOf(error));
+  });
+}
 
-  if (typeof source === 'function') {
-    try {
-      void Promise.resolve(source())
-        .then(acceptProduct)
-        .catch(() => {
-          fail('draft-load-failed');
-        });
-    } catch {
-      fail('draft-load-failed');
-    }
-  } else {
-    sendIfReady();
+/**
+ * Gives the draft once to the store page in `tab`, then forgets the tab; the page drops its side of the link too.
+ * Returns how to stop waiting for that page.
+ */
+function handOver(tab: Window, message: object, onError: (reason: CustomerPreviewFailure) => void): () => void {
+  let sent = false;
+  const done = () => {
+    clearTimeout(timer);
+    window.removeEventListener('message', receive);
+  };
+  function receive(event: MessageEvent<unknown>) {
+    if (event.source !== tab || !event.origin.startsWith('https://')) return;
+    const type = event.data && typeof event.data === 'object' && 'type' in event.data ? event.data.type : undefined;
+    if (type === 'insignia:draft-preview:ready' && !sent) {
+      sent = true;
+      tab.postMessage(message, event.origin);
+    } else if (type === 'insignia:draft-preview:opened') done();
   }
+  const timer = setTimeout(() => {
+    done();
+    // The tab stays: it may show the store's password page. A merchant who closed it needs no notice.
+    if (!tab.closed) onError('preview-not-started');
+  }, openMs);
+  window.addEventListener('message', receive);
+  return done;
 }

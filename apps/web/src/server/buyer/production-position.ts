@@ -1,5 +1,10 @@
 import { BuyerRejectedError } from '@insignia/application';
-import { type BuyerDesiredGroup, readSelectedStepIdentity, type SelectedProductSetup } from '@insignia/contracts';
+import {
+  type BuyerDesiredGroup,
+  POSITION_TOLERANCE,
+  readSelectedStepIdentity,
+  type SelectedProductSetup,
+} from '@insignia/contracts';
 import type { GeometryV1 } from '@insignia/visualizer/geometry';
 import { buyerGeometry } from '../merchant-preview/geometry.ts';
 
@@ -92,10 +97,10 @@ export async function validateBuyerProductionPositions(
           !Number.isFinite(height) ||
           width <= 0 ||
           height <= 0 ||
-          center.x - width / 2 < movement.centerX - movement.width / 2 - 1e-9 ||
-          center.x + width / 2 > movement.centerX + movement.width / 2 + 1e-9 ||
-          center.y - height / 2 < movement.centerY - movement.height / 2 - 1e-9 ||
-          center.y + height / 2 > movement.centerY + movement.height / 2 + 1e-9
+          center.x - width / 2 < movement.centerX - movement.width / 2 - POSITION_TOLERANCE ||
+          center.x + width / 2 > movement.centerX + movement.width / 2 + POSITION_TOLERANCE ||
+          center.y - height / 2 < movement.centerY - movement.height / 2 - POSITION_TOLERANCE ||
+          center.y + height / 2 > movement.centerY + movement.height / 2 + POSITION_TOLERANCE
         )
           throw new BuyerRejectedError('POSITION_INVALID', 'Artwork position outside allowed production area');
       }

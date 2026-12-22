@@ -234,3 +234,12 @@ it('projects the accepted production position through contained-image coordinate
     projectScene({ ...state, artworkPosition: { xMicros: 0, yMicros: 0 } }, { width: 500, height: 300, pixelRatio: 1 }),
   ).toThrow('production artwork outside image');
 });
+
+it('takes a rectangle on the image edge that a calculation put a rounding error outside, and nothing further out', () => {
+  const at = (centerX: number) => ({
+    ...geometry,
+    views: [{ ...front, placements: [{ id: 'chest', rect: { ...chest.rect, centerX, width: 0.57 } }] }],
+  });
+  expect(() => validateGeometry(at(0.715 + 1e-10))).not.toThrow();
+  expect(() => validateGeometry(at(0.715001))).toThrow('placement rectangle must fit');
+});

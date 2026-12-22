@@ -1,5 +1,6 @@
 import { CurrencyCodeSchema } from '@insignia/contracts';
 import { z } from 'zod';
+import { areaInImage } from './position-geometry';
 
 const id = z
   .string()
@@ -19,14 +20,10 @@ const movementArea = z
   .strictObject({
     x: percent,
     y: percent,
-    width: z.number().positive().max(100),
-    height: z.number().positive().max(100),
+    width: z.number().positive(),
+    height: z.number().positive(),
   })
-  .refine(
-    ({ x, y, width, height }) =>
-      x - width / 2 >= 0 && x + width / 2 <= 100 && y - height / 2 >= 0 && y + height / 2 <= 100,
-    'The movement area must fit inside the preview image.',
-  );
+  .refine(areaInImage, 'The movement area must fit inside the preview image.');
 
 export const configSchema = z
   .strictObject({
@@ -85,7 +82,7 @@ export const configSchema = z
         z.strictObject({
           id,
           name: label,
-          nameSource: z.enum(['generic-selection', 'default-variant', 'admin-preview-product-image']).optional(),
+          nameSource: z.enum(['generic-selection', 'default-variant']).optional(),
           hex: z
             .string()
             .regex(/^#[0-9a-fA-F]{6}$/, 'Use a six-digit hex colour.')

@@ -12,19 +12,7 @@ const catalogDirectory = join(process.cwd(), 'src/catalogs/en');
 const generatedDirectory = join(process.cwd(), 'src/generated');
 const biome = createRequire(import.meta.url).resolve('@biomejs/biome/bin/biome');
 const audiences: Readonly<Record<string, readonly string[]>> = {
-  Admin: [
-    'common',
-    'admin-shell',
-    'home',
-    'products',
-    'methods',
-    'editor',
-    'orders',
-    'settings',
-    'artwork',
-    'exports',
-    'admin-preview',
-  ],
+  Admin: ['common', 'admin-shell', 'home', 'products', 'methods', 'editor', 'orders', 'settings', 'artwork', 'exports'],
   Customer: ['common', 'customer'],
 };
 const allowedNamespaces = new Set(Object.values(audiences).flat());

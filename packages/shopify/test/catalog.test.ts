@@ -42,6 +42,21 @@ const product = {
   },
 };
 
+it('reads the product’s page in the store and Shopify’s preview of it, and keeps only a plain https address', async () => {
+  const read = async (pages: object) => {
+    const raw = { ...product, ...pages, variants: { ...product.variants, pageInfo: { hasNextPage: false } } };
+    const found = await createCatalogReader({ read: async <T>() => ({ product: raw }) as T }).get(id);
+    return [found?.onlineStoreUrl, found?.onlineStorePreviewUrl];
+  };
+  const live = 'https://shirts.example.test/products/shirt';
+  const preview = 'https://token-1.shopifypreview.com/products_preview?preview_key=1&_bt=2';
+  expect(await read({ onlineStoreUrl: live, onlineStorePreviewUrl: preview })).toEqual([live, preview]);
+  expect(await read({ onlineStoreUrl: null, onlineStorePreviewUrl: null })).toEqual([null, null]);
+  expect(
+    await read({ onlineStoreUrl: 'javascript:alert(1)', onlineStorePreviewUrl: 'https://a:b@shirts.example.test/' }),
+  ).toEqual([null, null]);
+});
+
 it('retains Shopify ImageSource identities for featured, variant and product media images without substituting MediaImage file ids', async () => {
   const photo = {
     id: 'gid://shopify/ImageSource/12',

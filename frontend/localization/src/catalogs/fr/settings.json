@@ -1,46 +1,4 @@
 {
-  "storefrontTest": {
-    "region": "Test du parcours client",
-    "heading": "Testez comme un client",
-    "status": {
-      "published": "Personnalisations publiées",
-      "unpublished": "Personnalisations non publiées",
-      "unverified": "État de publication non vérifié",
-      "checking": "Vérification des personnalisations publiées"
-    },
-    "actions": {
-      "viewFullProductName": "Afficher le nom complet du produit",
-      "viewFullName": "Afficher le nom complet",
-      "changeProduct": "Changer de produit",
-      "confirmProduct": "Confirmer le produit",
-      "chooseProduct": "Choisir un produit",
-      "previewAccessible": "Prévisualiser ce produit dans l’éditeur de thème Shopify (s’ouvre dans un nouvel onglet)",
-      "previewInThemeEditor": "Prévisualiser dans l’éditeur de thème",
-      "openProductSetup": "Ouvrir la configuration du produit",
-      "checkProduct": "Vérifier le produit"
-    },
-    "errors": {
-      "productUnavailable": "Ce produit n’est pas disponible. Choisissez-en un autre.",
-      "accessDenied": "Impossible d’accéder à la configuration du produit. Vérifiez les autorisations de l’application avant de faire le test.",
-      "selectionFailed": "Impossible de sélectionner le produit. Réessayez.",
-      "checkFailed": "Impossible de vérifier les personnalisations publiées du produit. Réessayez."
-    },
-    "copy": {
-      "confirmProduct": "Confirmez le produit pour poursuivre le test.",
-      "chooseProduct": "Après avoir enregistré votre thème, choisissez un produit et essayez-le comme le ferait un client.",
-      "publishBeforeTesting": "Publiez les personnalisations de ce produit avant de les tester sur votre boutique.",
-      "openFromAdmin": "Ouvrez Insignia depuis l’interface administrateur Shopify pour choisir un produit à tester.",
-      "choosePublishedProductInEditor": "Dans l’éditeur de thème Shopify, choisissez un produit dont les personnalisations sont publiées."
-    },
-    "steps": {
-      "customizeProduct": "Dans l’aperçu, personnalisez le produit et ajoutez un visuel au panier.",
-      "reviewCart": "Ouvrez « Modifier les articles personnalisés » et vérifiez que la personnalisation enregistrée peut être modifiée."
-    },
-    "announcements": {
-      "published": "Personnalisations publiées vérifiées. Ouvrez l’aperçu du thème pour tester ce produit.",
-      "unpublished": "Les personnalisations de ce produit ne sont pas publiées."
-    }
-  },
   "merchantSettings": {
     "settings": "Paramètres"
   },
@@ -349,7 +307,7 @@
       "customer_resume_startNew": "Bouton pour commencer une nouvelle personnalisation",
       "customer_chrome_skipToDesignControls": "Aller aux commandes de personnalisation",
       "customer_chrome_closeCustomizer": "Fermer la fenêtre de personnalisation",
-      "customer_chrome_closeArtworkPreview": "Fermer l’aperçu du visuel",
+      "customer_chrome_closeArtworkPreview": "Fermer l’aperçu",
       "customer_chrome_productPreview": "Aperçu du produit",
       "customer_chrome_productView": "Vue du produit",
       "customer_chrome_productViewAlt": "Texte alternatif de la vue du produit",

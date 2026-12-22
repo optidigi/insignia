@@ -10,20 +10,12 @@ export function LocalDesigner({
   config,
   showExample,
   onLocationChange,
-  previewOnly = false,
   locale,
-  previewContextLabel,
-  previewNotice,
-  previewProductImageLabel,
 }: {
   config: ProductConfig;
   showExample: boolean;
   onLocationChange: () => void;
-  previewOnly?: boolean;
   locale?: string | undefined;
-  previewContextLabel?: string;
-  previewNotice?: string;
-  previewProductImageLabel?: string;
 }) {
   const local = useMemo(() => createLocalRuntime(), [config]);
   const initialPrints = useMemo(() => {
@@ -51,12 +43,8 @@ export function LocalDesigner({
       isOpen={window.location.pathname !== '/product'}
       onOpenChange={navigate}
       initialPrints={initialPrints}
-      initialArtworks={previewOnly ? [] : samples}
-      previewOnly={previewOnly}
+      initialArtworks={samples}
       {...(locale !== undefined ? { locale } : {})}
-      {...(previewContextLabel !== undefined ? { previewContextLabel } : {})}
-      {...(previewNotice !== undefined ? { previewNotice } : {})}
-      {...(previewProductImageLabel !== undefined ? { previewProductImageLabel } : {})}
       allowUnload={new URLSearchParams(window.location.search).get('lab') === '1'}
       renderClosed={(props) => (
         <StorefrontHostPreview {...props} productName={config.productName} savedDesigns={local.savedDesigns()} />

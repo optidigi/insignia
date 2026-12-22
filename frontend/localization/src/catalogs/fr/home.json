@@ -147,7 +147,7 @@
       "action": "Ouvrir la configuration du thème"
     },
     "test": {
-      "description": "Prévisualisez un produit publié, ajoutez une personnalisation, puis vérifiez-la dans votre panier.",
+      "description": "Ouvrez un produit publié, choisissez « Aperçu dans la boutique », ajoutez une personnalisation, puis vérifiez votre panier.",
       "action": "Tester un produit",
       "blocked": "Publiez un produit personnalisable et terminez la configuration du thème avant de lancer le test.",
       "markDone": "Marquer comme terminé"

@@ -685,41 +685,6 @@ test('equal-valued explicit Method edits become dirty metadata and undo restores
   );
 });
 
-test('unsaved merchant preview accepts a viewBox-only SVG without production upload or cart authority', {
-  timeout: 30000,
-}, async (t) => {
-  const f = await fixture(t);
-  await f.open();
-  const popup = f.page.waitForEvent('popup');
-  await f.page.locator('s-button[accessibilitylabel="Preview customization"]').evaluate((button) => {
-    if (!(button instanceof HTMLElement)) throw new Error('Missing HTML preview control');
-    button.click();
-  });
-  const preview = await popup;
-  preview.setDefaultTimeout(5000);
-  const requests: string[] = [];
-  preview.on('request', (request) => {
-    if (request.method() !== 'GET') requests.push(new URL(request.url()).pathname);
-  });
-  await preview.getByRole('button', { name: 'Add artwork', exact: true }).click();
-  await preview.getByRole('button', { name: 'Choose artwork', exact: true }).click();
-  await preview
-    .locator('input[type=file]')
-    .setInputFiles(new URL('../../../../frontend/designer/public/trail-logo.svg', import.meta.url).pathname);
-  await preview.locator('img[src^="blob:"]').first().waitFor();
-  assert.equal(
-    await preview
-      .locator('img[src^="blob:"]')
-      .first()
-      .evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0),
-    true,
-  );
-  assert.doesNotMatch(await preview.locator('body').innerText(), /couldn.t open this image/i);
-  assert.equal(f.mutations.length, 0);
-  assert.deepEqual(requests, [], 'preview artwork stays browser-local');
-  await preview.close();
-});
-
 test('the placement settings explain when an assigned method has no offered price', { timeout: 30000 }, async (t) => {
   const initial = structuredClone(draft);
   initial.pricingRules = [];

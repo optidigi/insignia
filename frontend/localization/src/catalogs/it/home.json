@@ -147,7 +147,7 @@
       "action": "Apri la configurazione del tema"
     },
     "test": {
-      "description": "Apri l'anteprima di un prodotto pubblicato, aggiungi una personalizzazione e controlla il risultato nel carrello.",
+      "description": "Apri un prodotto pubblicato, scegli “Anteprima nel negozio”, aggiungi una personalizzazione e controlla il carrello.",
       "action": "Prova un prodotto",
       "blocked": "Pubblica un prodotto personalizzato e completa la configurazione del tema prima di fare una prova.",
       "markDone": "Segna come completato"

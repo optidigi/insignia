@@ -10,7 +10,9 @@ import AdminResourceTable, {
   ResourceTableRow,
 } from '../components/AdminResourceTable';
 import AdminValueSummary from '../components/AdminValueSummary';
+import CustomerPreviewFix from '../components/CustomerPreviewFix';
 import ProductsTableSkeleton from '../components/ProductsTableSkeleton';
+import type { CustomerPreviewFailure } from '../placement/placement-customer-preview.mts';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson } from '../shared/admin-request';
@@ -34,6 +36,7 @@ import {
   productsReducer,
 } from './products-overview-state';
 import { installSelectedProductActions } from './selected-product-actions';
+import { customerPreviewProblem } from './selected-product-notices.ts';
 
 type ProductPicker = (options: {
   type: 'product';
@@ -96,8 +99,8 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     const previewError = (event: Event) => {
       if (!(event instanceof CustomEvent)) return;
       const detail: unknown = event.detail;
-      if (detail && typeof detail === 'object' && 'reason' in detail && detail.reason === 'preview-failed') {
-        dispatch({ type: 'selection-notice', reason: 'preview-failed' });
+      if (detail && typeof detail === 'object' && 'reason' in detail) {
+        dispatch({ type: 'selection-notice', reason: detail.reason as CustomerPreviewFailure });
       }
     };
     document.addEventListener('insignia:customer-preview-error', previewError);
@@ -254,6 +257,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   function previewSelectedProduct() {
     const product = selected.length === 1 ? selected[0] : undefined;
     if (!setupCopyAvailable || !product) return;
+    dispatch({ type: 'selection-notice', reason: null });
     document.dispatchEvent(new CustomEvent('insignia:preview-product', { detail: { productId: product.id } }));
   }
   function downloadSummary() {
@@ -422,11 +426,8 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
           {t('products:actions.downloadSummary')}
         </AdminActionChip>
         {setupCopyAvailable && selected.length === 1 && (
-          <AdminActionChip
-            accessibilityLabel={t('products:actions.previewCustomization')}
-            onClick={previewSelectedProduct}
-          >
-            {t('products:actions.previewCustomization')}
+          <AdminActionChip accessibilityLabel={t('products:actions.previewInStore')} onClick={previewSelectedProduct}>
+            {t('products:actions.previewInStore')}
           </AdminActionChip>
         )}
       </div>
@@ -456,7 +457,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
           )}
           <s-button onClick={downloadSummary}>{t('products:actions.downloadSummary')}</s-button>
           {setupCopyAvailable && selected.length === 1 && (
-            <s-button onClick={previewSelectedProduct}>{t('products:actions.previewCustomization')}</s-button>
+            <s-button onClick={previewSelectedProduct}>{t('products:actions.previewInStore')}</s-button>
           )}
         </s-menu>
       </div>
@@ -476,7 +477,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
         {t('products:actions.viewInShopify')}
       </s-button>
       {canConfigure && (!loading || page) && !noProducts && configureButton}
-      {picker === 'failed' && <s-banner tone="warning">{t('settings:storefrontTest.errors.selectionFailed')}</s-banner>}
+      {picker === 'failed' && <s-banner tone="warning">{t('products:errors.selectionFailed')}</s-banner>}
       {creation === 'failed' && <s-banner tone="warning">{t('home:products.creationFailed')}</s-banner>}
       {creation === 'created' && <s-banner tone="success">{t('products:empty.productAdded')}</s-banner>}
       {billing.view?.freeProductDeleted === true && (
@@ -555,10 +556,11 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
           {selectionNotice && (
             <div role="status">
               <s-text>
-                {selectionNotice === 'preview-failed'
-                  ? t('products:errors.previewFailed')
-                  : t('products:errors.summaryDownloadFailed')}
+                {selectionNotice === 'summary-download-failed'
+                  ? t('products:errors.summaryDownloadFailed')
+                  : customerPreviewProblem(selectionNotice, t)}
               </s-text>
+              {selectionNotice !== 'summary-download-failed' && <CustomerPreviewFix reason={selectionNotice} />}
             </div>
           )}
         </s-box>

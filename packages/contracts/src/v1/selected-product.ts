@@ -30,6 +30,27 @@ export type PlacementCalibration = z.infer<typeof placementCalibrationSchema>;
 export type CalibrationPoint = PlacementCalibration['a'];
 export type CalibrationImage = Pick<PlacementCalibration, 'imageUrl' | 'imageWidth' | 'imageHeight'>;
 
+/** The edges of a rectangle are calculated, so two edges on the same line can differ by a rounding error. */
+export const RECT_TOLERANCE = 1e-9;
+/** A chosen artwork position is kept in whole millionths of the photo: up to half a millionth beside the real one. */
+export const POSITION_TOLERANCE = 1e-6;
+
+type NormalizedRect = { centerX: number; centerY: number; width: number; height: number };
+
+export function rectInImage(rect: NormalizedRect): boolean {
+  return movementRectContainsPlacementRect({ centerX: 0.5, centerY: 0.5, width: 1, height: 1 }, rect);
+}
+
+/** Whether a movement area contains the complete maximum artwork rectangle. */
+export function movementRectContainsPlacementRect(movement: NormalizedRect, placement: NormalizedRect): boolean {
+  return (
+    movement.centerX - movement.width / 2 <= placement.centerX - placement.width / 2 + RECT_TOLERANCE &&
+    movement.centerX + movement.width / 2 >= placement.centerX + placement.width / 2 - RECT_TOLERANCE &&
+    movement.centerY - movement.height / 2 <= placement.centerY - placement.height / 2 + RECT_TOLERANCE &&
+    movement.centerY + movement.height / 2 >= placement.centerY + placement.height / 2 - RECT_TOLERANCE
+  );
+}
+
 const idSchema = z.string().min(1).max(1000);
 export const photoRectSchema = z
   .object({
@@ -40,15 +61,6 @@ export const photoRectSchema = z
   })
   .strict()
   .refine(rectInImage, 'Keep the artwork area inside the image.');
-
-function rectInImage(rect: PlacementRect): boolean {
-  return (
-    rect.centerX - rect.width / 2 >= -1e-9 &&
-    rect.centerX + rect.width / 2 <= 1 + 1e-9 &&
-    rect.centerY - rect.height / 2 >= -1e-9 &&
-    rect.centerY + rect.height / 2 <= 1 + 1e-9
-  );
-}
 
 const assignmentSchema = z
   .object({
@@ -226,32 +238,7 @@ export const placementRectSchema = z
     height: z.number().finite().min(minimumRectSize).max(1),
   })
   .strict()
-  .refine(
-    ({ centerX, centerY, width, height }) =>
-      centerX - width / 2 >= 0 && centerX + width / 2 <= 1 && centerY - height / 2 >= 0 && centerY + height / 2 <= 1,
-    'The artwork area must fit inside the image.',
-  );
-
-type RectShape = z.infer<typeof placementRectSchema>;
-
-/** Whether a movement area contains the complete maximum artwork rectangle. */
-export function movementRectContainsPlacementRect(movementRect: RectShape, placementRect: RectShape): boolean {
-  const movementLeft = movementRect.centerX - movementRect.width / 2;
-  const movementRight = movementRect.centerX + movementRect.width / 2;
-  const movementTop = movementRect.centerY - movementRect.height / 2;
-  const movementBottom = movementRect.centerY + movementRect.height / 2;
-  const artworkLeft = placementRect.centerX - placementRect.width / 2;
-  const artworkRight = placementRect.centerX + placementRect.width / 2;
-  const artworkTop = placementRect.centerY - placementRect.height / 2;
-  const artworkBottom = placementRect.centerY + placementRect.height / 2;
-
-  return (
-    movementLeft <= artworkLeft &&
-    movementRight >= artworkRight &&
-    movementTop <= artworkTop &&
-    movementBottom >= artworkBottom
-  );
-}
+  .refine(rectInImage, 'The artwork area must fit inside the image.');
 
 const placementSizeSchema = z
   .object({

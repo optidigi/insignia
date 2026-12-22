@@ -27,7 +27,6 @@ const namespaces = [
   'settings',
   'artwork',
   'exports',
-  'admin-preview',
 ] as const;
 
 export type AdminTranslator = TypedTranslator<AdminMessageTable>;

@@ -21,13 +21,15 @@ type Descriptor = z.infer<typeof descriptorSchema>;
 /** Private URLs/bytes live only in memory; durable setup and write journals contain stable media identity URIs. */
 export function createSelectedProductMedia(
   productId: string,
-  authority: string,
+  /** The write authority an upload needs; without one, photos can only be read. */
+  authority: string | null,
   options: { request?: (path: string, init?: RequestInit) => Promise<unknown>; fetchImpl?: typeof fetch } = {},
 ) {
   const request = options.request ?? authenticatedJson;
   const fetchImpl = options.fetchImpl ?? fetch;
   const number = productNumber(productId);
-  if (!number || !/^[a-f0-9]{64}$/.test(authority)) throw new Error('Invalid product authority');
+  if (!number || (authority !== null && !/^[a-f0-9]{64}$/.test(authority)))
+    throw new Error('Invalid product authority');
   const lifetime = new AbortController();
   const active = () => lifetime.signal.throwIfAborted();
   async function json(path: string, init: RequestInit = {}) {
@@ -53,7 +55,7 @@ export function createSelectedProductMedia(
   const endpoint = `/api/admin/products/${number}/media`;
   const originals = new Map<string, EditorProductImage>();
   const visible = new Map<string, EditorProductImage>();
-  const objectUrls = new Set<string>();
+  const files = new Map<string, Blob>();
   /** Ask the server for current preview descriptors; `ids` are upload identities owned by this product. */
   async function describe(ids: readonly string[]) {
     const result = responseSchema.parse(await json(`${endpoint}?ids=${encodeURIComponent(ids.join(','))}`));
@@ -101,7 +103,7 @@ export function createSelectedProductMedia(
     if (!size) throw new Error('Private preview unavailable');
     const blob = new Blob(chunks, { type });
     const url = URL.createObjectURL(blob);
-    objectUrls.add(url);
+    files.set(url, blob);
     originals.set(descriptor.image.id, descriptor.image);
     const image = { ...descriptor.image, url };
     visible.set(image.id, image);
@@ -141,6 +143,7 @@ export function createSelectedProductMedia(
   }
   async function upload(prepared: EditorProductImage) {
     active();
+    if (!authority) throw new Error('Invalid product authority');
     // The selected picker already decodes/downsizes images. Send a bounded PNG to the isolated server inspector.
     let bytes: Blob;
     if (prepared.url.startsWith('data:')) {
@@ -241,10 +244,12 @@ export function createSelectedProductMedia(
     upload,
     canonical,
     display,
+    /** The photo behind one of this library's object URLs, for a page that can't read that URL. */
+    photo: (url: string) => files.get(url),
     dispose() {
       lifetime.abort();
-      for (const url of objectUrls) URL.revokeObjectURL(url);
-      objectUrls.clear();
+      for (const url of files.keys()) URL.revokeObjectURL(url);
+      files.clear();
       originals.clear();
       visible.clear();
     },

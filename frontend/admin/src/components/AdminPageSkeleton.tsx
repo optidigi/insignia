@@ -300,17 +300,6 @@ function DestinationSkeleton({
             </div>
           </SkeletonSection>
         </div>
-        <div class="admin-skeleton-section">
-          <SectionHeadingSkeleton width="160px" />
-          <SkeletonSection padding="none">
-            <div class="admin-skeleton-storefront-test" data-skeleton-row>
-              <div class="admin-skeleton-storefront-test-copy">
-                <SkeletonBar width="100%" />
-              </div>
-              <SkeletonBar width="150px" height="28px" />
-            </div>
-          </SkeletonSection>
-        </div>
       </>
     );
   if (layout === 'permissions')

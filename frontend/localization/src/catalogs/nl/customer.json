@@ -2,7 +2,7 @@
   "chrome": {
     "skipToDesignControls": "Direct naar de ontwerpinstellingen",
     "closeCustomizer": "Personalisatievenster sluiten",
-    "closeArtworkPreview": "Ontwerpvoorbeeld sluiten",
+    "closeArtworkPreview": "Voorbeeld sluiten",
     "productPreview": "Productvoorbeeld",
     "productView": "Productaanzicht",
     "productViewAlt": "{{productName}} in {{colorName}}, aanzicht: {{viewName}}",

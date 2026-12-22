@@ -556,7 +556,10 @@ test('the test step offers an explicit Mark as done, and testing stays available
   const page = await openMerchantPage(t, '/admin/home', { embed: 'active', product: 'published', saves });
   await page.getByText('2 of 3 complete', { exact: true }).waitFor();
   await stepCheckbox(page, 'Mark customer test as complete').click({ trial: true }); // preferences loaded
-  assert.equal(await page.getByRole('link', { name: 'Test a product' }).count(), 1);
+  assert.match(
+    (await page.getByRole('link', { name: 'Test a product' }).getAttribute('href')) ?? '',
+    /^\/admin\/products(?:\?|$)/,
+  );
   await page.getByRole('button', { name: 'Mark as done', exact: true }).click();
   await page.getByText('3 of 3 complete', { exact: true }).waitFor();
   const [command] = saves as { guidance: { completedSteps: string[] } }[];

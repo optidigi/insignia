@@ -117,6 +117,7 @@ export interface DesignerProps {
   onDraftDiscarded?: () => void;
   /** An earlier unfinished design could not be restored and was discarded; the clean Designer says so. */
   draftUnavailable?: boolean;
+  /** The merchant's draft shown in the store: nothing can be ordered or kept, so closing never asks. */
   previewOnly?: boolean;
   /** Active Shopify page language; missing context falls back to browser language, then English. */
   locale?: string | undefined;
@@ -124,12 +125,10 @@ export interface DesignerProps {
   wordingOverlay?: CustomerWordingOverlay | null;
   /** Called after a manual language choice is active; null follows the host locale. */
   onLanguagePreferenceChange?: (language: SupportedLanguage | null) => void;
-  /** App-owned context supplied only by the separate editor artwork preview. */
+  /** App-owned context supplied only by the post-order artwork page. */
   previewContextLabel?: string;
-  /** App-owned notice supplied by the separate editor artwork preview. */
+  /** App-owned notice supplied by the merchant's draft preview or the post-order artwork page. */
   previewNotice?: string;
-  /** Localized app fallback for the selected editor preview's generic image. */
-  previewProductImageLabel?: string;
   allowUnload?: boolean;
   renderClosed?: (props: ClosedDesignerProps) => ComponentChildren;
   /** Keep the selected view behind an external host confirmation, inert and paused. */
@@ -245,7 +244,6 @@ function DesignerSession({
   ownsDocumentLanguage = false,
   previewContextLabel,
   previewNotice,
-  previewProductImageLabel,
   languagePreference,
   languageChangeFailed,
   onLanguagePreferenceSelect,
@@ -596,7 +594,6 @@ function DesignerSession({
 
   function colorName(entry: ProductConfig['colors'][number] | undefined): string {
     if (!entry) return t('customer:options.genericLabel');
-    if (entry.nameSource === 'admin-preview-product-image') return previewProductImageLabel ?? entry.name;
     // The single generic row of a one-option product is named by that option (e.g. "Color"), as in Quantities/Review.
     return entry.nameSource === 'generic-selection'
       ? (config.optionPresentation?.columnOption.label ?? t('customer:options.selectionFallback'))
@@ -1096,7 +1093,7 @@ function DesignerSession({
     closeModal();
   }
   function requestReturnToProduct() {
-    const event: DesignerEvent = { type: 'close-requested' };
+    const event: DesignerEvent = { type: previewOnly ? 'product-return-requested' : 'close-requested' };
     const next = designerReducer(workflowRef.current, event);
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dispatch(event);
@@ -1354,7 +1351,7 @@ function DesignerSession({
               type="button"
               className="icon-button"
               aria-label={previewOnly ? t('customer:chrome.closeArtworkPreview') : t('customer:chrome.closeCustomizer')}
-              onClick={previewOnly ? () => window.close() : requestReturnToProduct}
+              onClick={requestReturnToProduct}
             >
               <IconX size={22} />
             </button>
@@ -1602,13 +1599,7 @@ function DesignerSession({
             {step === 0 && hasRowChoice && (
               <div className="color-section">
                 <div className="color-label">
-                  {previewOnly ? (
-                    <strong>{colorName(colors.find((c) => c.id === color))}</strong>
-                  ) : (
-                    <>
-                      {rowOptionLabel} <strong>{colorName(colors.find((c) => c.id === color))}</strong>
-                    </>
-                  )}
+                  {rowOptionLabel} <strong>{colorName(colors.find((c) => c.id === color))}</strong>
                 </div>
                 <div className={`swatches${isNamedChoice ? ' named-choice-swatches' : ''}`}>
                   {colors.length > 1 &&

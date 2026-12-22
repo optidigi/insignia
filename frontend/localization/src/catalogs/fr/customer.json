@@ -2,7 +2,7 @@
   "chrome": {
     "skipToDesignControls": "Aller aux commandes de personnalisation",
     "closeCustomizer": "Fermer la fenêtre de personnalisation",
-    "closeArtworkPreview": "Fermer l’aperçu du visuel",
+    "closeArtworkPreview": "Fermer l’aperçu",
     "productPreview": "Aperçu du produit",
     "productView": "Vue du produit",
     "productViewAlt": "{{productName}} {{colorName}}, vue {{viewName}}",

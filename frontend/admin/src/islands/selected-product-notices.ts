@@ -144,6 +144,43 @@ export function publicationIssueText(
   return issue.viewId ? t('editor:placementValidation.context.view', { viewName, problem }) : problem;
 }
 
+export function customerPreviewProblem(reason: CustomerPreviewFailure, t: Translate): string {
+  switch (reason) {
+    case 'appearance-unavailable':
+      return t('editor:placementWorkflowPreview.customerPreview.appearanceUnavailable');
+    case 'assigned-images-required':
+      return t('editor:placementWorkflowPreview.customerPreview.assignedImagesRequired');
+    case 'draft-invalid':
+      return t('editor:placementWorkflowPreview.customerPreview.draftInvalid');
+    case 'product-name-required':
+      return t('editor:placementWorkflowPreview.customerPreview.productNameRequired');
+    case 'view-required':
+      return t('editor:placementWorkflowPreview.customerPreview.viewRequired');
+    case 'product-image-required':
+      return t('editor:placementWorkflowPreview.customerPreview.productImageRequired');
+    case 'images-for-placement-views-required':
+      return t('editor:placementWorkflowPreview.customerPreview.imagesForPlacementViewsRequired');
+    case 'areas-outside-image':
+      return t('editor:placementValidation.errors.variantAlignmentReviewGeneric');
+    case 'view-name-required':
+      return t('editor:placementWorkflowPreview.customerPreview.viewNameRequired');
+    case 'priced-placement-required':
+      return t('editor:placementWorkflowPreview.customerPreview.pricedPlacementRequired');
+    case 'placement-limit-exceeded':
+      return t('editor:placementWorkflowPreview.customerPreview.placementLimitExceeded');
+    case 'draft-load-failed':
+      return t('editor:placementWorkflowPreview.customerPreview.draftLoadFailed');
+    case 'preview-open-failed':
+      return t('editor:placementWorkflowPreview.customerPreview.previewOpenFailed');
+    case 'theme-off':
+      return t('editor:placementWorkflowPreview.customerPreview.themeOff');
+    case 'no-store-page':
+      return t('editor:placementWorkflowPreview.customerPreview.noStorePage');
+    case 'preview-not-started':
+      return t('editor:placementWorkflowPreview.customerPreview.previewNotStarted');
+  }
+}
+
 export function placementNoticeText(
   notice: PlacementNotice,
   product: PlacementProduct,
@@ -152,38 +189,7 @@ export function placementNoticeText(
 ): string {
   if (!notice) return '';
   if (notice.kind === 'publication-issue') return publicationIssueText(notice.issue, product, t);
-  if (notice.kind === 'customer-preview-failed') {
-    switch (notice.reason) {
-      case 'appearance-unavailable':
-        return t('editor:placementWorkflowPreview.customerPreview.appearanceUnavailable');
-      case 'assigned-images-required':
-        return t('editor:placementWorkflowPreview.customerPreview.assignedImagesRequired');
-      case 'draft-invalid':
-        return t('editor:placementWorkflowPreview.customerPreview.draftInvalid');
-      case 'product-name-required':
-        return t('editor:placementWorkflowPreview.customerPreview.productNameRequired');
-      case 'view-required':
-        return t('editor:placementWorkflowPreview.customerPreview.viewRequired');
-      case 'product-image-required':
-        return t('editor:placementWorkflowPreview.customerPreview.productImageRequired');
-      case 'images-for-placement-views-required':
-        return t('editor:placementWorkflowPreview.customerPreview.imagesForPlacementViewsRequired');
-      case 'view-name-required':
-        return t('editor:placementWorkflowPreview.customerPreview.viewNameRequired');
-      case 'priced-placement-required':
-        return t('editor:placementWorkflowPreview.customerPreview.pricedPlacementRequired');
-      case 'placement-limit-exceeded':
-        return t('editor:placementWorkflowPreview.customerPreview.placementLimitExceeded');
-      case 'snapshot-copy-failed':
-        return t('editor:placementWorkflowPreview.customerPreview.snapshotCopyFailed');
-      case 'draft-load-failed':
-        return t('editor:placementWorkflowPreview.customerPreview.draftLoadFailed');
-      case 'preview-open-failed':
-        return t('editor:placementWorkflowPreview.customerPreview.previewOpenFailed');
-      case 'preview-send-failed':
-        return t('editor:placementWorkflowPreview.customerPreview.previewSendFailed');
-    }
-  }
+  if (notice.kind === 'customer-preview-failed') return customerPreviewProblem(notice.reason, t);
   if (notice.kind === 'item-edge') {
     if (notice.itemKind === 'view' && notice.edge === 'first')
       return t('editor:placementWorkflowPreview.notices.viewAlreadyFirst');

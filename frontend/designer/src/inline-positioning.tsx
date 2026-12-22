@@ -193,15 +193,9 @@ export function InlineArtwork({
   const aspectReady = isPositiveAspect(imageAspectRatio);
   const imageContent = aspectReady ? contentSize(imageAspectRatio) : null;
   const widthPercent = printWidthPercentForArtwork(position, print.size, artworkAspectRatio, imageAspectRatio);
-  const constraintWidthPercent = printWidthPercentForArtwork(
-    position,
-    print.size,
-    artworkAspectRatio,
-    imageAspectRatios.length ? Math.max(...imageAspectRatios) : imageAspectRatio,
-  );
   const boundedCenter =
     area && constraintsReady && aspectReady && selectedSizeIsValid
-      ? clampArtworkCenterForImages(center, area, constraintWidthPercent, artworkAspectRatio, imageAspectRatios)
+      ? clampArtworkCenterForImages(center, position, print.size, artworkAspectRatio, imageAspectRatios)
       : null;
   const renderCenter = dragCenter ?? center;
   const footprint =
@@ -287,8 +281,8 @@ export function InlineArtwork({
         x: drag.startCenter.x + (deltaX / (bounds.width * imageContent.width)) * 100,
         y: drag.startCenter.y + (deltaY / (bounds.height * imageContent.height)) * 100,
       },
-      area,
-      constraintWidthPercent,
+      position,
+      print.size,
       artworkAspectRatio,
       imageAspectRatios,
     );
@@ -326,13 +320,7 @@ export function InlineArtwork({
       x: center.x + deltaX,
       y: center.y + deltaY,
     };
-    const next = clampArtworkCenterForImages(
-      requested,
-      area,
-      constraintWidthPercent,
-      artworkAspectRatio,
-      imageAspectRatios,
-    );
+    const next = clampArtworkCenterForImages(requested, position, print.size, artworkAspectRatio, imageAspectRatios);
     if (!next) return;
     if (samePoint(next, center)) {
       setAnnouncement({ reason: 'at-edge' });
@@ -480,8 +468,6 @@ export function InlinePositionControls({
   const validSizes = geometryValidSizes.filter((sizeIndex) => priceForSize?.(sizeIndex) !== null);
   const selectedSizeIsValid = geometrySelectedSizeIsValid && validSizes.includes(print.size);
   const imageReady = isPositiveAspect(imageAspectRatio);
-  const fitImageAspect = imageAspectRatios.length ? Math.max(...imageAspectRatios) : imageAspectRatio;
-  const widthPercent = printWidthPercentForArtwork(position, print.size, artworkAspectRatio, fitImageAspect);
   const money = priceFormatter(config.currency, moneyLocale);
   const canEdit = Boolean(
     area && imageReady && constraintsReady && !constraintMessage && artwork.width > 0 && artwork.height > 0,
@@ -497,8 +483,7 @@ export function InlinePositionControls({
 
   function chooseSize(sizeIndex: number) {
     if (!canEdit || !area || !validSizes.includes(sizeIndex)) return;
-    const nextWidth = printWidthPercentForArtwork(position, sizeIndex, artworkAspectRatio, fitImageAspect);
-    const nextCenter = clampArtworkCenterForImages(center, area, nextWidth, artworkAspectRatio, imageAspectRatios);
+    const nextCenter = clampArtworkCenterForImages(center, position, sizeIndex, artworkAspectRatio, imageAspectRatios);
     if (!nextCenter) return;
     const wasRepositioned = !samePoint(nextCenter, center);
     onChange({
@@ -514,8 +499,8 @@ export function InlinePositionControls({
     const requested = { x: position.x, y: position.y };
     const nextCenter = clampArtworkCenterForImages(
       requested,
-      area,
-      widthPercent,
+      position,
+      print.size,
       artworkAspectRatio,
       imageAspectRatios,
     );
@@ -530,8 +515,8 @@ export function InlinePositionControls({
     if (!canEdit || !area || !selectedSizeIsValid) return;
     const nextCenter = clampArtworkCenterForImages(
       { x: center.x + deltaX, y: center.y + deltaY },
-      area,
-      widthPercent,
+      position,
+      print.size,
       artworkAspectRatio,
       imageAspectRatios,
     );

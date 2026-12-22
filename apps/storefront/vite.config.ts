@@ -11,13 +11,14 @@ import { defaultClientConditions, defineConfig } from 'vite';
 // The entry is imported at once only where the page needs Insignia now: a Customise button (manual block), a known
 // required product, a product form or a quick-add surface that automatic placement may replace (Horizon's
 // quick-add-component and sticky-add-to-cart; Dawn's quick-add-modal, which fetches its form only when its
-// modal-opener is used), a cart the embed's Liquid did not mark clean, or the Theme Editor. Generic dialogs are not a
-// reason: a theme's cart drawer is one on every page, and a form already inside one is found as a form. Anywhere
-// else (a home page without product cards, a content page, a cart without designed lines) it waits for `load` and
-// then an idle moment, at most 2 s more and 5 s after this script runs, so its requests stay out of the page's
-// loading. Placement and cart repair then run as before.
+// modal-opener is used), a cart the embed's Liquid did not mark clean, the merchant's own draft preview, or
+// the Theme Editor. Generic dialogs are not a reason: a theme's cart drawer is one on every page, and a form already
+// inside one is found as a form. Anywhere else (a home page without product cards, a content page, a cart without
+// designed lines) it waits for `load` and then an idle moment, at most 2 s more and 5 s after this script runs, so its
+// requests stay out of the page's loading. Placement and cart repair then run as before.
 const needsInsigniaNow = [
   `window.Shopify?.designMode`,
+  `location.hash==='#insignia-preview'`,
   `document.querySelector('insignia-buyer,insignia-theme-integration[known-required],insignia-cart-repair:not([cart-clean])')`,
   `document.querySelector('insignia-theme-integration:not([auto-placement="false"])')&&document.querySelector('form[action*="cart/add"],quick-add-component,sticky-add-to-cart,quick-add-modal,modal-opener')`,
 ].join('||');

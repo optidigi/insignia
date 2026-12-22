@@ -11,6 +11,7 @@ import AdminMenuButton from '../components/AdminMenuButton.tsx';
 import AdminResourceName from '../components/AdminResourceName.tsx';
 import AdminSaveBar, { productSaveBarId } from '../components/AdminSaveBar.tsx';
 import AdminTruncatedLabel from '../components/AdminTruncatedLabel.tsx';
+import CustomerPreviewFix from '../components/CustomerPreviewFix.tsx';
 import { DecimalField } from '../components/DecimalField.tsx';
 import Dialog from '../methods/method-dialog.tsx';
 import { priceIn } from '../methods/method-workflow-prices.mts';
@@ -20,6 +21,7 @@ import {
   placementCalibrationSchema,
 } from '../placement/placement-calibration.mts';
 import { placementColor } from '../placement/placement-canvas-tools.mts';
+import type { CustomerPreviewFailure, CustomerPreviewOptions } from '../placement/placement-customer-preview.mts';
 import { placementDraftEqual, usePlacementDraft } from '../placement/placement-draft.mts';
 import {
   PlacementImageScale,
@@ -101,9 +103,8 @@ import {
 import { hostToast } from '../shared/host-toast.ts';
 import { leavePage } from '../shared/leave-page.ts';
 import { logoLaterSetting } from '../shared/plan-features.js';
-import { productEditorReturnPath } from '../shared/products-return-path.ts';
+import { productsReturnPath } from '../shared/products-return-path.ts';
 import { goToControl, scrollInPage } from '../shared/scroll-in-page.ts';
-import { storefrontProductTestSetupHref } from '../shared/storefront-product-test.ts';
 
 import ProductPhotoRemovedNotice from './product-photo-removed.tsx';
 import { publishIssueStep } from './publish-issue-step.ts';
@@ -192,7 +193,13 @@ export interface ProductEditorAdapter {
   createMethod(input: { id: string; key: string; name: string }): Promise<EditorMethod>;
   copyPorts: PlacementSetupCopyPorts;
   upload?(image: EditorProductImage): Promise<EditorProductImage>;
-  preview: typeof import('../placement/placement-customer-preview.mts').launchCustomerPreview;
+  /** Opens the product's page in the store. `live`: shoppers have exactly this setup. */
+  preview(
+    product: PlacementProduct,
+    live: boolean,
+    onError: (reason: CustomerPreviewFailure) => void,
+    options: CustomerPreviewOptions,
+  ): void;
   methodsApplied?(
     placementId: string,
     change: Pick<EditorPlacement, 'methodIds' | 'sizes'>,
@@ -793,7 +800,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   const outlineSearch = outlineQuery.trim().toLocaleLowerCase(formatLocale);
-  const returnTo = productEditorReturnPath(new URLSearchParams(location.search).get('returnTo'));
+  const returnTo = productsReturnPath(new URLSearchParams(location.search).get('returnTo'));
   const movementNeedsReview = !!(
     placement?.movementRect && !movementRectContainsPlacementRect(placement.movementRect, placement.rect)
   );
@@ -1929,11 +1936,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
         )}
         <s-page heading={product.title} inlineSize="large">
           <s-link slot="breadcrumb-actions" href={returnTo}>
-            {translateUi(
-              returnTo === '/admin/settings/storefront'
-                ? 'editor:placementWorkflowPreview.storefrontSetup'
-                : 'editor:placementWorkflowPreview.products',
-            )}
+            {translateUi('editor:placementWorkflowPreview.products')}
           </s-link>
           <s-button
             slot="primary-action"
@@ -1962,9 +1965,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             id="placement-page-actions"
             accessibilityLabel={translateUi('editor:placementWorkflowPreview.editorActions')}
           >
-            <s-button href={storefrontProductTestSetupHref(product.id) ?? '/admin/settings/storefront#test-product'}>
-              {translateUi('editor:placementWorkflowPreview.testOnYourStore')}
-            </s-button>
             <s-button
               disabled={adapter.setupCopyAllowed === false || !product.views.length || calibrationEditing}
               onClick={openSetupCopy}
@@ -2002,20 +2002,21 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             slot="secondary-actions"
             variant="secondary"
             icon="external"
-            accessibilityLabel={translateUi('products:actions.previewCustomization')}
             disabled={movementEditing || drawing || calibrationEditing}
-            onClick={() =>
+            onClick={() => {
+              setNotice(null);
               adapter.preview(
                 canonicalPlacementDecimals(product, adapter.currency),
+                publishedCurrent,
                 (reason) => {
                   setNotice({ kind: 'customer-preview-failed', reason });
                   setPanel('settings');
                 },
                 activePhoto ? { appearanceGroupKey: activePhoto.key } : {},
-              )
-            }
+              );
+            }}
           >
-            {translateUi('editor:placementWorkflowPreview.previewCustomization')}
+            {translateUi('products:actions.previewInStore')}
           </s-button>
           {adapter.kind !== 'production' && (
             <s-button
@@ -2948,6 +2949,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
               <div class={`placement-notice${feedback ? ' is-feedback' : ''}`}>
                 <s-banner tone={Object.keys(errors).length ? 'critical' : feedback ? 'success' : 'info'}>
                   {noticeText}
+                  {notice.kind === 'customer-preview-failed' && <CustomerPreviewFix reason={notice.reason} />}
                 </s-banner>
               </div>
             )}

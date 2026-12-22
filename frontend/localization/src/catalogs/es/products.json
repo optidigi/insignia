@@ -16,7 +16,7 @@
     "selectProduct": "Seleccionar {{productName}}",
     "seePlansInBilling": "Ver planes en Facturación",
     "downloadSummary": "Descargar resumen",
-    "previewCustomization": "Vista previa de la personalización",
+    "previewInStore": "Vista previa en la tienda",
     "selectionActions": "Acciones para los productos seleccionados",
     "clearSelection": "Borrar selección",
     "firstPage": "Primera página",
@@ -74,8 +74,8 @@
     "loadHeading": "No se pudieron cargar los productos",
     "access": "No se pudo verificar tu acceso. Vuelve a conectarte al panel de control de Shopify.",
     "unavailable": "Los productos no están disponibles. Vuelve a intentarlo.",
-    "previewFailed": "No se pudo abrir la vista previa para clientes. Vuelve a intentarlo.",
-    "summaryDownloadFailed": "No se pudo descargar el resumen. Vuelve a intentarlo."
+    "summaryDownloadFailed": "No se pudo descargar el resumen. Vuelve a intentarlo.",
+    "selectionFailed": "No se pudo seleccionar el producto. Vuelve a elegirlo."
   },
   "empty": {
     "noneOnPage": "No se encontraron productos",

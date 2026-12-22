@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { customerPreviewReadiness } from '../../src/placement/placement-customer-preview.mts';
+import { customerPreviewReadiness, previewInStore } from '../../src/placement/placement-customer-preview.mts';
 
 const methodId = 'cc756ade-f50a-4f5c-94b7-fd320a7a75e6';
 const imageUrl = 'https://cdn.shopify.com/synthetic/shirt-front.jpg';
@@ -64,4 +64,231 @@ test('once every placement view of the selected appearance has an image, the pre
   const product = partiallyAssigned();
   product.variantPhotos.assignments.push({ groupKey: wit, viewId: 'back', imageId: 'image_1' });
   assert.deepEqual(customerPreviewReadiness(product as never, { appearanceGroupKey: wit }), { ready: true });
+});
+
+test('a movement area that ends outside an appearance’s photo stops the preview at once, unless customers can’t move', async () => {
+  const product = partiallyAssigned();
+  const [front] = product.views;
+  const [print] = front?.placements ?? [];
+  assert(front && print);
+  Object.assign(print, {
+    customPlacementAllowed: true,
+    movementRect: { centerX: 0.5, centerY: 0.4, width: 0.6, height: 0.3 },
+  });
+  Object.assign(product, { views: [front] });
+  Object.assign(product.variantPhotos.assignments[0] ?? {}, {
+    placementRects: { [print.id]: { centerX: 0.2, centerY: 0.4, width: 0.2, height: 0.15 } },
+  });
+  const options = { appearanceGroupKey: wit };
+  const stopped = await press({ product, options });
+  assert.deepEqual(stopped.failures, ['areas-outside-image']);
+  assert.equal(stopped.opened, 0);
+  print.customPlacementAllowed = false;
+  const { failures, posted, say } = await press({ product, options });
+  say('insignia:draft-preview:ready');
+  assert.deepEqual(failures, []);
+  assert.doesNotMatch(JSON.stringify(posted[0]?.message), /movementRect/);
+  say('insignia:draft-preview:opened');
+});
+
+/** One press of "Preview in store" with a made-up browser tab; `answer` is what the store page says back. */
+async function press(input: {
+  live?: boolean;
+  pages?: { onlineStoreUrl: string | null; onlineStorePreviewUrl: string | null };
+  embed?: 'active' | 'available';
+  product?: object;
+  options?: object;
+  blocked?: 'null' | 'closed' | 'error';
+  status?: string;
+  /** What the read of the product waits for. */
+  hold?: Promise<void>;
+}) {
+  const failures: string[] = [];
+  const listeners = new Set<(event: unknown) => void>();
+  const posted: { message: Record<string, unknown>; origin: string }[] = [];
+  let closed = false;
+  let opened = 0;
+  const tab = {
+    opener: 'admin' as unknown,
+    address: '',
+    location: { replace: (url: URL | string) => (tab.address = String(url)) },
+    get closed() {
+      return closed;
+    },
+    close: () => (closed = true),
+    postMessage: (message: Record<string, unknown>, origin: string) => posted.push({ message, origin }),
+  };
+  const embed = {
+    type: 'theme_app_extension',
+    activations: [
+      {
+        handle: 'cart-repair',
+        target: 'body',
+        status: input.embed ?? 'active',
+        activations:
+          input.embed === 'available' ? [] : [{ target: 'theme', themeId: 'gid://shopify/OnlineStoreTheme/1' }],
+      },
+    ],
+  };
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      shopify: { app: { extensions: async () => [embed] } },
+      open: () => {
+        opened++;
+        if (input.blocked === 'error') throw new Error('Not supported here');
+        if (input.blocked === 'closed') closed = true;
+        return input.blocked === 'null' ? null : tab;
+      },
+      addEventListener: (_type: string, listener: (event: unknown) => void) => listeners.add(listener),
+      removeEventListener: (_type: string, listener: (event: unknown) => void) => listeners.delete(listener),
+    },
+  });
+  const uploaded = 'blob:https://app.example.test/1';
+  const file = new Blob(['photo'], { type: 'image/png' });
+  previewInStore({
+    draft: {
+      product: (input.product ?? {
+        ...partiallyAssigned(),
+        variantPhotos: undefined,
+        views: [view('front', 'Front', uploaded)],
+      }) as never,
+      live: input.live ?? false,
+      photo: (url) => (url === uploaded ? file : undefined),
+    },
+    read: async () => {
+      await input.hold;
+      return {
+        product: {
+          status: input.status ?? 'ACTIVE',
+          ...(input.pages ?? {
+            onlineStoreUrl: 'https://shirts.example.test/products/shirt?view=a',
+            onlineStorePreviewUrl: 'https://preview.example.test/products_preview?preview_key=1',
+          }),
+        },
+        config: { publication: { activeRevisionId: 'revision' } },
+      } as never;
+    },
+    t: ((key: string, values?: object) => [key.split('.').at(-1), values]) as never,
+    onError: (reason) => failures.push(reason),
+    options: input.options,
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  return {
+    tab,
+    failures,
+    posted,
+    opened,
+    listeners,
+    say: (type: string, source: unknown = tab, origin = 'https://shirts.example.test') => {
+      for (const listener of listeners) listener({ source, origin, data: { type } });
+    },
+  };
+}
+
+test('a live setup opens its own product page, without a link back to the admin', async () => {
+  const { tab, listeners, failures } = await press({ live: true });
+  assert.equal(tab.address, 'https://shirts.example.test/products/shirt?view=a');
+  assert.equal(tab.opener, null);
+  assert.equal(listeners.size, 0);
+  assert.deepEqual(failures, []);
+});
+
+test('a draft goes once, without its prices, to the tab that was opened and nobody else', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { tab, say, posted, listeners, failures } = await press({});
+  assert.equal(tab.address, 'https://shirts.example.test/products/shirt?view=a#insignia-preview');
+  say('insignia:draft-preview:ready', {});
+  say('insignia:draft-preview:ready', tab, 'http://shirts.example.test');
+  assert.equal(posted.length, 0);
+  say('insignia:draft-preview:ready');
+  say('insignia:draft-preview:ready');
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0]?.origin, 'https://shirts.example.test');
+  assert.doesNotMatch(JSON.stringify(posted[0]?.message), /3\.50/);
+  assert.equal((posted[0]?.message.photos as unknown[] | undefined)?.length, 1);
+  say('insignia:draft-preview:opened');
+  assert.equal(listeners.size, 0);
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(failures, []);
+});
+
+test('the notice counts the placements only when an unfinished one is left out', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const product = { ...partiallyAssigned(), variantPhotos: undefined, views: [view('front', 'Front', imageUrl)] };
+  const [front] = product.views;
+  const [print] = front?.placements ?? [];
+  assert(front && print);
+  // A size as a Dutch merchant types it; the store page reads only a dot.
+  const typed = { ...print, sizes: [{ id: 'small', name: 'Small', widthPercent: '62,5', prices: {} }] };
+  const message = async (placements: (typeof print)[]) => {
+    const { say, posted } = await press({ product: { ...product, views: [{ ...front, placements }] } });
+    say('insignia:draft-preview:ready');
+    return posted[0]?.message as { notice: unknown; product: typeof product };
+  };
+  const complete = await message([typed]);
+  assert.deepEqual(complete.notice, ['notice', undefined]);
+  assert.equal(complete.product.views[0]?.placements[0]?.sizes[0]?.widthPercent, '62.5');
+  const { notice } = await message([typed, { ...print, id: 'sleeve', name: '' }]);
+  assert.deepEqual(notice, ['noticeWithPlacements', { shown: '1', total: '2' }]);
+  // What the admin can't read as a size, the store page can't either: `Number('50.')` is 50.
+  for (const size of [{ widthPercent: '50.' }, { widthPercent: '50', heightPercent: '.5' }]) {
+    const unread = { ...print, id: 'back', sizes: [{ id: 'small', name: 'Small', prices: {}, ...size }] };
+    const { notice, product } = await message([typed, unread]);
+    assert.deepEqual(notice, ['noticeWithPlacements', { shown: '1', total: '2' }]);
+    assert.ok(Object.values(product.views[0]?.placements[1]?.sizes[0] ?? {}).includes(''));
+  }
+});
+
+test('a store page that never opens the draft is given up after ten seconds and stays open', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { tab, failures, listeners } = await press({});
+  t.mock.timers.tick(10_000);
+  assert.deepEqual(failures, ['preview-not-started']);
+  assert.equal(tab.closed, false);
+  assert.equal(listeners.size, 0);
+});
+
+test('a product that is not on the Online Store uses Shopify’s preview page, always with the draft', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const preview = 'https://preview.example.test/products_preview?preview_key=1';
+  const { tab } = await press({ live: true, pages: { onlineStoreUrl: null, onlineStorePreviewUrl: preview } });
+  assert.equal(tab.address, `${preview}#insignia-preview`);
+});
+
+test('shoppers can’t open the page of a draft or archived product, so it is never the preview', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const status of ['DRAFT', 'ARCHIVED']) {
+    const { tab } = await press({ live: true, status });
+    assert.equal(tab.address, 'https://preview.example.test/products_preview?preview_key=1#insignia-preview');
+  }
+  const { tab } = await press({ live: true, status: 'UNLISTED' });
+  assert.equal(tab.address, 'https://shirts.example.test/products/shirt?view=a');
+});
+
+test('a second press replaces the first, which then reports nothing', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const waiting = await press({});
+  let release = () => {};
+  const loading = await press({ hold: new Promise((resolve) => (release = resolve)) });
+  const last = await press({});
+  release();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual([loading.tab.closed, loading.tab.address], [true, '']);
+  last.say('insignia:draft-preview:ready');
+  last.say('insignia:draft-preview:opened');
+  t.mock.timers.tick(60_000);
+  assert.deepEqual([waiting.failures, loading.failures, last.failures], [[], [], []]);
+  assert.equal(last.posted.length, 1);
+});
+
+test('what stops a preview is said, and no empty tab stays behind', async () => {
+  const nowhere = await press({ pages: { onlineStoreUrl: null, onlineStorePreviewUrl: null } });
+  assert.deepEqual([nowhere.failures, nowhere.tab.closed], [['no-store-page'], true]);
+  const off = await press({ live: true, embed: 'available' });
+  assert.deepEqual([off.failures, off.tab.closed, off.tab.address], [['theme-off'], true, '']);
+  const unfinished = await press({ product: partiallyAssigned() });
+  assert.deepEqual([unfinished.failures, unfinished.opened], [['assigned-images-required'], 0]);
+  for (const blocked of ['null', 'closed', 'error'] as const)
+    assert.deepEqual((await press({ blocked })).failures, ['preview-open-failed']);
 });

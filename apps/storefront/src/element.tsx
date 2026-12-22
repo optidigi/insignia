@@ -1210,3 +1210,8 @@ if ((history.state as { insigniaDesigner?: true } | null)?.insigniaDesigner) {
   addEventListener('popstate', back, { capture: true, once: true });
   history.back();
 }
+
+// "Preview in store" in the merchant's admin opened this page (designer/draft-preview.ts). If the preview can't load, the
+// admin hears nothing back and says so.
+if (location.hash === '#insignia-preview' && window.opener)
+  void import('./designer/draft-preview').then((preview) => preview.receiveDraftPreview()).catch(() => {});

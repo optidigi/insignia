@@ -1,6 +1,5 @@
 import type { TargetedMouseEvent as MouseEvent } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { AdminPreview } from './admin-preview';
 import { LocalDesigner } from './demo/local-designer';
 import { scenarios } from './scenario-catalog';
 import { ThemeControl } from './theme';
@@ -25,14 +24,6 @@ export function PreviewShell() {
   const scenario = scenarios.find((entry) => entry.id === id);
   const example = location.searchParams.get('example') === 'accordion';
   const lab = location.searchParams.get('lab') === '1';
-  if (location.searchParams.has('adminPreview')) {
-    return (
-      <AdminPreview
-        nonce={location.searchParams.get('adminPreview')}
-        locale={location.searchParams.get('locale') ?? 'en'}
-      />
-    );
-  }
   function scenarioUrl(next: string, withArtwork: boolean, controls = true) {
     const url = new URL('/', location);
     url.searchParams.set('scenario', next);

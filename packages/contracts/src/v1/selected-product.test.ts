@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { placementProductSchema } from './selected-product.js';
+import { movementRectContainsPlacementRect, placementProductSchema } from './selected-product.js';
 
 const photo = 'https://cdn.shopify.com/product-front.jpg';
 const product = {
@@ -54,6 +54,18 @@ describe('selected product authoring boundary', () => {
     invalid.views[0]!.placements[0]!.movementRect.centerX = 0.05;
     expect(placementProductSchema.safeParse(invalid).success).toBe(false);
   });
+});
+
+it('lets a movement area share an edge with the artwork area, whatever the rounding of their numbers', () => {
+  // Every whole-percent artwork area that starts at 5%, in a wider movement area with the same right edge.
+  for (let width = 0.02; width < 0.6; width += 0.01)
+    for (let wider = 0.01; wider < 0.05; wider += 0.01) {
+      const right = 0.05 + width;
+      const artwork = { centerX: 0.05 + width / 2, centerY: 0.5, width, height: 0.1 };
+      const movement = { centerX: right - (width + wider) / 2, centerY: 0.5, width: width + wider, height: 0.2 };
+      expect(movementRectContainsPlacementRect(movement, artwork)).toBe(true);
+      expect(movementRectContainsPlacementRect({ ...movement, centerX: movement.centerX - 1e-6 }, artwork)).toBe(false);
+    }
 });
 
 it('keeps short commerce identities stable and supports full-length original placement/size IDs', async () => {
