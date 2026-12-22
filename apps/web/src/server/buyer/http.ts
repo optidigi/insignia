@@ -28,7 +28,6 @@ import {
   CatalogReadError,
   ContextualPricingError,
   PartnerSubscriptionError,
-  PrimaryMarketError,
   ShopContextError,
   ShopifyAdminUnavailableError,
   VariantAvailabilityError,
@@ -113,7 +112,6 @@ function providerReadTransient(error: unknown): boolean | undefined {
   return error instanceof ShopifyAdminUnavailableError ||
     error instanceof ContextualPricingError ||
     error instanceof PartnerSubscriptionError ||
-    error instanceof PrimaryMarketError ||
     error instanceof VariantAvailabilityError ||
     error instanceof ShopContextError ||
     error instanceof CatalogContextUnavailable ||
@@ -125,7 +123,6 @@ function providerReadTransient(error: unknown): boolean | undefined {
 function providerKind(error: unknown): BuyerFailureDiagnostic['providerKind'] {
   if (error instanceof VariantAvailabilityError) return `variant_availability.${error.kind}`;
   if (error instanceof ContextualPricingError) return `contextual_pricing.${error.kind}`;
-  if (error instanceof PrimaryMarketError) return `primary_market.${error.kind}`;
   if (error instanceof ShopContextError) return `shop_context.${error.kind}`;
   if (error instanceof PartnerSubscriptionError) return `partner_subscription.${error.kind}`;
   if (error instanceof CatalogContextUnavailable) return `catalog_context.${error.reason}`;
@@ -430,7 +427,6 @@ async function handleRequest(
               ? {
                   refusalReason: error.market.reason,
                   ...(error.market.storefrontMarketId ? { storefrontMarketId: error.market.storefrontMarketId } : {}),
-                  ...(error.market.primaryMarketId ? { primaryMarketId: error.market.primaryMarketId } : {}),
                 }
               : {}),
           },

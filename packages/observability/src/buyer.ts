@@ -53,7 +53,6 @@ export const BUYER_PROPOSAL_FAILURE_STAGES = [
   'request-setup',
   'prepare',
   'native-configuration',
-  'primary-context',
   'positions',
   'availability',
   'release-prepare',
@@ -81,13 +80,9 @@ export const BUYER_PROPOSAL_FAILURE_STAGES = [
 /** Which check refused an UNSUPPORTED_MARKET; one code per check (the application's MarketRefusalReason). */
 export const MARKET_REFUSAL_REASONS = [
   'STOREFRONT_MARKET_UNAVAILABLE',
-  'MARKET_NOT_PRIMARY',
-  'COUNTRY_NOT_IN_PRIMARY_MARKET',
   'COUNTRY_UNRECOGNISED',
   'CURRENCY_UNSUPPORTED',
   'CURRENCY_MISMATCH',
-  'EUR_COUNTRY_NOT_QUALIFIED',
-  'EUR_PROFILE_UNAVAILABLE',
 ] as const;
 /**
  * Which buyer-path Shopify read failed, and how: `<reader>.<kind>` from each reader's own fixed
@@ -118,17 +113,6 @@ export const BUYER_PROVIDER_KINDS = [
     'invalid_provider_shape',
     'invalid_money',
     'stale_snapshot',
-  ] as const),
-  ...providerKinds('primary_market', [
-    'invalid_request',
-    'credential_unavailable',
-    'network',
-    'provider_unavailable',
-    'provider_error',
-    'invalid_shape',
-    'wrong_shop',
-    'inactive_market',
-    'incomplete_membership',
   ] as const),
   ...providerKinds('shop_context', [
     'invalid_request',
@@ -179,9 +163,8 @@ export type BuyerFailureDiagnostic = {
   errorClass: (typeof BUYER_FAILURES)[number];
   /** UNSUPPORTED_MARKET only. Shop configuration, never the buyer's country, IP or cart. */
   refusalReason?: (typeof MARKET_REFUSAL_REASONS)[number];
-  /** Numeric Market IDs (digits only), present only when the check knew them. */
+  /** Numeric Market ID (digits only), present only when the check knew it. */
   storefrontMarketId?: string;
-  primaryMarketId?: string;
   /** A provider read failure only: which reader failed and its fixed failure kind. */
   providerKind?: BuyerProviderKind;
 };
@@ -309,7 +292,6 @@ export function buyerFailureDetails(input: RuntimeLogDetails) {
     ...(input.proposalStage === undefined ? {} : { proposalStage: input.proposalStage }),
     ...(input.refusalReason === undefined ? {} : { refusalReason: input.refusalReason }),
     ...(marketId(input.storefrontMarketId) ? { storefrontMarketId: input.storefrontMarketId } : {}),
-    ...(marketId(input.primaryMarketId) ? { primaryMarketId: input.primaryMarketId } : {}),
     // An unlisted kind is omitted rather than failing the whole diagnostic.
     ...(typeof input.providerKind === 'string' && BUYER_PROVIDER_KIND_SET.has(input.providerKind)
       ? { providerKind: input.providerKind }

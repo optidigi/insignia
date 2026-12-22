@@ -14,7 +14,7 @@ import {
   type CatalogVariantContextSnapshot,
   resolveFreshCatalogContext,
 } from '../pricing/catalog-context.js';
-import { BuyerRejectedError, ShopDayChangedError } from './buyer-errors.js';
+import { assertSupportedCurrency, BuyerRejectedError, ShopDayChangedError } from './buyer-errors.js';
 import { canonicalJson } from './canonical-json.js';
 
 export type ActiveQuoteTenant = {
@@ -215,16 +215,6 @@ export interface CartAuthorizationPort {
 export type QuoteReadinessObservation = { assertCurrent(): Promise<void> };
 
 export interface QuoteAuthorityPorts {
-  /** Independent server qualification, never buyer JSON or a currency-name allowlist. */
-  leanContext?: {
-    assertSupported(input: {
-      tenant: ActiveQuoteTenant;
-      country: string;
-      marketId: string;
-      currency: string;
-      shopCurrency: string;
-    }): Promise<void>;
-  };
   clock(): Date;
   ids: { quoteId(): string };
   tenant: { getActive(shopId: string, installationGeneration: string): Promise<ActiveQuoteTenant | null> };
@@ -291,10 +281,10 @@ export function normalizeMarketId(value: string): string {
 // ISO 3166-1 alpha-2 snapshot: IANA tzdb iso3166.tab, whose country-code
 // column cites ISO/TC 46 N1127 (2024-02-29). The source file SHA-256 is
 // 837c80785080c8433fd9d4ea87e78f161ac7a40389301c5153d4f90198baeb2a.
-// Keep this finite: Shopify's CountryCode transport is a context input, not
-// a reason to admit reserved or unknown two-letter values into a signed quote.
-const ISO_COUNTRIES = new Set(
-  `AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ
+// AC, TA and XK are not ISO codes, but Shopify Markets sell to them. Keep this finite: Shopify's
+// CountryCode transport is a context input, not a reason to admit other two-letter values into a signed quote.
+const COUNTRIES = new Set(
+  `AC TA XK AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ
 BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR
 CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR
 GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU
@@ -305,10 +295,6 @@ PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI
 SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR
 TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW`.split(/\s+/),
 );
-
-export function isIsoCountry(value: unknown): value is string {
-  return typeof value === 'string' && ISO_COUNTRIES.has(value);
-}
 
 /** Civil day ordinal is independent of server timezone and elapsed 24-hour periods. */
 export function localDay(instant: Date, timezone: string): { date: string; ordinal: number } {
@@ -493,7 +479,7 @@ function validatedRequest(
     request.groups.length === 0
   )
     throw new Error('invalid quote request');
-  if (!isIsoCountry(request.country))
+  if (!COUNTRIES.has(request.country))
     throw new BuyerRejectedError('UNSUPPORTED_MARKET', 'unsupported country', undefined, {
       reason: 'COUNTRY_UNRECOGNISED',
     });
@@ -709,30 +695,14 @@ async function prepareValidatedQuote(
       return revision;
     });
   };
-  const leanContext = ports.leanContext;
-  // Independent reads overlap: subscription, shop context, effective revisions followed by the
-  // contextual catalog and primary-Market observation. The published shop currency selects the
-  // Market check; it is compared with the observed shop and presentment currencies below.
+  // Independent reads overlap: subscription, live shop context, and effective revisions followed by the
+  // contextual catalog. The published, live shop and presentment currencies are compared below.
   const revisionsRead = effectiveRevisions();
-  const shopRead = ports.shop.getContext(tenant);
-  const [entitlementResult, shopResult, revisionsResult, catalogResult, leanResult] = await Promise.allSettled([
+  const [entitlementResult, shopResult, revisionsResult, catalogResult] = await Promise.allSettled([
     ports.entitlement.getFresh(tenant),
-    shopRead,
+    ports.shop.getContext(tenant),
     revisionsRead,
     revisionsRead.then(() => freshCatalog(request, ports, products)),
-    revisionsRead.then((revisions) => {
-      if (!leanContext) throw new Error('Lean primary-Market and currency qualification unavailable');
-      const currency = revisions[0]?.config.shopCurrency;
-      if (!currency || revisions.some((revision) => revision.config.shopCurrency !== currency))
-        throw new Error('published shop currency mismatch');
-      return leanContext.assertSupported({
-        tenant,
-        country: request.country,
-        marketId,
-        currency,
-        shopCurrency: currency,
-      });
-    }),
   ]);
   const entitlement = settledValue(entitlementResult);
   requireEntitlement(entitlement);
@@ -758,18 +728,14 @@ async function prepareValidatedQuote(
     throw new Error('mixed presentment currency');
   if (revisions.some((revision) => revision.config.shopCurrency !== shop.currency))
     throw new Error('published shop currency mismatch');
-  // The Market check ran for the published (= observed shop) currency; Lean requires presentment to match it.
-  if (presentment !== shop.currency)
-    throw new BuyerRejectedError('UNSUPPORTED_MARKET', 'Lean primary-Market context unavailable', undefined, {
-      reason: 'CURRENCY_MISMATCH',
-      storefrontMarketId: marketId,
-    });
-  settledValue(leanResult);
+  // The base prices are Shopify's for the request's country. Country and Market are signed as claimed: both
+  // Functions refuse a cart whose own country, Market or currency differs.
+  assertSupportedCurrency({ shopCurrency: shop.currency, presentment, marketId });
   const exponent = ports.currency.exponent(presentment);
   const shopExponent = ports.currency.exponent(shop.currency);
   if (exponent === null || shopExponent === null || ![0, 2, 3].includes(exponent) || ![0, 2, 3].includes(shopExponent))
     throw new Error('unsupported currency exponent');
-  // Price only the qualified shop-currency context with final per-garment surcharges.
+  // Price only the shop-currency context with final per-garment surcharges.
   const pricing = {
     shopId: request.shopId,
     groups,

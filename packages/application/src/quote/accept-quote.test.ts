@@ -309,8 +309,8 @@ describe('acceptQuote', () => {
     expect(accepted.quote.artworkChecks[0]?.kind).toBe('deferred');
   });
 
-  it('admits ISO country codes and rejects reserved two-letter claims before provider reads', async () => {
-    for (const country of ['XX', 'ZZ', 'XK', 'us']) {
+  it('admits known country codes and rejects reserved two-letter claims before provider reads', async () => {
+    for (const country of ['XX', 'ZZ', 'us']) {
       const { ports } = quoteFixture();
       await expect(acceptQuote({ ...request, country }, ports)).rejects.toThrow(
         /invalid quote request|unsupported country/,
@@ -414,7 +414,6 @@ describe('acceptQuote', () => {
         ports.entitlement.getFresh,
         ports.publication.getEffective,
         ports.tenant.getActive,
-        ports.leanContext?.assertSupported,
       ].map((port) => vi.mocked(port as () => unknown).mock.calls.length);
     const artworkReads = () => vi.mocked(ports.artwork.readUsability).mock.calls.length;
     const order: string[] = [];
@@ -435,7 +434,7 @@ describe('acceptQuote', () => {
       return accept(input, commit);
     };
     await acceptQuote(request, ports);
-    expect(atFence).toEqual([1, 1, 1, 1, 1, 1]);
+    expect(atFence).toEqual([1, 1, 1, 1, 1]);
     expect(providerCalls()).toEqual(atFence);
     // Stored artwork usability is read before the fence and again at signing (#390).
     expect(artworkAtFence).toBe(1);
@@ -857,8 +856,8 @@ describe('acceptQuote', () => {
 describe('buyer-actionable acceptance conditions are typed, not plain errors (#336)', () => {
   const rejected = (code: string) => ({ name: 'BuyerRejectedError', code });
 
-  it('an ISO-shaped country outside the snapshot is an unsupported market before provider reads', async () => {
-    for (const country of ['XX', 'XK']) {
+  it('a country Shopify Markets do not know is an unsupported market before provider reads', async () => {
+    for (const country of ['XX', 'ZZ']) {
       const { ports } = quoteFixture();
       await expect(acceptQuote({ ...request, country }, ports)).rejects.toMatchObject({
         ...rejected('UNSUPPORTED_MARKET'),
@@ -947,6 +946,54 @@ describe('buyer-actionable acceptance conditions are typed, not plain errors (#3
       ...rejected('UNSUPPORTED_MARKET'),
       market: { reason: 'CURRENCY_MISMATCH' },
     });
+  });
+
+  it('any Market is accepted in the store currency, priced for and bound to the claimed country and Market', async () => {
+    for (const [country, marketId] of [
+      ['CA', '43'],
+      ['XK', '44'],
+    ] as const) {
+      const { ports } = quoteFixture();
+      const [snapshot] = await ports.catalog.resolveVariantContext({} as never);
+      const price = vi
+        .mocked(ports.catalog.resolveVariantContext)
+        .mockResolvedValue([{ ...snapshot!, context: { country } }]);
+      const { quote } = await acceptQuote({ ...request, country, marketId }, ports);
+      expect(quote).toMatchObject({ country, marketId, presentmentCurrency: 'USD' });
+      expect(price).toHaveBeenLastCalledWith(expect.objectContaining({ context: { country } }));
+      // A base price observed for another country can never carry this country's signature.
+      price.mockResolvedValue([snapshot!]);
+      await expect(acceptQuote({ ...request, country, marketId }, ports)).rejects.toMatchObject({
+        name: 'CatalogContextUnavailable',
+        reason: 'wrong_identity',
+      });
+      expect(ports.authorization.issue).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('a store currency other than USD or EUR is an unsupported market', async () => {
+    const { ports } = quoteFixture();
+    const [snapshot] = await ports.catalog.resolveVariantContext({} as never);
+    const shop = await ports.shop.getContext({} as never);
+    vi.mocked(ports.shop.getContext).mockResolvedValue({ ...shop, currency: 'GBP' });
+    vi.mocked(ports.publication.getEffective).mockResolvedValue({
+      config: { ...config, shopCurrency: 'GBP' },
+      configId: 'cfg',
+      operationId: 'op',
+    });
+    vi.mocked(ports.catalog.resolveVariantContext).mockResolvedValue([{ ...snapshot!, currencyCode: 'GBP' }]);
+    await expect(acceptQuote(request, ports)).rejects.toMatchObject({
+      ...rejected('UNSUPPORTED_MARKET'),
+      market: { reason: 'CURRENCY_UNSUPPORTED' },
+    });
+  });
+
+  it('a live store currency other than the published one is never priced', async () => {
+    const { ports } = quoteFixture();
+    const shop = await ports.shop.getContext({} as never);
+    vi.mocked(ports.shop.getContext).mockResolvedValue({ ...shop, currency: 'EUR' });
+    await expect(acceptQuote(request, ports)).rejects.toThrow(/published shop currency mismatch/);
+    expect(ports.authorization.issue).not.toHaveBeenCalled();
   });
 
   it('a denied entitlement is a typed denial, distinct from a stale observation', async () => {

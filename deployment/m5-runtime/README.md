@@ -15,7 +15,6 @@
 | Recover from a failed deploy | [Deployment and recovery sequence](#bounded-deployment-and-recovery-sequence) |
 | Restore the production database | [When, and how](#restore-the-production-database) · [The procedure](database-restore/README.md) |
 | Rotate credentials | [Credential rotation](#credential-rotation-procedure) |
-| Change EUR admission | [EUR admission](#eur-admission) |
 
 ## Live layout
 
@@ -63,7 +62,7 @@ Roll back by [releasing an older commit](#release-channels). A database restore 
 - **Queue schema.** Web and worker accept exactly one: 49 with pg-boss 12.42.1, 48 with 12.40.0 to 12.41.0, 43 before that. Change the schema with the images: [49 and 48](#roll-back-from-queue-49-to-48); the [43 and 48 record](../../docs/history/pg-boss-48.md#recovery-decisions) applies only to a backup from before 26 November.
 - **Web** images up to `bf512171` are not rollback targets (#374): they cannot start a session for a visitor with a trusted address on schema 61 and later.
 - **Worker:** do not roll it back alone to an image from before #371 while sessions above the old quotas exist.
-- **Theme binding.** A server image older than the binding of the running profile cannot start with it: put Shopify, the profile and the EUR record back first ([rollback](#activate-a-production-shopify-version)).
+- **Theme binding.** A server image older than the binding of the running profile cannot start with it: put Shopify and the profile back first ([rollback](#activate-a-production-shopify-version)).
 - **Verifier** journals are not readable by images from before 1 December ([verifier README](../release-verifier/README.md#journals)).
 
 Old images keep working on newer application schemas except as listed. Migrate down only through the [guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner), and only after the old images are back.
@@ -109,7 +108,7 @@ Old images keep working on newer application schemas except as listed. Migrate d
 2. Read the candidate back through App Management: one new version, still inactive; the Active version and its modules unchanged; the same module registrations (uuid and identifier) in both versions; only the expected modules changed. Function modules must keep identical config, including `module_wasm_size_bytes`. Record the binding's `moduleHash` ([method](../release-verifier/README.md#adding-a-release-profile)).
 3. Bind it while it is inactive, in a PR from a `release/` branch in this repository so Runtime retains the qualified archives. It holds one release profile entry and one binding file ([steps](../release-verifier/README.md#adding-a-release-profile)). On the binding tree, run the native purchase qualification tests to check that the runtime can resolve the version and send an exact release verification request.
 4. Let the binding reach the running images (staging `:main`; production `:stable`). The new profile stays unused until the environment selects it.
-5. Release the candidate with exactly one `app release`, then switch `INSIGNIA_RELEASE_PROFILE` and the EUR record for web, worker and verifier in one infra change. On production, follow [Activate a production Shopify version](#activate-a-production-shopify-version).
+5. Release the candidate with exactly one `app release`, then switch `INSIGNIA_RELEASE_PROFILE` for web, worker and verifier in one infra change. On production, follow [Activate a production Shopify version](#activate-a-production-shopify-version).
 6. Obtain fresh admission: web and quiesced worker reads match one new release record labelled with the new version.
 
 **Signing pause.** Creating the candidate changes nothing at runtime, because the verifier does not read the app's version list ([verifier README](../release-verifier/README.md#what-it-verifies)). Step 5 pauses signing for both currencies for about a minute, until web, worker and verifier all run the new profile and a fresh release record is collected.
@@ -254,7 +253,7 @@ Before you select effects, privately freeze the prior images, applied migration 
 
 ## Preserve the existing topology
 
-Infra's [compose.yaml](https://github.com/Optidigi/infra/blob/main/apps/insignia/compose.yaml) is the whole runtime. A release changes only image pins, `INSIGNIA_RELEASE_PROFILE`, the verifier manifest and the EUR record; any other change is a reviewed infra change first. Keep:
+Infra's [compose.yaml](https://github.com/Optidigi/infra/blob/main/apps/insignia/compose.yaml) is the whole runtime. A release changes only image pins, `INSIGNIA_RELEASE_PROFILE` and the verifier manifest; any other change is a reviewed infra change first. Keep:
 
 - the web command `/usr/local/bin/node /srv/insignia/web/dist/server/entry.mjs`, `init: true`, non-root users, read-only root filesystems, `cap_drop: ALL` and the bounded stop grace. Web's `stop_grace_period` must stay at 40 s: web waits up to 35 s for running publishes ([below](#web-during-a-deploy));
 - the single host rule, the database address, aliases and data binds;
@@ -541,8 +540,7 @@ Production follows `:stable`. Agents may move it to a staging-verified commit on
 - the verifier image's code manifest can be read;
 - the production ledger has exactly the commit's migrations, and lists any missing ones in the order to apply them;
 - the production queue reports exactly one version and it matches the schema required by that commit's web and worker ([queue upgrade](#upgrade-the-queue-schema-from-48-to-49));
-- the release profile exists in the commit and belongs to the production app;
-- web's startup parser accepts the EUR value, and its `activeVersionRef` and `functionsSourceCommit` match that profile ([#792](https://github.com/optidigi/insignia/issues/792)).
+- the release profile exists in the commit and belongs to the production app.
 
 When every check passes, it prints the `apps/insignia/prod.env` pins the release should produce, to compare with what the infra tracker writes. `VERIFIER_MANIFEST_SHA256` is derived the same way as the tracker's `DERIVE` line. It exits 1 and lists every mismatch otherwise.
 
@@ -553,16 +551,16 @@ When every check passes, it prints the `apps/insignia/prod.env` pins the release
    docker exec -e PGOPTIONS='-c default_transaction_read_only=on' insignia-prod-db-1 \
      psql -X -At -v ON_ERROR_STOP=1 -U insignia -d insignia -c 'SELECT version FROM pgboss.version' > ~/prod-queue-version.txt
    ```
-2. Run the check from a clean checkout of the commit (it refuses any other `HEAD`). It reuses web's EUR parser, so build web's packages first. App images are private, so `GHCR_TOKEN` is a GitHub token with only `read:packages`:
+2. Run the check from a clean checkout of the commit (it refuses any other `HEAD`). It reads the worker's queue contract, so build the worker's packages first. App images are private, so `GHCR_TOKEN` is a GitHub token with only `read:packages`:
    ```sh
    git worktree add ../insignia-promote <commit> && cd ../insignia-promote
-   corepack pnpm install --frozen-lockfile && corepack pnpm --filter '@insignia/web^...' build
+   corepack pnpm install --frozen-lockfile && corepack pnpm --filter '@insignia/worker^...' build
    GHCR_TOKEN=$(cat <read-only-token-file>) node scripts/release/promote-check.mts --commit <commit> \
-     --release-profile <INSIGNIA_RELEASE_PROFILE> --eur-qualification '<INSIGNIA_EUR_NL_QUALIFICATION, or "" for EUR off>' \
+     --release-profile <INSIGNIA_RELEASE_PROFILE> \
      --ledger ~/prod-ledger.txt --queue-version ~/prod-queue-version.txt
    ```
 3. Apply any missing application migrations [through the guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner) in the order printed. Each migration's [notes](#notes-for-a-new-migration) say whether it goes before or after the images. If the queue version differs, hold promotion and follow the [queue upgrade or rollback](#upgrade-the-queue-schema-from-48-to-49). Refresh both readbacks before rerunning the check.
-4. Release the commit: `gh workflow run release.yml -f commit=<commit>`. It moves `:stable` for all six images, and within minutes the infra tracker writes the app and site pins to infra and production restarts on them ([example](../../docs/history/delivery-2026-12-20.md#rollout-of-the-sixth-release)). Don't edit the pins by hand. Edit infra `prod.env` by hand only to change the release profile or EUR record ([Activate a production Shopify version](#activate-a-production-shopify-version)).
+4. Release the commit: `gh workflow run release.yml -f commit=<commit>`. It moves `:stable` for all six images, and within minutes the infra tracker writes the app and site pins to infra and production restarts on them ([example](../../docs/history/delivery-2026-12-20.md#rollout-of-the-sixth-release)). Don't edit the pins by hand. Edit infra `prod.env` by hand only to change the release profile ([Activate a production Shopify version](#activate-a-production-shopify-version)).
 5. Verify production after the release: compare the pins the tracker wrote with the printed ones, then read back the running image IDs, the Shopify Active version and the verifier record against the checked commit, and record them in [Deployed identities](../../docs/delivery/state.md#deployed-identities). A new production Shopify version has its [own steps](#activate-a-production-shopify-version).
 
 #### Promote check for a rollback
@@ -577,7 +575,7 @@ The digests to release are then in the check's own `images` and `verifier manife
 
 ### Activate a production Shopify version
 
-The [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) says who may activate a production Shopify version. EUR admission compares its record with the runtime profile, and the verifier compares each store's Functions with that profile. After releasing an approved candidate in Shopify, switch the profile and EUR record together in one infra commit. Production Staging 15 (v15) is Active. Shopify rollback restores v14 with its matching profile and EUR record. [Delivery state](../../docs/delivery/state.md#deployed-identities) · [v14 activation](../../docs/history/delivery-2026-12-21.md#production-release-and-v14-activation) · [v15 activation](../../docs/history/delivery-2026-12-21.md#v15-activation)
+The [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) says who may activate a production Shopify version. The verifier compares each store's Functions with the runtime profile. After releasing an approved candidate in Shopify, switch the profile in one infra commit. Production Staging 15 (v15) is Active. Shopify rollback restores v14 with its matching profile. The [EUR record](#eur-admission) moves with the profile only while a server image that reads it runs or is the rollback target. [Delivery state](../../docs/delivery/state.md#deployed-identities) · [v14 activation](../../docs/history/delivery-2026-12-21.md#production-release-and-v14-activation) · [v15 activation](../../docs/history/delivery-2026-12-21.md#v15-activation)
 
 |  | Staging 14 (rollback target) | Staging 15 (Active) |
 | --- | --- | --- |
@@ -585,7 +583,7 @@ The [operating model](../../docs/delivery/operating-model.md#effective-resource-
 | Infra PR | [#90](https://github.com/Optidigi/infra/pull/90), merged as `1b6cbe3b` | [#92](https://github.com/Optidigi/infra/pull/92), merged as `ff054353` |
 | Version | `1304594612225` | `1305681100801` |
 | Tag and profile | `prod-staging14-826bef01-20261221` | `prod-staging15-6528984c-20261221` |
-| EUR record SHA-256 | `e6be276947e7411eab14e799b896726d001caaee2441c6229ea0e15a1f295e16` ([qualification](../../docs/history/delivery-2026-12-21.md#eur-qualification-of-the-split-line-functions)) | `61d6ffd609ff6b354e46274f6cacb56f96255566d818b7ca291086c4053df589` (rebind of the same qualification) |
+| EUR record SHA-256 ([only for older server images](#eur-admission)) | `e6be276947e7411eab14e799b896726d001caaee2441c6229ea0e15a1f295e16` ([qualification](../../docs/history/delivery-2026-12-21.md#eur-qualification-of-the-split-line-functions)) | `61d6ffd609ff6b354e46274f6cacb56f96255566d818b7ca291086c4053df589` (rebind of the same qualification) |
 | `moduleHash` | `decf4d7a…` | `912c95ae…` |
 | Theme asset version | `01a29673-5a31-7b08-becf-58039133d32c`, 22 assets (main `826bef01`) | `01a299c7-fb0c-7b10-9719-bd0208dae0d7`, 22 assets (main `6528984c`) |
 | Functions | `75db1b4c` (API 2026-10), modules `45533d90…` / `b4a9ec5e…` | Same as Staging 14 |
@@ -595,9 +593,9 @@ Never release `1248762724353` or the [NEVER_RELEASE versions](../../docs/deliver
 Use the candidate and currently Active identities for each new activation, and update this table. [Earlier activations](../../docs/history/runbook-through-2026-12-19.md#activation-identities-as-of-19-december).
 
 **Before activating:**
-1. Release the images that carry the binding to `:stable` under the current profile and current EUR record ([Promote to production](#promote-to-production)), and read production back.
-2. Run the promote check with `--release-profile <candidate profile>` and the exact rebound EUR string planned for `prod.env`, read from a 0600 file. It must print `names <candidate version> / <Functions commit>`. This is what keeps an unparseable record out of production.
-3. Open the Optidigi/infra PR that changes only `INSIGNIA_RELEASE_PROFILE` and `INSIGNIA_EUR_NL_QUALIFICATION` in `apps/insignia/prod.env` to exactly the checked values. Get an independent review, but don't merge it yet.
+1. Release the images that carry the binding to `:stable` under the current profile ([Promote to production](#promote-to-production)), and read production back.
+2. Run the promote check with `--release-profile <candidate profile>`. Its `release profile` line must name the candidate version.
+3. Open the Optidigi/infra PR that changes only `INSIGNIA_RELEASE_PROFILE` in `apps/insignia/prod.env` to exactly the checked value. Get an independent review, but don't merge it yet.
 4. Have the production development storefront passwords (read from each store's admin, never stored) and access to a USD production store.
 
 **Permission.** The [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) covers activation. Record the basis first. It includes re-releasing the current Active version as a rollback.
@@ -609,19 +607,16 @@ Use the candidate and currently Active identities for each new activation, and u
    ```
    Always pass `--allow-updates`: without it, Shopify CLI 5.2.2 refuses a non-interactive release that changes extensions, and releases nothing.
 2. Read Shopify back through App Management: the candidate is the sole Active version, the version count is unchanged, `1248762724353` and the NEVER_RELEASE versions are inactive, and the Active module config matches the candidate `moduleHash` recorded before activation.
-3. Merge the infra PR at once and let infra-sync deploy it (it runs every minute). It recreates web, worker and verifier with the new profile and EUR record.
+3. Merge the infra PR at once and let infra-sync deploy it (it runs every minute). It recreates web, worker and verifier with the new profile.
 4. Expect signing to pause for both currencies for about a minute, until all three services run the new profile and the verifier has collected a fresh record.
 
 Infra also has `INSIGNIA_SHOPIFY_RELEASE_HOLD=1` in `prod.env`, which pauses buyer issuance and defers purchase processing around a switch. Its [README](https://github.com/Optidigi/infra#readme) says how to set and clear it.
 
 **Failure modes:**
-- Profile and EUR record don't match (one changed without the other, or a wrong `activeVersionRef`): every EUR quote fails closed as a 5xx outage for buyers in the listed countries. USD is unaffected.
 - Missing `INSIGNIA_RELEASE_PROFILE` in web: it starts without a word and `/live` stays 200, but every admin and buyer route that needs its services answers 503 until web restarts with a valid value. Staff order and artwork routes answer 401 instead, because they cannot sign anyone in. No log line names the cause. A worker with purchases enabled exits at start instead. An empty or unknown value stops both at start.
-- Unparseable EUR record: every buyer route is down until web restarts with a valid value. The promote check on the exact string prevents this.
-- Blank EUR record: EUR buyers get the polite `422 UNSUPPORTED_MARKET` refusal. USD is unaffected.
 
 **Verify:**
-- Web, worker and verifier (its command) run the candidate profile. The web process holds the checked EUR record. Compare hashes without printing the value.
+- Web, worker and verifier (its command) run the candidate profile.
 - A fresh release record names the released version and its Function modules.
 - The storefront serves the candidate's theme asset version and every served asset hash matches the candidate package.
 - On the production development fixtures an NL/EUR test order may be paid with the test payment method ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)); its order webhooks must be processed and the purchase recorded.
@@ -631,11 +626,10 @@ Infra also has `INSIGNIA_SHOPIFY_RELEASE_HOLD=1` in `prod.env`, which pauses buy
 - Re-check the reviewer localization path and the record identities in [Deployed identities](../../docs/delivery/state.md#deployed-identities), then record the activation there.
 
 **Rollback:**
-- Only EUR fails: set `INSIGNIA_EUR_NL_QUALIFICATION=` (blank) in infra and keep the new profile. EUR buyers get the refusal; USD keeps selling.
-- For a Shopify rollback from v15, restore Shopify v14 `1304594612225` with `shopify app release --config shopify.app.prod.toml --version prod-staging14-826bef01-20261221 --allow-updates`. If the settings switch has landed, restore the v14 profile and exact v14 EUR record in the same infra commit, preserving current image pins. Verify profile `prod-staging14-826bef01-20261221` and the full v14 EUR SHA-256 above. Never use v12 to roll back v15. The activation decision covers this rollback. Expect a short signing pause.
-- Server images older than the binding of the running profile cannot start with it. To roll the server back past the v15 binding, first put Shopify, the profile and the EUR record back on v14.
+- For a Shopify rollback from v15, restore Shopify v14 `1304594612225` with `shopify app release --config shopify.app.prod.toml --version prod-staging14-826bef01-20261221 --allow-updates`. If the settings switch has landed, restore the v14 profile in an infra commit, preserving current image pins, and verify profile `prod-staging14-826bef01-20261221`. While the server image still [reads the EUR record](#eur-admission), restore the exact v14 record in the same commit and verify its full SHA-256 above. Never use v12 to roll back v15. The activation decision covers this rollback. Expect a short signing pause.
+- Server images older than the binding of the running profile cannot start with it. To roll the server back past the v15 binding, first put Shopify and the profile back on v14, with the v14 [EUR record](#eur-admission), which those images still read.
 - If the step-2 Shopify readback fails, don't merge the infra PR; roll back.
-- Read the rollback back: the previous version is the sole Active version, the version count is unchanged, and web, worker and verifier run the restored profile. Verify the EUR record digest, a fresh release record for that version and its Function modules, and service health.
+- Read the rollback back: the previous version is the sole Active version, the version count is unchanged, and web, worker and verifier run the restored profile. Verify the EUR record digest if the image reads it, a fresh release record for that version and its Function modules, and service health.
 
 ## Apply a migration through the guarded schema owner
 
@@ -858,23 +852,10 @@ Use the current checklist for exact temporary-copy/data deadlines and recovery t
 
 ## EUR admission
 
-The selected integration supports USD shops and EUR shops, each using its own shop currency. EUR stays disabled unless the `INSIGNIA_EUR_NL_QUALIFICATION` web env variable (infra's `apps/insignia/<env>.env`; the name is historical) holds a qualification profile. Supplying a profile is a private deployment operation after an actual native qualification of the release; its presence alone is not proof.
+Nothing in the current server reads an EUR record: USD and EUR stores sell in every active Market ([spec](../../docs/architecture/implementation-plan.md#4-pricing-engine)). There is no per-release EUR qualification, and a Shopify version switch changes only `INSIGNIA_RELEASE_PROFILE`.
 
-**Release-level profile `eur-qualification-v2` (preferred; owner decision D4, 16 Nov 2026).** Qualify the exact release once on a real EUR store (Designer, quote, cart, Functions, test checkout), then EUR is sold by **any** shop whose shop currency is EUR, to buyers whose country is in `countries` and in the shop's own primary Market. No per-merchant step. Exact keys:
+`INSIGNIA_EUR_NL_QUALIFICATION` stays in infra only for a rollback. Server images from before this change (22 December 2026) refuse every EUR buyer when it is blank, answer EUR quotes with an outage when it names another version than the running profile, and serve no buyer at all when it is malformed. So while such an image runs or is the rollback target, keep the value and move its `activeVersionRef` and `functionsSourceCommit` with the profile. Their own [runbook](https://github.com/Optidigi/insignia/blob/a9b2a9dd4bf11e7c156630b488721763750da085/deployment/m5-runtime/README.md#eur-admission) has the format. After that, remove the variable from both `apps/insignia/<env>.env` files and from web's environment in infra.
 
-```json
-{"version":"eur-qualification-v2","activeVersionRef":"<Active app version id>","functionsSourceCommit":"<40-hex Function source commit>","countries":["AT","BE","HR","CY","EE","FI","FR","DE","GR","IE","IT","LV","LT","LU","MT","NL","PT","SK","SI","ES"],"qualifiedAt":"<UTC, e.g. 2026-11-16T22:00:00Z>","evidenceRef":"<reviewed evidence id>"}
-```
-
-`countries` is explicit, non-empty, two-letter uppercase ISO codes without duplicates (the euro area is the default list). `activeVersionRef` and `functionsSourceCommit` must both equal the running release profile (`apps/web/src/server/buyer/lean-primary-market.ts` compares both). After any app/theme release or Function change, write a new record from a new qualification or, by a recorded decision, rebind the qualified record; `qualifiedAt` and `evidenceRef` stay:
-- Functions, pricing and signing unchanged: only `activeVersionRef` changes, as for Staging 6, production `1293353353217` and Staging 7 (all on 13 December 2026).
-- The Function build changed but its behaviour did not (the production vectors are identical, and pricing and signing are unchanged): both `activeVersionRef` and `functionsSourceCommit` move to the new profile, as for the API 2026-10 rebuild on Staging 8 and production `1295160803329` (14 December 2026), each confirmed by a fresh EUR test order.
-- Any other Function change: requalify.
-
-Without a matching record every EUR quote fails closed as an outage on production profiles (not a buyer refusal). A buyer outside `countries`, a buyer outside the shop's primary Market, or a non-EUR shop gets `UNSUPPORTED_MARKET`.
-
-**Legacy profile `eur-nl-qualification-v1`.** Covers one shop (`shopId`, `shopifyShopGid`, installation and authorization generation/epoch, `primaryMarketGid`) and Netherlands buyers. The code still accepts it; use v2. The Staging 5 release had a variant with an end time (`expiresAt`); that window closed on 10 December 2026 and the code no longer issues such sets. Sets signed in it stay guarded: after the cutoff, accept and renew return `422 UNSUPPORTED_MARKET` without carriers, while carts already handed off and their purchase history keep their existing rules ([how it worked](../../docs/history/runbook-through-2026-12-19.md#provisional-eur-window-on-staging-5)).
-
-**Always.** Admission still independently reads current primary-Market membership and shop currency, checks tenant authority before and after the provider read and the read's freshness, and keeps the normal quote, signature, Function/release and contextual-price checks. EUR must equal the shop currency. Same-shop multi-currency, FX, GBP and other currencies are out of scope.
+Authorization sets signed in the Staging 5 EUR window stay guarded: after their cutoff, accept and renew return `422 UNSUPPORTED_MARKET` without carriers, while carts already handed off and their purchase history keep their existing rules ([how it worked](../../docs/history/runbook-through-2026-12-19.md#provisional-eur-window-on-staging-5)).
 
 The protected VAT installation (`stitchs-vat-verification-20261004`) stays `UNRESOLVED_NO_RETRY` and is never an EUR test resource.

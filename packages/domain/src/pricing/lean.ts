@@ -2,7 +2,7 @@ import { type PublishedConfig, validatePublishedConfig } from '../config/model.j
 import { parseMinor } from '../money.js';
 import { type PricingInput, priceProposal } from './evaluate.js';
 
-/** Authoring targets only; native currency/primary-Market qualification remains a separate admission requirement. */
+/** Authoring targets only; which currencies a buyer can pay in is a separate check. */
 export function validateLeanConfig(input: PublishedConfig): PublishedConfig {
   const config = validatePublishedConfig(input);
   if (!['EUR', 'USD', 'GBP'].includes(config.shopCurrency)) throw new Error('Lean shop currency is unsupported');

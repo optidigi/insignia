@@ -148,7 +148,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
     });
     const ports: QuoteAuthorityPorts = {
       ...base,
-      leanContext: { assertSupported: () => provider('primary-market', () => undefined) },
       shop: {
         getContext: () =>
           provider('shop', () => ({

@@ -6,7 +6,6 @@ import { createShopifyAdminGraphqlReadTransport, resolveVariantContext } from '.
 import { createCustomerArtworkRecipientReader } from '../src/orders/customer-artwork-recipient.js';
 import { createOrderPresentationTransport } from '../src/orders/order-presentation.js';
 import { readShopifyOrder } from '../src/orders/read-order.js';
-import { readPrimaryMarketContext } from '../src/primary-market.js';
 import { createPublicationAdminAdapter, createPublicationAdminHttpTransport } from '../src/publication-admin.js';
 import { createShopifyOfflineRefreshTransport } from '../src/refresh.js';
 import { readShopContext } from '../src/shop-context.js';
@@ -131,11 +130,6 @@ const transports: Record<string, (fetchImpl: typeof fetch) => Promise<unknown>> 
       fetchImpl,
       clock: now,
     }).read({ shopId: 'tenant-1', installationGeneration: '7', orderId: 'gid://shopify/Order/100' }),
-  'primary Market': (fetchImpl) =>
-    readPrimaryMarketContext(
-      { shopId: 'tenant-1', installationGeneration: '7', shopifyShopId: '105501393179' },
-      { credentials, fetchImpl, now },
-    ),
   'shop context': (fetchImpl) =>
     readShopContext(
       { shopId: 'tenant-1', installationGeneration: '7', shopifyShopId: '105501393179' },

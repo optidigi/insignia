@@ -1238,7 +1238,7 @@ test('config request timing logs operation, outcome and finite stage spans only 
     assert.throws(() => logger.info('config_request_timing', { configTiming: invalid as never }), /timing/);
 });
 
-test('market refusal reason and numeric Market IDs pass the buyer filter; anything else is rejected or dropped', () => {
+test('market refusal reason and numeric Market ID pass the buyer filter; anything else is rejected or dropped', () => {
   let output = '';
   const { logger } = createObservability({
     stream: new Writable({
@@ -1255,26 +1255,22 @@ test('market refusal reason and numeric Market IDs pass the buyer filter; anythi
   } as const;
   logger.info('buyer_request_rejected', {
     ...base,
-    refusalReason: 'MARKET_NOT_PRIMARY',
+    refusalReason: 'CURRENCY_UNSUPPORTED',
     storefrontMarketId: '99',
-    primaryMarketId: '42',
   });
   const entry = parseRecord(output.trim());
-  assert.equal(entry.refusalReason, 'MARKET_NOT_PRIMARY');
+  assert.equal(entry.refusalReason, 'CURRENCY_UNSUPPORTED');
   assert.equal(entry.storefrontMarketId, '99');
-  assert.equal(entry.primaryMarketId, '42');
   output = '';
-  // Absent or malformed IDs are omitted, never logged as empty strings or free text.
+  // A malformed ID is omitted, never logged as free text.
   logger.info('buyer_request_rejected', {
     ...base,
     refusalReason: 'CURRENCY_MISMATCH',
-    storefrontMarketId: '',
-    primaryMarketId: 'SECRET-gid',
+    storefrontMarketId: 'SECRET-gid',
   });
   const dropped = parseRecord(output.trim());
   assert.equal(dropped.refusalReason, 'CURRENCY_MISMATCH');
   assert.equal('storefrontMarketId' in dropped, false);
-  assert.equal('primaryMarketId' in dropped, false);
   assert.doesNotMatch(output, /SECRET/);
   assert.throws(
     () =>

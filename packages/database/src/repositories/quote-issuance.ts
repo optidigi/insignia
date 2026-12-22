@@ -27,8 +27,7 @@ export async function confirmTimedIssuance(
     await sql`SET LOCAL synchronous_commit = on`.execute(transaction);
     const { rows } = await sql`INSERT INTO public.quote_issuance_confirmations (set_id)
       VALUES (${setId}::uuid) RETURNING set_id`.execute(transaction);
-    if (!rows.length)
-      throw new BuyerRejectedError('UNSUPPORTED_MARKET', 'EUR Netherlands qualification window is closed');
+    if (!rows.length) throw new BuyerRejectedError('UNSUPPORTED_MARKET', 'Provisional quote issuance window is closed');
   });
   deadline.assertOpen();
 }

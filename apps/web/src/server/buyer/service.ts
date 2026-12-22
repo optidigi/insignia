@@ -3,6 +3,7 @@ import {
   type AcceptedQuoteResult,
   type ArtworkScope,
   acceptQuote,
+  assertSupportedCurrency,
   BuyerAcceptanceDeclinedError,
   BuyerRejectedError,
   localDay,
@@ -177,10 +178,6 @@ export function createBuyerServices(input: {
     }[];
     imageUrls: Record<string, string>;
   }>;
-  checkConfigMarket?(
-    scope: { shopId: string; installationGeneration: string },
-    context: { country: string; marketId: string; currency: string },
-  ): Promise<void>;
   /** Late readiness only; full catalog remains the presentation/restore contract. With the buyer's country it
    * answers for that country's Market when Shopify can (#962), otherwise shop-wide. `marketBudget` bounds the
    * Market reads of all products in one stock check. */
@@ -315,15 +312,12 @@ export function createBuyerServices(input: {
       }
     return new Date(until);
   }
-  function issuanceGuard({ persistenceDeadline, provisionalIssuanceExpiresAt, quote }: AcceptedQuoteResult) {
+  function issuanceGuard({ persistenceDeadline, provisionalIssuanceExpiresAt }: AcceptedQuoteResult) {
     if (persistenceDeadline) return () => persistenceDeadline.assertOpen();
     if (provisionalIssuanceExpiresAt)
       return () => {
         if (!(+clock() < +provisionalIssuanceExpiresAt))
-          throw new BuyerRejectedError('UNSUPPORTED_MARKET', 'Provisional quote issuance window is closed', undefined, {
-            reason: 'EUR_PROFILE_UNAVAILABLE',
-            storefrontMarketId: quote.marketId,
-          });
+          throw new BuyerRejectedError('UNSUPPORTED_MARKET', 'Provisional quote issuance window is closed');
       };
   }
   async function accepted(
@@ -506,7 +500,6 @@ export function createBuyerServices(input: {
       if (access && !access.allowed)
         throw new BuyerRejectedError('ENTITLEMENT_DENIED', 'This product is unavailable for new customization');
       const allowsDeferredArtwork = access?.allowsDeferredArtwork !== false;
-      const { checkConfigMarket } = input;
       const loaded = await configCache.read(
         scope.shopId,
         [
@@ -518,23 +511,11 @@ export function createBuyerServices(input: {
           marketId ?? '',
         ],
         async () => {
-          if (marketId && country && checkConfigMarket) {
-            const context = { country, marketId, currency: config.shopCurrency };
-            await proposalStage('primary-context', () => checkConfigMarket(scope, context));
-          }
           const catalog = await proposalStage('variant', () =>
             input.catalog(scope, scope.productId, country ? { country } : undefined),
           );
-          if (marketId && catalog.currency && catalog.currency !== config.shopCurrency)
-            throw new BuyerRejectedError(
-              'UNSUPPORTED_MARKET',
-              'Storefront currency differs from shop currency',
-              undefined,
-              {
-                reason: 'CURRENCY_MISMATCH',
-                storefrontMarketId: marketId,
-              },
-            );
+          if (marketId && catalog.currency)
+            assertSupportedCurrency({ shopCurrency: config.shopCurrency, presentment: catalog.currency, marketId });
           const wording = contextual
             ? await proposalStage('presentation', () =>
                 input.core.transactions.run((tx) => input.core.preferences.readWording(tx, scope)),
@@ -770,7 +751,7 @@ export function createBuyerServices(input: {
         proposalStage('prepare', () => proposeQuote(request, ports)),
         proposalStage('availability', () => assertAvailable(scope, body.groups, body.country)),
       ]);
-      // An unsupported country or Market keeps its own explanation (5.1.2): a stock read in that country (#962)
+      // An unsupported country or currency keeps its own explanation (5.1.2): a stock read in that country (#962)
       // may also deny, and acceptance checks the context before stock too.
       if (
         prepared.status === 'rejected' &&

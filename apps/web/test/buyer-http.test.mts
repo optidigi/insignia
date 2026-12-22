@@ -15,7 +15,6 @@ import {
   CatalogReadError,
   ContextualPricingError,
   PartnerSubscriptionError,
-  PrimaryMarketError,
   ShopContextError,
   ShopifyAdminUnavailableError,
   VariantAvailabilityError,
@@ -611,8 +610,6 @@ test('transient conditions are 409 BUSY with a retryable flag and Retry-After, l
     [new ContextualPricingError('throttled'), 'ProviderReadUnavailable'],
     [new ContextualPricingError('network_or_timeout'), 'ProviderReadUnavailable'],
     [new ContextualPricingError('provider_unavailable'), 'ProviderReadUnavailable'],
-    [new PrimaryMarketError('network'), 'ProviderReadUnavailable'],
-    [new PrimaryMarketError('provider_unavailable'), 'ProviderReadUnavailable'],
     [new VariantAvailabilityError('provider_unavailable'), 'ProviderReadUnavailable'],
     [new ShopContextError('network'), 'ProviderReadUnavailable'],
     [new ShopContextError('provider_unavailable'), 'ProviderReadUnavailable'],
@@ -703,8 +700,6 @@ test('a revoked token, missing scope or retired API version stays 503 UNAVAILABL
     [new ContextualPricingError('forbidden'), 'ProviderReadUnavailable'],
     [new ContextualPricingError('graphql_error'), 'ProviderReadUnavailable'],
     [new ContextualPricingError('credential_missing'), 'ProviderReadUnavailable'],
-    [new PrimaryMarketError('provider_error'), 'ProviderReadUnavailable'],
-    [new PrimaryMarketError('invalid_shape'), 'ProviderReadUnavailable'],
     [new ShopContextError('provider_error'), 'ProviderReadUnavailable'],
     [new VariantAvailabilityError('provider_error'), 'ProviderReadUnavailable'],
     [new VariantAvailabilityError('credential_unavailable'), 'ProviderReadUnavailable'],
@@ -803,40 +798,22 @@ test('an UNSUPPORTED_MARKET refusal logs its check and Market IDs while the buye
   const plain = await attempt(new BuyerRejectedError('UNSUPPORTED_MARKET', 'free text'));
   const known = await attempt(
     new BuyerRejectedError('UNSUPPORTED_MARKET', 'free text', undefined, {
-      reason: 'MARKET_NOT_PRIMARY',
-      storefrontMarketId: '99',
-      primaryMarketId: '42',
-    }),
-  );
-  const partial = await attempt(
-    new BuyerRejectedError('UNSUPPORTED_MARKET', 'other text', undefined, {
       reason: 'CURRENCY_MISMATCH',
       storefrontMarketId: '99',
     }),
   );
   // The response never carries the reason or IDs: identical code, message, status and keys.
-  for (const result of [known, partial]) {
-    assert.equal(result.status, plain.status);
-    assert.deepEqual(result.body, plain.body);
-    assert.deepEqual(Object.keys(result.body).sort(), ['code', 'message', 'requestId']);
-  }
+  assert.equal(known.status, plain.status);
+  assert.deepEqual(known.body, plain.body);
+  assert.deepEqual(Object.keys(known.body).sort(), ['code', 'message', 'requestId']);
   assert.equal(plain.seen[0]?.refusalReason, undefined);
   assert.deepEqual(known.seen[0] && { ...known.seen[0], correlationId: undefined }, {
-    correlationId: undefined,
-    buyerStage: 'config',
-    errorClass: 'UnsupportedMarket',
-    refusalReason: 'MARKET_NOT_PRIMARY',
-    storefrontMarketId: '99',
-    primaryMarketId: '42',
-  });
-  assert.deepEqual(partial.seen[0] && { ...partial.seen[0], correlationId: undefined }, {
     correlationId: undefined,
     buyerStage: 'config',
     errorClass: 'UnsupportedMarket',
     refusalReason: 'CURRENCY_MISMATCH',
     storefrontMarketId: '99',
   });
-  assert.equal('primaryMarketId' in (partial.seen[0] ?? {}), false);
 });
 
 test('a provider read failure logs which fixed provider kind failed; the response stays generic (D1)', async () => {
@@ -845,7 +822,6 @@ test('a provider read failure logs which fixed provider kind failed; the respons
     [new VariantAvailabilityError('wrong_identity'), 'variant_availability.wrong_identity', 503],
     [new VariantAvailabilityError('provider_unavailable'), 'variant_availability.provider_unavailable', 409],
     [new ContextualPricingError('graphql_error'), 'contextual_pricing.graphql_error', 503],
-    [new PrimaryMarketError('wrong_shop'), 'primary_market.wrong_shop', 503],
     [new ShopContextError('provider_error'), 'shop_context.provider_error', 503],
     [new PartnerSubscriptionError('app_not_public'), 'partner_subscription.app_not_public', 503],
     [new CatalogContextUnavailable('wrong_identity'), 'catalog_context.wrong_identity', 503],

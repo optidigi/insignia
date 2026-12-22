@@ -275,18 +275,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
               },
             ],
           },
-          // Synthetic qualification isolates actual PostgreSQL acceptance/lock behavior;
-          // it does not enable EUR or claim a native primary-Market observation.
-          leanContext: {
-            async assertSupported(target) {
-              expect(target.tenant.shopId).toBe(f.shopId);
-              expect(target.tenant.installationGeneration).toBe('1');
-              expect(target.country).toBe('NL');
-              expect(target.marketId).toBe('42');
-              expect(target.currency).toBe('EUR');
-              expect(target.shopCurrency).toBe('EUR');
-            },
-          },
           credentials,
           maxObservationAgeMs: 30000,
           expectedFunctions: { appKey: build.appClientId },

@@ -145,11 +145,6 @@ async function ownedUsdQuote(owner: Pool, web: Pool) {
         });
         return {
           ...ports,
-          leanContext: {
-            async assertSupported(context) {
-              expect(context).toMatchObject({ country: 'US', marketId: '42', currency: 'USD', shopCurrency: 'USD' });
-            },
-          },
           shop: { getContext: async (tenant) => ({ ...tenant, currency: 'USD', timezone: 'America/New_York' }) },
           entitlement: {
             getFresh: async () => ({

@@ -35,7 +35,7 @@ Earlier checks of the same paths: [staging, 10 December](../history/shopify-revi
 
 | Requirement | Reviewer finding and resubmission check |
 | --- | --- |
-| 5.1.2 Storefront localization | The reviewer started in the actual Philippines/USD storefront context and used Shopify's localization selector to switch to the United States, Belgium and Spain. The reviewer observed native buy buttons and a loop when using **Customise**. Repeat those switches with the reviewer product and verify availability against the shop's currency, actual buyer country and qualified primary Market. In a supported context, **Customise** should open Designer and allow the customized purchase path. In an unsupported context, verify the localized explanation before artwork collection. See the [pricing specification](../architecture/implementation-plan.md#4-pricing-engine). |
+| 5.1.2 Storefront localization | The reviewer started in the actual Philippines/USD storefront context and used Shopify's localization selector to switch to the United States, Belgium and Spain. The reviewer observed native buy buttons and a loop when using **Customise**. Repeat those switches with the reviewer product and verify availability against the shop's currency in the buyer's actual country and Market. In a supported context, **Customise** should open Designer and allow the customized purchase path. In an unsupported context, verify the localized explanation before artwork collection. See the [pricing specification](../architecture/implementation-plan.md#4-pricing-engine). |
 | 2.1.1 Designer artwork | The reviewer reports that **Browse files** closes the Designer artwork uploader without a usable file chooser. Repeat the reviewer flow in Designer and verify that the native chooser opens, a file can be selected and the artwork is added to the design. An earlier live native chooser check passed. The [13 December WebKit check](#13-december-webkit-chooser-check) passed; the native Safari file panel on macOS/iOS is unverified. |
 | 4.5.4 and 4.5.5 Reviewer access | Verify the current reviewer instructions from an independent session. Walk through Shopify Admin and the storefront using the access a reviewer receives. Include any applicable test credentials in the private Shopify instructions and verify that the flow requires no external authentication. The [29 November rehearsal](../history/shopify-review-through-2026-12-16.md#independent-shopify-owner-rehearsal) is evidence for its own setup. |
 
@@ -154,7 +154,7 @@ rehearsal did that with the instructions saved in Shopify at that time.
 1. Run the required `ci` check, including the browser and buyer HTTP regressions.
 2. Follow [promote to production](../../deployment/m5-runtime/README.md#promote-to-production) and, for a Shopify
    version, [activate a production version](../../deployment/m5-runtime/README.md#activate-a-production-shopify-version).
-   Check that the active Shopify version, runtime release profile and EUR qualification match.
+   Check that the active Shopify version and runtime release profile match.
    Verify Shopify serves the actual extension assets and obtain fresh Function admission.
 3. Complete the [9 December checks](#9-december-review-feedback) and attach current evidence for the
    purchase path, scope, billing and independent reviewer access. Record the exact released versions

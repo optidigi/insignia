@@ -29,8 +29,6 @@ import {
   probeStorefrontProducts,
   readVariantAvailability as readAvailability,
   readMarketVariantAvailability,
-  readPrimaryMarketContext,
-  resolveRuntimeReleaseProfile,
   resolveVariantContext,
 } from '@insignia/shopify';
 import { loadArtworkStorageProfile } from '@insignia/storage';
@@ -41,7 +39,6 @@ import { createProductionQuoteReadiness } from '../production-readiness.ts';
 import { createQuoteAuthorityPorts } from '../quote-composition.ts';
 import type { SignerClient } from '../signer-client.ts';
 import { noteMarket, proposalStage } from './diagnostics.ts';
-import { createLeanPrimaryMarketAdmission, parseEurQualification } from './lean-primary-market.ts';
 import { createMarketAvailability, type MarketRequestBudget } from './market-availability.ts';
 import { createBuyerServices } from './service.ts';
 import { assertOutsideSigningFence, fenceGuarded, fenceGuardedFetch, runSigningFence } from './signing-fence.ts';
@@ -60,8 +57,6 @@ export type ProductionBuyerInputs = {
   /** The separate signer process; web holds no wrapping key and reads no private envelope. */
   signer: SignerClient;
   entitlementPolicy: EntitlementPolicyConfig;
-  /** Server-owned alternative for qualified deployments; default reads the current primary Market. */
-  leanContext?: QuoteAuthorityPorts['leanContext'];
   credentials: AdminCredentialSource;
   readSubscription(target: { appId: string; shopId: string }): Promise<ActiveSubscriptionSnapshot>;
   /** Background release-evidence refresh while buyers are active; never request-path authority. */
@@ -118,8 +113,6 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
   )
     throw new Error('Buyer production configuration incomplete');
   const clock = input.clock ?? (() => new Date());
-  const release = resolveRuntimeReleaseProfile(input.env.INSIGNIA_RELEASE_PROFILE);
-  const eurQualification = parseEurQualification(input.env.INSIGNIA_EUR_NL_QUALIFICATION);
   // Every Shopify Admin/Storefront request; none may leave while a signing fence holds the shop lock.
   const fetchImpl = fenceGuardedFetch((target, options) =>
     (input.fetchImpl ?? fetch)(target, { ...options, redirect: 'error' }),
@@ -222,30 +215,11 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
       throw new Error('Buyer signing key identity mismatch');
     return { keyScope, selected };
   }
-  function marketAdmission(
-    scope: Scope,
-    credentialSource: AdminCredentialSource,
-  ): NonNullable<QuoteAuthorityPorts['leanContext']> {
-    if (input.leanContext) return input.leanContext;
-    return createLeanPrimaryMarketAdmission({
-      scope,
-      active: () => active(scope),
-      observe: (current) =>
-        readPrimaryMarketContext(
-          { ...scope, shopifyShopId: current.shopifyShopId },
-          { credentials: credentialSource, fetchImpl, now: clock },
-        ),
-      clock,
-      eurQualification,
-      expectedRelease: release,
-    });
-  }
   function ports(scope: ArtworkScope): QuoteAuthorityPorts & { renewalStore: QuoteRenewalStore } {
     if (scope.kind !== 'guest' || !scope.ownerHash || !/^[a-f0-9]{64}$/.test(scope.ownerHash))
       throw new Error('Buyer resource ownership unavailable');
     const artwork = createArtworkUsabilityPort(input.core.artwork, clock, scope);
     const credentialSource = credentials(scope);
-    const leanContext = marketAdmission(scope, credentialSource);
     let composed: QuoteAuthorityPorts | undefined, pending: Promise<QuoteAuthorityPorts> | undefined;
     const compose = () =>
       (pending ??= proposalStage('native-configuration', async () => {
@@ -296,7 +270,6 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
           core: input.core,
           appId: `gid://shopify/App/${appId}`,
           entitlementPolicy: input.entitlementPolicy,
-          leanContext,
           // Before the shared subscription cache, not only beneath it in the Partner fetch (#390).
           readSubscription: fenceGuarded('Subscription read', (target) => input.readSubscription(target)),
           credentials: credentialSource,
@@ -315,9 +288,6 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
       }));
     return {
       clock,
-      leanContext: {
-        assertSupported: (target) => proposalStage('primary-context', () => leanContext.assertSupported(target)),
-      },
       ids: {
         quoteId: () => {
           if (!composed) throw new Error('Buyer quote preparation incomplete');
@@ -519,16 +489,6 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
             },
           })
         : undefined,
-    async checkConfigMarket(scope, { country, marketId, currency }) {
-      const current = await active(scope);
-      await marketAdmission(scope, credentials(scope)).assertSupported({
-        tenant: { ...current, shopifyShopGid: `gid://shopify/Shop/${current.shopifyShopId}` },
-        country,
-        marketId,
-        currency,
-        shopCurrency: currency,
-      });
-    },
     async availability(scope, productId, variantIds, context) {
       if (
         !/^[1-9][0-9]{0,19}$/.test(productId) ||
@@ -625,11 +585,14 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
         imageUrls[`product_${gid}`] = product.image.url;
       }
       const availability = new Map(inventory.variants.map((variant) => [variant.id, variant.available]));
-      const prices = new Map<string, { minor: string; currency: string }>();
+      const prices = new Map<string, { minor?: string; currency: string }>();
       if (context) {
         for (const snapshot of pricesResult.value)
           prices.set(snapshot.variantId, {
-            minor: parseMinor(snapshot.amount, 2).toString(),
+            // Another precision (KWD, JPY) is never the store's USD or EUR: the config read refuses that currency.
+            ...(currencyExponent(snapshot.currencyCode) === 2 && {
+              minor: parseMinor(snapshot.amount, 2).toString(),
+            }),
             currency: snapshot.currencyCode,
           });
         if (new Set([...prices.values()].map((price) => price.currency)).size !== 1)

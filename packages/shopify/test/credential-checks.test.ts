@@ -8,7 +8,6 @@ import {
   createShopifyAdminGraphqlReadTransport,
   createShopifyOfflineRefreshTransport,
   listStorefrontAccessTokens,
-  readPrimaryMarketContext,
   readShopContext,
   readShopifyOrder,
   readVariantAvailability,
@@ -31,8 +30,6 @@ type Seam = { credentials: AdminCredentialSource; fetchImpl: typeof fetch; clock
 
 /** One call per reader that checks an acquired credential before it sends. */
 const readers = {
-  market: ({ credentials, fetchImpl, clock }: Seam) =>
-    readPrimaryMarketContext({ ...scope, shopifyShopId: '1' }, { credentials, fetchImpl, now: clock }),
   publication: ({ credentials, fetchImpl, clock }: Seam) =>
     createPublicationAdminAdapter({
       transport: createPublicationAdminHttpTransport({ credentials, fetchImpl, now: clock }),
@@ -76,7 +73,6 @@ async function outcome(read: (seam: Seam) => Promise<unknown>, credential: objec
 type Outcomes = Partial<Record<keyof typeof readers, string>>;
 /** What each reader answers when it refuses a credential. */
 const REFUSED: Required<Outcomes> = {
-  market: 'credential_unavailable',
   publication: 'credential_inactive',
   variants: 'credential_unavailable',
   order: 'credential_unavailable',
@@ -119,7 +115,6 @@ test.each<[string, object, Outcomes, number?]>([
     {},
     {
       ...REFUSED,
-      market: 'invalid_request',
       publication: 'sent',
       pricing: 'reauth_required',
       storefront: 'sent',
