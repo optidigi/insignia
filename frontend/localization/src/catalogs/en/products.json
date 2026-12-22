@@ -7,7 +7,8 @@
     "failed": "Could not select the Free product. Check the current plan and try again.",
     "ownerRequired": "Only the store owner can choose the Free product.",
     "deleted": "The product you chose for Free was deleted in Shopify. Choose another product.",
-    "badge": "Free product"
+    "badge": "Free product",
+    "notForSale": "Not for sale on Free"
   },
   "pageTitle": "Products",
   "actions": {
@@ -79,9 +80,19 @@
     "noneOnPage": "No products found",
     "returnFirstOrSearch": "Return to the first page or try another search.",
     "changeProductSearch": "Try another product name or clear your search.",
+    "searchListsConfigured": "Only products you’ve set up are listed. Add another with “{{action}}”.",
     "noProductsFound": "No products found",
     "noProductsYet": "No products set up yet",
     "laterPagesMayMatch": "Matching products may be on later pages. Keep searching to check the rest of your products.",
     "productAdded": "The product was added to Shopify. It appears here once you set it up."
+  },
+  "removeSetup": {
+    "action": "Remove setup",
+    "heading": "Remove the setup for {{productName}}?",
+    "effect": "Its views, placements, prices and uploaded photos are removed. You can’t undo this. The product stays in Shopify.",
+    "orders": "Orders you’ve already received keep their design, production sheet and downloads.",
+    "live": "Customization is live or still being published for this product. Take customization off first, then remove the setup.",
+    "openProduct": "Open product",
+    "failed": "The setup couldn’t be removed. Try again."
   }
 }

@@ -1,11 +1,11 @@
 /** Local editor affordances. These colors and snap settings are never saved as production geometry. */
 import { clampPlacementRect, type PlacementRect } from './placement-workflow-model.mts';
 
-// Legacy Insignia zone palette, keyed by identity rather than display order.
+// Keyed by identity rather than display order. No green, amber or red: beside a name those read as a status.
 const colors = [
   { stroke: '#2563eb', fill: 'rgba(37, 99, 235, 0.12)' },
-  { stroke: '#10b981', fill: 'rgba(16, 185, 129, 0.12)' },
-  { stroke: '#f59e0b', fill: 'rgba(245, 158, 11, 0.12)' },
+  { stroke: '#0891b2', fill: 'rgba(8, 145, 178, 0.12)' },
+  { stroke: '#475569', fill: 'rgba(71, 85, 105, 0.12)' },
   { stroke: '#8b5cf6', fill: 'rgba(139, 92, 246, 0.12)' },
   { stroke: '#ec4899', fill: 'rgba(236, 72, 153, 0.12)' },
 ] as const;

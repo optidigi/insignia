@@ -388,18 +388,20 @@ describe('product identity read (#713)', () => {
       fetchImpl: async (_url, init) => {
         bodies.push(JSON.parse(String(init?.body)));
         return new Response(
-          JSON.stringify({ data: { product: { id, title: 'Team hoodie' }, shop: { currencyCode: 'EUR' } } }),
+          JSON.stringify({
+            data: { product: { id, title: 'Team hoodie', isGiftCard: true }, shop: { currencyCode: 'EUR' } },
+          }),
         );
       },
     });
     expect(await createCatalogReader(transport).productIdentity(id)).toEqual({
-      product: { id, title: 'Team hoodie' },
+      product: { id, title: 'Team hoodie', isGiftCard: true },
       shopCurrency: 'EUR',
     });
     expect(bodies).toHaveLength(1);
     expect(bodies[0]?.variables).toEqual({ id });
     expect(bodies[0]?.query.replace(/\s+/g, ' ')).toBe(
-      'query M5001ProductIdentity($id: ID!) { product(id: $id) { id title } shop { currencyCode } }',
+      'query M5001ProductIdentity($id: ID!) { product(id: $id) { id title isGiftCard } shop { currencyCode } }',
     );
   });
 

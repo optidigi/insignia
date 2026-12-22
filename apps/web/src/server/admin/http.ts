@@ -624,25 +624,37 @@ async function handleAuthenticatedAdminRequest(
     }
     const creating = request.method === 'POST' && body.action === 'create' && Object.keys(body).length === 1;
     const saving = request.method === 'PUT' && body.action === 'save';
-    // A pure read before any effect of the command, so only it is repeated after a revoked grant. Draft save and
-    // create need only the product's identity and the shop currency: one light read, handed to the command so it
+    const removing = request.method === 'POST' && body.action === 'remove' && Object.keys(body).length === 1;
+    // A pure read before any effect of the command, so only it is repeated after a revoked grant. Draft save, create
+    // and remove need only the product's identity and the shop currency: one light read, handed to the command so it
     // reads neither again (#713). Every other command keeps the full product read.
     let identity: CatalogProductIdentity | undefined;
     let source: CatalogProduct | undefined;
-    if (creating || saving) {
-      nameConfigOperation(creating ? 'create' : 'save');
+    if (creating || saving || removing) {
+      if (!removing) nameConfigOperation(creating ? 'create' : 'save');
       identity = await configStage('product-read', () =>
         readWithCurrentGrant(request, services, actor, (current) =>
           services.catalog.identity(current, route.productId),
         ),
       );
       if (identity.product?.id !== route.productId) return adminJson(404, { error: 'Product not found' });
+      if (identity.product.isGiftCard && !removing)
+        return configRejected(services, creating ? 'create' : 'save', 'GIFT_CARD_UNSUPPORTED', {
+          error: 'Gift cards cannot be customized',
+          noEffect: true,
+        });
     } else {
       const read = await readWithCurrentGrant(request, services, actor, (current) =>
         services.catalog.get(current, route.productId),
       );
       if (!read || read.id !== route.productId) return adminJson(404, { error: 'Product not found' });
       source = read;
+    }
+    if (removing) {
+      if (!services.configs.remove) return adminJson(503, { error: 'Removal unavailable' });
+      return (await services.configs.remove(actor, route.productId, key, identity)) === 'removed'
+        ? adminJson(200, { removed: true })
+        : adminJson(409, { error: 'Customization is live or still being published' });
     }
     if (request.method === 'POST' && body.action === 'choose-free-product') {
       if (

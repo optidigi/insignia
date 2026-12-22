@@ -31,6 +31,8 @@ export const CONFIG_REJECTION_CODES = [
   // Publication readiness.
   'PUBLICATION_INCOMPLETE',
   'METHOD_REVIEW_REQUIRED',
+  // Shopify's cart transform does not support gift cards; refused at setup and at publish.
+  'GIFT_CARD_UNSUPPORTED',
   // Publication refused for the store as a whole; nothing was published. A 403 means only lost access.
   'PLAN_FEATURE_REQUIRED',
   // The only feature missing is collecting artwork after checkout; turning it off also allows publishing.
@@ -60,6 +62,7 @@ export const PUBLISH_ELIGIBILITY_CODES = [
   'REQUIRED_MODE_REQUIRED',
   'SHOP_CURRENCY_CHANGED',
   'LEAN_PRICING_INVALID',
+  'GIFT_CARD_UNSUPPORTED',
 ] as const satisfies readonly ConfigRejectionCode[];
 export type PublishEligibilityCode = (typeof PUBLISH_ELIGIBILITY_CODES)[number];
 

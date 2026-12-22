@@ -231,6 +231,28 @@ test('publication requires every active appearance image and alignment, includin
   );
 });
 
+test('an appearance is checked only where its photo or area differs from the view, and only once something is placed', () => {
+  const value = groupedSetup();
+  const [view] = value.product.views;
+  const assignment = value.product.variantPhotos!.assignments[1]!;
+  const asked = () => resolveVariantPhotoView(value.product, 'front', assignment.groupKey).needsAlignmentReview;
+  assignment.needsAlignmentReview = true;
+  assert.equal(asked(), true, 'another photo');
+
+  const { placements } = view!;
+  view!.placements = [];
+  assert.equal(asked(), false, 'nothing is placed yet, so nothing can be confirmed either');
+  view!.placements = placements;
+  assert.equal(asked(), true, 'asked as soon as there is a placement');
+
+  const rects = assignment.placementRects;
+  view!.imageUrl = value.product.images.find((image) => image.id === assignment.imageId)!.url;
+  assert.equal(asked(), true, 'the same photo with an area of its own');
+  delete assignment.placementRects;
+  assert.equal(asked(), false, 'the view’s own photo and areas: nothing to compare');
+  assignment.placementRects = rects;
+});
+
 test('each publication problem carries a stable code and the names it mentions, so the admin can say it in any language', () => {
   const value = groupedSetup();
   value.product.variantPhotos!.assignments.pop();

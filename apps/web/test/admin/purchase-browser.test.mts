@@ -1007,6 +1007,29 @@ test('the production sheet names a product without variants and keeps several va
   );
 });
 
+test('an unpaid order’s notice leaves the production sheet’s facts in view', { timeout: 20000 }, async (t) => {
+  const { page, base } = await fixture(t);
+  const current = view();
+  current.firstPaidAt = null;
+  current.financialStatus = 'PENDING';
+  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`${base}/admin/orders/${id}`);
+  await exportActions(page)
+    .filter({ hasText: 'Production sheet' })
+    .evaluate((button: HTMLElementTagNameMap['s-button']) =>
+      (document.getElementById(button.commandFor) as HTMLElementTagNameMap['s-modal']).showOverlay(),
+    );
+  await page.getByText('Hold: check payment and refund records in Shopify', { exact: true }).waitFor();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const [panel, content] = await page
+      .locator('.production-sheet-details')
+      .evaluate((details) => [details.clientWidth, details.scrollWidth]);
+    assert.ok(required(content) <= required(panel), `${content} in ${panel} at ${width}`);
+  }
+});
+
 test('refunded items are marked and left out of what is still to make, on the order page and the production sheet', {
   timeout: 30000,
 }, async (t) => {
@@ -1058,7 +1081,7 @@ test('refunded items are marked and left out of what is still to make, on the or
     ...group,
     index: 1,
     productId: '222',
-    // The mug's image was never measured: its sheet names no size at all.
+    // The mug's image was never measured: its sheet says why it names no size.
     geometry: { ...geometry, steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5 }] },
     variants: [{ variantId: '11', quantity: 2, refundedQuantity: 2 }],
   });
@@ -1126,6 +1149,8 @@ test('refunded items are marked and left out of what is still to make, on the or
   assert.ok(drawn.includes('Artwork size: 100 × 50 mm'));
   assert.ok(drawn.includes('Plain mug'));
   assert.equal(drawn.filter((text) => /\d mm$/.test(text)).length, 4, 'two sizes on each side of the shirt only');
+  const unmeasured = drawn.filter((text) => text === 'No size: the photo wasn’t measured').length;
+  assert.equal(unmeasured, 2, 'on each side of the mug only');
   await page.keyboard.press('Escape');
 
   // One file for both sides, named after both; the payment status is in the merchant's words.

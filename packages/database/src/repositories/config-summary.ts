@@ -5,6 +5,8 @@ export type ConfigSummaryRecord = {
   productId: string;
   draft: unknown;
   published: boolean;
+  /** The published setup still applies in the store, also when `published` is false: see `inEffect`. */
+  inEffect: boolean;
   /** What buyers see now, only when the draft was saved again after it was published; otherwise null. */
   publishedPresentation: unknown;
 };
@@ -15,9 +17,27 @@ const publishedProjection = sql`(p.operation_id IS NOT NULL AND p.status='activa
        AND p.revision_id=c.effective_revision_id AND publication_is_live(c.shop_id,c.config_id,p.operation_sequence,c.publication_sequence)
        AND p.observed_projection=p.expected_projection AND p.observed_projection_digest=p.expected_projection_digest
        AND p.expected_projection->>'mode' IS DISTINCT FROM 'optional')`;
+/** Wider than "published": this installation's effective publication still requires customization, so its fields are on
+ * the Shopify product. After support closed a later publish, buyers can't order while this still holds. A setup is
+ * removable only when it doesn't. */
+const inEffect = sql`((p.operation_id IS NOT NULL AND p.installation_generation=s.current_generation
+       AND p.expected_projection->>'mode' IS DISTINCT FROM 'optional') IS TRUE)`;
 const configsWithPublication = sql`FROM product_configs c JOIN shops s ON s.shop_id=c.shop_id
     LEFT JOIN publication_operations p ON p.shop_id=c.shop_id AND p.config_id=c.config_id AND p.operation_id=c.effective_operation_id`;
 
+/** A setup the merchant removed: its row stays for the orders and revisions that refer to it, its draft is the blank
+ * one a new setup starts with. Every reader below treats one that isn't in effect as no setup. */
+const removedSetup = sql`(NOT ${inEffect} AND NOT (c.draft_value ? 'selectedSetup')
+       AND c.draft_value->'methods'='[]'::jsonb AND c.draft_value->'placements'='[]'::jsonb) IS TRUE`;
+
+/** Database-only: whether this product's publication is in effect, so its setup can't be removed. */
+export async function isConfigInEffect(db: DatabaseExecutor, shopId: string, configId: string): Promise<boolean> {
+  const result = await sql<{ in_effect: boolean }>`
+    SELECT ${inEffect} AS in_effect ${configsWithPublication}
+    WHERE c.shop_id=${shopId} AND c.config_id=${configId}
+  `.execute(db);
+  return result.rows[0]?.in_effect === true;
+}
 /** Database-only: whether any product of the tenant is published. No provider call, no catalog read. A product
  * marked as deleted in Shopify (#945) does not count. */
 export async function hasPublishedConfig(db: DatabaseExecutor, shopId: string): Promise<boolean> {
@@ -29,7 +49,7 @@ export async function hasPublishedConfig(db: DatabaseExecutor, shopId: string): 
 }
 /**
  * Database-only: product numbers of the tenant's setups, newest setup first. `after` is the last product number of
- * the previous page. A product marked as deleted in Shopify (#945) is left out.
+ * the previous page. A product marked as deleted in Shopify (#945) and a removed setup are left out.
  */
 export async function listConfiguredProducts(
   db: DatabaseExecutor,
@@ -40,7 +60,7 @@ export async function listConfiguredProducts(
     throw new Error('Invalid configured product page');
   const rows = await sql<{ product_id: string }>`
     SELECT c.external_product_id AS product_id ${configsWithPublication}
-    WHERE c.shop_id=${shopId} AND c.shopify_deleted_at IS NULL
+    WHERE c.shop_id=${shopId} AND c.shopify_deleted_at IS NULL AND NOT ${removedSetup}
       ${input.state ? sql`AND ${publishedProjection} IS ${input.state === 'published' ? sql`TRUE` : sql`NOT TRUE`}` : sql``}
       ${
         input.after === null
@@ -52,7 +72,7 @@ export async function listConfiguredProducts(
   `.execute(db);
   return rows.rows.map((row) => row.product_id);
 }
-/** One bounded query for a page of products; no per-product database/provider reads. */
+/** One bounded query for a page of products; no per-product database/provider reads. No row: no setup. */
 export async function readConfigSummaries(
   db: DatabaseExecutor,
   shopId: string,
@@ -65,19 +85,21 @@ export async function readConfigSummaries(
     product_id: string;
     draft_value: unknown;
     published: boolean;
+    in_effect: boolean;
     published_presentation: unknown;
   }>`
-    SELECT c.external_product_id AS product_id, c.draft_value, ${publishedProjection} AS published,
+    SELECT c.external_product_id AS product_id, c.draft_value, ${publishedProjection} AS published, ${inEffect} AS in_effect,
       CASE WHEN ${publishedProjection} AND r.source_draft_version IS DISTINCT FROM c.draft_version
         THEN r.presentation_value END AS published_presentation
     ${configsWithPublication}
     LEFT JOIN config_revision_presentation r ON r.shop_id=c.shop_id AND r.revision_id=c.effective_revision_id
-    WHERE c.shop_id=${shopId} AND c.external_product_id IN (${sql.join(productIds)})
+    WHERE c.shop_id=${shopId} AND c.external_product_id IN (${sql.join(productIds)}) AND NOT ${removedSetup}
   `.execute(db);
   return rows.rows.map((row) => ({
     productId: row.product_id,
     draft: row.draft_value,
     published: row.published === true,
+    inEffect: row.in_effect,
     publishedPresentation: row.published_presentation,
   }));
 }

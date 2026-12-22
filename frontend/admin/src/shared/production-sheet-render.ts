@@ -582,7 +582,8 @@ export async function renderProductionSheet(
         const step =
           group.presentation?.labels.steps?.[placement.stepId] ??
           localization.t('exports:productionSheet.pdf.sizeUnavailable');
-        const physical = geometry?.steps.find((entry) => entry.id === placement.stepId)?.physicalMm;
+        const size = geometry?.steps.find((entry) => entry.id === placement.stepId);
+        const physical = size?.physicalMm;
         const ratio = artwork.get(placement.id)?.ratio;
         // The artwork fills the print area as far as its proportions allow, as in the preview.
         const artworkWidth = physical && ratio ? Math.min(physical.width, physical.height * ratio) : null;
@@ -610,7 +611,9 @@ export async function renderProductionSheet(
                   weight: 400,
                 },
               ]
-            : []),
+            : size
+              ? [{ value: localization.t('exports:productionSheet.pdf.noSize'), size: 20, weight: 400 }]
+              : []),
           ...(artworkWidth && ratio
             ? [
                 {

@@ -239,6 +239,7 @@ for (const ending of [
       let releaseReady = ending !== 'continued-in-two-tabs';
       let eligible = true;
       let shopCurrency = 'USD';
+      let isGiftCard: true | undefined;
       const readiness = createServerActivationReadiness(
         {
           expectedBuild: { read: async () => build },
@@ -286,7 +287,7 @@ for (const ending of [
       const catalog = {
         get: async (_actor: import('../../src/server/admin/contracts.js').AdminActor, gid: string) =>
           gid === `gid://shopify/Product/${productId}`
-            ? { id: gid, title: 'Synthetic admin shirt', status, imageUrl: null, variants: [] }
+            ? { id: gid, title: 'Synthetic admin shirt', status, imageUrl: null, variants: [], isGiftCard }
             : null,
         shopCurrency: async () => shopCurrency,
       };
@@ -513,9 +514,16 @@ for (const ending of [
         eligible = false;
         shopCurrency = 'EUR';
 
+        // A gift card published before this was refused can still be taken off, but not published.
+        isGiftCard = true;
+        const giftCard = await publish('publish-gift-card');
+        assert.equal(giftCard.status, 422);
+        assert.equal((await giftCard.json()).code, 'GIFT_CARD_UNSUPPORTED');
+
         // It stops halfway: the product stays offline or required, never sold plain.
         releaseReady = false;
         const stopped = await (await publish('take-off-1', 'take-off')).json();
+        isGiftCard = undefined;
         assert.equal(stopped.state, 'ACTIVATION_WAITING_RELEASE');
         assert.ok(String(status) === 'DRAFT' || policy() === 'required');
         const during = (await view()).publication;

@@ -5,6 +5,8 @@ export type ProductConfigurationSummary = {
   state: 'not_configured' | 'draft' | 'published';
   methods: string[] | null;
   locations: string[] | null;
+  /** Its publication still applies in the store, so the setup can't be removed; also true while buyers can't order it. */
+  inEffect?: boolean;
 };
 
 export interface CatalogProduct {
@@ -33,6 +35,8 @@ export interface CatalogProduct {
   onlineStoreUrl?: string | null;
   /** Shopify's preview of that page, also for a draft product. */
   onlineStorePreviewUrl?: string | null;
+  /** Shopify can't sell a gift card customized: it can't be set up or published. */
+  isGiftCard?: true;
 }
 
 export type PublicationState =
@@ -75,6 +79,8 @@ export interface ConfigView {
       /** #1161: no step of this request was recorded for a minute, so it has almost certainly stopped. */
       quiet?: boolean;
       activeRevisionId?: string | null;
+      /** Its publication still applies in the store, so the setup can't be removed; also true while buyers can't order it. */
+      inEffect?: boolean;
       /** The latest request takes customization off the product; absent for a publish and once it is off. */
       takingOff?: boolean;
       /** Only with an undone `takingOff`: shoppers can customize the product again. */

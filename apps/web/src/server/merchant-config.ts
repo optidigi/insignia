@@ -179,6 +179,9 @@ const targetOccupied = (error: unknown) =>
 type CurrentPublication = Awaited<ReturnType<DurableCore['configs']['getCurrentPublication']>>;
 const unpreparedAbandoned = (progress: CurrentPublication) => progress?.unpreparedLapsed === true;
 
+/** Its cart transform skips them, and a required product couldn't be bought plain either. */
+const GIFT_CARD_UNSUPPORTED = 'Shopify does not support customizing gift cards.';
+
 function publicationSettled(progress: CurrentPublication) {
   return (
     !progress ||
@@ -733,12 +736,13 @@ export function createMerchantConfigService(input: {
           config.effectiveRevisionId
             ? core.configs.getRevisionGeometry(actor.tenantShopId, config.effectiveRevisionId)
             : null,
+          config.effectiveRevisionId ? core.configs.inEffect(actor.tenantShopId, config.configId) : false,
         ]),
       ),
     );
     // The decision and view are about this product: a missing product answers before any of them.
     const item = await found();
-    const [progress, recovery, abandonment, effectiveSetup, effectiveGeometry] = await databaseReads();
+    const [progress, recovery, abandonment, effectiveSetup, effectiveGeometry, inEffect] = await databaseReads();
     // A product whose customization was taken off has a technical live version, but nothing is published on it: the
     // editor shows it as the draft it can be published from again.
     const takenOff = effectiveGeometry?.mode === 'optional';
@@ -753,8 +757,9 @@ export function createMerchantConfigService(input: {
       currentShopCurrency = await shopCurrency();
       if ('error' in checked) throw checked.error;
       const { draft } = checked;
-      eligibility =
-        draft.mode !== 'required' || !decideEligibility
+      eligibility = item.isGiftCard
+        ? { allowed: false, code: 'GIFT_CARD_UNSUPPORTED', reason: GIFT_CARD_UNSUPPORTED }
+        : draft.mode !== 'required' || !decideEligibility
           ? {
               allowed: false,
               code: 'REQUIRED_MODE_REQUIRED',
@@ -818,6 +823,7 @@ export function createMerchantConfigService(input: {
           requestKey: abandonedView ? abandonedView.requestKey : (progress?.requestKey ?? null),
           quiet: progress?.quiet ?? false,
           activeRevisionId: takenOff ? null : config.effectiveRevisionId,
+          ...(inEffect ? { inEffect } : {}),
           ...(takingOff ? { takingOff } : {}),
           ...(stillCustomizable ? { stillCustomizable } : {}),
           reason: otherRecovery
@@ -963,6 +969,8 @@ export function createMerchantConfigService(input: {
       ahead: PublishReadAhead | undefined;
     },
   ): Promise<Outcome | AdmittedPublish> {
+    if (catalogProduct.isGiftCard)
+      return { kind: 'invalid', code: 'GIFT_CARD_UNSUPPORTED', noEffect: true, message: GIFT_CARD_UNSUPPORTED };
     if (await publicationOpen(actor, data.configId)) return REFUSED_PUBLISH.open!;
     const before = await core.configs.getConfig(actor.tenantShopId, data.configId);
     if (!before || before.externalProductId !== productNumber(productId) || before.draftVersion !== data.draftVersion)
@@ -1608,6 +1616,43 @@ export function createMerchantConfigService(input: {
                 message: 'Configured Method inheritance metadata changed. Reload and review the draft.',
               }
             : { kind: 'saved', draftVersion: result.resultRef.slice('saved:'.length) };
+    },
+    /** Removes a product's setup: its draft becomes the blank one a new setup starts with, which the Products list and
+     * the editor read as no setup. The row and its published revisions stay, so orders keep their design, production
+     * sheet and downloads. Refused while its publication is in effect or one still has work. */
+    async remove(
+      actor: Actor,
+      productId: string,
+      key: string,
+      source?: CatalogProductIdentity,
+    ): Promise<'removed' | 'live'> {
+      const currency = await productCurrency(actor, productId, source);
+      const { resultRef } = await configStage('transaction', () =>
+        executeCommand(
+          commandTransactions(actor),
+          core.commands,
+          command(actor, 'm5-remove-setup', key, { productId }),
+          async (tx) => {
+            const config = await core.configs.getByProductForUpdate(tx, actor.tenantShopId, productNumber(productId));
+            if (!config) return 'removed';
+            if (
+              (await publicationOpen(actor, config.configId, tx)) ||
+              (await core.configs.inEffect(actor.tenantShopId, config.configId, tx))
+            )
+              return 'live';
+            const updated = await core.configs.updateDraft(tx, {
+              shopId: actor.tenantShopId,
+              configId: config.configId,
+              expectedVersion: config.draftVersion,
+              schemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
+              draftValue: initialDraft(currency),
+            });
+            if (updated.kind !== 'updated') throw new Error('Locked draft changed');
+            return 'removed';
+          },
+        ),
+      );
+      return resultRef === 'live' ? 'live' : 'removed';
     },
     /** #656 O3: starts the publish reads that have no effect, for the route to run alongside the request's
      * fresh staff exchange: the Partner subscription read (the app's credential, not the staff grant that

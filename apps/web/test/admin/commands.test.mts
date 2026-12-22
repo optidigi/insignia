@@ -729,7 +729,7 @@ test('B4: readiness whose online grant Shopify rejects recovers the read once fo
 
 // #713: draft save and create read the product's identity and the shop currency once, at the route, and hand that
 // read to the command; the editor GET hands its full product read to the view.
-function lightCatalog(product: { id: string } | null, currency = 'EUR') {
+function lightCatalog(product: { id: string; isGiftCard?: true } | null, currency = 'EUR') {
   const reads: string[] = [];
   return {
     reads,
@@ -782,6 +782,55 @@ test('#713: save and create make one light identity read and hand it to the comm
     assert.deepEqual(light.reads, [`identity:${productId}`], kind);
     assert.deepEqual(sources, [{ product: { id: productId }, shopCurrency: 'EUR' }], kind);
   }
+});
+
+test('a gift card is refused at create and save, before the command, but its setup can be removed', async () => {
+  const h = deps({
+    catalog: lightCatalog({ id: productId, isGiftCard: true }).catalog,
+    configs: { remove: async () => 'removed' as const },
+  });
+  const send = (method: string, body: object) =>
+    handleAdminRequest(request('/api/admin/products/10485042479387/config', method, body), h.services, {
+      kind: 'config',
+      productId,
+    });
+  for (const [method, body] of [
+    ['PUT', saveBody],
+    ['POST', { action: 'create' }],
+  ] as const) {
+    const response = await send(method, body);
+    assert.equal(response.status, 422);
+    assert.equal((await response.json()).code, 'GIFT_CARD_UNSUPPORTED');
+  }
+  assert.equal((await send('POST', { action: 'remove' })).status, 200);
+});
+
+test('removing a setup is its own command: only for staff who may edit, and never while customization is live', async () => {
+  const removed: unknown[] = [];
+  let answer: 'removed' | 'live' = 'removed';
+  const light = lightCatalog({ id: productId });
+  const h = deps({
+    catalog: light.catalog,
+    configs: {
+      remove: async (_actor, id, key, source) => {
+        removed.push({ id, key, source });
+        return answer;
+      },
+    },
+  });
+  const send = (body: Record<string, unknown> = { action: 'remove' }) =>
+    handleAdminRequest(request('/api/admin/products/10485042479387/config', 'POST', body), h.services, {
+      kind: 'config',
+      productId,
+    });
+  const done = await send();
+  assert.deepEqual([done.status, await done.json()], [200, { removed: true }]);
+  assert.deepEqual(light.reads, [`identity:${productId}`]);
+  assert.equal(removed.length, 1);
+  answer = 'live';
+  assert.equal((await send()).status, 409);
+  await send({ action: 'remove', configId: 'config-1' }).catch(() => null);
+  assert.equal(removed.length, 2, 'nothing but the action itself is accepted');
 });
 
 test('#713: create answers with the id alone unless the request opts in to the draft and version', async () => {

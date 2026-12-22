@@ -368,6 +368,49 @@ test('T3b-2: a published product photo that is gone from the product in Shopify 
   assert.equal(await dialog.getByRole('radio').count(), 0);
 });
 
+test('a draft whose photo is gone from Shopify says so too, shows no measured size, and asks to measure the next photo', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t);
+  const next = { id: 'product_next', url: 'https://cdn.shopify.com/next.jpg', width: 1000, height: 1000, alt: 'Next' };
+  await f.page.route(next.url, (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"/>',
+    }),
+  );
+  let images: object[] = [...required(f.view().product.images), next];
+  await f.page.route('**/api/admin/products/111/config', (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const read = f.view();
+    return route.fulfill({ json: { ...read, product: { ...read.product, images, imagesTruncated: false } } });
+  });
+  const notice = f.page.locator('[data-product-photo-removed]');
+  const measured = f.page.locator('.placement-estimate-row, .placement-row-dimensions');
+  await f.open();
+  await measured.first().waitFor();
+  assert.equal(await notice.count(), 0);
+
+  images = [next];
+  await f.open();
+  await notice
+    .filter({ hasText: 'A product photo this setup uses was changed or removed in Shopify. Choose a new photo.' })
+    .waitFor();
+  assert.equal(await measured.count(), 0, 'no centimetres for a photo that is gone');
+
+  await notice.getByRole('button', { name: 'Choose image', exact: true }).click();
+  const dialog = f.page.locator('s-modal[heading="Change view image"]');
+  await dialog.getByRole('radio').first().click();
+  await dialog.locator('s-button[slot="primary-action"]').click();
+  await notice.waitFor({ state: 'detached' });
+  await f.page
+    .getByText(/^This image changed after you measured it/)
+    .first()
+    .waitFor();
+  assert.equal(await measured.count(), 0);
+});
+
 test('a product that is a draft or archived in Shopify says before and after publishing that shoppers cannot see it', {
   timeout: 40000,
 }, async (t) => {

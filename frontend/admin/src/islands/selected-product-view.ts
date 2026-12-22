@@ -67,6 +67,12 @@ export function productPhotoRemovedInShopify(view: ConfigView): boolean {
   return !!setup && removedPhotoIssues(view, setup).length > 0;
 }
 
+/** The draft a new or removed setup has, which the Products list leaves out by the same test. */
+export function isBlankSetup(draft: unknown): boolean {
+  const { success, data } = MerchantDraftSchema.safeParse(draft);
+  return success && !data.selectedSetup && !data.methods.length && !data.placements.length;
+}
+
 /** The photos `product` still lists that are gone from the product in Shopify; none without a complete image list. */
 export function removedPhotoIds(
   { product: { images, imagesTruncated } }: Pick<ConfigView, 'product'>,
@@ -122,11 +128,7 @@ export function withoutGoneUploads(
     product: pruneVariantPhotoAssignments({
       ...product,
       images: product.images.filter((image) => !goneIds.has(image.id)),
-      views: product.views.map((view) => {
-        if (!goneUrls.has(view.imageUrl)) return view;
-        const { calibration, ...rest } = view;
-        return { ...rest, imageUrl: '' };
-      }),
+      views: product.views.map((view) => (goneUrls.has(view.imageUrl) ? { ...view, imageUrl: '' } : view)),
     }),
     gone: new Set([
       ...product.views.filter((view) => goneUrls.has(view.imageUrl)).map(({ id }) => `views.${id}.imageUrl`),
@@ -213,17 +215,21 @@ function projectConfig(view: ConfigView): PlacementProduct {
       images: [...media.values()],
       views: saved.views.map((item) => {
         const fresh = media.get(oldByUrl.get(item.imageUrl) ?? '');
-        const reviewed = appearancesRemoved ? { ...item, needsAlignmentReview: true } : item;
+        const measuredOn = media.get(oldByUrl.get(item.calibration?.imageUrl ?? '') ?? '');
+        const reviewed = appearancesRemoved && item.placements.length ? { ...item, needsAlignmentReview: true } : item;
         return fresh
           ? {
               ...reviewed,
               imageUrl: fresh.url,
               imageWidth: fresh.width,
               imageHeight: fresh.height,
-              ...(fresh.id.startsWith('upload_') && item.calibration
-                ? { calibration: { ...item.calibration, imageUrl: fresh.url } }
+              // An upload gets a new address each time; a measurement follows the upload it was made on.
+              ...(item.calibration && measuredOn?.id.startsWith('upload_')
+                ? { calibration: { ...item.calibration, imageUrl: measuredOn.url } }
                 : {}),
-              ...(!fresh.id.startsWith('upload_') && item.imageUrl !== fresh.url ? { needsAlignmentReview: true } : {}),
+              ...(item.placements.length && !fresh.id.startsWith('upload_') && item.imageUrl !== fresh.url
+                ? { needsAlignmentReview: true }
+                : {}),
             }
           : reviewed;
       }),

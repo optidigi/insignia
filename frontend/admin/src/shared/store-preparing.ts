@@ -10,21 +10,13 @@ export function storePreparingUntil(readyAt: unknown, now: number): number | nul
   return Number.isFinite(at) && now < at ? at : null;
 }
 
-/** The local time a store can publish from, with the time zone it is in (the merchant may not be in the store's),
- * and the hour as shown: it picks the grammar some languages need before it (Spanish "la 1:05", "las 13:05").
+/** The time a store can publish from on the merchant's own clock (the browser's time zone), and the hour as shown: it picks the grammar some languages need before it (Spanish "la 1:05", "las 13:05").
  * Rounded up to a whole minute, so that a publish at the shown time is not refused. */
 export function storeReadyTime(readyAt: number, formatLocale: string): { time: string; count: number } {
   const format = new Intl.DateTimeFormat(formatLocale, { hour: 'numeric', minute: '2-digit' });
   const shown = Math.ceil(readyAt / 60_000) * 60_000;
   const hour = Number.parseInt(format.formatToParts(shown).find((part) => part.type === 'hour')?.value ?? '', 10);
-  // The zone comes from its own format: asking for it with the time changes some clocks (Italian "01:05").
-  const zone = new Intl.DateTimeFormat(formatLocale, { timeZoneName: 'short' })
-    .formatToParts(shown)
-    .find((part) => part.type === 'timeZoneName')?.value;
-  return {
-    time: zone ? `${format.format(shown)} ${zone}` : format.format(shown),
-    count: Number.isFinite(hour) ? hour : 0,
-  };
+  return { time: format.format(shown), count: Number.isFinite(hour) ? hour : 0 };
 }
 
 /** The proactive notice before any publish, in the editor or on Home. */

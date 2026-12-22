@@ -221,6 +221,7 @@ async function startServer(extra: Record<string, string> = {}) {
       HOST: '127.0.0.1',
       PORT: '0',
       SHOPIFY_CLIENT_ID: '11111111111111111111111111111111',
+      ARTWORK_R2_ENDPOINT: 'https://artwork.example.test',
       ...extra,
     },
   });

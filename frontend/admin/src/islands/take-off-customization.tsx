@@ -24,7 +24,10 @@ export default function TakeOffCustomizationDialog({
       }
     >
       <s-stack gap="base">
-        <s-paragraph>{t('editor:placementWorkflowPreview.takeOff.effect')}</s-paragraph>
+        <s-paragraph>
+          {t('editor:placementWorkflowPreview.takeOff.effect')}{' '}
+          {t('editor:placementWorkflowPreview.unavailableMeanwhile')}
+        </s-paragraph>
         <s-paragraph>{t('editor:placementWorkflowPreview.takeOff.setupKept')}</s-paragraph>
         <s-paragraph>{t('editor:placementWorkflowPreview.takeOff.carts')}</s-paragraph>
         {holdsFree && <s-paragraph>{t('editor:placementWorkflowPreview.takeOff.freeProduct')}</s-paragraph>}

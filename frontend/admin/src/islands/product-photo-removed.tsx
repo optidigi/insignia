@@ -4,13 +4,16 @@ import { useAdminLocale } from '../shared/admin-i18n.js';
 import { issueNames } from './selected-product-notices.ts';
 import type { PlacementPublicationIssue } from './selected-product-publication.ts';
 
-/** A product photo the live setup shows was changed or removed in Shopify. */
+/** A product photo the setup uses was changed or removed in Shopify. */
 export default function ProductPhotoRemovedNotice({
   step,
+  live,
   onChoose,
 }: {
-  /** Where the draft still uses such a photo; null once the merchant chose others. */
-  step: PlacementPublicationIssue | null;
+  /** Where the draft still uses such a photo; absent once the merchant chose others. */
+  step: PlacementPublicationIssue | undefined;
+  /** Shoppers see the old photo until the next publish. */
+  live: boolean;
   onChoose(step: PlacementPublicationIssue): void;
 }) {
   const { t } = useAdminLocale();
@@ -20,8 +23,12 @@ export default function ProductPhotoRemovedNotice({
         !step
           ? 'editor:placementWorkflowPreview.productPhotoReplaced'
           : step.groupKey
-            ? 'editor:placementWorkflowPreview.variantPhotoRemoved'
-            : 'editor:placementWorkflowPreview.productPhotoRemoved',
+            ? live
+              ? 'editor:placementWorkflowPreview.variantPhotoRemoved'
+              : 'editor:placementWorkflowPreview.draftVariantPhotoRemoved'
+            : live
+              ? 'editor:placementWorkflowPreview.productPhotoRemoved'
+              : 'editor:placementWorkflowPreview.draftProductPhotoRemoved',
       )}
       {step && (
         <s-button slot="secondary-actions" onClick={() => onChoose(step)}>

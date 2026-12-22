@@ -7,7 +7,8 @@
     "failed": "Das Produkt für Free konnte nicht ausgewählt werden. Prüfen Sie Ihren Tarif und versuchen Sie es erneut.",
     "ownerRequired": "Nur die Shop-Inhaberin oder der Shop-Inhaber kann das Produkt für Free auswählen.",
     "deleted": "Das Produkt, das Sie für Free ausgewählt haben, wurde in Shopify gelöscht. Wählen Sie ein anderes Produkt aus.",
-    "badge": "Für Free"
+    "badge": "Für Free",
+    "notForSale": "Mit Free nicht im Verkauf"
   },
   "pageTitle": "Produkte",
   "actions": {
@@ -79,9 +80,19 @@
     "noneOnPage": "Keine Produkte gefunden",
     "returnFirstOrSearch": "Gehen Sie zur ersten Seite zurück oder suchen Sie erneut.",
     "changeProductSearch": "Suchen Sie nach einem anderen Produktnamen oder löschen Sie die Suche.",
+    "searchListsConfigured": "Hier stehen nur Produkte, die Sie eingerichtet haben. Fügen Sie ein weiteres mit „{{action}}“ hinzu.",
     "noProductsFound": "Keine Produkte gefunden",
     "noProductsYet": "Noch keine Produkte konfiguriert",
     "laterPagesMayMatch": "Passende Produkte können auf späteren Seiten stehen. Suchen Sie weiter, um Ihre übrigen Produkte zu prüfen.",
     "productAdded": "Das Produkt wurde zu Shopify hinzugefügt. Es erscheint hier, sobald Sie es konfigurieren."
+  },
+  "removeSetup": {
+    "action": "Einrichtung entfernen",
+    "heading": "Einrichtung von {{productName}} entfernen?",
+    "effect": "Ansichten, Positionen, Preise und hochgeladene Fotos werden entfernt. Das lässt sich nicht rückgängig machen. Das Produkt bleibt in Shopify.",
+    "orders": "Bestellungen, die Sie bereits erhalten haben, behalten ihr Motiv, ihr Produktionsblatt und ihre Downloads.",
+    "live": "Die Personalisierung dieses Produkts ist aktiv oder wird noch veröffentlicht. Schalten Sie zuerst die Personalisierung aus und entfernen Sie dann die Einrichtung.",
+    "openProduct": "Produkt öffnen",
+    "failed": "Die Einrichtung konnte nicht entfernt werden. Versuchen Sie es erneut."
   }
 }

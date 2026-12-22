@@ -99,7 +99,8 @@
       "garmentPlacementUnavailable": "Product placement preview unavailable.",
       "endOfDesign": "End of design {{formattedNumber}}",
       "printArea": "Print area: max. {{width}} × {{height}} mm",
-      "artworkSize": "Artwork size: {{width}} × {{height}} mm"
+      "artworkSize": "Artwork size: {{width}} × {{height}} mm",
+      "noSize": "No size: the photo wasn’t measured"
     }
   },
   "batch": {

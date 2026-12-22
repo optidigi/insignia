@@ -7,7 +7,8 @@
     "failed": "Impossible de sélectionner le produit Free. Vérifiez votre forfait et réessayez.",
     "ownerRequired": "Seul le propriétaire de la boutique peut choisir le produit Free.",
     "deleted": "Le produit que vous avez choisi pour Free a été supprimé dans Shopify. Choisissez un autre produit.",
-    "badge": "Produit Free"
+    "badge": "Produit Free",
+    "notForSale": "Pas en vente avec Free"
   },
   "pageTitle": "Produits",
   "actions": {
@@ -81,9 +82,19 @@
     "noneOnPage": "Aucun produit trouvé",
     "returnFirstOrSearch": "Retournez à la première page ou lancez une autre recherche.",
     "changeProductSearch": "Essayez un autre nom de produit ou effacez votre recherche.",
+    "searchListsConfigured": "Seuls les produits que vous avez configurés figurent ici. Ajoutez-en un avec « {{action}} ».",
     "noProductsFound": "Aucun produit trouvé",
     "noProductsYet": "Aucun produit configuré pour le moment",
     "laterPagesMayMatch": "Des produits correspondants peuvent se trouver sur les pages suivantes. Continuez la recherche pour parcourir le reste de vos produits.",
     "productAdded": "Le produit a été ajouté à Shopify. Il apparaîtra ici dès que vous l’aurez configuré."
+  },
+  "removeSetup": {
+    "action": "Supprimer la configuration",
+    "heading": "Supprimer la configuration de {{productName}} ?",
+    "effect": "Ses vues, emplacements, prix et photos importées sont supprimés. Cette action est irréversible. Le produit reste dans Shopify.",
+    "orders": "Les commandes déjà reçues conservent leur visuel, leur fiche de production et leurs téléchargements.",
+    "live": "La personnalisation de ce produit est active ou en cours de publication. Désactivez d’abord la personnalisation, puis supprimez la configuration.",
+    "openProduct": "Ouvrir le produit",
+    "failed": "La configuration n’a pas pu être supprimée. Réessayez."
   }
 }

@@ -61,6 +61,7 @@ import { createSelectedProductMedia } from './selected-product-media';
 import { IDLE_POLL_MS } from './selected-product-polling';
 import type { PlacementPublicationIssue } from './selected-product-publication';
 import {
+  isBlankSetup,
   productPhotoRemovedInShopify,
   removedPhotoIds,
   removedPhotoIssues,
@@ -703,7 +704,7 @@ function SelectedProductContainer({
           publication,
           settled,
           copyPorts,
-          readOnly: !canEdit.current || currencyReview,
+          readOnly: !canEdit.current || currencyReview || !!view.product.isGiftCard,
           setupCopyAllowed: billing.productionTools,
           setupCopyUpgrade: billing.productionToolsUpgrade,
           logoLaterAllowed: billing.logoLater,
@@ -717,7 +718,11 @@ function SelectedProductContainer({
           publicationProgressing,
           publicationNeedsReview,
           ...(askTakeOff ? { takeOff: askTakeOff } : {}),
-          ...(photoRemoved ? { removedPhotoStep: (product) => removedPhotoIssues(view, product)[0] ?? null } : {}),
+          removable:
+            canEdit.current && !!view.config && !view.config.publication.inEffect && !isBlankSetup(view.config.draft),
+          holdsFree: free.holdsFree,
+          livePhotoRemoved: photoRemoved,
+          removedPhotoStep: (product) => removedPhotoIssues(view, product)[0],
           goneUploads: goneUploads.current,
           removedPhotoIds: (product) => removedPhotoIds(view, product),
           liveViewIds: new Set(view.config?.publishedSetup?.product.views.map((row) => row.id)),
@@ -991,6 +996,16 @@ function SelectedProductContainer({
   return (
     // The host's notices and the editor share one viewport-high column (placement-workflow-preview.css).
     <div class="product-editor-host">
+      {view.product.isGiftCard && (
+        <s-banner tone="warning" data-gift-card="">
+          {t('editor:placementWorkflowPreview.configRejection.giftCard')}
+          {askTakeOff && (
+            <s-button slot="secondary-actions" disabled={publicationBlocked} onClick={askTakeOff}>
+              {t('editor:placementWorkflowPreview.takeOff.action')}
+            </s-button>
+          )}
+        </s-banner>
+      )}
       {currencyReview && (
         <s-banner tone="warning">
           {t('editor:placementWorkflowPreview.realCurrencyReview', { currency: currency.current! })}

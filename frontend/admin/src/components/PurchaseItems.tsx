@@ -5,7 +5,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { purchasedVariantLabel } from '../shared/purchase-presentation.ts';
 import { nothingToMake, orderItemCount, remainingQuantity, remainingTotal } from '../shared/purchase-remaining.ts';
-import { localizedPurchaseMoney } from '../shared/purchase-view';
+import { localizedPurchaseMoney, purchaseRate } from '../shared/purchase-view';
 import AdminDisclosure from './AdminDisclosure';
 
 export function PurchasedItemImage({
@@ -194,10 +194,7 @@ export default function PurchaseItems({ purchase, aside = false }: { purchase: P
                 <s-text key={`${shopMinor}:${rate}`} color="subdued">
                   {t('orders:items.conversion', {
                     storeAmount: localizedPurchaseMoney(shopMinor, shopExponent, shopCurrency, formatLocale),
-                    rate: new Intl.NumberFormat(formatLocale, {
-                      numberingSystem: 'latn',
-                      maximumSignificantDigits: 6,
-                    }).format(Number(rate)),
+                    rate: purchaseRate(rate, purchase.currency, formatLocale),
                     paidAmount: localizedPurchaseMoney(minor, purchase.exponent, purchase.currency, formatLocale),
                   })}
                 </s-text>

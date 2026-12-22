@@ -39,13 +39,17 @@ test('the first publish says the product is only sold customized; replacing a li
   await f.open();
   assert.equal((await (await openReview(f.page)).innerText()).trim(), customizedOnly);
   const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  assert.equal(
+    (await modal.locator('[data-unavailable-meanwhile]').innerText()).trim(),
+    'While Insignia makes the change, the product is unavailable in your store for a moment.',
+  );
   await modal.getByRole('button', { name: 'Publish', exact: true }).click();
   await modal.waitFor({ state: 'hidden' });
   assert.equal(f.mutations.filter(({ body }) => JSON.parse(body).action === 'publish').length, 1);
   await editName(f.page, 'Left chest');
   await clickPublish(f.page);
   await modal.getByText('Replace the live setup with this one?', { exact: false }).waitFor();
-  assert.equal(await f.page.locator('[data-publish-limit]').count(), 0);
+  assert.equal(await f.page.locator('[data-publish-limit], [data-unavailable-meanwhile]').count(), 0);
 });
 
 test('once checkout sells at company prices, the first publish names only the companies that stay out', {

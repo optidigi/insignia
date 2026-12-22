@@ -88,3 +88,19 @@ export function orderDayRange(
 export function localizedPurchaseMoney(minor: string, exponent: number, currency: string, locale: string): string {
   return formatMoney(minor, { currency, exponent, locale, display: 'code' });
 }
+/** An exchange rate, written with the separators of the money beside it: a locale such as `en-NL` has a decimal point in
+ * money and a decimal comma in other numbers. */
+export function purchaseRate(rate: string, currency: string, locale: string): string {
+  return new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency,
+    currencyDisplay: 'code',
+    numberingSystem: 'latn',
+    minimumFractionDigits: 0,
+    maximumSignificantDigits: 6,
+  })
+    .formatToParts(Number(rate))
+    .filter(({ type }) => type !== 'currency' && type !== 'literal')
+    .map(({ value }) => value)
+    .join('');
+}

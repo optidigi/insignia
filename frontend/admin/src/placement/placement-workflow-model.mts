@@ -45,6 +45,18 @@ export function clampPlacementRect(rect: PlacementRect): PlacementRect {
   };
 }
 
+/** Where a new placement starts: a step further each time an earlier one still lies exactly there. */
+function freePlacementRect(placements: readonly EditorPlacement[]): PlacementRect {
+  const start = { centerX: 0.5, centerY: 0.4, width: 0.24, height: 0.28 };
+  let rect = start;
+  for (let step = 1; step <= 9; step += 1) {
+    const { centerX, centerY } = rect;
+    if (!placements.some((item) => item.rect.centerX === centerX && item.rect.centerY === centerY)) return rect;
+    rect = { ...start, centerX: start.centerX + step * 0.04, centerY: start.centerY + step * 0.04 };
+  }
+  return rect;
+}
+
 export function addPlacement(view: EditorView, name: string, id: string, sizeName: string): EditorView {
   return {
     ...view,
@@ -53,7 +65,7 @@ export function addPlacement(view: EditorView, name: string, id: string, sizeNam
       {
         id,
         name,
-        rect: { centerX: 0.5, centerY: 0.4, width: 0.24, height: 0.28 },
+        rect: freePlacementRect(view.placements),
         widthCm: '',
         heightCm: '',
         methodIds: [],
@@ -62,6 +74,27 @@ export function addPlacement(view: EditorView, name: string, id: string, sizeNam
         customPlacementAllowed: false,
       },
     ],
+  };
+}
+
+/** Puts a changed view back. Its first placement is the first thing to compare on its variant photos, so an alignment
+ * confirmed before it says nothing. */
+export function withView(product: PlacementProduct, next: EditorView): PlacementProduct {
+  const first = next.placements.length > 0 && !product.views.find((view) => view.id === next.id)?.placements.length;
+  const { variantPhotos } = product;
+  return {
+    ...product,
+    views: product.views.map((view) => (view.id === next.id ? next : view)),
+    ...(first && variantPhotos
+      ? {
+          variantPhotos: {
+            ...variantPhotos,
+            assignments: variantPhotos.assignments.map((item) =>
+              item.viewId === next.id ? { ...item, needsAlignmentReview: true } : item,
+            ),
+          },
+        }
+      : {}),
   };
 }
 
@@ -293,8 +326,7 @@ export function copyPlacementToView(
   const sourceView = product.views.find((view) => view.id === sourceViewId);
   const source = sourceView?.placements.find((placement) => placement.id === placementId);
   if (!source) throw new Error('Choose an existing placement to copy.');
-  const targetIndex = product.views.findIndex((view) => view.id === targetViewId);
-  const target = product.views[targetIndex];
+  const target = product.views.find((view) => view.id === targetViewId);
   if (!target) throw new Error('Choose an existing target view.');
 
   const usedIds = productViewAreaIds(product);
@@ -316,9 +348,7 @@ export function copyPlacementToView(
     },
     name,
   );
-  const views = [...product.views];
-  views[targetIndex] = { ...target, placements: [...target.placements, copy] };
-  return { ...product, views };
+  return withView(product, { ...target, placements: [...target.placements, copy] });
 }
 
 export function moveEditorItem<T extends { id: string }>(items: T[], id: string, direction: -1 | 1): T[] {

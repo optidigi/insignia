@@ -99,7 +99,8 @@
       "garmentPlacementUnavailable": "La vista previa de la zona del producto no está disponible.",
       "endOfDesign": "Fin del diseño {{formattedNumber}}",
       "printArea": "Área de impresión: máx. {{width}} × {{height}} mm",
-      "artworkSize": "Tamaño impreso del diseño: {{width}} × {{height}} mm"
+      "artworkSize": "Tamaño impreso del diseño: {{width}} × {{height}} mm",
+      "noSize": "Sin medidas: la foto no se ha medido"
     },
     "unit_many": "artículos"
   },

@@ -62,7 +62,12 @@ const staticPages = new Map([
   ['[...path].astro', 404],
 ]);
 // The pages whose islands fetch artwork from storage.
-const storagePages = new Set(['orders/index.astro', 'orders/[purchaseId].astro', 'products/[productId]/config.astro']);
+const storagePages = new Set([
+  'orders/index.astro',
+  'orders/[purchaseId].astro',
+  'products/index.astro',
+  'products/[productId]/config.astro',
+]);
 const storage = 'https://storage.example';
 const sample: Record<string, string> = {
   '[productId]': '111',

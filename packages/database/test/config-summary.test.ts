@@ -4,7 +4,12 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { Database } from '../src/client/database.js';
 import { withTransaction } from '../src/client/database.js';
 import { CONFIG_DRAFT_STORAGE_VERSION, createConfigRepositoryInternal } from '../src/repositories/config.js';
-import { hasPublishedConfig, listConfiguredProducts, readConfigSummaries } from '../src/repositories/config-summary.js';
+import {
+  hasPublishedConfig,
+  isConfigInEffect,
+  listConfiguredProducts,
+  readConfigSummaries,
+} from '../src/repositories/config-summary.js';
 import { markShopifyProductDeleted } from '../src/repositories/product-presence.js';
 import { createPublicationRepository } from '../src/repositories/publication.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
@@ -22,14 +27,16 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('database-only published-produ
     await database?.destroy();
   });
 
-  async function draftConfig(shop: { shopId: string }, productId = productNumber()) {
+  /** The blank draft a new setup starts with, and a removed one goes back to. */
+  const blank = { methods: [], placements: [] };
+  async function draftConfig(shop: { shopId: string }, productId = productNumber(), draftValue: unknown = {}) {
     const configId = randomUUID();
     await createConfigRepositoryInternal(database).createConfig({
       shopId: shop.shopId,
       configId,
       externalProductId: productId,
       draftSchemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
-      draftValue: {},
+      draftValue,
     });
     return { configId, productId };
   }
@@ -127,6 +134,33 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('database-only published-produ
     expect([...(await list(undefined, null, 1)), ...(await list(undefined, all[0], 2))]).toEqual(all);
   });
 
+  test('a removed setup is no setup: not listed and without a summary, unless it is live', async () => {
+    const shop = await createTestShop(database);
+    const list = (state?: 'draft' | 'published') =>
+      listConfiguredProducts(database, shop.shopId, { ...(state ? { state } : {}), after: null, limit: 101 });
+    const kept = await draftConfig(shop);
+    const started = await draftConfig(shop, undefined, { ...blank, selectedSetup: {} });
+    const removed = await draftConfig(shop, undefined, blank);
+    const takenOff = await draftConfig(shop, undefined, blank);
+    const live = await draftConfig(shop, undefined, blank);
+    await activate(shop, takenOff.configId, takenOff.productId, { mode: 'optional', readiness: 'ready' });
+    await activate(shop, live.configId, live.productId);
+
+    expect(await list()).toEqual([live.productId, started.productId, kept.productId]);
+    expect(await list('draft')).toEqual([started.productId, kept.productId]);
+    const summaries = await readConfigSummaries(
+      database,
+      shop.shopId,
+      [kept, started, removed, takenOff, live].map((item) => item.productId),
+    );
+    expect(summaries.map((item) => item.productId).sort()).toEqual(
+      [kept, started, live].map((item) => item.productId).sort(),
+    );
+    expect(await isConfigInEffect(database, shop.shopId, live.configId)).toBe(true);
+    expect(await isConfigInEffect(database, shop.shopId, takenOff.configId)).toBe(false);
+    expect(await isConfigInEffect(database, shop.shopId, removed.configId)).toBe(false);
+  });
+
   test('a reinstall makes the earlier publication stale', async () => {
     const shop = await createTestShop(database);
     const { configId, productId } = await draftConfig(shop);
@@ -136,7 +170,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('database-only published-produ
       expect(await createTenantRepository(tx).startInstallation(tx, shop.shopId)).toBe('2');
     });
     expect(await hasPublishedConfig(database, shop.shopId)).toBe(false);
-    expect((await readConfigSummaries(database, shop.shopId, [productId]))[0]?.published).toBe(false);
+    expect((await readConfigSummaries(database, shop.shopId, [productId]))[0]).toMatchObject({
+      published: false,
+      inEffect: false,
+    });
   });
 
   test('the published presentation is returned only while a newer draft differs from it', async () => {
@@ -162,6 +199,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('database-only published-produ
       productId,
       draft: { edited: true },
       published: true,
+      inEffect: true,
       publishedPresentation: presentation,
     });
     await withTransaction(database, async (tx) => {

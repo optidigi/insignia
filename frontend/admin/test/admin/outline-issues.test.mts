@@ -75,13 +75,15 @@ test('a removed photo, a deleted method and a changed image of a live view are w
 });
 
 test('an appearance whose unchecked photo is gone from Shopify gets two problems, each with its own key', () => {
+  const base = product();
   const assigned: PlacementProduct = {
-    ...product(),
+    ...base,
+    images: [...base.images, { id: 'red', url: 'https://cdn.example.test/red.png', width: 100, height: 100, alt: '' }],
     variantPhotos: {
       options: [{ id: 'colour', name: 'Colour', values: [{ id: 'Red', label: 'Red' }] }],
       variants: [{ id: 'gid://shopify/ProductVariant/1', optionValues: { colour: 'Red' } }],
       groupingOptionIds: ['colour'],
-      assignments: [{ groupKey: '[["colour","Red"]]', viewId: 'front', imageId: 'photo', needsAlignmentReview: true }],
+      assignments: [{ groupKey: '[["colour","Red"]]', viewId: 'front', imageId: 'red', needsAlignmentReview: true }],
     },
   };
   const gone = { product: { images: [], imagesTruncated: false } as unknown as ConfigView['product'] };

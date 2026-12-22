@@ -174,8 +174,8 @@
   gap: 6px;
   margin: 8px 0 12px;
 }
-/* Longer translations of these labels still cover Redo somewhat above the phone width. */
-@media (max-width: 960px) {
+/* In a narrow workspace, whatever the window's width, the names come before the labels of icon buttons. */
+@container canvas-toolbar (max-width: 720px) {
   .has-variant-photos .placement-toolbar-action-label,
   .has-variant-photos [data-toolbar-action-label] {
     display: none;
