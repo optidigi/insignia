@@ -116,6 +116,7 @@ async function ownedUsdQuote(owner: Pool, web: Pool) {
       core,
       clock,
       guest: createArtworkGuestAuthority({ core, verifyProxy: unusedProvider, secret: 'synthetic' }),
+      storeConversions: async () => [],
       catalog: async () => ({ variants: [{ id: '1', label: 'Fixture garment', available: true }], imageUrls: {} }),
       ports(authority) {
         const ports = createQuoteAuthorityPorts({
@@ -126,6 +127,7 @@ async function ownedUsdQuote(owner: Pool, web: Pool) {
           readSubscription: unusedProvider,
           credentials: { acquire: unusedProvider },
           catalogTransport: { execute: unusedProvider },
+          storeConversions: async () => [],
           artwork: createArtworkUsabilityPort(core.artwork, clock, authority),
           readiness: { assertReady: async () => {} },
           signing: {
@@ -158,6 +160,7 @@ async function ownedUsdQuote(owner: Pool, web: Pool) {
             }),
           },
           catalog: {
+            resolveStoreConversions: ports.catalog.resolveStoreConversions,
             resolveVariantContext: async ({ variantIds, ...target }) =>
               variantIds.map((variantId) => ({
                 ...target,

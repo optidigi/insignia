@@ -5,6 +5,7 @@ import {
   orderedGroupVariants,
   purchaseArtworkDownload,
   purchaseArtworkPreview,
+  purchaseConversions,
 } from '@insignia/application';
 import { currencyExponent } from '@insignia/cart-authorization';
 import {
@@ -155,6 +156,7 @@ export function createPurchaseServices(input: {
     const latest = purchase.observations[0];
     const exponent = currencyExponent(purchase.currency);
     if (exponent === undefined) throw new Error('UNSUPPORTED_CURRENCY');
+    const conversions = purchaseConversions(purchase.bindings);
     return PurchaseViewSchema.parse({
       version: 'm8-purchase-v1',
       purchaseId: purchase.purchaseId,
@@ -229,6 +231,7 @@ export function createPurchaseServices(input: {
         const label = presentation?.lines.find((item) => item.orderLineId === line.orderLineId);
         return { ...line, title: label?.title ?? null, variantTitle: label?.variantTitle ?? null };
       }),
+      ...(conversions.length && { conversions }),
       groups,
       artworkEvents: events,
     });

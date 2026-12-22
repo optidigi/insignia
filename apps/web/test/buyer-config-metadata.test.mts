@@ -120,6 +120,7 @@ function fixture(
     transactions: { run: async (work) => work(fixtureTransaction) },
   });
   const service = createBuyerServices({
+    storeConversions: async () => [],
     core,
     guest: buyerFixture({ guest: { resolve: async () => scope, resolveShop: async () => scope } }).guest,
     ports: () => {

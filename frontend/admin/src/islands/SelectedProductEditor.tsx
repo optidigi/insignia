@@ -3263,7 +3263,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
         <ProductPublishDialog
           review={publishReview}
           production={production}
-          currency={adapter.currency}
           published={!!publication?.published}
           hasMethods={!!product.methods.length}
           busy={writeBusy}

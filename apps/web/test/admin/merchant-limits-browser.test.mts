@@ -2,13 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright';
 import { assertFits } from './support/fits.mts';
-import { catalog, draft, editName, fixture } from './support/selected-browser.mts';
+import { editName, fixture } from './support/selected-browser.mts';
 
 // Limits that exist by design (spec §15) are said where the merchant meets them.
-async function inCurrency(page: Page, currency: string) {
-  await page.route(/\/api\/admin\/methods(\?.*)?$/, (route) => route.fulfill({ json: { ...catalog, currency } }));
-}
-
 test('a failed read of the methods keeps the general message and its Retry', { timeout: 30000 }, async (t) => {
   const f = await fixture(t);
   await f.page.route(/\/api\/admin\/methods(\?.*)?$/, (route) => route.fulfill({ status: 503, json: {} }));
@@ -16,11 +12,9 @@ test('a failed read of the methods keeps the general message and its Retry', { t
   await f.page.getByRole('button', { name: 'Retry' }).waitFor();
 });
 
-const primaryMarket =
-  'Once live, this product can only be bought customized, and only by shoppers in your store’s primary market.';
-const euroMarket =
-  'Once live, this product can only be bought customized, and only by shoppers in euro-area countries in your store’s primary market.';
-const euroDraft = { ...draft, shopCurrency: 'EUR' };
+const customizedOnly = 'Once live, this product can only be bought customized.';
+const storeCurrency =
+  'Prices are in your store currency. Shoppers who pay in another currency see them converted at Shopify’s rate.';
 
 const publishLabel = /^(Publish|Veröffentlichen|Publiceren)$/;
 const clickPublish = (page: Page) =>
@@ -30,25 +24,17 @@ const clickPublish = (page: Page) =>
     .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
 async function openReview(page: Page) {
   await clickPublish(page);
-  const line = page.locator('[data-publish-market]');
+  const line = page.locator('[data-publish-limit]');
   await line.waitFor();
   return line;
 }
-async function inEuros(page: Page, view: () => { config: object | null }) {
-  await inCurrency(page, 'EUR');
-  await page.route('**/api/admin/products/111/config', (route) => {
-    if (route.request().method() !== 'GET') return route.fallback();
-    const read = view();
-    return route.fulfill({ json: { ...read, config: { ...read.config, currentShopCurrency: 'EUR' } } });
-  });
-}
 
-test('the first publish says who can buy the product; replacing a live setup does not repeat it', {
+test('the first publish says the product is only sold customized; replacing a live setup does not repeat it', {
   timeout: 45000,
 }, async (t) => {
   const f = await fixture(t);
   await f.open();
-  assert.equal((await (await openReview(f.page)).innerText()).trim(), primaryMarket);
+  assert.equal((await (await openReview(f.page)).innerText()).trim(), customizedOnly);
   const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
   await modal.getByRole('button', { name: 'Publish', exact: true }).click();
   await modal.waitFor({ state: 'hidden' });
@@ -56,22 +42,23 @@ test('the first publish says who can buy the product; replacing a live setup doe
   await editName(f.page, 'Left chest');
   await clickPublish(f.page);
   await modal.getByText('Replace the live setup with this one?', { exact: false }).waitFor();
-  assert.equal(await f.page.locator('[data-publish-market]').count(), 0);
+  assert.equal(await f.page.locator('[data-publish-limit]').count(), 0);
 });
 
-test('a euro store is told about the euro area too', { timeout: 30000 }, async (t) => {
-  const f = await fixture(t, { initialDraft: euroDraft });
-  await inEuros(f.page, f.view);
+test('where a product’s prices are entered, their currency and its conversion are said once', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t);
   await f.open();
-  assert.equal((await (await openReview(f.page)).innerText()).trim(), euroMarket);
+  await f.page.getByText(storeCurrency, { exact: true }).waitFor();
+  assert.equal(await f.page.getByText(storeCurrency, { exact: true }).count(), 1);
 });
 
 for (const locale of ['de', 'nl'])
   for (const width of [390, 1280])
     test(`the publish review fits at ${width}px in ${locale}`, { timeout: 30000 }, async (t) => {
-      const f = await fixture(t, { initialDraft: euroDraft });
+      const f = await fixture(t);
       await f.page.setViewportSize({ width, height: 844 });
-      await inEuros(f.page, f.view);
       await f.open(locale);
       const line = await openReview(f.page);
       await f.page.waitForTimeout(400); // the dialog's opening animation

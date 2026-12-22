@@ -653,6 +653,9 @@ importers:
       '@insignia/application':
         specifier: workspace:*
         version: link:../application
+      '@insignia/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@shopify/shopify-api':
         specifier: 15.1.5
         version: 15.1.5

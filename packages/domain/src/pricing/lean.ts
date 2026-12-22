@@ -22,8 +22,14 @@ export function validateLeanConfig(input: PublishedConfig): PublishedConfig {
 /** Constrain new inputs, then reuse the retained exact-money engine and original protocol economics. */
 export function priceLeanProposal(input: PricingInput) {
   const configs = input.configs.map(validateLeanConfig);
-  if (input.fx || configs.some((config) => config.shopCurrency !== input.currency.presentmentCurrency))
-    throw new Error('Lean customization requires the shop currency without FX');
+  // One rate prices everything, and only when the shopper's currency is not the store's.
+  const { fx, currency } = input;
+  if (
+    configs.some(({ shopCurrency }) =>
+      shopCurrency === currency.presentmentCurrency ? fx : fx?.fromCurrency !== shopCurrency,
+    )
+  )
+    throw new Error('Lean customization requires one conversion from the shop currency, or none within it');
   for (const group of input.groups) {
     const config = configs.find(
       (config) =>

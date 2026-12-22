@@ -117,7 +117,7 @@
       "pricing": "Precio",
       "productAvailability": "Disponibilidad en productos",
       "pricePerLocation": "Precio por zona y por artículo",
-      "priceHelp": "Por zona y artículo. Introduce 0 para que la personalización sea gratuita.",
+      "priceHelp": "Por zona y artículo. Introduce 0 para que la personalización sea gratuita. Los precios están en la moneda de tu tienda. Los clientes que pagan en otra moneda los ven convertidos al tipo de cambio de Shopify.",
       "productSetup": "Configuración del producto",
       "translationLanguage": "Idioma de traducción",
       "defaultText": "Texto predeterminado",

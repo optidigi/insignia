@@ -147,6 +147,7 @@ test('production quote composition rejects unsupported prices and signs complete
         }),
       );
     },
+    storeConversions: async () => [],
     catalogTransport: {
       execute: async (request) => {
         catalogReads++;
@@ -311,7 +312,7 @@ test('production quote composition rejects unsupported prices and signs complete
     assert.deepEqual([header.country, header.marketId, header.currency], [country, marketId, 'USD']);
     assert.equal(required(records[0]).unitMinor, unitMinor);
   }
-  // A country whose price comes back in another currency than the store's is never signed.
+  // A price in another currency than the store's is never signed while Shopify shows no rate for it.
   signatures = 0;
   saved = null;
   prices = { CA: { amount: '5.00', currencyCode: 'CAD' } };
@@ -340,6 +341,7 @@ test('default artwork composition binds verified guest authority and denies unsc
     readSubscription: unexpected,
     credentials: { acquire: unexpected },
     catalogTransport: { execute: unexpected },
+    storeConversions: unexpected,
     signing: { keyId: 1, signer: { signWholeQuote: unexpected } },
     readiness: { assertReady: unexpected },
   };

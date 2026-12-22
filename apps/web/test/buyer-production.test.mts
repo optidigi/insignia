@@ -182,6 +182,7 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
     'inventory-product',
     'inventory-stale',
     'eur',
+    'rate',
   ] as const) {
     const eur = drift === 'eur';
     const { input, authority, advance } = catalogFixture([]);
@@ -492,6 +493,7 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
             },
           },
         };
+      else if (query.includes('InsigniaStoreConversions')) data = { products: { nodes: [] } };
       else if (query.includes('contextualPricing'))
         data = {
           nodes: [
@@ -505,8 +507,20 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
                   contextualPricing: {
                     price: {
                       amount: accepting && drift === 'price' ? '11.00' : '10.00',
-                      currencyCode: accepting && drift === 'currency' ? 'CAD' : currency,
+                      currencyCode: drift === 'rate' || (accepting && drift === 'currency') ? 'CAD' : currency,
                     },
+                    ...(drift === 'rate' && {
+                      auditTrail: {
+                        priceAdjustments: [
+                          { type: 'REPLACEMENT', value: '7.41', price: { amount: '7.41', currencyCode: currency } },
+                          {
+                            type: 'MULTIPLICATION',
+                            value: accepting ? '1.36' : '1.35',
+                            price: { amount: accepting ? '10.08' : '10.00', currencyCode: 'CAD' },
+                          },
+                        ],
+                      },
+                    }),
                   },
                 },
           ],
@@ -833,12 +847,12 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       subscriptionReads = 0;
     }
     const result = await services.propose(scope, desired);
-    assert.equal(result.totalMinor, '1300');
+    assert.equal(result.totalMinor, drift === 'rate' ? '1405' : '1300');
     const accept = () => services.accept(scope, result.proposalId, { hash: result.hash, idempotencyKey: 'accept' });
     if (drift === 'currency') {
       await assert.rejects(accept, { code: 'UNSUPPORTED_MARKET' });
       assert.equal(facts, 0);
-    } else if (drift === 'price') {
+    } else if (drift === 'price' || drift === 'rate') {
       await assert.rejects(accept, /REVIEW_REQUIRED/);
       assert.equal(facts, 0);
     } else if (
@@ -1497,7 +1511,6 @@ test('production buyer checks the price currency, not the Market, before Lean pr
       artworkChecks: [],
       effectiveRevisions: [],
       catalogSnapshots: [],
-      fxSnapshot: null,
     };
     if (operation === 'completed-replay') {
       const key = createPrivateKey({
@@ -1619,7 +1632,8 @@ test('production buyer checks the price currency, not the Market, before Lean pr
     };
     if (contextCase === 'other-market') desired.marketId = request.marketId = '43';
     if (contextCase === 'other-country') desired.country = request.country = 'GB';
-    let stockReads = 0;
+    let stockReads = 0,
+      storeReads = 0;
     input.readVariantAvailability = async (target) => ({
       ...target,
       observedAt: input.clock().toISOString(),
@@ -1650,6 +1664,12 @@ test('production buyer checks the price currency, not the Market, before Lean pr
             },
           },
         });
+      }
+      // No other product shows a rate either, so another currency than the store's is refused.
+      if (text(body.query).includes('InsigniaStoreConversions')) {
+        assert.equal(contextCase, 'currency');
+        storeReads++;
+        return Response.json({ data: { products: { nodes: [] } } });
       }
       catalogReads++;
       assert.deepEqual(body.variables, { ids: ['gid://shopify/ProductVariant/222'], country: desired.country });
@@ -1686,6 +1706,10 @@ test('production buyer checks the price currency, not the Market, before Lean pr
     assert.equal(quoteWrites, 0, operation);
     assert.equal(proposalWrites, 0, operation);
     assert.equal(artworkReads, 0, operation);
+    if (contextCase === 'currency') {
+      await assert.rejects(act, expected);
+      assert.deepEqual([catalogReads, storeReads], [2, 1], 'the store read is reused by the next quote');
+    }
     assert.equal(required(config.pricingRules[0]).role, 'setup', 'historical advanced revision remains untouched');
   }
 });
@@ -1775,8 +1799,9 @@ test('storefront config opens in any Market and rejects unsupported currencies b
   });
   input.fetchImpl = async (url, options) => {
     const { query, variables } = record(JSON.parse(text(required(options).body)));
-    if (!text(query).includes('InsigniaVariantContext')) return catalogFetch(url, options);
+    if (!text(query).includes('auditTrail')) return catalogFetch(url, options);
     assert.equal(record(variables).country, 'CA', 'the price is read for the buyer’s own country');
+    if (text(query).includes('InsigniaStoreConversions')) return Response.json({ data: { products: { nodes: [] } } });
     return Response.json({
       data: {
         nodes: [
@@ -1800,11 +1825,11 @@ test('storefront config opens in any Market and rejects unsupported currencies b
       (value) => logged.push(value),
       () => {},
     );
-  // Another precision than the store's (JPY, KWD) is a refusal too, not an unreadable price.
+  // Shopify shows no rate for these prices, nor for any other product of the store.
   for (const [store, amount, currencyCode, refusalReason] of [
-    ['USD', '10.99', 'EUR', 'CURRENCY_MISMATCH'],
-    ['USD', '1500.0', 'JPY', 'CURRENCY_MISMATCH'],
-    ['USD', '1.125', 'KWD', 'CURRENCY_MISMATCH'],
+    ['USD', '10.99', 'EUR', 'CURRENCY_RATE_UNAVAILABLE'],
+    ['USD', '1500.0', 'JPY', 'CURRENCY_RATE_UNAVAILABLE'],
+    ['USD', '1.125', 'KWD', 'CURRENCY_RATE_UNAVAILABLE'],
     ['XXX', '10.99', 'XXX', 'CURRENCY_UNSUPPORTED'],
   ] as const) {
     shopCurrency = store;
@@ -1825,6 +1850,86 @@ test('storefront config opens in any Market and rejects unsupported currencies b
   shopCurrency = 'USD';
   price = { amount: '10.99', currencyCode: 'USD' };
   assert.equal((await read()).status, 200, 'a rejected context is not kept in the config cache');
+});
+
+test('the expensive store read runs once a minute per country, whatever Market IDs a visitor sends', async () => {
+  const { input } = catalogFixture();
+  const catalogFetch = required(input.fetchImpl);
+  let now = +input.clock();
+  input.clock = () => new Date(now);
+  input.core.transactions.run = async (work) => work(fixtureTransaction);
+  input.core.preferences.readWording = async () => ({
+    wordingVersion: '0',
+    overlays: { en: { locale: 'en', messages: {} } },
+  });
+  const storeReads: unknown[] = [];
+  let answer = () => Response.json({ data: { products: { nodes: [] as unknown[] } } });
+  input.fetchImpl = async (url, options) => {
+    const { query, variables } = record(JSON.parse(text(required(options).body)));
+    if (text(query).includes('InsigniaStoreConversions')) {
+      storeReads.push(record(variables).country);
+      return answer();
+    }
+    if (!text(query).includes('auditTrail')) return catalogFetch(url, options);
+    // A fixed Market price: it shows no rate, so the store's other products are asked.
+    return Response.json({
+      data: {
+        nodes: [
+          {
+            __typename: 'ProductVariant',
+            id: 'gid://shopify/ProductVariant/222',
+            product: { id: 'gid://shopify/Product/111' },
+            contextualPricing: { price: { amount: '10.99', currencyCode: 'CAD' } },
+          },
+        ],
+      },
+    });
+  };
+  const services = createProductionBuyerServices(input);
+  const read = (marketId: string, country = 'CA') =>
+    handleBuyerRequest(
+      new Request(signed({ country, marketId })),
+      services,
+      'config',
+      () => {},
+      () => {},
+    ).then((response) => response.status);
+  // A failed read is retryable and not kept.
+  answer = () => new Response('{}', { status: 429 }) as ReturnType<typeof answer>;
+  assert.equal(await read('1'), 409);
+  answer = () => Response.json({ data: { products: { nodes: [] } } });
+  // "No rate" is kept, and reads at the same time share one request.
+  assert.deepEqual(await Promise.all(['2', '3', '4'].map((marketId) => read(marketId))), [422, 422, 422]);
+  assert.equal(await read('5'), 422);
+  assert.deepEqual(storeReads, ['CA', 'CA']);
+  assert.equal(await read('5', 'US'), 422);
+  assert.deepEqual(storeReads, ['CA', 'CA', 'US'], 'another country is another answer');
+  // Two rates at once: retryable, but the next request doesn't read the store again before the minute is over.
+  const shown = (rate: string, amount: string) => ({
+    variants: {
+      nodes: [
+        {
+          contextualPricing: {
+            price: { currencyCode: 'CAD' },
+            auditTrail: {
+              priceAdjustments: [
+                { type: 'REPLACEMENT', value: '10.00', price: { amount: '10.0', currencyCode: 'USD' } },
+                { type: 'MULTIPLICATION', value: rate, price: { amount, currencyCode: 'CAD' } },
+              ],
+            },
+          },
+        },
+      ],
+    },
+  });
+  now += 60_000;
+  answer = () => Response.json({ data: { products: { nodes: [shown('1.35', '13.5'), shown('1.36', '13.6')] } } });
+  assert.deepEqual([await read('6'), await read('7')], [409, 409]);
+  assert.equal(storeReads.length, 4);
+  now += 60_000;
+  answer = () => Response.json({ data: { products: { nodes: [shown('1.36', '13.6')] } } });
+  assert.deepEqual([await read('6'), await read('7')], [200, 200]);
+  assert.equal(storeReads.length, 5);
 });
 
 test('selection configuration does not wait for signing or release authority; purchase readiness remains separate', async () => {
@@ -2277,6 +2382,7 @@ test('an unsupported currency keeps its explanation when the Market denies a mix
       return Response.json({
         data: { shop: { id: 'gid://shopify/Shop/9', currencyCode: 'USD', ianaTimezone: 'UTC' } },
       });
+    if (query.includes('InsigniaStoreConversions')) return Response.json({ data: { products: { nodes: [] } } });
     if (query.includes('contextualPricing'))
       return Response.json({
         data: {

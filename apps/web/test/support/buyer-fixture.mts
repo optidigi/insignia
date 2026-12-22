@@ -190,6 +190,7 @@ export async function fixture(
           throw new Error('Unexpected catalog fixture boundary');
         },
       },
+      storeConversions: async () => [],
       artworkAuthority: scope,
       signing: {
         keyId: 7,
@@ -233,6 +234,7 @@ export async function fixture(
         }),
       },
       catalog: {
+        resolveStoreConversions: value.catalog.resolveStoreConversions,
         resolveVariantContext: async () => {
           if (catalogUnavailable) throw new Error('Synthetic catalog outage');
           return [
@@ -258,6 +260,7 @@ export async function fixture(
   }
   const createServices = () =>
     createBuyerServices({
+      storeConversions: async () => [],
       core,
       guest,
       ports,

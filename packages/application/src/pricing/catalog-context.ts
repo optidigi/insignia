@@ -11,6 +11,15 @@ export type CatalogContextRequest = {
   context: CatalogCountryContext;
 };
 
+/** How Shopify converted one price to the shopper's currency, in Shopify's own digits. */
+export type CurrencyConversion = {
+  fromCurrency: string;
+  toCurrency: string;
+  rateDecimal: string;
+  /** Shopify's conversion fee as a factor ("1.02"); "1" when it charges none. */
+  feeDecimal: string;
+};
+
 export type CatalogVariantContextSnapshot = {
   shopId: string;
   installationGeneration: string;
@@ -21,6 +30,8 @@ export type CatalogVariantContextSnapshot = {
   /** Final contextual garment price, represented without binary floating point. */
   amount: string;
   currencyCode: string;
+  /** Absent when Shopify's record of the price doesn't show exactly one conversion. */
+  conversion?: CurrencyConversion;
   sourceApiVersion: string;
   observedAt: string;
   freshUntil: string;
@@ -29,16 +40,21 @@ export type CatalogVariantContextSnapshot = {
 
 export interface CatalogContextPort {
   resolveVariantContext(input: CatalogContextRequest): Promise<CatalogVariantContextSnapshot[]>;
+  /** One bounded read of the conversions other products of the store show in this country. */
+  resolveStoreConversions(
+    input: Omit<CatalogContextRequest, 'productId' | 'variantIds'>,
+  ): Promise<readonly CurrencyConversion[]>;
 }
 
 export class CatalogContextUnavailable extends Error {
-  constructor(readonly reason: 'missing' | 'stale' | 'wrong_identity' | 'invalid') {
+  /** `rate_conflict`: prices read together show different rates for one currency pair, as when a rate changes meanwhile. */
+  constructor(readonly reason: 'missing' | 'stale' | 'wrong_identity' | 'invalid' | 'rate_conflict') {
     super(`Catalog context unavailable: ${reason}`);
     this.name = 'CatalogContextUnavailable';
   }
-  /** A stale observation is re-read on retry; the other reasons repeat. */
+  /** A stale observation and a rate that was changing are re-read on retry; the other reasons repeat. */
   get transient(): boolean {
-    return this.reason === 'stale';
+    return this.reason === 'stale' || this.reason === 'rate_conflict';
   }
 }
 
@@ -55,7 +71,7 @@ function instant(value: string): number {
 
 /** Quote construction must use one complete, current observation for its exact target vector. */
 export async function resolveFreshCatalogContext(
-  port: CatalogContextPort,
+  port: Pick<CatalogContextPort, 'resolveVariantContext'>,
   input: CatalogContextRequest,
   now: () => Date,
 ): Promise<CatalogVariantContextSnapshot[]> {

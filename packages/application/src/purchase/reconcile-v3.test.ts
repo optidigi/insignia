@@ -81,7 +81,6 @@ async function fixture() {
     artworkChecks: [],
     effectiveRevisions: [],
     catalogSnapshots: [],
-    fxSnapshot: null,
     quoteId,
     shopId: 'shop',
     installationGeneration: '1',

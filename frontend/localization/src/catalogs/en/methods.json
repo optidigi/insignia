@@ -111,7 +111,7 @@
       "pricing": "Pricing",
       "productAvailability": "Product availability",
       "pricePerLocation": "Price per location per item",
-      "priceHelp": "Per placement, per garment. Enter 0 for free decoration.",
+      "priceHelp": "Per placement, per garment. Enter 0 for free decoration. Prices are in your store currency. Shoppers who pay in another currency see them converted at Shopify’s rate.",
       "productSetup": "Product setup",
       "translationLanguage": "Translation language",
       "defaultText": "Default text",

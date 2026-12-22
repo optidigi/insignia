@@ -64,24 +64,6 @@ describe('immutable quote renewal', () => {
     expect(renewalStore.renew).not.toHaveBeenCalled();
   });
 
-  it('rejects a renewal when contextual currency differs from shop currency', async () => {
-    const { ports, original, renewalStore, later } = await renewalFixture();
-    vi.mocked(ports.authorization.issue).mockClear();
-    vi.mocked(ports.catalog.resolveVariantContext).mockResolvedValue(
-      original.catalogSnapshots.map((row) => ({
-        ...row,
-        currencyCode: 'EUR',
-        observedAt: later.toISOString(),
-        freshUntil: new Date(+later + 300000).toISOString(),
-      })),
-    );
-    await expect(
-      renewQuote({ quoteId: original.quoteId, desired: request }, { ...ports, renewalStore }),
-    ).rejects.toThrow(/Lean|lean|currency/);
-    expect(ports.authorization.issue).not.toHaveBeenCalled();
-    expect(renewalStore.renew).not.toHaveBeenCalled();
-  });
-
   it('issues a new window for unchanged facts without changing original acceptance', async () => {
     const { ports, original, renewalStore, later } = await renewalFixture();
     const result = await renewQuote(
@@ -130,7 +112,7 @@ describe('immutable quote renewal', () => {
       shop: { getContext: watch('shop', ports.shop.getContext) },
       entitlement: { getFresh: watch('entitlement', ports.entitlement.getFresh) },
       publication: { getEffective: watch('publication', ports.publication.getEffective) },
-      catalog: { resolveVariantContext: watch('catalog', ports.catalog.resolveVariantContext) },
+      catalog: { ...ports.catalog, resolveVariantContext: watch('catalog', ports.catalog.resolveVariantContext) },
       artwork: { ...ports.artwork, readUsability: watch('artwork', ports.artwork.readUsability) },
     };
     const assertCurrent = vi.fn(async () => {

@@ -117,7 +117,7 @@
       "pricing": "Tarification",
       "productAvailability": "Disponibilité du produit",
       "pricePerLocation": "Prix par emplacement et par article",
-      "priceHelp": "Prix par emplacement et par article. Saisissez 0 pour proposer la personnalisation gratuitement.",
+      "priceHelp": "Prix par emplacement et par article. Saisissez 0 pour proposer la personnalisation gratuitement. Les prix sont dans la devise de votre boutique. Les clients qui paient dans une autre devise les voient convertis au taux de Shopify.",
       "productSetup": "Configuration du produit",
       "translationLanguage": "Langue de traduction",
       "defaultText": "Texte par défaut",

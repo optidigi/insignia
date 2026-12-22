@@ -234,11 +234,11 @@ describe('resolveVariantContext', () => {
       { length: CONTEXTUAL_PRICING_BATCH_SIZE + 1 },
       (_, index) => `gid://shopify/ProductVariant/${index + 1}`,
     );
-    const execute = vi.fn(async (request: { variables: { ids: readonly string[] } }) => ({
+    const execute = vi.fn(async (request: { variables: { ids?: readonly string[] } }) => ({
       status: 200,
       body: {
         data: {
-          nodes: request.variables.ids.map((id) => ({
+          nodes: (request.variables.ids ?? []).map((id) => ({
             __typename: 'ProductVariant',
             id,
             product: { id: target.productId },
@@ -249,7 +249,7 @@ describe('resolveVariantContext', () => {
     }));
     const result = await resolveVariantContext({ ...target, variantIds }, { transport: { execute } });
     expect(result.map((snapshot) => snapshot.variantId)).toEqual(variantIds);
-    expect(execute.mock.calls.map(([request]) => request.variables.ids.length)).toEqual([25, 1]);
+    expect(execute.mock.calls.map(([request]) => request.variables.ids?.length)).toEqual([25, 1]);
     await expect(
       resolveVariantContext(
         {

@@ -243,7 +243,6 @@ describe('independent Shopify order reconciliation', () => {
       artworkChecks: [],
       effectiveRevisions: [],
       catalogSnapshots: [],
-      fxSnapshot: null,
       quoteId: uuid(string(h.quoteHex)),
       shopId: target.shopId,
       installationGeneration: '1',

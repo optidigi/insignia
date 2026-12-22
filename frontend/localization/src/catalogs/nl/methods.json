@@ -111,7 +111,7 @@
       "pricing": "Prijzen",
       "productAvailability": "Beschikbaarheid voor producten",
       "pricePerLocation": "Prijs per decoratieplek per artikel",
-      "priceHelp": "Per decoratieplek, per artikel. Vul 0 in voor gratis decoratie.",
+      "priceHelp": "Per decoratieplek, per artikel. Vul 0 in voor gratis decoratie. Prijzen zijn in de valuta van je winkel. Klanten die in een andere valuta betalen, zien ze omgerekend tegen de koers van Shopify.",
       "productSetup": "Productconfiguratie",
       "translationLanguage": "Vertaaltaal",
       "defaultText": "Standaardtekst",

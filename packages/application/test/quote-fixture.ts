@@ -116,6 +116,7 @@ export function quoteFixture() {
           correlation: { requestId: 'synthetic' },
         },
       ]),
+      resolveStoreConversions: vi.fn(async () => []),
     },
     currency: { exponent: () => 2 },
     readiness: { assertReady: vi.fn(async () => {}) },

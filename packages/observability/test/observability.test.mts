@@ -1265,11 +1265,11 @@ test('market refusal reason and numeric Market ID pass the buyer filter; anythin
   // A malformed ID is omitted, never logged as free text.
   logger.info('buyer_request_rejected', {
     ...base,
-    refusalReason: 'CURRENCY_MISMATCH',
+    refusalReason: 'CURRENCY_RATE_UNAVAILABLE',
     storefrontMarketId: 'SECRET-gid',
   });
   const dropped = parseRecord(output.trim());
-  assert.equal(dropped.refusalReason, 'CURRENCY_MISMATCH');
+  assert.equal(dropped.refusalReason, 'CURRENCY_RATE_UNAVAILABLE');
   assert.equal('storefrontMarketId' in dropped, false);
   assert.doesNotMatch(output, /SECRET/);
   assert.throws(

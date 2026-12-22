@@ -210,9 +210,9 @@ jobs:
         env:
           SHOPIFY_CLI_NO_ANALYTICS: '1'
         run: npx --yes @shopify/cli@5.1.0 theme check --path extensions/insignia-theme --config theme-check:theme-app-extension --fail-level suggestion
-      - name: Qualify Ajax carriers against actual production Functions
+      - name: Qualify Ajax carriers and converted prices against actual production Functions
         if: matrix.suite == 'functions'
-        run: INSIGNIA_FUNCTION_RUNNER="$PWD/.m1-artifacts/tools/function-runner-9.2.3" node --test apps/storefront/test/cart-function-contract.test.mts
+        run: INSIGNIA_FUNCTION_RUNNER="$PWD/.m1-artifacts/tools/function-runner-9.2.3" node --test apps/storefront/test/cart-function-contract.test.mts apps/web/test/converted-checkout.test.mts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.suite == 'functions'
         with:

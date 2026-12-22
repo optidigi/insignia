@@ -113,6 +113,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
           throw new Error('synthetic catalog is injected below');
         },
       },
+      storeConversions: async () => [],
       artwork: {
         replayBinding: () => ownerBinding,
         // A stored fact, re-read inside the fence at signing (#390); not a provider read.
@@ -170,6 +171,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
           })),
       },
       catalog: {
+        resolveStoreConversions: base.catalog.resolveStoreConversions,
         resolveVariantContext: (target) =>
           provider('contextual-price', () =>
             target.variantIds.map((variantId) => ({

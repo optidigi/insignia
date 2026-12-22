@@ -486,6 +486,7 @@ test('the actual buyer HTTP read retains frozen prices and production dimensions
     ports: () => {
       throw Error('A public read cannot authorize money');
     },
+    storeConversions: async () => [],
     catalog: async () => ({
       title: 'Customer hoodie',
       currency: 'USD',

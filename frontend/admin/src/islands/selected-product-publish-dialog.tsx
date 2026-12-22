@@ -9,7 +9,6 @@ import type { PlacementPublicationIssue } from './selected-product-publication.t
 export default function ProductPublishDialog({
   review,
   production,
-  currency,
   published,
   hasMethods,
   busy,
@@ -21,8 +20,6 @@ export default function ProductPublishDialog({
 }: {
   review: Extract<PlacementDialogState, { kind: 'publish' }>;
   production: boolean;
-  /** The store's currency: a euro store sells only in the euro area. */
-  currency: string;
   /** A version is already live, so publishing replaces it. */
   published: boolean;
   hasMethods: boolean;
@@ -130,12 +127,8 @@ export default function ProductPublishDialog({
               )}
             </s-paragraph>
             {production && !published && (
-              <s-paragraph data-publish-market="">
-                {translateUi(
-                  currency === 'EUR'
-                    ? 'editor:placementWorkflowPreview.realPublishMarketEuro'
-                    : 'editor:placementWorkflowPreview.realPublishMarket',
-                )}
+              <s-paragraph data-publish-limit="">
+                {translateUi('editor:placementWorkflowPreview.realPublishCustomizedOnly')}
               </s-paragraph>
             )}
           </>

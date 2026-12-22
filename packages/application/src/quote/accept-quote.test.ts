@@ -343,6 +343,7 @@ describe('acceptQuote', () => {
       {
         ...ports,
         catalog: {
+          resolveStoreConversions: async () => [],
           resolveVariantContext: async () => [
             {
               shopId: 'shop',
@@ -956,16 +957,6 @@ describe('buyer-actionable acceptance conditions are typed, not plain errors (#3
       );
       await expect(acceptQuote(request, ports)).rejects.toMatchObject(rejected('ARTWORK_EXPIRED'));
     }
-  });
-
-  it('a presentment currency other than the shop currency is an unsupported market', async () => {
-    const { ports } = quoteFixture();
-    const [snapshot] = await ports.catalog.resolveVariantContext({} as never);
-    vi.mocked(ports.catalog.resolveVariantContext).mockResolvedValueOnce([{ ...snapshot!, currencyCode: 'EUR' }]);
-    await expect(acceptQuote(request, ports)).rejects.toMatchObject({
-      ...rejected('UNSUPPORTED_MARKET'),
-      market: { reason: 'CURRENCY_MISMATCH' },
-    });
   });
 
   it('any Market is accepted in the store currency, priced for and bound to the claimed country and Market', async () => {

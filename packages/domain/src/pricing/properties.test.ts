@@ -255,7 +255,7 @@ describe('pricing invariants', () => {
     expect(() => priceProposal(proposal)).toThrow(/mixed-shop/);
   });
 
-  it('rounds converted components half-even with exact rational input and enforces FX window', () => {
+  it('rounds converted components half up from exact input, and records that policy only for a conversion', () => {
     const proposal = input([group([{ variantId: 'a', quantity: 1 }])], [method('0.01')]);
     proposal.currency = {
       version: 'm2-currency-resolution-v1',
@@ -264,24 +264,25 @@ describe('pricing invariants', () => {
     };
     required(proposal.bases[0]).currency = 'USD';
     proposal.fx = {
-      version: 'm2-fx-resolution-v1',
+      version: 'm2-fx-resolution-v2',
       fromCurrency: 'EUR',
       toCurrency: 'USD',
       rateDecimal: '0.5',
-      sourceId: 'synthetic',
-      rateVersion: '1',
-      asOf: '2026-09-29T11:00:00.000Z',
-      validUntil: '2026-09-29T13:00:00.000Z',
+      feeDecimal: '1',
+      source: 'STORE',
     };
-    expect(priceProposal(proposal).groups[0]?.customizationUnitMinor).toBe('0');
+    expect(priceProposal(proposal)).toMatchObject({
+      roundingPolicy: 'm2-half-up-v2',
+      groups: [{ customizationUnitMinor: '1' }],
+    });
     required(required(proposal.configs[0]).pricingRules[0]).rate = { kind: 'fixed', amount: amount('0.03') };
     expect(priceProposal(proposal).groups[0]?.customizationUnitMinor).toBe('2');
-    proposal.effectiveAt = '2026-09-29T14:00:00.000Z';
-    expect(() => priceProposal(proposal)).toThrow(/FX outside/);
     proposal.effectiveAt = '2026-02-29T12:00:00.000Z';
     expect(() => priceProposal(proposal)).toThrow(/valid fixed-width UTC/);
     proposal.effectiveAt = '2026-09-29T12:00:00.000Z';
-    required(proposal.fx).asOf = '2026-13-01T11:00:00.000Z';
-    expect(() => priceProposal(proposal)).toThrow(/FX outside/);
+    for (const change of [{ rateDecimal: '0' }, { feeDecimal: '0' }, { rateDecimal: '1e3' }, { source: 'OTHER' }]) {
+      const invalid = { ...proposal, fx: { ...required(proposal.fx), ...change } } as typeof proposal;
+      expect(() => priceProposal(invalid)).toThrow();
+    }
   });
 });

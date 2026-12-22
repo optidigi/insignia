@@ -877,6 +877,40 @@ test('a single-variant (Default Title) line shows no variant label; only a faile
   await page.getByText('Variant name unavailable', { exact: true }).first().waitFor();
 });
 
+test('only an order paid in another currency shows how each surcharge was converted', {
+  timeout: 30000,
+}, async (t) => {
+  const { page, base } = await fixture(t);
+  let order = view();
+  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: order }));
+  await page.goto(`${base}/admin/orders/${id}`);
+  const items = page.locator('.purchase-items');
+  await items.getByText('Purchased shirt').waitFor();
+  assert.equal(await items.getByText(/ at .* = /).count(), 0);
+  const euro = { shopCurrency: 'EUR', shopExponent: 2 };
+  order = {
+    ...order,
+    currency: 'GBP',
+    conversions: [
+      { ...euro, shopMinor: '500', rate: '0.85444074', minor: '427' },
+      { ...euro, shopMinor: '350', rate: '0.85444074', minor: '299' },
+    ],
+  };
+  await refreshPurchase(page);
+  await items.getByText('Customization: EUR 5.00 at 0.854441 = GBP 4.27').waitFor();
+  await items.getByText('Customization: EUR 3.50 at 0.854441 = GBP 2.99').waitFor();
+  // The longest texts still fit a phone.
+  await page.setViewportSize({ width: 360, height: 800 });
+  for (const [locale, text] of [
+    ['es', /^Personalización: 5,00\sEUR al tipo de cambio 0,854441 = 4,27\sGBP$/],
+    ['it', /^Personalizzazione: 5,00\sEUR al tasso di cambio 0,854441 = 4,27\sGBP$/],
+  ] as const) {
+    await page.goto(`${base}/admin/orders/${id}?locale=${locale}`);
+    await items.getByText(text).waitFor();
+    assert.ok((await page.evaluate(() => document.documentElement.scrollWidth)) <= 360, locale);
+  }
+});
+
 test('the production sheet names a product without variants and keeps several variant names apart', {
   timeout: 20000,
 }, async (t) => {

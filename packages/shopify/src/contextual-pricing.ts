@@ -1,11 +1,13 @@
 import {
   type AcceptedShopifyApiVersion,
   CREDENTIAL_MARGIN_MS,
+  type CurrencyConversion,
   hasControlCharacters,
   isAcceptedShopifyApiVersion,
   isWellFormedCredential,
   SHOPIFY_ADMIN_API_VERSION,
 } from '@insignia/application';
+import { AUDIT_TRAIL, currencyConversion } from './currency-conversion.js';
 import { jsonObject } from './json-object.js';
 /** Admin GraphQL 2026-10 (spec §6.10), requiring read_products. Contextual prices resolve active Markets only. */
 export const CONTEXTUAL_PRICING_API_VERSION = SHOPIFY_ADMIN_API_VERSION;
@@ -21,6 +23,22 @@ const QUERY = `query InsigniaVariantContext($ids: [ID!]!, $country: CountryCode!
       product { id }
       contextualPricing(context: {country: $country}) {
         price { amount currencyCode }
+        ${AUDIT_TRAIL}
+      }
+    }
+  }
+}`;
+/** One variant each of the store's first 50 products: a rate shows on any product without a fixed price. */
+const STORE_QUERY = `query InsigniaStoreConversions($country: CountryCode!) {
+  products(first: 50) {
+    nodes {
+      variants(first: 1) {
+        nodes {
+          contextualPricing(context: {country: $country}) {
+            price { currencyCode }
+            ${AUDIT_TRAIL}
+          }
+        }
       }
     }
   }
@@ -43,6 +61,8 @@ export type VariantContextSnapshot = {
   context: { country: string };
   amount: string;
   currencyCode: string;
+  /** How Shopify converted this price, when its record shows that. */
+  conversion?: CurrencyConversion;
   /** New snapshots carry the request version; one observed at an earlier accepted version stays valid. */
   sourceApiVersion: AcceptedShopifyApiVersion;
   observedAt: string;
@@ -88,7 +108,7 @@ export type AdminGraphqlRead = {
   installationGeneration: string;
   apiVersion: typeof CONTEXTUAL_PRICING_API_VERSION;
   query: string;
-  variables: { ids: readonly string[]; country: string };
+  variables: { ids?: readonly string[]; country: string };
 };
 
 export interface AdminGraphqlReadTransport {
@@ -127,18 +147,23 @@ export function createShopifyAdminGraphqlReadTransport(config: {
   const now = config.now ?? (() => new Date());
   return {
     async execute(request) {
-      if (request.apiVersion !== CONTEXTUAL_PRICING_API_VERSION || request.query !== QUERY) {
+      const { ids, country } = request.variables ?? {};
+      if (
+        request.apiVersion !== CONTEXTUAL_PRICING_API_VERSION ||
+        !(request.query === QUERY ? ids : request.query === STORE_QUERY && !ids)
+      ) {
         throw new ContextualPricingError('invalid_request');
       }
       if (
         !request.shopId ||
         !/^[1-9][0-9]*$/.test(request.installationGeneration) ||
-        !Array.isArray(request.variables?.ids) ||
-        request.variables.ids.length < 1 ||
-        request.variables.ids.length > CONTEXTUAL_PRICING_BATCH_SIZE ||
-        !request.variables.ids.every((id) => /^gid:\/\/shopify\/ProductVariant\/[1-9][0-9]*$/.test(id)) ||
-        new Set(request.variables.ids).size !== request.variables.ids.length ||
-        !/^[A-Z]{2}$/.test(request.variables.country)
+        (ids &&
+          (!Array.isArray(ids) ||
+            ids.length < 1 ||
+            ids.length > CONTEXTUAL_PRICING_BATCH_SIZE ||
+            !ids.every((id) => /^gid:\/\/shopify\/ProductVariant\/[1-9][0-9]*$/.test(id)) ||
+            new Set(ids).size !== ids.length)) ||
+        !/^[A-Z]{2}$/.test(country)
       )
         throw new ContextualPricingError('invalid_request');
       let credential: AdminCredentialAcquire;
@@ -271,6 +296,7 @@ function parseNode(
 ): {
   amount: string;
   currencyCode: string;
+  conversion?: CurrencyConversion;
 } {
   if (value === null) throw new ContextualPricingError('missing_variant', requestId);
   const node = jsonObject(value);
@@ -280,7 +306,8 @@ function parseNode(
   const product = jsonObject(node.product);
   if (typeof product?.id !== 'string') throw new ContextualPricingError('invalid_provider_shape', requestId);
   if (product.id !== productId) throw new ContextualPricingError('product_mismatch', requestId);
-  const price = jsonObject(jsonObject(node.contextualPricing)?.price);
+  const contextual = jsonObject(node.contextualPricing);
+  const price = jsonObject(contextual?.price);
   if (!price) throw new ContextualPricingError('invalid_provider_shape', requestId);
   const amount = price.amount;
   const currencyCode = price.currencyCode;
@@ -293,7 +320,61 @@ function parseNode(
   ) {
     throw new ContextualPricingError('invalid_money', requestId);
   }
-  return { amount, currencyCode };
+  const conversion = currencyConversion(contextual?.auditTrail, currencyCode);
+  return { amount, currencyCode, ...(conversion && { conversion }) };
+}
+
+/** One bounded read; every failure leaves as its own ContextualPricingError kind. */
+async function readData(
+  dependencies: ContextualPricingDependencies,
+  request: Omit<AdminGraphqlRead, 'apiVersion'>,
+): Promise<{ data: Record<string, unknown> | null; requestId: string | null }> {
+  if (!dependencies?.transport || typeof dependencies.transport.execute !== 'function') {
+    throw new ContextualPricingError('invalid_request');
+  }
+  let response: Awaited<ReturnType<AdminGraphqlReadTransport['execute']>>;
+  try {
+    response = await dependencies.transport.execute({ ...request, apiVersion: CONTEXTUAL_PRICING_API_VERSION });
+  } catch (error) {
+    if (error instanceof ContextualPricingError) throw error;
+    throw new ContextualPricingError('network_or_timeout');
+  }
+  const requestId = safeRequestId(response?.requestId);
+  if (!response || !Number.isInteger(response.status))
+    throw new ContextualPricingError('invalid_provider_shape', requestId);
+  if (response.status === 401) throw new ContextualPricingError('unauthorized', requestId);
+  if (response.status === 403) throw new ContextualPricingError('forbidden', requestId);
+  if (response.status === 429) throw new ContextualPricingError('throttled', requestId);
+  if (response.status >= 500) throw new ContextualPricingError('provider_unavailable', requestId);
+  if (response.status !== 200) throw new ContextualPricingError('graphql_error', requestId);
+  const body = jsonObject(response.body);
+  if (!body) throw new ContextualPricingError('invalid_provider_shape', requestId);
+  const failure = classifyGraphqlErrors(body);
+  if (failure) throw new ContextualPricingError(failure, requestId);
+  return { data: jsonObject(body.data), requestId };
+}
+
+/** The conversions Shopify shows on other products of the store in this country, for a product that shows none. */
+export async function resolveStoreConversions(
+  input: Omit<VariantContextRequest, 'productId' | 'variantIds'>,
+  dependencies: ContextualPricingDependencies,
+): Promise<CurrencyConversion[]> {
+  const { data, requestId } = await readData(dependencies, {
+    shopId: input.shopId,
+    installationGeneration: input.installationGeneration,
+    query: STORE_QUERY,
+    variables: { country: input.context.country },
+  });
+  const products = jsonObject(data?.products)?.nodes;
+  if (!Array.isArray(products)) throw new ContextualPricingError('invalid_provider_shape', requestId);
+  return products.flatMap((product) => {
+    const variants = jsonObject(jsonObject(product)?.variants)?.nodes;
+    if (!Array.isArray(variants)) throw new ContextualPricingError('invalid_provider_shape', requestId);
+    const contextual = jsonObject(jsonObject(variants[0])?.contextualPricing);
+    const currency = jsonObject(contextual?.price)?.currencyCode;
+    const conversion = typeof currency === 'string' ? currencyConversion(contextual?.auditTrail, currency) : null;
+    return conversion ? [conversion] : [];
+  });
 }
 
 /** Resolves one country at a time; no result is usable across shops, installs, products or contexts. */
@@ -302,39 +383,17 @@ export async function resolveVariantContext(
   dependencies: ContextualPricingDependencies,
 ): Promise<VariantContextSnapshot[]> {
   assertRequest(input);
-  if (!dependencies?.transport || typeof dependencies.transport.execute !== 'function') {
-    throw new ContextualPricingError('invalid_request');
-  }
   const now = dependencies.now ?? (() => new Date());
   const results: VariantContextSnapshot[] = [];
   for (let offset = 0; offset < input.variantIds.length; offset += CONTEXTUAL_PRICING_BATCH_SIZE) {
     const ids = input.variantIds.slice(offset, offset + CONTEXTUAL_PRICING_BATCH_SIZE);
-    let response: Awaited<ReturnType<AdminGraphqlReadTransport['execute']>>;
-    try {
-      response = await dependencies.transport.execute({
-        shopId: input.shopId,
-        installationGeneration: input.installationGeneration,
-        apiVersion: CONTEXTUAL_PRICING_API_VERSION,
-        query: QUERY,
-        variables: { ids, country: input.context.country },
-      });
-    } catch (error) {
-      if (error instanceof ContextualPricingError) throw error;
-      throw new ContextualPricingError('network_or_timeout');
-    }
-    const requestId = safeRequestId(response?.requestId);
-    if (!response || !Number.isInteger(response.status))
-      throw new ContextualPricingError('invalid_provider_shape', requestId);
-    if (response.status === 401) throw new ContextualPricingError('unauthorized', requestId);
-    if (response.status === 403) throw new ContextualPricingError('forbidden', requestId);
-    if (response.status === 429) throw new ContextualPricingError('throttled', requestId);
-    if (response.status >= 500) throw new ContextualPricingError('provider_unavailable', requestId);
-    if (response.status !== 200) throw new ContextualPricingError('graphql_error', requestId);
-    const body = jsonObject(response.body);
-    if (!body) throw new ContextualPricingError('invalid_provider_shape', requestId);
-    const failure = classifyGraphqlErrors(body);
-    if (failure) throw new ContextualPricingError(failure, requestId);
-    const nodes = jsonObject(body.data)?.nodes;
+    const { data, requestId } = await readData(dependencies, {
+      shopId: input.shopId,
+      installationGeneration: input.installationGeneration,
+      query: QUERY,
+      variables: { ids, country: input.context.country },
+    });
+    const nodes = data?.nodes;
     if (!Array.isArray(nodes) || nodes.length !== ids.length) {
       throw new ContextualPricingError('invalid_provider_shape', requestId);
     }

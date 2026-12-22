@@ -82,7 +82,7 @@ export const MARKET_REFUSAL_REASONS = [
   'STOREFRONT_MARKET_UNAVAILABLE',
   'COUNTRY_UNRECOGNISED',
   'CURRENCY_UNSUPPORTED',
-  'CURRENCY_MISMATCH',
+  'CURRENCY_RATE_UNAVAILABLE',
 ] as const;
 /**
  * Which buyer-path Shopify read failed, and how: `<reader>.<kind>` from each reader's own fixed
@@ -135,7 +135,7 @@ export const BUYER_PROVIDER_KINDS = [
     'provider_error',
     'malformed_response',
   ] as const),
-  ...providerKinds('catalog_context', ['missing', 'stale', 'wrong_identity', 'invalid'] as const),
+  ...providerKinds('catalog_context', ['missing', 'stale', 'wrong_identity', 'invalid', 'rate_conflict'] as const),
   ...providerKinds('catalog', [
     'credential_unavailable',
     'http_error',

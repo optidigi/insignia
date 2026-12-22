@@ -262,14 +262,12 @@ describe('pure pricing proposal', () => {
     required(quote.bases[0]).currency = 'USD';
     required(quote.bases[0]).minor = '2250';
     quote.fx = {
-      version: 'm2-fx-resolution-v1',
+      version: 'm2-fx-resolution-v2',
       fromCurrency: 'EUR',
       toCurrency: 'USD',
       rateDecimal: '1.10',
-      sourceId: 'synthetic-fx',
-      rateVersion: 'v1',
-      asOf: '2026-09-29T11:00:00.000Z',
-      validUntil: '2026-09-29T13:00:00.000Z',
+      feeDecimal: '1',
+      source: 'PRODUCT',
     };
     const result = priceProposal(quote);
     expect(result.totalMinor).toBe('12420');

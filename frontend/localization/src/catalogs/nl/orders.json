@@ -142,6 +142,7 @@
     "hideVariantBreakdown": "{{summary}} verbergen",
     "variant": "Variant",
     "quantity": "Aantal",
+    "conversion": "Personalisatie: {{storeAmount}} tegen {{rate}} = {{paidAmount}}",
     "empty": "Gekochte artikelen moeten worden gecontroleerd."
   },
   "designPreview": {

@@ -14,6 +14,7 @@ import {
   type CatalogVariantContextSnapshot,
   resolveFreshCatalogContext,
 } from '../pricing/catalog-context.js';
+import { surchargeConversion } from '../pricing/surcharge-conversion.js';
 import { assertSupportedCurrency, BuyerRejectedError, ShopDayChangedError } from './buyer-errors.js';
 import { canonicalJson } from './canonical-json.js';
 
@@ -124,7 +125,6 @@ export type AcceptedQuote = {
     contentHash: string;
   }[];
   catalogSnapshots: readonly CatalogVariantContextSnapshot[];
-  fxSnapshot: null;
   economics: AcceptedQuoteEconomics;
 };
 export type QuoteAuthorizationSet = {
@@ -730,12 +730,23 @@ async function prepareValidatedQuote(
     throw new Error('published shop currency mismatch');
   // The base prices are Shopify's for the request's country. Country and Market are signed as claimed: both
   // Functions refuse a cart whose own country, Market or currency differs.
-  assertSupportedCurrency({ shopCurrency: shop.currency, presentment, marketId });
+  const currencies = { shopCurrency: shop.currency, presentment, marketId };
+  assertSupportedCurrency(currencies);
+  const fx = await surchargeConversion(
+    currencies,
+    catalogSnapshots.map((snapshot) => snapshot.conversion),
+    () =>
+      ports.catalog.resolveStoreConversions({
+        shopId: request.shopId,
+        installationGeneration: request.installationGeneration,
+        context: { country: request.country },
+      }),
+  );
   const exponent = ports.currency.exponent(presentment);
   const shopExponent = ports.currency.exponent(shop.currency);
   if (exponent === null || shopExponent === null || ![0, 2, 3].includes(exponent) || ![0, 2, 3].includes(shopExponent))
     throw new Error('unsupported currency exponent');
-  // Price only the shop-currency context with final per-garment surcharges.
+  // Final per-garment surcharges on Shopify's price for this country, converted only when the currencies differ.
   const pricing = {
     shopId: request.shopId,
     groups,
@@ -753,6 +764,7 @@ async function prepareValidatedQuote(
       presentmentCurrency: presentment,
       exponents: { [presentment]: exponent, [shop.currency]: shopExponent },
     },
+    ...(fx && { fx }),
     effectiveAt: ports.clock().toISOString(),
     marketContext: `${request.country}:${marketId}`,
     roundingPolicy: ROUNDING_POLICY_VERSION as typeof ROUNDING_POLICY_VERSION,
@@ -814,7 +826,6 @@ async function prepareValidatedQuote(
       contentHash: config.revisionContentHash,
     })),
     catalogSnapshots,
-    fxSnapshot: null,
     economics: acceptedEconomics(economics),
   };
   return {

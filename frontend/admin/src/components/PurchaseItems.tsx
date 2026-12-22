@@ -175,6 +175,18 @@ export default function PurchaseItems({ purchase, aside = false }: { purchase: P
                 );
               })}
               {purchase.lines.length === 0 && <s-paragraph>{t('orders:items.empty')}</s-paragraph>}
+              {purchase.conversions?.map(({ shopCurrency, shopExponent, shopMinor, rate, minor }) => (
+                <s-text key={`${shopMinor}:${rate}`} color="subdued">
+                  {t('orders:items.conversion', {
+                    storeAmount: localizedPurchaseMoney(shopMinor, shopExponent, shopCurrency, formatLocale),
+                    rate: new Intl.NumberFormat(formatLocale, {
+                      numberingSystem: 'latn',
+                      maximumSignificantDigits: 6,
+                    }).format(Number(rate)),
+                    paidAmount: localizedPurchaseMoney(minor, purchase.exponent, purchase.currency, formatLocale),
+                  })}
+                </s-text>
+              ))}
             </s-stack>
           </div>
         </s-box>
