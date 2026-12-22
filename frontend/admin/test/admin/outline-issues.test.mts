@@ -73,3 +73,24 @@ test('a removed photo, a deleted method and a changed image of a live view are w
   // What broke comes before what is still to do.
   assert.deepEqual(found(changed, unavailable).front, ['image-unavailable', true]);
 });
+
+test('an appearance whose unchecked photo is gone from Shopify gets two problems, each with its own key', () => {
+  const assigned: PlacementProduct = {
+    ...product(),
+    variantPhotos: {
+      options: [{ id: 'colour', name: 'Colour', values: [{ id: 'Red', label: 'Red' }] }],
+      variants: [{ id: 'gid://shopify/ProductVariant/1', optionValues: { colour: 'Red' } }],
+      groupingOptionIds: ['colour'],
+      assignments: [{ groupKey: '[["colour","Red"]]', viewId: 'front', imageId: 'photo', needsAlignmentReview: true }],
+    },
+  };
+  const gone = { product: { images: [], imagesTruncated: false } as unknown as ConfigView['product'] };
+  const issues = [...placementPublicationIssues(assigned, 'USD'), ...removedPhotoIssues(gone, assigned)].filter(
+    (issue) => issue.groupKey && issue.viewId === 'front',
+  );
+  assert.deepEqual(
+    issues.map((issue) => issue.reason),
+    ['variant-alignment-review', 'image-unavailable'],
+  );
+  assert.equal(new Set(issues.map((issue) => issue.key)).size, 2);
+});

@@ -96,7 +96,8 @@ export function removedPhotoIssues(
     ...(product.variantPhotos?.assignments ?? [])
       .filter((assignment) => groups.has(assignment.groupKey) && removed(assignment.imageId))
       .map(({ viewId, groupKey }) => ({
-        key: `variantPhotos.${viewId}.${groupKey}`,
+        // The same appearance can also need its alignment checked; the publish dialog lists both by key.
+        key: `variantPhotos.${viewId}.${groupKey}.removed`,
         reason: 'image-unavailable' as const,
         viewId,
         groupKey,
