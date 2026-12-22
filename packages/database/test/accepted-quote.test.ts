@@ -99,9 +99,39 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL aut
       economics: {
         customizedQuantity: 2,
         totalMinor: '2001',
+        groups: [
+          {
+            setupMinor: '0',
+            setupComponents: [],
+            unitComponents: [],
+            customizationUnitMinor: '1',
+            variants: [{ variantId: '1', contextualBaseMinor: '1000' }],
+          },
+          {
+            setupMinor: '0',
+            setupComponents: [],
+            unitComponents: [],
+            customizationUnitMinor: '100',
+            variants: [{ variantId: '2', contextualBaseMinor: '900' }],
+          },
+        ],
         lines: [
-          { lineIndex: 0, variantId: '1', quantity: 1, unitPriceMinor: '1001', lineTotalMinor: '1001' },
-          { lineIndex: 1, variantId: '2', quantity: 1, unitPriceMinor: '1000', lineTotalMinor: '1000' },
+          {
+            lineIndex: 0,
+            variantId: '1',
+            quantity: 1,
+            unitPriceMinor: '1001',
+            setupPerUnitMinor: '0',
+            lineTotalMinor: '1001',
+          },
+          {
+            lineIndex: 1,
+            variantId: '2',
+            quantity: 1,
+            unitPriceMinor: '1000',
+            setupPerUnitMinor: '0',
+            lineTotalMinor: '1000',
+          },
         ],
       },
     };
@@ -184,6 +214,21 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL aut
         authorization: { ...authorization, publicKeyFingerprint: 'a'.repeat(64) },
       })),
     ).rejects.toThrow(/signer does not match active durable key/);
+    // A signed base price must be the one the quote was calculated from.
+    const withBases = (...bases: string[]) => ({
+      quote,
+      authorization: {
+        ...authorization,
+        ...signLinesV3(
+          signedHeader,
+          signedMembers.map((member, index) => ({ ...member, baseMinor: bases[index] })),
+          value.keys.privateKey,
+        ),
+      },
+    });
+    await expect(
+      repo.accept({ ...input, idempotencyKey: 'wrong-base' }, async () => withBases('1000', '1000')),
+    ).rejects.toThrow(/member does not match immutable quote/);
     await sql`UPDATE signing_keys SET state='retiring', retired_at=clock_timestamp(), private_envelope=NULL, wrapping_key_id=NULL
       WHERE shop_id=${value.shopId} AND key_id=7`.execute(database);
     expect(await repo.findCompleted(input)).toEqual(results[0]);
@@ -525,7 +570,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL aut
         },
         issue: async ({ quote }: Parameters<QuoteAuthorityPorts['authorization']['issue']>[0]) => {
           const setId = randomUUID();
-          const records = linearLineRecordsV3(quote.economics);
+          const records = linearLineRecordsV3(quote.economics, false);
           const issued = await issueLineSetV3(
             {
               keyId: 7,

@@ -97,6 +97,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
     };
     let signatures = 0;
     const base = createQuoteAuthorityPorts({
+      signsBasePrices: true,
       core,
       appId: 'gid://shopify/App/7',
       entitlementPolicy: { policyVersion: 'synthetic', maxAgeMs: 60000, plans: [] },

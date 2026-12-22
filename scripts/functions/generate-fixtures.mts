@@ -53,6 +53,8 @@ export async function issueSet(records: LineRecordV3[], setByte = '3') {
   return issueLineSetV3(claims, records, ISSUED_DAY, signer);
 }
 
+/** The garment's own unit price on every fixture line, before Transform sets the signed one. */
+const GARMENT_MINOR = 2500n;
 function cartLine(target: Target, id: string, quantity: number, unitMinor: bigint, carrier: string | null) {
   const line: FunctionLine = {
     id: `gid://shopify/CartLine/${id}`,
@@ -71,12 +73,12 @@ function cartLine(target: Target, id: string, quantity: number, unitMinor: bigin
       },
     },
   };
-  if (target === 'validation')
-    line.cost.subtotalAmount = { amount: money(unitMinor * BigInt(quantity)), currencyCode: 'EUR' };
+  if (target === 'transform') line.cost.amountPerQuantity.amount = money(GARMENT_MINOR);
+  else line.cost.subtotalAmount = { amount: money(unitMinor * BigInt(quantity)), currencyCode: 'EUR' };
   return line;
 }
 
-function input(target: Target, lines: FunctionLine[], maxBuckets: number): FunctionInput {
+function input(target: Target, lines: FunctionLine[], maxBuckets: number, country: string): FunctionInput {
   const config = {
     generationHex: GENERATION,
     epoch: 4,
@@ -88,7 +90,7 @@ function input(target: Target, lines: FunctionLine[], maxBuckets: number): Funct
   return {
     cart: { buyerIdentity: { purchasingCompany: null }, lines },
     localization: {
-      country: { isoCode: 'DE' },
+      country: { isoCode: country },
       ...(target === 'validation' ? { language: { isoCode: 'EN' } } : {}),
       market: { id: 'gid://shopify/Market/42' },
     },
@@ -100,7 +102,7 @@ function input(target: Target, lines: FunctionLine[], maxBuckets: number): Funct
 /**
  * `count` signed lines (one set, same real variant, unit 30.33 except the valid fixture) at `quantity`,
  * then `ordinary` unmanaged lines. `extraSet` adds one more customized line from a second set
- * (the 33-line over-cap case).
+ * (the 33-line over-cap case). `country` signs base prices for a set issued in DE and lets a buyer in that country check out.
  */
 export async function generatedFixture(
   target: Target,
@@ -113,11 +115,17 @@ export async function generatedFixture(
     lineIds?: string[];
     extraSet?: boolean;
     maxBuckets?: number;
+    country?: string;
   } = {},
 ): Promise<FunctionInput> {
   const units = options.units ?? Array.from({ length: count }, () => 3033n);
   const issued = await issueSet(
-    units.map((unit, index) => ({ index, variantId: FIXTURE_VARIANT, unitMinor: unit.toString() })),
+    units.map((unit, index) => ({
+      index,
+      variantId: FIXTURE_VARIANT,
+      unitMinor: unit.toString(),
+      ...(options.country && { baseMinor: GARMENT_MINOR.toString() }),
+    })),
   );
   const lines = issued.carriers.map((carrier, index) =>
     cartLine(
@@ -135,7 +143,7 @@ export async function generatedFixture(
   for (let index = 0; index < ordinary; index++) {
     lines.push(cartLine(target, String(count + 1 + index), 1, 1000n, null));
   }
-  return input(target, lines, options.maxBuckets ?? Math.max(count, 2));
+  return input(target, lines, options.maxBuckets ?? Math.max(count, 2), options.country ?? 'DE');
 }
 
 export const FIXTURES = {
@@ -152,6 +160,10 @@ export const FIXTURES = {
   // 33 customized lines cannot be one set (32-line cap); 32 from one set plus one from another must reject.
   '33-signed-0-ordinary': (target: Target) => generatedFixture(target, 32, 0, 1, { extraSet: true, maxBuckets: 32 }),
   '10k-physical': (target: Target) => generatedFixture(target, 2, 0, 5000),
+  // Signed with base prices in DE, checked out from FR at the same garment prices.
+  'other-country': (target: Target) =>
+    generatedFixture(target, 2, 0, 1, { units: [3033n, 3034n], quantities: [2, 1], country: 'FR' }),
+  'other-country-32-signed-168-ordinary': (target: Target) => generatedFixture(target, 32, 168, 1, { country: 'FR' }),
 } as const;
 
 export async function generateFixtures(checkOnly = false): Promise<void> {

@@ -277,14 +277,6 @@ export function waitFor(ms: number, signal?: AbortSignal): Promise<void> {
 }
 /** All transient cart-read retries of one read or one application together wait at most this long. */
 const READ_RETRY_BUDGET_MS = 12_000;
-type ApplyOptions = {
-  expectedFingerprint: string;
-  repair?: boolean;
-  removal?: boolean;
-  signal?: AbortSignal;
-  /** Asked right before the first write; `false` leaves the cart as it is. From then on the writes run to their end. */
-  startWriting?: () => boolean;
-};
 export function createAjaxCartAdapter({
   root,
   fetchImpl = fetch,
@@ -428,7 +420,12 @@ export function createAjaxCartAdapter({
   }
   async function applyUnlocked(
     buckets: CartBucket[],
-    { expectedFingerprint, repair = false, removal = false, signal, startWriting }: ApplyOptions,
+    {
+      expectedFingerprint,
+      repair = false,
+      removal = false,
+      signal,
+    }: { expectedFingerprint: string; repair?: boolean; removal?: boolean; signal?: AbortSignal },
   ): Promise<CartApplication> {
     if (applying) return { status: 'review_required', cart: null, reason: 'busy' };
     // Validate the captured vector before dispatch.
@@ -551,7 +548,6 @@ export function createAjaxCartAdapter({
           ...(prior || abandoned.length ? { recovery: 'late_effects_possible' as const } : {}),
         };
       }
-      if (startWriting?.() === false) return { status: 'review_required', cart: current, reason: 'busy' };
       saveIntent(pending); // Closed digest-only intent is durable before any mutation.
       const own = pending;
       // Add before remove (#339): a refused or interrupted add never costs the buyer the lines they had.
@@ -850,7 +846,10 @@ export function createAjaxCartAdapter({
       applying = false;
     }
   }
-  async function apply(buckets: CartBucket[], options: ApplyOptions): Promise<CartApplication> {
+  async function apply(
+    buckets: CartBucket[],
+    options: { expectedFingerprint: string; repair?: boolean; removal?: boolean; signal?: AbortSignal },
+  ): Promise<CartApplication> {
     // Lock acquisition is asynchronous too: capture reviewed input first.
     const captured = buckets.map((bucket) => ({
       variantId: bucket.variantId,
@@ -862,7 +861,7 @@ export function createAjaxCartAdapter({
     const removal = options.removal === true;
     return (
       (await lock.run(() =>
-        applyUnlocked(captured, { ...options, expectedFingerprint: fingerprint, repair, removal }),
+        applyUnlocked(captured, { expectedFingerprint: fingerprint, repair, removal, signal: options.signal }),
       )) ?? {
         status: 'review_required',
         cart: null,

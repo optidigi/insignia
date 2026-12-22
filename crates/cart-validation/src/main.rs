@@ -1,6 +1,6 @@
 use cart_authorization::{
     parse_decimal_minor, parse_gid_suffix, parse_public_config, parse_shop_local_day,
-    verify_lines_v3, CartLineV3, ExpectedContext, MAX_LINE_V3_CHARS,
+    verify_lines_v3, CartLineV3, ExpectedContext, Stage, MAX_LINE_V3_CHARS,
 };
 use shopify_function::prelude::*;
 use shopify_function::Result;
@@ -24,7 +24,7 @@ fn empty() -> schema::CartValidationsGenerateRunResult {
 fn review_message(language: &str) -> &'static str {
     match language {
         "NL" => "Je gepersonaliseerde artikelen moeten worden gecontroleerd voordat je afrekent. Ga terug naar je winkelwagen om ze bij te werken.",
-        "DE" => "Deine personalisierten Artikel müssen vor dem Bezahlen überprüft werden. Kehre zu deinem Warenkorb zurück, um sie zu aktualisieren.",
+        "DE" => "Ihre personalisierten Artikel müssen vor dem Bezahlen überprüft werden. Kehren Sie zu Ihrem Warenkorb zurück, um sie zu aktualisieren.",
         "FR" => "Vos articles personnalisés doivent être vérifiés avant le paiement. Revenez à votre panier pour les mettre à jour.",
         "ES" => "Debes revisar tus artículos personalizados antes de pagar. Vuelve a tu carrito para actualizarlos.",
         "IT" => "Devi controllare gli articoli personalizzati prima del pagamento. Torna al carrello per aggiornarli.",
@@ -36,7 +36,7 @@ fn review_message(language: &str) -> &'static str {
 fn required_message(language: &str) -> &'static str {
     match language {
         "NL" => "Je winkelwagen bevat een product dat gepersonaliseerd moet worden. Ga terug naar je winkelwagen, verwijder het en personaliseer het op de productpagina.",
-        "DE" => "Dein Warenkorb enthält ein Produkt, das personalisiert werden muss. Kehre zu deinem Warenkorb zurück, entferne es und personalisiere es auf der Produktseite.",
+        "DE" => "Ihr Warenkorb enthält ein Produkt, das personalisiert werden muss. Kehren Sie zu Ihrem Warenkorb zurück, entfernen Sie es und personalisieren Sie es auf der Produktseite.",
         "FR" => "Votre panier contient un produit qui doit être personnalisé. Revenez à votre panier, retirez-le et personnalisez-le sur la page du produit.",
         "ES" => "Tu carrito contiene un producto que se debe personalizar. Vuelve a tu carrito, elimínalo y personalízalo en la página del producto.",
         "IT" => "Il carrello contiene un prodotto che deve essere personalizzato. Torna al carrello, rimuovilo e personalizzalo nella pagina del prodotto.",
@@ -48,7 +48,7 @@ fn required_message(language: &str) -> &'static str {
 fn company_message(language: &str) -> &'static str {
     match language {
         "NL" => "Producten met personalisatie kun je niet voor een bedrijf kopen. Ga terug naar je winkelwagen en verwijder ze om af te rekenen.",
-        "DE" => "Produkte mit Personalisierung kannst du nicht für ein Unternehmen kaufen. Kehre zu deinem Warenkorb zurück und entferne sie, um zu bezahlen.",
+        "DE" => "Produkte mit Personalisierung können Sie nicht für ein Unternehmen kaufen. Kehren Sie zu Ihrem Warenkorb zurück und entfernen Sie sie, um zu bezahlen.",
         "FR" => "Les produits avec personnalisation ne peuvent pas être achetés pour une entreprise. Revenez à votre panier et retirez-les pour passer au paiement.",
         "ES" => "Los productos con personalización no se pueden comprar para una empresa. Vuelve a tu carrito y elimínalos para pagar.",
         "IT" => "I prodotti con personalizzazione non si possono acquistare per un'azienda. Torna al carrello e rimuovili per procedere al pagamento.",
@@ -123,6 +123,8 @@ fn cart_validations_generate_run(
     let Ok(today) = parse_shop_local_day(input.shop().local_time().date()) else {
         return Ok(reject());
     };
+    // Only a set without base prices (flags = 0) is bound to its Market. `localization.market` is deprecated: stop
+    // querying it when no such set can be in a cart any more.
     let Ok(market) = parse_gid_suffix(input.localization().market().id(), "Market") else {
         return Ok(reject());
     };
@@ -235,11 +237,13 @@ fn cart_validations_generate_run(
         allow_no_market: config.allow_no_market,
         keys: &config.keys,
     };
-    Ok(if verify_lines_v3(&lines, &expected, true).is_ok() {
-        empty()
-    } else {
-        reject()
-    })
+    Ok(
+        if verify_lines_v3(&lines, &expected, Stage::Validation).is_ok() {
+            empty()
+        } else {
+            reject()
+        },
+    )
 }
 
 fn main() {
@@ -382,7 +386,7 @@ mod tests {
             bad["cart"]["lines"][1]["line"]["value"] = String::from_utf8(bytes).unwrap().into();
             cases.push(("forged proof", bad));
             let mut bad = input.clone();
-            bad["cart"]["lines"][0]["line"]["value"] = "A".repeat(473).into();
+            bad["cart"]["lines"][0]["line"]["value"] = "A".repeat(MAX_LINE_V3_CHARS + 1).into();
             cases.push(("oversized carrier", bad));
             let mut bad = input.clone();
             bad["cart"]["lines"][0]["line"] = Value::Null;
@@ -414,6 +418,46 @@ mod tests {
                 assert!(!accepted(bad), "{label} at {step}");
             }
         }
+    }
+
+    /// A set with base prices checks out in another country at its signed unit prices, and at nothing else.
+    #[test]
+    fn another_country_checks_out_only_at_the_signed_unit_prices() {
+        for step in checkout_steps() {
+            let mut input = named("other-country");
+            input["buyerJourney"]["step"] = step.into();
+            assert_ne!(input["localization"]["country"]["isoCode"], "DE");
+            assert!(accepted(input.clone()), "{step}");
+            let subtotals = |amounts: [&str; 2]| {
+                let mut x = input.clone();
+                for (line, amount) in amounts.into_iter().enumerate() {
+                    x["cart"]["lines"][line]["cost"]["subtotalAmount"]["amount"] = amount.into();
+                }
+                x
+            };
+            // Quantities are 2 and 1 at 30.33 and 30.34; the garments cost 25.00 each when Transform did not run.
+            for (label, amounts) in [
+                ("Transform did not run", ["50.00", "25.00"]),
+                ("one line without its surcharge", ["60.66", "25.00"]),
+                ("above the signed unit", ["60.68", "30.34"]),
+                ("no whole unit", ["60.67", "30.34"]),
+                ("below the currency's minor unit", ["60.66", "30.341"]),
+            ] {
+                assert!(!accepted(subtotals(amounts)), "{label} at {step}");
+            }
+            let mut currency = input.clone();
+            for line in currency["cart"]["lines"].as_array_mut().unwrap() {
+                line["cost"]["subtotalAmount"]["currencyCode"] = "USD".into();
+            }
+            assert!(!accepted(currency), "currency at {step}");
+            let mut expired = input.clone();
+            expired["shop"]["localTime"]["date"] = "2026-12-18".into();
+            assert!(!accepted(expired), "expired D+3 at {step}");
+        }
+        let mut company = named("other-country");
+        company["cart"]["buyerIdentity"] =
+            json!({"purchasingCompany": {"__typename": "PurchasingCompany"}});
+        assert!(!accepted(company));
     }
 
     /// Checkout may split one signed line into parts with the identical carrier, e.g. a "Buy X get Y"
@@ -530,7 +574,7 @@ mod tests {
         for (code, start) in [
             ("EN", "Your customized items need review"),
             ("NL", "Je gepersonaliseerde artikelen"),
-            ("DE", "Deine personalisierten Artikel"),
+            ("DE", "Ihre personalisierten Artikel"),
             ("FR", "Vos articles personnalisés"),
             ("ES", "Debes revisar tus artículos"),
             ("IT", "Devi controllare gli articoli"),
@@ -561,7 +605,7 @@ mod tests {
                     "Your cart contains a product that has to be customized.",
                 ),
                 ("NL", "Je winkelwagen bevat een product"),
-                ("DE", "Dein Warenkorb enthält ein Produkt"),
+                ("DE", "Ihr Warenkorb enthält ein Produkt"),
                 ("FR", "Votre panier contient un produit"),
                 ("ES", "Tu carrito contiene un producto"),
                 ("IT", "Il carrello contiene un prodotto"),
@@ -735,6 +779,7 @@ mod tests {
             ("10-signed-190-ordinary", true),
             ("32-signed-168-ordinary", true),
             ("33-signed-0-ordinary", false),
+            ("other-country-32-signed-168-ordinary", true),
         ] {
             assert_eq!(accepted(named(name)), should_accept, "{name}");
         }

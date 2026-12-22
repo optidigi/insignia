@@ -207,7 +207,8 @@ export type QuoteIssuanceWindow = {
   shopTimezone: string;
 };
 
-/** Where a set is valid: both Functions refuse its lines in another country or Market. */
+/** Where the prices of a set were read. In another country or Market both Functions refuse a set without signed base
+ * prices; one with them passes there only while every garment costs the same (docs/architecture/CART-LINE-V3.md). */
 export type QuoteContext = { country: string; marketId: string };
 export const marketContext = ({ country, marketId }: QuoteContext) => `${country}:${marketId}`;
 
@@ -737,8 +738,8 @@ async function prepareValidatedQuote(
     throw new Error('mixed presentment currency');
   if (revisions.some((revision) => revision.config.shopCurrency !== shop.currency))
     throw new Error('published shop currency mismatch');
-  // The base prices are Shopify's for the request's country. Country and Market are signed as claimed: both
-  // Functions refuse a cart whose own country, Market or currency differs.
+  // The base prices are Shopify's for the request's country. Country and Market are signed as claimed: checkout refuses
+  // a cart in another currency, and one in another country unless its garments cost the same signed base prices there.
   const currencies = { shopCurrency: shop.currency, presentment, marketId };
   assertSupportedCurrency(currencies);
   const fx = await surchargeConversion(

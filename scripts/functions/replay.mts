@@ -141,6 +141,15 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
   check('10-plus-190', fixture(target, '10-signed-190-ordinary'), transform ? 10 : 0);
   check('32-plus-168', fixture(target, '32-signed-168-ordinary'), transform ? 32 : 0);
   check('33-over-cap-rejected', other, rejected);
+  // Signed with base prices in another country: the signed price only while every garment costs its signed base there.
+  const elsewhere = fixture(target, 'other-country');
+  check('other-country', elsewhere, transform ? 2 : 0, transform ? ['30.33', '30.34'] : undefined);
+  const otherPrice = structuredClone(elsewhere),
+    { cost } = required(otherPrice.cart.lines[1]);
+  if (transform) cost.amountPerQuantity.amount = '25.01';
+  else required(cost.subtotalAmount).amount = '25.01';
+  check('other-country-other-garment-price', otherPrice, rejected);
+  check('other-country-32-plus-168', fixture(target, 'other-country-32-signed-168-ordinary'), transform ? 32 : 0);
   check(
     '10000-physical-units',
     fixture(target, '10k-physical'),

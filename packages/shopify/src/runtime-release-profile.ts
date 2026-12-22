@@ -36,6 +36,9 @@ interface ReleaseProfileEntry {
   readonly app: ShopifyAppIdentity;
   /** Whether the worker may admit purchases made under this release. Required, so every new profile decides it. */
   readonly admitsPurchases: boolean;
+  /** Whether its Functions read signed base prices (header flag 1, docs/architecture/CART-LINE-V3.md), so the server
+   * may sign them. Older Functions refuse such a cart. */
+  readonly signsBasePrices: boolean;
 }
 /** The running and the rollback release of each environment. Older images carry their own list. To register a release,
  * follow deployment/release-verifier/README.md, "Adding a release profile". */
@@ -46,6 +49,7 @@ const entries = [
     functionsSourceCommit: '75db1b4c1a9113fc1d3f9576a7b45ab598997bc2',
     app: SHOPIFY_APPS.production,
     admitsPurchases: true,
+    signsBasePrices: false,
   },
   {
     name: 'prod-staging14-826bef01-20261221',
@@ -53,6 +57,7 @@ const entries = [
     functionsSourceCommit: '75db1b4c1a9113fc1d3f9576a7b45ab598997bc2',
     app: SHOPIFY_APPS.production,
     admitsPurchases: true,
+    signsBasePrices: false,
   },
   {
     name: 'staging-insignia-staging-17-4d16bfb6',
@@ -60,6 +65,7 @@ const entries = [
     functionsSourceCommit: '4d16bfb64c5e5d8bc631653049c20f490f73d739',
     app: SHOPIFY_APPS.staging,
     admitsPurchases: true,
+    signsBasePrices: false,
   },
   {
     name: 'staging-insignia-staging-16-d316265f',
@@ -67,6 +73,7 @@ const entries = [
     functionsSourceCommit: '353d1b8e48b6f2fb778823703505baee4474a4f3',
     app: SHOPIFY_APPS.staging,
     admitsPurchases: true,
+    signsBasePrices: false,
   },
 ] as const satisfies readonly ReleaseProfileEntry[];
 export type RuntimeReleaseProfileName = (typeof entries)[number]['name'];

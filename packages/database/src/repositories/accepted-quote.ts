@@ -1,11 +1,13 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { BuyerRejectedError, type QuotePersistenceDeadline } from '@insignia/application';
 import {
+  BASE_PRICE_FLAG_V3,
   checkCompleteSet,
   decodeEnvelope,
   decodeLineCarrierV3,
   decodeMemberCarrier,
   decodePrefixV3,
+  linearLineRecordsV3,
   lineCarrierIncludedV3,
   verifyLineSetV3,
   wholeQuoteSignBytes,
@@ -59,17 +61,7 @@ type StoredResult = {
     recognizedPolicyId: string;
     trial: boolean;
     qualifyingUsageDisposition: string;
-    economics: {
-      customizedQuantity: number;
-      totalMinor: string;
-      lines: readonly {
-        lineIndex: number;
-        variantId: string;
-        quantity: number;
-        unitPriceMinor: string;
-        lineTotalMinor: string;
-      }[];
-    };
+    economics: Parameters<typeof linearLineRecordsV3>[0] & { customizedQuantity: number; totalMinor: string };
   };
   authorization: {
     setId: string;
@@ -221,6 +213,7 @@ export function validateAuthorizationMetadata(value: StoredResult): void {
     throw new Error('persisted authorization header does not match immutable quote');
   if (authorization.members.length !== header.count)
     throw new Error('persisted authorization member does not match immutable quote');
+  const priced = header.flags === BASE_PRICE_FLAG_V3 ? linearLineRecordsV3(quote.economics, true) : [];
   for (const [index, { lineIndex, carrier }] of authorization.members.entries()) {
     if (lineIndex !== index) throw new Error('authorization member order mismatch');
     const decoded = decodeLineCarrierV3(carrier);
@@ -231,6 +224,7 @@ export function validateAuthorizationMetadata(value: StoredResult): void {
       decoded.record.index !== index ||
       decoded.record.variantId !== line.variantId ||
       decoded.record.unitMinor !== line.unitPriceMinor ||
+      decoded.record.baseMinor !== priced[index]?.baseMinor ||
       !lineCarrierIncludedV3(decoded)
     )
       throw new Error('persisted authorization member does not match immutable quote');

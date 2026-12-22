@@ -51,7 +51,7 @@ const context = {
   marketId: '42',
   validThroughDay: 20802,
 };
-const specs: { name: string; ordinaryLines: number; variants: string[]; units: string[] }[] = [
+const specs: { name: string; ordinaryLines: number; variants: string[]; units: string[]; bases?: string[] }[] = [
   { name: 'one_line', ordinaryLines: 0, variants: ['101'], units: ['1999'] },
   { name: 'two_lines', ordinaryLines: 0, variants: ['9007199254740993', '9007199254740994'], units: ['3033', '3034'] },
   // Two designs on one variant are two records with different indices.
@@ -79,6 +79,23 @@ const specs: { name: string; ordinaryLines: number; variants: string[]; units: s
     variants: Array.from({ length: 32 }, (_, i) => String(200 + i)),
     units: Array.from({ length: 32 }, (_, i) => String(2000 + i)),
   },
+  // flags = 1: each record also signs the garment's own unit price.
+  { name: 'base_one_line', ordinaryLines: 0, variants: ['101'], units: ['1999'], bases: ['1500'] },
+  {
+    // A free customization (unit = base), a free garment and a discount below the garment price.
+    name: 'base_five_lines',
+    ordinaryLines: 0,
+    variants: ['501', '502', '503', '504', '505'],
+    units: ['100', '200', '300', '400', '9223372036854775807'],
+    bases: ['100', '0', '250', '450', '18446744073709551615'],
+  },
+  {
+    name: 'base_thirty_two_plus_168',
+    ordinaryLines: 168,
+    variants: Array.from({ length: 32 }, (_, i) => String(200 + i)),
+    units: Array.from({ length: 32 }, (_, i) => String(2000 + i)),
+    bases: Array.from({ length: 32 }, (_, i) => String(1500 + i)),
+  },
 ];
 type VectorCase = {
   name: string;
@@ -100,6 +117,7 @@ for (const [i, spec] of specs.entries()) {
     index,
     variantId,
     unitMinor: must(spec.units[index]),
+    ...(spec.bases && { baseMinor: must(spec.bases[index]) }),
   }));
   const claims: HeaderV3Claims = {
     ...context,
@@ -157,6 +175,15 @@ encodeRecordV3(must(five.records[2])).copy(swappedRecord, tailStart);
 const paddingClaim = raw(must(five.carriers[4]));
 paddingClaim[tailStart] = 5; // n=5 has padding slots 5..7.
 const otherSet = must(cases.find((c) => c.name === 'three_lines_shared_variant'));
+const withBase = must(cases.find((c) => c.name === 'base_five_lines'));
+const oneWithBase = must(cases.find((c) => c.name === 'base_one_line'));
+/** The flag flipped and re-signed with the real key, with a record rebuilt to the length the new flag asks for. */
+function reflagged(c: VectorCase, index: number, flags: number): string {
+  const b = raw(resigned(c, index, (h) => (h[5] = flags)));
+  const recordEnd = tailStart + must(c.recordHex[index]).length / 2;
+  const record = Buffer.concat([b.subarray(tailStart, recordEnd), Buffer.alloc(8)]).subarray(0, flags ? 25 : 17);
+  return enc(Buffer.concat([b.subarray(0, tailStart), record, b.subarray(recordEnd)]));
+}
 const negatives = [
   {
     name: 'forged_proof_sibling',
@@ -261,8 +288,9 @@ const negatives = [
     ],
   },
   {
+    // flags fixes the record length: a record of the other kind never fits, and rebuilt to fit it is not in the tree.
     name: 'resigned_flags',
-    rust: 'Header',
+    rust: 'MixedSet',
     lines: [
       line(
         five,
@@ -271,6 +299,59 @@ const negatives = [
       ),
     ],
   },
+  {
+    name: 'resigned_unknown_flags',
+    rust: 'Header',
+    lines: [
+      line(
+        five,
+        0,
+        resigned(five, 0, (h) => (h[5] = 2)),
+      ),
+    ],
+  },
+  {
+    name: 'flag_cleared_on_base_records',
+    rust: 'MixedSet',
+    lines: [
+      line(
+        withBase,
+        0,
+        resigned(withBase, 0, (h) => (h[5] = 0)),
+      ),
+    ],
+  },
+  { name: 'flag_set_and_record_padded', rust: 'Proof', lines: [line(five, 1, reflagged(five, 1, 1))] },
+  { name: 'flag_cleared_and_record_cut', rust: 'Proof', lines: [line(withBase, 1, reflagged(withBase, 1, 0))] },
+  {
+    // One line: the record is the whole tree, so only its hash and the signature bind the flag.
+    name: 'flag_cleared_and_record_cut_one_line',
+    rust: 'Proof',
+    lines: [line(oneWithBase, 0, reflagged(oneWithBase, 0, 0))],
+  },
+  {
+    name: 'flag_flipped_unsigned',
+    rust: 'MixedSet',
+    lines: [line(withBase, 0, mutate(must(withBase.carriers[0]), 5))],
+  },
+  {
+    name: 'unknown_flag_beside_base',
+    rust: 'Header',
+    lines: [
+      line(
+        withBase,
+        0,
+        resigned(withBase, 0, (h) => (h[5] = 3)),
+      ),
+    ],
+  },
+  {
+    name: 'forged_base_in_record',
+    rust: 'Proof',
+    lines: [line(withBase, 2, mutate(must(withBase.carriers[2]), tailStart + 24))],
+  },
+  { name: 'mixed_flags', rust: 'MixedSet', lines: [line(five, 0), line(withBase, 1)] },
+  { name: 'mixed_flags_base_first', rust: 'MixedSet', lines: [line(withBase, 0), line(five, 1)] },
   {
     name: 'resigned_reserved',
     rust: 'Header',
@@ -498,6 +579,82 @@ const splits = [
   },
 ];
 
+// Another country in the signed currency. `transform` and `validation` say whether each Function accepts the cart.
+// Transform observes the garment's own price there, Validation the price Transform left on the line. A set without a
+// base price (flags = 0) stays bound to its signed country and Market.
+const priced = (c: VectorCase, index: number, garment: string, charged = must(c.records[index]).unitMinor) => {
+  const { observedUnitMinor: _, ...rest } = line(c, index);
+  return { ...rest, garmentUnitMinor: garment, chargedUnitMinor: charged };
+};
+const base = (c: VectorCase, index: number) => must(must(c.records[index]).baseMinor);
+const elsewhere = { country: 'FR', marketId: '43' };
+const signedPlace = { country: context.country, marketId: context.marketId };
+const allWithBase = withBase.records.map((r) => priced(withBase, r.index, base(withBase, r.index)));
+const countries = [
+  { name: 'same_base', ...elsewhere, transform: true, validation: true, lines: allWithBase },
+  {
+    name: 'same_base_other_market_only',
+    ...signedPlace,
+    marketId: '43',
+    transform: true,
+    validation: true,
+    lines: allWithBase,
+  },
+  {
+    name: 'one_other_base',
+    ...elsewhere,
+    transform: false,
+    validation: false,
+    // Transform refused, so every line still costs the garment's own price.
+    lines: [priced(withBase, 1, '0', '0'), priced(withBase, 2, '251', '251')],
+  },
+  {
+    name: 'changed_base_in_signed_country',
+    ...signedPlace,
+    transform: true,
+    validation: true,
+    lines: [priced(withBase, 2, '275')],
+  },
+  {
+    // No surcharge: the garment's own price is the signed price, so nothing is lost when Transform did not run.
+    name: 'free_customization_without_transform',
+    ...elsewhere,
+    transform: true,
+    validation: true,
+    lines: [priced(withBase, 0, '100', '100')],
+  },
+  {
+    // The garment there happens to cost the signed unit price. The buyer pays exactly the signed amount.
+    name: 'other_base_equals_signed_unit',
+    ...elsewhere,
+    transform: false,
+    validation: true,
+    lines: [priced(withBase, 2, '300', '300')],
+  },
+  {
+    name: 'coincidence_beside_an_ordinary_difference',
+    ...elsewhere,
+    transform: false,
+    validation: false,
+    lines: [priced(withBase, 2, '300', '300'), priced(withBase, 3, '450', '450')],
+  },
+  {
+    name: 'plain_records_other_country',
+    ...elsewhere,
+    transform: false,
+    validation: false,
+    lines: [priced(five, 0, '100')],
+  },
+  {
+    name: 'plain_records_other_market',
+    ...signedPlace,
+    marketId: '43',
+    transform: false,
+    validation: false,
+    lines: [priced(five, 0, '100')],
+  },
+];
+
 const hashes = {
   domainHex: DOMAIN_V3.toString('hex'),
   leafLabelHex: LEAF_LABEL_V3.toString('hex'),
@@ -512,6 +669,7 @@ const vector = {
   cases,
   negatives,
   splits,
+  countries,
 };
 const serialized = `${JSON.stringify(vector, null, 2)}\n`;
 const target = new URL('cart-line-v3.json', import.meta.url);

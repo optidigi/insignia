@@ -44,13 +44,13 @@ type EconomicsInput = Omit<Economics, 'lines'> & {
   lines: readonly (Economics['lines'][number] & { canonicalIdentity?: string })[];
 };
 /** Cart-line v3 signs a per-unit price that holds at any quantity; non-linear economics are refused. */
-function lineRecordsFor(economics: EconomicsInput): LineRecordV3[] {
+function lineRecordsFor(economics: EconomicsInput, signsBasePrices: boolean): LineRecordV3[] {
   // Proposal economics carry the raw design identity, accepted economics its digest: either separates designs.
   const lines = economics.lines.map((line) => ({
     ...line,
     canonicalIdentitySha256: line.canonicalIdentitySha256 ?? line.canonicalIdentity,
   }));
-  return linearLineRecordsV3({ groups: economics.groups, lines }).map((record) => ({
+  return linearLineRecordsV3({ groups: economics.groups, lines }, signsBasePrices).map((record) => ({
     ...record,
     variantId: numericShopifyId(record.variantId),
   }));
@@ -69,6 +69,8 @@ export function createQuoteAuthorityPorts(input: {
   /** Current verified resource authority; bind per request, never from quote JSON or a shared cache. */
   artworkAuthority?: ArtworkScope;
   signing: { keyId: number; signer: AuthorizationSigner };
+  /** The active release profile's `signsBasePrices`: whether checkout reads each garment's own signed price. */
+  signsBasePrices: boolean;
   readiness: QuoteAuthorityPorts['readiness'];
   clock?: () => Date;
   ids?: { quoteId(): string; setId(): string };
@@ -173,7 +175,7 @@ export function createQuoteAuthorityPorts(input: {
     readiness: input.readiness,
     authorization: {
       admit({ economics, capacity }) {
-        lineRecordsFor(economics);
+        lineRecordsFor(economics, input.signsBasePrices);
         const result = admitCandidate(
           economics.lines.map((line) => ({ index: line.lineIndex, quantity: line.quantity })),
           { ordinaryLineHint: capacity.ordinaryLineCount },
@@ -190,7 +192,7 @@ export function createQuoteAuthorityPorts(input: {
           throw new Error('cart input availability estimate exceeds candidate reference');
       },
       async issue({ quote, window, context = quote }) {
-        const records = lineRecordsFor(quote.economics);
+        const records = lineRecordsFor(quote.economics, input.signsBasePrices);
         const setId = ids.setId();
         const validThroughDay = window?.validThroughDay ?? quote.validThroughDay;
         const claims: HeaderV3Claims = {

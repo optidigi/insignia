@@ -15,7 +15,11 @@ export type FunctionLine = Record<string, unknown> & {
   line: Attribute;
   /** A leftover `_insignia_member_v2` property; any value makes the cart need review. */
   legacy: Attribute;
-  cost: { amountPerQuantity: { currencyCode: string }; subtotalAmount?: { currencyCode: string; amount?: string } };
+  cost: {
+    /** Transform also queries `amount`: the garment's own unit price in the buyer's country. */
+    amountPerQuantity: { currencyCode: string; amount?: string };
+    subtotalAmount?: { currencyCode: string; amount?: string };
+  };
   sellingPlanAllocation: null | { sellingPlan: { id: string } };
   merchandise: { __typename: string; id: string; product: { id: string; policy: Attribute; registration: Attribute } };
 };

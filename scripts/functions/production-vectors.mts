@@ -65,6 +65,7 @@ export function makeInput(target: Target, entry: ReplayCase): FunctionInput {
     line.cost.subtotalAmount ??= { currencyCode: header.currency };
     line.cost.amountPerQuantity.currencyCode = header.currency;
     if (target === 'validation') line.cost.subtotalAmount.amount = money(BigInt(quantity) * BigInt(record.unitMinor));
+    else line.cost.amountPerQuantity.amount = money(record.baseMinor ?? '1');
     line.cost.subtotalAmount.currencyCode = header.currency;
     input.cart.lines.push(line);
   }
@@ -217,16 +218,19 @@ export function productionVectors(runner: string) {
       reordered.cart.lines.reverse();
       replay(target, `${entry.name}-reordered`, reordered, target === 'transform' ? count : 0, entry);
       const alterations: Record<string, (input: FunctionInput) => void> = {
-        country: (input) => {
-          input.localization.country.isoCode = entry.header.country === 'US' ? 'DE' : 'US';
-        },
-        market: (input) => {
-          input.localization.market.id = 'gid://shopify/Market/43';
-        },
+        // Another country or Market refuses only a set without base prices; `countries` below covers the others.
+        ...(entry.header.flags === 0 && {
+          country: (input) => {
+            input.localization.country.isoCode = entry.header.country === 'US' ? 'DE' : 'US';
+          },
+          market: (input) => {
+            input.localization.market.id = 'gid://shopify/Market/43';
+          },
+        }),
         currency: (input) => {
           const cost = required(input.cart.lines[0]).cost,
             currency = entry.header.currency === 'USD' ? 'EUR' : 'USD';
-          if (target === 'transform') cost.amountPerQuantity = { currencyCode: currency };
+          if (target === 'transform') cost.amountPerQuantity.currencyCode = currency;
           else required(cost.subtotalAmount).currencyCode = currency;
         },
         generation: (input) => {
@@ -331,6 +335,30 @@ export function productionVectors(runner: string) {
         target === 'transform' ? (priced ? split.lines.length : 0) : priced ? 0 : 1,
         priced ? entry : undefined,
       );
+    }
+  // Another country in the signed currency: Transform sees the garment's own price there, Validation the charged one.
+  for (const target of TARGETS)
+    for (const country of vectors.countries) {
+      const entry: ReplayCase = required(
+        vectors.cases.find((c) => c.prefix === required(country.lines[0]).carrier.slice(0, PREFIX_V3_CHARS)),
+      );
+      const input = makeInput(target, entry),
+        model = required(input.cart.lines[0]);
+      input.localization.country.isoCode = country.country;
+      input.localization.market.id = `gid://shopify/Market/${country.marketId}`;
+      input.cart.lines = country.lines.map((line, index) => {
+        const next = structuredClone(model);
+        next.id = `gid://shopify/CartLine/${index + 1}`;
+        next.quantity = 1;
+        next.line = { value: line.carrier };
+        next.merchandise.id = `gid://shopify/ProductVariant/${line.variantId}`;
+        if (target === 'validation') required(next.cost.subtotalAmount).amount = money(line.chargedUnitMinor);
+        else next.cost.amountPerQuantity.amount = money(line.garmentUnitMinor);
+        return next;
+      });
+      const refused = target === 'transform' ? 0 : 1,
+        accepted = target === 'transform' ? country.lines.length : 0;
+      replay(target, `country-${country.name}`, input, country[target] ? accepted : refused, entry);
     }
   const manifest = {
     version: 1,

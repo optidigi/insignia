@@ -6,7 +6,7 @@ query CartTransformRunInput {
       quantity
       line: attribute(key: "_insignia_line_v3") { value }
       legacy: attribute(key: "_insignia_member_v2") { value }
-      cost { amountPerQuantity { currencyCode } }
+      cost { amountPerQuantity { amount currencyCode } }
       sellingPlanAllocation { sellingPlan { id } }
       merchandise {
         __typename
