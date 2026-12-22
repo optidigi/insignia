@@ -233,7 +233,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
       await db.destroy();
     }
   });
-  it('fences unfinished inspections after a generation change and permits erasure without reactivation', async () => {
+  it('fences unfinished inspections after a generation change and erases them without reactivation', async () => {
     const db = await openTestDatabase();
     const core = createDurableCore(pool);
     try {
@@ -249,6 +249,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
       expect(await store.settle(input.assetId, claimId, now)).toBe(false);
       expect(await store.markDeleting(input.assetId, now)).toBeNull();
       const later = new Date(+now + 60001);
+      // The end of an installation by itself deletes nothing; the worker marks what no order needs.
+      expect(await store.markDeleting(input.assetId, later)).toBeNull();
+      await core.purchases.cleanupDue(1000);
       expect((await store.markDeleting(input.assetId, later))?.state).toBe('DELETING');
       await store.finishDeleting(input.assetId, later);
       expect(await store.selectExpired(100, later)).not.toContainEqual(

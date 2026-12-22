@@ -222,17 +222,19 @@ export async function captureSnapshot({
   };
 }
 
+// The files of an uninstalled shop stay in the backup until its order data must be erased.
+const ended =
+  '(a.shop_id,a.installation_generation) IN (SELECT shop_id,installation_generation FROM public.order_data_ended)';
+
 export async function databaseSnapshot(client: SnapshotDatabase) {
   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
   try {
     const artwork = (
-      await client.query(
-        'SELECT a.*, EXISTS(SELECT 1 FROM public.shops s JOIN public.installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE s.shop_id=a.shop_id AND s.current_generation=a.installation_generation AND i.deactivated_at IS NULL) AS active FROM public.artwork_assets a ORDER BY a.asset_id',
-      )
+      await client.query(`SELECT a.*, NOT ${ended} AS active FROM public.artwork_assets a ORDER BY a.asset_id`)
     ).rows;
     const merchant = (
       await client.query(
-        `SELECT a.*, EXISTS(SELECT 1 FROM public.shops s JOIN public.installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE s.shop_id=a.shop_id AND s.current_generation=a.installation_generation AND i.deactivated_at IS NULL) AS active, (EXISTS(SELECT 1 FROM public.config_revision_preview_assets r WHERE r.asset_id=a.asset_id) OR EXISTS(SELECT 1 FROM public.product_configs c WHERE a.image_revision_id='upload_' || a.asset_id::text AND c.shop_id=a.shop_id AND c.external_product_id=a.product_id AND EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c.draft_value->'selectedSetup'->'product'->'images')='array' THEN c.draft_value->'selectedSetup'->'product'->'images' ELSE '[]'::jsonb END) image WHERE image->>'id'=a.image_revision_id))) AND EXISTS(SELECT 1 FROM public.shops s JOIN public.installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE s.shop_id=a.shop_id AND s.current_generation=a.installation_generation AND i.deactivated_at IS NULL) AS live_referenced FROM public.merchant_preview_assets a ORDER BY a.asset_id`,
+        `SELECT a.*, NOT ${ended} AS active, (EXISTS(SELECT 1 FROM public.config_revision_preview_assets r WHERE r.asset_id=a.asset_id) OR EXISTS(SELECT 1 FROM public.product_configs c WHERE a.image_revision_id='upload_' || a.asset_id::text AND c.shop_id=a.shop_id AND c.external_product_id=a.product_id AND EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c.draft_value->'selectedSetup'->'product'->'images')='array' THEN c.draft_value->'selectedSetup'->'product'->'images' ELSE '[]'::jsonb END) image WHERE image->>'id'=a.image_revision_id))) AND NOT ${ended} AS live_referenced FROM public.merchant_preview_assets a ORDER BY a.asset_id`,
       )
     ).rows;
     const deadlines = (

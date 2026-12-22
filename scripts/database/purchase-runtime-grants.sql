@@ -52,4 +52,6 @@ GRANT UPDATE(lease_owner,lease_until,next_attempt_at) ON public.inbox_messages T
 GRANT SELECT, INSERT, UPDATE ON public.purchase_order_labels TO insignia_queue_consume;
 GRANT SELECT(shop_id,order_id) ON public.customer_order_erasure_fences TO insignia_queue_consume;
 GRANT SELECT(shop_id,installation_generation) ON public.shop_privacy_fences TO insignia_queue_consume;
+-- Which installations' order data the shop may still read: identifiers only.
+GRANT SELECT ON public.order_data_readable TO insignia_queue_consume;
 COMMIT;

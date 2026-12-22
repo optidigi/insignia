@@ -56,6 +56,22 @@ been inactive for 48 hours (design:
 Customer/privacy cleanup and physical object deletion retain their existing
 isolated workers and deadlines.
 
+The uninstall ends all access at once, but the designs and artwork of orders are
+deleted later: when `shop/redact` arrives, or after 72 hours without a reinstall.
+Uploads that no order needs go at once. No operator step is needed. The worker's cleanup
+(every 30 seconds) clears and marks them; the artwork inspector then deletes the files.
+Which installations are due (identifiers only, read-only):
+
+```sql
+SELECT e.shop_id, e.installation_generation, count(*) AS designs
+FROM order_data_ended e JOIN purchase_design_payloads p USING (shop_id, installation_generation)
+WHERE p.erased_at IS NULL GROUP BY 1, 2;
+```
+
+Rows that stay longer than a few minutes mean that the worker's cleanup does not run; the
+deletion alert counts them too
+([rules](../../docs/architecture/shop-erasure-reinstalled-shops.md#order-data-between-uninstall-and-erasure-migration-96)).
+
 Generic callbacks cannot identify an installation. Their accounting freezes a
 trusted local generation ceiling and can record **generation-private cleanup
 staged** only after every generation through that ceiling is independently

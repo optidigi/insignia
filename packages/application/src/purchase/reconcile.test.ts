@@ -417,7 +417,7 @@ describe('verified purchase reconciliation', () => {
       }),
     );
   });
-  it('binds a prior-installation order and delayed payment under a currently authenticated reinstall without restoring private detail', async () => {
+  it('binds a prior-installation order and delayed payment under a currently authenticated reinstall, with the design while it is kept', async () => {
     const { order, ports, offer } = fixture();
     order.installationGeneration = '2';
     order.transactions = [{ ...required(order.transactions[0]), occurredAt: '2026-12-01T10:00:00.000Z' }];
@@ -428,7 +428,7 @@ describe('verified purchase reconciliation', () => {
       expect.objectContaining({
         exception: null,
         firstPaidAt: '2026-12-01T10:00:00.000Z',
-        bindings: [expect.objectContaining({ quote: offer.quote, designPayload: null })],
+        bindings: [expect.objectContaining({ quote: offer.quote, designPayload: offer.designPayload })],
       }),
     );
   });

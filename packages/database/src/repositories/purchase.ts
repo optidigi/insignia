@@ -21,6 +21,7 @@ import { type Kysely, sql } from 'kysely';
 import type { Database } from '../client/database.js';
 import { sha256CanonicalJson } from '../hash/canonical.js';
 import { isWholeQuoteV2 } from './accepted-quote.js';
+import { orderDataReadable } from './order-data.js';
 import { createPurchaseCursorRepository } from './purchase-cursors.js';
 import { createPurchaseListRepository } from './purchase-list.js';
 import { canonicalWebhookId, parseWebhookBody, WEBHOOK_ID_SOURCE_UNAVAILABLE } from './webhook-id.js';
@@ -125,6 +126,8 @@ export type PurchaseRecord = {
     erasedAt: string | null;
     /** When the installation that stored the design ended (uninstall); null while it is the current one. */
     installationEndedAt: string | null;
+    /** Whether a customer's own erasure request covers the order. */
+    erasedForCustomer: boolean;
   }[];
   observations: readonly {
     sourceUpdatedAt: string;
@@ -334,7 +337,8 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       expires_at: Date;
       erased_at: Date | null;
       installation_ended_at: Date | null;
-    }>`SELECT b.purchase_id::text,b.set_id::text,b.quote_id::text,b.economics,CASE WHEN p.expires_at>clock_timestamp() AND EXISTS(SELECT 1 FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE s.shop_id=p.shop_id AND s.current_generation=p.installation_generation AND i.deactivated_at IS NULL) THEN p.payload ELSE NULL END AS payload,p.expires_at,p.erased_at,g.deactivated_at AS installation_ended_at FROM purchase_bindings b JOIN purchase_design_payloads p USING(purchase_id,set_id) JOIN installation_generations g ON g.shop_id=p.shop_id AND g.generation=p.installation_generation WHERE b.purchase_id=ANY(${purchaseIds}::uuid[]) ORDER BY b.set_id`.execute(
+      erased_for_customer: boolean;
+    }>`SELECT b.purchase_id::text,b.set_id::text,b.quote_id::text,b.economics,CASE WHEN p.expires_at>clock_timestamp() AND ${orderDataReadable('p')} THEN p.payload ELSE NULL END AS payload,p.expires_at,p.erased_at,g.deactivated_at AS installation_ended_at,EXISTS(SELECT 1 FROM customer_order_erasure_fences f JOIN purchase_orders o ON o.shop_id=f.shop_id AND o.order_id=f.order_id WHERE o.purchase_id=b.purchase_id) AS erased_for_customer FROM purchase_bindings b JOIN purchase_design_payloads p USING(purchase_id,set_id) JOIN installation_generations g ON g.shop_id=p.shop_id AND g.generation=p.installation_generation WHERE b.purchase_id=ANY(${purchaseIds}::uuid[]) ORDER BY b.set_id`.execute(
       executor,
     );
     const lines = await sql<{
@@ -359,7 +363,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       asset_id: string | null;
       expires_at: Date | null;
       erased_at: Date | null;
-    }>`SELECT purchase_id::text,event_id::text,version,kind,CASE WHEN expires_at>clock_timestamp() AND EXISTS(SELECT 1 FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE s.shop_id=purchase_artwork_events.shop_id AND s.current_generation=purchase_artwork_events.installation_generation AND i.deactivated_at IS NULL) THEN group_index END AS group_index,CASE WHEN expires_at>clock_timestamp() AND EXISTS(SELECT 1 FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE s.shop_id=purchase_artwork_events.shop_id AND s.current_generation=purchase_artwork_events.installation_generation AND i.deactivated_at IS NULL) THEN placement_id END AS placement_id,CASE WHEN expires_at>clock_timestamp() AND EXISTS(SELECT 1 FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE s.shop_id=purchase_artwork_events.shop_id AND s.current_generation=purchase_artwork_events.installation_generation AND i.deactivated_at IS NULL) THEN asset_id::text END AS asset_id,expires_at,erased_at FROM purchase_artwork_events WHERE purchase_id=ANY(${purchaseIds}::uuid[]) ORDER BY version`.execute(
+    }>`SELECT purchase_id::text,event_id::text,version,kind,CASE WHEN readable THEN group_index END AS group_index,CASE WHEN readable THEN placement_id END AS placement_id,CASE WHEN readable THEN asset_id::text END AS asset_id,expires_at,erased_at FROM (SELECT e.*,e.expires_at>clock_timestamp() AND ${orderDataReadable('e')} AS readable FROM purchase_artwork_events e WHERE e.purchase_id=ANY(${purchaseIds}::uuid[])) event ORDER BY version`.execute(
       executor,
     );
     const bindingsById = groupPurchaseRows(bindings.rows);
@@ -387,6 +391,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
           payloadExpiresAt: b.expires_at.toISOString(),
           erasedAt: b.erased_at?.toISOString() ?? null,
           installationEndedAt: b.installation_ended_at?.toISOString() ?? null,
+          erasedForCustomer: b.erased_for_customer,
           lines: (linesById.get(id) ?? [])
             .filter((l) => l.set_id === b.set_id)
             .map((l) => ({
@@ -920,7 +925,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       const collectedAt = result.collected_at ?? result.created_at;
       const expiry = result.expires_at ?? result.retain_private_until;
       if (!collectedAt || !expiry) return null;
-      const retained = !!request && !result.erased_at && !result.deactivated_at && expiry > new Date();
+      const retained = !!request && !result.erased_at && expiry > new Date();
       const revisions: PurchaseDesignPayload['revisions'][number][] = [];
       if (retained)
         for (const revision of result.quote_value.effectiveRevisions) {

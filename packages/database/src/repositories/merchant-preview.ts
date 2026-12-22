@@ -23,7 +23,8 @@ type Row = {
 };
 const active = `EXISTS (SELECT 1 FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE s.shop_id=a.shop_id AND s.current_generation=a.installation_generation AND i.deactivated_at IS NULL)`;
 const referenced = `EXISTS (SELECT 1 FROM config_revision_preview_assets r WHERE r.asset_id=a.asset_id) OR EXISTS (SELECT 1 FROM public.merchant_preview_draft_references d WHERE d.asset_id=a.asset_id)`;
-const eligible = `a.state NOT IN ('WRITING','DELETED') AND (a.state IN ('RETIRED','DELETING') OR NOT (${active}) OR (a.abandon_at <= $1 AND NOT (${referenced})))`;
+// The photos of an ended installation are RETIRED by cleanup_purchase_payloads once no order uses them.
+const eligible = `a.state NOT IN ('WRITING','DELETED') AND (a.state IN ('RETIRED','DELETING') OR (a.abandon_at <= $1 AND NOT (${referenced})))`;
 const map = (r: Row): MerchantPreviewRecord => ({
   assetId: r.asset_id,
   shopId: r.shop_id,
@@ -109,7 +110,7 @@ export function createMerchantPreviewRepository(pool: Pool): MerchantPreviewStor
            AND r.shop_id=a.shop_id AND r.installation_generation=a.installation_generation
            AND r.product_id=a.product_id AND r.image_revision_id=a.image_revision_id
          WHERE r.shop_id=$1 AND r.installation_generation=$2 AND r.product_id=$3 AND r.revision_id=$4
-           AND a.state='USABLE' AND ${active}
+           AND a.state='USABLE' AND EXISTS (SELECT 1 FROM order_data_readable d WHERE d.shop_id=a.shop_id AND d.installation_generation=a.installation_generation)
          ORDER BY a.image_revision_id`,
         [scope.shopId, scope.installationGeneration, target.productId, target.revisionId],
       );
