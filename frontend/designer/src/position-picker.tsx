@@ -95,7 +95,7 @@ export function PositionPicker({ config, color, usedIds, initialView, onChoose }
                           <IconCheck size={19} />
                           <small>{t('customer:chrome.added')}</small>
                         </>
-                      ) : (
+                      ) : config.artworkOnly ? null : ( // Its prices are placeholders, not a shop's.
                         <>
                           {printPriceRange(p.id)[1] === 0
                             ? t('customer:chrome.included')

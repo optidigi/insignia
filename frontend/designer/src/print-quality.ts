@@ -16,15 +16,17 @@ export function mayPrintBlurry(pixels: Size | undefined, areaMm: Size | undefine
   return ppi < MIN_PRINT_PPI;
 }
 
-/** The names of the placements whose image may print blurry at the chosen size. */
+/** The placements whose image may print blurry at the chosen size. */
 export function blurryPlacements(
   prints: readonly Print[],
   artworks: readonly Artwork[],
   positionFor: (id: string) => Position,
-): { id: string; name: string }[] {
+): { id: string; name: string; artworkId: string | null }[] {
   return prints.flatMap((print) => {
     const pixels = artworks.find((artwork) => artwork.id === print.artworkId)?.pixels;
     const position = positionFor(print.id);
-    return mayPrintBlurry(pixels, position.printAreasMm?.[print.size]) ? [{ id: print.id, name: position.name }] : [];
+    return mayPrintBlurry(pixels, position.printAreasMm?.[print.size])
+      ? [{ id: print.id, name: position.name, artworkId: print.artworkId }]
+      : [];
   });
 }

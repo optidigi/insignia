@@ -22,7 +22,10 @@ const product = {
 };
 const design = {
   ...placedLogo,
-  initialArtworks: [{ ...placedLogo.initialArtworks[0], pixels: { width: 500, height: 500 } }],
+  initialArtworks: [
+    { ...placedLogo.initialArtworks[0], pixels: { width: 500, height: 500 } },
+    { ...placedLogo.initialArtworks[0], id: 'small', name: 'Small.png', pixels: { width: 60, height: 60 } },
+  ],
 };
 
 const heard = (ui: FrameLocator) =>
@@ -40,7 +43,7 @@ for (const engine of [chromium, firefox])
   const total={quantity:1,totalMinor:'1000',baseTotalMinor:'1000'};
   live.review({currency:'USD',exponent:2,totalMinor:'1000',customizedQuantity:1,currentGroupId:'g',groups:[{id:'g',label:'Shirt',...total}]},request);
   return{expiresAt:new Date(Date.now()+3600000).toISOString()}}};
- const live=createDesignerFrame({...${options},ports:{artwork:{},review,cart:{}},onClose(){}});
+ const live=createDesignerFrame({...${options},ports:{artwork:{renew:async(artwork)=>artwork},review,cart:{}},onClose(){}});
  </script></body></html>`;
     const { browser, origin } = await openShop(t, engine, html, await designerScripts());
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -76,6 +79,14 @@ for (const engine of [chromium, firefox])
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('ArrowUp');
     assert.deepEqual(await heard(ui), [], 'moving the image does not repeat it');
+
+    // Another image that is too small too reads the same, and is said again.
+    await ui.locator('.artwork-choice').click();
+    await ui.getByRole('button', { name: 'Small.png', exact: true }).click();
+    assert.deepEqual(await heard(ui), [`Chest: ${note}`]);
+    await ui.getByRole('button', { name: /10 cm/ }).click();
+    await ui.getByRole('button', { name: /20 cm/ }).click();
+    assert.deepEqual(await heard(ui), [], 'still too small at either size');
 
     await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
     await ui.getByRole('textbox', { name: 'White Small quantity' }).fill('1');

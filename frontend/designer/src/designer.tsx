@@ -2243,8 +2243,9 @@ function DesignerSession({
           </section>
         </main>
         <LiveMessage event={recovery} text={notice} />
-        {/* Only its own change is said: choosing another size that is still too large stays quiet. */}
+        {/* Said again for another image, not for another size that is still too large. */}
         <LiveMessage
+          event={blurry.map((placement) => placement.artworkId).join()}
           text={
             blurry.length
               ? t('customer:artwork.placementMessage', {
