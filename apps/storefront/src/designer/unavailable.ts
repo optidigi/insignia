@@ -1,6 +1,7 @@
 import type { DesignerQuoteReview } from '../../../../frontend/designer/src/quote-review';
 import { cartJournal } from '../buyer.ts';
 import { createAjaxCartAdapter } from '../cart.ts';
+import { leaveDesigner } from './back-entry.ts';
 import { createDesignerFrame } from './frame-host.ts';
 import { type createDesignerModal, prepareDesignerLanguage } from './modal';
 /**
@@ -76,7 +77,7 @@ export async function mountUnavailableDesigner(input: {
       destroy();
       // Focus returns to the cart entry, as on any close, in case the navigation is cancelled.
       input.onClose();
-      if (navigate) window.location.assign(`${input.cartRoot}cart`);
+      if (navigate) leaveDesigner(`${input.cartRoot}cart`);
       return;
     },
   });

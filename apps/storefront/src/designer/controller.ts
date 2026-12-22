@@ -1,5 +1,7 @@
+import type { ProductPageSelection } from '../../../../frontend/designer/src/model';
 import type { BuyerConfig, DesiredGroup } from '../buyer';
 import { cartReadRepair, createBuyerApi } from '../buyer';
+import { leaveDesigner } from './back-entry';
 import { createDesignerFrame } from './frame-host';
 import { desiredGroupKey, restorableDesign } from './group-key';
 import { createLiveDesignerPorts } from './live-ports';
@@ -31,8 +33,8 @@ export async function mountLiveDesigner(input: {
   onClose(): void;
   onError(): void;
   isCurrent(): boolean;
-  /** The product page's currently selected variant, read each time the Designer opens (#499). */
-  productPageVariant?(): string | undefined;
+  /** The variant and quantity chosen on the product page, read each time the Designer opens (#499). */
+  productPageSelection?(): ProductPageSelection | undefined;
   /** Shopify Liquid observations for the product page in this buyer's country. */
   unavailableVariantIds?: ReadonlySet<string>;
 }) {
@@ -58,7 +60,7 @@ export async function mountLiveDesigner(input: {
   let editable = false;
   const current = () => !destroyed && input.isCurrent();
   function openNativeCart() {
-    if (current()) window.location.assign(`${input.cartRoot}cart`);
+    if (current()) leaveDesigner(`${input.cartRoot}cart`);
   }
   function close() {
     active?.frame.hide();
@@ -253,7 +255,7 @@ export async function mountLiveDesigner(input: {
     const frame = createDesignerFrame({
       modal,
       initiallyHidden,
-      ...(input.productPageVariant ? { productPageVariant: input.productPageVariant } : {}),
+      ...(input.productPageSelection ? { productPageSelection: input.productPageSelection } : {}),
       ...(mapped ? { config: mapped.config } : {}),
       title: mapped ? source.title : undefined,
       onInitializationRetry: () => retryInitialization((signal) => show(group, reset, targetProduct, signal)),

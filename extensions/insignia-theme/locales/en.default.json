@@ -4,6 +4,7 @@
     "sold_out": "Sold out",
     "cart_review": {
       "label": "Review customized items",
+      "edit_label": "Edit customized items",
       "message": "Your customized items changed, so customization prices are not applied. Review them before checkout.",
       "renew_label": "Renew prices",
       "expired_message": "Your customization prices expired and are not applied. Renew them before checkout.",

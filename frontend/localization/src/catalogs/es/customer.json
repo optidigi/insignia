@@ -260,7 +260,7 @@
     "artworkExpired": "Tu archivo de diseño ha caducado. Sustitúyelo para continuar.",
     "positionInvalid": "La posición de tu diseño ya no está permitida. Edita tu diseño para continuar.",
     "productUnavailable": "Este producto ya no se puede personalizar. No hemos cambiado tu carrito.",
-    "unsupportedMarket": "La personalización no está disponible para tu país o moneda. No hemos cambiado tu carrito.",
+    "unsupportedMarket": "La personalización no está disponible para tu país o moneda. No hemos cambiado tu carrito. Prueba con otro país u otra moneda si esta tienda lo permite.",
     "countryRequired": "Elige tu país o región en la tienda y vuelve a abrir la personalización.",
     "entitlementDenied": "Esta tienda no puede aceptar personalizaciones en este momento. No hemos cambiado tu carrito.",
     "rateLimited": "Demasiadas solicitudes en este momento. Espera un momento y vuelve a intentarlo.",

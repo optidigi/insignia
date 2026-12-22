@@ -1,7 +1,7 @@
 import type { MerchantCustomerWordingView } from '@insignia/contracts';
 import { createCustomerTranslator } from '@insignia/ui-localization/customer';
 import type { ProductConfig } from '../../../../frontend/designer/src/config';
-import type { Artwork, Design, Print } from '../../../../frontend/designer/src/model';
+import type { Artwork, Design, Print, ProductPageSelection } from '../../../../frontend/designer/src/model';
 import { portFailure } from '../../../../frontend/designer/src/port-failure';
 import type { DesignerQuoteReview } from '../../../../frontend/designer/src/quote-review';
 import {
@@ -80,8 +80,8 @@ if (typeof document !== 'undefined') {
 
 export function createDesignerFrame(input: {
   modal?: ReturnType<typeof createDesignerModal>;
-  /** The product page's selected variant at the moment the Designer opens; a hint for a fresh design (#499). */
-  productPageVariant?(): string | undefined;
+  /** What the product page has selected at the moment the Designer opens; a fresh design starts with it (#499). */
+  productPageSelection?(): ProductPageSelection | undefined;
   config?: ProductConfig;
   initiallyHidden?: boolean;
   title?: string;
@@ -239,13 +239,13 @@ export function createDesignerFrame(input: {
   let applied: CartRequest | undefined;
   let completion: CartReceipt | undefined;
   function openMessage() {
-    let variantId: string | undefined;
+    let selection: ProductPageSelection | undefined;
     try {
-      variantId = input.productPageVariant?.();
+      selection = input.productPageSelection?.();
     } catch {
       /* A theme without a readable product form gives no hint. */
     }
-    return { keyboard: keyboardInput, ...(variantId ? { variantId } : {}) };
+    return { keyboard: keyboardInput, ...(selection ? { selection } : {}) };
   }
   function send(type: string, data: Record<string, unknown> = {}) {
     frame.contentWindow?.postMessage({ type, channel, ...data }, window.location.origin);

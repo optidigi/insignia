@@ -18,6 +18,7 @@ import {
   type DesignerState,
   designerReducer,
   hasDraftChanges,
+  hasStartingQuantities,
   hasUnappliedDraft,
   isProductionChoicesValid,
   productDesignEditRequiresConfirmation,
@@ -40,7 +41,7 @@ import {
   IconX,
 } from './legacy-icons';
 import { LiveMessage } from './live-message';
-import type { Artwork, ColorId, Design, Position, PositionId, Print, View } from './model';
+import type { Artwork, ColorId, Design, Position, PositionId, Print, ProductPageSelection, View } from './model';
 import { createProductModel, isValidQuantity } from './model';
 import { resolveOptionPresentation } from './option-presentation';
 import {
@@ -87,10 +88,10 @@ export interface DesignerProps {
    */
   entryFocusSignal?: { keyboard: boolean };
   /**
-   * The product page's selected variant when the Designer opens; each new object applies once. A fresh, untouched
-   * design starts on that variant's colour; sizes and quantities stay empty (#499).
+   * The product page's selected variant and quantity when the Designer opens; each new object applies once. A fresh,
+   * untouched design starts with them (#499).
    */
-  productVariantSignal?: { variantId: string };
+  productPageSelection?: ProductPageSelection | undefined;
   /** The host observed this design's cart line change outside the Designer; each new object applies once. */
   observedCartLine?: { design: Design };
   requiresCartReview?: boolean;
@@ -220,7 +221,7 @@ function DesignerSession({
   onPreviewFailure,
   requestCloseSignal,
   entryFocusSignal,
-  productVariantSignal,
+  productPageSelection,
   observedCartLine,
   initialPrints = [],
   initialArtworks = [],
@@ -479,18 +480,27 @@ function DesignerSession({
     // A pointer open must not pop the skip link over the header; Tab from the Designer still reaches it first.
     (entryFocusSignal.keyboard ? skipLinkRef.current : appRef.current)?.focus({ preventScroll: true });
   }, [entryFocusSignal, designerOpen]);
-  const hintedVariant = useRef<string | undefined>(undefined);
+  const hintedSelection = useRef<string | undefined>(undefined);
   const bareVariantId = (id: string) => id.replace(/^gid:\/\/shopify\/ProductVariant\//, '');
-  const productPageVariantId = productVariantSignal && bareVariantId(productVariantSignal.variantId);
+  const productPageVariantId = productPageSelection && bareVariantId(productPageSelection.variantId);
   const productPageCell = productPageVariantId
     ? config.variantMatrix?.find((cell) => bareVariantId(cell.variantId) === productPageVariantId)
     : undefined;
   useEffect(() => {
     // Only a new product-page choice: a colour picked in the Designer survives closing and reopening.
-    if (!productVariantSignal || productVariantSignal.variantId === hintedVariant.current) return;
-    hintedVariant.current = productVariantSignal.variantId;
-    if (productPageCell) dispatch({ type: 'product-page-color-hinted', color: productPageCell.rowId });
-  }, [productVariantSignal]);
+    if (!productPageSelection) return;
+    const { variantId, quantity } = productPageSelection;
+    const selection = `${variantId}:${quantity}`;
+    if (selection === hintedSelection.current) return;
+    hintedSelection.current = selection;
+    if (productPageCell)
+      dispatch({
+        type: 'product-page-selection-hinted',
+        color: productPageCell.rowId,
+        size: productPageCell.columnId,
+        quantity,
+      });
+  }, [productPageSelection]);
   const reviewIntent = designerIntentKey(workflow);
   const beforeQuantities = step === 0;
   const eagerReviewStarted = useRef(false);
@@ -505,8 +515,9 @@ function DesignerSession({
       const state = { ...workflowRef.current, step: 2 as const };
       if (!canCommitDesign(state)) return;
       // A multi-size matrix can involve many edits. Speculate once per visit,
-      // rather than consuming a draft/proposal slot on every typing pause.
-      eagerReviewStarted.current = true;
+      // rather than consuming a draft/proposal slot on every typing pause. The quantity from
+      // the product page is no edit yet: the buyer's own quantity still gets its speculation.
+      eagerReviewStarted.current = !hasStartingQuantities(state);
       void runtime.commit(true);
     }, 350);
     return () => {

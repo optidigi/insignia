@@ -2675,3 +2675,67 @@ test('a continued design keeps its draft and is not saved again until the buyer 
   runtime.reportDraft();
   assert.deepEqual(events.at(-1), 'reverted earlier');
 });
+
+test('a new design starts with the product page variant and quantity, which are no unsaved work', () => {
+  const matrix = [
+    { rowId: 'white', columnId: 's', variantId: '1', available: true },
+    { rowId: 'black', columnId: 's', variantId: '2', available: true },
+    { rowId: 'white', columnId: 'm', variantId: '3', available: true },
+    { rowId: 'black', columnId: 'm', variantId: '4', available: false },
+  ];
+  const input = {
+    rules: {
+      positions: [],
+      colorIds: ['white', 'black'],
+      sizeIds: ['s', 'm'],
+      availableSizes: { white: ['s', 'm'], black: ['s'] },
+      variantMatrix: matrix,
+      maxQuantity: 10,
+      deferablePositions: [],
+    },
+    view: 'front',
+    color: 'white',
+    prints: [],
+    active: 'front',
+    expanded: null,
+    artworks: [],
+    designerOpen: true,
+  };
+  const hint = (color: string, size: string, quantity: number) =>
+    ({ type: 'product-page-selection-hinted', color, size, quantity }) as const;
+  const started = designerReducer(createDesignerState(input), hint('black', 's', 3));
+  assert.deepEqual([started.color, started.colorRows, started.quantities], ['black', ['black'], { 'black:s': 3 }]);
+  assert.equal(designerReducer(started, { type: 'close-requested' }).open, false, 'nothing to ask about');
+
+  // The page's next choice is followed, within the Designer's limit; a variant that is not for sale stays at 0.
+  assert.deepEqual(designerReducer(started, hint('white', 'm', 50)).quantities, { 'white:m': 10 });
+  const soldOut = designerReducer(started, hint('black', 'm', 2));
+  assert.deepEqual([soldOut.color, soldOut.quantities], ['black', {}]);
+
+  // Another colour replaces the one from the page. Once the buyer enters a quantity, it is ordered beside it.
+  const moved = designerReducer(started, { type: 'color-selected', color: 'white' });
+  assert.deepEqual([moved.colorRows, moved.quantities], [['white'], { 'white:s': 3 }]);
+  const inWhite = designerReducer(createDesignerState(input), hint('white', 'm', 3));
+  const inBlack = designerReducer(inWhite, { type: 'color-selected', color: 'black' });
+  assert.deepEqual(inBlack.quantities, {}, 'black is not sold in M');
+  assert.deepEqual(designerReducer(inBlack, { type: 'color-selected', color: 'white' }).quantities, { 'white:m': 3 });
+  const edited = designerReducer(started, { type: 'quantity-entered', color: 'black', size: 's', value: 4 });
+  assert.deepEqual(designerReducer(edited, { type: 'color-selected', color: 'white' }).colorRows, ['black', 'white']);
+  assert.deepEqual(designerReducer(edited, hint('white', 's', 1)).quantities, { 'black:s': 4 });
+  assert.equal(designerReducer(edited, { type: 'close-requested' }).modal.kind, 'confirm-close');
+
+  // A resumed design keeps its own quantities; starting over uses the page's.
+  const offered = createDesignerState({
+    ...input,
+    resumeDraft: { id: 'draft', prints: [], quantities: { 'white:s': 7 } },
+  });
+  const resumed = designerReducer(offered, hint('black', 's', 2));
+  assert.deepEqual(resumed.quantities, { 'white:s': 7 });
+  assert.deepEqual(designerReducer(resumed, { type: 'new-design-requested' }).quantities, { 'black:s': 2 });
+  // So does a design opened from the cart.
+  const editing = createDesignerState({
+    ...input,
+    initialDesign: { id: 'cart', prints: [], quantities: { 'white:s': 7 } },
+  });
+  assert.deepEqual(designerReducer(editing, hint('black', 's', 2)).quantities, { 'white:s': 7 });
+});

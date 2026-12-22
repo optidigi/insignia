@@ -10,12 +10,15 @@ export function DesignerRepair({
   locale,
   wording,
   repair,
+  requestCloseSignal,
   onAction,
   onClose,
 }: {
   locale?: string;
   wording?: import('@insignia/contracts').MerchantCustomerWordingView;
   repair: RepairState;
+  /** Counts the host's close requests (Escape outside this frame, the browser's Back button). */
+  requestCloseSignal: number;
   onAction(action: RepairAction): Promise<DesignerQuoteReview | undefined>;
   onClose(): void;
 }) {
@@ -42,18 +45,27 @@ export function DesignerRepair({
       setBusy(false);
     }
   }
+  // An open removal confirmation closes first, and nothing happens while an action is pending (Close is disabled then).
+  function requestClose() {
+    const { busy: pending, review: open, onClose: close } = latest.current;
+    if (pending) return;
+    if (open) setReview(undefined);
+    else close();
+  }
+  // A request answered before this view appeared is not its own.
+  const answeredClose = useRef(requestCloseSignal);
+  useEffect(() => {
+    if (requestCloseSignal === answeredClose.current) return;
+    answeredClose.current = requestCloseSignal;
+    requestClose();
+  }, [requestCloseSignal]);
   useEffect(() => {
     // §8.1: Escape does exactly what Close does. Keys pressed in this frame never reach the host dialog,
-    // so the view handles them: an open removal confirmation closes first, and nothing happens while an
-    // action is pending (Close is disabled then). Capture on window so the suspended Designer behind this
-    // view sees the key as handled.
+    // so the view handles them. Capture on window so the suspended Designer behind this view sees the key as handled.
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       event.preventDefault();
-      const { busy: pending, review: open, onClose: close } = latest.current;
-      if (pending) return;
-      if (open) setReview(undefined);
-      else close();
+      requestClose();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);

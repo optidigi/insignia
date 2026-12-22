@@ -4,6 +4,7 @@
     "sold_out": "Esaurito",
     "cart_review": {
       "label": "Verifica articoli personalizzati",
+      "edit_label": "Modifica articoli personalizzati",
       "message": "I tuoi articoli personalizzati sono cambiati, quindi i prezzi di personalizzazione non vengono applicati. Verificali prima del pagamento.",
       "renew_label": "Rinnova prezzi",
       "expired_message": "I tuoi prezzi di personalizzazione sono scaduti e non vengono applicati. Rinnovali prima del pagamento.",

@@ -304,6 +304,8 @@ test('a Shopify product-page stock hint appears before artwork and leaves unobse
       const warning = ui.getByRole('status').getByText('Unavailable for this selection');
       await warning.waitFor({ timeout: 4000 });
       await page.keyboard.press('Escape');
+      // Close steps back from the Designer's history entry; an address written during that step would go with it.
+      await page.waitForFunction(() => !document.querySelector('dialog:modal') && !history.state?.insigniaDesigner);
       await page.evaluate(() => history.replaceState(null, '', '/'));
       await page.locator('insignia-buyer').getByRole('button', { name: 'Customize this product' }).click();
       await ui.getByRole('button', { name: 'Add artwork', exact: true }).first().waitFor();
@@ -343,6 +345,12 @@ test('a sold-out add followed by two bot-checked cart reads is a stock refusal; 
     await page.keyboard.press('Enter');
     await page.waitForURL('**/cart', { timeout: 15_000 });
     assert.equal(addCalls(), 2, 'the next Add to cart dispatches the add again');
+    // Back from the cart returns to the product page itself; the Designer left no step of its own.
+    await page.goBack();
+    assert.equal(new URL(page.url()).pathname, '/');
+    assert.equal(await page.evaluate(() => !!history.state?.insigniaDesigner), false);
+    await page.goBack();
+    assert.equal(page.url(), 'about:blank');
   });
 });
 

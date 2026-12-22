@@ -161,7 +161,7 @@ test('every buyer error code crosses the frame bridge with its own copy and only
     ],
     [
       { status: 422, code: 'UNSUPPORTED_MARKET' },
-      "Customization isn't available for your country or currency. We didn't change your cart.",
+      "Customization isn't available for your country or currency. We didn't change your cart. Try another country or currency if this store offers one.",
     ],
     [
       { status: 400, code: 'COUNTRY_REQUIRED' },

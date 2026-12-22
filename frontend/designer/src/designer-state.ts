@@ -90,6 +90,12 @@ interface DesignerRules {
   deferablePositions: readonly PositionId[];
 }
 
+interface StartingSelection {
+  color: ColorId;
+  size: string;
+  quantity: number;
+}
+
 export interface DesignerState {
   rules: DesignerRules;
   step: DesignerStep;
@@ -101,6 +107,10 @@ export interface DesignerState {
   artworks: Artwork[];
   positionUndo: Partial<Record<PositionId, Pick<Print, 'size' | 'position'>>>;
   quantities: Quantities;
+  /** The product page's latest selection, which a new design starts with. */
+  productPage: StartingSelection | null;
+  /** What a new design started with; empty in a colour without the page's size. No unsaved work until the buyer changes it. */
+  startingQuantities: Quantities | null;
   productionChoices: Record<string, string>;
   colorRows: ColorId[];
   /** Baseline for dirty detection; the host owns its saved-design collection. */
@@ -155,8 +165,8 @@ export type DesignerEvent =
   | { type: 'validation-cleared' }
   | { type: 'view-selected'; view: View }
   | { type: 'color-selected'; color: ColorId }
-  /** The product page's selected colour when the Designer opens; only a fresh, untouched design follows it (#499). */
-  | { type: 'product-page-color-hinted'; color: ColorId }
+  /** The product page's selection when the Designer opens; only a fresh, untouched design follows it (#499). */
+  | ({ type: 'product-page-selection-hinted' } & StartingSelection)
   | { type: 'color-added'; color: ColorId }
   | {
       type: 'color-row-removed';
@@ -250,6 +260,8 @@ export function createDesignerState(input: CreateDesignerStateInput): DesignerSt
     artworks: input.artworks.map((artwork) => ({ ...artwork })),
     positionUndo: {},
     quantities: {},
+    productPage: null,
+    startingQuantities: null,
     productionChoices: defaultProductionChoices(input.rules),
     colorRows: [input.color],
     baseline: null,
@@ -354,9 +366,13 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
     case 'view-selected':
       return { ...state, view: event.view };
     case 'color-selected':
-      return selectColor(state, event.color);
-    case 'product-page-color-hinted':
-      return isUntouchedDesign(state) ? selectColor(state, event.color) : state;
+      // Another colour replaces the one from the product page, instead of being ordered beside it.
+      return hasStartingQuantities(state) ? startFromProductPage(state, event.color) : selectColor(state, event.color);
+    case 'product-page-selection-hinted': {
+      const { color, size, quantity } = event;
+      const hinted = { ...state, productPage: { color, size, quantity } };
+      return isUntouchedDesign(state) ? startFromProductPage(hinted) : hinted;
+    }
     case 'color-added':
       if (!state.rules.colorIds.includes(event.color)) return state;
       return {
@@ -643,18 +659,38 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
   }
 }
 
-/** Nothing chosen yet beyond the colour: no artwork, quantities, cart line, resumed draft or open decision. */
+/** Nothing chosen yet beyond the colour: no artwork, changed quantity, cart line, resumed draft or open decision. */
 function isUntouchedDesign(state: DesignerState): boolean {
   return (
     state.step === 0 &&
     state.prints.length === 0 &&
-    Object.keys(state.quantities).length === 0 &&
+    quantitySignature(state.quantities) === quantitySignature(state.startingQuantities ?? {}) &&
     state.colorRows.length === 1 &&
     state.editing === null &&
     state.baseline === null &&
     state.modal.kind === 'closed' &&
     state.commit.kind === 'idle'
   );
+}
+
+/** A new design whose quantity still is the one from the product page. */
+export function hasStartingQuantities(state: DesignerState): boolean {
+  return (
+    state.baseline === null &&
+    state.startingQuantities !== null &&
+    state.colorRows.length === 1 &&
+    quantitySignature(state.quantities) === quantitySignature(state.startingQuantities)
+  );
+}
+
+/** The product page's variant and quantity, in its own colour or `color`. A variant that is not for sale stays at 0. */
+function startFromProductPage(state: DesignerState, color = state.productPage?.color): DesignerState {
+  const page = state.productPage;
+  if (!page || !color || !state.rules.colorIds.includes(color)) return state;
+  const quantities = isAvailableSize(state, color, page.size)
+    ? { [`${color}:${page.size}`]: Math.min(page.quantity, state.rules.maxQuantity) }
+    : {};
+  return { ...selectColor({ ...state, quantities: {} }, color), quantities, startingQuantities: quantities };
 }
 
 function selectColor(state: DesignerState, color: ColorId): DesignerState {
@@ -696,7 +732,9 @@ export function hasDraftChanges(state: DesignerState): boolean {
           )
     : productionSignature(state.productionChoices) !== productionSignature(defaultProductionChoices(state.rules)) ||
         state.prints.length > 0 ||
-        Object.values(state.quantities).some((value) => (value ?? 0) !== 0);
+        ![quantitySignature({}), quantitySignature(state.startingQuantities ?? {})].includes(
+          quantitySignature(state.quantities),
+        );
 }
 
 function defaultProductionChoices(rules: DesignerRules) {
@@ -984,11 +1022,12 @@ function confirmProductDesignSwitch(state: DesignerState): DesignerState {
 }
 
 function startNewDesign(state: DesignerState): DesignerState {
-  return {
+  return startFromProductPage({
     ...state,
     step: 0,
     prints: [],
     quantities: {},
+    startingQuantities: null,
     productionChoices: defaultProductionChoices(state.rules),
     colorRows: [state.color],
     editing: null,
@@ -1002,7 +1041,7 @@ function startNewDesign(state: DesignerState): DesignerState {
     recovery: noRecovery,
     modal: closedModal,
     upload: noUpload,
-  };
+  });
 }
 
 function beginUploadFailure(

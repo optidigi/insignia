@@ -34,7 +34,7 @@
     },
     "steps": {
       "customizeProduct": "Personaliza el producto en la vista previa y añade una personalización al carrito.",
-      "reviewCart": "Abre «Revisar artículos personalizados» y comprueba que se pueda editar la personalización guardada."
+      "reviewCart": "Abre «Editar artículos personalizados» y comprueba que se pueda editar la personalización guardada."
     },
     "announcements": {
       "published": "Personalizaciones publicadas comprobadas. Abre la vista previa del tema para probar este producto.",

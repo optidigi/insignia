@@ -1,5 +1,6 @@
 import type { BuyerConfig } from './buyer';
 import { adoptTabSession, proxyBasePattern, readBuyerSession, sharedBuyerStorage } from './buyer-session';
+import type { trackCartFocus } from './cart-focus';
 import { isCustomized, LEGACY_QUOTE } from './cart-line';
 import { type CartJsLine, type CartReviewReason, cartReviewReason, customizedLineNeedsReview } from './cart-review';
 import type { mountLiveDesigner } from './designer/controller';
@@ -353,7 +354,7 @@ export class InsigniaBuyer extends HTMLElement {
         this.getAttribute('store-name') ?? source.title ?? source.selectedSetup?.product.title ?? 'Customization',
       storage: sessionStorage,
       repair: this.hasAttribute('repair'),
-      productPageVariant: () => this.productPageVariant(),
+      productPageSelection: () => this.productPageSelection(),
       unavailableVariantIds: new Set(
         (this.getAttribute('unavailable-variant-ids') ?? '').split(',').filter((id) => /^[1-9][0-9]{0,19}$/.test(id)),
       ),
@@ -407,24 +408,41 @@ export class InsigniaBuyer extends HTMLElement {
     return stopBusy;
   }
   /**
-   * The variant selected in this product's form, read when the Designer opens. Only a starting hint for a fresh
-   * design (#499): the Designer maps it to a colour it offers, and quotes still decide everything.
+   * The variant and quantity chosen in this product's form, read when the Designer opens. Only a starting point for a
+   * fresh design (#499): the Designer maps it to a variant it offers, and quotes still decide everything.
    */
-  private productPageVariant(): string | undefined {
+  private productPageSelection() {
     const productId = this.getAttribute('product-id');
     const forms = [
       ...(this.closest('.shopify-section, section, product-info, main') ?? document).querySelectorAll<HTMLFormElement>(
         'form[action*="/cart/add"]',
       ),
     ];
+    let variantId: string | undefined;
+    let quantity = 1;
     for (const form of forms) {
       const product = form.querySelector<HTMLInputElement>('input[name="product-id"]')?.value;
       if (product && productId && product !== productId) continue;
       const value = form.querySelector<HTMLInputElement | HTMLSelectElement>('[name="id"]')?.value ?? '';
-      if (/^[1-9][0-9]{0,19}$/.test(value)) return value;
+      if (!/^[1-9][0-9]{0,19}$/.test(value)) continue;
+      variantId ??= value;
+      if (value !== variantId) continue;
+      // The quantity field may stand outside its form (`form` attribute), and a theme's instalments form, which can
+      // come first, has none.
+      const field = [...form.elements].find((control) => (control as HTMLInputElement).name === 'quantity') as
+        | HTMLInputElement
+        | undefined;
+      const chosen = Number(field?.value);
+      if (!field || !Number.isSafeInteger(chosen) || chosen < 1) continue;
+      // The theme writes Shopify's purchase limits of the variant on the field.
+      quantity = Math.max(Math.min(chosen, Number(field.max) || chosen), Number(field.min) || 1);
+      break;
     }
-    const fromUrl = new URLSearchParams(location.search).get('variant') ?? '';
-    return /^[1-9][0-9]{0,19}$/.test(fromUrl) ? fromUrl : undefined;
+    if (!variantId) {
+      const fromUrl = new URLSearchParams(location.search).get('variant') ?? '';
+      if (/^[1-9][0-9]{0,19}$/.test(fromUrl)) variantId = fromUrl;
+    }
+    return variantId ? { variantId, quantity } : undefined;
   }
   /** Shows an existing Designer again; true when nothing else is to be opened. */
   private async reopen(frame: NonNullable<InsigniaBuyer['liveFrame']>, generation: number) {
@@ -775,11 +793,24 @@ export class InsigniaCartRepair extends HTMLElement {
   /** This element has read the cart: the page's `cart-clean` hint describes an older cart from then on. */
   private hasRead = false;
   private readonly refresh = () => this.load();
+  /** Puts keyboard focus back in the cart after a removed line took it away. Loaded once focus enters the cart lines. */
+  private cartFocus?: ReturnType<typeof trackCartFocus>;
+  private readonly focused = ({ target }: FocusEvent) => {
+    const lines = this.lines.length;
+    if (!this.lines.some(isCustomized) || !(target instanceof HTMLElement) || !target.closest(CART_LINES)) return;
+    void import('./cart-focus')
+      .then(({ trackCartFocus }) => {
+        this.cartFocus ??= trackCartFocus(CART_LINES, isShown);
+        this.cartFocus.entered(target, lines);
+      })
+      .catch(() => {});
+  };
   connectedCallback() {
+    document.addEventListener('focusin', this.focused);
     window.addEventListener('insignia-cart-updated', this.refresh);
     if (typeof MutationObserver === 'function') {
       this.mutations = new MutationObserver(() => {
-        if (this.frame || !this.lines.some(isCustomized)) return;
+        if (this.frame || !(this.cartFocus || this.lines.some(isCustomized))) return;
         this.frame = requestAnimationFrame(() => {
           this.frame = 0;
           this.restore();
@@ -829,6 +860,7 @@ export class InsigniaCartRepair extends HTMLElement {
         if (controller.signal.aborted || this.abort !== controller) return;
         this.lines = cart.items ?? [];
         this.markLines();
+        this.cartFocus?.changed(this.lines.length);
         const customized = this.lines.filter(isCustomized);
         const reason = cartReviewReason(customized, {
           currency: typeof cart.currency === 'string' ? cart.currency : undefined,
@@ -891,11 +923,12 @@ export class InsigniaCartRepair extends HTMLElement {
       review: this.getAttribute('line-review-label') ?? 'Customized · needs review',
     });
   }
-  /** After a theme re-render: re-mark lines and put a removed review entry back. */
+  /** After a theme re-render: re-mark lines, put a removed review entry back and find lost focus a place. */
   private restore() {
     if (!this.isConnected) return;
     this.markLines();
     if (this.notice && !this.notice.isConnected) this.placeNotice(this.notice);
+    this.cartFocus?.restore();
   }
   /**
    * On the cart page the review entry goes right above the visible checkout controls, so it is seen next to the
@@ -1005,6 +1038,8 @@ export class InsigniaCartRepair extends HTMLElement {
     let notice = this.notice;
     const previous = notice?.querySelector<InsigniaBuyer>('insignia-buyer');
     let buyer = previous;
+    // With nothing to review, the entry is the way to change a customized item.
+    const label = (!needsReview && this.getAttribute('edit-label')) || this.getAttribute('review-label');
     const moved = !!previous && previous.getAttribute('product-id') !== productId;
     // An open Designer may be changing this very cart: its entry is replaced once the buyer leaves it.
     this.entryOutdated = moved && previous.inUse;
@@ -1018,7 +1053,6 @@ export class InsigniaCartRepair extends HTMLElement {
         const value = this.getAttribute(attribute);
         if (value) buyer.setAttribute(attribute, value);
       }
-      const label = this.getAttribute('review-label');
       if (label) {
         const button = document.createElement('button');
         button.slot = 'trigger';
@@ -1038,6 +1072,9 @@ export class InsigniaCartRepair extends HTMLElement {
       notice.append(document.createElement('p'));
       this.notice = notice;
     }
+    // The trigger's own text only: it also holds a spinner while the Designer opens.
+    const caption = buyer.querySelector('button[slot="trigger"]')?.firstChild;
+    if (caption && label && caption.nodeValue !== label) caption.nodeValue = label;
     if (!notice.isConnected) this.placeNotice(notice);
     const text = notice.querySelector('p');
     if (text) {
@@ -1086,6 +1123,7 @@ export class InsigniaCartRepair extends HTMLElement {
   }
   disconnectedCallback() {
     window.removeEventListener('insignia-cart-updated', this.refresh);
+    document.removeEventListener('focusin', this.focused);
     this.observer?.disconnect();
     this.mutations?.disconnect();
     cancelAnimationFrame(this.frame);
@@ -1111,3 +1149,16 @@ export class InsigniaThemeIntegration extends HTMLElement {
 }
 if (!customElements.get('insignia-theme-integration'))
   customElements.define('insignia-theme-integration', InsigniaThemeIntegration);
+
+// A page reloaded, or opened again, on the history entry an open Designer had added (designer/back-entry.ts, same key):
+// step back to the page's own entry, so the first Back leaves the page. The theme need not hear about it. The page was
+// rendered for this entry's URL, which can be newer than that of its own entry.
+if ((history.state as { insigniaDesigner?: true } | null)?.insigniaDesigner) {
+  const { href } = location;
+  const back = (event: PopStateEvent) => {
+    event.stopImmediatePropagation();
+    history.replaceState(history.state, '', href);
+  };
+  addEventListener('popstate', back, { capture: true, once: true });
+  history.back();
+}
