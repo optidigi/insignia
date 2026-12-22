@@ -1,0 +1,14 @@
+{
+  "versionId": "1307969650689",
+  "versionTag": "insignia-staging-20-1ad530ab",
+  "candidateObservedAt": "2026-12-22T21:58:32.940Z",
+  "activeVersionIdAtObservation": "1307594915841",
+  "moduleHash": "1ed9d2e939fc15fd94e384dc176f068a22b4c1a54667d20112f1f071442f3f2d",
+  "foundationCommit": "1ad530abff07395efd9b70ef90b71a2e0989d560",
+  "themeAssetVersion": "01a29fc3-4dd2-7738-ba9c-8f0e448ed2c4",
+  "functionsSourceCommit": "34019d1b5a61d9e2c9344bba45c21f5510c5d131",
+  "functionModuleIds": {
+    "transform": "1a85c81b-2c5d-40fc-8f7b-d851f0e06d1e",
+    "validation": "352cc8f5-61b8-4889-8259-7c3a619c4528"
+  }
+}

@@ -61,20 +61,20 @@ const entries = [
     maxLineFlags: 0,
   },
   {
-    name: 'staging-insignia-staging-19-ddbc1f15',
-    activeVersionRef: '1307594915841',
+    name: 'staging-insignia-staging-20-1ad530ab',
+    activeVersionRef: '1307969650689',
     functionsSourceCommit: '34019d1b5a61d9e2c9344bba45c21f5510c5d131',
     app: SHOPIFY_APPS.staging,
     admitsPurchases: true,
     maxLineFlags: 3,
   },
   {
-    name: 'staging-insignia-staging-18-6ebaa6b5',
-    activeVersionRef: '1307039531009',
-    functionsSourceCommit: 'ec2dcfc3705a5641e91975152cbe4e542a9bcdbc',
+    name: 'staging-insignia-staging-19-ddbc1f15',
+    activeVersionRef: '1307594915841',
+    functionsSourceCommit: '34019d1b5a61d9e2c9344bba45c21f5510c5d131',
     app: SHOPIFY_APPS.staging,
     admitsPurchases: true,
-    maxLineFlags: 1,
+    maxLineFlags: 3,
   },
 ] as const satisfies readonly ReleaseProfileEntry[];
 export type RuntimeReleaseProfileName = (typeof entries)[number]['name'];
