@@ -28,6 +28,8 @@ export function createWorkerReconciliation(input: {
   publicationAbandonment?: { runOnce(): Promise<unknown> };
   /** #945, absent when INSIGNIA_PRODUCT_PRESENCE_SWEEP=off. */
   productPresence?: { runOnce(): Promise<unknown> };
+  /** Absent when INSIGNIA_LEFTOVER_PRODUCT_FIELDS=off. */
+  leftoverProductFields?: { runOnce(stopping?: () => boolean): Promise<unknown> };
   clock?: () => Date;
 }) {
   let stopped = false;
@@ -133,22 +135,29 @@ export function createWorkerReconciliation(input: {
     { errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE', run: () => input.purchases?.discoverChanges() },
     { errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE', run: () => input.purchases?.retryDiscoverySkips?.() },
   ]);
-  // #945: Shopify presence reads (up to 5 shops) get their own pass, so they never delay the maintenance above.
-  const presence = pass([{ errorClass: 'PRODUCT_PRESENCE_UNAVAILABLE', run: () => input.productPresence?.runOnce() }]);
+  // The sweeps over products in Shopify get their own pass, so they never delay the maintenance above.
+  const products = pass([
+    {
+      errorClass: 'LEFTOVER_PRODUCT_FIELDS_UNAVAILABLE',
+      run: () => input.leftoverProductFields?.runOnce(() => stopped),
+    },
+    { errorClass: 'PRODUCT_PRESENCE_UNAVAILABLE', run: () => input.productPresence?.runOnce() },
+  ]);
   const runOnce = () => {
     if (stopped) return Promise.resolve();
     const currentMaintenance = maintenance();
-    if (!input.purchases && !input.productPresence) return currentMaintenance;
+    const sweeping = input.productPresence || input.leftoverProductFields;
+    if (!input.purchases && !sweeping) return currentMaintenance;
     const passes = [currentMaintenance];
     if (input.purchases) passes.push(purchases());
-    if (input.productPresence) passes.push(presence());
+    if (sweeping) passes.push(products());
     return Promise.all(passes).then(() => {});
   };
   return {
     runOnce,
     async stop() {
       stopped = true;
-      await Promise.all([maintenance(), purchases(), presence()]);
+      await Promise.all([maintenance(), purchases(), products()]);
     },
   };
 }

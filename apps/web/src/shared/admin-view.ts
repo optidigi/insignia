@@ -71,6 +71,10 @@ export interface ConfigView {
       /** #1161: no step of this request was recorded for a minute, so it has almost certainly stopped. */
       quiet?: boolean;
       activeRevisionId?: string | null;
+      /** The latest request takes customization off the product; absent for a publish and once it is off. */
+      takingOff?: boolean;
+      /** Only with an undone `takingOff`: shoppers can customize the product again. */
+      stillCustomizable?: boolean;
       reason: string | null;
       requiresAllChannelHold: boolean | null;
       functionReadiness: string | null;

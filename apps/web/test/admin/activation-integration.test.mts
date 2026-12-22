@@ -6,7 +6,7 @@ type Remote = Parameters<DurableCore['productionPublications']['create']>[0]['re
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import type { ExpectedFunctionBuild, FunctionArtifactIdentity } from '@insignia/application';
 import { newOutboxEvent, SigningKeyLifecycle } from '@insignia/application';
 import { createDurableCore, sha256CanonicalJson } from '@insignia/database';
@@ -26,6 +26,7 @@ for (const ending of [
   'active-destroyed-key',
   'restoration-pending',
   'continued-in-two-tabs',
+  'taken-off',
 ])
   test(`real admin HTTP publish commits PG v3 activation and immutable evidence: ${ending}`, {
     skip: !database,
@@ -99,8 +100,12 @@ for (const ending of [
         registration: 'insignia_registration_v2',
         policy: 'insignia_policy_v2',
       };
+      let remoteDown = false;
       const remote: Remote = {
-        read: async (target) => cells.get(target.field) ?? null,
+        read: async (target) => {
+          if (remoteDown) throw new Error('Synthetic outage');
+          return cells.get(target.field) ?? null;
+        },
         set: async (target) => {
           assert.equal(cells.get(target.field)?.compareDigest ?? null, target.compareDigest);
           const observed = {
@@ -233,6 +238,7 @@ for (const ending of [
       };
       let releaseReady = ending !== 'continued-in-two-tabs';
       let eligible = true;
+      let shopCurrency = 'USD';
       const readiness = createServerActivationReadiness(
         {
           expectedBuild: { read: async () => build },
@@ -282,7 +288,7 @@ for (const ending of [
           gid === `gid://shopify/Product/${productId}`
             ? { id: gid, title: 'Synthetic admin shirt', status, imageUrl: null, variants: [] }
             : null,
-        shopCurrency: async () => 'USD',
+        shopCurrency: async () => shopCurrency,
       };
       const configs = createProductionConfigService({
         core,
@@ -299,7 +305,7 @@ for (const ending of [
         configs,
       });
       let draftVersion = '1';
-      const publish = async (key: string) =>
+      const publish = async (key: string, action: 'publish' | 'take-off' = 'publish') =>
         handleAdminRequest(
           new Request(`https://synthetic.example/api/admin/products/${productId}/config`, {
             method: 'POST',
@@ -309,7 +315,7 @@ for (const ending of [
               'Content-Type': 'application/json',
               'Idempotency-Key': key,
             },
-            body: JSON.stringify({ action: 'publish', configId, draftVersion }),
+            body: JSON.stringify({ action, configId, draftVersion }),
           }),
           services,
           { kind: 'config', productId: `gid://shopify/Product/${productId}` },
@@ -436,6 +442,126 @@ for (const ending of [
         'ACTIVE',
       );
       const original = await core.configs.getValidatedPublishedRevision(shopId, revisionId);
+      if (ending === 'taken-off') {
+        const view = async () => required((await configs.read(actor, `gid://shopify/Product/${productId}`)).config);
+        const effective = () => core.acceptedQuotes.getEffective(shopId, productId);
+        const policy = () => String(cells.get('policy').value).split(':')[2];
+        const freeProduct = () => core.preferences.readFreeProduct(shopId, '1');
+        await core.transactions.run((tx) => core.preferences.chooseFreeProduct(tx, shopId, '1', productId));
+        assert.equal(policy(), 'required');
+        assert.ok(await effective());
+        // A newer draft is saved, the plan ended and the shop's currency changed: none of them holds a take-off back.
+        const { draft } = await view();
+        const newer = await core.transactions.run((tx) =>
+          core.configs.updateDraft(tx, {
+            shopId,
+            configId,
+            expectedVersion: '1',
+            schemaVersion: 'm3-config-draft-v1',
+            draftValue: {
+              ...MerchantDraftSchema.parse(draft),
+              labels: { placements: { front: 'Newer name' } },
+            },
+          }),
+        );
+        assert.equal(newer.kind, 'updated');
+        draftVersion = '2';
+        eligible = false;
+        shopCurrency = 'EUR';
+        actor.canEdit = false;
+        assert.equal((await publish('take-off-1', 'take-off')).status, 403);
+        actor.canEdit = true;
+
+        // While the worker may still be removing this product's old fields, nothing is recorded or written.
+        await pool.query(
+          `INSERT INTO leftover_product_fields(shop_id,installation_generation,fenced_products,fenced_until)
+           VALUES($1,2,$2,clock_timestamp()+interval '1 minute')`,
+          [shopId, [productId]],
+        );
+        const fenced = await publish('take-off-1', 'take-off');
+        assert.equal(fenced.status, 422);
+        const waiting = await fenced.json();
+        assert.equal(waiting.code, 'STORE_PREPARING');
+        assert.equal(waiting.noEffect, true);
+        assert.ok(Date.parse(waiting.readyAt) > Date.now());
+        assert.equal(required(await core.configs.getCurrentPublication(shopId, configId)).operationId, revisionId);
+        assert.equal((await view()).publication.state, 'ACTIVE');
+        await pool.query('DELETE FROM leftover_product_fields WHERE shop_id=$1', [shopId]);
+
+        // One that never got to its first step is undone. The editor says that shoppers can customize again only while
+        // nothing else stops them.
+        remoteDown = true;
+        await publish('take-off-0', 'take-off');
+        remoteDown = false;
+        await pool.query(
+          `UPDATE m5_current_publication_pointer SET updated_at=now()-interval '11 minutes' WHERE shop_id=$1`,
+          [shopId],
+        );
+        const undone = async () => {
+          const { state, takingOff, stillCustomizable } = (await view()).publication;
+          assert.deepEqual([state, takingOff], ['ABANDONED_RESTORED', true]);
+          return stillCustomizable;
+        };
+        assert.equal(await undone(), undefined, 'The plan ended');
+        eligible = true;
+        assert.equal(await undone(), undefined, 'The shop currency changed');
+        shopCurrency = 'USD';
+        assert.equal(await undone(), true);
+        const notLive = mock.method(core.acceptedQuotes, 'getEffective', async () => null);
+        assert.equal(await undone(), undefined, 'The previous version is not live');
+        notLive.mock.restore();
+        eligible = false;
+        shopCurrency = 'EUR';
+
+        // It stops halfway: the product stays offline or required, never sold plain.
+        releaseReady = false;
+        const stopped = await (await publish('take-off-1', 'take-off')).json();
+        assert.equal(stopped.state, 'ACTIVATION_WAITING_RELEASE');
+        assert.ok(String(status) === 'DRAFT' || policy() === 'required');
+        const during = (await view()).publication;
+        assert.equal(during.takingOff, true);
+        assert.equal(during.activeRevisionId, revisionId);
+        assert.equal(during.requestKey, 'take-off-1');
+        assert.equal((await publish('take-off-2', 'take-off')).status, 409);
+        assert.equal((await publish('publish-meanwhile')).status, 409);
+
+        // Any tab continues it as it continues a publish: with the same key.
+        releaseReady = true;
+        const finished = await publish('take-off-1');
+        assert.equal(finished.status, 202);
+        const done = await finished.json();
+        assert.equal(done.state, 'ACTIVE');
+        assert.equal(done.revisionId, stopped.revisionId);
+        assert.equal(status, 'ACTIVE');
+        assert.equal(policy(), 'optional');
+        assert.equal(mutationCount, 4, 'One hold and one restore');
+        const off = await view();
+        assert.equal(off.publication.state, 'DRAFT');
+        assert.equal(off.publication.activeRevisionId, null);
+        assert.equal(off.publication.takingOff, undefined);
+        assert.equal(off.draftVersion, '2');
+        assert.equal(required(MerchantDraftSchema.parse(off.draft).labels?.placements).front, 'Newer name');
+        assert.equal(await freeProduct(), productId, 'Only the store owner chooses another free product');
+        assert.equal(await effective(), null);
+        assert.equal(await core.configs.hasPublished(shopId), false);
+        assert.deepEqual(await core.configs.getValidatedPublishedRevision(shopId, revisionId), original);
+
+        // A repeated answer changes nothing; there is nothing left to take off.
+        assert.equal((await (await publish('take-off-1')).json()).revisionId, done.revisionId);
+        assert.equal((await publish('take-off-3', 'take-off')).status, 409);
+        assert.equal(mutationCount, 4);
+
+        // The kept setup is published again.
+        eligible = true;
+        shopCurrency = 'USD';
+        const again = await (await publish('publish-again')).json();
+        assert.equal(again.state, 'ACTIVE');
+        assert.equal(policy(), 'required');
+        assert.equal(status, 'ACTIVE');
+        assert.equal(required(await effective()).config.revisionId, again.revisionId);
+        assert.equal((await view()).publication.state, 'ACTIVE');
+        return;
+      }
       const save = async (mode: 'required' | 'optional') => {
         const draft = MerchantDraftSchema.parse(
           structuredClone(required((await configs.read(actor, `gid://shopify/Product/${productId}`)).config).draft),
@@ -618,7 +744,8 @@ for (const ending of [
       assert.equal(required(await core.configs.getConfig(shopId, configId)).effectiveRevisionId, changed.revisionId);
       const pendingView = await configs.read(actor, `gid://shopify/Product/${productId}`);
       assert.equal(required(pendingView.config).publication.revisionId, waiting.revisionId);
-      assert.equal(required(pendingView.config).publication.activeRevisionId, changed.revisionId);
+      // The historical optional version is live, but customization is not.
+      assert.equal(required(pendingView.config).publication.activeRevisionId, null);
       eligible = false;
       assert.equal((await publish('m5-018-release-blocked')).status, 422);
       assert.equal(mutationCount, 4);

@@ -9,10 +9,12 @@ export type ConfigSummaryRecord = {
   publishedPresentation: unknown;
 };
 
-/** The one definition of "published": the effective activation is current for the installation and its observed projection matches. */
+/** The one definition of "published": the effective activation is current for the installation and its observed
+ * projection matches. A product whose customization was taken off (`optional`) is not published. */
 const publishedProjection = sql`(p.operation_id IS NOT NULL AND p.status='activated' AND p.installation_generation=s.current_generation
-       AND p.revision_id=c.effective_revision_id AND p.operation_sequence=c.publication_sequence
-       AND p.observed_projection=p.expected_projection AND p.observed_projection_digest=p.expected_projection_digest)`;
+       AND p.revision_id=c.effective_revision_id AND publication_is_live(c.shop_id,c.config_id,p.operation_sequence,c.publication_sequence)
+       AND p.observed_projection=p.expected_projection AND p.observed_projection_digest=p.expected_projection_digest
+       AND p.expected_projection->>'mode' IS DISTINCT FROM 'optional')`;
 const configsWithPublication = sql`FROM product_configs c JOIN shops s ON s.shop_id=c.shop_id
     LEFT JOIN publication_operations p ON p.shop_id=c.shop_id AND p.config_id=c.config_id AND p.operation_id=c.effective_operation_id`;
 

@@ -440,6 +440,7 @@ export class PgAcceptedQuoteRepository {
     });
   }
 
+  /** The version shoppers customize. A product whose customization was taken off (`optional`) has none. */
   async getEffective(shopId: string, productId: string) {
     const result = await sql<{
       config_id: string;
@@ -461,7 +462,8 @@ export class PgAcceptedQuoteRepository {
       WHERE c.shop_id = ${shopId} AND c.external_product_id = ${productId}
         AND i.deactivated_at IS NULL AND p.installation_generation = s.current_generation
         AND p.status = 'activated' AND p.revision_id = c.effective_revision_id
-        AND p.operation_sequence = c.publication_sequence
+        AND publication_is_live(c.shop_id, c.config_id, p.operation_sequence, c.publication_sequence)
+        AND p.expected_projection->>'mode' IS DISTINCT FROM 'optional'
         AND p.observed_projection = p.expected_projection
         AND p.observed_projection_digest = p.expected_projection_digest`.execute(this.database);
     const row = result.rows[0];
@@ -583,7 +585,7 @@ export class PgAcceptedQuoteRepository {
             AND r.revision_id = ${revision.revisionId} AND r.content_hash = ${revision.contentHash}
             AND p.operation_id = ${revision.operationId} AND p.revision_id = r.revision_id
             AND p.installation_generation = ${input.installationGeneration}::bigint
-            AND p.status = 'activated' AND p.operation_sequence = c.publication_sequence
+            AND p.status = 'activated' AND publication_is_live(c.shop_id, c.config_id, p.operation_sequence, c.publication_sequence)
             AND p.observed_projection = p.expected_projection
             AND p.observed_projection_digest = p.expected_projection_digest
           FOR UPDATE OF c`.execute(transaction);

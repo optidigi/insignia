@@ -2,6 +2,10 @@ import { sql, type Transaction } from 'kysely';
 import type { Database, PublicationStatus } from '../client/database.js';
 import { canonicalJson, sha256CanonicalJson } from '../hash/canonical.js';
 
+/** A publish request whose operation is still unprepared this long after it was committed has
+ * stopped (its request prepares within seconds); it lapses as abandoned (spec §6.2). */
+export const UNPREPARED_PUBLICATION_LAPSE = '10 minutes';
+
 export interface PublicationOperation {
   shopId: string;
   configId: string;

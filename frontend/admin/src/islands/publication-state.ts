@@ -52,18 +52,39 @@ export const isMerchantPublicationSettledFailure = (state: PublicationState) =>
   state === 'FAILED' || state === 'ABANDONED_RESTORED';
 
 type PublicationNoticeKey =
-  'publicationAbandonedRestored' | 'publicationAbandonmentRestoring' | 'publicationHoldNeedsSupport';
+  | 'publicationAbandonedRestored'
+  | 'publicationAbandonmentRestoring'
+  | 'publicationHoldNeedsSupport'
+  | 'takeOff.undone'
+  | 'takeOff.undoneCustomizable'
+  | 'takeOff.restoring';
 export type PublicationNotice = Readonly<{ key: PublicationNoticeKey; tone: 'info' | 'warning' | 'critical' }>;
 
 /** #466: the editor's own banner for a server-projected abandoned-hold or support state. It is
  * separate from the write-state banner (save/publish failures, rejections, retry, reload), which
- * keeps every other state, including the existing review states. Null for every other state. */
-export function publicationNotice(state: PublicationState): PublicationNotice | null {
+ * keeps every other state, including the existing review states. Null for every other state. `takingOff`: the request
+ * was taking customization off; `stillCustomizable`: it was undone and shoppers can customize the product again. */
+export function publicationNotice({
+  state,
+  takingOff,
+  stillCustomizable,
+}: {
+  state: PublicationState;
+  takingOff?: boolean;
+  stillCustomizable?: boolean;
+}): PublicationNotice | null {
   switch (state) {
     case 'ABANDONMENT_RESTORING':
-      return { key: 'publicationAbandonmentRestoring', tone: 'info' };
+      return { key: takingOff ? 'takeOff.restoring' : 'publicationAbandonmentRestoring', tone: 'info' };
     case 'ABANDONED_RESTORED':
-      return { key: 'publicationAbandonedRestored', tone: 'warning' };
+      return {
+        key: !takingOff
+          ? 'publicationAbandonedRestored'
+          : stillCustomizable
+            ? 'takeOff.undoneCustomizable'
+            : 'takeOff.undone',
+        tone: 'warning',
+      };
     case 'HOLD_NEEDS_SUPPORT':
       return { key: 'publicationHoldNeedsSupport', tone: 'critical' };
     default:

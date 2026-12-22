@@ -1325,23 +1325,107 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
     ).resolves.toMatchObject({ phase: 'prepared' });
   });
 
-  it('#466 B: a mode change abandoned after an effective publication passes the next prepare gap check', async () => {
+  /** Whether shoppers can customize the product now, for every reader and for the guard on a new accepted offer. */
+  async function shoppersCanCustomize(f: Fixture) {
+    const { shopId, configId } = f.identity;
+    const revision = await sql<{ operation_id: string; revision_id: string; content_hash: string }>`
+      SELECT c.effective_operation_id AS operation_id, r.revision_id, r.content_hash FROM product_configs c
+      JOIN config_revisions r ON r.shop_id=c.shop_id AND r.revision_id=c.effective_revision_id
+      WHERE c.shop_id=${shopId} AND c.config_id=${configId}`.execute(database);
+    const row = revision.rows[0]!;
+    const effective = {
+      configId,
+      productId: '42',
+      operationId: row.operation_id,
+      revisionId: row.revision_id,
+      contentHash: row.content_hash,
+    };
+    const quote = {
+      quoteId: randomUUID(),
+      schemaVersion: 'm4-accepted-quote-v1',
+      shopId,
+      installationGeneration: '1',
+      authorizationGeneration: f.scope.authorizationGeneration,
+      authorizationEpoch: f.scope.authorizationEpoch,
+      acceptedAt: '2026-09-29T12:00:00.000Z',
+      acceptedDate: '2026-09-29',
+      acceptedDay: 20725,
+      validThroughDay: 20727,
+      country: 'US',
+      marketId: '42',
+      shopCurrency: 'USD',
+      shopTimezone: 'America/New_York',
+      presentmentCurrency: 'USD',
+      presentmentExponent: 2,
+      policyVersion: 'test',
+      recognizedPolicyId: 'synthetic',
+      trial: false,
+      qualifyingUsageDisposition: 'NOT_METERED',
+      effectiveRevisions: [effective],
+      economics: { customizedQuantity: 1, totalMinor: '100' },
+    };
+    const refusal = (error: unknown) => (error instanceof Error ? error.message : String(error));
+    const signing = new Error('the fence let it through');
+    const fence = await core.acceptedQuotes
+      .accept(
+        {
+          ...quote,
+          idempotencyKey: quote.quoteId,
+          requestDigest: 'a'.repeat(64),
+        },
+        async () => {
+          throw signing;
+        },
+      )
+      .catch(refusal);
+    const undo = new Error('undo');
+    const guard = await database
+      .transaction()
+      .execute(async (tx) => {
+        await sql`INSERT INTO accepted_quotes (quote_id, shop_id, installation_generation, authorization_generation,
+            authorization_epoch, idempotency_key, request_digest, schema_version, accepted_at, accepted_date,
+            accepted_day, valid_through_day, country, market_id, shop_currency, shop_timezone, presentment_currency,
+            presentment_exponent, policy_version, recognized_policy_id, trial, qualifying_usage_disposition,
+            customized_quantity, total_minor, quote_value)
+          VALUES (${quote.quoteId}::uuid, ${shopId}, 1, ${quote.authorizationGeneration}::uuid,
+            ${quote.authorizationEpoch}::bigint, 'direct', ${'a'.repeat(64)}, ${quote.schemaVersion},
+            ${quote.acceptedAt}::timestamptz, ${quote.acceptedDate}::date, ${quote.acceptedDay},
+            ${quote.validThroughDay}, 'US', 42, 'USD', ${quote.shopTimezone}, 'USD', 2, 'test', 'synthetic', false,
+            'NOT_METERED', 1, 100, ${JSON.stringify(quote)}::jsonb)`.execute(tx);
+        throw undo;
+      })
+      .catch((error: unknown) => (error === undo ? 'inserted' : refusal(error)));
+    const answers = [
+      (await core.acceptedQuotes.getEffective(shopId, '42'))?.operationId === row.operation_id,
+      await core.configs.hasPublished(shopId),
+      fence === signing.message,
+      guard === 'inserted',
+    ];
+    expect(new Set(answers).size, JSON.stringify({ answers, fence, guard })).toBe(1);
+    return answers[0];
+  }
+
+  it('#466 B: an abandoned mode change leaves the previous publication live, and the next prepare passes', async () => {
     const f = await fixture('required', 'ACTIVE');
     await f.prepareHold();
     await f.publish();
     await f.restart().advance(f.identity);
     expect((await f.restart().advance(f.identity)).kind).toBe('ACTIVE');
+    expect(await shoppersCanCustomize(f)).toBe(true);
     const second = { ...f.identity, operationId: randomUUID() };
     const revision = randomUUID();
     await f.createRevision(revision, 'optional');
     await f.restart().publications.prepare({ ...second, revisionId: revision, mode: 'optional' });
     expect((await f.restart().advance(second)).kind).toBe('WAITING_HOLD');
     expect((await f.restart().advance(second)).kind).toBe('HELD');
+    expect(await shoppersCanCustomize(f)).toBe(false);
+    // Taking customization off stopped before any product field was written: the worker undoes it.
     expect(await f.abandonment().runPass({ shopIds: [f.identity.shopId] })).toMatchObject({
       restored: 1,
       finalized: 1,
     });
     expect(f.providerWrites).toEqual(['DRAFT', 'ACTIVE', 'DRAFT', 'ACTIVE']);
+    expect(await shoppersCanCustomize(f)).toBe(true);
     expect((await core.configs.getCurrentPublication(f.identity.shopId, f.identity.configId))?.operationId).toBe(
       f.identity.operationId,
     );
@@ -1350,6 +1434,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
     await expect(
       f.restart().publications.prepare({ ...f.identity, operationId: third, revisionId: third, mode: 'optional' }),
     ).resolves.toMatchObject({ phase: 'prepared' });
+    expect(await shoppersCanCustomize(f)).toBe(false);
   });
 
   it('#466 B: while claimed, publication and activation return ABANDONED, key drift writes nothing, rows are frozen', async () => {

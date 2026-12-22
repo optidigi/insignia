@@ -11,6 +11,7 @@ export { canonicalJson, revisionContentHash, sha256CanonicalJson } from './hash/
 export { type BuyerProposal, type BuyerRepository, type BuyerScope, BuyerStateError } from './repositories/buyer.js';
 export { CONFIG_DRAFT_STORAGE_VERSION, type ConfigRecord, type RevisionRecord } from './repositories/config.js';
 export type { CustomerPrivacyProcessing, CustomerPrivacyRepository } from './repositories/customer-privacy.js';
+export type { LeftoverFieldsPage, LeftoverProductFieldsRepository } from './repositories/leftover-product-fields.js';
 export { createMerchantPreviewRepository } from './repositories/merchant-preview.js';
 export type {
   ProductDeleteOutcome,

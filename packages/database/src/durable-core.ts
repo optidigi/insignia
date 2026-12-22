@@ -38,6 +38,11 @@ import { type ConfigSummaryRecord, hasPublishedConfig, readConfigSummaries } fro
 import { createCustomerArtworkRepository } from './repositories/customer-artwork.js';
 import { type CustomerPrivacyRepository, createCustomerPrivacyRepository } from './repositories/customer-privacy.js';
 import { PgOutboxRepository } from './repositories/delivery/pg-outbox-repository.js';
+import {
+  createLeftoverProductFieldsRepository,
+  type LeftoverProductFieldsRepository,
+  leftoverFieldsFencedUntil,
+} from './repositories/leftover-product-fields.js';
 import { createMerchantPreferencesRepository } from './repositories/merchant-preferences.js';
 import { createMerchantPreviewRepository } from './repositories/merchant-preview.js';
 import { createMethodCatalogRepository, type MethodTemplate } from './repositories/method-catalog.js';
@@ -49,6 +54,7 @@ import {
 } from './repositories/product-presence.js';
 import { createProductionActivation, type ProductionActivationOptions } from './repositories/production-activation.js';
 import { PgProductionPublication, type ProductionPublicationRemote } from './repositories/production-publication.js';
+import { UNPREPARED_PUBLICATION_LAPSE } from './repositories/publication.js';
 import {
   createPublicationAbandonment,
   type PublicationAbandonmentOptions,
@@ -162,6 +168,11 @@ export interface DurableCore {
   readonly customerPrivacy: CustomerPrivacyRepository;
   /** #945: products/delete receipts and the presence sweep. */
   readonly productPresence: ProductPresenceRepository;
+  /** The product fields an earlier installation left in Shopify, and the fence of their removal. */
+  readonly leftoverProductFields: LeftoverProductFieldsRepository & {
+    /** Until when no publication of this product may be recorded; null when it may. Under the shop lock. */
+    fencedUntil(transaction: DurableTransaction, shopId: string, productNumber: string): Promise<Date | null>;
+  };
   readonly usageLedger: UsageLedgerRepository;
   readonly usageDeliveryIntents: UsageDeliveryIntentRepository;
   readonly purchases: PurchaseRepository;
@@ -303,6 +314,7 @@ export interface DurableCore {
       revisionId: string;
       kind: 'ABANDON_CLAIMED' | 'ABANDON_RESTORED';
       status: string;
+      mode: 'required' | 'optional';
       sourceDraftVersion: string | null;
       requestKey: string | null;
     } | null>;
@@ -468,9 +480,6 @@ export interface DurableCore {
   close(): Promise<void>;
 }
 
-/** A publish request whose operation is still unprepared this long after it was committed has
- * stopped (its request prepares within seconds); it lapses as abandoned (spec §6.2). */
-const UNPREPARED_PUBLICATION_LAPSE = '10 minutes';
 /** #1161: a publish request starts steps for at most one minute (web's PUBLICATION_REQUEST_DEADLINE_MS) and records
  * each one, so a publish without a new step for that long has almost certainly stopped. A last slow step can still be
  * running; continuing is safe then too, because activation steps take turns (createProductionActivation). */
@@ -622,9 +631,10 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
       revision_id: string;
       kind: 'ABANDON_CLAIMED' | 'ABANDON_RESTORED';
       status: string;
+      mode: 'required' | 'optional';
       source_draft_version: string | null;
       request_key: string | null;
-    }>`SELECT o.operation_id, o.revision_id, a.kind, o.status, presentation.source_draft_version::text,
+    }>`SELECT o.operation_id, o.revision_id, a.kind, o.status, progress.mode, presentation.source_draft_version::text,
         (SELECT r.idempotency_key FROM idempotency_records r WHERE r.shop_id=o.shop_id
           AND r.namespace='m5-publish-config' AND r.status='completed'
           AND r.result_ref IN (o.revision_id||':required', o.revision_id||':optional') LIMIT 1) AS request_key
@@ -632,6 +642,8 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
       JOIN publication_operations o ON o.shop_id=c.shop_id AND o.config_id=c.config_id
         AND o.operation_sequence=c.publication_sequence AND o.installation_generation=s.current_generation
       JOIN m5_activation_state a ON a.shop_id=o.shop_id AND a.config_id=o.config_id AND a.operation_id=o.operation_id
+      JOIN m4_publication_progress progress ON progress.shop_id=o.shop_id AND progress.config_id=o.config_id
+        AND progress.operation_id=o.operation_id
       LEFT JOIN config_revision_presentation presentation ON presentation.shop_id=o.shop_id
         AND presentation.config_id=o.config_id AND presentation.revision_id=o.revision_id
       WHERE c.shop_id=${shopId} AND c.config_id=${configId} AND a.kind IN ('ABANDON_CLAIMED','ABANDON_RESTORED')`.execute(
@@ -644,6 +656,7 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
           revisionId: row.revision_id,
           kind: row.kind,
           status: row.status,
+          mode: row.mode,
           sourceDraftVersion: row.source_draft_version,
           requestKey: row.request_key,
         }
@@ -672,6 +685,10 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
     },
     customerPrivacy: createCustomerPrivacyRepository(database),
     productPresence: createProductPresenceRepository(database),
+    leftoverProductFields: {
+      ...createLeftoverProductFieldsRepository(database),
+      fencedUntil: (tx, shopId, productNumber) => leftoverFieldsFencedUntil(resolve(tx), shopId, productNumber),
+    },
     purchases: createPurchaseRepository(database),
     customerArtwork: createCustomerArtworkRepository(database),
     usageLedger: createUsageLedgerRepository(database),

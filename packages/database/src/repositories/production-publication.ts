@@ -343,8 +343,9 @@ export class PgProductionPublication {
       if (effective.operation_sequence !== first.publication_sequence) {
         // Retained request sequence is monotonic; a separately audited abandoned
         // tail need not equal the effective operation. Every intervening request
-        // must be resolved in this installation. This never relaxes quote issuance
-        // or the exact effective remote anchors checked below.
+        // must be resolved in this installation. This never relaxes the exact
+        // effective remote anchors checked below. Shoppers' offers need more:
+        // publication_is_live accepts abandoned requests only.
         const closed = await sql<{ count: string; valid: boolean | null }>`SELECT count(*)::text AS count,
           bool_and(COALESCE(o.status IN ('failed','superseded') AND o.availability_resolved_at IS NOT NULL
             AND a.kind='RESOLVED' AND a.resolution_digest=r.resolution_digest, false)

@@ -122,6 +122,16 @@ const maxResends = 3;
 const PUBLICATION_CONTINUE_INTERVAL_MS = 5_000;
 const PUBLICATION_CONTINUE_LIMIT_MS = 5 * 60_000;
 
+/** `takeOff` takes customization off the product instead of publishing the draft. The server remembers which of the two
+ * a request key was, so continuing one always sends a publish. */
+type PublishCommand = {
+  requestKey: string;
+  authority: string;
+  configId: string;
+  draftVersion: string;
+  takeOff?: boolean;
+};
+
 /** Local custody contains only the exact unresolved write intent, never an authoritative product draft. */
 export class SelectedProductReviewChanged extends Error {
   readonly view: ConfigView;
@@ -456,7 +466,7 @@ export function createSelectedProductClient(input: {
    * available, and the server resumes from its persisted step. `resending` hears each such answer.
    * `waited` runs after the wait a stopping server asks for, and throws when the request must not be sent any more. */
   async function sendPublish(
-    publish: { requestKey: string; authority: string; configId: string; draftVersion: string },
+    publish: PublishCommand,
     resending?: (revisionId: string | undefined) => void,
     waited?: () => Promise<void>,
   ) {
@@ -471,7 +481,11 @@ export function createSelectedProductClient(input: {
               'Idempotency-Key': publish.requestKey,
               'X-Insignia-Setup-Authority': publish.authority,
             },
-            body: jsonBody({ action: 'publish', configId: publish.configId, draftVersion: publish.draftVersion }),
+            body: jsonBody({
+              action: publish.takeOff ? 'take-off' : 'publish',
+              configId: publish.configId,
+              draftVersion: publish.draftVersion,
+            }),
           },
           resendValidityMs,
         ),
@@ -500,6 +514,21 @@ export function createSelectedProductClient(input: {
       assertCurrent();
       if (!(await check())) return;
     }
+  }
+  /** Sends a request this tab takes no custody of until it is no longer in progress. Its draft does not change, so
+   * editing and saving go on; status reads show the outcome. */
+  async function sendWithoutCustody(publish: PublishCommand) {
+    const inProgress = (state: string) =>
+      isMerchantPublicationContinuing(state as PublicationState) && state !== 'ABANDONMENT_RESTORING';
+    const shown = async () => {
+      const publication = (await read()).config?.publication;
+      return publication?.requestKey === publish.requestKey && inProgress(publication.state);
+    };
+    const waited = async () => {
+      // A server that stopped before it recorded the request has nothing to show; the request starts on the next one.
+      if (!publish.takeOff && !(await shown())) throw new Error('The stopped publication ended or was replaced');
+    };
+    await sendWhileInProgress(async () => inProgress((await sendPublish(publish, undefined, waited)).state), shown);
   }
   async function continuePublication(value: z.infer<typeof custodySchema>) {
     publicationReached = true;
@@ -785,28 +814,31 @@ export function createSelectedProductClient(input: {
       };
     },
     /** #1161: continues the stopped publish this product shows, whichever tab started it, by sending that request
-     * again: the server goes on from its last step with the draft version the request was sent for. This tab takes no
-     * custody of it and its draft does not change, so editing and saving go on; status reads show the outcome. */
+     * again: the server goes on from its last step with the draft version the request was sent for. */
     continueStopped: async () => {
       const config = current?.config;
       if (!config || !scope?.canEdit || !isMerchantPublicationStopped(config.publication))
         throw new Error('No stopped publication to continue');
-      const publish = {
+      await sendWithoutCustody({
         requestKey: config.publication.requestKey!,
         authority: scope.authority,
         configId: config.configId,
         draftVersion: config.publication.sourceDraftVersion!,
-      };
-      const inProgress = (state: string) =>
-        isMerchantPublicationContinuing(state as PublicationState) && state !== 'ABANDONMENT_RESTORING';
-      const shown = async () => {
-        const publication = (await read()).config?.publication;
-        return publication?.requestKey === publish.requestKey && inProgress(publication.state);
-      };
-      const waited = async () => {
-        if (!(await shown())) throw new Error('The stopped publication ended or was replaced');
-      };
-      await sendWhileInProgress(async () => inProgress((await sendPublish(publish, undefined, waited)).state), shown);
+      });
+    },
+    /** Takes customization off the published product. An answer that never came is no loss: the product then shows the
+     * request in progress, or still published, from where the merchant tries again. */
+    takeOff: async () => {
+      const config = current?.config;
+      if (!config?.publication.activeRevisionId || !scope?.canEdit || busy || pending())
+        throw new Error('No published customization to take off');
+      await sendWithoutCustody({
+        requestKey: `${(input.newKey ?? (() => crypto.randomUUID()))()}:publish`,
+        authority: scope.authority,
+        configId: config.configId,
+        draftVersion: config.draftVersion,
+        takeOff: true,
+      });
     },
     save: (setup: SelectedProductSetup) => write(setup, false),
     publish: (setup: SelectedProductSetup) => write(setup, true),

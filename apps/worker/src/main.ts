@@ -19,6 +19,7 @@ import {
   credentialRefusalHeldReporter,
   credentialUnpersistedReporter,
 } from './handlers.js';
+import { createWorkerLeftoverProductFields } from './leftover-product-fields.js';
 import { createWorkerResources, exitAfterFailedStart, startWorkerProcess } from './process.js';
 import { createWorkerProductPresence } from './product-presence.js';
 import { createWorkerPublicationAbandonment } from './publication-abandonment.js';
@@ -109,6 +110,14 @@ if (process.argv.includes('--diagnostic')) {
     observability: queue.observability,
     onFailure: (failure) => void reportFailure('PRODUCT_PRESENCE_UNAVAILABLE', failure),
   });
+  // On unless INSIGNIA_LEFTOVER_PRODUCT_FIELDS=off: after a reinstall, the earlier installation's product fields go.
+  const leftoverProductFields = createWorkerLeftoverProductFields({
+    core,
+    env: process.env,
+    credentials: offlineCredentials,
+    observability: queue.observability,
+    onFailure: (failure) => void reportFailure('LEFTOVER_PRODUCT_FIELDS_UNAVAILABLE', failure),
+  });
   const purchaseRunner =
     process.env.INSIGNIA_M8_PURCHASE_ENABLED === '1'
       ? createPurchaseRunner({
@@ -163,6 +172,7 @@ if (process.argv.includes('--diagnostic')) {
     lifecycle,
     publicationAbandonment,
     productPresence,
+    leftoverProductFields,
   });
   const checkSchemaLedger = createSchemaLedgerCheck({ database: pool, logger: queue.observability.logger });
   const recoveryTimer = setInterval(() => {

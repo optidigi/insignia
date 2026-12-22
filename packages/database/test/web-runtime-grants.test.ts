@@ -389,6 +389,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       await owner.query(script);
       await web.query('SELECT set_id FROM public.quote_issuance_confirmations LIMIT 0');
       expect(await renewalInsertPrivileges(web)).toEqual(renewalInsertColumns);
+      // The current code reads the current schema.
+      await applyMigrations(owner, names.slice(issuance + 1));
       const { accepted, renew } = await ownedUsdQuote(owner, web);
       const renewed = await renew(web);
       expect(renewed.quoteId).toBe(accepted.quoteId);
@@ -451,8 +453,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         `CREATE ROLE ${login} LOGIN PASSWORD '${webPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; CREATE ROLE ${queue} NOLOGIN; CREATE ROLE ${extra} NOLOGIN; CREATE ROLE ${enqueue} NOLOGIN; GRANT ${enqueue} TO ${login}`,
       );
       const names = await migrationNames();
-      expect(names).toHaveLength(94);
-      expect(names.slice(-35)).toEqual([
+      expect(names).toHaveLength(95);
+      expect(names.slice(-36)).toEqual([
         '20261112000400_buyer_visitor_issued_optional.sql',
         '20261112000500_buyer_visitor_drop_issued.sql',
         '20261112000600_buyer_session_quota_indexes.sql',
@@ -488,6 +490,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261221000200_data_request_erasure_hold.sql',
         '20261221000300_shop_erasure_late_deliveries.sql',
         '20261222000200_method_price_any_currency.sql',
+        '20261222000300_leftover_product_fields.sql',
       ]);
       await applyMigrations(owner, names.slice(0, 20));
       await owner.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');

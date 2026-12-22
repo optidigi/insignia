@@ -135,6 +135,8 @@ function failureCodes(
       failureKind: `order_read.${String(error.kind)}` as WorkerFailureKind,
       ...('status' in error && typeof error.status === 'number' ? { httpStatus: error.status } : {}),
     };
+  if (error instanceof Error && error.name === 'PublicationAdminError' && 'kind' in error)
+    return { failureKind: `product_fields.${String(error.kind)}` as WorkerFailureKind };
   if (error instanceof PurchaseStateError)
     return { failureKind: `purchase_state.${error.code.toLowerCase()}` as WorkerFailureKind };
   if (error instanceof Error && error.name === 'UninstallSubscriptionError') {
