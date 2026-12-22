@@ -614,6 +614,7 @@ test('transient conditions are 409 BUSY with a retryable flag and Retry-After, l
     [new ShopContextError('network'), 'ProviderReadUnavailable'],
     [new ShopContextError('provider_unavailable'), 'ProviderReadUnavailable'],
     [new CatalogContextUnavailable('stale'), 'ProviderReadUnavailable'],
+    [new CatalogContextUnavailable('rate_conflict'), 'ProviderReadUnavailable'],
     [new ShopifyAdminUnavailableError('Catalog read failed'), 'ProviderReadUnavailable'],
     // Release evidence read before the fence lapsed before signing; the retry reads a newer record (#345).
     [new ReleaseEvidenceExpiredError(), 'ReleaseEvidenceExpired'],
@@ -825,6 +826,7 @@ test('a provider read failure logs which fixed provider kind failed; the respons
     [new ShopContextError('provider_error'), 'shop_context.provider_error', 503],
     [new PartnerSubscriptionError('app_not_public'), 'partner_subscription.app_not_public', 503],
     [new CatalogContextUnavailable('wrong_identity'), 'catalog_context.wrong_identity', 503],
+    [new CatalogContextUnavailable('rate_conflict'), 'catalog_context.rate_conflict', 409],
     [new CatalogReadError('graphql_error', 'Catalog GraphQL response invalid'), 'catalog.graphql_error', 503],
     [new CatalogReadError('invalid_shape', 'Invalid availability product'), 'catalog.invalid_shape', 503],
     [

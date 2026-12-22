@@ -86,6 +86,12 @@ describe('the conversion Shopify recorded for a price', () => {
     ['a second multiplication after the fee', (trail) => change(trail, 3, { type: 'MULTIPLICATION' })],
     ['a step type Insignia does not know', (trail) => change(trail, 3, { type: 'DIVISION' })],
     ['two conversions', (trail) => change(trail, 2, { price: { currencyCode: 'USD' } })],
+    ['a converted price without its amount', (trail) => change(trail, 1, { price: { currencyCode: 'GBP' } })],
+    [
+      'a price without its amount before the conversion',
+      (trail) => change(trail, 0, { price: { currencyCode: 'EUR' } }),
+    ],
+    ['an amount that is not a number', (trail) => change(trail, 1, { price: { amount: 'NaN', currencyCode: 'GBP' } })],
     ['a conversion as the first step', (trail) => ({ priceAdjustments: trail.priceAdjustments.slice(1) })],
   ])('%s: no rate', (_name, broken) => {
     expect(currencyConversion(broken(gbp()), 'GBP')).toBeNull();
@@ -103,6 +109,42 @@ const contextual = (name: string) => {
   const { price, auditTrail } = probe(name);
   return { contextualPricing: { price, auditTrail } };
 };
+describe('a rate that Shopify shows rounded', () => {
+  const converted = (value: string, before: [string, string], after: [string, string]) =>
+    currencyConversion(
+      {
+        priceAdjustments: [
+          { type: 'REPLACEMENT', value: before[0], price: { amount: before[0], currencyCode: before[1] } },
+          { type: 'MULTIPLICATION', value, price: { amount: after[0], currencyCode: after[1] } },
+        ],
+      },
+      after[1],
+    );
+  // 500,000 rupiah at 0.0000508135 is €25.41; at 0.000051 it would be €25.50.
+  it('is not used when it cannot explain the converted amount', () => {
+    expect(converted('0.000051', ['500000.0', 'IDR'], ['25.41', 'EUR'])).toBeNull();
+    expect(converted('0.0000508135', ['500000.0', 'IDR'], ['25.41', 'EUR'])).toMatchObject({
+      rateDecimal: '0.0000508135',
+    });
+  });
+  it.each<[string, [string, string], [string, string], boolean]>([
+    // One minor unit of the new currency, plus half a minor unit of the old one at this rate.
+    ['0.5', ['10.00', 'EUR'], ['5.01', 'GBP'], true],
+    ['0.5', ['10.00', 'EUR'], ['4.99', 'GBP'], true],
+    ['0.5', ['10.00', 'EUR'], ['5.02', 'GBP'], false],
+    ['0.5', ['10.00', 'EUR'], ['4.98', 'GBP'], false],
+    // €0.005 at 1000 yen is 5 yen: the price before can itself be rounded.
+    ['1000', ['1.00', 'EUR'], ['1006.0', 'JPY'], true],
+    ['1000', ['1.00', 'EUR'], ['1007.0', 'JPY'], false],
+    // Half a yen at 0.01 is €0.005.
+    ['0.01', ['100.0', 'JPY'], ['1.015', 'EUR'], true],
+    ['0.01', ['100.0', 'JPY'], ['1.016', 'EUR'], false],
+    ['0.5', ['10.00', 'XXX'], ['5.00', 'GBP'], false],
+  ])('%s: %s to %s', (rate, before, after, accepted) => {
+    expect(converted(rate, before, after) !== null).toBe(accepted);
+  });
+});
+
 describe('reading conversions', () => {
   it('returns each variant’s own conversion with its price, in the one existing read', async () => {
     const names = ['gbp', 'fixed price in gbp'];

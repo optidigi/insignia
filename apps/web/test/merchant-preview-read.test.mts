@@ -76,6 +76,7 @@ test('buyer configuration uses the server-selected immutable revision rather tha
     target: Parameters<ReturnType<typeof createFrozenPreviewReader>>[1];
   }[] = [];
   const services = createBuyerServices({
+    storeConversions: async () => [],
     core: coreFixture({
       buyers: {},
       acceptedQuotes: {
@@ -315,6 +316,7 @@ test('an optional preview lookup failure degrades through buyer and purchase pro
     clock: () => now,
   });
   const buyer = createBuyerServices({
+    storeConversions: async () => [],
     core: coreFixture({
       buyers: {},
       acceptedQuotes: {

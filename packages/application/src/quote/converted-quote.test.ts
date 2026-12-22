@@ -83,7 +83,8 @@ describe('a shopper who pays in another currency than the store’s', () => {
     expect(ports.authorization.issue).not.toHaveBeenCalled();
   });
 
-  it('two different rates for the pair are a contradiction, wherever they show', async () => {
+  it('two different rates for the pair fail as retryable, wherever they show', async () => {
+    const conflict = { name: 'CatalogContextUnavailable', reason: 'rate_conflict', transient: true };
     for (const second of [
       { ...GBP, rateDecimal: '0.837688' },
       { ...GBP, feeDecimal: '1' },
@@ -92,7 +93,7 @@ describe('a shopper who pays in another currency than the store’s', () => {
       const { conversion: _hidden, ...fixed } = shown;
       prices.mockResolvedValue([fixed]);
       store.mockResolvedValue([GBP, second]);
-      await expect(acceptQuote(british, ports)).rejects.toMatchObject(refusal('CURRENCY_RATE_CONFLICT'));
+      await expect(acceptQuote(british, ports)).rejects.toMatchObject(conflict);
       store.mockClear();
       prices.mockResolvedValue([
         { ...shown, conversion: GBP },
@@ -102,9 +103,7 @@ describe('a shopper who pays in another currency than the store’s', () => {
       if (!first) throw new Error('fixture unavailable');
       const both = structuredClone(first);
       both.group.variants = ['variant', 'variant-2'].map((variantId) => ({ variantId, quantity: 1 }));
-      await expect(acceptQuote({ ...british, groups: [both] }, ports)).rejects.toMatchObject(
-        refusal('CURRENCY_RATE_CONFLICT'),
-      );
+      await expect(acceptQuote({ ...british, groups: [both] }, ports)).rejects.toMatchObject(conflict);
       expect(store).not.toHaveBeenCalled();
       expect(ports.authorization.issue).not.toHaveBeenCalled();
     }

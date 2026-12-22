@@ -13,7 +13,7 @@ import {
 } from '@insignia/application';
 import { verifyLineSetV3 } from '@insignia/cart-authorization';
 import type { PublishedConfig } from '@insignia/domain';
-import { createShopifyAdminGraphqlReadTransport } from '@insignia/shopify';
+import { createShopifyAdminGraphqlReadTransport, resolveStoreConversions } from '@insignia/shopify';
 import { fixture as functionInput, invoke, TARGETS } from '../../../scripts/functions/runtime.mts';
 import { PRODUCTION } from '../../../scripts/release/profile-fixture.mts';
 import recorded from '../../../test-fixtures/shopify-price-audit-trails.json' with { type: 'json' };
@@ -253,6 +253,7 @@ async function buy(country: string, currency: string, own: string, others: strin
   const configReads = reads.splice(0);
 
   // 2. The quote it reviews and signs.
+  const catalogTransport = createShopifyAdminGraphqlReadTransport({ credentials, fetchImpl, now: () => now });
   const ports = createQuoteAuthorityPorts({
     core,
     appId: 'gid://shopify/App/1',
@@ -261,7 +262,8 @@ async function buy(country: string, currency: string, own: string, others: strin
     readSubscription: () => assert.fail('the entitlement is synthetic'),
     credentials,
     fetchImpl,
-    catalogTransport: createShopifyAdminGraphqlReadTransport({ credentials, fetchImpl, now: () => now }),
+    catalogTransport,
+    storeConversions: (target) => resolveStoreConversions(target, { transport: catalogTransport }),
     artwork: {
       replayBinding: () => HASH,
       readUsability: async (input) =>

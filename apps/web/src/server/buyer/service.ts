@@ -189,11 +189,8 @@ export function createBuyerServices(input: {
     /** How Shopify converted these variants' prices, where that shows. */
     conversions?: readonly (CurrencyConversion | undefined)[];
   }>;
-  /** One bounded read of the conversions other products of the store show in this country. */
-  storeConversions?(
-    scope: { shopId: string; installationGeneration: string },
-    context: { country: string },
-  ): Promise<readonly CurrencyConversion[]>;
+  /** The conversions other products of the store show in this country. */
+  storeConversions: QuoteAuthorityPorts['catalog']['resolveStoreConversions'];
   /** Late readiness only; full catalog remains the presentation/restore contract. With the buyer's country it
    * answers for that country's Market when Shopify can (#962), otherwise shop-wide. `marketBudget` bounds the
    * Market reads of all products in one stock check. */
@@ -540,10 +537,12 @@ export function createBuyerServices(input: {
             assertSupportedCurrency(currencies);
             // The rate is read with the prices, so it is reused with them: for this country and for 30 s.
             conversion = await proposalStage('variant', () =>
-              surchargeConversion(
-                currencies,
-                catalog.conversions ?? [],
-                async () => (await input.storeConversions?.(scope, { country })) ?? [],
+              surchargeConversion(currencies, catalog.conversions ?? [], () =>
+                input.storeConversions({
+                  shopId: scope.shopId,
+                  installationGeneration: scope.installationGeneration,
+                  context: { country },
+                }),
               ),
             );
           }

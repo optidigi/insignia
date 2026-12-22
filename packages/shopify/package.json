@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@insignia/application": "workspace:*",
+    "@insignia/contracts": "workspace:*",
     "@shopify/shopify-api": "15.1.5"
   },
   "devDependencies": {

@@ -601,7 +601,7 @@ Use the candidate and currently Active identities for each new activation, and u
 3. Open the Optidigi/infra PR that changes only `INSIGNIA_RELEASE_PROFILE` in `apps/insignia/prod.env` to exactly the checked value. Get an independent review, but don't merge it yet.
 4. Have the production development storefront passwords (read from each store's admin, never stored) and access to a USD production store.
 
-**The first release with every store currency.** Promote the server images and activate the Shopify version with currency table `shopify-currency-exponents-v2` in one session, with the infra PR of step 3 ready before the promotion. Checkout refuses the added currencies until that version is active. In between, merchants in those currencies can already publish products that nobody can buy yet.
+**The first release with every store currency.** Promote the server images first and activate the Shopify version with currency table `shopify-currency-exponents-v2` directly after, in the same session, with the infra PR of step 3 ready before the promotion. In between, a shopper in a currency other than USD or EUR sees Designer's generic error screen, because the storefront script of v15 can't read those currencies. Checkout refuses the added currencies until that version is active. In between, merchants in those currencies can already publish products that nobody can buy yet.
 
 **Permission.** The [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) covers activation. Record the basis first. It includes re-releasing the current Active version as a rollback.
 

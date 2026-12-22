@@ -3,6 +3,7 @@ import {
   BuyerRejectedError,
   bindProviderSubscription,
   CREDENTIAL_MARGIN_MS,
+  type CurrencyConversion,
   createArtworkUsabilityPort,
   type EntitlementPolicyConfig,
   type FunctionArtifactReadinessPorts,
@@ -42,10 +43,15 @@ import type { SignerClient } from '../signer-client.ts';
 import { noteMarket, proposalStage } from './diagnostics.ts';
 import { createMarketAvailability, type MarketRequestBudget } from './market-availability.ts';
 import { createBuyerServices } from './service.ts';
+import { createShortMemo } from './short-memo.ts';
 import { assertOutsideSigningFence, fenceGuarded, fenceGuardedFetch, runSigningFence } from './signing-fence.ts';
 import { createVisitorKey } from './visitor-address.ts';
 
 type Scope = { shopId: string; installationGeneration: string };
+/** How long the conversions other products of a store show in one country are reused, and for how many countries. */
+const STORE_CONVERSIONS_MS = 60_000;
+const MAX_STORE_CONVERSIONS = 1024;
+
 type BuyerVariantAvailability = Scope & {
   productId: string;
   observedAt: string;
@@ -193,6 +199,30 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
       },
     };
   }
+  const conversions = createShortMemo<readonly CurrencyConversion[]>(
+    MAX_STORE_CONVERSIONS,
+    STORE_CONVERSIONS_MS,
+    () => +clock(),
+  );
+  /**
+   * Shared by the configuration and every quote: the read is expensive and a public caller can ask for it, so a store
+   * has at most one per country a minute, also when it shows no rate or two. Failures are not kept.
+   */
+  const storeConversions: QuoteAuthorityPorts['catalog']['resolveStoreConversions'] = ({
+    shopId,
+    installationGeneration,
+    context: { country },
+  }) => {
+    const scope = { shopId, installationGeneration };
+    return conversions.read(JSON.stringify([shopId, installationGeneration, country]), () =>
+      resolveStoreConversions(
+        { ...scope, context: { country } },
+        {
+          transport: createShopifyAdminGraphqlReadTransport({ credentials: credentials(scope), fetchImpl, now: clock }),
+        },
+      ),
+    );
+  };
   async function selection(scope: Scope) {
     const current = await active(scope);
     const keyScope: KeyScope = {
@@ -279,6 +309,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
             fetchImpl,
             now: clock,
           }),
+          storeConversions,
           artwork,
           signing: { keyId: selected.id, signer },
           readiness,
@@ -316,8 +347,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
       catalog: {
         resolveVariantContext: async (target) =>
           proposalStage('variant', async () => (await compose()).catalog.resolveVariantContext(target)),
-        resolveStoreConversions: async (target) =>
-          proposalStage('variant', async () => (await compose()).catalog.resolveStoreConversions(target)),
+        resolveStoreConversions: (target) => proposalStage('variant', () => storeConversions(target)),
       },
       currency: { exponent: (code) => currencyExponent(code) ?? null },
       readiness: {
@@ -536,13 +566,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
         })),
       };
     },
-    storeConversions: (scope, context) =>
-      resolveStoreConversions(
-        { ...scope, context },
-        {
-          transport: createShopifyAdminGraphqlReadTransport({ credentials: credentials(scope), fetchImpl, now: clock }),
-        },
-      ),
+    storeConversions,
     async catalog(scope, productId, context) {
       const credentialSource = credentials(scope);
       const source = await credentialSource.acquire(scope);

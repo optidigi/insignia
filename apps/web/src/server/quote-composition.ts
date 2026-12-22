@@ -24,7 +24,6 @@ import {
   type AdminCredentialSource,
   type AdminGraphqlReadTransport,
   readShopContext,
-  resolveStoreConversions,
   resolveVariantContext,
 } from '@insignia/shopify';
 
@@ -65,6 +64,7 @@ export function createQuoteAuthorityPorts(input: {
   readSubscription: (target: { appId: string; shopId: string }) => Promise<ActiveSubscriptionSnapshot>;
   credentials: AdminCredentialSource;
   catalogTransport: AdminGraphqlReadTransport;
+  storeConversions: QuoteAuthorityPorts['catalog']['resolveStoreConversions'];
   artwork?: QuoteArtworkPort;
   /** Current verified resource authority; bind per request, never from quote JSON or a shared cache. */
   artworkAuthority?: ArtworkScope;
@@ -166,7 +166,7 @@ export function createQuoteAuthorityPorts(input: {
           variantId: numericShopifyId(snapshot.variantId.slice('gid://shopify/ProductVariant/'.length)),
         }));
       },
-      resolveStoreConversions: (target) => resolveStoreConversions(target, { transport: input.catalogTransport }),
+      resolveStoreConversions: input.storeConversions,
     },
     currency: { exponent: (code) => currencyExponent(code) ?? null },
     artwork,

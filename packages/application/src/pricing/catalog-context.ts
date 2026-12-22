@@ -47,13 +47,14 @@ export interface CatalogContextPort {
 }
 
 export class CatalogContextUnavailable extends Error {
-  constructor(readonly reason: 'missing' | 'stale' | 'wrong_identity' | 'invalid') {
+  /** `rate_conflict`: prices read together show different rates for one currency pair, as when a rate changes meanwhile. */
+  constructor(readonly reason: 'missing' | 'stale' | 'wrong_identity' | 'invalid' | 'rate_conflict') {
     super(`Catalog context unavailable: ${reason}`);
     this.name = 'CatalogContextUnavailable';
   }
-  /** A stale observation is re-read on retry; the other reasons repeat. */
+  /** A stale observation and a rate that was changing are re-read on retry; the other reasons repeat. */
   get transient(): boolean {
-    return this.reason === 'stale';
+    return this.reason === 'stale' || this.reason === 'rate_conflict';
   }
 }
 

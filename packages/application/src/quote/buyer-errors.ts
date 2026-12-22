@@ -36,14 +36,9 @@ export type BuyerRejectionReason = 'NOT_OWNED' | 'NOT_OWNED_EXPIRED' | 'CART_LIN
  * COUNTRY_UNRECOGNISED: the country is neither an ISO 3166-1 code nor one Shopify Markets adds to it.
  * CURRENCY_UNSUPPORTED: not a currency Insignia knows (every currency Shopify offered at the last review).
  * CURRENCY_RATE_UNAVAILABLE: Shopify showed no exchange rate from the store's to the shopper's currency.
- * CURRENCY_RATE_CONFLICT: Shopify showed different rates for that pair at once.
  */
 export type MarketRefusalReason =
-  | 'STOREFRONT_MARKET_UNAVAILABLE'
-  | 'COUNTRY_UNRECOGNISED'
-  | 'CURRENCY_UNSUPPORTED'
-  | 'CURRENCY_RATE_UNAVAILABLE'
-  | 'CURRENCY_RATE_CONFLICT';
+  'STOREFRONT_MARKET_UNAVAILABLE' | 'COUNTRY_UNRECOGNISED' | 'CURRENCY_UNSUPPORTED' | 'CURRENCY_RATE_UNAVAILABLE';
 /** Shop configuration only: the numeric Market ID when known. Never the buyer's country, IP or cart. */
 export type MarketRefusal = { reason: MarketRefusalReason; storefrontMarketId?: string };
 

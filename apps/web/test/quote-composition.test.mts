@@ -147,9 +147,9 @@ test('production quote composition rejects unsupported prices and signs complete
         }),
       );
     },
+    storeConversions: async () => [],
     catalogTransport: {
       execute: async (request) => {
-        if (!request.variables.ids) return { status: 200, body: { data: { products: { nodes: [] } } } };
         catalogReads++;
         assert.deepEqual(request.variables.ids, [`gid://shopify/ProductVariant/${variantId}`]);
         return {
@@ -341,6 +341,7 @@ test('default artwork composition binds verified guest authority and denies unsc
     readSubscription: unexpected,
     credentials: { acquire: unexpected },
     catalogTransport: { execute: unexpected },
+    storeConversions: unexpected,
     signing: { keyId: 1, signer: { signWholeQuote: unexpected } },
     readiness: { assertReady: unexpected },
   };
