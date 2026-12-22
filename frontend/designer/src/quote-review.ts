@@ -34,6 +34,22 @@ export function reviewMoney(
   return formatMoney(minor, { currency: review.currency, exponent: review.exponent, locale });
 }
 
+/**
+ * The review's own amounts for the open design alone. The whole review when it has no group for just these items: an
+ * identical design already in the cart shares one group with them, and the quote gives that group one amount.
+ */
+export function openDesignReview(review: DesignerQuoteReview, quantity: number): DesignerQuoteReview {
+  const design = review.groups.find((group) => group.id === review.currentGroupId && group.quantity === quantity);
+  if (!design) return review;
+  const { totalMinor: _whole, ...rest } = review;
+  return {
+    ...rest,
+    ...(design.totalMinor !== undefined ? { totalMinor: design.totalMinor } : {}),
+    customizedQuantity: design.quantity,
+    groups: [design],
+  };
+}
+
 export function quoteReviewBreakdown(review: DesignerQuoteReview | undefined) {
   if (review?.totalMinor === undefined || review.groups.length === 0) return undefined;
   let base = 0n;

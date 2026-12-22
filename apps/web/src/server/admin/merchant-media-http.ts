@@ -73,7 +73,7 @@ export async function handleMerchantMediaRequest(
     if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(assetId))
       return adminJson(422, { error: 'Upload identity required' });
     const bytes = await pngBody(request);
-    if (!bytes) return adminJson(422, { error: 'A PNG image of at most 5 MiB is required' });
+    if (!bytes) return adminJson(422, { error: 'A PNG image of at most 5 MB is required' });
     // A slow connection can use up the session token while the photo arrives; nothing was stored, so the client
     // sends it again with a new one. Inspecting and storing the photo still need the token for a moment.
     if (!validActor(actor, Date.now() + MERCHANT_PHOTO_TOKEN_MARGIN_MS)) {

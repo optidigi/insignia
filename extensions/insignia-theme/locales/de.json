@@ -5,7 +5,7 @@
     "cart_review": {
       "label": "Personalisierte Artikel prüfen",
       "edit_label": "Personalisierte Artikel bearbeiten",
-      "message": "Ihre personalisierten Artikel wurden geändert, daher werden keine Personalisierungspreise angewendet. Prüfen Sie sie vor dem Checkout.",
+      "message": "Die Personalisierungspreise werden derzeit nicht angewendet. Prüfen Sie Ihre personalisierten Artikel vor dem Checkout.",
       "renew_label": "Preise erneuern",
       "expired_message": "Ihre Personalisierungspreise sind abgelaufen und werden nicht angewendet. Erneuern Sie sie vor dem Checkout.",
       "context_message": "Die Preise für Ihr Land oder Ihre Währung können abweichen. Prüfen Sie Ihre personalisierten Artikel, um sie zu aktualisieren.",

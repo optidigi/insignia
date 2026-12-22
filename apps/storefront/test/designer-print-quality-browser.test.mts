@@ -3,8 +3,10 @@ import { test } from 'node:test';
 import { chromium, type FrameLocator, firefox } from 'playwright';
 import { designerProduct, designerScripts, openShop, placedLogo } from './designer-support.mts';
 
-const note = 'This image may print blurry at this size. Use a larger image or make it smaller.';
-const largerOnly = 'This image may print blurry at this size. Use a larger image.';
+const said = 'This image may print blurry at this size. Use an image with more pixels or choose a smaller size.';
+const largerOnlySaid = 'This image may print blurry at this size. Use an image with more pixels.';
+const note = `${said} At this size, you need at least 788 × 788 pixels.`;
+const largerOnly = `${largerOnlySaid} At this size, you need at least 394 × 394 pixels.`;
 // A 500 pixel square is sharp enough 10 cm wide (127 pixels per inch) and not 20 cm wide (64).
 const product = {
   ...designerProduct,
@@ -71,7 +73,7 @@ for (const engine of [chromium, firefox])
 
     await ui.getByRole('button', { name: /20 cm/ }).click();
     assert.equal(await shown.innerText(), note);
-    assert.deepEqual(await heard(ui), [`Chest: ${note}`]);
+    assert.deepEqual(await heard(ui), [`Chest: ${said}`]);
     const box = await shown.boundingBox();
     assert.ok(box && box.x >= 0 && box.x + box.width <= 390, 'the note fits a phone');
 
@@ -84,11 +86,11 @@ for (const engine of [chromium, firefox])
     // Another image that is too small too reads the same, and is said again.
     await ui.locator('.artwork-choice').click();
     await ui.getByRole('button', { name: 'Small.png', exact: true }).click();
-    assert.deepEqual(await heard(ui), [`Chest: ${note}`]);
+    assert.deepEqual(await heard(ui), [`Chest: ${said}`]);
     await ui.getByRole('button', { name: /10 cm/ }).click();
     await ui.getByRole('button', { name: /20 cm/ }).click();
-    // At the smallest size only a larger image helps.
-    assert.deepEqual(await heard(ui), [`Chest: ${largerOnly}`, `Chest: ${note}`]);
+    // At the smallest size only more pixels help.
+    assert.deepEqual(await heard(ui), [`Chest: ${largerOnlySaid}`, `Chest: ${said}`]);
     await ui.getByRole('button', { name: /10 cm/ }).click();
     assert.equal(await shown.innerText(), largerOnly);
 

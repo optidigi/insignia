@@ -138,3 +138,42 @@ test('T5-4: with no artwork left, Review says that artwork is needed and leads t
     await page.close();
   }
 });
+
+test('the artwork thumbnail stays inside its box, whatever the shape of the image', async () => {
+  const page = await open('');
+  try {
+    const fits = async (where: string) => {
+      const thumb = page.locator('.artwork-thumb:has(img)').first();
+      for (const [width, height] of [
+        [400, 400],
+        [900, 100],
+        [100, 900],
+      ] as const) {
+        const boxes = await thumb.evaluate(
+          async (box, svg) => {
+            const image = box.querySelector('img') as HTMLImageElement;
+            image.src = svg;
+            await image.decode();
+            const [outer, inner] = [box.getBoundingClientRect(), image.getBoundingClientRect()];
+            return {
+              above: inner.top - outer.top,
+              below: outer.bottom - inner.bottom,
+              left: inner.left - outer.left,
+              right: outer.right - inner.right,
+            };
+          },
+          `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`)}`,
+        );
+        assert.deepEqual(boxes, { above: 6, below: 6, left: 6, right: 6 }, `${where}, ${width} × ${height}`);
+      }
+    };
+    await fits('Artwork');
+    await toQuantities(page);
+    await page.locator('#quantity-white-small').fill('1');
+    await page.locator('.steps button').nth(2).click();
+    await page.locator('.app[data-step="2"]').waitFor();
+    await fits('Review');
+  } finally {
+    await page.close();
+  }
+});

@@ -2,7 +2,7 @@
   "upload": {
     "region": "Bereich für geschützte Motive",
     "action": "Motiv hochladen",
-    "requirement": "Bis zu {{maxSizeMb}} MiB.",
+    "requirement": "Bis zu {{maxSizeMb}} MB.",
     "verified": "Motiv geprüft. Das Original wird bis {{expiry}} aufbewahrt.",
     "previewRenewed": "Motivvorschau erneuert.",
     "downloadPrepared": "Geschützter Download vorbereitet. Verwenden Sie „Geprüftes Original herunterladen“.",
@@ -27,7 +27,7 @@
       "downloadVerifiedOriginal": "Geprüftes Original herunterladen"
     },
     "invalidFormat": "Wählen Sie ein SVG-, PNG- oder JPEG-Bild aus.",
-    "tooLarge": "Wählen Sie ein Bild mit höchstens {{maxSizeMb}} MiB aus.",
+    "tooLarge": "Wählen Sie ein Bild mit höchstens {{maxSizeMb}} MB aus.",
     "dimensionsTooLarge": "Dieses Bild ist zu groß (maximal {{maxEdgePx}} px pro Seite und {{maxMegapixels}} Megapixel). Verkleinern Sie das Bild und versuchen Sie es erneut.",
     "tooLargeToProcess": "Dieses Bild ist zu groß für die Prüfung. Verkleinern Sie das Bild und versuchen Sie es erneut."
   },

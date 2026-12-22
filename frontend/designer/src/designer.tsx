@@ -53,10 +53,10 @@ import {
   resolvePrintCenter,
 } from './position-geometry';
 import { PositionPicker } from './position-picker';
-import { blurryPlacements, printQualityMessage, printQualityNotes } from './print-quality';
+import { blurryPlacements, printQualityAnnouncement, printQualityMessage } from './print-quality';
 import { QuantityEntry } from './quantity-entry';
 import { quantityLayout } from './quantity-layout';
-import { type DesignerQuoteReview, quoteReviewBreakdown, reviewMoney } from './quote-review';
+import { type DesignerQuoteReview, openDesignReview, quoteReviewBreakdown, reviewMoney } from './quote-review';
 import { ReviewPanel } from './review-panel';
 import { type CartReceipt, createDesignerRuntime, type DesignerPorts, designerIntentKey } from './runtime';
 import { ThemeControl } from './theme';
@@ -1185,7 +1185,17 @@ function DesignerSession({
             : undefined
           : 'loading'
       : undefined;
-  const quoteBreakdown = step === 2 && !quoteStatus ? quoteReviewBreakdown(quoteReview) : undefined;
+  // The footer keeps the open design's own items and total, as on the earlier steps; the cart's total is a line below.
+  const designReview = quoteReview && openDesignReview(quoteReview, qty);
+  const quoteBreakdown = step === 2 && !quoteStatus ? quoteReviewBreakdown(designReview) : undefined;
+  const cartTotal =
+    step === 2 &&
+    !quoteStatus &&
+    quoteReview &&
+    designReview &&
+    quoteReview.customizedQuantity > designReview.customizedQuantity
+      ? quoteReview.totalMinor
+      : undefined;
   // The add/update action Review offers; after a failed add, Retry repeats it.
   const addLabel = editing
     ? unappliedDraft
@@ -1915,7 +1925,7 @@ function DesignerSession({
                               .filter((placement) => placement.id === p.id)
                               .map((placement) => (
                                 <p className="print-quality-note" key={placement.id}>
-                                  {t(printQualityMessage(placement))}
+                                  {printQualityMessage(placement, { t, formatLocale })}
                                 </p>
                               ))}
                             {pos.methodIds.length === 1 ? (
@@ -2162,18 +2172,14 @@ function DesignerSession({
                   </button>
                 )}
                 <div className="footer-price">
-                  {/* Until the whole-cart review arrives, the local count may omit retained cart designs. */}
-                  <span
-                    {...(step === 2 && !quoteReview && quoteStatus === 'loading'
-                      ? { 'data-pending': '', 'aria-hidden': true }
-                      : {})}
-                  >
-                    {qty
-                      ? t(
-                          'customer:quantities.quantityCount',
-                          itemCount(step === 2 && quoteReview ? quoteReview.customizedQuantity : qty, formatLocale),
-                        )
-                      : t(variantPricesDiffer ? 'customer:chrome.perItemFrom' : 'customer:chrome.perItem')}
+                  <span>
+                    {step === 2 && designReview && designReview.customizedQuantity > qty
+                      ? t('customer:review.allCustomizedItems', {
+                          formattedCount: itemCount(designReview.customizedQuantity, formatLocale).formattedCount,
+                        })
+                      : qty
+                        ? t('customer:quantities.quantityCount', itemCount(qty, formatLocale))
+                        : t(variantPricesDiffer ? 'customer:chrome.perItemFrom' : 'customer:chrome.perItem')}
                   </span>
                   <strong>
                     {step === 2 && quoteStatus
@@ -2182,14 +2188,14 @@ function DesignerSession({
                             ? 'common:summary.unavailable'
                             : 'customer:chrome.calculatingQuote',
                         )
-                      : step === 2 && quoteReview
-                        ? quoteReview.totalMinor !== undefined
-                          ? reviewMoney(quoteReview, quoteReview.totalMinor, moneyLocale)
+                      : step === 2 && designReview
+                        ? designReview.totalMinor !== undefined
+                          ? reviewMoney(designReview, designReview.totalMinor, moneyLocale)
                           : t('common:summary.unavailable')
                         : money(qty ? (hasQuantityErrors ? unit * qty : totalPrice(prints, quantities)) : unit)}
                   </strong>
                 </div>
-                {quoteBreakdown && quoteReview && (
+                {quoteReview && quoteBreakdown && (
                   <dl className="review-costs footer-quote-breakdown">
                     <div>
                       <dt>{t('customer:review.items')}</dt>
@@ -2201,6 +2207,20 @@ function DesignerSession({
                       <dt>{t('customer:review.customizationPrice')}</dt>
                       <dd>
                         <bdi>{reviewMoney(quoteReview, quoteBreakdown.customization, moneyLocale)}</bdi>
+                      </dd>
+                    </div>
+                  </dl>
+                )}
+                {quoteReview && cartTotal !== undefined && (
+                  <dl className="review-costs footer-cart-total">
+                    <div>
+                      <dt>
+                        {t('customer:review.totalWithOthers', {
+                          formattedCount: itemCount(quoteReview.customizedQuantity, formatLocale).formattedCount,
+                        })}
+                      </dt>
+                      <dd>
+                        <bdi>{reviewMoney(quoteReview, cartTotal, moneyLocale)}</bdi>
                       </dd>
                     </div>
                   </dl>
@@ -2275,10 +2295,10 @@ function DesignerSession({
           </section>
         </main>
         <LiveMessage event={recovery} text={notice} />
-        {/* Said again for another image, not for another size that is still too large with the same advice. */}
+        {/* Said again for another image, and for another size only when that changes the advice. */}
         <LiveMessage
           event={blurry.map((placement) => placement.artworkId).join()}
-          text={printQualityNotes(blurry, t).join(' ')}
+          text={printQualityAnnouncement(blurry, { t, formatLocale })}
         />
         {notice && (
           <div className="toast">

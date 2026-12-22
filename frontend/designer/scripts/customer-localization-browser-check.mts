@@ -825,9 +825,14 @@ test('review separates exact multi-design totals from per-item costs and only li
     ]);
     await page.locator('.review-pricing summary').click();
     assert.equal(await page.locator('.review-pricing summary bdi').innerText(), euro(1200));
-    assert.deepEqual(await page.locator('.review-costs dd').allTextContents(), [euro(1000), euro(200)]);
+    assert.deepEqual(await page.locator('.review-pricing dd').allTextContents(), [euro(1000), euro(200)]);
     assert.equal(await page.locator('.review-pricing').getByText('Other shirt').count(), 0);
     assert.ok((await page.locator('.panel-footer').innerText()).includes(euro(8087)));
+    // The main figure stays the open design's, as at Quantities; the cart's total is a line of its own.
+    assert.equal(await page.locator('.footer-price > span').innerText(), '2 items');
+    assert.equal(await page.locator('.footer-price strong').innerText(), euro(2213));
+    assert.deepEqual(await page.locator('.footer-cart-total dd').allTextContents(), [euro(8087)]);
+    assert.equal(await page.locator('.footer-cart-total dt').innerText(), 'With your other customized items (7)');
 
     await page.evaluate(
       (review) =>
@@ -842,6 +847,76 @@ test('review separates exact multi-design totals from per-item costs and only li
     await totals.waitFor({ state: 'hidden' });
     assert.equal(await page.locator('.review-pricing').getByText('Current shirt').count(), 0);
     assert.ok((await page.locator('.panel-footer').innerText()).includes(euro(2213)));
+    assert.equal(await page.locator('.footer-price > span').innerText(), '2 items');
+  } finally {
+    await page.close();
+  }
+});
+
+test('a design identical to one already in the cart shows the total of both, and says so', async () => {
+  const page = await openQuoteReview();
+  try {
+    // The quote prices equal designs as one group: the 2 items here and the 3 already in the cart.
+    await page.evaluate(
+      (review) =>
+        window.__customerLocalizationTest.setQuoteReview({
+          ...review,
+          customizedQuantity: 5,
+          totalMinor: '5533',
+          groups: [{ ...review.groups[0]!, quantity: 5, totalMinor: '5533' }],
+        }),
+      reviewedDesigns,
+    );
+    await page.evaluate(() =>
+      window.__customerLocalizationTest.resolveReview(new Date(Date.now() + 60_000).toISOString()),
+    );
+    await page
+      .locator('.footer-price strong')
+      .filter({ hasText: euro(5533) })
+      .waitFor();
+    assert.equal(await page.locator('.footer-price > span').innerText(), 'All customized items (5)');
+    assert.equal(await page.locator('.footer-cart-total').count(), 0);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a phone held sideways reads items, customization, own total and then the cart total, without growing', async () => {
+  const page = await openQuoteReview();
+  try {
+    await page.setViewportSize({ width: 844, height: 390 });
+    const review = {
+      ...reviewedDesigns,
+      groups: reviewedDesigns.groups.map((group) => ({ ...group, baseTotalMinor: '2000' })),
+    };
+    const footer = page.locator('.panel-footer');
+    const show = async (shown: typeof review) => {
+      await page.evaluate((value) => window.__customerLocalizationTest.setQuoteReview(value), shown);
+      await footer.locator('.footer-quote-breakdown').waitFor();
+      return (await footer.boundingBox())?.height ?? Infinity;
+    };
+    await page.evaluate(() =>
+      window.__customerLocalizationTest.resolveReview(new Date(Date.now() + 60_000).toISOString()),
+    );
+    const alone = await show({
+      ...review,
+      customizedQuantity: 2,
+      totalMinor: '2213',
+      groups: review.groups.slice(0, 1),
+    });
+    const both = await show(review);
+    await footer.locator('.footer-cart-total').waitFor();
+    assert.ok(both <= alone, `footer grows from ${alone}px to ${both}px`);
+    const top = async (selector: string) => (await footer.locator(selector).boundingBox())?.y ?? NaN;
+    const tops = [
+      await top('.footer-quote-breakdown'),
+      await top('.footer-price strong'),
+      await top('.footer-cart-total'),
+    ];
+    assert.deepEqual(
+      tops,
+      [...tops].sort((a, b) => a - b),
+    );
   } finally {
     await page.close();
   }
