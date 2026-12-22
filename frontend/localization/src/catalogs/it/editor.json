@@ -907,6 +907,7 @@
       "draftLoadFailed": "Non è stato possibile caricare la bozza attuale del prodotto. Riprova.",
       "previewOpenFailed": "Non è stato possibile aprire la scheda dell'anteprima. Consenti i pop-up nel browser e riprova. Nell'app Shopify, usa invece un browser web.",
       "notice": "Anteprima della tua bozza. Non può essere ordinata.",
+      "noticeWithPlacements": "Anteprima della tua bozza. Non può essere ordinata. Posizioni di decorazione visibili: {{shown}} su {{total}}, senza quelle incomplete.",
       "themeOff": "Attiva Insignia nel tema per vedere l'anteprima nel tuo negozio.",
       "noStorePage": "Shopify non ha una pagina del negozio per questo prodotto.",
       "previewNotStarted": "L'anteprima non si è avviata. Se il negozio chiede una password, inseriscila e riprova. Se continua a non avviarsi, contatta l'assistenza."

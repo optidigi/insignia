@@ -908,6 +908,7 @@
       "draftLoadFailed": "Impossible de charger le brouillon actuel du produit. Réessayez.",
       "previewOpenFailed": "L’onglet de l’aperçu n’a pas pu s’ouvrir. Autorisez les pop-ups dans votre navigateur, puis réessayez. Dans l’application Shopify, utilisez plutôt un navigateur web.",
       "notice": "Aperçu de votre brouillon. Il ne peut pas être commandé.",
+      "noticeWithPlacements": "Aperçu de votre brouillon. Il ne peut pas être commandé. Emplacements de visuel affichés : {{shown}} sur {{total}}, sans ceux qui ne sont pas terminés.",
       "themeOff": "Activez Insignia dans votre thème pour voir l’aperçu dans votre boutique.",
       "noStorePage": "Shopify n’a pas de page de boutique pour ce produit.",
       "previewNotStarted": "L’aperçu n’a pas démarré. Si votre boutique demande un mot de passe, saisissez-le et réessayez. S’il ne démarre toujours pas, contactez l’assistance."

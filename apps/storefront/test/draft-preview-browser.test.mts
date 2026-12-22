@@ -134,7 +134,7 @@ async function press(
               config: { publication: { activeRevisionId: live ? 'revision' : null } },
             } as never;
           },
-          notice: 'Preview of your draft. It can’t be ordered.',
+          t: (() => 'Preview of your draft. It can’t be ordered.') as never,
           onError: (reason) => host.previewErrors.push(reason),
         }),
       );

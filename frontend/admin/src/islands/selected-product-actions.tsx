@@ -84,9 +84,7 @@ export function installSelectedProductActions(canCopy: () => boolean = () => tru
           media.dispose();
         }
       },
-      notice: getAdminLocaleController(document)
-        .getSnapshot()
-        .t('editor:placementWorkflowPreview.customerPreview.notice'),
+      t: getAdminLocaleController(document).getSnapshot().t,
       onError: reportPreviewFailure,
     });
   };

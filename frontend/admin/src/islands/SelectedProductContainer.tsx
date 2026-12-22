@@ -826,7 +826,7 @@ function SelectedProductContainer({
               draft: { product, live, photo: media.current!.photo },
               read: () =>
                 authorizedRequest(`/api/admin/products/${productNumber(productId)}/config`) as Promise<ConfigView>,
-              notice: t('editor:placementWorkflowPreview.customerPreview.notice'),
+              t,
               onError,
               options,
             }),

@@ -1,3 +1,4 @@
+import { movementRectContainsPlacementRect, rectInImage } from '@insignia/contracts';
 import { calibratedDimensions } from '@insignia/visualizer/geometry';
 import { z } from 'zod';
 import { configSchema, type ProductConfig } from './config';
@@ -7,14 +8,10 @@ const previewRectSchema = z
   .strictObject({
     centerX: z.number().finite().min(0).max(1),
     centerY: z.number().finite().min(0).max(1),
-    width: z.number().finite().positive().max(1),
-    height: z.number().finite().positive().max(1),
+    width: z.number().finite().positive(),
+    height: z.number().finite().positive(),
   })
-  .refine(
-    ({ centerX, centerY, width, height }) =>
-      centerX - width / 2 >= 0 && centerX + width / 2 <= 1 && centerY - height / 2 >= 0 && centerY + height / 2 <= 1,
-    'preview-area-outside-image',
-  );
+  .refine(rectInImage, 'preview-area-outside-image');
 const pointSchema = z.strictObject({
   x: z.number().finite().min(0).max(1),
   y: z.number().finite().min(0).max(1),
@@ -124,18 +121,6 @@ function hasPrice(value: string): boolean {
   return /^(?:0|[1-9]\d{0,10})(?:[.,]\d{1,3})?$/.test(value.trim());
 }
 
-function movementContainsPlacement(
-  movement: z.infer<typeof previewRectSchema>,
-  placement: z.infer<typeof previewRectSchema>,
-): boolean {
-  return (
-    movement.centerX - movement.width / 2 <= placement.centerX - placement.width / 2 &&
-    movement.centerX + movement.width / 2 >= placement.centerX + placement.width / 2 &&
-    movement.centerY - movement.height / 2 <= placement.centerY - placement.height / 2 &&
-    movement.centerY + movement.height / 2 >= placement.centerY + placement.height / 2
-  );
-}
-
 /** The placement's physical size, in millimetres. Unknown unless the image shown was measured. */
 function physicalMm(
   view: z.infer<typeof viewSchema>,
@@ -181,7 +166,7 @@ export function buildCustomerPreviewConfig(product: PlacementProductSnapshot): P
       if (!placement.name.trim() || !placement.rect.width || !placement.rect.height) continue;
       if (
         placement.customPlacementAllowed &&
-        (!placement.movementRect || !movementContainsPlacement(placement.movementRect, placement.rect))
+        (!placement.movementRect || !movementRectContainsPlacementRect(placement.movementRect, placement.rect))
       )
         continue;
       if (!placement.sizes.length) continue;

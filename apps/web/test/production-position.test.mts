@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BuyerDesiredGroup, SelectedProductSetup } from '@insignia/contracts';
+import { type GeometryV1, projectScene } from '@insignia/visualizer/geometry';
+import {
+  clampArtworkCenterForImages,
+  isArtworkCenterAllowed,
+  printWidthPercentForArtwork,
+} from '../../../frontend/designer/src/position-geometry.ts';
 import {
   type PositionValidationPorts,
   validateBuyerProductionPositions,
@@ -133,4 +139,109 @@ test('buyer-correctable position failures are typed rejections, not outages (#33
     validateBuyerProductionPositions([expired.group], { ...expired.ports, artwork: async () => null }),
     rejected('ARTWORK_EXPIRED'),
   );
+});
+
+test('a position the Designer allows at any edge is accepted, allowed again when it comes back, and drawn', async () => {
+  // Fixed random numbers, so a failure repeats.
+  let seed = 1;
+  const random = (from: number, to: number) => {
+    seed = (seed * 48271) % 2147483647;
+    return from + (seed / 2147483647) * (to - from);
+  };
+  const { group, ports, selectedSetup } = fixture();
+  const placement = selectedSetup.product.views[0]?.placements[0];
+  const selection = group.design.placements[0];
+  const geometry = (await ports.geometry('revision'))?.value as GeometryV1;
+  const view = geometry.views[0];
+  const step = geometry.steps[0];
+  assert(placement && selection && view?.image && view.placements[0] && step);
+  const edges = { left: [-1, 50], right: [101, 50], top: [50, -1], bottom: [50, 101] } as const;
+  const failed: Record<string, number> = {};
+  const count = (what: string) => {
+    failed[what] = (failed[what] ?? 0) + 1;
+  };
+  for (let shape = 0; shape < 2000; shape++) {
+    const movement = { width: random(0.2, 1), height: random(0.2, 1), centerX: 0.5, centerY: 0.5 };
+    // Half of the areas end at the edges of the photo itself.
+    const side = shape % 4;
+    movement.centerX = [movement.width / 2, 1 - movement.width / 2][side] ?? random(movement.width / 2, 0.5);
+    movement.centerY = [movement.height / 2, 1 - movement.height / 2][side] ?? random(movement.height / 2, 0.5);
+    const rect = { ...movement, width: movement.width * random(0.2, 0.9), height: movement.height * random(0.2, 0.9) };
+    placement.movementRect = movement;
+    placement.rect = view.placements[0].rect = rect;
+    view.image.width = Math.round(random(300, 4000));
+    view.image.height = Math.round(random(300, 4000));
+    step.widthFraction = random(0.2, 1);
+    step.heightFraction = random(0.2, 1);
+    const manifest = { width: Math.round(random(50, 4000)), height: Math.round(random(50, 4000)) };
+    const imageAspect = view.image.width / view.image.height;
+    const artworkAspect = manifest.width / manifest.height;
+    const size = {
+      width: rect.width * step.widthFraction * 100,
+      maximumHeight: rect.height * step.heightFraction * 100,
+    };
+    const bounds = { width: size.width, dimensions: [1], sizeBounds: [size] };
+    const width = printWidthPercentForArtwork(bounds, 0, artworkAspect, imageAspect);
+    const area = {
+      x: movement.centerX * 100,
+      y: movement.centerY * 100,
+      width: movement.width * 100,
+      height: movement.height * 100,
+    };
+    for (const [edge, [x, y]] of Object.entries(edges)) {
+      // What the browser does with a drag: clamp it, then round it to a millionth of the photo (live-config.ts).
+      const center = clampArtworkCenterForImages({ x, y }, area, width, artworkAspect, [imageAspect]);
+      if (!center) {
+        count('no room in the area');
+        continue;
+      }
+      const position = { xMicros: Math.round(center.x * 10000), yMicros: Math.round(center.y * 10000) };
+      selection.position = position;
+      await validateBuyerProductionPositions([group], {
+        ...ports,
+        geometry: async () => ({ value: geometry }),
+        artwork: async () => ({ state: 'USABLE', expiresAt: new Date(Date.now() + 60000), manifest }),
+      }).catch((error: { code?: string }) => {
+        assert.equal(error.code, 'POSITION_INVALID', String(error));
+        count(`refused at the ${edge}`);
+      });
+      const saved = { x: position.xMicros / 10000, y: position.yMicros / 10000 };
+      if (!isArtworkCenterAllowed(saved, area, width, artworkAspect, imageAspect))
+        count('not allowed when it comes back');
+      try {
+        // The order page and the print sheet.
+        const scene = projectScene(
+          {
+            version: 0,
+            geometry,
+            viewId: 'front',
+            selectedPlacementId: 'chest',
+            selectedStepId: 'chest:small',
+            artworkPosition: position,
+            artwork: { kind: 'raster', url: 'blob:artwork', aspectRatio: artworkAspect },
+          },
+          { width: 1000, height: 1000, pixelRatio: 1 },
+        );
+        const { artwork, contentRect: photo } = scene;
+        assert(artwork && photo);
+        const drawn = artwork.bounds;
+        // Whole on the photo, in its own shape, and less than a hundredth of a pixel from where the shopper put it.
+        assert(drawn.x >= photo.x && drawn.x + drawn.width <= photo.x + photo.width + 1e-9);
+        assert(drawn.y >= photo.y && drawn.y + drawn.height <= photo.y + photo.height + 1e-9);
+        assert(Math.abs(drawn.width / drawn.height / artworkAspect - 1) < 1e-9);
+        assert(Math.abs(drawn.x + drawn.width / 2 - photo.x - (center.x / 100) * photo.width) < 0.01);
+        assert(Math.abs(drawn.y + drawn.height / 2 - photo.y - (center.y / 100) * photo.height) < 0.01);
+      } catch (error) {
+        assert.equal((error as Error).message, 'production artwork outside image');
+        count('not drawn');
+      }
+    }
+  }
+  assert.deepEqual(failed, {});
+  // The room is for rounding only: two millionths past the edge is still refused.
+  selection.position = { xMicros: 700000, yMicros: 500000 };
+  Object.assign(placement, fixture().selectedSetup.product.views[0]?.placements[0]);
+  await validateBuyerProductionPositions([group], ports);
+  selection.position.xMicros += 2;
+  await assert.rejects(validateBuyerProductionPositions([group], ports), { code: 'POSITION_INVALID' });
 });

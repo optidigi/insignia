@@ -878,6 +878,7 @@ export const adminParameterContracts = {
   'editor:placementWorkflowPreview.customerPreview.imagesForPlacementViewsRequired': {},
   'editor:placementWorkflowPreview.customerPreview.noStorePage': {},
   'editor:placementWorkflowPreview.customerPreview.notice': {},
+  'editor:placementWorkflowPreview.customerPreview.noticeWithPlacements': { shown: 'string', total: 'string' },
   'editor:placementWorkflowPreview.customerPreview.placementLimitExceeded': {},
   'editor:placementWorkflowPreview.customerPreview.previewNotStarted': {},
   'editor:placementWorkflowPreview.customerPreview.previewOpenFailed': {},

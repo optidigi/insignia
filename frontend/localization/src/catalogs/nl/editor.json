@@ -189,6 +189,7 @@
       "draftLoadFailed": "Het huidige productconcept kon niet worden geladen. Probeer het opnieuw.",
       "previewOpenFailed": "Het tabblad met het voorbeeld kon niet worden geopend. Sta pop-ups toe in je browser en probeer het opnieuw. Gebruik je de Shopify-app? Open Shopify dan in een webbrowser.",
       "notice": "Voorbeeld van je concept. Het kan niet worden besteld.",
+      "noticeWithPlacements": "Voorbeeld van je concept. Het kan niet worden besteld. Je ziet {{shown}} van de {{total}} decoratieplekken; wat niet af is, ontbreekt.",
       "themeOff": "Schakel Insignia in je thema in om het voorbeeld in je webshop te bekijken.",
       "noStorePage": "Shopify heeft geen webshoppagina voor dit product.",
       "previewNotStarted": "Het voorbeeld is niet gestart. Vraagt je webshop om een wachtwoord? Voer het in en probeer het opnieuw. Start het nog steeds niet, neem dan contact op met de ondersteuning."

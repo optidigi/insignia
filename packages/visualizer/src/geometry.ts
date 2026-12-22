@@ -107,6 +107,11 @@ function positive(value: number): boolean {
   return Number.isFinite(value) && value > 0;
 }
 
+/** The edges of a rectangle are calculated, so one on the image's edge can land a rounding error outside it. */
+const RECT_TOLERANCE = 1e-9;
+/** An accepted position can put artwork a millionth of the image, plus rounding, outside it. */
+const POSITION_TOLERANCE = 2e-6;
+
 export function validateRect(rect: NormalizedRect): void {
   strictKeys(rect, ['centerX', 'centerY', 'width', 'height'], 'rectangle');
   if (
@@ -115,12 +120,10 @@ export function validateRect(rect: NormalizedRect): void {
     !positive(rect.height) ||
     !Number.isFinite(rect.centerX) ||
     !Number.isFinite(rect.centerY) ||
-    rect.width > 1 ||
-    rect.height > 1 ||
-    rect.centerX - rect.width / 2 < 0 ||
-    rect.centerX + rect.width / 2 > 1 ||
-    rect.centerY - rect.height / 2 < 0 ||
-    rect.centerY + rect.height / 2 > 1
+    rect.centerX - rect.width / 2 < -RECT_TOLERANCE ||
+    rect.centerX + rect.width / 2 > 1 + RECT_TOLERANCE ||
+    rect.centerY - rect.height / 2 < -RECT_TOLERANCE ||
+    rect.centerY + rect.height / 2 > 1 + RECT_TOLERANCE
   ) {
     throw new Error('placement rectangle must fit inside normalized image');
   }
@@ -340,16 +343,16 @@ export function projectScene(
           yMicros > 1000000
         )
           throw new Error('invalid production artwork position');
+        const x = contentRect.x + (xMicros / 1000000) * contentRect.width - bounds.width / 2;
+        const y = contentRect.y + (yMicros / 1000000) * contentRect.height - bounds.height / 2;
         bounds = {
           ...bounds,
-          x: contentRect.x + (xMicros / 1000000) * contentRect.width - bounds.width / 2,
-          y: contentRect.y + (yMicros / 1000000) * contentRect.height - bounds.height / 2,
+          x: Math.max(contentRect.x, Math.min(contentRect.x + contentRect.width - bounds.width, x)),
+          y: Math.max(contentRect.y, Math.min(contentRect.y + contentRect.height - bounds.height, y)),
         };
         if (
-          bounds.x < contentRect.x - 1e-9 ||
-          bounds.y < contentRect.y - 1e-9 ||
-          bounds.x + bounds.width > contentRect.x + contentRect.width + 1e-9 ||
-          bounds.y + bounds.height > contentRect.y + contentRect.height + 1e-9
+          Math.abs(bounds.x - x) > contentRect.width * POSITION_TOLERANCE ||
+          Math.abs(bounds.y - y) > contentRect.height * POSITION_TOLERANCE
         )
           throw new Error('production artwork outside image');
       }

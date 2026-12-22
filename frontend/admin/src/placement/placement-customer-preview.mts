@@ -1,9 +1,12 @@
 import { readablePrice } from '../methods/method-workflow-prices.mts';
+import type { useAdminLocale } from '../shared/admin-i18n.js';
 import type { ConfigView } from '../shared/admin-view.ts';
-import { parseDecimalNumber } from '../shared/decimal-input.mts';
+import { canonicalDecimalText, parseDecimalNumber } from '../shared/decimal-input.mts';
 import { themeSetupStatus } from '../shared/storefront-setup.ts';
 import { getVariantPhotoGroups, resolveVariantPhotoView } from './placement-variant-photos.mts';
 import { type PlacementProduct, placementProductSchema, placementSetupIssue } from './placement-workflow-model.mts';
+
+type Translate = ReturnType<typeof useAdminLocale>['t'];
 
 /** How long the store page may take to load and open the draft. */
 const openMs = 10_000;
@@ -84,14 +87,27 @@ function placementReadyForCustomerPreview(
       : placement.sizes.some((size) => readablePrice(size.prices[method.id] ?? ''));
   });
   if (!hasNamedPricedMethod) return false;
-  const factors = placement.sizes.map((size) => parseDecimalNumber(size.widthPercent) ?? Number.NaN);
+  const factors = placement.sizes.map((size) =>
+    [size.widthPercent, size.heightPercent ?? size.widthPercent].map((text) => parseDecimalNumber(text) ?? Number.NaN),
+  );
   const names = placement.sizes.map((size) => size.name.trim().toLowerCase());
   return (
     placement.sizes.every((size) => size.name.trim().length > 0) &&
     new Set(names).size === names.length &&
-    factors.every((factor) => Number.isFinite(factor) && factor > 0 && factor <= 100) &&
-    new Set(factors).size === factors.length
+    factors.flat().every((factor) => factor > 0 && factor <= 100) &&
+    new Set(factors.map(String)).size === factors.length
   );
+}
+
+/** The placements the preview shows, of all placements. It leaves out what is not finished. */
+function shownPlacements({ views, ...product }: ArtworkPreviewProduct): { shown: number; total: number } {
+  const all = views.flatMap((view) => view.placements.map((placement) => ({ view, placement })));
+  return {
+    shown: all.filter(
+      ({ view, placement }) => view.imageUrl && placementReadyForCustomerPreview({ ...product, views }, placement),
+    ).length,
+    total: all.length,
+  };
 }
 
 export function customerPreviewReadiness(
@@ -115,21 +131,14 @@ export function customerPreviewReadiness(
   if (product.views.some((view) => view.imageUrl && !view.name.trim())) {
     return { ready: false, reason: 'view-name-required' };
   }
-  const readyPlacements = product.views.reduce(
-    (count, view) =>
-      count +
-      (view.imageUrl
-        ? view.placements.filter((placement) => placementReadyForCustomerPreview(product, placement)).length
-        : 0),
-    0,
-  );
-  if (readyPlacements === 0) {
+  const { shown } = shownPlacements(product);
+  if (shown === 0) {
     return {
       ready: false,
       reason: 'priced-placement-required',
     };
   }
-  if (readyPlacements > 100) {
+  if (shown > 100) {
     return { ready: false, reason: 'placement-limit-exceeded' };
   }
   return { ready: true };
@@ -142,12 +151,21 @@ const priced = (value: string) => (readablePrice(value) ? '0' : '');
  * What the store page needs to show the draft, field by field: the storefront refuses anything else, so a field added
  * to the setup later is never sent by accident.
  */
-function draftMessage(draft: StorePreviewDraft, notice: string, options: CustomerPreviewOptions) {
-  const { id, title, views, methods } = buildArtworkPreviewSnapshot(draft.product, options);
+function draftMessage(draft: StorePreviewDraft, t: Translate, options: CustomerPreviewOptions) {
+  const product = buildArtworkPreviewSnapshot(draft.product, options);
+  const { id, title, views, methods } = product;
+  const { shown, total } = shownPlacements(product);
   const urls = new Set(views.map((view) => view.imageUrl).filter(Boolean));
   return {
     type: 'insignia:draft-preview:data',
-    notice,
+    // What the preview says about itself in the store.
+    notice:
+      shown < total
+        ? t('editor:placementWorkflowPreview.customerPreview.noticeWithPlacements', {
+            shown: String(shown),
+            total: String(total),
+          })
+        : t('editor:placementWorkflowPreview.customerPreview.notice'),
     product: {
       id,
       title,
@@ -184,8 +202,8 @@ function draftMessage(draft: StorePreviewDraft, notice: string, options: Custome
           sizes: placement.sizes.map((size) => ({
             id: size.id,
             name: size.name,
-            widthPercent: size.widthPercent,
-            ...(size.heightPercent === undefined ? {} : { heightPercent: size.heightPercent }),
+            widthPercent: canonicalDecimalText(size.widthPercent),
+            ...(size.heightPercent === undefined ? {} : { heightPercent: canonicalDecimalText(size.heightPercent) }),
             prices: Object.fromEntries(Object.entries(size.prices).map(([method, value]) => [method, priced(value)])),
           })),
         })),
@@ -246,8 +264,7 @@ export function previewInStore(input: {
   draft: StorePreviewDraft | ((view: ConfigView, page: boolean) => Promise<StorePreviewDraft>);
   /** Reads the product as it is now, with the address of its page. */
   read(): Promise<ConfigView>;
-  /** What the preview says about itself in the store. */
-  notice: string;
+  t: Translate;
   onError(reason: CustomerPreviewFailure): void;
   options?: CustomerPreviewOptions;
 }): void {
@@ -290,7 +307,7 @@ export function previewInStore(input: {
     if (!address) throw new CustomerPreviewError('no-store-page');
     const url = new URL(address);
     url.hash = 'insignia-preview';
-    endPrevious = handOver(tab, draftMessage(draft, input.notice, options), onError);
+    endPrevious = handOver(tab, draftMessage(draft, input.t, options), onError);
     tab.location.replace(url);
   })().catch((error) => {
     tab.close();

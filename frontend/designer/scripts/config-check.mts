@@ -3,6 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { placementProductSchema, resolveVariantPhotoView } from '@insignia/contracts';
 import { build } from 'esbuild';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -342,7 +343,7 @@ test('a store page shows a draft only when all of it is what the app sends', () 
     product: {
       id: 'gid://shopify/Product/111',
       title: 'Tote',
-      methods: [{ id: 'print', name: 'Print', pricing: 'fixed', amount: '0' }],
+      methods: [{ id: 'print', name: 'Print', pricing: 'fixed' as const, amount: '0' }],
       views: [
         {
           id: 'front',
@@ -380,6 +381,45 @@ test('a store page shows a draft only when all of it is what the app sends', () 
   assert.ok(placement);
   const area = { centerX: 0.7150000000000001, centerY: 0.5, width: 0.57, height: 0.5 };
   Object.assign(placement, { rect: area, customPlacementAllowed: true, movementRect: area });
+  read(edge);
+  const chest = buildCustomerPreviewConfig(edge.product).positions[0];
+  assert.ok(chest?.movementArea);
+  assert.ok(chest.movementArea.x + chest.movementArea.width / 2 > 100);
+  assert.deepEqual(availablePrintSizes(chest, 2, 1), [0]);
+  assert.equal(isArtworkCenterAllowed(chest, chest.movementArea, 20, 2, 1), true);
+  // A colour with its own print area: its movement area is calculated from the shared one, and ends just past the image.
+  const source = edge.product.views[0];
+  assert.ok(source);
+  Object.assign(placement, {
+    rect: { centerX: 0.7, centerY: 0.5, width: 0.18, height: 0.3 },
+    movementRect: { centerX: 0.77, centerY: 0.5, width: 0.46, height: 0.5 },
+  });
+  const appearance = resolveVariantPhotoView(
+    placementProductSchema.parse({
+      ...edge.product,
+      images: [{ id: 'red', url: uploaded, width: 1000, height: 1000, alt: '' }],
+      methods: [{ id: 'print', name: 'Print', explanation: '', pricing: 'fixed', amount: '0' }],
+      variantPhotos: {
+        options: [{ id: 'colour', name: 'Colour', values: [{ id: 'red', label: 'Red' }] }],
+        variants: [{ id: 'gid://shopify/ProductVariant/1', optionValues: { colour: 'red' } }],
+        groupingOptionIds: ['colour'],
+        assignments: [
+          {
+            groupKey: '[["colour","red"]]',
+            viewId: 'front',
+            imageId: 'red',
+            placementRects: { chest: { centerX: 0.65, centerY: 0.5, width: 0.21, height: 0.3 } },
+          },
+        ],
+      },
+    }),
+    'front',
+    '[["colour","red"]]',
+  );
+  const own = appearance.view.placements[0];
+  assert.ok(own?.movementRect && appearance.alignmentValid);
+  assert.ok(own.movementRect.centerX + own.movementRect.width / 2 > 1);
+  source.placements = [own as typeof placement];
   read(edge);
   const refused: Record<string, unknown> = {
     'a photo from elsewhere': message('https://evil.example.test/tote.png'),

@@ -884,6 +884,7 @@
       "draftLoadFailed": "Der aktuelle Produktentwurf konnte nicht geladen werden. Versuchen Sie es erneut.",
       "previewOpenFailed": "Der Tab mit der Vorschau konnte nicht geöffnet werden. Erlauben Sie Pop-ups in Ihrem Browser und versuchen Sie es erneut. In der Shopify-App: Verwenden Sie stattdessen einen Webbrowser.",
       "notice": "Vorschau Ihres Entwurfs. Bestellen ist nicht möglich.",
+      "noticeWithPlacements": "Vorschau Ihres Entwurfs. Bestellen ist nicht möglich. Sie sehen {{shown}} von {{total}} Veredelungspositionen; unvollständige fehlen.",
       "themeOff": "Aktivieren Sie Insignia in Ihrem Theme, um die Vorschau in Ihrem Shop anzusehen.",
       "noStorePage": "Shopify hat keine Shopseite für dieses Produkt.",
       "previewNotStarted": "Die Vorschau wurde nicht gestartet. Falls Ihr Shop nach einem Passwort fragt, geben Sie es ein und versuchen Sie es erneut. Startet sie weiterhin nicht, wenden Sie sich an den Support."

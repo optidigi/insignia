@@ -1005,6 +1005,7 @@
       "draftLoadFailed": "No se pudo cargar el borrador actual del producto. Vuelve a intentarlo.",
       "previewOpenFailed": "No se pudo abrir la pestaña de la vista previa. Permite las ventanas emergentes en tu navegador y vuelve a intentarlo. En la aplicación de Shopify, usa un navegador web.",
       "notice": "Vista previa de tu borrador. No se puede pedir.",
+      "noticeWithPlacements": "Vista previa de tu borrador. No se puede pedir. Zonas de diseño visibles: {{shown}} de {{total}}, sin las que están incompletas.",
       "themeOff": "Activa Insignia en tu tema para ver la vista previa en tu tienda.",
       "noStorePage": "Shopify no tiene una página de tienda para este producto.",
       "previewNotStarted": "La vista previa no se inició. Si tu tienda pide una contraseña, introdúcela y vuelve a intentarlo. Si sigue sin iniciarse, contacta con soporte."

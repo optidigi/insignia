@@ -854,6 +854,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.customerPreview.imagesForPlacementViewsRequired': object;
   'editor:placementWorkflowPreview.customerPreview.noStorePage': object;
   'editor:placementWorkflowPreview.customerPreview.notice': object;
+  'editor:placementWorkflowPreview.customerPreview.noticeWithPlacements': { shown: string; total: string };
   'editor:placementWorkflowPreview.customerPreview.placementLimitExceeded': object;
   'editor:placementWorkflowPreview.customerPreview.previewNotStarted': object;
   'editor:placementWorkflowPreview.customerPreview.previewOpenFailed': object;

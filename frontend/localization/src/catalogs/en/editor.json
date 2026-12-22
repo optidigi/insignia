@@ -884,6 +884,7 @@
       "draftLoadFailed": "Could not load the current product draft. Try again.",
       "previewOpenFailed": "The preview tab couldn’t open. Allow pop-ups in your browser, then try again. In the Shopify app, use a web browser instead.",
       "notice": "Preview of your draft. It can’t be ordered.",
+      "noticeWithPlacements": "Preview of your draft. It can’t be ordered. Showing {{shown}} of {{total}} placements; unfinished ones are left out.",
       "themeOff": "Turn on Insignia in your theme to preview it in your store.",
       "noStorePage": "Shopify has no store page for this product.",
       "previewNotStarted": "Preview didn’t start. If your store asks for a password, enter it and try again. If it still doesn’t start, contact support."

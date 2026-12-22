@@ -143,7 +143,7 @@ async function press(input: {
         config: { publication: { activeRevisionId: 'revision' } },
       } as never;
     },
-    notice: 'Preview of your draft.',
+    t: ((key: string, values?: object) => [key.split('.').at(-1), values]) as never,
     onError: (reason) => failures.push(reason),
   });
   await new Promise((resolve) => setImmediate(resolve));
@@ -184,6 +184,26 @@ test('a draft goes once, without its prices, to the tab that was opened and nobo
   assert.equal(listeners.size, 0);
   t.mock.timers.tick(60_000);
   assert.deepEqual(failures, []);
+});
+
+test('the notice counts the placements only when an unfinished one is left out', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const product = { ...partiallyAssigned(), variantPhotos: undefined, views: [view('front', 'Front', imageUrl)] };
+  const [front] = product.views;
+  const [print] = front?.placements ?? [];
+  assert(front && print);
+  // A size as a Dutch merchant types it; the store page reads only a dot.
+  const typed = { ...print, sizes: [{ id: 'small', name: 'Small', widthPercent: '62,5', prices: {} }] };
+  const message = async (placements: (typeof print)[]) => {
+    const { say, posted } = await press({ product: { ...product, views: [{ ...front, placements }] } });
+    say('insignia:draft-preview:ready');
+    return posted[0]?.message as { notice: unknown; product: typeof product };
+  };
+  const complete = await message([typed]);
+  assert.deepEqual(complete.notice, ['notice', undefined]);
+  assert.equal(complete.product.views[0]?.placements[0]?.sizes[0]?.widthPercent, '62.5');
+  const { notice } = await message([typed, { ...print, id: 'sleeve', name: '' }]);
+  assert.deepEqual(notice, ['noticeWithPlacements', { shown: '1', total: '2' }]);
 });
 
 test('a store page that never opens the draft is given up after ten seconds and stays open', async (t) => {

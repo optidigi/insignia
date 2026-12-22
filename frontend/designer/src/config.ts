@@ -1,5 +1,6 @@
 import { CurrencyCodeSchema } from '@insignia/contracts';
 import { z } from 'zod';
+import { areaInImage } from './position-geometry';
 
 const id = z
   .string()
@@ -19,15 +20,10 @@ const movementArea = z
   .strictObject({
     x: percent,
     y: percent,
-    width: z.number().positive().max(100),
-    height: z.number().positive().max(100),
+    width: z.number().positive(),
+    height: z.number().positive(),
   })
-  .refine(
-    ({ x, y, width, height }) =>
-      // Percentages of an area that touches the image's edge can land a rounding error outside it.
-      Math.min(x - width / 2, y - height / 2) >= -1e-9 && Math.max(x + width / 2, y + height / 2) <= 100 + 1e-9,
-    'The movement area must fit inside the preview image.',
-  );
+  .refine(areaInImage, 'The movement area must fit inside the preview image.');
 
 export const configSchema = z
   .strictObject({

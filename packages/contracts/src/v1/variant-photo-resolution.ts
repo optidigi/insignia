@@ -1,14 +1,11 @@
 /** Canonical appearance grouping and alignment; shared by authoring and publication. */
-import type { EditorView, PlacementProduct, PlacementRect, VariantPhotoSetup } from './selected-product.js';
-
-function rectInImage(rect: PlacementRect): boolean {
-  return (
-    rect.centerX - rect.width / 2 >= -1e-9 &&
-    rect.centerX + rect.width / 2 <= 1 + 1e-9 &&
-    rect.centerY - rect.height / 2 >= -1e-9 &&
-    rect.centerY + rect.height / 2 <= 1 + 1e-9
-  );
-}
+import {
+  type EditorView,
+  type PlacementProduct,
+  type PlacementRect,
+  rectInImage,
+  type VariantPhotoSetup,
+} from './selected-product.js';
 
 export type VariantPhotoGroup = {
   key: string;
