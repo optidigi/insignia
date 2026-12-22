@@ -208,7 +208,11 @@ export interface Database {
 
 export type DatabaseExecutor = Kysely<Database> | Transaction<Database>;
 
+/** Every pool of the app, its workers and the tests passes here, before its first query wherever possible: `jit` is set
+ * as a connection starts. PostgreSQL compiles a statement it estimates to be expensive. Ours are short but some are
+ * costed high, and compiling the orders list's artwork filter took over a second for milliseconds of work. */
 export function createDatabase(pool: Pool): Kysely<Database> {
+  pool.options.options = [pool.options.options, '-c jit=off'].filter(Boolean).join(' ');
   return new Kysely<Database>({ dialect: new PostgresDialect({ pool }) });
 }
 
