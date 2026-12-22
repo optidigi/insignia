@@ -6,7 +6,7 @@
  */
 // element.tsx reads the same key: a page reloaded, or opened again, on this entry steps back from it.
 const KEY = 'insigniaDesigner';
-/** How long navigation waits for the browser to take the entry off. */
+/** How long to wait for the browser to take the entry off: a theme's iframe can take the step back instead of the page. */
 const REMOVAL_LIMIT_MS = 500;
 
 /** Shown modals, the topmost last, with their close request. */
@@ -14,6 +14,7 @@ const owners = new Map<object, () => void>();
 let held = false;
 /** `history.back()` was called here; its popstate is not the buyer's. */
 let removing = false;
+let removal: ReturnType<typeof setTimeout> | undefined;
 let navigation: (() => void) | undefined;
 let release: ReturnType<typeof setTimeout> | undefined;
 /** The URL of the page's own entry, and `history.length` just after adding the extra one. */
@@ -27,6 +28,10 @@ const WATCH_MS = 200;
 
 const isEntry = (state: unknown): state is Record<string, unknown> =>
   !!state && typeof state === 'object' && KEY in state;
+
+function themeState({ [KEY]: _, ...own }: Record<string, unknown>) {
+  return Object.keys(own).length ? own : null;
+}
 
 function push() {
   try {
@@ -49,8 +54,7 @@ function note() {
   if (!held || history.length !== length) return;
   const state: unknown = history.state;
   if (isEntry(state)) {
-    const { [KEY]: _, ...own } = state;
-    latest = { url: location.href, state: Object.keys(own).length ? own : null };
+    if (location.href !== (latest?.url ?? page)) latest = { url: location.href, state: themeState(state) };
     return;
   }
   latest = { url: location.href, state };
@@ -80,7 +84,17 @@ function remove() {
     return;
   }
   removing = true;
+  removal = setTimeout(removed, REMOVAL_LIMIT_MS);
   history.back();
+}
+function removed() {
+  clearTimeout(removal);
+  removing = false;
+  const state: unknown = history.state;
+  // An iframe took the step: this entry stays, as an ordinary one of the page.
+  if (isEntry(state)) latest ??= { url: location.href, state: themeState(state) };
+  carryOver();
+  navigation?.();
 }
 
 // The page did not change, so its theme need not hear of this entry. A theme listener can still run first (Chromium
@@ -90,11 +104,9 @@ window.addEventListener(
   (event) => {
     if (removing) {
       event.stopImmediatePropagation();
-      removing = false;
-      carryOver();
-      if (navigation) navigation();
+      removed();
       // Another modal took over meanwhile (a retry).
-      else if (owners.size) push();
+      if (owners.size) push();
       return;
     }
     if (isEntry(event.state)) {
@@ -140,9 +152,7 @@ export function leaveDesigner(url: string) {
     location.assign(url);
     return;
   }
-  const timer = setTimeout(() => navigation?.(), REMOVAL_LIMIT_MS);
   navigation = () => {
-    clearTimeout(timer);
     navigation = undefined;
     location.assign(url);
   };

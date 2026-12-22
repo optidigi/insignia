@@ -207,6 +207,37 @@ for (const engine of [chromium, firefox]) {
   });
 }
 
+test('a theme iframe that takes our step back does not stop Back from closing the next Designer', {
+  timeout: BROWSER_TEST_TIMEOUT_MS,
+}, async (t) => {
+  const { page } = await fixture(t, chromium);
+  await open(page);
+  // A chat or video in the theme navigates, which adds an entry of its own on top.
+  await page.evaluate(async () => {
+    const chat = document.createElement('iframe');
+    chat.src = '/?chat=1';
+    document.body.append(chat);
+    await new Promise((resolve) => chat.addEventListener('load', resolve, { once: true }));
+    chat.contentWindow?.history.pushState(null, '', '/?chat=2');
+  });
+  await designer(page).getByRole('button', { name: 'Close customizer', exact: true }).click();
+  await closed(page);
+  await page.waitForTimeout(700);
+  await open(page);
+  await step(page, -1);
+  await closed(page);
+  assert.match(page.url(), /\?variant=222$/);
+});
+
+test('a history state the theme keeps as text stays as it was', { timeout: BROWSER_TEST_TIMEOUT_MS }, async (t) => {
+  const { page } = await fixture(t, chromium);
+  await page.evaluate(() => history.replaceState('theme text', ''));
+  await open(page);
+  await designer(page).getByRole('button', { name: 'Close customizer', exact: true }).click();
+  await closed(page);
+  await page.waitForFunction(() => history.state === 'theme text');
+});
+
 test('Back closes the unsupported-country message', { timeout: BROWSER_TEST_TIMEOUT_MS }, async (t) => {
   const { page } = await fixture(t, chromium, 422);
   await trigger(page).click();
