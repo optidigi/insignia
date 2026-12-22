@@ -2224,6 +2224,7 @@ export interface AdminMessageTable {
   'settings:readinessPermissions.allowed': object;
   'settings:readinessPermissions.allowProductSetup': object;
   'settings:readinessPermissions.allowSetupChecks': object;
+  'settings:readinessPermissions.blockedDescription': object;
   'settings:readinessPermissions.canEdit': object;
   'settings:readinessPermissions.canEditDescription': object;
   'settings:readinessPermissions.checkAccess': object;
@@ -2233,7 +2234,6 @@ export interface AdminMessageTable {
   'settings:readinessPermissions.manageInsigniaSPermissionsInShopifySAppSettings': object;
   'settings:readinessPermissions.needsProductWrite': object;
   'settings:readinessPermissions.notChecked': object;
-  'settings:readinessPermissions.notCheckedDescription': object;
   'settings:readinessPermissions.notGranted': object;
   'settings:readinessPermissions.notVerified': object;
   'settings:readinessPermissions.orderAllowed': object;
@@ -2246,6 +2246,7 @@ export interface AdminMessageTable {
   'settings:readinessPermissions.staffWrite': object;
   'settings:readinessPermissions.theStoreOwnerCanReviewInsigniaSOrderPermissionsInShopify': object;
   'settings:readinessPermissions.unavailable': object;
+  'settings:readinessPermissions.unfinishedDescription': object;
   'settings:readinessPermissions.unverifiedDescription': object;
   'settings:readinessPermissions.viewOnly': object;
   'settings:readinessPermissions.yourProductAccess': object;

@@ -53,6 +53,17 @@ export default function ReadinessPermissions({
   const { missing, missingProduct, status, access, setupAccess, orderAccess, productAccess } = state;
   const busy = state.phase === 'checking' || state.phase === 'requesting';
   const failed = state.phase === 'failed';
+  // Once a check has run, a row without a result says so and why; "Not checked" means nobody asked yet.
+  const ran = state.attempt > 0 && !busy;
+  const unknown = translateUi(
+    ran ? 'settings:readinessPermissions.notVerified' : 'settings:readinessPermissions.notChecked',
+  );
+  const blocked =
+    ran &&
+    (missing.length > 0 ||
+      missingProduct.length > 0 ||
+      status === 'checkout-declined' ||
+      status === 'product-declined');
   const inFlight = useRef(false);
   const sequence = useRef(0);
   const mounted = useRef(true);
@@ -147,14 +158,16 @@ export default function ReadinessPermissions({
                   <s-heading>{translateUi('settings:readinessPermissions.yourProductAccess')}</s-heading>
                 </div>
                 <div class="admin-permission-status">
-                  <s-badge tone={access ? (access.canEdit ? 'success' : 'warning') : 'neutral'}>
+                  <s-badge tone={access ? (access.canEdit ? 'success' : 'warning') : blocked ? 'warning' : 'neutral'}>
                     {access
                       ? access.canEdit
                         ? translateUi('settings:readinessPermissions.canEdit')
                         : access.canRead
                           ? translateUi('settings:readinessPermissions.viewOnly')
                           : translateUi('settings:readinessPermissions.unavailable')
-                      : translateUi('settings:readinessPermissions.notChecked')}
+                      : blocked
+                        ? translateUi('settings:readinessPermissions.permissionNeeded')
+                        : unknown}
                   </s-badge>
                 </div>
               </div>
@@ -167,9 +180,13 @@ export default function ReadinessPermissions({
                         ? translateUi('settings:readinessPermissions.needsProductWrite')
                         : translateUi('settings:readinessPermissions.staffWrite')
                       : translateUi('settings:readinessPermissions.unverifiedDescription')
-                  : setupAccess === false
-                    ? translateUi('settings:readinessPermissions.notCheckedDescription')
-                    : translateUi('settings:readinessPermissions.accessDescription')}
+                  : !ran
+                    ? translateUi('settings:readinessPermissions.accessDescription')
+                    : blocked
+                      ? translateUi('settings:readinessPermissions.blockedDescription')
+                      : failed
+                        ? translateUi('settings:readinessPermissions.unfinishedDescription')
+                        : translateUi('settings:readinessPermissions.unverifiedDescription')}
               </s-paragraph>
               {productAccess && (
                 <s-paragraph>
@@ -202,9 +219,7 @@ export default function ReadinessPermissions({
                       ? translateUi('settings:readinessPermissions.allowed')
                       : setupAccess === false
                         ? translateUi('settings:readinessPermissions.permissionNeeded')
-                        : failed
-                          ? translateUi('settings:readinessPermissions.notVerified')
-                          : translateUi('settings:readinessPermissions.notChecked')}
+                        : unknown}
                   </s-badge>
                 </div>
               </div>
@@ -228,7 +243,7 @@ export default function ReadinessPermissions({
                       ? translateUi('settings:readinessPermissions.orderAllowed')
                       : orderAccess === false
                         ? translateUi('settings:readinessPermissions.orderNeeded')
-                        : translateUi('settings:readinessPermissions.notChecked')}
+                        : unknown}
                   </s-badge>
                 </div>
               </div>

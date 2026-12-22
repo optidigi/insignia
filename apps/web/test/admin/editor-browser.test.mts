@@ -217,6 +217,8 @@ test('readiness permission decline, failure and existing grants never broaden or
   timeout: 30000,
 }, async (t) => {
   const { source, server, browser } = await browserFixture(t);
+  const blocked = 'Product access can be checked only after the permissions Insignia asks for are allowed.';
+  const unfinished = 'The check didn’t finish, so your product access is unknown. Check access again.';
   for (const scenario of [
     {
       granted: ['read_validations'],
@@ -224,6 +226,8 @@ test('readiness permission decline, failure and existing grants never broaden or
       requests: [['read_cart_transforms']],
       status: 'Checkout setup access was declined. Check access again to verify current permissions.',
       reads: 0,
+      badges: ['Permission needed', 'Permission needed', 'Not verified'],
+      reason: blocked,
     },
     {
       granted: [],
@@ -231,12 +235,26 @@ test('readiness permission decline, failure and existing grants never broaden or
       requests: [['read_cart_transforms', 'read_validations']],
       status: 'The permission request result is unknown. Check access to verify current permissions.',
       reads: 0,
+      badges: ['Not verified', 'Not verified', 'Not verified'],
+      reason: unfinished,
     },
     {
       granted: ['read_cart_transforms', 'read_validations'],
       requests: [],
       status: 'Product access and checkout setup permissions checked.',
       reads: 1,
+      badges: ['Can edit', 'Allowed', 'App access needed'],
+      reason: 'You can edit product configurations.',
+    },
+    // Shopify's reads for the check can fail while every scope is granted.
+    {
+      granted: ['read_cart_transforms', 'read_validations', 'read_orders'],
+      serverStatus: 503,
+      requests: [],
+      status: 'Access could not be checked. Try again.',
+      reads: 1,
+      badges: ['Not verified', 'Allowed', 'App access allowed'],
+      reason: unfinished,
     },
     {
       granted: [],
@@ -246,6 +264,8 @@ test('readiness permission decline, failure and existing grants never broaden or
       denied: true,
       status: 'Product access unavailable',
       reads: 1,
+      badges: ['Not verified', 'Allowed', 'App access needed'],
+      reason: 'Product configuration access could not be verified for this account.',
     },
     {
       granted: [],
@@ -263,6 +283,8 @@ test('readiness permission decline, failure and existing grants never broaden or
       requests: [['read_cart_transforms', 'read_validations']],
       status: 'The permission request result is unknown. Check access to verify current permissions.',
       reads: 1,
+      badges: ['Not verified', 'Allowed', 'App access needed'],
+      reason: unfinished,
     },
     {
       granted: [],
@@ -270,6 +292,8 @@ test('readiness permission decline, failure and existing grants never broaden or
       requests: [],
       status: 'Access could not be checked. Try again.',
       reads: 0,
+      badges: ['Not verified', 'Not verified', 'Not verified'],
+      reason: unfinished,
     },
   ]) {
     const page = await browser.newPage();
@@ -322,6 +346,15 @@ test('readiness permission decline, failure and existing grants never broaden or
     else await page.getByText(scenario.status, { exact: true }).waitFor();
     assert.deepEqual(await page.evaluate(() => window.scopeRequests), scenario.requests);
     assert.equal(tokens.length, scenario.reads);
+    if (scenario.badges) {
+      // A check that ran never leaves a row reading "Not checked": it shows a result, or why there is none.
+      assert.deepEqual(
+        await page.locator('.admin-permission-status s-badge').allInnerTexts(),
+        scenario.badges,
+        scenario.status,
+      );
+      await page.getByText(scenario.reason, { exact: true }).waitFor();
+    }
     assert.equal(new Set(tokens).size, scenario.reads, 'Each server attempt gets a fresh ID token');
     assert.equal(await page.getByText('Synthetic private catalog', { exact: true }).count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Check signing setup', exact: true }).count(), 0);
