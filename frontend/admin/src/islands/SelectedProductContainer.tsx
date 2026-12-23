@@ -989,7 +989,6 @@ function SelectedProductContainer({
             setTakeOff('idle');
             // Left by a stopped removal: only this publish's own missing answer is followed, without Retry meanwhile.
             setFollowUntil(0);
-            const unsettled = owned.hasUnsettledSave();
             let savedBefore = owned.view()?.config?.draftVersion;
             publishSaved.current = null;
             activity.current++;
@@ -1080,8 +1079,7 @@ function SelectedProductContainer({
                 // The publish dialog says it, and its Publish button sends a new request.
                 setRemote('idle');
               } else if (client.current === owned) {
-                const conflict =
-                  (unsettled || owned.isUnverified()) && !owned.reachedPublication() && isDraftConflict(error);
+                const conflict = !owned.reachedPublication() && isDraftConflict(error);
                 const failure = failedRemote(owned, error, conflict ? 'conflict' : 'failed');
                 setRemote(failure);
                 if (failure === 'conflict')

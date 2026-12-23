@@ -101,9 +101,10 @@ async function editor(t: TestContext, { absent = false, width = 1280, locale = '
     if (outage) outage.times--;
     if (body.action === 'reconcile') {
       sent.push('reconcile');
-      if (outage) return route.abort('failed');
+      if (outage && !outage.arrives) return route.abort('failed');
       const operation = `${body.operationKey}:${body.stage}`;
       if (!receipts.has(operation)) receipts.set(operation, stale);
+      if (outage) return route.abort('failed');
       return route.fulfill({ json: { kind: 'resolved' } });
     }
     sent.push(body.action);
@@ -155,6 +156,14 @@ async function loseSaveA(e: Editor, arrives: boolean) {
   await hostSave(e.page);
   await e.pass(unsettledSave(e.page));
   e.up();
+}
+async function discard(page: Page) {
+  await page
+    .locator('ui-save-bar button:not([variant="primary"])')
+    .evaluate((element: HTMLButtonElement) => element.click());
+  await page
+    .locator('s-modal#discard-product-changes s-button[slot="primary-action"]')
+    .evaluate((element: HTMLElementTagNameMap['s-button']) => element.click());
 }
 
 for (const [label, arrives, status] of [
@@ -223,30 +232,40 @@ for (const arrives of [true, false]) {
     const e = await editor(t);
     await loseSaveA(e, arrives);
     await editName(e.page, 'B');
-    const discard = async () => {
-      await e.page
-        .locator('ui-save-bar button:not([variant="primary"])')
-        .evaluate((element: HTMLButtonElement) => element.click());
-      await e.page
-        .locator('s-modal#discard-product-changes s-button[slot="primary-action"]')
-        .evaluate((element: HTMLElementTagNameMap['s-button']) => element.click());
-    };
     // Without a connection nothing is thrown away.
     e.lose(false);
     e.sent.length = 0;
-    await discard();
+    await discard(e.page);
     await e.page.waitForFunction(() => !document.querySelector('.placement-workflow-content[inert]'));
     assert.deepEqual(e.sent, ['reconcile']);
     await unsettledSave(e.page).waitFor();
     assert.equal(await name(e.page).inputValue(), 'B');
     e.up();
-    await discard();
+    await discard(e.page);
     await settled(e.page);
     await unsettledSave(e.page).waitFor({ state: 'detached' });
     assert.equal(await name(e.page).inputValue(), arrives ? 'A' : original);
     assert.equal(e.name(), arrives ? 'A' : original);
     assert.deepEqual(e.sent, ['reconcile', 'reconcile'], 'no save was sent');
     assert.equal(await e.page.locator('ui-save-bar button[variant="primary"]').isDisabled(), true);
+  });
+
+  test(`${lost}: after a discard without an answer, saving stores the edits`, { timeout: 45_000 }, async (t) => {
+    const e = await editor(t);
+    await loseSaveA(e, arrives);
+    await editName(e.page, 'B');
+    e.lose(true, 1);
+    e.sent.length = 0;
+    await discard(e.page);
+    await e.page.waitForFunction(() => !document.querySelector('.placement-workflow-content[inert]'));
+    await unsettledSave(e.page).waitFor();
+    assert.equal(await name(e.page).inputValue(), 'B');
+    await hostSave(e.page);
+    await settled(e.page);
+    await unsettledSave(e.page).waitFor({ state: 'detached' });
+    assert.equal(e.name(), 'B');
+    assert.equal(await name(e.page).inputValue(), 'B');
+    assert.equal(await e.page.getByText(savedElsewhere).count(), 0);
   });
 
   test(`${lost}: after a reload the page shows the stored version and no click saves another`, {

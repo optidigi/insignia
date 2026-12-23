@@ -207,10 +207,8 @@ export function createSelectedProductClient(input: {
   let sentKeys: Set<string> | null = null;
   /** The BUSY answer to a key this write had not sent before: that key had no effect. */
   let refusedBusy: unknown = null;
-  /** The running write continues an earlier attempt of the same key. */
+  /** The running write sends a key again whose first answer never came, from this write or an earlier one. */
   let resumed = false;
-  /** The running write sent a key again because its first answer never came. */
-  let resent = false;
   /** The key of the last write this editor made itself, so its edits are still on this page. */
   let ownKey: string | null = null;
   /** A configuration this editor created and has not read back yet (#713). */
@@ -312,8 +310,9 @@ export function createSelectedProductClient(input: {
     const recorded = await resolveOperation(value);
     if (recorded && value.stage === 'publish' && value.authority === scope?.authority)
       return continuePublication(value);
+    const view = await refresh(); // First: without it this page would show an older draft as the stored one.
     input.storage.removeItem(key());
-    return refresh();
+    return view;
   }
   async function resolveMarker(value: z.infer<typeof markerSchema>) {
     if (busy) throw new Error('A product write is already running');
@@ -383,7 +382,7 @@ export function createSelectedProductClient(input: {
   }
   function sendWrite(init: RequestInit) {
     return sendKeyed((again) => {
-      if (again) resent = true;
+      if (again) resumed = true;
       return request(endpoint, init);
     }, wait);
   }
@@ -465,7 +464,7 @@ export function createSelectedProductClient(input: {
       if (confirmed.config?.draftVersion !== saved.draftVersion) {
         input.storage.removeItem(key());
         // Someone else saved since an earlier attempt of this save: their draft must not replace the edits made here.
-        if (resumed || resent) {
+        if (resumed) {
           unverified = true;
           throw savedDraftChanged();
         }
@@ -494,6 +493,7 @@ export function createSelectedProductClient(input: {
       }
       value = { ...value, setup: persisted, stage: 'publish', draftVersion: saved.draftVersion };
       store(value);
+      resumed = false; // The save is confirmed, and its publish has not been sent before.
     }
     return continuePublication(value);
   }
@@ -693,6 +693,28 @@ export function createSelectedProductClient(input: {
     if (settled) input.storage.removeItem(key());
     return settled;
   }
+  /** Finishes an earlier write. Null when the server refused this page's own save of the draft it still has: a Discard
+   * whose answer was lost can have closed that save. It is then given up, so that this page's edits get a new one,
+   * which the server refuses as well if someone else saved. */
+  async function finishEarlier(value: z.infer<typeof journalSchema>) {
+    try {
+      return await apply(value);
+    } catch (error) {
+      const refused = !!error && typeof error === 'object' && 'status' in error && error.status === 409;
+      const left = pending();
+      if (
+        !refused ||
+        isShopifyBusy(error) ||
+        left?.key !== ownKey ||
+        left.stage === 'publish' ||
+        left.draftVersion !== (current?.config?.draftVersion ?? null)
+      )
+        throw error;
+      await resolveOperation(asMarker(left));
+      input.storage.removeItem(key());
+      return null;
+    }
+  }
   /** Saves this setup, and publishes it with `publish`. An earlier create or save whose outcome is unknown is settled
    * first; `settled` hears what it stored when that is not this setup. */
   async function write(setupInput: SelectedProductSetup, publish: boolean, settled?: (view: ConfigView) => void) {
@@ -707,7 +729,6 @@ export function createSelectedProductClient(input: {
     refusedBusy = null;
     let applying = false;
     resumed = false;
-    resent = false;
     try {
       // #713: a write reads no preferences first; that serial read delayed every save. The server checks the
       // session and edit permission before any effect, and this setup authority (X-Insignia-Setup-Authority) in the
@@ -716,7 +737,7 @@ export function createSelectedProductClient(input: {
       if (!scope.canEdit) throw new Error('Edit permission required');
       const setup = SelectedProductSetupSchema.parse(setupInput);
       if (setup.product.id !== input.productId) throw new Error('Product identity changed');
-      let existing = pending();
+      const existing = pending();
       resumed = !!existing;
       if (existing && !('setup' in existing)) throw new Error('Reconcile the original operation before editing');
       if (
@@ -730,35 +751,30 @@ export function createSelectedProductClient(input: {
       if (existing?.stage === 'publish' && (!same || !publish))
         throw new Error('Resolve the original pending publication before saving different changes.');
       if (!existing || !same) jsonBody(setup); // Too large to send: an earlier save stays as it is.
-      if (existing && !same) {
-        const earlier = { ...existing, publish: false };
+      if (existing) {
+        const earlier = { ...existing, publish: publish && same };
         store(earlier);
         applying = true;
-        const stored = await apply(earlier);
-        settled?.(stored);
+        const stored = await finishEarlier(earlier);
+        if (stored && same) return stored;
+        if (stored) settled?.(stored);
         applying = false;
-        existing = null;
         resumed = false;
-        resent = false;
       }
-      const value = existing
-        ? { ...existing, publish }
-        : journalSchema.parse({
-            authority: scope.authority,
-            key: (input.newKey ?? (() => crypto.randomUUID()))(),
-            expiresAt: now() + 60 * 60 * 1000,
-            setup,
-            publish,
-            stage: current.config ? 'save' : 'create',
-            configId: current.config?.configId ?? null,
-            draftVersion: current.config?.draftVersion ?? null,
-            draft: current.config ? { ...MerchantDraftSchema.parse(current.config.draft), selectedSetup: setup } : null,
-            installationGeneration: current.config?.installationGeneration ?? '1',
-          });
-      if (!existing) {
-        if (value.stage === 'save') saveBody(value);
-        ownKey = value.key;
-      }
+      const value = journalSchema.parse({
+        authority: scope.authority,
+        key: (input.newKey ?? (() => crypto.randomUUID()))(),
+        expiresAt: now() + 60 * 60 * 1000,
+        setup,
+        publish,
+        stage: current.config ? 'save' : 'create',
+        configId: current.config?.configId ?? null,
+        draftVersion: current.config?.draftVersion ?? null,
+        draft: current.config ? { ...MerchantDraftSchema.parse(current.config.draft), selectedSetup: setup } : null,
+        installationGeneration: current.config?.installationGeneration ?? '1',
+      });
+      if (value.stage === 'save') saveBody(value);
+      ownKey = value.key;
       store(value); // Custody must succeed before any mutation is dispatched.
       applying = true;
       return await apply(value);
@@ -810,7 +826,6 @@ export function createSelectedProductClient(input: {
             // A resumed key or known revision still needs the durable barrier.
             if (
               !resumed &&
-              !resent &&
               rejection &&
               (original.stage !== 'publish' ||
                 (!original.acceptedRevisionId &&

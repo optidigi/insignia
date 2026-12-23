@@ -2440,6 +2440,9 @@ function realServer(exists = true) {
   let canEdit = true;
   let publications = 0;
   let whileWaiting = () => {};
+  let lostReads = 0;
+  let busyPublish = false;
+  let lostReconciles = 0;
   const view = () => {
     if (!stored) return { product, config: null };
     const value = configView(String(stored.version), publications ? 'ACTIVE' : 'DRAFT');
@@ -2465,13 +2468,17 @@ function realServer(exists = true) {
   }
   const request = async (path: string, init?: RequestInit) => {
     if (path.endsWith('preferences')) return { ...preferences, canEdit };
-    if (!init) return view();
+    if (!init) {
+      if (lostReads-- > 0) throw new TypeError('Failed to fetch');
+      return view();
+    }
     const body = JSON.parse(String(init.body));
     const id = new Headers(init.headers).get('Idempotency-Key')!;
     if (body.action === 'reconcile') {
       sent.push('reconcile');
       const operation = `${body.operationKey}:${body.stage}`;
       if (!receipts.has(operation)) receipts.set(operation, { status: 409, body: { noEffect: true } });
+      if (lostReconciles-- > 0) throw new TypeError('Failed to fetch');
       return { kind: 'resolved' };
     }
     sent.push(`${body.action} ${id.slice(0, 1)}`);
@@ -2479,6 +2486,7 @@ function realServer(exists = true) {
     if (outage && !outage.arrives) throw Object.assign(new TypeError('Failed to fetch'), { dispatched: true });
     if (!canEdit)
       throw Object.assign(new Error('Edit permission required'), { status: 403, code: 'EDIT_PERMISSION_REQUIRED' });
+    if (busyPublish && body.action === 'publish') throw Object.assign(new Error('Busy'), { status: 503, code: 'BUSY' });
     if (!receipts.has(id)) receipts.set(id, answer(body));
     const receipt = receipts.get(id)!;
     if (outage)
@@ -2517,6 +2525,16 @@ function realServer(exists = true) {
           whileWaiting();
         },
       }),
+    busyPublish: () => {
+      busyPublish = true;
+    },
+    loseReads: (times: number) => {
+      lostReads = times;
+    },
+    /** The next reconciles arrive, but their answers are lost. */
+    loseReconciles: (times: number) => {
+      lostReconciles = times;
+    },
     whileWaiting: (action: () => void) => {
       whileWaiting = action;
     },
@@ -2630,6 +2648,54 @@ for (const arrives of [true, false]) {
     const view = await client.abandonSave();
     assert.equal(view.config?.draftVersion, arrives ? '2' : '1');
     assert.equal(server.sent.at(-1), 'reconcile');
+    assert.equal(client.hasPending(), false);
+  });
+
+  test(`#1283: after ${saveA} and a Discard whose answer is lost, the next save is stored`, async () => {
+    for (const write of ['save', 'publish'] as const)
+      for (const next of ['A', 'B'])
+        for (const colleague of [false, true]) {
+          const server = realServer();
+          const client = server.client();
+          await client.load();
+          server.lose(arrives);
+          await assert.rejects(client.save(titled('A')));
+          server.loseReconciles(1);
+          await assert.rejects(client.abandonSave(), /Failed to fetch/);
+          assert.equal(client.hasUnsettledSave(), true);
+          if (colleague) {
+            server.colleagueSaves();
+            await assert.rejects(client[write](titled(next)), { status: 409 });
+          } else await client[write](titled(next));
+          assert.equal(server.title(), colleague ? 'Colleague' : next, `${write} ${next}`);
+          assert.equal(server.publications(), write === 'publish' && !colleague ? 1 : 0);
+          assert.equal(client.hasPending(), false);
+        }
+  });
+
+  test(`#1283: after ${saveA}, a Discard that can't read the stored draft can be repeated`, async () => {
+    const server = realServer();
+    const client = server.client();
+    await client.load();
+    server.lose(arrives);
+    await assert.rejects(client.save(titled('A')));
+    server.loseReads(1);
+    await assert.rejects(client.abandonSave(), /Failed to fetch/);
+    assert.equal(client.hasUnsettledSave(), true, 'the next Discard asks the server again');
+    const view = await client.abandonSave();
+    assert.equal(view.config?.draftVersion, arrives ? '2' : '1');
+    assert.equal(client.hasPending(), false);
+  });
+
+  test(`#1283: after ${saveA}, a publish Shopify is too busy for leaves nothing pending`, async () => {
+    const server = realServer();
+    const client = server.client();
+    await client.load();
+    server.lose(arrives);
+    await assert.rejects(client.save(titled('A')));
+    server.busyPublish();
+    await assert.rejects(client.publish(titled('A')), { code: 'BUSY' });
+    assert.equal(server.title(), 'A');
     assert.equal(client.hasPending(), false);
   });
 
