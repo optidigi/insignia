@@ -52,9 +52,12 @@ const positive = (value: string) =>
 /** The storefront refuses a longer answer about one product (`request` in apps/storefront/src/buyer.ts). */
 const DESIGNER_ANSWER_MAX = 1_048_576;
 /** A signed address of a stored photo; the answer names it twice. */
-const PHOTO_ADDRESS_LENGTH = 512;
+const PHOTO_ADDRESS_LENGTH = 600;
 /** What the answer holds beside the product: names, translated texts and identities. */
 const DESIGNER_ANSWER_REST = 65_536;
+/** The answer's exact length is unknown on save, so a setup within the limit from before #1302 is never refused for it:
+ * it may already work for shoppers. */
+const UNCHECKED_ENTRIES = 100;
 /** How long the storefront's answer about this product gets at most, estimated before it is saved. */
 function designerAnswerLength(
   { images, ...product }: SelectedProductSetup['product'],
@@ -286,7 +289,13 @@ export function selectedProductDraft(setupInput: SelectedProductSetup, previous:
   }
   // A newly empty setup is a valid draft, but cannot pass selected publication readiness.
   if (geometry.views.length === 0) geometry.views.push({ id: 'unconfigured', variantImages: [], placements: [] });
-  if (designerAnswerLength(product, geometry, pricingRules) > DESIGNER_ANSWER_MAX)
+  const mostEntries = Math.max(
+    ...geometry.views.flatMap((view) => [
+      view.variantImages.length,
+      ...view.placements.map((placement) => placement.variantOverrides?.length ?? 0),
+    ]),
+  );
+  if (mostEntries > UNCHECKED_ENTRIES && designerAnswerLength(product, geometry, pricingRules) > DESIGNER_ANSWER_MAX)
     throw invalid('SETUP_CAPACITY_EXCEEDED', 'This configuration is too large for the Designer to read.');
   const draft = MerchantDraftSchema.parse({
     ...previous,

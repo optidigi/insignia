@@ -520,7 +520,7 @@ test('14 colours in 8 sizes with a photo per colour can be saved, and so can 250
 });
 test('a setup the storefront could not read whole is refused on save', () => {
   // The address of a photo in storage, signed for a shopper.
-  const address = `https://${'a'.repeat(32)}.r2.cloudflarestorage.com/${'k'.repeat(180)}?${'s'.repeat(280)}`;
+  const address = `https://${'a'.repeat(32)}.r2.cloudflarestorage.com/${'k'.repeat(180)}?${'s'.repeat(310)}`;
   const answer = (value: ReturnType<typeof shirt>, draft: { geometry: unknown }) => {
     const geometry = buyerGeometry(draft.geometry as GeometryV1);
     const imageUrls = Object.fromEntries(value.product.images.map(({ id }) => [id, address]));
@@ -543,6 +543,8 @@ test('a setup the storefront could not read whole is refused on save', () => {
     code: 'SETUP_CAPACITY_EXCEEDED',
     message: /too large for the Designer/,
   });
+  // Within the limit of 100 from before, a setup of about the largest size may already work, so it still saves.
+  assert.doesNotThrow(() => selectedProductDraft(shirt(10, 10, 6, 'variant'), previous));
 });
 
 test('calibration cannot use fabricated source pixel dimensions and geometry limits report their actual qualified bounds', () => {
