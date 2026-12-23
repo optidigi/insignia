@@ -766,6 +766,8 @@ function SelectedProductContainer({
           live: !!view.config?.publication.inEffect,
           recheckPublication: () => {
             setRemovalEnded(true);
+            // The server may show only some reads later that it is taking customization off.
+            setFollowUntil(Date.now() + PUBLICATION_FOLLOW_MS);
             requestStatusCheck((count) => count + 1);
           },
           holdsFree: free.holdsFree,
@@ -942,6 +944,8 @@ function SelectedProductContainer({
             free.reset();
             setContinued('no');
             setTakeOff('idle');
+            // Left by a stopped removal: only this publish's own missing answer is followed, without Retry meanwhile.
+            setFollowUntil(0);
             const savedBefore = owned.view()?.config?.draftVersion;
             publishSaved.current = null;
             activity.current++;
