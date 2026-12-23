@@ -599,3 +599,19 @@ test('#656 O3: a read-ahead inspection never takes the decoder from another insp
   await waiting;
   assert.equal(busy, 0);
 });
+
+test('only a product read ahead beside its own online exchange is marked so', async () => {
+  const f = fixture();
+  const reads: boolean[] = [];
+  const { readProduct } = f.input;
+  f.input.readProduct = (owner, productId, ahead) => {
+    reads.push(ahead);
+    return readProduct(owner, productId, ahead);
+  };
+  f.input.inspectAhead ??= f.input.inspect;
+  const previews = createMerchantPublicationPreviews(f.input);
+  await previews.prefetch(actor, request).settled;
+  assert.deepEqual(reads, [true]);
+  await previews.capture(actor, request);
+  assert.deepEqual(reads, [true, false], 'capture reads for itself once the exchange has answered');
+});

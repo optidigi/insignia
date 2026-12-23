@@ -25,7 +25,8 @@ export function createMerchantPublicationPreviews(input: {
   store: MerchantPreviewStore;
   storage(): Promise<ArtworkStorage>;
   current(actor: AdminActor): Promise<void>;
-  readProduct(actor: AdminActor, productId: string): Promise<CatalogProduct | null>;
+  /** `ahead`: read ahead beside the request's own online exchange, which it must not wait for. */
+  readProduct(actor: AdminActor, productId: string, ahead: boolean): Promise<CatalogProduct | null>;
   readImage(product: CatalogProduct, imageRevisionId: string, signal?: AbortSignal): Promise<Uint8Array | null>;
   readUploadedImage?(actor: AdminActor, productId: string, imageRevisionId: string): Promise<Uint8Array>;
   inspect(bytes: Uint8Array): Promise<ArtworkInspection>;
@@ -94,7 +95,7 @@ export function createMerchantPublicationPreviews(input: {
         await current();
         return bytes;
       }
-      product ??= input.readProduct(actor, request.productId);
+      product ??= input.readProduct(actor, request.productId, signal !== undefined);
       const found = await product;
       if (!found || found.id !== request.productId) throw new Error('Publication preview product unavailable');
       const bytes = await input.readImage(found, imageRevisionId, signal);
