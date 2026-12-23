@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fixture } from './support/selected-browser.mts';
+import { fixture, pickerDouble } from './support/selected-browser.mts';
 
 // Synthetic Shopify host protocol around the actual built Copy actions; not native pointer qualification.
 test('Copy Cancel releases its host scrim and host dismissal allows a fresh session', { timeout: 30000 }, async (t) => {
@@ -37,7 +37,7 @@ test('Copy Cancel releases its host scrim and host dismissal allows a fresh sess
   assert.equal(f.mutations.length, 0);
 });
 
-test('Copy can cancel pending discovery and ignore its late response after reopening', {
+test('Copy can cancel its pending start and ignore its late response after reopening', {
   timeout: 30000,
 }, async (t) => {
   const f = await fixture(t, { shopifyModal: true });
@@ -46,7 +46,7 @@ test('Copy can cancel pending discovery and ignore its late response after reope
   const release = Promise.withResolvers<void>();
   t.after(() => release.resolve());
   let reads = 0;
-  await f.page.route('**/api/admin/products?*', async (route) => {
+  await f.page.route('**/api/admin/preferences', async (route) => {
     if (++reads === 1) {
       started.resolve();
       await release.promise;
@@ -62,7 +62,7 @@ test('Copy can cancel pending discovery and ignore its late response after reope
   await open();
   await started.promise;
   const aborted = f.page.waitForEvent('requestfailed', {
-    predicate: (request) => new URL(request.url()).pathname === '/api/admin/products',
+    predicate: (request) => new URL(request.url()).pathname === '/api/admin/preferences',
   });
   await dialog.locator('s-button[slot="secondary-actions"]').evaluate((button: HTMLElement) => button.click());
   await dialog.waitFor({ state: 'detached' });
@@ -174,3 +174,89 @@ for (const mode of ['Cancel', 'host-dismiss'] as const) {
     assert.equal(f.mutations.length, 0);
   });
 }
+
+test('Copy steps aside for Shopify’s picker and returns with its answer, a cancel or a failure', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t, { shopifyModal: true });
+  const picker = await pickerDouble(f.page);
+  await f.open();
+  const scrims = f.page.locator('[data-shopify-host-modal-scrim]');
+  await f.page
+    .locator('s-menu#placement-page-actions s-button')
+    .filter({ hasText: 'Copy setup to products' })
+    .evaluate((button: HTMLElement) => button.click());
+  const dialog = f.page.locator('s-modal').filter({ has: f.page.locator('.placement-setup-copy') });
+  const chooser = dialog.locator('.placement-setup-copy__chooser');
+  await chooser.waitFor();
+  const id = await dialog.getAttribute('id');
+  const choose = (label: string) => chooser.locator('s-button', { hasText: label });
+  const target = { id: 'gid://shopify/Product/222', title: 'Blue cap' };
+  const back = async (label: string) => {
+    await choose(label).waitFor();
+    await f.page.waitForFunction(
+      (text) => document.activeElement?.localName === 's-button' && document.activeElement.textContent === text,
+      label,
+    );
+    assert.equal(await scrims.count(), 1);
+  };
+
+  // A quick second press opens one picker, and only once this dialog's own overlay is gone.
+  await choose('Choose products').evaluate((button: HTMLElement) => {
+    button.click();
+    button.click();
+  });
+  await picker.answer(1);
+  await back('Choose products');
+  assert.deepEqual(await picker.calls(), [
+    {
+      options: {
+        type: 'product',
+        action: 'select',
+        multiple: 100,
+        selectionIds: [],
+        filter: { variants: false, hidden: true, archived: false, query: 'gift_card:false' },
+      },
+      scrims: 0,
+      dialogs: 0,
+    },
+  ]);
+  assert.ok(await dialog.locator('s-button[slot="primary-action"][disabled]').count(), 'nothing to review yet');
+
+  await choose('Choose products').getByRole('button').press('Enter');
+  await picker.answer(2, [target]);
+  await back('Change products');
+  await chooser.getByText('Blue cap', { exact: true }).waitFor();
+
+  // Opened again with the earlier choice; cancelling keeps it.
+  await choose('Change products').getByRole('button').press('Enter');
+  await picker.answer(3);
+  await back('Change products');
+  assert.deepEqual((await picker.calls())[2]?.options.selectionIds, [{ id: target.id }]);
+  await chooser.getByText('Blue cap', { exact: true }).waitFor();
+
+  await choose('Change products').getByRole('button').press('Enter');
+  await picker.answer(4, 'fails');
+  await back('Change products');
+  const failure = chooser.locator('s-banner[tone="warning"]');
+  await failure.waitFor();
+  await chooser.getByText('Blue cap', { exact: true }).waitFor();
+
+  await choose('Change products').getByRole('button').press('Enter');
+  await picker.answer(5, []);
+  await back('Choose products');
+  await chooser.getByText('No products selected', { exact: true }).waitFor();
+  assert.equal(await failure.count(), 0, 'a new try clears the failure');
+
+  // Without a picker the dialog stays, and says so.
+  await f.page.evaluate(() => {
+    delete (window.shopify as { resourcePicker?: unknown }).resourcePicker;
+  });
+  await choose('Choose products').getByRole('button').press('Enter');
+  await failure.waitFor();
+  assert.equal(await dialog.getAttribute('id'), id);
+  await f.page.evaluate(() => window.dismissShopifyModal());
+  await dialog.waitFor({ state: 'detached' });
+  assert.equal(await scrims.count(), 0);
+  assert.equal(f.mutations.length, 0);
+});

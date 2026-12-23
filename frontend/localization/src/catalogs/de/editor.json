@@ -565,9 +565,6 @@
     "loadingProducts": "Produkte werden geladen",
     "productsCouldNotBeLoaded": "Produkte konnten nicht geladen werden",
     "tryAgain": "Erneut versuchen",
-    "previousProducts": "Vorherige Produkte",
-    "nextProducts": "Nächste Produkte",
-    "existingSetupsAreProtected": "Vorhandene Einrichtungen bleiben geschützt.",
     "previousCopyResults": "Vorherige Kopierergebnisse",
     "chooseAtLeastOneDestinationProduct": "Wählen Sie mindestens ein Zielprodukt aus.",
     "theSourceSetupCouldNotBeVerifiedReopenThisCopyTaskToTryAgain": "Die Quelleinrichtung konnte nicht bestätigt werden. Öffnen Sie diese Kopieraufgabe erneut und versuchen Sie es noch einmal.",
@@ -587,35 +584,21 @@
       "checkSourceSetup": "Quelleinrichtung prüfen",
       "addViewFirst": "Fügen Sie zuerst eine Ansicht hinzu"
     },
-    "search": {
-      "destinationProducts": "Zielprodukte suchen",
-      "productsPlaceholder": "Produkte suchen"
-    },
     "selection": {
-      "targetProducts": "Zielprodukte",
       "removeFromSelection": "{{productName}} aus der Auswahl entfernen",
-      "showAll": "Alle anzeigen",
-      "destinationCount_one": "Ziel · {{formattedCount}} Produkt ausgewählt",
-      "destinationCount_other": "Ziel · {{formattedCount}} Produkte ausgewählt",
-      "showSelected_one": "Ausgewählte anzeigen ({{formattedCount}})",
-      "showSelected_other": "Ausgewählte anzeigen ({{formattedCount}})"
+      "removeAll": "Alle diese entfernen",
+      "noProductsSelected": "Keine Produkte ausgewählt",
+      "chooseProducts": "Produkte auswählen",
+      "changeProducts": "Auswahl ändern",
+      "help": "Wählen Sie bis zu {{formattedCount}} Produkte aus. Produkte, die bereits eine Einrichtung haben, werden nie geändert.",
+      "pickerFailed": "Die Produktliste von Shopify konnte nicht geöffnet werden. Versuchen Sie es erneut oder laden Sie die Seite neu."
     },
     "status": {
       "copied": "Kopiert",
       "failed": "Fehlgeschlagen",
       "blocked": "Blockiert",
       "alreadyConfigured": "Bereits eingerichtet",
-      "unavailable": "Nicht verfügbar",
-      "setupExists": "Einrichtung vorhanden",
-      "couldNotVerify": "Prüfung nicht möglich"
-    },
-    "empty": {
-      "noMatchesFound": "Keine Treffer gefunden",
-      "noProductsSelected": "Keine Produkte ausgewählt",
-      "noOtherProducts": "Keine weiteren Produkte",
-      "tryAnotherSearch": "Versuchen Sie es mit einer anderen Suche.",
-      "showAllProducts": "Zeigen Sie alle Produkte an, um Ziele auszuwählen.",
-      "addProductFirst": "Fügen Sie zuerst ein Produkt zu Ihrem Katalog hinzu."
+      "unavailable": "Nicht verfügbar"
     },
     "counts": {
       "product_one": "{{formattedCount}} Produkt",
@@ -626,11 +609,9 @@
       "view_other": "{{formattedCount}} Ansichten",
       "placement_one": "{{formattedCount}} Veredelungsposition",
       "placement_other": "{{formattedCount}} Veredelungspositionen",
-      "sourceSummary": "{{viewSummary}} · {{placementSummary}}",
-      "pagination": "{{start}}–{{end}} von {{total}}"
+      "sourceSummary": "{{viewSummary}} · {{placementSummary}}"
     },
     "source": {
-      "unavailableProduct": "Produkt nicht verfügbar",
       "reportTitle": "Von · {{sourceTitle}}"
     },
     "results": {

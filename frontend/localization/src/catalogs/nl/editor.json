@@ -824,9 +824,6 @@
     "loadingProducts": "Producten laden",
     "productsCouldNotBeLoaded": "Producten konden niet worden geladen",
     "tryAgain": "Opnieuw proberen",
-    "previousProducts": "Vorige producten",
-    "nextProducts": "Volgende producten",
-    "existingSetupsAreProtected": "Bestaande configuraties blijven behouden.",
     "previousCopyResults": "Vorige kopieerresultaten",
     "chooseAtLeastOneDestinationProduct": "Kies ten minste één bestemmingsproduct.",
     "theSourceSetupCouldNotBeVerifiedReopenThisCopyTaskToTryAgain": "De bronconfiguratie kon niet worden gecontroleerd. Open deze kopieertaak opnieuw om het nog eens te proberen.",
@@ -846,35 +843,21 @@
       "checkSourceSetup": "Bronconfiguratie controleren",
       "addViewFirst": "Voeg eerst een aanzicht toe"
     },
-    "search": {
-      "destinationProducts": "Bestemmingsproducten zoeken",
-      "productsPlaceholder": "Producten zoeken"
-    },
     "selection": {
-      "targetProducts": "Doelproducten",
       "removeFromSelection": "{{productName}} uit selectie verwijderen",
-      "showAll": "Alles weergeven",
-      "destinationCount_one": "Naar · {{formattedCount}} product geselecteerd",
-      "destinationCount_other": "Naar · {{formattedCount}} producten geselecteerd",
-      "showSelected_one": "Geselecteerde weergeven ({{formattedCount}})",
-      "showSelected_other": "Geselecteerde weergeven ({{formattedCount}})"
+      "removeAll": "Deze allemaal verwijderen",
+      "noProductsSelected": "Geen producten geselecteerd",
+      "chooseProducts": "Producten kiezen",
+      "changeProducts": "Producten wijzigen",
+      "help": "Kies maximaal {{formattedCount}} producten. Producten die al een configuratie hebben, worden nooit gewijzigd.",
+      "pickerFailed": "De productlijst van Shopify kon niet worden geopend. Probeer het opnieuw of laad de pagina opnieuw."
     },
     "status": {
       "copied": "Gekopieerd",
       "failed": "Mislukt",
       "blocked": "Geblokkeerd",
       "alreadyConfigured": "Al geconfigureerd",
-      "unavailable": "Niet beschikbaar",
-      "setupExists": "Configuratie bestaat al",
-      "couldNotVerify": "Kon niet worden gecontroleerd"
-    },
-    "empty": {
-      "noMatchesFound": "Geen overeenkomsten gevonden",
-      "noProductsSelected": "Geen producten geselecteerd",
-      "noOtherProducts": "Geen andere producten",
-      "tryAnotherSearch": "Probeer een andere zoekopdracht.",
-      "showAllProducts": "Geef alle producten weer om bestemmingen te kiezen.",
-      "addProductFirst": "Voeg eerst een product toe aan je catalogus."
+      "unavailable": "Niet beschikbaar"
     },
     "counts": {
       "product_one": "{{formattedCount}} product",
@@ -885,11 +868,9 @@
       "view_other": "{{formattedCount}} aanzichten",
       "placement_one": "{{formattedCount}} decoratieplek",
       "placement_other": "{{formattedCount}} decoratieplekken",
-      "sourceSummary": "{{viewSummary}} · {{placementSummary}}",
-      "pagination": "{{start}}–{{end}} van {{total}}"
+      "sourceSummary": "{{viewSummary}} · {{placementSummary}}"
     },
     "source": {
-      "unavailableProduct": "Niet-beschikbaar product",
       "reportTitle": "Van · {{sourceTitle}}"
     },
     "results": {

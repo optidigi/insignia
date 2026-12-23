@@ -16,8 +16,8 @@ async function fixture(t: import('node:test').TestContext) {
       import Dialog from './src/placement/placement-setup-copy-dialog.tsx';
       class Modal extends HTMLElement {
         onshow = null;
-        showOverlay() { queueMicrotask(() => this.dispatchEvent(new Event('show'))); }
-        hideOverlay() {}
+        showOverlay() { queueMicrotask(() => { this.dispatchEvent(new Event('show')); this.dispatchEvent(new Event('aftershow')); }); }
+        hideOverlay() { queueMicrotask(() => { this.dispatchEvent(new Event('hide')); this.dispatchEvent(new Event('afterhide')); }); }
       }
       customElements.define('s-modal', Modal);
       customElements.define('s-checkbox', class extends HTMLElement { checked = false; disabled = false; });
@@ -25,12 +25,13 @@ async function fixture(t: import('node:test').TestContext) {
         { id: 'front', name: 'Front', imageUrl: '', imageWidth: 0, imageHeight: 0, placements: [] },
         { id: 'back', name: 'Back view', imageUrl: '', imageWidth: 0, imageHeight: 0, placements: [] }
       ] };
-      const target = { id: 'target', title: 'Target', images: [], methods: [], views: [] };
+      const target = { id: 'gid://shopify/Product/222', title: 'Target', images: [], methods: [], views: [] };
       window.reads = []; window.writes = 0;
+      window.shopify = { resourcePicker: async () => [{ id: 'gid://shopify/Product/222', title: 'Target' }] };
       const ports = { scope: () => null, reportStorage: null,
-        loadCatalog: async () => [{ ...target, configured: false }],
+        load: async () => {},
         hydrate: (ids, signal) => new Promise((resolve, reject) => window.reads.push({
-          signal, resolve: () => resolve([{ id: 'target', product: target }]), reject: () => reject(Error('old read'))
+          signal, resolve: () => resolve([{ id: target.id, product: target }]), reject: () => reject(Error('old read'))
         })),
         inspect: product => ({ product, readiness: 'ready' }),
         save: async () => { window.writes++; }
@@ -61,10 +62,8 @@ async function fixture(t: import('node:test').TestContext) {
   const click = async (selector: string) => page.locator(selector).evaluate((el: HTMLElement) => el.click());
   const review = async () => click('s-button[slot="primary-action"]');
   const back = async () => click('s-button[slot="secondary-actions"]');
-  await page.locator('s-checkbox[name="targetProducts"]').evaluate((el: any) => {
-    el.checked = true;
-    el.dispatchEvent(new Event('change', { bubbles: true }));
-  });
+  await click('.placement-setup-copy__chooser s-button');
+  await choose.getByText('Target', { exact: true }).waitFor();
   return { page, choose, click, review, back };
 }
 
@@ -76,7 +75,7 @@ for (const settlement of ['resolve', 'reject'] as const) {
     await f.back();
     await f.choose.waitFor({ timeout: 1500 });
     assert.equal(await f.page.evaluate(() => (window as any).reads[0].signal.aborted), true);
-    assert.equal(await f.page.locator('s-checkbox[name="targetProducts"]').evaluate((el: any) => el.checked), true);
+    assert.equal(await f.choose.getByText('Target', { exact: true }).count(), 1);
     await f.review();
     await f.page.waitForFunction(() => (window as any).reads.length === 2);
     await f.page.evaluate((method) => (window as any).reads[0][method](), settlement);
@@ -108,7 +107,7 @@ test('Review failure returns to selected targets; retry retains view selection a
   await f.page.locator('s-banner[tone="critical"]').waitFor();
   await f.back();
   await f.choose.waitFor();
-  assert.equal(await f.page.locator('s-checkbox[name="targetProducts"]').evaluate((el: any) => el.checked), true);
+  assert.equal(await f.choose.getByText('Target', { exact: true }).count(), 1);
   await f.review();
   await f.page.waitForFunction(() => (window as any).reads.length === 3);
   await f.page.evaluate(() => (window as any).reads[2].resolve());

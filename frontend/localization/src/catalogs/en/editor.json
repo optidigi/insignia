@@ -565,9 +565,6 @@
     "loadingProducts": "Loading products",
     "productsCouldNotBeLoaded": "Products could not be loaded",
     "tryAgain": "Try again",
-    "previousProducts": "Previous products",
-    "nextProducts": "Next products",
-    "existingSetupsAreProtected": "Existing setups are protected.",
     "previousCopyResults": "Previous copy results",
     "chooseAtLeastOneDestinationProduct": "Choose at least one destination product.",
     "theSourceSetupCouldNotBeVerifiedReopenThisCopyTaskToTryAgain": "The source setup could not be verified. Reopen this copy task to try again.",
@@ -587,35 +584,21 @@
       "checkSourceSetup": "Check the source setup",
       "addViewFirst": "Add a view first"
     },
-    "search": {
-      "destinationProducts": "Search destination products",
-      "productsPlaceholder": "Search products"
-    },
     "selection": {
-      "targetProducts": "Target products",
       "removeFromSelection": "Remove {{productName}} from selection",
-      "showAll": "Show all",
-      "destinationCount_one": "To · {{formattedCount}} product selected",
-      "destinationCount_other": "To · {{formattedCount}} products selected",
-      "showSelected_one": "Show selected ({{formattedCount}})",
-      "showSelected_other": "Show selected ({{formattedCount}})"
+      "removeAll": "Remove all of these",
+      "noProductsSelected": "No products selected",
+      "chooseProducts": "Choose products",
+      "changeProducts": "Change products",
+      "help": "Choose up to {{formattedCount}} products. Products that already have a setup are never changed.",
+      "pickerFailed": "Shopify’s product list couldn’t be opened. Try again, or reload the page."
     },
     "status": {
       "copied": "Copied",
       "failed": "Failed",
       "blocked": "Blocked",
       "alreadyConfigured": "Already configured",
-      "unavailable": "Unavailable",
-      "setupExists": "Setup exists",
-      "couldNotVerify": "Can’t verify"
-    },
-    "empty": {
-      "noMatchesFound": "No matches found",
-      "noProductsSelected": "No products selected",
-      "noOtherProducts": "No other products",
-      "tryAnotherSearch": "Try another search.",
-      "showAllProducts": "Show all products to choose destinations.",
-      "addProductFirst": "Add a product to your catalog first."
+      "unavailable": "Unavailable"
     },
     "counts": {
       "product_one": "{{formattedCount}} product",
@@ -626,11 +609,9 @@
       "view_other": "{{formattedCount}} views",
       "placement_one": "{{formattedCount}} placement",
       "placement_other": "{{formattedCount}} placements",
-      "sourceSummary": "{{viewSummary}} · {{placementSummary}}",
-      "pagination": "{{start}}–{{end}} of {{total}}"
+      "sourceSummary": "{{viewSummary}} · {{placementSummary}}"
     },
     "source": {
-      "unavailableProduct": "Unavailable product",
       "reportTitle": "From · {{sourceTitle}}"
     },
     "results": {

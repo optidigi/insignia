@@ -16,7 +16,7 @@ export default function PlacementCopyDestinations({
   products,
   total,
 }: {
-  products: Pick<PlacementProduct, 'id' | 'title' | 'images'>[];
+  products: (Pick<PlacementProduct, 'id' | 'title'> & { images: { url: string }[] })[];
   total: number;
 }) {
   const { t: translateUi, formatLocale } = useAdminLocale();

@@ -1,15 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { withEmbeddedContext } from './embedded-context.ts';
 import { productNumber } from './product-number.ts';
+import { pickProducts, productPickerAvailable } from './product-picker.ts';
 import { productConfigHref } from './products-return-path.ts';
-
-type ProductPicker = (options: {
-  type: 'product';
-  action: 'select';
-  multiple: false;
-  filter: { variants: false; hidden: true; archived: false; query: string };
-}) => Promise<{ id: string }[] | undefined>;
-type Bridge = { shopify?: { resourcePicker?: ProductPicker } };
 
 /** "Configure product": Shopify's own product picker, then the chosen product's editor. */
 export function useProductPicker() {
@@ -17,7 +10,7 @@ export function useProductPicker() {
   const active = useRef(false);
   const pressed = useRef<Element | null>(null);
   useEffect(() => {
-    if (typeof (window as unknown as Bridge).shopify?.resourcePicker === 'function') setPicker('idle');
+    if (productPickerAvailable()) setPicker('idle');
     const show = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
       // A page restored by Back still holds the pick that left it.
@@ -39,19 +32,12 @@ export function useProductPicker() {
     return () => cancelAnimationFrame(frame);
   }, [picker]);
   async function configureProduct() {
-    const bridge = (window as unknown as Bridge).shopify;
-    if (!bridge?.resourcePicker || active.current) return;
+    if (active.current) return;
     active.current = true;
     pressed.current = document.activeElement;
     setPicker('picking');
     try {
-      // No `draft` filter: draft products are listed, with Shopify's Draft badge. Gift cards can't be customized.
-      const selected = await bridge.resourcePicker({
-        type: 'product',
-        action: 'select',
-        multiple: false,
-        filter: { variants: false, hidden: true, archived: false, query: 'gift_card:false' },
-      });
+      const selected = await pickProducts({ multiple: false });
       if (selected) {
         const id = productNumber(selected[0]?.id ?? '');
         if (!id) throw new Error('Invalid product selection');
