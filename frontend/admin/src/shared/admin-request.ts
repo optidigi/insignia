@@ -166,6 +166,29 @@ export async function authenticatedJson<T>(
     }
   }
 }
+/** The wait before a write without a clear answer is sent once more. */
+const UNANSWERED_WAIT_MS = 2_000;
+/**
+ * Sends a write that the server does only once per idempotency key, and sends it once more (`again`) when no answer
+ * came or the server failed: it may or may not have been done, and the same key and bytes are safe either way. Not for
+ * publishing or taking customization off: an unanswered one is followed instead. Leaving the page ends the waiting.
+ */
+export async function sendKeyed<T>(
+  send: (again: boolean) => Promise<T>,
+  wait: (ms: number) => Promise<void> = pause,
+): Promise<T> {
+  const departed = departures;
+  try {
+    return await send(false);
+  } catch (error) {
+    const failed = !!error && typeof error === 'object' && 'status' in error && Number(error.status) >= 500;
+    if (!failed && !isUnansweredRequest(error)) throw error;
+    await wait(UNANSWERED_WAIT_MS);
+    await holdWhileLeaving();
+    if (departed !== departures) throw error;
+    return send(true);
+  }
+}
 async function requestOnce<T>(
   path: string,
   init: RequestInit,

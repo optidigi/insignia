@@ -76,6 +76,8 @@ import { useFreeProductChoice } from './use-free-product-choice';
 type Remote =
   | 'idle'
   | 'pending'
+  /** This page's own save may or may not have arrived; editing goes on and the next save or publish settles it. */
+  | 'unsettled'
   | 'failed'
   | 'conflict'
   /** `continued`: the refusal of a stopped publish this tab sent again (#1161), not of this tab's own edit. */
@@ -282,6 +284,12 @@ function SelectedProductContainer({
       document.removeEventListener('visibilitychange', visible);
     };
   }, [productId, following, statusCheck]);
+  /** An earlier save is settled while a newer one is still to come: what it stored, as the editor keeps it. */
+  function observeEarlier(value: ConfigView) {
+    setView(value);
+    const { product, methodBindings } = MerchantDraftSchema.parse(value.config?.draft).selectedSetup!;
+    return { product: media.current!.display(product), bindings: methodBindings };
+  }
   /** Publication/readiness metadata can advance without replacing the local authoring draft or CAS base. */
   function showPublication(fresh: ConfigView) {
     setView((previous) =>
@@ -397,12 +405,20 @@ function SelectedProductContainer({
           return value;
         },
       });
-      const value = await ownedClient.load().catch((error: unknown) => {
+      let value = await ownedClient.load().catch((error: unknown) => {
         // Only the product read says the shop does not have this product; a later 404 is an ordinary failure.
         if (error && typeof error === 'object' && 'status' in error && error.status === 404)
           observeProduct({ type: 'read-failed', request: version, status: 404, message: '' });
         throw error;
       });
+      let interrupted: Remote | null = null;
+      if (observed.current?.canEdit && ownedClient.hasPending() && !ownedClient.hasPendingPublication())
+        // A save this tab left without an answer is finished before the product shows, never by a later click.
+        try {
+          value = await ownedClient.retry();
+        } catch (error) {
+          interrupted = failedRemote(ownedClient, error, isDraftConflict(error) ? 'conflict' : 'failed');
+        }
       if (version !== requestVersion.current) return;
       const prefs = observed.current;
       if (!prefs) throw new Error('Product authority unavailable');
@@ -451,7 +467,7 @@ function SelectedProductContainer({
       setInitial(product);
       setSettled(undefined);
       setAdopted(false);
-      setRemote(ownedClient.hasPending() ? 'pending' : 'idle');
+      setRemote(interrupted ?? (ownedClient.hasPending() ? 'pending' : 'idle'));
       observeProduct({ type: 'read-succeeded', request: version, value: true });
       if (!value.config?.publication.activeRevisionId) void checkPublicationWait();
     } catch (error) {
@@ -646,10 +662,7 @@ function SelectedProductContainer({
       setFollowUntil(0);
       // As for a save: someone else's draft won, so say that instead of leaving the outcome unknown. A refused
       // publish is no such conflict: the draft was saved.
-      const conflict =
-        error instanceof SelectedProductReviewChanged
-          ? error.draftReplaced
-          : !publishing && !owned.reachedPublication() && isDraftConflict(error);
+      const conflict = !publishing && !owned.reachedPublication() && isDraftConflict(error);
       setRemote(failedRemote(owned, error, conflict ? 'conflict' : 'failed'));
     }
   }
@@ -724,7 +737,8 @@ function SelectedProductContainer({
   /** A write that is still unresolved stays pending; a server rejection is final; anything else is `otherwise`. */
   function failedRemote(owned: Client, error: unknown, otherwise: 'failed' | 'conflict'): Remote {
     const rejection = configRejectionFrom(error);
-    if (owned.hasPending() && rejection?.code !== 'PUBLICATION_ANCHOR_CONFLICT') return 'pending';
+    if (owned.hasPending() && rejection?.code !== 'PUBLICATION_ANCHOR_CONFLICT')
+      return owned.hasUnsettledSave() ? 'unsettled' : 'pending';
     return rejection ? { kind: 'rejected', rejection } : otherwise;
   }
   /** A failed check says nothing: the server still refuses a publish that is too early. */
@@ -815,6 +829,20 @@ function SelectedProductContainer({
             return value;
           },
           pending: () => client.current?.hasPending() ?? false,
+          // While it is being settled the client is busy, and the banner still stands.
+          unsettledSave: () => remote === 'unsettled' || !!client.current?.hasUnsettledSave(),
+          async abandonSave() {
+            const owned = client.current!;
+            activity.current++;
+            try {
+              const stored = await observe(await owned.abandonSave());
+              setRemote('idle');
+              return stored;
+            } catch (error) {
+              if (client.current === owned) setRemote(failedRemote(owned, error, 'failed'));
+              throw error;
+            }
+          },
           getBindings: () => bindings.current,
           savedByRefusedPublish: () => publishSaved.current,
           restoreBindings: updateBindings,
@@ -925,18 +953,21 @@ function SelectedProductContainer({
                     options,
                   }),
               }),
-          async save(product) {
+          async save(product, settledEarlier) {
             const owned = client.current!;
             activity.current++;
             setSaveBusy(false);
             setContinued((previous) => (previous === 'sent' ? 'no' : previous));
             setTakeOff((previous) => (previous === 'sent' ? 'idle' : previous));
             try {
-              const value = await owned.save({
-                version: 'selected-product-setup-v1',
-                product: media.current!.canonical(product),
-                methodBindings: canonicalBindingPrices(bindings.current, adapter!.currency),
-              });
+              const value = await owned.save(
+                {
+                  version: 'selected-product-setup-v1',
+                  product: media.current!.canonical(product),
+                  methodBindings: canonicalBindingPrices(bindings.current, adapter!.currency),
+                },
+                (view) => settledEarlier?.(observeEarlier(view)),
+              );
               const confirmed = await observe(value);
               setRemote('idle');
               return confirmed;
@@ -950,7 +981,7 @@ function SelectedProductContainer({
               throw error;
             }
           },
-          async publish(product): Promise<ProductPublicationResult> {
+          async publish(product, _revision, settledEarlier): Promise<ProductPublicationResult> {
             const owned = client.current!;
             free.reset();
             setSaveBusy(false);
@@ -958,15 +989,22 @@ function SelectedProductContainer({
             setTakeOff('idle');
             // Left by a stopped removal: only this publish's own missing answer is followed, without Retry meanwhile.
             setFollowUntil(0);
-            const savedBefore = owned.view()?.config?.draftVersion;
+            const unsettled = owned.hasUnsettledSave();
+            let savedBefore = owned.view()?.config?.draftVersion;
             publishSaved.current = null;
             activity.current++;
             try {
-              const value = await owned.publish({
-                version: 'selected-product-setup-v1',
-                product: media.current!.canonical(product),
-                methodBindings: canonicalBindingPrices(bindings.current, adapter!.currency),
-              });
+              const value = await owned.publish(
+                {
+                  version: 'selected-product-setup-v1',
+                  product: media.current!.canonical(product),
+                  methodBindings: canonicalBindingPrices(bindings.current, adapter!.currency),
+                },
+                (view) => {
+                  savedBefore = view.config?.draftVersion;
+                  settledEarlier?.(observeEarlier(view));
+                },
+              );
               const confirmed = await observe(value);
               if (
                 value.config &&
@@ -1042,8 +1080,13 @@ function SelectedProductContainer({
                 // The publish dialog says it, and its Publish button sends a new request.
                 setRemote('idle');
               } else if (client.current === owned) {
-                const failure = failedRemote(owned, error, 'failed');
+                const conflict =
+                  (unsettled || owned.isUnverified()) && !owned.reachedPublication() && isDraftConflict(error);
+                const failure = failedRemote(owned, error, conflict ? 'conflict' : 'failed');
                 setRemote(failure);
+                if (failure === 'conflict')
+                  return { status: 'conflict', currentRevision: Number(owned.view()?.config?.draftVersion) };
+                if (failure === 'unsettled') return { status: 'retry-required' };
                 if (
                   failure === 'pending' &&
                   error &&
@@ -1256,7 +1299,7 @@ function SelectedProductContainer({
             tone={
               publicationProgressing && !reviewInBanner
                 ? 'info'
-                : remote === 'pending'
+                : remote === 'pending' || remote === 'unsettled'
                   ? 'warning'
                   : rejected && !reviewInBanner
                     ? configRejectionTone(rejected)
@@ -1266,23 +1309,27 @@ function SelectedProductContainer({
             {rejected && !reviewInBanner
               ? configRejectionText(rejected, t, formatLocale)
               : t(
-                  view.config && (reviewInBanner || (remote === 'failed' && !view.config.publishEligibility.allowed))
-                    ? 'editor:placementWorkflowPreview.realPublicationBlocked'
-                    : view.config?.publication.state === 'FAILED' && !client.current?.hasPending()
-                      ? 'editor:placementWorkflowPreview.realPublicationFailed'
-                      : publicationProgressing
-                        ? 'editor:placementWorkflowPreview.realPublicationProgress'
-                        : remote === 'conflict'
-                          ? 'editor:placementWorkflowPreview.realDraftConflict'
-                          : // #965: the same test as the Retry button below. With nothing pending (a refused or
-                            // no-effect write, or a save whose read-back failed) there is no request to retry; the
-                            // banner offers the reload instead, and the outcome is not claimed either way.
-                            client.current?.hasPending()
-                            ? 'editor:placementWorkflowPreview.realSaveFailed'
-                            : 'editor:placementWorkflowPreview.realSaveFailedNothingToRetry',
+                  remote === 'unsettled'
+                    ? 'editor:placementWorkflowPreview.realSaveUnsettled'
+                    : view.config &&
+                        (reviewInBanner || (remote === 'failed' && !view.config.publishEligibility.allowed))
+                      ? 'editor:placementWorkflowPreview.realPublicationBlocked'
+                      : view.config?.publication.state === 'FAILED' && !client.current?.hasPending()
+                        ? 'editor:placementWorkflowPreview.realPublicationFailed'
+                        : publicationProgressing
+                          ? 'editor:placementWorkflowPreview.realPublicationProgress'
+                          : remote === 'conflict'
+                            ? 'editor:placementWorkflowPreview.realDraftConflict'
+                            : // #965: the same test as the Retry button below. With nothing pending (a refused or
+                              // no-effect write, or a save whose read-back failed) there is no request to retry; the
+                              // banner offers the reload instead, and the outcome is not claimed either way.
+                              client.current?.hasPending()
+                              ? 'editor:placementWorkflowPreview.realSaveFailed'
+                              : 'editor:placementWorkflowPreview.realSaveFailedNothingToRetry',
                 )}
             {!rejected && detail && <s-paragraph>{detail}</s-paragraph>}
             {client.current?.hasPending() &&
+              remote !== 'unsettled' &&
               !publicationProgressing &&
               rejected?.code !== 'PUBLICATION_ANCHOR_CONFLICT' && (
                 <s-button onClick={() => void retry()}>{t('common:actions.retry')}</s-button>

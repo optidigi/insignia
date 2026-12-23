@@ -3,7 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { Page } from 'playwright';
 import type { PublicationState } from '../../src/shared/admin-view.ts';
 import { required } from './support/fixtures.mts';
-import { editName, fixture, hostSave, storedIntent } from './support/selected-browser.mts';
+import { editName, fixture, hostSave, storedIntent, unsettledSave } from './support/selected-browser.mts';
 
 const restoring =
   'Publishing didn’t finish. Insignia is putting your product back as it was; this page updates when it’s done.';
@@ -129,7 +129,7 @@ test('#466: a hold that needs support shows the support copy, blocks Publish and
   assert.equal(await f.page.getByText('Publication requires review.').count(), 0);
 });
 
-test('#466 review U1: a lost save under the restored notice keeps its own banner with Retry', {
+test('#466 review U1: a lost save under the restored notice keeps its own banner', {
   timeout: 60000,
 }, async (t) => {
   const f = await serverState(t, 'ABANDONED_RESTORED', { loseSaveReply: true });
@@ -137,11 +137,7 @@ test('#466 review U1: a lost save under the restored notice keeps its own banner
   await f.page.locator('s-banner').filter({ hasText: restored }).waitFor();
   await editName(f.page, 'Edit whose reply was lost');
   await hostSave(f.page);
-  await f.page.getByRole('button', { name: 'Retry', exact: true }).waitFor();
-  await f.page
-    .getByText('Your changes could not be confirmed. Retry the original request before saving different changes.')
-    .first()
-    .waitFor();
+  await unsettledSave(f.page).waitFor();
   // Both owners keep their banner: the publication notice and the write state.
   assert.equal(await f.page.locator('s-banner').filter({ hasText: restored }).count(), 1);
   assert.equal(

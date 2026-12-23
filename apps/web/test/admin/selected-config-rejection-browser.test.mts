@@ -3,13 +3,11 @@ import { test } from 'node:test';
 import type { Locator, Page, Route } from 'playwright';
 import type { ConfigView } from '../../src/shared/admin-view.ts';
 import type { ConfigRejectionCode } from '../../src/shared/config-rejection.ts';
-import { editName, fixture, hostSave, storedIntent } from './support/selected-browser.mts';
+import { editName, fixture, hostSave, storedIntent, unsettledSave } from './support/selected-browser.mts';
 
 // Built selected UI + real Polaris; the authenticated provider answers with synthetic 422 rejections (#438).
 const nameField = (page: Page) => page.getByRole('textbox', { name: /^Placement name/ });
 const retry = (page: Page) => page.getByRole('button', { name: 'Retry', exact: true });
-const lostRequestText =
-  'Your changes could not be confirmed. Retry the original request before saving different changes.';
 const discardAndReload = (page: Page) => page.getByRole('button', { name: 'Discard changes and reload', exact: true });
 
 type Rejection = {
@@ -97,7 +95,7 @@ for (const [code, rest, text] of actionable)
     await editName(f.page, 'Edit that the server rejected');
     await saveRejected(f.page, text);
     assert.equal(await retry(f.page).count(), 0, 'A rejection is deterministic; Retry would be rejected again');
-    assert.equal(await f.page.getByText(lostRequestText).count(), 0);
+    assert.equal(await unsettledSave(f.page).count(), 0);
     assert.equal(await f.page.getByRole('button', { name: 'Reload current draft' }).count(), 0);
     assert.equal(await discardAndReload(f.page).count(), 0, 'This rejection is fixed by editing, not reloading');
     assert.equal(await storedIntent(f.page), null, 'The rejected request leaves no pending write');
@@ -780,7 +778,7 @@ for (const [name, lose] of [
   ['a 503', (route: Route) => route.fulfill({ status: 503, json: { error: 'Admin service unavailable' } })],
   ['a network failure', (route: Route) => route.abort('timedout')],
 ] as const)
-  test(`${name} stays an unconfirmed write: the original request can be retried, with its identity kept`, {
+  test(`${name} stays an unconfirmed write: saving again sends the original request, with its identity kept`, {
     timeout: 30000,
   }, async (t) => {
     const f = await fixture(t);
@@ -789,17 +787,17 @@ for (const [name, lose] of [
       const request = route.request();
       if (request.method() !== 'PUT') return route.fallback();
       writes.push({ key: request.headers()['idempotency-key'], body: request.postData() });
-      return writes.length === 1 ? lose(route) : route.fallback();
+      return writes.length <= 2 ? lose(route) : route.fallback();
     });
     await f.open();
     await editName(f.page, 'Lost response');
     await hostSave(f.page);
-    await f.page.getByText(lostRequestText).first().waitFor();
-    await retry(f.page).first().waitFor();
+    await unsettledSave(f.page).waitFor();
+    assert.equal(await retry(f.page).count(), 0);
     assert.ok(await storedIntent(f.page), 'The unresolved write stays in custody');
     assert.equal(await f.page.getByText('Insignia couldn’t accept this change', { exact: false }).count(), 0);
     const acknowledged = f.page.waitForResponse((entry) => entry.request().method() === 'PUT');
-    await retry(f.page).first().click();
+    await hostSave(f.page);
     assert.equal((await acknowledged).status(), 200);
     await f.page.waitForFunction(
       () =>
@@ -808,5 +806,6 @@ for (const [name, lose] of [
         ),
     );
     assert.deepEqual(writes[1], writes[0]);
+    assert.deepEqual(writes[2], writes[0]);
     assert.equal(f.read().selectedSetup?.product.views[0]?.placements[0]?.name, 'Lost response');
   });

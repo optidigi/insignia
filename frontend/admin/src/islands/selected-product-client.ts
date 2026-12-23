@@ -8,7 +8,7 @@ import {
 import { z } from 'zod';
 import { placementDraftEqual } from '../placement/placement-draft.mts';
 
-import { authenticatedJson, isShopifyBusy } from '../shared/admin-request.ts';
+import { authenticatedJson, isShopifyBusy, sendKeyed } from '../shared/admin-request.ts';
 import type { ConfigView, PublicationState } from '../shared/admin-view.ts';
 import { configRejectionFrom, EDIT_PERMISSION_REQUIRED } from '../shared/config-rejection.ts';
 import { productNumber } from '../shared/product-number.ts';
@@ -136,12 +136,9 @@ type PublishCommand = {
 /** Local custody contains only the exact unresolved write intent, never an authoritative product draft. */
 export class SelectedProductReviewChanged extends Error {
   readonly view: ConfigView;
-  /** Someone else saved another draft over this page's save; otherwise the server changed inherited defaults. */
-  readonly draftReplaced: boolean;
-  constructor(view: ConfigView, draftReplaced = false) {
+  constructor(view: ConfigView) {
     super('Inherited defaults changed. Review the saved draft before publishing.');
     this.view = view;
-    this.draftReplaced = draftReplaced;
   }
 }
 
@@ -210,6 +207,12 @@ export function createSelectedProductClient(input: {
   let sentKeys: Set<string> | null = null;
   /** The BUSY answer to a key this write had not sent before: that key had no effect. */
   let refusedBusy: unknown = null;
+  /** The running write continues an earlier attempt of the same key. */
+  let resumed = false;
+  /** The running write sent a key again because its first answer never came. */
+  let resent = false;
+  /** The key of the last write this editor made itself, so its edits are still on this page. */
+  let ownKey: string | null = null;
   /** A configuration this editor created and has not read back yet (#713). */
   let created: { configId: string; installationGeneration: string } | null = null;
   function assertCurrent() {
@@ -272,12 +275,19 @@ export function createSelectedProductClient(input: {
       store(marker);
       return marker;
     }
-    if (value.expiresAt <= now() && 'setup' in value) {
+    // The server keeps the answer to a save, so this page's own one can always be sent again.
+    if (value.expiresAt <= now() && 'setup' in value && !(value.key === ownKey && value.stage !== 'publish')) {
       const marker = asMarker(value);
       store(marker);
       return marker;
     }
     return value;
+  }
+  /** This page's own create or save whose outcome is unknown. Its edits are still on the page, so editing goes on, and
+   * the next write settles it first. */
+  function unsettledSave() {
+    const value = pending();
+    return !busy && value && 'setup' in value && value.stage !== 'publish' && value.key === ownKey ? value : null;
   }
   function store(value: z.infer<typeof custodySchema>) {
     input.storage.setItem(key(), JSON.stringify(value));
@@ -304,6 +314,18 @@ export function createSelectedProductClient(input: {
       return continuePublication(value);
     input.storage.removeItem(key());
     return refresh();
+  }
+  async function resolveMarker(value: z.infer<typeof markerSchema>) {
+    if (busy) throw new Error('A product write is already running');
+    busy = true;
+    writes++;
+    try {
+      const authority = await verifyAuthority();
+      if (authority.canEdit !== true) throw new Error('Edit permission required');
+      return await reconcile(value);
+    } finally {
+      busy = false;
+    }
   }
   async function read() {
     // Taken when the read is sent: a read sent before a create may answer after it, and its empty
@@ -359,6 +381,14 @@ export function createSelectedProductClient(input: {
     }
     return view;
   }
+  function sendWrite(init: RequestInit) {
+    return sendKeyed((again) => {
+      if (again) resent = true;
+      return request(endpoint, init);
+    }, wait);
+  }
+  const savedDraftChanged = () =>
+    Object.assign(new Error('The saved draft changed. Reload and review before editing again.'), { status: 409 });
   function saveBody(value: z.infer<typeof journalSchema>) {
     return jsonBody({ action: 'save', configId: value.configId, draftVersion: value.draftVersion, draft: value.draft });
   }
@@ -366,7 +396,7 @@ export function createSelectedProductClient(input: {
     if (!current || !scope) throw new Error('Load product before saving');
     if (value.stage === 'create') {
       const outcome = createdSchema.parse(
-        await request(endpoint, {
+        await sendWrite({
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -406,7 +436,7 @@ export function createSelectedProductClient(input: {
       let saved: z.infer<typeof savedSchema>;
       try {
         saved = savedSchema.parse(
-          await request(endpoint, {
+          await sendWrite({
             method: 'PUT',
             headers: {
               'Content-Type': 'application/json',
@@ -427,17 +457,19 @@ export function createSelectedProductClient(input: {
         input.storage.removeItem(key());
         unverified = true;
         const view = await savedView(saved);
-        if (view.config?.draftVersion !== saved.draftVersion)
-          throw Object.assign(new Error('The saved draft changed. Reload and review before editing again.'), {
-            status: 409,
-          });
+        if (view.config?.draftVersion !== saved.draftVersion) throw savedDraftChanged();
         unverified = false;
         return view;
       }
       const confirmed = await savedView(saved);
       if (confirmed.config?.draftVersion !== saved.draftVersion) {
         input.storage.removeItem(key());
-        throw new SelectedProductReviewChanged(confirmed, true);
+        // Someone else saved since an earlier attempt of this save: their draft must not replace the edits made here.
+        if (resumed || resent) {
+          unverified = true;
+          throw savedDraftChanged();
+        }
+        throw new SelectedProductReviewChanged(confirmed);
       }
       const persisted = MerchantDraftSchema.parse(confirmed.config.draft).selectedSetup;
       const usedMethods = new Set(
@@ -661,7 +693,9 @@ export function createSelectedProductClient(input: {
     if (settled) input.storage.removeItem(key());
     return settled;
   }
-  async function write(setupInput: SelectedProductSetup, publish: boolean) {
+  /** Saves this setup, and publishes it with `publish`. An earlier create or save whose outcome is unknown is settled
+   * first; `settled` hears what it stored when that is not this setup. */
+  async function write(setupInput: SelectedProductSetup, publish: boolean, settled?: (view: ConfigView) => void) {
     if (busy) throw new Error('A product write is already running');
     if (!current || !scope) throw new Error('Load product before saving');
     assertCurrent();
@@ -672,7 +706,8 @@ export function createSelectedProductClient(input: {
     sentKeys = new Set();
     refusedBusy = null;
     let applying = false;
-    let resumed = false; // The write continues an earlier attempt of the same key.
+    resumed = false;
+    resent = false;
     try {
       // #713: a write reads no preferences first; that serial read delayed every save. The server checks the
       // session and edit permission before any effect, and this setup authority (X-Insignia-Setup-Authority) in the
@@ -681,35 +716,48 @@ export function createSelectedProductClient(input: {
       if (!scope.canEdit) throw new Error('Edit permission required');
       const setup = SelectedProductSetupSchema.parse(setupInput);
       if (setup.product.id !== input.productId) throw new Error('Product identity changed');
-      const existing = pending();
+      let existing = pending();
       resumed = !!existing;
       if (existing && !('setup' in existing)) throw new Error('Reconcile the original operation before editing');
       if (
         publish &&
         current.config &&
         (isMerchantPublicationOperatorBlocked(current.config.publication.state) ||
-          (!existing && isMerchantPublicationContinuing(current.config.publication.state)))
+          (existing?.stage !== 'publish' && isMerchantPublicationContinuing(current.config.publication.state)))
       )
         throw new Error('The existing publication requires reconciliation');
-      if (existing && (!sameJson(existing.setup, setup) || existing.publish !== publish))
-        throw new Error('Resolve the original pending write before saving different changes.');
-      const value =
-        existing ??
-        journalSchema.parse({
-          authority: scope.authority,
-          key: (input.newKey ?? (() => crypto.randomUUID()))(),
-          expiresAt: now() + 60 * 60 * 1000,
-          setup,
-          publish,
-          stage: current.config ? 'save' : 'create',
-          configId: current.config?.configId ?? null,
-          draftVersion: current.config?.draftVersion ?? null,
-          draft: current.config ? { ...MerchantDraftSchema.parse(current.config.draft), selectedSetup: setup } : null,
-          installationGeneration: current.config?.installationGeneration ?? '1',
-        });
+      const same = !existing || sameJson(existing.setup, setup);
+      if (existing?.stage === 'publish' && (!same || !publish))
+        throw new Error('Resolve the original pending publication before saving different changes.');
+      if (!existing || !same) jsonBody(setup); // Too large to send: an earlier save stays as it is.
+      if (existing && !same) {
+        const earlier = { ...existing, publish: false };
+        store(earlier);
+        applying = true;
+        const stored = await apply(earlier);
+        settled?.(stored);
+        applying = false;
+        existing = null;
+        resumed = false;
+        resent = false;
+      }
+      const value = existing
+        ? { ...existing, publish }
+        : journalSchema.parse({
+            authority: scope.authority,
+            key: (input.newKey ?? (() => crypto.randomUUID()))(),
+            expiresAt: now() + 60 * 60 * 1000,
+            setup,
+            publish,
+            stage: current.config ? 'save' : 'create',
+            configId: current.config?.configId ?? null,
+            draftVersion: current.config?.draftVersion ?? null,
+            draft: current.config ? { ...MerchantDraftSchema.parse(current.config.draft), selectedSetup: setup } : null,
+            installationGeneration: current.config?.installationGeneration ?? '1',
+          });
       if (!existing) {
-        jsonBody(setup);
         if (value.stage === 'save') saveBody(value);
+        ownKey = value.key;
       }
       store(value); // Custody must succeed before any mutation is dispatched.
       applying = true;
@@ -762,6 +810,7 @@ export function createSelectedProductClient(input: {
             // A resumed key or known revision still needs the durable barrier.
             if (
               !resumed &&
+              !resent &&
               rejection &&
               (original.stage !== 'publish' ||
                 (!original.acceptedRevisionId &&
@@ -867,21 +916,25 @@ export function createSelectedProductClient(input: {
       );
       return answer.storePreparingUntil ?? null;
     },
-    save: (setup: SelectedProductSetup) => write(setup, false),
-    publish: (setup: SelectedProductSetup) => write(setup, true),
+    save: (setup: SelectedProductSetup, settled?: (view: ConfigView) => void) => write(setup, false, settled),
+    publish: (setup: SelectedProductSetup, settled?: (view: ConfigView) => void) => write(setup, true, settled),
+    /** Continues an unresolved write. A save is only finished: the publish that was to follow it needs a new request. */
     retry: async () => {
       const value = pending();
       if (!value) throw new Error('No pending product write');
-      if ('setup' in value) return write(value.setup, value.publish);
-      if (busy) throw new Error('A product write is already running');
-      busy = true;
-      writes++;
+      return 'setup' in value ? write(value.setup, value.stage === 'publish') : resolveMarker(value);
+    },
+    /** Gives up this page's unsettled save: afterwards it can no longer arrive. Resolves with the stored product. */
+    abandonSave: async () => {
+      const value = unsettledSave();
+      if (!value) throw new Error('No unsettled save');
+      return resolveMarker(asMarker(value));
+    },
+    hasUnsettledSave: () => {
       try {
-        const authority = await verifyAuthority();
-        if (authority.canEdit !== true) throw new Error('Edit permission required');
-        return await reconcile(value);
-      } finally {
-        busy = false;
+        return !!unsettledSave();
+      } catch {
+        return false;
       }
     },
     hasPending: () => {

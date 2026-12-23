@@ -132,12 +132,13 @@ test('lost selected Method create reply resumes its original exact command on re
   await f.page
     .getByText('These methods could not be saved. Keep this page open and try again.', { exact: true })
     .waitFor();
-  assert.equal(f.writes.length, 1);
+  assert.equal(f.writes.length, 2);
   assert.equal(f.records().length, 1);
   await f.page.reload();
   await f.page.locator('.method-workflow').waitFor({ state: 'visible' });
-  assert.equal(f.writes.length, 2);
+  assert.equal(f.writes.length, 3);
   assert.deepEqual(f.writes[1], f.writes[0]);
+  assert.deepEqual(f.writes[2], f.writes[0]);
   assert.equal(f.records().length, 1);
   assert.equal(f.records()[0]?.configuration.name, 'Embroidery');
 });

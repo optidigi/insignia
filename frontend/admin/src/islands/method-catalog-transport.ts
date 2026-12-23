@@ -5,7 +5,7 @@ import {
   VersionedMethodConfigurationSchema,
 } from '@insignia/contracts';
 import { z } from 'zod';
-import { authenticatedJson, isShopifyBusy } from '../shared/admin-request.ts';
+import { authenticatedJson, isShopifyBusy, sendKeyed } from '../shared/admin-request.ts';
 
 export interface MethodJournalStorage {
   getItem(key: string): string | null;
@@ -41,6 +41,7 @@ export function createMethodCatalogTransport(input: {
   storage: MethodJournalStorage;
   request?: RequestPort;
   now?: () => number;
+  wait?: (ms: number) => Promise<void>;
 }) {
   if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(input.shop) || !/^[a-f0-9]{64}$/.test(input.authority))
     throw new Error('Method authority unavailable');
@@ -62,16 +63,20 @@ export function createMethodCatalogTransport(input: {
       const { method, body } = operation.command;
       let result: unknown;
       try {
-        result = await request(`/api/admin/methods${method === 'POST' ? '' : `/${operation.id}`}`, {
-          method,
-          headers: {
-            'Content-Type': 'application/json',
-            'Idempotency-Key': operation.key,
-            'X-Insignia-Method-Authority': input.authority,
-            'X-Insignia-Method-Currency': input.currency,
-          },
-          body: JSON.stringify(body),
-        });
+        result = await sendKeyed(
+          () =>
+            request(`/api/admin/methods${method === 'POST' ? '' : `/${operation.id}`}`, {
+              method,
+              headers: {
+                'Content-Type': 'application/json',
+                'Idempotency-Key': operation.key,
+                'X-Insignia-Method-Authority': input.authority,
+                'X-Insignia-Method-Currency': input.currency,
+              },
+              body: JSON.stringify(body),
+            }),
+          input.wait,
+        );
       } catch (error) {
         const status = error && typeof error === 'object' && 'status' in error ? error.status : null;
         // A BUSY 409 had no effect: keep the journal so the same command is retried.
