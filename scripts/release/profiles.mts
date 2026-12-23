@@ -77,6 +77,13 @@ const functionBuilds = [
   {
     app: SHOPIFY_APPS.production,
     functions: {
+      ...CURRENT_FUNCTION_BUILD,
+      targetModules: targetModules('3426878e-4140-4574-9160-f5867b03b89e', '6a5496fb-0fbc-4372-8a97-84cd6dcdd0c9'),
+    },
+  },
+  {
+    app: SHOPIFY_APPS.production,
+    functions: {
       ...SPLIT_LINE_BUILD,
       targetModules: targetModules('45533d90-f2ea-4aa2-9ffc-cc57cf9d032e', 'b4a9ec5e-ae07-4e46-8893-782669405f21'),
     },

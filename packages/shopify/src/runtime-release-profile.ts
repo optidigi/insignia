@@ -45,16 +45,16 @@ interface ReleaseProfileEntry {
  * follow deployment/release-verifier/README.md, "Adding a release profile". */
 const entries = [
   {
-    name: 'prod-staging15-6528984c-20261221',
-    activeVersionRef: '1305681100801',
-    functionsSourceCommit: '75db1b4c1a9113fc1d3f9576a7b45ab598997bc2',
+    name: 'prod-staging21b-6dab481b-20261223',
+    activeVersionRef: '1308188803073',
+    functionsSourceCommit: '34019d1b5a61d9e2c9344bba45c21f5510c5d131',
     app: SHOPIFY_APPS.production,
     admitsPurchases: true,
-    maxLineFlags: 0,
+    maxLineFlags: 1,
   },
   {
-    name: 'prod-staging14-826bef01-20261221',
-    activeVersionRef: '1304594612225',
+    name: 'prod-staging15-6528984c-20261221',
+    activeVersionRef: '1305681100801',
     functionsSourceCommit: '75db1b4c1a9113fc1d3f9576a7b45ab598997bc2',
     app: SHOPIFY_APPS.production,
     admitsPurchases: true,
