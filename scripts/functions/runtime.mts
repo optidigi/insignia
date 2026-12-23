@@ -23,7 +23,12 @@ export type FunctionLine = Record<string, unknown> & {
     subtotalAmount?: { currencyCode: string; amount?: string };
   };
   sellingPlanAllocation: null | { sellingPlan: { id: string } };
-  merchandise: { __typename: string; id: string; product: { policy: Attribute; registration: Attribute } };
+  merchandise: {
+    __typename: string;
+    id: string;
+    /** Only Validation queries `title`. */
+    product: { policy: Attribute; registration: Attribute; title?: string };
+  };
 };
 export type FunctionInput = Record<string, unknown> & {
   /** `purchasingCompany` is set when a Shopify B2B customer buys for a company. */
@@ -216,6 +221,30 @@ export function targetPaths(target: Target) {
     exportName: target === 'transform' ? 'cart_transform_run' : 'cart_validations_generate_run',
   };
 }
+const field = (attribute: Attribute) => attribute && { v: attribute.value };
+/** The input as Shopify sends it. Fixtures keep the field names that both Functions share; Validation's query asks for
+ * shorter ones, to leave room for the titles, and for no `amountPerQuantity`. */
+export function wire(target: Target, payload: FunctionInput): Record<string, unknown> {
+  if (target === 'transform') return payload;
+  const lines = payload.cart.lines.map(({ id, quantity, line, legacy, cost, sellingPlanAllocation, merchandise }) => ({
+    id,
+    quantity,
+    line,
+    legacy,
+    cost: { sum: { amount: cost.subtotalAmount?.amount, code: cost.subtotalAmount?.currencyCode } },
+    plan: sellingPlanAllocation && { p: sellingPlanAllocation.sellingPlan },
+    item: {
+      __typename: merchandise.__typename,
+      id: merchandise.id,
+      p: {
+        t: merchandise.product.title ?? 'Mug',
+        r: field(merchandise.product.registration),
+        s: field(merchandise.product.policy),
+      },
+    },
+  }));
+  return { ...payload, cart: { ...payload.cart, lines } };
+}
 export type RunnerResult = {
   output: Record<string, unknown> & { operations: unknown[] };
   instructions: number;
@@ -226,7 +255,7 @@ export function invoke(target: Target, payload: FunctionInput, runner: string, s
     scratch = mkdtempSync(join(scratchRoot, '.function-replay-'));
   try {
     const input = join(scratch, 'input.json');
-    writeFileSync(input, compact(payload));
+    writeFileSync(input, compact(wire(target, payload)));
     const run = spawnSync(
       runner,
       ['-f', paths.wasm, '-i', input, '-e', paths.exportName, '-q', paths.query, '-s', paths.schema, '-j'],

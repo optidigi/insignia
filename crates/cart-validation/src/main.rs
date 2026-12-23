@@ -4,6 +4,7 @@ use cart_authorization::{
 };
 use shopify_function::prelude::*;
 use shopify_function::Result;
+use std::collections::HashSet;
 
 use cart_authorization::product_policy::{self, PlainPolicy};
 
@@ -12,10 +13,16 @@ use cart_authorization::capacity;
 #[typegen("schema.graphql")]
 mod schema {
     #[query("src/cart_validations_generate_run.graphql", custom_scalar_overrides = {
-        "Input.cart.lines.cost.subtotalAmount.amount" => ::std::string::String,
+        "Input.cart.lines.cost.sum.amount" => ::std::string::String,
     })]
     pub mod run {}
 }
+
+/// A message names this many products and counts the others (`+2`).
+const MAX_NAMED_PRODUCTS: usize = 3;
+/// Reading a title costs thousands of instructions, and a cart near the line cap comes close to Shopify's limit of 11
+/// million. Later plain lines each count as one more product, also when their title is an equal one.
+const MAX_TITLES_READ: usize = 24;
 
 fn empty() -> schema::CartValidationsGenerateRunResult {
     schema::CartValidationsGenerateRunResult { operations: vec![] }
@@ -31,16 +38,30 @@ fn review_message(language: &str) -> &'static str {
         _ => "Your customized items need review before checkout. Return to your cart to update them.",
     }
 }
-/// For a product that must be customized but was added plain, for example by a "quick add" button of the theme.
-/// Reviewing can't help: the line has no customization to update.
-fn required_message(language: &str) -> &'static str {
+/// For products that must be customized but were added plain, for example by a "quick add" button of the theme.
+/// Reviewing can't help: such a line has no customization to update. Names the first three products and counts the rest.
+fn required_message(language: &str, titles: &[&str], more: usize) -> String {
+    if let ([title], 0) = (titles, more) {
+        return match language {
+            "NL" => format!("{title} moet eerst worden gepersonaliseerd. Ga terug naar je winkelwagen, verwijder het en personaliseer het op de productpagina."),
+            "DE" => format!("{title} muss zuerst personalisiert werden. Kehren Sie zu Ihrem Warenkorb zurück, entfernen Sie das Produkt und personalisieren Sie es auf der Produktseite."),
+            "FR" => format!("Vous devez d'abord personnaliser {title}. Revenez à votre panier, retirez ce produit et personnalisez-le sur sa page produit."),
+            "ES" => format!("Primero debes personalizar {title}. Vuelve a tu carrito, elimina el producto y personalízalo en su página de producto."),
+            "IT" => format!("Devi prima personalizzare {title}. Torna al carrello, rimuovi il prodotto e personalizzalo nella pagina del prodotto."),
+            _ => format!("{title} must be customized first. Return to your cart, remove it, and customize it on its product page."),
+        };
+    }
+    let mut names = titles.join(", ");
+    if more > 0 {
+        names.push_str(&format!(" +{more}"));
+    }
     match language {
-        "NL" => "Je winkelwagen bevat een product dat gepersonaliseerd moet worden. Ga terug naar je winkelwagen, verwijder het en personaliseer het op de productpagina.",
-        "DE" => "Ihr Warenkorb enthält ein Produkt, das personalisiert werden muss. Kehren Sie zu Ihrem Warenkorb zurück, entfernen Sie es und personalisieren Sie es auf der Produktseite.",
-        "FR" => "Votre panier contient un produit qui doit être personnalisé. Revenez à votre panier, retirez-le et personnalisez-le sur la page du produit.",
-        "ES" => "Tu carrito contiene un producto que se debe personalizar. Vuelve a tu carrito, elimínalo y personalízalo en la página del producto.",
-        "IT" => "Il carrello contiene un prodotto che deve essere personalizzato. Torna al carrello, rimuovilo e personalizzalo nella pagina del prodotto.",
-        _ => "Your cart contains a product that has to be customized. Return to your cart, remove it, and customize it on its product page.",
+        "NL" => format!("Deze producten moeten eerst worden gepersonaliseerd: {names}. Ga terug naar je winkelwagen, verwijder ze en personaliseer ze op hun productpagina's."),
+        "DE" => format!("Diese Produkte müssen zuerst personalisiert werden: {names}. Kehren Sie zu Ihrem Warenkorb zurück, entfernen Sie die Produkte und personalisieren Sie sie auf ihren Produktseiten."),
+        "FR" => format!("Vous devez d'abord personnaliser ces produits : {names}. Revenez à votre panier, retirez-les et personnalisez-les sur leurs pages produit."),
+        "ES" => format!("Primero debes personalizar estos productos: {names}. Vuelve a tu carrito, elimínalos y personalízalos en sus páginas de producto."),
+        "IT" => format!("Devi prima personalizzare questi prodotti: {names}. Torna al carrello, rimuovili e personalizzali nelle pagine dei prodotti."),
+        _ => format!("These products must be customized first: {names}. Return to your cart, remove them, and customize them on their product pages."),
     }
 }
 fn reject_with(message: &str) -> schema::CartValidationsGenerateRunResult {
@@ -63,17 +84,14 @@ fn cart_validations_generate_run(
     if input.buyer_journey().step() == Some(&schema::BuyerJourneyStep::CartInteraction) {
         return Ok(empty()); // Leave cart repair available; checkout steps must pass below.
     }
-    let refuse = |message: fn(&str) -> &'static str| {
-        reject_with(message(input.localization().language().iso_code()))
-    };
-    let reject = || refuse(review_message);
+    let language = input.localization().language().iso_code();
+    let reject = || reject_with(review_message(language));
     let relevant = input.cart().lines().iter().any(|line| {
         line.line().is_some()
             || line.legacy().is_some()
-            || match line.merchandise() {
-                schema::run::input::cart::lines::Merchandise::ProductVariant(variant) => {
-                    variant.product().registration().is_some()
-                        || variant.product().policy().is_some()
+            || match line.item() {
+                schema::run::input::cart::lines::Item::ProductVariant(variant) => {
+                    variant.p().r().is_some() || variant.p().s().is_some()
                 }
                 _ => false,
             }
@@ -123,14 +141,16 @@ fn cart_validations_generate_run(
 
     let mut lines = Vec::with_capacity(input.cart().lines().len().min(config.max_buckets as usize));
     let mut currency: Option<[u8; 3]> = None;
+    // Products that must be customized but are in the cart plain. Any other refusal comes first, so every line is read.
+    let mut required_lines = 0;
+    let mut titles = HashSet::new();
+    let mut named = Vec::with_capacity(MAX_NAMED_PRODUCTS);
     for line in input.cart().lines() {
         // A leftover v2 line is no longer a valid authorization: it needs review like any invalid carrier.
         if line.legacy().is_some() {
             return Ok(reject());
         }
-        let schema::run::input::cart::lines::Merchandise::ProductVariant(variant) =
-            line.merchandise()
-        else {
+        let schema::run::input::cart::lines::Item::ProductVariant(variant) = line.item() else {
             if line.line().is_some() {
                 return Ok(reject());
             }
@@ -146,8 +166,8 @@ fn cart_validations_generate_run(
             return Ok(reject());
         }
         let decision = product_policy::classify(
-            variant.product().registration().map(|m| m.value().as_str()),
-            variant.product().policy().map(|m| m.value().as_str()),
+            variant.p().r().map(|m| m.v().as_str()),
+            variant.p().s().map(|m| m.v().as_str()),
             config.generation,
         );
         if !decision.signed_allowed {
@@ -165,7 +185,16 @@ fn cart_validations_generate_run(
         }
         let Some(Some(carrier)) = carrier else {
             match decision.plain {
-                PlainPolicy::Required => return Ok(refuse(required_message)),
+                PlainPolicy::Required => {
+                    required_lines += 1;
+                    if required_lines <= MAX_TITLES_READ {
+                        let title = variant.p().t().as_str();
+                        if titles.insert(title) && named.len() < MAX_NAMED_PRODUCTS {
+                            named.push(title);
+                        }
+                    }
+                    continue;
+                }
                 PlainPolicy::Uncertain => return Ok(reject()),
                 PlainPolicy::Unmanaged | PlainPolicy::Optional | PlainPolicy::WrongGeneration => {
                     continue
@@ -175,11 +204,11 @@ fn cart_validations_generate_run(
         if lines.len() >= usize::from(config.max_buckets) {
             return Ok(reject());
         }
-        let amount = line.cost().subtotal_amount();
+        let amount = line.cost().sum();
         if amount.amount().len() > capacity::MAX_AMOUNT_BYTES {
             return Ok(reject());
         }
-        let code = amount.currency_code().to_string();
+        let code = amount.code().to_string();
         let Ok(code) = <[u8; 3]>::try_from(code.as_bytes()) else {
             return Ok(reject());
         };
@@ -204,32 +233,35 @@ fn cart_validations_generate_run(
             variant: variant_num,
             quantity,
             observed_unit_minor: Some(unit),
-            selling_plan: line.selling_plan_allocation().is_some(),
+            selling_plan: line.plan().is_some(),
         });
     }
-    let Some(currency) = currency else {
-        return Ok(empty()); // No customized line; unmarked lines passed product policy above.
-    };
-    let expected = ExpectedContext {
-        generation: config.generation,
-        epoch: config.epoch,
-        currency,
-        country,
-        market,
-        company_location,
-        current_day: today,
-        max_buckets: config.max_buckets,
-        max_physical_quantity: config.max_physical_quantity,
-        allow_no_market: config.allow_no_market,
-        keys: &config.keys,
-    };
-    Ok(
-        if verify_lines_v3(&lines, &expected, Stage::Validation).is_ok() {
-            empty()
-        } else {
-            reject()
-        },
-    )
+    if let Some(currency) = currency {
+        let expected = ExpectedContext {
+            generation: config.generation,
+            epoch: config.epoch,
+            currency,
+            country,
+            market,
+            company_location,
+            current_day: today,
+            max_buckets: config.max_buckets,
+            max_physical_quantity: config.max_physical_quantity,
+            allow_no_market: config.allow_no_market,
+            keys: &config.keys,
+        };
+        if verify_lines_v3(&lines, &expected, Stage::Validation).is_err() {
+            return Ok(reject());
+        }
+    }
+    if named.is_empty() {
+        return Ok(empty());
+    }
+    Ok(reject_with(&required_message(
+        language,
+        &named,
+        titles.len() - named.len() + required_lines.saturating_sub(MAX_TITLES_READ),
+    )))
 }
 
 fn main() {
@@ -256,8 +288,44 @@ mod tests {
         named("valid")
     }
 
+    /// The fixtures have the field names that both Functions share; this one asks for shorter names and for the title.
+    fn wire(mut input: Value) -> Value {
+        for line in input["cart"]["lines"].as_array_mut().unwrap() {
+            let subtotal = &line["cost"]["subtotalAmount"];
+            line["cost"] = json!({
+                "sum": {"amount": subtotal["amount"], "code": subtotal["currencyCode"]}
+            });
+            let line = line.as_object_mut().unwrap();
+            let plan = line.remove("sellingPlanAllocation").unwrap_or_default();
+            line.insert(
+                "plan".into(),
+                if plan.is_null() {
+                    Value::Null
+                } else {
+                    json!({"p": plan["sellingPlan"]})
+                },
+            );
+            let item = line.remove("merchandise").unwrap();
+            let product = &item["product"];
+            let field = |name: &str| match &product[name] {
+                Value::Null => Value::Null,
+                found => json!({"v": found["value"]}),
+            };
+            let title = product.get("title").cloned().unwrap_or("Mug".into());
+            line.insert(
+                "item".into(),
+                json!({
+                    "__typename": item["__typename"],
+                    "id": item["id"],
+                    "p": {"t": title, "r": field("registration"), "s": field("policy")}
+                }),
+            );
+        }
+        input
+    }
+
     fn run(input: Value) -> Value {
-        let mut context = Context::new_with_input(input);
+        let mut context = Context::new_with_input(wire(input));
         let root = context.input_get().unwrap();
         let generated = schema::run::Input::deserialize(&root).unwrap();
         let output = cart_validations_generate_run(generated).unwrap();
@@ -584,16 +652,16 @@ mod tests {
             for (code, start) in [
                 (
                     "EN",
-                    "Your cart contains a product that has to be customized.",
+                    "Mug must be customized first. Return to your cart, remove it, and customize it on its product page.",
                 ),
-                ("NL", "Je winkelwagen bevat een product"),
-                ("DE", "Ihr Warenkorb enthält ein Produkt"),
-                ("FR", "Votre panier contient un produit"),
-                ("ES", "Tu carrito contiene un producto"),
-                ("IT", "Il carrello contiene un prodotto"),
+                ("NL", "Mug moet eerst worden gepersonaliseerd."),
+                ("DE", "Mug muss zuerst personalisiert werden."),
+                ("FR", "Vous devez d'abord personnaliser Mug."),
+                ("ES", "Primero debes personalizar Mug."),
+                ("IT", "Devi prima personalizzare Mug."),
                 (
                     "PL",
-                    "Your cart contains a product that has to be customized.",
+                    "Mug must be customized first. Return to your cart, remove it, and customize it on its product page.",
                 ),
             ] {
                 input["localization"]["language"]["isoCode"] = code.into();
@@ -619,6 +687,8 @@ mod tests {
     fn a_plain_product_beside_designs_is_refused_in_any_order() {
         let field = |generation: &str, rest: &str| json!({"value": format!("{}:{rest}", generation.repeat(32))});
         let ready = field("1", "1:ready");
+        // Equal titles are named once.
+        const MUG: &str = "Mug must be customized first. Return to your cart, remove it, and customize it on its product page.";
         for step in checkout_steps() {
             // Three designs at their signed prices.
             let mut designs = named("10-signed-190-ordinary");
@@ -626,11 +696,7 @@ mod tests {
             designs["cart"]["lines"].as_array_mut().unwrap().truncate(3);
             assert!(accepted(designs.clone()), "designs alone at {step}");
             for (registration, policy, message) in [
-                (
-                    &ready,
-                    field("1", "1:required"),
-                    Some(required_message("EN")),
-                ),
+                (&ready, field("1", "1:required"), Some(MUG)),
                 (&ready, field("1", "1:optional"), None),
                 (&Value::Null, Value::Null, None),
                 (&ready, Value::Null, Some(review_message("EN"))),
@@ -672,6 +738,119 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// `designs` signed lines and one plain line that must be customized for each title.
+    fn with_plain(designs: usize, titles: &[&str]) -> Value {
+        let mut input = named("10-signed-190-ordinary");
+        let lines = input["cart"]["lines"].as_array_mut().unwrap();
+        let mut plain = lines[0].clone();
+        plain["line"] = Value::Null;
+        lines.truncate(designs);
+        for title in titles {
+            plain["merchandise"]["product"]["title"] = (*title).into();
+            lines.push(plain.clone());
+        }
+        input
+    }
+    fn message(input: Value) -> String {
+        run(input)["operations"][0]["validationAdd"]["errors"][0]["message"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    #[test]
+    fn the_plain_products_are_named_once_in_cart_order_and_counted_after_three() {
+        let one = "Mug must be customized first. Return to your cart, remove it, and customize it on its product page.";
+        let several = |names: &str| {
+            format!("These products must be customized first: {names}. Return to your cart, remove them, and customize them on their product pages.")
+        };
+        for designs in [0, 1, 3] {
+            for (titles, expected) in [
+                (&["Mug"][..], one.to_string()),
+                (&["Mug", "Mug"], one.to_string()),
+                (&["Mug", "Bag"], several("Mug, Bag")),
+                (&["Mug", "Bag", "Mug"], several("Mug, Bag")),
+                (&["Mug", "Bag", "Cap"], several("Mug, Bag, Cap")),
+                (
+                    &["Mug", "Bag", "Cap", "Mug", "Pen"],
+                    several("Mug, Bag, Cap +1"),
+                ),
+                (
+                    &["Mug", "Bag", "Cap", "Pen", "\"Über\" 帽子"],
+                    several("Mug, Bag, Cap +2"),
+                ),
+                (&["\"Über\" 帽子"], one.replace("Mug", "\"Über\" 帽子")),
+            ] {
+                assert_eq!(message(with_plain(designs, titles)), expected);
+            }
+            let mut reversed = with_plain(designs, &["Mug", "Bag"]);
+            reversed["cart"]["lines"].as_array_mut().unwrap().reverse();
+            assert_eq!(message(reversed), several("Bag, Mug"));
+        }
+        assert!(accepted(with_plain(3, &[])), "removing them opens checkout");
+        for (lines, expected) in [(24, one.to_string()), (26, several("Mug +2"))] {
+            assert_eq!(message(with_plain(3, &vec!["Mug"; lines])), expected);
+        }
+        for (code, start) in [
+            (
+                "NL",
+                "Deze producten moeten eerst worden gepersonaliseerd: Mug, Bag, Cap +2. ",
+            ),
+            (
+                "DE",
+                "Diese Produkte müssen zuerst personalisiert werden: Mug, Bag, Cap +2. ",
+            ),
+            (
+                "FR",
+                "Vous devez d'abord personnaliser ces produits : Mug, Bag, Cap +2. ",
+            ),
+            (
+                "ES",
+                "Primero debes personalizar estos productos: Mug, Bag, Cap +2. ",
+            ),
+            (
+                "IT",
+                "Devi prima personalizzare questi prodotti: Mug, Bag, Cap +2. ",
+            ),
+            (
+                "PL",
+                "These products must be customized first: Mug, Bag, Cap +2. ",
+            ),
+        ] {
+            let mut input = with_plain(1, &["Mug", "Bag", "Cap", "Pen", "Pin"]);
+            input["localization"]["language"]["isoCode"] = code.into();
+            assert!(message(input).starts_with(start), "{code}");
+        }
+    }
+
+    #[test]
+    fn any_other_refusal_wins_over_the_names_in_any_order() {
+        let good = with_plain(3, &["Mug", "Bag"]);
+        let mut cases = Vec::new();
+        for (path, value) in [
+            ("/cart/lines/1/line", json!({"value": null})),
+            ("/cart/lines/1/line", json!({"value": "bad"})),
+            ("/cart/lines/1/legacy", json!({"value": "old"})),
+            ("/cart/lines/1/cost/subtotalAmount/amount", json!("1.00")),
+            ("/shop/localTime/date", json!("2026-12-18")),
+            (
+                "/cart/buyerIdentity",
+                json!({"purchasingCompany": {"location": {"id": "gid://shopify/CompanyLocation/1"}}}),
+            ),
+            // One plain product whose status is uncertain.
+            ("/cart/lines/4/merchandise/product/policy", Value::Null),
+        ] {
+            let mut bad = good.clone();
+            *bad.pointer_mut(path).unwrap() = value;
+            cases.push(bad);
+        }
+        for mut bad in cases {
+            assert_eq!(message(bad.clone()), review_message("EN"));
+            bad["cart"]["lines"].as_array_mut().unwrap().reverse();
+            assert_eq!(message(bad), review_message("EN"));
         }
     }
 
