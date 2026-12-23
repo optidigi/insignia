@@ -1371,6 +1371,47 @@ test('losing access before the download clears the finished production sheet', {
   assert.equal(await held(), 0);
 });
 
+for (const [kind, action, expired] of [
+  ['batch of production sheets', 'Production sheets', 'Artwork access expired. Prepare the sheets again.'],
+  ['artwork ZIP', 'Download artwork', 'Artwork access expired. Prepare the files again.'],
+] as const) {
+  const prepare = async (page: Page, base: string) => {
+    await page.goto(`${base}/admin/orders`);
+    await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().check();
+    await page.getByRole('button', { name: action, exact: true }).press('Enter');
+    const ready = page.getByRole('button', { name: /^Download (PDF|ZIP)$/ });
+    await ready.waitFor();
+    return ready;
+  };
+  for (const first of ['design', 'logo'] as const)
+    test(`the deletion date of a ${first} clears a finished ${kind}`, { timeout: 40000 }, async (t) => {
+      const { page, base, orders, advance, held } = await openExports(t, 2);
+      const group = required(orders[1]?.groups[0]);
+      const soon = new Date(Date.now() + 2 * 86400000).toISOString();
+      if (first === 'design') group.payloadExpiresAt = soon;
+      else required(group.placements[0]).currentExpiresAt = soon;
+      const ready = await prepare(page, base);
+      await advance(86400000);
+      assert.ok(await ready.isVisible(), 'kept until that date');
+      await advance(86400000);
+      await page.getByText(expired, { exact: true }).waitFor();
+      assert.equal(await ready.isVisible(), false);
+      assert.equal(await held(), 0);
+    });
+
+  test(`losing access before the download clears a finished ${kind}`, { timeout: 40000 }, async (t) => {
+    const { page, base, storage, held } = await openExports(t, 2);
+    const ready = await prepare(page, base);
+    let downloads = 0;
+    page.on('download', () => downloads++);
+    storage.denied = true;
+    await ready.click();
+    await ready.waitFor({ state: 'hidden' });
+    assert.equal(await held(), 0);
+    assert.equal(downloads, 0);
+  });
+}
+
 test('slow logos leave the garment photos of later designs on the production sheet', { timeout: 20000 }, async (t) => {
   const { page, base, storage, delay, open, pdf } = await openExports(t, 1);
   storage.beforeLogo = () => delay(61000);
