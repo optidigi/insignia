@@ -860,6 +860,11 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       ...(adapter.publicationIssues?.(candidate) ?? []),
     ];
   }
+  const placementCount = (value: number) =>
+    translateUi('editor:placementWorkflowPreview.placementCount', {
+      count: value,
+      formattedCount: new Intl.NumberFormat(formatLocale).format(value),
+    });
   const issues = publicationIssues(product);
   const issuesInOutline = outlineIssues(product, issues, adapter.liveViewIds);
   /** Part of the row's own text, so it is read out with its name. The icon only marks what no longer works. */
@@ -2235,10 +2240,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                     count: product.views.length,
                     formattedCount: new Intl.NumberFormat(formatLocale).format(product.views.length),
                   }),
-                  placements: translateUi('editor:placementWorkflowPreview.placementCount', {
-                    count,
-                    formattedCount: new Intl.NumberFormat(formatLocale).format(count),
-                  }),
+                  placements: placementCount(count),
                 })}
               </span>
               {hiddenInShopify && (
@@ -2345,10 +2347,10 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                         text={item.name || translateUi('editor:placementWorkflowPreview.unnamedView')}
                       />
                       <span class="placement-count">
-                        {translateUi('editor:placementWorkflowPreview.placementCount', {
-                          count: item.placements.length,
-                          formattedCount: new Intl.NumberFormat(formatLocale).format(item.placements.length),
-                        })}
+                        <span aria-hidden="true" title={placementCount(item.placements.length)}>
+                          {new Intl.NumberFormat(formatLocale).format(item.placements.length)}
+                        </span>
+                        <span class="placement-count-text">{placementCount(item.placements.length)}</span>
                       </span>
                       {outlineIssueLine(item.id)}
                     </button>
