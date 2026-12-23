@@ -396,6 +396,8 @@ const takenText = (name: string) =>
 const freeTakenText = takenText('Team hoodie');
 const unnamedTakenText =
   'Free covers customization for one product, and that is now another product. To publish this product, choose it for Free or upgrade in Billing.';
+const notChosenText =
+  'This product isn’t your Free product, so customers can’t buy it. To sell it, choose it for Free or upgrade your plan.';
 const chosenText = 'This product is now your Free product. You can publish it.';
 const chooseForFree = (page: Page) => page.getByRole('button', { name: 'Choose this product for Free', exact: true });
 const freeDialog = (page: Page) =>
@@ -504,7 +506,7 @@ test('Free: a second product says which product holds Free, and choosing this on
   assert.equal(await f.page.getByText(freeTakenText, { exact: false }).count(), 0);
 });
 
-test('Free: a publish request refused for the Free product shows the same refusal without a product name', {
+test('Free: a publish request refused for the Free product says that no product is chosen yet', {
   timeout: 30000,
 }, async (t) => {
   const f = await fixture(t, {
@@ -527,14 +529,14 @@ test('Free: a publish request refused for the Free product shows the same refusa
   await f.open();
   await editName(f.page, 'Refused by the publish request');
   await confirmPublish(f.page);
-  await f.page.getByText(unnamedTakenText, { exact: false }).first().waitFor();
+  await f.page.getByText(notChosenText, { exact: false }).first().waitFor();
   assert.equal(await f.page.getByText('Your Insignia plan doesn’t include', { exact: false }).count(), 0);
-  // Without a known holder, the confirmation says so generically; a store live before any choice expects none (null).
-  await confirmChoice(
-    f.page,
-    'If the product now chosen for Free still has customization on, customers can’t buy it until you choose it again or upgrade your plan.',
-    click,
-  );
+  // Billing says nothing is chosen yet, so the confirmation names no product that will stop.
+  await chooseForFree(f.page).click();
+  const confirm = freeDialog(f.page).getByRole('button', { name: 'Use this product', exact: true });
+  await confirm.waitFor();
+  assert.equal(await freeDialog(f.page).getByText('still has customization on', { exact: false }).count(), 0);
+  await confirm.click();
   await f.page.getByText(chosenText, { exact: true }).waitFor();
   assert.deepEqual(chosen, [null]);
 });

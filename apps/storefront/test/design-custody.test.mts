@@ -555,12 +555,13 @@ test('this tab names the artwork of an unfinished draft after a reload, and only
   const tab = memoryStorage();
   const shared = memoryStorage();
   const server = draftServer({ session: 'session-1' });
+  let session: string | undefined = 'session-1';
   const load = () =>
     createSelectedDesignCustody({
       namespace: '/apps/insignia',
       storage: tab,
       shared,
-      session: () => 'session-1',
+      session: () => session,
       api: server.api,
     });
   const revisionId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
@@ -604,4 +605,16 @@ test('this tab names the artwork of an unfinished draft after a reload, and only
   server.drafts.clear();
   assert.equal(await load().latest('11'), null);
   assert.equal(kept(), false);
+  // Its session expired or was replaced: looking for any product's draft removes the pointer and the names.
+  for (const next of [undefined, 'session-2']) {
+    session = 'session-1';
+    server.drafts.clear();
+    const again = load();
+    again.fileNames.set(revisionId, 'jane-doe.png');
+    await again.save(id, uploaded, undefined);
+    assert.equal(kept(), true);
+    session = next;
+    assert.equal(load().hasLatest('12'), false);
+    assert.equal(kept(), false);
+  }
 });

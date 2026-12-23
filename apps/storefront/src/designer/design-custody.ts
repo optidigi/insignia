@@ -22,7 +22,8 @@ type SharedStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' 
  * It expires with that session: a pointer of any other session is removed.
  *
  * The shopper's own file names never leave the browser. This tab keeps them beside its hints, per unfinished draft,
- * so a reload can still name the artwork; they go when the draft is discarded, gone or in the cart.
+ * so a reload can still name the artwork; they go when the draft is discarded, gone or in the cart, or when its
+ * expired pointer is removed.
  */
 export function createSelectedDesignCustody(input: {
   api: Api;
@@ -62,15 +63,13 @@ export function createSelectedDesignCustody(input: {
   // One per product under the App Proxy mount (a locale prefix shares it), like the buyer session.
   const latestPrefix = `insignia:selected-design-latest:v1:${input.namespace.slice(input.namespace.lastIndexOf('/apps/'))}:`;
   const latestKey = (productId: string) => `${latestPrefix}${productId}`;
-  /** A stored pointer's draft UUID while it belongs to the current session. */
-  function current(value: string | null, session: string | undefined) {
+  /** A stored pointer's draft UUID; with `session`, only while it belongs to that session. */
+  function pointed(value: string | null, session?: string) {
     try {
       const parsed: unknown = JSON.parse(value ?? 'null');
-      return session &&
-        parsed &&
+      return parsed &&
         typeof parsed === 'object' &&
-        'session' in parsed &&
-        parsed.session === session &&
+        (session === undefined || ('session' in parsed && parsed.session === session)) &&
         'id' in parsed &&
         typeof parsed.id === 'string'
         ? parsed.id
@@ -79,9 +78,13 @@ export function createSelectedDesignCustody(input: {
       return undefined;
     }
   }
+  /** The draft UUID of a pointer that belongs to the current session. */
+  const current = (value: string | null, session: string | undefined) =>
+    session ? pointed(value, session) : undefined;
   /**
    * The latest unfinished design's UUID for this product. Every pointer of this mount that does not belong to the
-   * current session is removed first, so products never reopened keep none either.
+   * current session is removed first, with this tab's file names of its draft, so products never reopened keep none
+   * either.
    */
   function latestId(productId: string) {
     if (!shared) return undefined;
@@ -92,7 +95,11 @@ export function createSelectedDesignCustody(input: {
         const key = shared.key(index);
         if (key?.startsWith(latestPrefix) && !current(shared.getItem(key), session)) stale.push(key);
       }
-      for (const key of stale) shared.removeItem(key);
+      for (const key of stale) {
+        const id = pointed(shared.getItem(key));
+        if (id) forgetNames(id);
+        shared.removeItem(key);
+      }
     });
     try {
       return current(shared.getItem(latestKey(productId)), session);

@@ -337,9 +337,13 @@ const openReview = (page: Page) =>
     .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
 
 /** The publish dialog of a draft that the server refuses for Free, as the editor read says. */
-async function openTaken(t: Parameters<typeof fixture>[0], choose: () => { status: number; json: object }) {
+async function openTaken(
+  t: Parameters<typeof fixture>[0],
+  choose: () => { status: number; json: object },
+  holder: string | null = '999',
+) {
   const f = await fixture(t, { shopifyModal: true, billing: { productionTools: false, logoLater: false } });
-  const server = { holder: '999', publishes: 0, choices: [] as unknown[] };
+  const server = { holder, publishes: 0, choices: [] as unknown[] };
   await f.page.route('**/api/admin/billing', (route) =>
     route.fulfill({ json: freePlan({ freeProductId: server.holder, freeProductDeleted: false }) }),
   );
@@ -365,7 +369,7 @@ async function openTaken(t: Parameters<typeof fixture>[0], choose: () => { statu
               reason: 'Taken',
               code: 'FREE_PRODUCT_TAKEN',
               refusalCode: 'FREE_PRODUCT_TAKEN',
-              freeProductTitle: 'Spare Cap',
+              ...(server.holder ? { freeProductTitle: 'Spare Cap' } : {}),
             };
     return route.fulfill({ json: view });
   });
@@ -418,4 +422,36 @@ test('Free: a choice from the publish dialog that is refused says why, and cance
   await dialog(f.page).getByRole('button', { name: 'Use this product', exact: true }).click();
   const refusal = f.page.locator('s-banner[tone="critical"]').filter({ hasText: takenText });
   await refusal.getByText('Only the store owner can choose the Free product.', { exact: true }).waitFor();
+});
+
+test('Free: with no product chosen yet, the publish dialog and the confirmation speak of no holder', {
+  timeout: 45000,
+}, async (t) => {
+  let owner = false;
+  const { f, server, review } = await openTaken(
+    t,
+    () =>
+      owner
+        ? { status: 200, json: { selected: true } }
+        : { status: 403, json: { error: 'Store owner access required', code: 'STORE_OWNER_REQUIRED' } },
+    null,
+  );
+  await review.getByText(notChosenText, { exact: true }).waitFor();
+  const publish = review.locator('s-button[slot="primary-action"]');
+  assert.equal(await publish.evaluate((button: HTMLElementTagNameMap['s-button']) => button.disabled), true);
+  await review.getByRole('button', { name: 'Choose this product for Free', exact: true }).click();
+  await review.waitFor({ state: 'detached' });
+  const confirm = dialog(f.page).getByRole('button', { name: 'Use this product', exact: true });
+  await confirm.waitFor();
+  assert.equal(await dialog(f.page).getByText('still has customization on', { exact: false }).count(), 0);
+  await confirm.click();
+  // The refusal's banner names no holder either.
+  const refusal = f.page.locator('s-banner[tone="critical"]').filter({ hasText: notChosenText });
+  await refusal.getByText('Only the store owner can choose the Free product.', { exact: true }).waitFor();
+  assert.equal(await f.page.getByText('that is now another product', { exact: false }).count(), 0);
+  owner = true;
+  await refusal.getByRole('button', { name: 'Choose this product for Free', exact: true }).click();
+  await confirm.click();
+  await f.page.getByText('This product is now your Free product. You can publish it.', { exact: true }).waitFor();
+  assert.deepEqual(server.choices, [null, null]);
 });

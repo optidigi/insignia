@@ -556,6 +556,11 @@ function SelectedProductContainer({
       requestStatusCheck((count) => count + 1);
     },
   });
+  /** Free is also refused while no product is chosen yet and others are published: then nobody holds it. */
+  const freeRefusalText =
+    free.noneChosen && !freeProductTitle
+      ? t('editor:placementWorkflowPreview.configRejection.freeProductNotChosen')
+      : freeProductTakenText(t, freeProductTitle);
   /** The same refusal, known before a publish: from the editor read, or from Billing while that read judged no
    * publishable draft. */
   const freeTakenAhead =
@@ -733,7 +738,7 @@ function SelectedProductContainer({
           ...(freeTakenAhead
             ? {
                 freeProductTaken: {
-                  text: freeProductTakenText(t, freeProductTitle),
+                  text: freeRefusalText,
                   // The plan or the choice may have changed in another tab.
                   recheck: () => {
                     billing.refresh();
@@ -1136,7 +1141,7 @@ function SelectedProductContainer({
         <div ref={refusalNotice} tabIndex={-1} data-refusal-notice={refusalShown ? '' : undefined}>
           <s-banner tone={configRejectionTone(rejected)}>
             <s-stack gap="small-200">
-              <s-paragraph>{freeProductTakenText(t, freeProductTitle)}</s-paragraph>
+              <s-paragraph>{freeRefusalText}</s-paragraph>
               {free.choice === 'changed' && (
                 <s-paragraph>{t('editor:placementWorkflowPreview.configRejection.freeProductChanged')}</s-paragraph>
               )}
@@ -1158,9 +1163,9 @@ function SelectedProductContainer({
         <s-modal id={free.modalId} heading={t('editor:placementWorkflowPreview.configRejection.chooseFreeProduct')}>
           <s-stack gap="small-200">
             {/* A free slot or one held by a deleted product stops no live product, so nothing is said to stop. */}
-            {(freeProductTaken || freeTakenAhead || free.liveHolder) && (
+            {(freeProductTitle || free.liveHolder) && (
               <s-paragraph>
-                {(freeProductTaken || freeTakenAhead) && freeProductTitle
+                {freeProductTitle
                   ? t('editor:placementWorkflowPreview.configRejection.chooseFreeProductConsequence', {
                       productName: freeProductTitle,
                     })
