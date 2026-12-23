@@ -48,7 +48,7 @@ describe('release profile app identity', () => {
 
   it('refuses a verification target that no reviewed profile names', () => {
     // An unknown version, and the NEVER_RELEASE versions.
-    for (const version of ['1', '1158837927937', '1198938357761', '1199165767681'])
+    for (const version of ['1', '1158837927937', '1198938357761', '1199165767681', '1308184510465'])
       expect(() =>
         parseReleaseVerificationRequest(
           { ...request(SHOPIFY_APPS.production.appClientId), expectedActiveAppVersionRef: version },
