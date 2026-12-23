@@ -468,7 +468,7 @@ test('a refused artwork tells the merchant which limit it broke, and the next fi
       'This image is too large (max 12000 px per side and 40 megapixels). Resize it and try again.',
     ],
     ['TOO_LARGE_TO_PROCESS', 'This image is too large to check. Resize it and try again.'],
-    ['INSPECTION_REJECTED', 'Artwork was rejected by inspection. Choose a supported, static image.'],
+    ['INSPECTION_REJECTED', "We can't use this file. Save it as a PNG and try again."],
   ] as const) {
     storage.rejection = rejection;
     await choose(`${rejection}.svg`);

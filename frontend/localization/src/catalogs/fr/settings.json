@@ -571,7 +571,7 @@
       "customer_artwork_uploadFailed": "Échec de l’envoi. Sélectionnez à nouveau le fichier.",
       "customer_artwork_processingFailed": "Le fichier n’a pas pu être vérifié. Réessayez.",
       "customer_artwork_processingTimeout": "La vérification prend plus de temps que prévu. Réessayez.",
-      "customer_artwork_inspectionRejected": "Cette image a été refusée. Choisissez une image statique prise en charge.",
+      "customer_artwork_inspectionRejected": "Nous ne pouvons pas utiliser ce fichier. Enregistrez-le au format PNG et réessayez.",
       "customer_artwork_dimensionsTooLarge": "Image trop grande",
       "customer_artwork_tooLargeToProcess": "Image trop grande pour être vérifiée",
       "customer_artwork_artworkExpired": "Ce fichier a expiré. Envoyez-le à nouveau.",

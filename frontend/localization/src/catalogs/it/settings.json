@@ -572,7 +572,7 @@
       "customer_artwork_uploadFailed": "Caricamento non riuscito. Seleziona di nuovo il file.",
       "customer_artwork_processingFailed": "Impossibile verificare il file. Riprova.",
       "customer_artwork_processingTimeout": "La verifica richiede più tempo del previsto. Riprova.",
-      "customer_artwork_inspectionRejected": "Questa immagine è stata rifiutata. Scegli un’immagine statica supportata.",
+      "customer_artwork_inspectionRejected": "Non possiamo usare questo file. Salvalo come PNG e riprova.",
       "customer_artwork_dimensionsTooLarge": "Immagine troppo grande",
       "customer_artwork_tooLargeToProcess": "Immagine troppo grande per essere verificata",
       "customer_artwork_artworkExpired": "Questo file è scaduto. Caricalo di nuovo.",
