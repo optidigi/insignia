@@ -121,7 +121,7 @@
       "publishing": "Este producto todavía se está publicando o se acaba de publicar, así que no se ha cambiado nada. Ábrelo para ver su estado y vuelve a intentarlo.",
       "notStarted": "Has detenido el proceso antes de este producto, así que no se ha cambiado nada.",
       "stillLive": "No se ha podido desactivar la personalización. El producto sigue publicado y su configuración se conserva. Puedes intentarlo de nuevo.",
-      "stopped": "La personalización todavía se está desactivando y la configuración se conserva. Para eliminarla también, inténtalo de nuevo en un momento.",
+      "stopped": "La personalización todavía se está desactivando y la configuración se conserva. Para eliminarla también, inténtalo de nuevo dentro de un momento.",
       "unfinished": "La desactivación de la personalización no se completó. La configuración se conserva, pero es posible que el producto no esté disponible en tu tienda. Ábrelo para ver qué hacer.",
       "kept": "La personalización está desactivada, así que los clientes pueden comprar el producto de forma normal. La configuración no se ha podido eliminar y se conserva. Inténtalo de nuevo.",
       "changed": "Esta configuración ha cambiado mientras tanto, así que no se ha eliminado. Revísala y vuelve a intentarlo."

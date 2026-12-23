@@ -58,7 +58,7 @@ function isConfigurationFilter(value: string): value is ConfigurationFilter {
   return value === 'all' || value === 'draft' || value === 'published';
 }
 
-/** A take-off that was stopped or didn't finish usually ends within a minute or two; the list is read again until then. */
+/** A take-off goes on after the merchant stops the removal, usually for some seconds; the list is read again until it ends. */
 const TAKE_OFF_READ_MS = 5_000;
 const TAKE_OFF_READS = 36;
 
@@ -422,10 +422,9 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   /** Products whose customization the server may still be taking off after their removal ended. */
   const [unsettled, setUnsettled] = useState<string[]>([]);
   const readsLeft = useRef(0);
-  const settling = visible.some(
-    ({ id, status, configurationSummary }) =>
-      unsettled.includes(id) && (configurationSummary?.inEffect === true || status === 'DRAFT'),
-  );
+  const isUnsettled = ({ id, status, configurationSummary }: ProductPage['products'][number]) =>
+    unsettled.includes(id) && (configurationSummary?.inEffect === true || status === 'DRAFT');
+  const settling = visible.some(isUnsettled);
   const refreshRows = useRef(async (_signal: AbortSignal) => {});
   refreshRows.current = async (signal) => {
     if (state.kind !== 'ready') return;
@@ -433,7 +432,9 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     const request = sequence.current;
     const page = await readPage(appliedSearch, cursors, signal);
     // A search, filter or other page meanwhile has its own read.
-    if (request === sequence.current && !signal.aborted) dispatch({ type: 'rows-refreshed', page, request });
+    if (request !== sequence.current || signal.aborted) return;
+    dispatch({ type: 'rows-refreshed', page, request });
+    if (!page.products.some(isUnsettled)) setUnsettled([]);
   };
   useEffect(() => {
     if (!settling) return;
@@ -570,7 +571,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
             setRemoval({ total: removing.length, notRemoved });
             // What went wrong stays in the dialog until it is closed.
             if (!notRemoved.length) setRemoving((current) => (current === removing ? null : current));
-            const open = notRemoved.filter(({ problem }) => problem === 'stopped' || problem === 'unfinished');
+            const open = notRemoved.filter(({ problem }) => problem === 'stopped');
             if (open.length) {
               readsLeft.current = TAKE_OFF_READS;
               setUnsettled((current) => [...new Set([...current, ...open.map(({ product }) => product.id)])]);
