@@ -123,7 +123,7 @@ A customer who buys for a company (Shopify B2B, [#1228](https://github.com/optid
 
 ## Readable label
 
-Added on 22 December 2026. In checkout, and on Shopify's order, refund and packing pages, a customized item otherwise shows only its product name and the short reference.
+Added on 22 December 2026. In checkout, and on the order and refund pages in Shopify's admin, a customized item otherwise shows only its product name and the short reference. With Shopify's default templates the label is not on the packing slip, the order status page or the confirmation email (checked on staging, 22 December 2026), so merchants use Insignia's order page and production sheet for production.
 
 - **Property.** The storefront writes `_customized_label` on the signed lines it adds, for example `Customized: Front, Left chest`: the theme's "Customized" text in the page's language, then the placement names in the order the shopper sees them. It holds no prices. The leading `_` keeps it out of the theme's cart. It deliberately doesn't start with `_insignia_`, because order reading takes every such property for a signed line.
 - **Checkout.** Transform splits it at the first `: ` and adds the two parts as a visible attribute (key and value) of the expanded child, after `_insignia_ref_v3`. Validation doesn't read it.
