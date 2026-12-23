@@ -323,7 +323,7 @@ A customer who buys for a company gets that company's own garment price from Sho
   - **Limit.** Shopify kept the line properties in the live checks of 22 December 2026. If it ever drops every `_insignia_` property, the order looks ordinary and is never recorded: nobody is told. Approved drafts showed their design on staging on 22 December 2026. Company prices don't go live in production (`maxLineFlags` 3) before a draft approved after its signed days has done so too.
 - **Payment terms.** The order is recorded with its design at creation. The automatic email about missing artwork waits for full payment, so with payment terms it comes late; the merchant can share the upload link before that.
 
-A required product added plain (by a theme's quick add button, for example) has its own checkout message: remove it and customize it on its product page. The designs beside it keep their prices. The message doesn't name the product: titles of up to 255 characters on 200 lines don't fit in the Function's input of 128 kB (measured 23 December 2026: the heaviest test cart leaves 56 bytes per title). Every other refused line keeps the message to review the customized items in the cart.
+A required product added plain (by a theme's quick add button, for example) has its own checkout message: remove it and customize it on its product page. The designs beside it keep their prices. The message doesn't name the product yet ([#1295](https://github.com/optidigi/insignia/issues/1295)): Validation doesn't read titles, and the longest ones (255 characters on 200 lines) don't fit in the Function's input of 128 kB. Every other refused line keeps the message to review the customized items in the cart.
 
 ### 5.4 Expiry, replay and renewal
 
