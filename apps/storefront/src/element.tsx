@@ -1,7 +1,7 @@
 import type { BuyerConfig } from './buyer';
 import { adoptTabSession, proxyBasePattern, readBuyerSession, sharedBuyerStorage } from './buyer-session';
 import type { trackCartFocus } from './cart-focus';
-import { isCustomized, LEGACY_QUOTE } from './cart-line';
+import { isCustomized, LEGACY_QUOTE, shownLabel } from './cart-line';
 import {
   type CartJsLine,
   type CartReviewReason,
@@ -692,11 +692,15 @@ const LINE_MARKER = 'insignia-cart-line-marker';
  * Marks each customized line in the theme's cart markup, right after its product title link. Only cart order and
  * variant are used: within one cart container the titled links to a variant map to that variant's cart lines in
  * order. When the theme shows a different number of rows, a variant is marked only if all its lines are customized.
+ * A line says where its design is (`Customized: Front`) only when the row is certainly that line's: a wrong position is
+ * worse than none. So it stays `Customized` while the cart is read again (`current` is false), and with a different
+ * number of rows unless every line says the same. More rows than lines can include one that was just removed.
  * Presentation only: no signed content is read or shown, and lines the theme does not link are left unmarked.
  */
 export function markCustomizedLines(
   items: CartJsLine[],
   labels: { customized: string; review: string },
+  current: boolean,
   root: Document = document,
 ) {
   const wanted = new Map<Element, string>();
@@ -718,6 +722,10 @@ export function markCustomizedLines(
         const lines = items.filter((line) => String(line.variant_id) === variant);
         if (!lines.some(isCustomized)) continue;
         const allCustomized = lines.every(isCustomized);
+        const certain =
+          current &&
+          (anchors.length === lines.length ||
+            (anchors.length < lines.length && new Set(lines.map(shownLabel)).size === 1));
         anchors.forEach((anchor, index) => {
           const line =
             anchors.length === lines.length
@@ -726,7 +734,10 @@ export function markCustomizedLines(
                 ? (lines.find(customizedLineNeedsReview) ?? lines[0])
                 : undefined;
           if (line && isCustomized(line))
-            wanted.set(anchor, customizedLineNeedsReview(line) ? labels.review : labels.customized);
+            wanted.set(
+              anchor,
+              customizedLineNeedsReview(line) ? labels.review : (certain && shownLabel(line)) || labels.customized,
+            );
         });
       }
     }
@@ -740,7 +751,12 @@ export function markCustomizedLines(
     const marker = root.createElement('span');
     marker.className = LINE_MARKER;
     marker.textContent = text;
-    Object.assign(marker.style, { display: 'block', fontSize: '0.875em', marginBlockStart: '0.25rem' });
+    Object.assign(marker.style, {
+      display: 'block',
+      fontSize: '0.875em',
+      marginBlockStart: '0.25rem',
+      overflowWrap: 'anywhere',
+    });
     anchor.after(marker);
   }
 }
@@ -806,6 +822,8 @@ export class InsigniaCartRepair extends HTMLElement {
   private mutations?: MutationObserver;
   private frame = 0;
   private lines: CartJsLine[] = [];
+  /** `lines` is the cart as it is now: no newer read is under way or failed. */
+  private current = false;
   /** The review entry. On the cart page it sits above the theme's checkout controls, outside this element. */
   private notice?: HTMLElement;
   /** The entry's Designer is open for a product the review has moved on from, or that left the cart. */
@@ -878,6 +896,8 @@ export class InsigniaCartRepair extends HTMLElement {
     this.abort = controller;
     const cartRoot = this.getAttribute('cart-root') ?? '/';
     if (!/^\/(?:[A-Za-z0-9_-]+\/)*$/.test(cartRoot)) return;
+    this.current = false;
+    this.markLines();
     void fetch(`${cartRoot}cart.js`, { cache: 'no-store', signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) return;
@@ -888,6 +908,7 @@ export class InsigniaCartRepair extends HTMLElement {
         };
         if (controller.signal.aborted || this.abort !== controller) return;
         this.lines = cart.items ?? [];
+        this.current = true;
         this.markLines();
         this.cartFocus?.changed(this.lines.length);
         const customized = this.lines.filter(isCustomized);
@@ -963,10 +984,14 @@ export class InsigniaCartRepair extends HTMLElement {
       .catch(() => {});
   }
   private markLines() {
-    markCustomizedLines(this.lines, {
-      customized: this.getAttribute('line-label') ?? 'Customized',
-      review: this.getAttribute('line-review-label') ?? 'Customized · needs review',
-    });
+    markCustomizedLines(
+      this.lines,
+      {
+        customized: this.getAttribute('line-label') ?? 'Customized',
+        review: this.getAttribute('line-review-label') ?? 'Customized · needs review',
+      },
+      this.current,
+    );
   }
   /** After a theme re-render: re-mark lines, put a removed review entry back and find lost focus a place. */
   private restore() {

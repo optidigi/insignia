@@ -959,6 +959,222 @@ test('cart page marks each customized line and offers review above checkout, not
   assert.equal(await page.locator('#checkout').isVisible(), true);
 });
 
+/** One cart row of a variant, with what the cart saved for it; `saved` is left out of an older cart line. */
+type SavedRow = { title: string; saved?: unknown; variant?: number; lost?: boolean; plain?: boolean };
+/**
+ * A cart page and a cart drawer as Dawn and Horizon write them: rows in cart order, an image link without text and a
+ * title link per row, and no `_` properties. The theme draws its own rows; a test decides when it does and when
+ * `cart.js` answers.
+ */
+async function savedLabelCart(t: TestContext, options: { locale?: 'en.default' | 'fr'; rows: SavedRow[] }) {
+  const html = await renderTheme(t, null, false, { locale: options.locale });
+  const page = await browserFixture(t);
+  let rows = options.rows;
+  let held: Promise<void> | undefined;
+  await page.route('**/cart.js', async (route) => {
+    const items = rows.map(({ saved, variant = 101, lost, plain }) => ({
+      product_id: 111,
+      variant_id: variant,
+      quantity: 1,
+      original_price: lost ? 995 : 1745,
+      properties: plain
+        ? {}
+        : {
+            _insignia_line_v3: v3Line({ validThroughDay: utcDay() + 2 }),
+            ...(saved === undefined ? {} : { _customized_label: saved }),
+          },
+    }));
+    await held;
+    await route.fulfill({ json: { items, currency: 'USD' } }).catch(() => {});
+  });
+  await page.route('**/cart/change.js', (route) => route.fulfill({ json: {} }));
+  await page.evaluate((markup) => {
+    history.replaceState(null, '', '/cart');
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      `<cart-drawer><cart-drawer-items><form action="/cart"></form></cart-drawer-items></cart-drawer>
+      <cart-items><form action="/cart"></form></cart-items>${markup}`,
+    );
+  }, html);
+  const draw = (shown: SavedRow[]) =>
+    page.evaluate(
+      (list) => {
+        for (const form of document.querySelectorAll('cart-drawer-items form, cart-items form'))
+          form.innerHTML = `<table>${list
+            .map(
+              ({ title, variant }) =>
+                `<tr><td><a href="/products/x?variant=${variant}" aria-hidden="true"> </a></td>` +
+                `<td><a href="/products/x?variant=${variant}">${title}</a><dl><dd>Size: M</dd></dl></td></tr>`,
+            )
+            .join('')}</table>`;
+      },
+      shown.map(({ title, variant = 101 }) => ({ title, variant })),
+    );
+  /** What each row says in the page; the drawer must say the same. */
+  const texts = async () => {
+    const read = (scope: string) =>
+      page
+        .locator(`${scope} tr`)
+        .evaluateAll((found) =>
+          found.map((row) =>
+            [...row.querySelectorAll('.insignia-cart-line-marker')].map((marker) => marker.textContent).join('|'),
+          ),
+        );
+    const [inPage, inDrawer] = [await read('cart-items'), await read('cart-drawer')];
+    assert.deepEqual(inDrawer, inPage);
+    return inPage;
+  };
+  const until = async (expected: string[]) => {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline && JSON.stringify(await texts().catch(() => [])) !== JSON.stringify(expected))
+      await page.waitForTimeout(20);
+    assert.deepEqual(await texts(), expected);
+  };
+  return {
+    page,
+    draw,
+    texts,
+    until,
+    /** The cart changes in the shop, and the theme's own request for it is done. */
+    change: async (next: SavedRow[]) => {
+      rows = next;
+      await page.evaluate(() => fetch('/cart/change.js', { method: 'POST', body: '{}' }).then((r) => r.text()));
+    },
+    /** Holds back every `cart.js` answer until the returned function is called. */
+    hold: () => {
+      let release = () => {};
+      held = new Promise((resolve) => {
+        release = resolve;
+      });
+      return release;
+    },
+  };
+}
+const front = { title: 'Tee', saved: 'Customized: Front' };
+const back = { title: 'Tee', saved: 'Customized: Back' };
+
+test('the cart says where each design is, in the page and the drawer, also after a change, a removal and a re-render', async (t) => {
+  const cart = await savedLabelCart(t, { rows: [front, back] });
+  await cart.draw([front, back]);
+  await cart.until(['Customized: Front', 'Customized: Back']);
+  assert.equal(
+    await cart.page
+      .locator('cart-items tr')
+      .first()
+      .evaluate((row) => row.querySelector('a:not([aria-hidden])')?.nextElementSibling?.textContent),
+    'Customized: Front',
+    'a screen reader reads it right after the product name',
+  );
+  // The theme draws the same rows again, without another cart change.
+  await cart.draw([front, back]);
+  await cart.until(['Customized: Front', 'Customized: Back']);
+  // A changed quantity keeps the lines.
+  await cart.change([front, back]);
+  await cart.draw([front, back]);
+  await cart.until(['Customized: Front', 'Customized: Back']);
+  await cart.change([back]);
+  await cart.draw([back]);
+  await cart.until(['Customized: Back']);
+});
+
+test('while the cart and the rows can differ, no row names a position', async (t) => {
+  const cart = await savedLabelCart(t, { rows: [front, back] });
+  await cart.draw([front, back]);
+  await cart.until(['Customized: Front', 'Customized: Back']);
+  // The theme is first: the rows changed order while the cart is still being read.
+  let release = cart.hold();
+  await cart.change([back, front]);
+  await cart.draw([back, front]);
+  await cart.until(['Customized', 'Customized']);
+  release();
+  await cart.until(['Customized: Back', 'Customized: Front']);
+  // The theme is first with a removal.
+  release = cart.hold();
+  await cart.change([front]);
+  await cart.draw([front]);
+  await cart.until(['Customized']);
+  release();
+  await cart.until(['Customized: Front']);
+  // Insignia is first: the row that is going away must not take the name of the one that stays.
+  await cart.change([front, back]);
+  await cart.draw([front, back]);
+  await cart.until(['Customized: Front', 'Customized: Back']);
+  await cart.change([back]);
+  await cart.until(['Customized', 'Customized']);
+  await cart.draw([back]);
+  await cart.until(['Customized: Back']);
+  // A cart that can't be read names nothing either.
+  await cart.page.route('**/cart.js', (route) => route.fulfill({ status: 500, body: '' }));
+  await cart.change([front]);
+  await cart.until(['Customized']);
+});
+
+test('a row that cannot be matched, needs review or has no usable text does not name a position', async (t) => {
+  const cart = await savedLabelCart(t, { rows: [front, back] });
+  // Fewer rows than lines: only a text that all of them share is certain.
+  await cart.draw([front]);
+  await cart.until(['Customized']);
+  await cart.change([front, front]);
+  await cart.until(['Customized: Front']);
+  await cart.change([front, { title: 'Tee' }]);
+  await cart.until(['Customized']);
+  // The same variant without a design is not marked, and the others keep their own text.
+  const plain = { title: 'Tee', plain: true };
+  await cart.change([front, plain, back]);
+  await cart.draw([front, plain, back]);
+  await cart.until(['Customized: Front', '', 'Customized: Back']);
+  // Review wins over the saved text.
+  await cart.change([front, { ...back, lost: true }]);
+  await cart.draw([front, back]);
+  await cart.until(['Customized: Front', 'Customized · needs review']);
+  // Anyone can change the text: it is shown as text or not at all.
+  const html = { title: 'Tee', saved: 'Customized: <img src=x onerror="window.hacked=1">' };
+  const odd: SavedRow[] = [
+    html,
+    ...['x'.repeat(5000), 'Front', 'Customized: a\nb', 7].map((saved) => ({ title: 'Tee', saved })),
+  ];
+  await cart.change(odd);
+  await cart.draw(odd);
+  await cart.until([html.saved, 'Customized', 'Customized', 'Customized', 'Customized']);
+  assert.equal(await cart.page.locator('.insignia-cart-line-marker *').count(), 0);
+  assert.equal(await cart.page.evaluate(() => 'hacked' in window), false);
+});
+
+test('1 to 32 customized lines each show their own text, and a long one wraps on a small phone', async (t) => {
+  const cart = await savedLabelCart(t, { rows: [] });
+  await cart.page.setViewportSize({ width: 320, height: 640 });
+  for (const count of [1, 5, 24, 25, 32]) {
+    const rows = Array.from({ length: count }, (_, index) => ({
+      title: 'Tee',
+      saved: `Customized: Position ${index + 1}`,
+      variant: 101 + (index % 3),
+    }));
+    await cart.change(rows);
+    await cart.draw(rows);
+    await cart.until(rows.map(({ saved }) => saved));
+  }
+  const long = { title: 'Tee', saved: `Customized: ${'W'.repeat(108)}` };
+  await cart.change([long]);
+  await cart.draw([long]);
+  await cart.until([long.saved]);
+  assert.ok(await cart.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing sticks out');
+});
+
+test('the text stays in the language it was saved in; the words without a text follow the page', async (t) => {
+  const languages = [
+    'Customized',
+    'Gepersonaliseerd',
+    'Personalisiert',
+    'Personnalisé',
+    'Personalizado',
+    'Personalizzato',
+  ];
+  const rows: SavedRow[] = [...languages.map((word) => ({ title: 'Tee', saved: `${word}: Front` })), { title: 'Tee' }];
+  const cart = await savedLabelCart(t, { locale: 'fr', rows });
+  await cart.draw(rows);
+  await cart.until([...languages.map((word) => `${word}: Front`), 'Personnalisé']);
+});
+
 test('removing a customized line keeps keyboard focus in the cart, also after re-renders and when the cart is empty', async (t) => {
   const html = await renderTheme(t, null);
   const page = await browserFixture(t);

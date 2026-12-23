@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type CustomizationGroup, type PublishedConfig, priceProposal } from '../../../packages/domain/dist/index.js';
 import type { DesiredGroup, QuoteProposal } from '../src/buyer.ts';
-import { cartLabel, keptLabel, LABEL, labelledBuckets } from '../src/cart-label.ts';
+import { cartLabel, keptLabel, labelledBuckets } from '../src/cart-label.ts';
+import { LABEL, shownLabel } from '../src/cart-line.ts';
 import { v3Carrier } from './support.mts';
 
 const bytes = (label: string | undefined) => Buffer.byteLength(JSON.stringify(label)) - 2;
@@ -34,6 +35,42 @@ test('a label never exceeds what Transform copies: later names are counted, one 
 test('a label found in the cart is written again only when it is a short text', () => {
   assert.equal(keptLabel('Customized: Front'), 'Customized: Front');
   for (const odd of [undefined, null, 1, true, '', 'x'.repeat(121)]) assert.equal(keptLabel(odd), undefined);
+});
+
+test('the cart shows a label only when checkout would show it too', () => {
+  const shown = (label: unknown) => shownLabel({ properties: { [LABEL]: label } });
+  for (const label of [
+    'Customized: Front, Left chest +2',
+    'Personnalisé: Manche gauche',
+    'Customized: <b>Front</b>',
+    'Customized: Front: large',
+    cartLabel('Customized', ['👩‍🚀'.repeat(100)]),
+  ])
+    assert.equal(shown(label), label);
+  // The same odd values as in crates/cart-transform/src/main.rs.
+  for (const odd of [
+    undefined,
+    null,
+    1,
+    {},
+    ['Customized: Front'],
+    '',
+    'Front',
+    'Customized:Front',
+    ': Front',
+    ' : Front',
+    'Customized:  ',
+    '_insignia_ref_v3: AAAA',
+    ' _hidden: Front',
+    'Customized: Front\nBack',
+    'Customized: Front\u0000',
+    'Customized: Front\u0085',
+    `K: ${'é'.repeat(59)}`,
+    `K: ${'"'.repeat(59)}`,
+    'x: y'.repeat(5000),
+  ])
+    assert.equal(shown(odd), undefined, JSON.stringify(odd)?.slice(0, 40));
+  assert.equal(shownLabel({}), undefined);
 });
 
 const group = (productId: string, placements: string[], variants: string[]): DesiredGroup => ({
