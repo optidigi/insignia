@@ -97,9 +97,9 @@ export function isUnansweredRequest(error: unknown): boolean {
 // A navigation cancels this page's requests before the next page appears (Firefox does so at once), and that looks
 // like a lost connection. So after `beforeunload` a failure without an HTTP answer is held back: the page keeps its
 // loading state until it is gone. No event says that the merchant stayed after all (cancelled "Leave page?", Esc, a
-// download), so the hold simply ends 5 s after the last `beforeunload`; the caller then gets its original failure, a
-// write's unknown outcome included. Links to a new tab send this page no `beforeunload`, links to `_top` do. A page
-// restored by Back needs nothing extra: the clock kept running while it was away.
+// download, a `mailto:` link), so the hold simply ends 5 s after the last `beforeunload`; the caller then gets its
+// original failure, a write's unknown outcome included. Links to a new tab send this page no `beforeunload`, links to
+// `_top` do. A page restored by Back needs nothing extra: the clock kept running while it was away.
 const LEAVING_MS = 5000;
 let leavingUntil = 0;
 if (typeof window !== 'undefined')
