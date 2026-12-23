@@ -6,6 +6,7 @@ import {
   createCatalogTransport,
   PublicationAdminError,
 } from '@insignia/shopify';
+import { AdminAuthenticationBusyError } from '../../src/server/admin/auth.ts';
 import { handleAdminRequest } from '../../src/server/admin/http.ts';
 import { adminRouteOf, requestCorrelationId } from '../../src/server/admin/request-context.ts';
 import { ConfigProductNotFoundError } from '../../src/server/merchant-config.ts';
@@ -1125,4 +1126,36 @@ test('#713: one timing line per save, create and read, by stage and outcome only
     lines.map((line) => [line.operation, line.outcome]),
     [['save', 'not_found']],
   );
+});
+
+test('BUSY promises that nothing happened: only authentication answers it for a write, never the command', async () => {
+  const command = { configId: 'config-1', draftVersion: '1' };
+  const throttled = Object.assign(new Error('Shopify throttled'), { transient: true });
+  const refuse = async () => {
+    throw throttled;
+  };
+  for (const [method, body] of [
+    ['POST', { action: 'create' }],
+    ['PUT', { action: 'save', ...command, draft: {} }],
+    ['POST', { action: 'publish', ...command }],
+    ['POST', { action: 'take-off', ...command }],
+  ] as const) {
+    const send = async (services: ReturnType<typeof deps>['services']) => {
+      const response = await handleAdminRequest(
+        request('/api/admin/products/10485042479387/config', method, body),
+        services,
+        { kind: 'config', productId },
+      );
+      return [response.status, (await response.json()).code];
+    };
+    const unauthenticated = deps({
+      authenticate: async () => {
+        throw new AdminAuthenticationBusyError();
+      },
+    });
+    assert.deepEqual(await send(unauthenticated.services), [409, 'BUSY'], body.action);
+    assert.deepEqual(unauthenticated.calls, []);
+    const started = deps({ configs: { create: refuse, save: refuse, publish: refuse } });
+    assert.deepEqual(await send(started.services), [503, undefined], body.action);
+  }
 });

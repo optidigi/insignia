@@ -111,6 +111,8 @@ function SelectedProductContainer({
   const failed = productRead.phase !== 'loading' && productRead.phase !== 'ready';
   const [historicalReview, setHistoricalReview] = useState<'pricing' | 'appearance' | null>(null);
   const [remote, setRemote] = useState<Remote>('idle');
+  /** The last save changed nothing because Shopify was busy; Save simply works again. */
+  const [saveBusy, setSaveBusy] = useState(false);
   /** The banner that explains a refused save or publish; the merchant may be looking at the canvas, far below it. */
   const refusalNotice = useRef<HTMLDivElement>(null);
   const [followUntil, setFollowUntil] = useState(0);
@@ -369,6 +371,7 @@ function SelectedProductContainer({
     client.current?.dispose();
     observeProduct({ type: 'read-started', request: version });
     setHistoricalReview(null);
+    setSaveBusy(false);
     setContinued('no');
     setTakeOff('idle');
     goneUploads.current = new Set();
@@ -714,6 +717,10 @@ function SelectedProductContainer({
   function isDraftConflict(error: unknown): boolean {
     return !!error && typeof error === 'object' && 'status' in error && error.status === 409 && !isShopifyBusy(error);
   }
+  /** Shopify was too busy for a write, which had no effect and can simply be sent again. */
+  function changedNothing(owned: Client, error: unknown): boolean {
+    return isShopifyBusy(error) && !owned.hasPending() && !owned.isUnverified();
+  }
   /** A write that is still unresolved stays pending; a server rejection is final; anything else is `otherwise`. */
   function failedRemote(owned: Client, error: unknown, otherwise: 'failed' | 'conflict'): Remote {
     const rejection = configRejectionFrom(error);
@@ -921,6 +928,7 @@ function SelectedProductContainer({
           async save(product) {
             const owned = client.current!;
             activity.current++;
+            setSaveBusy(false);
             setContinued((previous) => (previous === 'sent' ? 'no' : previous));
             setTakeOff((previous) => (previous === 'sent' ? 'idle' : previous));
             try {
@@ -934,7 +942,10 @@ function SelectedProductContainer({
               return confirmed;
             } catch (error) {
               // Only the server's CAS answer (or the client's own changed-draft check) means another save won.
-              if (client.current === owned)
+              if (client.current === owned && changedNothing(owned, error)) {
+                setRemote('idle');
+                setSaveBusy(true);
+              } else if (client.current === owned)
                 setRemote(failedRemote(owned, error, isDraftConflict(error) ? 'conflict' : 'failed'));
               throw error;
             }
@@ -942,6 +953,7 @@ function SelectedProductContainer({
           async publish(product): Promise<ProductPublicationResult> {
             const owned = client.current!;
             free.reset();
+            setSaveBusy(false);
             setContinued('no');
             setTakeOff('idle');
             // Left by a stopped removal: only this publish's own missing answer is followed, without Retry meanwhile.
@@ -1019,14 +1031,17 @@ function SelectedProductContainer({
               const saved = owned.view();
               if (
                 client.current === owned &&
-                configRejectionFrom(error) &&
+                (configRejectionFrom(error) || isShopifyBusy(error)) &&
                 !owned.hasPending() &&
                 saved?.config &&
                 saved.config.draftVersion !== savedBefore
               )
                 // The draft save committed before the publish request was refused: the editor adopts the saved draft.
                 publishSaved.current = await observe(saved).catch(() => null);
-              if (client.current === owned) {
+              if (client.current === owned && changedNothing(owned, error)) {
+                // The publish dialog says it, and its Publish button sends a new request.
+                setRemote('idle');
+              } else if (client.current === owned) {
                 const failure = failedRemote(owned, error, 'failed');
                 setRemote(failure);
                 if (
@@ -1284,6 +1299,7 @@ function SelectedProductContainer({
           </s-banner>
         </div>
       )}
+      {saveBusy && <s-banner tone="critical">{t('admin-shell:errors.shopifyBusy')}</s-banner>}
       {initial && adapter ? <PlacementEditor initial={initial} adapter={adapter} /> : loadFailure}
       {takeOff === 'asking' && (
         <TakeOffCustomizationDialog

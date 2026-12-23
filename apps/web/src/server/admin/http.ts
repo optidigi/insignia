@@ -100,7 +100,8 @@ function authenticationBusy(error: unknown): boolean {
   );
 }
 /** BUSY only when nothing can have happened: authentication (before any effect) or a read.
- * A failed mutation may already have had an effect and keeps its ambiguous 503. */
+ * A failed mutation may already have had an effect and keeps its ambiguous 503. This is a promise to the admin pages:
+ * they send a request answered BUSY again by themselves and forget its idempotency key (admin-request.ts). */
 export function busyWithoutEffect(request: Request, error: unknown): boolean {
   return authenticationBusy(error) || (request.method === 'GET' && shopifyBusy(error));
 }
