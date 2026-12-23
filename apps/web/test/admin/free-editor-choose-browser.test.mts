@@ -43,6 +43,7 @@ async function openPublished(
   t: Parameters<typeof fixture>[0],
   billing: () => BillingView,
   choose?: (expected: unknown) => { status: number; json: object },
+  options: { newerChanges?: boolean } = {},
 ) {
   const f = await fixture(t, { billing: { productionTools: false, logoLater: false } });
   const billingReads = { count: 0 };
@@ -64,6 +65,7 @@ async function openPublished(
     // The server refuses a publish while another live product holds Free.
     if (view.config && freeProductId && freeProductId !== '111' && !freeProductDeleted)
       view.config.publishEligibility = { allowed: false, reason: 'Free is taken.', code: 'FREE_PRODUCT_TAKEN' };
+    if (view.config && options.newerChanges) view.config.draftVersion = '2';
     return route.fulfill({ json: view });
   });
   await f.open();
@@ -126,6 +128,65 @@ test('Free: a published product shows the notice while a live product holds Free
   await f.page.getByText(chosenLiveText, { exact: true }).waitFor();
   assert.deepEqual(choices, ['999', '999']);
   await notice(f.page).waitFor({ state: 'detached' });
+});
+
+test('Free: choosing from the publish dialog of a published product with newer changes shows and focuses the outcome', {
+  timeout: 45000,
+}, async (t) => {
+  let free = freePlan({ freeProductId: '999', freeProductDeleted: false });
+  let owner = false;
+  const { f } = await openPublished(
+    t,
+    () => free,
+    () => {
+      if (!owner) return { status: 403, json: { error: 'Store owner access required', code: 'STORE_OWNER_REQUIRED' } };
+      free = freePlan({ freeProductId: '111', freeProductDeleted: false });
+      return { status: 200, json: { selected: true } };
+    },
+    { newerChanges: true },
+  );
+  await f.page.setViewportSize({ width: 390, height: 844 });
+  await notice(f.page).waitFor();
+  const chooseFromDialog = async () => {
+    await f.page
+      .locator('s-button[slot="primary-action"]')
+      .filter({ hasText: /^Publish$/ })
+      .evaluate((button: HTMLElement) => button.click());
+    await f.page
+      .locator('[data-free-taken]')
+      .getByRole('button', { name: 'Choose this product for Free', exact: true })
+      .click();
+    await dialog(f.page).getByRole('button', { name: 'Use this product', exact: true }).click();
+  };
+  const focused = (text: string) =>
+    f.page.waitForFunction((value) => document.activeElement?.textContent?.includes(value) ?? false, text);
+  await chooseFromDialog();
+  await focused('Only the store owner can choose the Free product.');
+  const top = await notice(f.page).evaluate((element) => element.getBoundingClientRect().top);
+  assert.ok(top >= 0 && top < 844, `The notice is in view (${top})`);
+  owner = true;
+  await chooseFromDialog();
+  // There is something to publish, so the outcome names that step instead of the live version.
+  await focused('This product is now your Free product. You can publish it.');
+});
+
+test('Free: a choice made in another tab replaces the notice at the next status read', {
+  timeout: 30000,
+}, async (t) => {
+  let free = freePlan({ freeProductId: '999', freeProductDeleted: false });
+  const { f, billingReads } = await openPublished(t, () => free);
+  await notice(f.page).waitFor();
+  const reads = billingReads.count;
+  const readStatus = () => f.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await readStatus();
+  await f.page.waitForTimeout(500);
+  assert.equal(billingReads.count, reads, 'An unchanged status reads Billing no more');
+  free = freePlan({ freeProductId: '111', freeProductDeleted: false });
+  await readStatus();
+  await notice(f.page).waitFor({ state: 'detached' });
+  free = freePlan({ freeProductId: '999', freeProductDeleted: false });
+  await readStatus();
+  await notice(f.page).waitFor();
 });
 
 test('Free: no notice when this product is the Free product', { timeout: 30000 }, async (t) => {
