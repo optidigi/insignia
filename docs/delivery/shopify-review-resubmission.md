@@ -11,7 +11,7 @@ This is the live checklist. The owner decides when to resubmit ([active assignme
    - Customized products sell in every active Market and every currency Shopify offers.
    - Company customers (Shopify B2B) buy at their own prices. Say this only if production runs with company prices ([state](state.md#active-assignment)); otherwise say that customers signed in to a company account can't buy customized products yet. Volume prices are not supported either way.
    - Gift cards can't be customized.
-   - After an uninstall, the designs and files of orders stay until Shopify asks for erasure (about 48 hours) or at most 72 hours, and are back after a reinstall in that time. A setup's uploaded photos stay until that request, or 30 days. Uploads that were never bought go at once.
+   - After an uninstall, the designs and files of orders stay until Shopify asks for erasure (about 48 hours) or at most 72 hours, and are back after a reinstall in that time. A setup's uploaded photos stay until that request, or 30 days. Uploads that were never ordered go at once; a design already in a cart is kept for at most 10 days.
 4. **After the release: screenshots.** Replace those that show the old **Preview** and **Test** buttons (now **Preview in store**) or the old Products page.
 5. **After the release: install requirements and account.** Remove any limit to USD, EUR or a primary Market. Check the emergency contact. If an old approval for `read_all_orders` is still there, give it back.
 6. **After the release:** verify reviewer-equivalent login and walk through Admin and storefront from an independent session.

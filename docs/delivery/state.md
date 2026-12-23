@@ -118,9 +118,9 @@ Long-lived staging development stores: `insignia-staging-us-review` and `insigni
 - Reinstalled shops follow the same erasure contract as generation 1. Verified app-reading staff can set up the offline credential.
 - Installations from before 19 November 2026 may still hold `read_all_orders`. The active release declares `read_orders` ([review items](shopify-review-resubmission.md#other-review-items)).
 - First publish takes 6.9–9.3 s median on production, measured from the click to "Published" (#656 target of 10 s met on 13 December; staging is slower). The [measurements](../history/delivery-2026-12-12-to-2026-12-14.md#performance-work-13-december-2026) list the cases.
+- While a first publish runs, and on staging also **Take off customization**, the product page can answer 404 for some seconds, at most about 15 in the tests.
 
 **On staging, not yet on production.**
-- While a publish or **Take off customization** runs, the product page can answer 404 for some seconds, at most about 15 in the tests.
 - When Shopify's prices show two rates for one currency, for example during a rate change, shoppers in that currency are asked to try again for up to a minute. The answer is shared for 60 seconds to spare the store's API budget.
 - A garment with a price of zero can't confirm an exchange rate, so its rate is accepted unchecked. Refusing it would stop stores that sell a free garment with paid decoration.
 
