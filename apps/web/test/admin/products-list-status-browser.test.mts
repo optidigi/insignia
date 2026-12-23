@@ -216,7 +216,8 @@ test('the Products list opens the picked product, also from its empty state', {
   await f.page.goto(`${f.base}/admin/products?locale=en`);
   await configure.waitFor();
   assert.equal(await configure.count(), 1);
-  assert.equal(await empty.getByRole('button', { name: 'Configure product' }).count(), 1);
+  // Polaris draws the button itself a moment after the element is there. A second one would refuse this wait.
+  await empty.getByRole('button', { name: 'Configure product' }).waitFor();
   await empty.getByRole('button', { name: 'Configure product' }).click();
   await answer([{ id: 'gid://shopify/Product/111' }]);
   await f.page.waitForURL((url) => url.pathname === '/admin/products/111/config');
