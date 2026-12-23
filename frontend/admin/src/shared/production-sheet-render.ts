@@ -34,7 +34,7 @@ export interface ProductionSheetLimits {
 }
 
 export interface ProductionSheetResult {
-  pages: { url: string; label: string; selectorLabel?: string; png: Uint8Array<ArrayBuffer> }[];
+  pages: { url: string; label: string; selectorLabel?: string; png: Blob }[];
   expiresAt: number;
   hold: boolean;
   warnings: ProductionWarning[];
@@ -73,7 +73,8 @@ export async function renderProductionSheet(
   let totalBytes = 0;
   let decodedPixels = 0;
   let encodedBytes = 0;
-  let expiresAt = Math.min(
+  // The sheet holds drawn pictures only, so it lasts until a design or logo is deleted, not until its link ends.
+  const expiresAt = Math.min(
     ...purchase.groups.flatMap((group) => [
       Date.parse(group.payloadExpiresAt),
       ...group.placements
@@ -405,7 +406,7 @@ export async function renderProductionSheet(
         designName: title,
         formattedPage: new Intl.NumberFormat(localization.formatLocale).format(pages.length + 1),
       }),
-      png: new Uint8Array(await blob.arrayBuffer()),
+      png: blob,
     });
   }
   async function room(height: number, repeatSection = true): Promise<boolean> {
@@ -427,8 +428,87 @@ export async function renderProductionSheet(
     draw(value, margin, y + 32, 25, 650);
     y += 54;
   }
+  type Variants = PurchaseView['groups'][number]['variants'];
+  const garments = new Map<
+    number,
+    {
+      view: GeometryV1['views'][number];
+      viewName: string;
+      variant: Variants[number];
+      variants: Variants;
+      background: ImageBitmap;
+    }[]
+  >();
+  /** Photo links end a minute after the order was read, so every photo is loaded before the first logo. */
+  async function loadGarments(group: PurchaseView['groups'][number]) {
+    const previews: NonNullable<ReturnType<typeof garments.get>> = [];
+    garments.set(group.index, previews);
+    const views =
+      geometries
+        .get(group.index)
+        ?.views.filter((view) =>
+          view.placements.some((area) => group.placements.some((placement) => placement.id === area.id)),
+        ) ?? [];
+    for (const view of views) {
+      const imageRefFor = (variantId: string) =>
+        view.variantImages.find((entry) => entry.variantId === variantId)?.image ?? view.image;
+      const viewName =
+        group.presentation?.labels.views?.[view.id] ??
+        localization.t('exports:productionSheet.pdf.garmentViewFallback');
+      // The same view can be shared only when both the image and effective placement rectangles match.
+      const batches = new Map<string, Variants>();
+      for (const variant of group.variants) {
+        const key = JSON.stringify([
+          imageRefFor(variant.variantId),
+          view.placements.map((area) => [
+            area.id,
+            area.variantOverrides?.find((entry) => entry.variantId === variant.variantId)?.rect ?? area.rect,
+          ]),
+        ]);
+        const batch = batches.get(key);
+        if (batch) batch.push(variant);
+        else batches.set(key, [variant]);
+      }
+      for (const variants of batches.values()) {
+        const variant = variants[0];
+        if (!variant) continue;
+        report(
+          'garment',
+          adminMessage('exports:productionSheet.progress.designGarmentPreview', {
+            formattedDesignNumber: new Intl.NumberFormat(localization.formatLocale).format(currentDesign),
+            formattedDesignCount: new Intl.NumberFormat(localization.formatLocale).format(purchase.groups.length),
+            viewName,
+          }),
+        );
+        try {
+          const imageRef = imageRefFor(variant.variantId);
+          const url = imageRef ? group.imageUrls[imageRef.revisionId] : undefined;
+          if (!url)
+            throw new ProductionSheetError(
+              'garmentImageUnavailable',
+              adminMessage('exports:productionSheet.errors.garmentImageUnavailable'),
+            );
+          previews.push({ view, viewName, variant, variants, background: await image(url) });
+        } catch {
+          check();
+          throw new ProductionSheetError(
+            'garmentImageLoadFailed',
+            adminMessage('exports:productionSheet.errors.garmentImageLoadFailed', {
+              designNumber: new Intl.NumberFormat(localization.formatLocale).format(currentDesign),
+              viewName,
+            }),
+          );
+        }
+      }
+    }
+  }
   const tick = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   try {
+    for (const group of purchase.groups) {
+      currentDesign++;
+      await loadGarments(group);
+    }
+    currentDesign = 0;
     for (const group of purchase.groups) {
       check();
       currentDesign++;
@@ -507,6 +587,7 @@ export async function renderProductionSheet(
       y += 52;
       const artwork = new Map<string, { image: ImageBitmap; ratio: number }>();
       const geometry = geometries.get(group.index) ?? null;
+      const previews = garments.get(group.index) ?? [];
       for (const [placementIndex, placement] of group.placements.entries()) {
         if (!productionArtworkAvailable(group, placement, preparedAt)) continue;
         const label =
@@ -529,7 +610,6 @@ export async function renderProductionSheet(
               { signal },
             ),
           );
-          expiresAt = Math.min(expiresAt, Date.parse(lease.expiresAt), Date.parse(placement.currentExpiresAt ?? ''));
           check();
           const bitmap = await image(lease.url);
           check();
@@ -545,30 +625,6 @@ export async function renderProductionSheet(
             }),
           );
         }
-      }
-      const views =
-        geometry?.views.filter((view) =>
-          view.placements.some((area) => group.placements.some((placement) => placement.id === area.id)),
-        ) ?? [];
-      // The same view can be shared only when both the image and effective placement rectangles match.
-      const previews: { view: GeometryV1['views'][number]; variants: typeof group.variants }[] = [];
-      for (const view of views) {
-        const batches = new Map<string, typeof group.variants>();
-        for (const variant of group.variants) {
-          const imageRef =
-            view.variantImages.find((entry) => entry.variantId === variant.variantId)?.image ?? view.image;
-          const key = JSON.stringify([
-            imageRef,
-            view.placements.map((area) => [
-              area.id,
-              area.variantOverrides?.find((entry) => entry.variantId === variant.variantId)?.rect ?? area.rect,
-            ]),
-          ]);
-          const batch = batches.get(key);
-          if (batch) batch.push(variant);
-          else batches.set(key, [variant]);
-        }
-        for (const variants of batches.values()) previews.push({ view, variants });
       }
       const detailsFor = (placement: (typeof group.placements)[number], index: number) => {
         const label =
@@ -747,15 +803,10 @@ export async function renderProductionSheet(
         const proofWidth = 454;
         const detailX = margin + proofWidth + 44;
         const detailWidth = contentWidth - proofWidth - 44;
-        for (const { view, variants } of previews) {
-          const variant = variants[0];
-          if (!variant) continue;
+        for (const { view, viewName, variant, variants, background } of previews) {
           const placements = group.placements
             .map((placement, index) => ({ placement, index }))
             .filter(({ placement }) => view.placements.some((area) => area.id === placement.id));
-          const viewName =
-            group.presentation?.labels.views?.[view.id] ??
-            localization.t('exports:productionSheet.pdf.garmentViewFallback');
           const detailHeight = placements.reduce(
             (sum, { placement, index }) => sum + instructionRowHeight(placement, index, detailWidth - 156),
             0,
@@ -775,35 +826,6 @@ export async function renderProductionSheet(
             await room(beside ? Math.max(imageHeight, detailHeight) : imageHeight);
           }
           const startY = y;
-          const imageRef =
-            view.variantImages.find((entry) => entry.variantId === variant.variantId)?.image ?? view.image;
-          const url = imageRef ? group.imageUrls[imageRef.revisionId] : undefined;
-          report(
-            'garment',
-            adminMessage('exports:productionSheet.progress.designGarmentPreview', {
-              formattedDesignNumber: new Intl.NumberFormat(localization.formatLocale).format(currentDesign),
-              formattedDesignCount: new Intl.NumberFormat(localization.formatLocale).format(purchase.groups.length),
-              viewName,
-            }),
-          );
-          let background: ImageBitmap;
-          try {
-            if (!url)
-              throw new ProductionSheetError(
-                'garmentImageUnavailable',
-                adminMessage('exports:productionSheet.errors.garmentImageUnavailable'),
-              );
-            background = await image(url);
-          } catch {
-            check();
-            throw new ProductionSheetError(
-              'garmentImageLoadFailed',
-              adminMessage('exports:productionSheet.errors.garmentImageLoadFailed', {
-                designNumber: new Intl.NumberFormat(localization.formatLocale).format(currentDesign),
-                viewName,
-              }),
-            );
-          }
           check();
           const viewport = { width: proofWidth, height: imageHeight, pixelRatio: 1 };
           const scene = projectScene(
@@ -968,7 +990,7 @@ export async function productionSheetPdf(
   };
   for (const page of sheet.pages) {
     await yieldToBrowser();
-    const image = await pdf.embedPng(page.png);
+    const image = await pdf.embedPng(await page.png.arrayBuffer());
     signal?.throwIfAborted();
     pdf.addPage([595.28, 841.89]).drawImage(image, { x: 0, y: 0, width: 595.28, height: 841.89 });
     // Compress and release this PNG's decoded channels before loading the next page.

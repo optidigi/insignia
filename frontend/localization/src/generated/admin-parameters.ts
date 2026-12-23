@@ -1381,7 +1381,6 @@ export const adminParameterContracts = {
   'exports:batch.downloadPdf': {},
   'exports:batch.downloadSelected': { formattedReadyCount: 'string', formattedTotalCount: 'string' },
   'exports:batch.errors.artworkExpired': {},
-  'exports:batch.errors.batchExpiredDuringPreparation': {},
   'exports:batch.errors.batchFull': {},
   'exports:batch.errors.downloadUnavailable': {},
   'exports:batch.errors.noReadyOrders': {},

@@ -137,7 +137,6 @@
       "returnedOrderUnverified": "The returned order could not be verified.",
       "batchFull": "This batch is full. Prepare this order separately.",
       "orderExceedsBatch": "This order exceeds the remaining batch size. Prepare it separately.",
-      "batchExpiredDuringPreparation": "Artwork access expired while preparing the batch. Prepare fewer orders at a time.",
       "noReadyOrders": "No orders have a worksheet available.",
       "artworkExpired": "Artwork access expired. Prepare the sheets again.",
       "orderChangedSupplied": "{{orderName}} changed. Prepare the sheets again before downloading.",
