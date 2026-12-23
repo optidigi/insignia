@@ -15,6 +15,7 @@ import {
   calibratedDimensions,
   GEOMETRY_VERSION,
   type GeometryV1,
+  MAX_VARIANTS,
   validateGeometryBridge,
 } from '@insignia/visualizer/geometry';
 import type { CatalogProduct } from '../shared/admin-view.js';
@@ -47,6 +48,32 @@ function placementIsComplete(placement: Pick<SelectedPlacement, 'methodIds' | 's
 const validId = (value: string) => /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value);
 const positive = (value: string) =>
   /^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(value) && Number.isFinite(Number(value)) && Number(value) > 0;
+
+/** The storefront refuses a longer answer about one product (`request` in apps/storefront/src/buyer.ts). */
+const DESIGNER_ANSWER_MAX = 1_048_576;
+/** A signed address of a stored photo; the answer names it twice. */
+const PHOTO_ADDRESS_LENGTH = 512;
+/** What the answer holds beside the product: names, translated texts and identities. */
+const DESIGNER_ANSWER_REST = 65_536;
+/** How long the storefront's answer about this product gets at most, estimated before it is saved. */
+function designerAnswerLength(
+  { images, ...product }: SelectedProductSetup['product'],
+  geometry: GeometryV1,
+  pricingRules: MerchantDraft['pricingRules'],
+): number {
+  const shown = new Set(
+    geometry.views
+      .flatMap((view) => [view.image, ...view.variantImages.map(({ image }) => image)])
+      .map((image) => image?.revisionId),
+  );
+  const photos = images.filter(({ id }) => shown.has(id)).map(({ url: _url, ...photo }) => photo);
+  return (
+    // The Designer gets the variants twice: in the setup and as Shopify sells them now.
+    JSON.stringify([product, geometry, pricingRules, photos, product.variantPhotos?.variants ?? []]).length +
+    photos.length * 2 * PHOTO_ADDRESS_LENGTH +
+    DESIGNER_ANSWER_REST
+  );
+}
 
 /** Authoring keeps the selected editor's values; commerce uses only this validated, exact projection. */
 export function selectedProductDraft(setupInput: SelectedProductSetup, previous: MerchantDraft): MerchantDraft {
@@ -248,17 +275,19 @@ export function selectedProductDraft(setupInput: SelectedProductSetup, previous:
       }
     }
     if (
-      mapped.variantImages.length > 100 ||
-      mapped.placements.some((item) => (item.variantOverrides?.length ?? 0) > 100)
+      mapped.variantImages.length > MAX_VARIANTS ||
+      mapped.placements.some((item) => (item.variantOverrides?.length ?? 0) > MAX_VARIANTS)
     )
       throw invalid(
         'SETUP_CAPACITY_EXCEEDED',
-        'This configuration exceeds the qualified appearance capacity (100 image overrides per view and 100 alignment overrides per placement).',
+        `This configuration exceeds the qualified appearance capacity (${MAX_VARIANTS} image overrides per view and ${MAX_VARIANTS} alignment overrides per placement).`,
       );
     geometry.views.push(mapped);
   }
   // A newly empty setup is a valid draft, but cannot pass selected publication readiness.
   if (geometry.views.length === 0) geometry.views.push({ id: 'unconfigured', variantImages: [], placements: [] });
+  if (designerAnswerLength(product, geometry, pricingRules) > DESIGNER_ANSWER_MAX)
+    throw invalid('SETUP_CAPACITY_EXCEEDED', 'This configuration is too large for the Designer to read.');
   const draft = MerchantDraftSchema.parse({
     ...previous,
     mode: 'required',

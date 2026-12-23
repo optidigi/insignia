@@ -1083,7 +1083,7 @@
     "realReviewMethods": "Vérifiez les méthodes supprimées avant de publier.",
     "realKeepMethod": "Conserver la méthode",
     "realRemoveMethod": "Supprimer la méthode",
-    "realCapacityExceeded": "Cette configuration dépasse les limites prises en charge : 16 vues, 32 emplacements, 32 méthodes, 64 tailles de décoration, 250 variantes et 100 ajustements d’image ou d’alignement par vue ou emplacement.",
+    "realCapacityExceeded": "Cette configuration dépasse les limites prises en charge : 16 vues, 32 emplacements, 32 méthodes, 64 tailles de décoration, 250 variantes et 250 ajustements d’image ou d’alignement par vue ou emplacement.",
     "realReloadDraft": "Recharger le brouillon actuel",
     "realDraftSaved": "Brouillon enregistré.",
     "realPublicationFailed": "Échec de publication. Vérifiez le brouillon enregistré et le statut avant de réessayer.",
