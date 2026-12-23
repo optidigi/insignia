@@ -306,22 +306,25 @@ export function createSelectedProductClient(input: {
       throw new Error('Original publication receipt is unavailable');
     return result.publicationRecorded === true;
   }
-  async function reconcile(value: z.infer<typeof markerSchema>) {
+  async function reconcile(value: z.infer<typeof markerSchema>, show?: (view: ConfigView) => Promise<unknown>) {
     const recorded = await resolveOperation(value);
     if (recorded && value.stage === 'publish' && value.authority === scope?.authority)
       return continuePublication(value);
-    const view = await refresh(); // First: without it this page would show an older draft as the stored one.
+    // Read and shown first: until then this page knows only an older draft, and must not take it for the stored one.
+    const view = await read();
+    await show?.(view);
+    current = view;
     input.storage.removeItem(key());
     return view;
   }
-  async function resolveMarker(value: z.infer<typeof markerSchema>) {
+  async function resolveMarker(value: z.infer<typeof markerSchema>, show?: (view: ConfigView) => Promise<unknown>) {
     if (busy) throw new Error('A product write is already running');
     busy = true;
     writes++;
     try {
       const authority = await verifyAuthority();
       if (authority.canEdit !== true) throw new Error('Edit permission required');
-      return await reconcile(value);
+      return await reconcile(value, show);
     } finally {
       busy = false;
     }
@@ -939,11 +942,12 @@ export function createSelectedProductClient(input: {
       if (!value) throw new Error('No pending product write');
       return 'setup' in value ? write(value.setup, value.stage === 'publish') : resolveMarker(value);
     },
-    /** Gives up this page's unsettled save: afterwards it can no longer arrive. Resolves with the stored product. */
-    abandonSave: async () => {
+    /** Gives up this page's unsettled save: afterwards it can no longer arrive. Resolves with the stored product, once
+     * `show` has shown it. */
+    abandonSave: async (show?: (view: ConfigView) => Promise<unknown>) => {
       const value = unsettledSave();
       if (!value) throw new Error('No unsettled save');
-      return resolveMarker(asMarker(value));
+      return resolveMarker(asMarker(value), show);
     },
     hasUnsettledSave: () => {
       try {

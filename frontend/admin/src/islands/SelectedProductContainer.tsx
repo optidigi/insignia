@@ -835,9 +835,9 @@ function SelectedProductContainer({
             const owned = client.current!;
             activity.current++;
             try {
-              const stored = await observe(await owned.abandonSave());
+              await owned.abandonSave(observe);
               setRemote('idle');
-              return stored;
+              return currentProduct.current!;
             } catch (error) {
               if (client.current === owned) setRemote(failedRemote(owned, error, 'failed'));
               throw error;
