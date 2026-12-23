@@ -294,7 +294,7 @@ function MerchantHomeContainer() {
   }
   const restricted = !sessionLost && guidanceFailure === 'restricted';
   // Staff with order access only still get their orders here, beside the notice about product setup.
-  const ordersOnly = restricted && orders.state === 'ready' && orders.items.length > 0;
+  const ordersOnly = restricted && (orders.state === 'failed' || (orders.state === 'ready' && orders.items.length > 0));
   const model: MerchantHomeModel =
     sessionLost || (guidanceFailure && !ordersOnly)
       ? sessionLost || guidanceFailure !== 'restricted'

@@ -101,7 +101,7 @@ async function openMerchantPage(
     /** Receives the body of every saved guidance command. */
     saves?: unknown[];
     acknowledged?: GuideStep[];
-    orders?: 'none' | 'test-only';
+    orders?: 'none' | 'test-only' | 'fail';
     lookingForOrders?: true;
     locale?: string;
     /** The staff member's regional format, and whether App Bridge has it at once or after `answerRegional`. */
@@ -231,12 +231,14 @@ async function openMerchantPage(
   );
   await page.route(/\/api\/purchases\/v1\/statistics$/, (route) => route.fulfill({ json: statistics }));
   await page.route(/\/api\/purchases\/v1\?/, (route) =>
-    route.fulfill({
-      json: {
-        ...ordersPage(scenario.orders === 'test-only' ? [testOrder] : []),
-        ...(scenario.lookingForOrders && { lookingForOrders: true }),
-      },
-    }),
+    scenario.orders === 'fail'
+      ? route.fulfill({ status: 503, json: { error: { code: 'UNAVAILABLE' } } })
+      : route.fulfill({
+          json: {
+            ...ordersPage(scenario.orders === 'test-only' ? [testOrder] : []),
+            ...(scenario.lookingForOrders && { lookingForOrders: true }),
+          },
+        }),
   );
   // Registered last, so it answers before every route above.
   if (scenario.readDenied)
@@ -653,6 +655,15 @@ test('staff with order access only find their orders on Home, beside the notice 
   });
   await page.getByText('Your account doesn’t have access to product setup.', { exact: true }).waitFor();
   assert.equal(await page.locator('[href="/admin/orders"]').filter({ hasText: 'View all orders' }).count(), 1);
+  assert.equal(await page.getByRole('heading', { name: 'Insignia needs access to your products' }).count(), 0);
+});
+
+test('staff with order access only can try again when their orders do not load on Home', {
+  timeout: 30000,
+}, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', { embed: 'active', readDenied: 'products', orders: 'fail' });
+  await page.getByText('Orders couldn’t be loaded', { exact: true }).waitFor();
+  assert.equal(await page.locator('s-button').filter({ hasText: 'Retry' }).count(), 1);
   assert.equal(await page.getByRole('heading', { name: 'Insignia needs access to your products' }).count(), 0);
 });
 
