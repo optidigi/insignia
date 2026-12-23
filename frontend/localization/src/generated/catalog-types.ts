@@ -2120,6 +2120,7 @@ export interface AdminMessageTable {
   'products:removeSetup.removed': { count: number };
   'products:removeSetup.stay': object;
   'products:removeSetup.stayLive': object;
+  'products:removeSetup.stayMany': object;
   'products:removeSetup.stop': object;
   'products:removeSetup.takingOff': object;
   'products:results.shown': { count: number; formattedCount: string };

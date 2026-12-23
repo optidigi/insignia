@@ -58,6 +58,10 @@ function isConfigurationFilter(value: string): value is ConfigurationFilter {
   return value === 'all' || value === 'draft' || value === 'published';
 }
 
+/** A take-off that was stopped or didn't finish usually ends within a minute or two; the list is read again until then. */
+const TAKE_OFF_READ_MS = 5_000;
+const TAKE_OFF_READS = 36;
+
 function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean }) {
   const billing = useMonthlyBilling(monthlyBilling);
   const [freeChoiceStatus, setFreeChoiceStatus] = useState<'idle' | 'saving' | 'saved' | 'owner' | 'error'>('idle');
@@ -165,6 +169,17 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     void load('', [null]);
     document.getElementById('products-index-query')?.focus({ preventScroll: true });
   }
+  async function readPage(query: string, pages: (string | null)[], signal: AbortSignal, fresh = false) {
+    const params = new URLSearchParams({
+      q: query,
+      configuration: configurationRef.current === 'all' ? 'configured' : configurationRef.current,
+    });
+    const cursor = pages[pages.length - 1];
+    if (cursor) params.set('cursor', cursor);
+    const page = await authenticatedJson<ProductPage>(`/api/admin/products?${params}`, { signal }, fresh);
+    if (page.products.some((product) => !productNumber(product.id))) throw new Error('Invalid product response');
+    return page;
+  }
   async function load(query: string, pages: (string | null)[], fresh = false, select: string[] = []) {
     clearTimeout(searchTimer.current);
     activeRequest.current?.abort();
@@ -182,19 +197,8 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     if (activeCursor) url.searchParams.set('cursor', activeCursor);
     else url.searchParams.delete('cursor');
     history.replaceState({ ...history.state, insigniaProductCursors: pages }, '', url.pathname + url.search + url.hash);
-    const params = new URLSearchParams({
-      q: query,
-      configuration: configurationRef.current === 'all' ? 'configured' : configurationRef.current,
-    });
-    const cursor = pages[pages.length - 1];
-    if (cursor) params.set('cursor', cursor);
     try {
-      const page = await authenticatedJson<ProductPage>(
-        `/api/admin/products?${params}`,
-        { signal: controller.signal },
-        fresh,
-      );
-      if (page.products.some((product) => !productNumber(product.id))) throw new Error('Invalid product response');
+      const page = await readPage(query, pages, controller.signal, fresh);
       if (request !== sequence.current) return;
       dispatch({ type: 'read-succeeded', page, request });
       if (select.length) changeSelection(select);
@@ -415,6 +419,42 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   /** The list as it is searched and paged now: a removal can finish after its dialog closed. */
   const reload = useRef<(select: string[]) => void>(() => {});
   reload.current = (select) => void load(appliedSearch, cursors, true, select);
+  /** Products whose customization the server may still be taking off after their removal ended. */
+  const [unsettled, setUnsettled] = useState<string[]>([]);
+  const readsLeft = useRef(0);
+  const settling = visible.some(
+    ({ id, status, configurationSummary }) =>
+      unsettled.includes(id) && (configurationSummary?.inEffect === true || status === 'DRAFT'),
+  );
+  const refreshRows = useRef(async (_signal: AbortSignal) => {});
+  refreshRows.current = async (signal) => {
+    if (state.kind !== 'ready') return;
+    readsLeft.current--;
+    const request = sequence.current;
+    const page = await readPage(appliedSearch, cursors, signal);
+    // A search, filter or other page meanwhile has its own read.
+    if (request === sequence.current && !signal.aborted) dispatch({ type: 'rows-refreshed', page, request });
+  };
+  useEffect(() => {
+    if (!settling) return;
+    const controller = new AbortController();
+    let reading = false;
+    const timer = setInterval(() => {
+      if (reading || readsLeft.current <= 0 || document.visibilityState !== 'visible') return;
+      reading = true;
+      void refreshRows
+        .current(controller.signal)
+        // The rows stay as they are; the next read tries again.
+        .catch(() => {})
+        .finally(() => {
+          reading = false;
+        });
+    }, TAKE_OFF_READ_MS);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
+  }, [settling]);
   const selectionBar = (
     <div class="resource-selection-bar">
       <div class="resource-selection-summary">
@@ -530,6 +570,11 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
             setRemoval({ total: removing.length, notRemoved });
             // What went wrong stays in the dialog until it is closed.
             if (!notRemoved.length) setRemoving((current) => (current === removing ? null : current));
+            const open = notRemoved.filter(({ problem }) => problem === 'stopped' || problem === 'unfinished');
+            if (open.length) {
+              readsLeft.current = TAKE_OFF_READS;
+              setUnsettled((current) => [...new Set([...current, ...open.map(({ product }) => product.id)])]);
+            }
             reload.current(notRemoved.map(({ product }) => product.id));
           }}
         />

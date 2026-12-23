@@ -31,10 +31,12 @@ const unfinished =
 const kept =
   'Customization is off, so customers can buy the product normally. The setup couldn’t be removed and is kept. Try again.';
 const stopped =
-  'Customization is still being taken off, and the setup is kept. To remove it too, try again in a few minutes.';
+  'Customization is still being taken off, and the setup is kept. To remove it too, try again in a moment.';
 const changed = 'This setup was changed in the meantime, so it wasn’t removed. Check it, then try again.';
-const stay = 'Keep this page open until it’s done. If you stop or leave, the remaining setups are kept.';
-const stayLive = `${stay} The product being changed may be without customization by then, or stay unavailable in your store until you open it and continue.`;
+const stay = 'Keep this page open until it’s done. If you stop or leave, the setup is kept.';
+const stayMany = 'Keep this page open until it’s done. If you stop or leave, the remaining setups are kept.';
+const stayLive =
+  'The product being changed may be without customization by then, or stay unavailable in your store until you open it and continue.';
 const takingOff = 'Taking customization off. This can take a minute or two.';
 const dialog = (page: Page) => page.locator('s-modal[data-method-dialog]');
 const confirm = (page: Page) => dialog(page).locator('s-button[slot="primary-action"]');
@@ -88,11 +90,15 @@ async function productsPage(
 ) {
   const f = await fixture(t, scenario);
   const sent: string[] = [];
-  await f.page.route('**/api/admin/products?*', (route) =>
-    route.fulfill({
+  let listReads = 0;
+  await f.page.route('**/api/admin/products?*', (route) => {
+    listReads++;
+    return route.fulfill({
       json: {
-        products: Object.entries(items).map(([number, { title, state, inEffect, version = '1' }]) => ({
+        products: Object.entries(items).map(([number, { title, state, inEffect, takingOff, version = '1' }]) => ({
           ...product,
+          // Shoppers can't order it while the server works on it.
+          status: takingOff && open.has(state) ? 'DRAFT' : 'ACTIVE',
           id: `gid://shopify/Product/${number}`,
           title,
           configurationSummary: {
@@ -105,8 +111,8 @@ async function productsPage(
         })),
         nextCursor: null,
       },
-    }),
-  );
+    });
+  });
   await f.page.route('**/api/admin/products/*/config', async (route) => {
     const request = route.request();
     const number = required(new URL(request.url()).pathname.split('/')[4]);
@@ -150,6 +156,7 @@ async function productsPage(
   return {
     page: f.page,
     sent,
+    listReads: () => listReads,
     checkbox,
     button: f.page.locator('.resource-selection-desktop').getByRole('button', { name: 'Remove setup', exact: true }),
     async select(...titles: string[]) {
@@ -252,7 +259,7 @@ test('one confirmation takes a live product’s customization off, waits until t
   assert.deepEqual(f.sent, []);
   await confirm(f.page).click();
   await progress(f.page).getByText(`Removing the setup. ${takingOff}`, { exact: true }).waitFor();
-  await progress(f.page).getByText(stayLive, { exact: true }).waitFor();
+  await progress(f.page).getByText(`${stay} ${stayLive}`, { exact: true }).waitFor();
   assert.equal(await progress(f.page).evaluate((element) => element === document.activeElement), true);
   assert.equal(
     await f.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
@@ -412,6 +419,64 @@ test('stopping or leaving halfway removes nothing more', { timeout: 60_000 }, as
   for (const f of [stop, away]) assert.deepEqual(f.sent, ['remove 111', 'take-off 222']);
 });
 
+test('after stopping, the list shows the real state by itself once the take-off has finished', {
+  timeout: 60_000,
+}, async (t) => {
+  const start = async () => {
+    const tee = liveItem('Tee', {
+      takeOff(item) {
+        Object.assign(item, { state: 'HELD_ACTIVATION_PENDING', takingOff: true });
+        return undefined;
+      },
+    });
+    const f = await productsPage(t, { 111: tee, 222: draftItem('Hoodie') }, {}, { clock: true });
+    await f.select('Tee');
+    await f.button.click();
+    const answered = f.page.waitForResponse((response) => response.request().method() === 'POST');
+    await confirm(f.page).click();
+    await answered;
+    await cancel(f.page, 'Stop').click();
+    await notice(f.page, 'warning').waitFor();
+    const row = f.page.locator('tbody tr').filter({ hasText: 'Tee' });
+    await row.getByText('Shopify: Draft', { exact: true }).waitFor();
+    /** Lets the time between two reads of the list pass, this many times. */
+    const wait = async (times: number) => {
+      for (let time = 0; time < times; time++) {
+        await f.page.clock.fastForward(5_000);
+        await f.page.waitForTimeout(50);
+      }
+    };
+    return { ...f, tee, row, wait };
+  };
+  const f = await start();
+  await f.wait(2);
+  await f.row.getByText('Shopify: Draft', { exact: true }).waitFor();
+  await f.checkbox('Tee').uncheck();
+  await f.checkbox('Hoodie').check();
+  finish(f.tee);
+  await f.wait(1);
+  await f.row.getByText('Shopify: Active', { exact: true }).waitFor();
+  assert.equal(await f.checkbox('Hoodie').isChecked(), true, 'the selection stays');
+  assert.equal(await notice(f.page, 'warning').count(), 1, 'and so does the explanation');
+  const reads = f.listReads();
+  await f.wait(3);
+  assert.equal(f.listReads(), reads, 'nothing is read any more');
+  await f.checkbox('Hoodie').uncheck();
+  await f.select('Tee');
+  await f.button.click();
+  await dialog(f.page).getByText(effect, { exact: true }).waitFor();
+  assert.equal(await dialog(f.page).getByText(live, { exact: true }).count(), 0);
+
+  // One that never finishes is not read for ever.
+  const g = await start();
+  const before = g.listReads();
+  await g.wait(45);
+  const after = g.listReads();
+  assert.ok(after > before + 5 && after <= before + 36, `${after - before} reads`);
+  await g.wait(5);
+  assert.equal(g.listReads(), after);
+});
+
 test('a take-off whose answer is lost is followed until the server can no longer be working on it', {
   timeout: 60_000,
 }, async (t) => {
@@ -525,7 +590,7 @@ test('while drafts are removed, nothing is said about products in the store', { 
   await f.select('Tee', 'Hoodie');
   await f.button.click();
   await confirm(f.page).click();
-  await progress(f.page).getByText(stay, { exact: true }).waitFor();
+  await progress(f.page).getByText(stayMany, { exact: true }).waitFor();
   answered.resolve();
   await notice(f.page, 'success').getByText('2 setups removed.', { exact: true }).waitFor();
 });
@@ -734,13 +799,16 @@ test('the editor takes a live product’s customization off and removes its setu
     const f = await fixture(t);
     const sent: string[] = [];
     const answered = Promise.withResolvers<void>();
+    let asked = false;
     let off = false;
     await f.page.route('**/api/admin/products/111/config', async (route) => {
       if (route.request().method() === 'GET') {
         const view = selectedConfigView(draft, '1', true, 'ACTIVE', off ? null : required(draft.selectedSetup));
         Object.assign(
           required(view.config).publication,
-          off ? { state: 'DRAFT', activeRevisionId: null } : { inEffect: true },
+          off
+            ? { state: 'DRAFT', activeRevisionId: null }
+            : { inEffect: true, ...(asked ? { state: 'HELD_ACTIVATION_PENDING', takingOff: true } : {}) },
         );
         return route.fulfill({ json: view });
       }
@@ -748,6 +816,7 @@ test('the editor takes a live product’s customization off and removes its setu
       if (action === 'prepare') return route.fallback();
       sent.push(action);
       if (action === 'remove') return route.fulfill({ json: { removed: true } });
+      asked = true;
       await answered.promise;
       off = true;
       return route.fulfill({ status: 202, json: { kind: 'accepted', state: 'ACTIVE', revisionId: 'revision-off' } });
@@ -760,6 +829,14 @@ test('the editor takes a live product’s customization off and removes its setu
     if (stop) {
       await cancel(f.page, 'Stop').click();
       await dialog(f.page).waitFor({ state: 'detached' });
+      const kept = f.page.getByText('Your setup is kept, so you can publish it again at any time.', { exact: true });
+      await kept.waitFor();
+      await f.page.setViewportSize({ width: 390, height: 844 });
+      assert.equal(await kept.isVisible(), true);
+      assert.equal(
+        await f.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
+        true,
+      );
     }
     answered.resolve();
     if (!stop) {

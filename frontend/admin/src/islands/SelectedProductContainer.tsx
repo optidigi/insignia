@@ -139,6 +139,8 @@ function SelectedProductContainer({
   const [continued, setContinued] = useState<'no' | 'sending' | 'sent'>('no');
   /** Taking customization off: the open question, the request this tab is sending, and `sent` once that ended. */
   const [takeOff, setTakeOff] = useState<'idle' | 'asking' | 'sending' | 'sent'>('idle');
+  /** The merchant stopped a removal, or it failed: a take-off that still runs no longer ends in one. */
+  const [removalEnded, setRemovalEnded] = useState(false);
   /** Publishes that went live after their own request ended without saying so; the editor confirms each. */
   const [publishedLater, setPublishedLater] = useState(0);
   // What the publish review was told about the wait; a status read may not know it yet.
@@ -762,7 +764,10 @@ function SelectedProductContainer({
             !!view.config &&
             (!!view.config.publication.inEffect || !isBlankSetup(view.config.draft)),
           live: !!view.config?.publication.inEffect,
-          recheckPublication: () => requestStatusCheck((count) => count + 1),
+          recheckPublication: () => {
+            setRemovalEnded(true);
+            requestStatusCheck((count) => count + 1);
+          },
           holdsFree: free.holdsFree,
           ...(freeTakenAhead
             ? {
@@ -1098,11 +1103,18 @@ function SelectedProductContainer({
           {notice && <s-banner tone={notice.tone}>{t(`editor:placementWorkflowPreview.${notice.key}`)}</s-banner>}
           {runsElsewhere && (
             <s-banner tone="info">
-              {t(
-                takeOff === 'sending' || takingOff
-                  ? 'editor:placementWorkflowPreview.takeOff.progress'
-                  : 'editor:placementWorkflowPreview.realPublicationProgress',
-              )}
+              <s-stack gap="small-200">
+                <s-paragraph>
+                  {t(
+                    takeOff === 'sending' || takingOff
+                      ? 'editor:placementWorkflowPreview.takeOff.progress'
+                      : 'editor:placementWorkflowPreview.realPublicationProgress',
+                  )}
+                </s-paragraph>
+                {takingOff && removalEnded && (
+                  <s-paragraph>{t('editor:placementWorkflowPreview.takeOff.setupKept')}</s-paragraph>
+                )}
+              </s-stack>
             </s-banner>
           )}
           {finished && <s-banner tone={finished.tone}>{t(`editor:placementWorkflowPreview.${finished.key}`)}</s-banner>}

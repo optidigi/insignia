@@ -20,6 +20,8 @@ export type ProductsEvent =
   | { type: 'search-typed'; value: string; request: number }
   | { type: 'read-started'; query: string; cursors: (string | null)[]; request: number }
   | { type: 'read-succeeded'; page: ProductPage; request: number }
+  /** The same rows, read again in the background. */
+  | { type: 'rows-refreshed'; page: ProductPage; request: number }
   | { type: 'read-failed'; denied: boolean; request: number }
   | { type: 'filter-changed'; value: ConfigurationFilter }
   | { type: 'selection-changed'; ids: string[] }
@@ -65,6 +67,14 @@ export function productsReducer(state: ProductsState, event: ProductsEvent): Pro
     case 'read-succeeded':
       return event.request === state.request && state.catalog.kind === 'loading'
         ? { ...state, catalog: { kind: 'ready', page: event.page } }
+        : state;
+    case 'rows-refreshed':
+      return event.request === state.request && state.catalog.kind === 'ready'
+        ? {
+            ...state,
+            catalog: { kind: 'ready', page: event.page },
+            selectedIds: state.selectedIds.filter((id) => event.page.products.some((item) => item.id === id)),
+          }
         : state;
     case 'read-failed':
       return event.request === state.request && state.catalog.kind === 'loading'

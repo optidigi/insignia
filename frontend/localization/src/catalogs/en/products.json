@@ -102,7 +102,8 @@
     "progress": "Removing the setup.",
     "progressMany": "Removing setup {{current}} of {{total}}: {{productName}}.",
     "takingOff": "Taking customization off. This can take a minute or two.",
-    "stay": "Keep this page open until it’s done. If you stop or leave, the remaining setups are kept.",
+    "stay": "Keep this page open until it’s done. If you stop or leave, the setup is kept.",
+    "stayMany": "Keep this page open until it’s done. If you stop or leave, the remaining setups are kept.",
     "stayLive": "The product being changed may be without customization by then, or stay unavailable in your store until you open it and continue.",
     "stop": "Stop",
     "removed_one": "{{count}} setup removed.",
@@ -114,7 +115,7 @@
       "publishing": "This product is still being published or was just published, so nothing was changed. Open it to see its status, then try again.",
       "notStarted": "You stopped before this product, so nothing was changed.",
       "stillLive": "Customization couldn’t be taken off. The product is still published and its setup is kept. You can try again.",
-      "stopped": "Customization is still being taken off, and the setup is kept. To remove it too, try again in a few minutes.",
+      "stopped": "Customization is still being taken off, and the setup is kept. To remove it too, try again in a moment.",
       "unfinished": "Taking customization off didn’t finish. The setup is kept, but the product may be unavailable in your store. Open it to see what to do.",
       "kept": "Customization is off, so customers can buy the product normally. The setup couldn’t be removed and is kept. Try again.",
       "changed": "This setup was changed in the meantime, so it wasn’t removed. Check it, then try again."

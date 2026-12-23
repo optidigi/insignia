@@ -125,7 +125,7 @@ export default function RemoveSetupDialog({
               </s-paragraph>
               {(many || live > 0) && (
                 <s-paragraph>
-                  {t('products:removeSetup.stay')}
+                  {t(many ? 'products:removeSetup.stayMany' : 'products:removeSetup.stay')}
                   {live > 0 && ` ${t('products:removeSetup.stayLive')}`}
                 </s-paragraph>
               )}
