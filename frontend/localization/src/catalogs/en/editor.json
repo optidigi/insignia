@@ -1101,6 +1101,7 @@
       "logoLaterPlanRequired": "Orders without artwork need Insignia Pro. Turn off ‘Allow orders without artwork’ for this product, or upgrade in Billing, then publish again.",
       "freeProductTaken": "Free covers customization for one product, and that is now “{{productName}}”. To publish this product, choose it for Free or upgrade in Billing.",
       "freeProductTakenUnnamed": "Free covers customization for one product, and that is now another product. To publish this product, choose it for Free or upgrade in Billing.",
+      "freeProductNoneChosen": "Free covers customization for one product, and you haven’t chosen it yet. To publish this product, choose it for Free or upgrade in Billing.",
       "chooseFreeProduct": "Choose this product for Free",
       "chooseFreeProductConsequence": "If “{{productName}}” still has customization on, customers can’t buy it until you choose it for Free again or upgrade your plan.",
       "chooseFreeProductConsequenceUnnamed": "If the product now chosen for Free still has customization on, customers can’t buy it until you choose it again or upgrade your plan.",

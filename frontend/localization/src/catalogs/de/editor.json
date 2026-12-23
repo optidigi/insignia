@@ -1101,6 +1101,7 @@
       "logoLaterPlanRequired": "Bestellungen ohne Motiv erfordern Insignia Pro. Deaktivieren Sie „Bestellungen ohne Motiv erlauben“ für dieses Produkt oder wechseln Sie unter Abrechnung zu Insignia Pro und veröffentlichen Sie dann erneut.",
       "freeProductTaken": "Mit Free kann ein Produkt personalisierbar sein; das ist derzeit „{{productName}}“. Um dieses Produkt zu veröffentlichen, wählen Sie es für Free aus oder führen Sie unter Abrechnung ein Upgrade durch.",
       "freeProductTakenUnnamed": "Mit Free kann ein Produkt personalisierbar sein; das ist derzeit ein anderes Produkt. Um dieses Produkt zu veröffentlichen, wählen Sie es für Free aus oder führen Sie unter Abrechnung ein Upgrade durch.",
+      "freeProductNoneChosen": "Mit Free kann ein Produkt personalisierbar sein; Sie haben es noch nicht ausgewählt. Um dieses Produkt zu veröffentlichen, wählen Sie es für Free aus oder führen Sie unter Abrechnung ein Upgrade durch.",
       "chooseFreeProduct": "Dieses Produkt für Free auswählen",
       "chooseFreeProductConsequence": "Wenn die Personalisierung für „{{productName}}“ noch eingeschaltet ist, kann die Kundschaft es nicht kaufen, bis Sie es wieder für Free auswählen oder ein Tarif-Upgrade durchführen.",
       "chooseFreeProductConsequenceUnnamed": "Wenn die Personalisierung für das derzeit für Free ausgewählte Produkt noch eingeschaltet ist, kann die Kundschaft es nicht kaufen, bis Sie es wieder auswählen oder ein Tarif-Upgrade durchführen.",

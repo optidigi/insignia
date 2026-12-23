@@ -424,6 +424,8 @@ test('Free: a choice from the publish dialog that is refused says why, and cance
   await refusal.getByText('Only the store owner can choose the Free product.', { exact: true }).waitFor();
 });
 
+const noneChosenText =
+  'Free covers customization for one product, and you haven’t chosen it yet. To publish this product, choose it for Free or upgrade in Billing.';
 test('Free: with no product chosen yet, the publish dialog and the confirmation speak of no holder', {
   timeout: 45000,
 }, async (t) => {
@@ -436,7 +438,7 @@ test('Free: with no product chosen yet, the publish dialog and the confirmation 
         : { status: 403, json: { error: 'Store owner access required', code: 'STORE_OWNER_REQUIRED' } },
     null,
   );
-  await review.getByText(notChosenText, { exact: true }).waitFor();
+  await review.getByText(noneChosenText, { exact: true }).waitFor();
   const publish = review.locator('s-button[slot="primary-action"]');
   assert.equal(await publish.evaluate((button: HTMLElementTagNameMap['s-button']) => button.disabled), true);
   await review.getByRole('button', { name: 'Choose this product for Free', exact: true }).click();
@@ -446,7 +448,7 @@ test('Free: with no product chosen yet, the publish dialog and the confirmation 
   assert.equal(await dialog(f.page).getByText('still has customization on', { exact: false }).count(), 0);
   await confirm.click();
   // The refusal's banner names no holder either.
-  const refusal = f.page.locator('s-banner[tone="critical"]').filter({ hasText: notChosenText });
+  const refusal = f.page.locator('s-banner[tone="critical"]').filter({ hasText: noneChosenText });
   await refusal.getByText('Only the store owner can choose the Free product.', { exact: true }).waitFor();
   assert.equal(await f.page.getByText('that is now another product', { exact: false }).count(), 0);
   owner = true;

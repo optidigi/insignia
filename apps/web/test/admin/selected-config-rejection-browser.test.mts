@@ -396,8 +396,8 @@ const takenText = (name: string) =>
 const freeTakenText = takenText('Team hoodie');
 const unnamedTakenText =
   'Free covers customization for one product, and that is now another product. To publish this product, choose it for Free or upgrade in Billing.';
-const notChosenText =
-  'This product isn’t your Free product, so customers can’t buy it. To sell it, choose it for Free or upgrade your plan.';
+const noneChosenText =
+  'Free covers customization for one product, and you haven’t chosen it yet. To publish this product, choose it for Free or upgrade in Billing.';
 const chosenText = 'This product is now your Free product. You can publish it.';
 const chooseForFree = (page: Page) => page.getByRole('button', { name: 'Choose this product for Free', exact: true });
 const freeDialog = (page: Page) =>
@@ -529,7 +529,7 @@ test('Free: a publish request refused for the Free product says that no product 
   await f.open();
   await editName(f.page, 'Refused by the publish request');
   await confirmPublish(f.page);
-  await f.page.getByText(notChosenText, { exact: false }).first().waitFor();
+  await f.page.getByText(noneChosenText, { exact: false }).first().waitFor();
   assert.equal(await f.page.getByText('Your Insignia plan doesn’t include', { exact: false }).count(), 0);
   // Billing says nothing is chosen yet, so the confirmation names no product that will stop.
   await chooseForFree(f.page).click();

@@ -559,7 +559,7 @@ function SelectedProductContainer({
   /** Free is also refused while no product is chosen yet and others are published: then nobody holds it. */
   const freeRefusalText =
     free.noneChosen && !freeProductTitle
-      ? t('editor:placementWorkflowPreview.configRejection.freeProductNotChosen')
+      ? t('editor:placementWorkflowPreview.configRejection.freeProductNoneChosen')
       : freeProductTakenText(t, freeProductTitle);
   /** The same refusal, known before a publish: from the editor read, or from Billing while that read judged no
    * publishable draft. */

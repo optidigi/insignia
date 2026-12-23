@@ -590,7 +590,7 @@ product while the reservation is held is refused with its own reason (`FREE_PROD
 generic plan refusal. The editor names the product holding it when Shopify returns its title, and
 offers to choose this product for Free or to see plans in Billing. When the editor already knows this,
 the publish dialog says it instead of asking to publish, with the same two ways out. While no product is
-chosen yet, the refusal says only that this product isn't the Free product, and the confirmation names no
+chosen yet, the refusal says that none is chosen, and the confirmation names no
 product as stopping. Choosing asks for confirmation
 first, saying customers can't buy the holding product until it is chosen again or the plan is upgraded:
 its native purchase buttons stay hidden and checkout still needs a signature. While the current plan is Free,

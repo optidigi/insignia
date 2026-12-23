@@ -836,6 +836,7 @@ export const adminParameterContracts = {
   'editor:placementWorkflowPreview.configRejection.freeProductChanged': {},
   'editor:placementWorkflowPreview.configRejection.freeProductChosen': {},
   'editor:placementWorkflowPreview.configRejection.freeProductChosenLive': {},
+  'editor:placementWorkflowPreview.configRejection.freeProductNoneChosen': {},
   'editor:placementWorkflowPreview.configRejection.freeProductNotChosen': {},
   'editor:placementWorkflowPreview.configRejection.freeProductTaken': { productName: 'string' },
   'editor:placementWorkflowPreview.configRejection.freeProductTakenUnnamed': {},
