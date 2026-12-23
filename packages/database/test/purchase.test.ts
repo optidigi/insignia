@@ -1379,7 +1379,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       });
 
     // The same exceptions on an order that carries Insignia markers are recorded for review.
-    for (const exception of ['UNSUPPORTED_ORDER_EDIT', 'INVALID_PAYMENT_TIME']) {
+    for (const exception of ['UNSUPPORTED_ORDER_EDIT', 'ORDER_LINE_MISMATCH']) {
       const order = await ordinaryOrder(undefined, marker);
       const recorded = requirePurchase(await repo.reconcile({ order, bindings: [], exception, firstPaidAt: null }));
       expect(recorded.observations[0]?.exception, exception).toBe(exception);
@@ -2010,8 +2010,81 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     expect(await listed()).toEqual([0, 1]);
     await observe(3, null, 'UNSUPPORTED_ORDER_EDIT');
     expect(await listed()).toEqual([1, 0]);
+    await observe(4, null, 'INVALID_PAYMENT_TIME');
+    expect(await listed(), 'an older payment verdict is no review').toEqual([0, 1]);
   });
-  it('keeps an earlier installation’s binding when a reinstall re-reads the order, but still flags edits, lost markers, payment errors and unbound orders (#818)', async () => {
+  /** One bound order whose customer still owes the logo, read once a day from 14 October on. */
+  async function awaitingLogo() {
+    const { input } = await bound(),
+      repo = createPurchaseRepository(db);
+    let day = 14;
+    const read = async (financialStatus: string, firstPaidAt: string | null, exception: string | null = null) => {
+      const at = `2026-10-${day++}T10:00:00.000Z`;
+      const purchase = requirePurchase(
+        await repo.reconcile({
+          ...input,
+          exception,
+          firstPaidAt,
+          order: { ...input.order, financialStatus, updatedAt: at, observedAt: at },
+        }),
+      );
+      const emails =
+        await sql`SELECT 1 FROM customer_artwork_notifications WHERE purchase_id=${purchase.purchaseId}::uuid`.execute(
+          db,
+        );
+      return {
+        exception: purchase.observations[0]?.exception,
+        firstPaidAt: purchase.firstPaidAt,
+        emails: emails.rows.length,
+      };
+    };
+    return read;
+  }
+  it('plans one missing-logo email when an order is first read as paid, however often it is read again', async () => {
+    const paidAt = '2026-10-13T10:00:00.000Z';
+    const later = '2026-10-16T10:00:00.000Z';
+    const once = { exception: null, firstPaidAt: paidAt, emails: 1 };
+    const none = { firstPaidAt: null, emails: 0 };
+    const atOnce = await awaitingLogo();
+    expect(await atOnce('PAID', paidAt)).toEqual(once);
+    expect(await atOnce('PAID', later)).toEqual(once);
+    expect(await atOnce('REFUNDED', null)).toEqual(once);
+
+    // An odd payment on an order not paid yet, as once stored, takes nothing from its later payment.
+    const byParts = await awaitingLogo();
+    expect(await byParts('PARTIALLY_PAID', null, 'INVALID_PAYMENT_TIME')).toEqual({ exception: null, ...none });
+    expect(await byParts('PAID', paidAt)).toEqual(once);
+    expect(await byParts('PAID', later)).toEqual(once);
+
+    // Nor does a read of the paid order that could not verify it.
+    const refused = await awaitingLogo();
+    const code = 'CHECKOUT_ENFORCEMENT_UNVERIFIED';
+    expect(await refused('PAID', paidAt, code)).toEqual({ exception: code, ...none });
+    expect(await refused('PAID', paidAt)).toEqual(once);
+    expect(await refused('PAID', later)).toEqual(once);
+  });
+  it('opens an order flagged for its payments before without a review, and never emails its customer late', async () => {
+    const clean = { exception: null, firstPaidAt: null, emails: 0 };
+    for (const stored of [
+      // A free order without payments had no paid time and no verdict either.
+      null,
+      'PAYMENT_TIME_UNAVAILABLE',
+      'PAYMENT_SEQUENCE_AMBIGUOUS',
+      'INVALID_PAYMENT_FACT',
+      'INVALID_PAYMENT_TIME',
+      'PAYMENT_HISTORY_INCOMPLETE',
+      'PAYMENT_FACT_UNVERIFIED',
+      'INVALID_PROVIDER_MONEY',
+    ]) {
+      const read = await awaitingLogo();
+      expect(await read('PAID', null, stored), `${stored}`).toEqual(clean);
+      expect(await read('PAID', '2026-10-13T10:00:00.000Z'), `${stored}, changed in Shopify`).toEqual(clean);
+      expect(await read('PAID', '2026-10-13T10:00:00.000Z'), `${stored}, changed again`).toEqual(clean);
+    }
+    const read = await awaitingLogo();
+    expect(await read('PAID', null, 'INVALID_PROVIDER_TIME')).toEqual({ ...clean, exception: 'INVALID_PROVIDER_TIME' });
+  });
+  it('keeps an earlier installation’s binding when a reinstall re-reads the order, but still flags edits, lost markers and unbound orders (#818)', async () => {
     const { input, fixture } = await bound(),
       repo = createPurchaseRepository(db);
     // Generation 1 was active when these orders were created and bound them.
@@ -2019,12 +2092,13 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       db,
     );
     const number = input.order.orderId.split('/').at(-1);
-    const orders = ['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((prefix) => ({
+    const orders = ['1', '2', '3', '4', '5', '6', '7', '8'].map((prefix) => ({
       ...input,
       order: { ...input.order, orderId: `gid://shopify/Order/${prefix}${number}` },
     }));
-    const [clean, payment, edited, stripped, refunded, erased, unbound, sameGeneration, otherCode] = orders as [
-      PurchaseObservation,
+    // Not paid yet when generation 1 last read them.
+    for (const { order } of orders) order.financialStatus = 'PENDING';
+    const [clean, edited, stripped, refunded, erased, unbound, sameGeneration, otherCode] = orders as [
       PurchaseObservation,
       PurchaseObservation,
       PurchaseObservation,
@@ -2035,7 +2109,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       PurchaseObservation,
     ];
     const original = new Map<string, Awaited<ReturnType<typeof requirePurchase>>>();
-    for (const observation of [clean, payment, edited, stripped, refunded, erased, sameGeneration, otherCode])
+    for (const observation of [clean, edited, stripped, refunded, erased, sameGeneration, otherCode])
       original.set(observation.order.orderId, requirePurchase(await repo.reconcile(observation)));
     for (const purchase of original.values()) {
       expect(purchase.bindings).toHaveLength(1);
@@ -2048,7 +2122,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         ...sameGeneration,
         bindings: [],
         exception: 'CHECKOUT_ENFORCEMENT_UNVERIFIED',
-        paymentException: null,
         firstPaidAt: '2026-10-13T10:00:00.000Z',
         order: {
           ...sameGeneration.order,
@@ -2070,7 +2143,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         ...observation,
         bindings: [],
         exception: 'CHECKOUT_ENFORCEMENT_UNVERIFIED',
-        paymentException: null,
         firstPaidAt: null,
         ...change,
         order: {
@@ -2107,10 +2179,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     });
     expect(origin.observations[0]?.exception).toBe('CHECKOUT_ORIGIN_UNVERIFIED');
     expect(origin.firstPaidAt).toBeNull();
-
-    const unpaid = await kept(payment, { paymentException: 'PAYMENT_TIME_UNAVAILABLE' });
-    expect(unpaid.observations[0]?.exception).toBe('PAYMENT_TIME_UNAVAILABLE');
-    expect(unpaid.firstPaidAt).toBeNull();
 
     const changed = await kept(edited, {
       order: {
@@ -2665,8 +2733,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       ...toRecord,
       'select purchase_bindings',
       'select purchase_lines',
+      'select purchase_observations',
       'insert purchase_observations',
-      'insert purchase_paid_facts',
       'select purchase_refund_facts',
       'commit',
       ...READ_BACK,
@@ -2714,7 +2782,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       'rollback',
     ]);
   });
-  it('ranks the recorded exception: changed merchandise, then lost markers, then verification, then payment', async () => {
+  it('ranks the recorded exception: changed merchandise, then lost markers, then verification', async () => {
     const { input } = await bound(),
       repo = createPurchaseRepository(db);
     const first = requirePurchase(await repo.reconcile(input));
@@ -2727,12 +2795,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       ['unchanged', {}, null],
       ['unchanged, without a binding this time', { bindings: [] }, null],
       ['verification refused', { bindings: [], exception: 'REFUSED' }, 'REFUSED'],
-      [
-        'verification and payment refused',
-        { bindings: [], exception: 'REFUSED', paymentException: 'UNPAID' },
-        'REFUSED',
-      ],
-      ['payment refused', { paymentException: 'UNPAID' }, 'UNPAID'],
       ['total changed', { exception: 'REFUSED', order: { totalPriceMinor: '1' } }, 'UNSUPPORTED_ORDER_EDIT'],
       ['currency changed', { order: { currency: 'USD' } }, 'UNSUPPORTED_ORDER_EDIT'],
       ['markers lost', { bindings: [], order: { lines: unmarked } }, 'CUSTOMIZATION_MARKERS_MISSING'],
