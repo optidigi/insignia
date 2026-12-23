@@ -108,8 +108,12 @@ async function takeOff(product: SetupToRemove, signal: AbortSignal, started: () 
   }
 }
 
-/** Null when the setup is gone; otherwise the server refused and changed nothing. */
-async function remove({ id, draftVersion }: SetupToRemove): Promise<'publishing' | 'changed' | null> {
+/** Null when the setup is gone; otherwise the server refused and changed nothing. Stopping ends the waiting for a busy
+ * Shopify, so nothing is removed after it that wasn't already asked for. */
+async function remove(
+  { id, draftVersion }: SetupToRemove,
+  signal: AbortSignal,
+): Promise<'publishing' | 'changed' | null> {
   const path = `/api/admin/products/${productNumber(id)}/config`;
   const key = crypto.randomUUID();
   const send = () =>
@@ -121,6 +125,8 @@ async function remove({ id, draftVersion }: SetupToRemove): Promise<'publishing'
         body: JSON.stringify({ action: 'remove', draftVersion }),
       },
       true,
+      undefined,
+      signal,
     );
   let unanswered = false;
   try {
@@ -163,7 +169,7 @@ async function removeOne(product: SetupToRemove, signal: AbortSignal, takingOff:
       if (problem) return problem;
       off = true;
     }
-    const refused = await remove(product);
+    const refused = await remove(product, signal);
     return refused && { problem: refused, off };
   } catch (error) {
     return { problem: off ? 'kept' : isShopifyBusy(error) ? 'busy' : 'failed' };

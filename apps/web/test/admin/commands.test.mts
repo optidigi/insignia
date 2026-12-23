@@ -1155,6 +1155,19 @@ test('BUSY promises that nothing happened: only authentication answers it for a 
     });
     assert.deepEqual(await send(unauthenticated.services), [409, 'BUSY'], body.action);
     assert.deepEqual(unauthenticated.calls, []);
+    if (body.action === 'publish' || body.action === 'take-off') {
+      // These two confirm the same person once more, just before they start.
+      let checks = 0;
+      const unconfirmed = deps({
+        authenticate: async () => {
+          if (++checks > 1) throw new AdminAuthenticationBusyError();
+          return identity;
+        },
+      });
+      assert.deepEqual(await send(unconfirmed.services), [409, 'BUSY'], body.action);
+      assert.equal(checks, 2);
+      assert.deepEqual(unconfirmed.calls, []);
+    }
     const started = deps({ configs: { create: refuse, save: refuse, publish: refuse } });
     assert.deepEqual(await send(started.services), [503, undefined], body.action);
   }

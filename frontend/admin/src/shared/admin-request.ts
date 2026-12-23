@@ -139,13 +139,15 @@ function pause(ms: number, caller?: AbortSignal | null): Promise<void> {
 /**
  * Sends a request with a verified session. BUSY means that nothing happened (`busyWithoutEffect` on the server), so the
  * same request is sent again, at most twice; any other failure is the caller's. Aborting `init.signal` or leaving the
- * page ends the waiting. `resendValidityMs`: a resent publish's required session-token validity (#468).
+ * page ends the waiting; `stopRepeating` does that too, but never cancels a request that was already sent.
+ * `resendValidityMs`: a resent publish's required session-token validity (#468).
  */
 export async function authenticatedJson<T>(
   path: string,
   init: RequestInit = {},
   forceFresh = false,
   resendValidityMs?: number,
+  stopRepeating?: AbortSignal,
 ): Promise<T> {
   const departed = departures;
   for (let attempt = 0; ; attempt++) {
@@ -155,9 +157,12 @@ export async function authenticatedJson<T>(
       const wait = BUSY_WAITS_MS[attempt];
       if (!isShopifyBusy(error) || wait === undefined || !repeatsWhileBusy(path, init) || init.signal?.aborted)
         throw error;
-      await pause(wait, init.signal);
+      if (stopRepeating?.aborted) throw error;
+      await pause(wait, stopRepeating ?? init.signal).catch((reason) => {
+        throw stopRepeating ? error : reason;
+      });
       await holdWhileLeaving(init.signal);
-      if (departed !== departures) throw error;
+      if (departed !== departures || stopRepeating?.aborted) throw error;
     }
   }
 }

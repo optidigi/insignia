@@ -421,6 +421,28 @@ test('stopping or leaving halfway removes nothing more', { timeout: 60_000 }, as
   for (const f of [stop, away]) assert.deepEqual(f.sent, ['remove 111', 'take-off 222']);
 });
 
+test('stopping while Shopify is busy removes nothing, not even after the wait', { timeout: 60_000 }, async (t) => {
+  const f = await productsPage(t, {
+    111: draftItem('Tee', { remove: () => ({ status: 409, json: { error: 'Shopify is busy', code: 'BUSY' } }) }),
+  });
+  await f.page.clock.install();
+  await f.select('Tee');
+  await f.button.click();
+  const busy = f.page.waitForEvent('requestfinished', (request) => request.postData()?.includes('remove') === true);
+  await confirm(f.page).click();
+  await busy;
+  await cancel(f.page, 'Stop').click();
+  const said = notice(f.page, 'warning');
+  await said.waitFor();
+  assert.equal(
+    await reason(said, 'Tee'),
+    'Shopify is busy right now, so nothing was changed. Wait a few seconds and try again.',
+  );
+  await f.page.clock.runFor(10_000);
+  await f.page.waitForTimeout(200);
+  assert.deepEqual(f.sent, ['remove 111']);
+});
+
 test('after stopping, the list shows the real state by itself once the take-off has finished', {
   timeout: 60_000,
 }, async (t) => {
