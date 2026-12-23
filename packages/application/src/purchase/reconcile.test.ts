@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { required } from '../../test/fixture-assertions.js';
 import { signedOrderFixture } from '../../test/signed-order-fixture.js';
-import type { VerifiedOrder } from './model.js';
+import type { PurchaseObservation, VerifiedOrder } from './model.js';
 import { firstPaidTime, reconcilePurchase } from './reconcile.js';
 
 function fixture() {
@@ -305,9 +305,9 @@ describe('verified purchase reconciliation', () => {
     const { order, ports } = fixture();
     order.transactions = transactions;
     await reconcilePurchase({ shopId: 'shop', installationGeneration: '1', orderId: order.orderId }, ports);
-    const observation = vi.mocked(ports.store.reconcile).mock.calls[0]?.[0];
+    const observation = ports.store.reconcile.mock.calls[0]?.[0] as PurchaseObservation;
     expect(observation).toMatchObject({ exception: null, bindings: [expect.anything()] });
-    expect(Date.parse(observation?.firstPaidAt ?? '')).toBe(
+    expect(Date.parse(observation.firstPaidAt ?? '')).toBe(
       Date.parse(expected === 'observedAt' ? order.observedAt : expected),
     );
   });
