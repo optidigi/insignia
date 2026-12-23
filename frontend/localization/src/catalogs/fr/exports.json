@@ -142,7 +142,6 @@
       "returnedOrderUnverified": "Impossible de vérifier la commande reçue.",
       "batchFull": "Ce lot est complet. Préparez cette commande séparément.",
       "orderExceedsBatch": "Cette commande dépasse la taille restante du lot. Préparez-la séparément.",
-      "batchExpiredDuringPreparation": "L’accès au visuel a expiré pendant la préparation du lot. Préparez moins de commandes à la fois.",
       "noReadyOrders": "Aucune commande ne dispose d’une fiche de production.",
       "artworkExpired": "L’accès au visuel a expiré. Préparez de nouveau les fiches.",
       "orderChangedSupplied": "La commande {{orderName}} a changé. Préparez de nouveau les fiches avant de les télécharger.",

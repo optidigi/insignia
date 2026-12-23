@@ -95,7 +95,7 @@ export async function prepareProductionBatch(
           localization,
         );
         signal.throwIfAborted();
-        const size = sheet.pages.reduce((sum, page) => sum + page.png.byteLength, 0);
+        const size = sheet.pages.reduce((sum, page) => sum + page.png.size, 0);
         if (pages + sheet.pages.length > 200 || bytes + size > 64 * 1024 * 1024)
           throw new ProductionSheetError('orderExceedsBatch', adminMessage('exports:batch.errors.orderExceedsBatch'));
         pages += sheet.pages.length;
@@ -130,10 +130,7 @@ export async function prepareProductionBatch(
       ...entries.flatMap((entry) => (entry.status === 'ready' ? [entry.sheet.expiresAt] : [])),
     );
     if (Date.now() >= expiresAt)
-      throw new ProductionSheetError(
-        'batchExpiredDuringPreparation',
-        adminMessage('exports:batch.errors.batchExpiredDuringPreparation'),
-      );
+      throw new ProductionSheetError('artworkExpired', adminMessage('exports:batch.errors.artworkExpired'));
     const count = formatExactCount(
       BigInt(entries.filter((entry) => entry.status === 'ready').length),
       localization.formatLocale,

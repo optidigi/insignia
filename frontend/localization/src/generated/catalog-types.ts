@@ -1353,7 +1353,6 @@ export interface AdminMessageTable {
   'exports:batch.downloadPdf': object;
   'exports:batch.downloadSelected': { formattedReadyCount: string; formattedTotalCount: string };
   'exports:batch.errors.artworkExpired': object;
-  'exports:batch.errors.batchExpiredDuringPreparation': object;
   'exports:batch.errors.batchFull': object;
   'exports:batch.errors.downloadUnavailable': object;
   'exports:batch.errors.noReadyOrders': object;
