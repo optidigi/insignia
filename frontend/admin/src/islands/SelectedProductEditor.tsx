@@ -104,7 +104,6 @@ import {
 import { hostToast } from '../shared/host-toast.ts';
 import { leavePage } from '../shared/leave-page.ts';
 import { logoLaterSetting } from '../shared/plan-features.js';
-import { productNumber } from '../shared/product-number.ts';
 import { productsReturnPath } from '../shared/products-return-path.ts';
 import { goToControl, scrollInPage } from '../shared/scroll-in-page.ts';
 
@@ -167,8 +166,12 @@ export interface ProductEditorAdapter {
   /** Asks the merchant to take customization off the published product; absent without edit rights or while there is
    * nothing to take off. */
   takeOff?(): void;
-  /** The product has a saved setup that can be removed: with edit rights, and only while it isn't live. */
+  /** The product has a setup that this merchant may remove. */
   removable?: boolean;
+  /** Its customization is in effect in the store, so removing the setup takes that off first. */
+  live?: boolean;
+  /** Reads the publication again, after something else changed it. */
+  recheckPublication?(): void;
   /** This is the Free plan's chosen product. */
   holdsFree?: boolean;
   /** Another product holds the Free plan, so publishing this one is refused. */
@@ -2016,11 +2019,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                   : 'editor:placementWorkflowPreview.copySetupToProducts',
               )}
             </s-button>
-            {adapter.setupCopyUpgrade && (
-              <s-button href="/admin/settings/billing">
-                {translateUi('editor:placementWorkflowPreview.seePlansInBilling')}
-              </s-button>
-            )}
             {adapter.takeOff && (
               <s-button
                 tone="critical"
@@ -2033,7 +2031,12 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             {adapter.removable && (
               <s-button
                 tone="critical"
-                disabled={!!adapter.publicationBlocked || writeBusy || adapter.pending()}
+                disabled={
+                  !!adapter.publicationBlocked ||
+                  (adapter.live && !!adapter.publicationWait) ||
+                  writeBusy ||
+                  adapter.pending()
+                }
                 onClick={() => setRemovingSetup(true)}
               >
                 {translateUi('products:removeSetup.action')}
@@ -3443,11 +3446,11 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       )}
       {removingSetup && (
         <RemoveSetupDialog
-          productNumber={productNumber(product.id) ?? ''}
-          productName={product.title}
-          holdsFree={!!adapter.holdsFree}
+          products={[{ id: product.id, title: product.title, live: !!adapter.live }]}
+          freeProduct={adapter.holdsFree ? product.title : undefined}
           onClose={() => setRemovingSetup(false)}
-          onRemoved={() =>
+          onFinished={(notRemoved) => {
+            if (notRemoved.length) return adapter.recheckPublication?.();
             void leavePage({
               href: returnTo,
               saveBarId: productSaveBarId,
@@ -3455,8 +3458,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
               disarm: () => {
                 dirtyRef.current = false;
               },
-            })
-          }
+            });
+          }}
         />
       )}
       {discarding && (

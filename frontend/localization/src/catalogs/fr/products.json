@@ -91,10 +91,37 @@
   "removeSetup": {
     "action": "Supprimer la configuration",
     "heading": "Supprimer la configuration de {{productName}} ?",
+    "headingMany_one": "Supprimer la configuration de {{count}} produit ?",
+    "headingMany_many": "Supprimer la configuration de {{count}} produits ?",
+    "headingMany_other": "Supprimer la configuration de {{count}} produits ?",
+    "live": "Ce produit est en ligne : la personnalisation est donc d’abord désactivée. Les clients pourront ensuite l’acheter normalement, sans personnalisation. Pendant la modification, personne ne peut le commander durant un court instant.",
+    "liveMany_one": "{{count}} de ces {{total}} produits est en ligne : sa personnalisation est donc d’abord désactivée. Les clients pourront ensuite l’acheter normalement, sans personnalisation. Pendant la modification, personne ne peut le commander durant un court instant.",
+    "liveMany_many": "{{count}} de ces {{total}} produits sont en ligne : leur personnalisation est donc d’abord désactivée. Les clients pourront ensuite les acheter normalement, sans personnalisation. Pendant la modification d’un produit, personne ne peut le commander durant un court instant.",
+    "liveMany_other": "{{count}} de ces {{total}} produits sont en ligne : leur personnalisation est donc d’abord désactivée. Les clients pourront ensuite les acheter normalement, sans personnalisation. Pendant la modification d’un produit, personne ne peut le commander durant un court instant.",
     "effect": "Ses vues, emplacements, prix et photos importées sont supprimés. Cette action est irréversible. Le produit reste dans Shopify.",
+    "effectMany": "Leurs vues, emplacements, prix et photos importées sont supprimés. Cette action est irréversible. Les produits restent dans Shopify.",
     "orders": "Les commandes déjà reçues conservent leur visuel, leur fiche de production et leurs téléchargements.",
-    "live": "La personnalisation de ce produit est active ou en cours de publication. Désactivez d’abord la personnalisation, puis supprimez la configuration.",
-    "openProduct": "Ouvrir le produit",
-    "failed": "La configuration n’a pas pu être supprimée. Réessayez."
+    "carts": "Les articles personnalisés déjà dans un panier peuvent encore être commandés pendant deux jours au maximum.",
+    "freeProduct": "{{productName}} reste votre produit Free jusqu’à ce que vous en choisissiez un autre.",
+    "progress": "Suppression de la configuration en cours.",
+    "progressMany": "Suppression de la configuration {{current}} sur {{total}} : {{productName}}.",
+    "takingOff": "Désactivation de la personnalisation en cours. Cela peut prendre une à deux minutes.",
+    "stay": "Gardez cette page ouverte jusqu’à la fin. Si vous arrêtez ou quittez la page, les configurations pas encore supprimées sont conservées, mais la personnalisation est peut-être déjà désactivée.",
+    "stop": "Arrêter",
+    "removed_one": "{{count}} configuration supprimée.",
+    "removed_many": "{{count}} configurations supprimées.",
+    "removed_other": "{{count}} configurations supprimées.",
+    "notRemoved_one": "{{count}} configuration non supprimée :",
+    "notRemoved_many": "{{count}} configurations non supprimées :",
+    "notRemoved_other": "{{count}} configurations non supprimées :",
+    "failed": "La configuration n’a pas pu être supprimée. Réessayez.",
+    "problems": {
+      "publishing": "Ce produit est encore en cours de publication ou vient d’être publié : rien n’a été modifié. Ouvrez-le pour voir son statut, puis réessayez.",
+      "notStarted": "Vous avez arrêté avant ce produit : rien n’a été modifié.",
+      "stillLive": "La personnalisation n’a pas pu être désactivée. Le produit est toujours publié et sa configuration est conservée. Vous pouvez réessayer.",
+      "stopped": "La désactivation de la personnalisation est encore en cours et la configuration est conservée. Pour la supprimer aussi, réessayez dans quelques minutes.",
+      "unfinished": "La désactivation de la personnalisation n’a pas abouti. La configuration est conservée, mais le produit est peut-être indisponible dans votre boutique. Ouvrez-le pour voir quoi faire.",
+      "kept": "La personnalisation est désactivée : les clients peuvent acheter le produit normalement. La configuration n’a pas pu être supprimée et est conservée. Réessayez."
+    }
   }
 }

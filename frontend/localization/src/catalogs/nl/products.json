@@ -89,10 +89,33 @@
   "removeSetup": {
     "action": "Configuratie verwijderen",
     "heading": "Configuratie van {{productName}} verwijderen?",
+    "headingMany_one": "Configuratie van {{count}} product verwijderen?",
+    "headingMany_other": "Configuratie van {{count}} producten verwijderen?",
+    "live": "Dit product staat live, dus de personalisatie wordt eerst uitgeschakeld. Klanten kunnen het daarna gewoon kopen, zonder personalisatie. Terwijl Insignia dit aanpast, kan niemand het even bestellen.",
+    "liveMany_one": "{{count}} van deze {{total}} producten staat live, dus daarvan wordt de personalisatie eerst uitgeschakeld. Klanten kunnen het daarna gewoon kopen, zonder personalisatie. Terwijl Insignia dit aanpast, kan niemand het even bestellen.",
+    "liveMany_other": "{{count}} van deze {{total}} producten staan live, dus daarvan wordt de personalisatie eerst uitgeschakeld. Klanten kunnen ze daarna gewoon kopen, zonder personalisatie. Terwijl Insignia een product aanpast, kan niemand het even bestellen.",
     "effect": "De aanzichten, decoratieplekken, prijzen en geüploade foto’s worden verwijderd. Je kunt dit niet ongedaan maken. Het product blijft in Shopify staan.",
+    "effectMany": "De aanzichten, decoratieplekken, prijzen en geüploade foto’s worden verwijderd. Je kunt dit niet ongedaan maken. De producten blijven in Shopify staan.",
     "orders": "Bestellingen die je al hebt ontvangen, houden hun ontwerp, productieblad en downloads.",
-    "live": "De personalisatie van dit product staat aan of wordt nog gepubliceerd. Schakel eerst de personalisatie uit en verwijder daarna de configuratie.",
-    "openProduct": "Product openen",
-    "failed": "De configuratie kon niet worden verwijderd. Probeer het opnieuw."
+    "carts": "Gepersonaliseerde artikelen die al in een winkelwagen zitten, kunnen nog maximaal twee dagen worden besteld.",
+    "freeProduct": "{{productName}} blijft je product voor Free totdat je een ander product kiest.",
+    "progress": "De configuratie wordt verwijderd.",
+    "progressMany": "Configuratie {{current}} van {{total}} wordt verwijderd: {{productName}}.",
+    "takingOff": "Personalisatie wordt uitgeschakeld. Dit kan een minuut of twee duren.",
+    "stay": "Houd deze pagina open tot het klaar is. Als je stopt of de pagina verlaat, blijven configuraties die nog niet zijn verwijderd bewaard, maar kan de personalisatie al uitgeschakeld zijn.",
+    "stop": "Stoppen",
+    "removed_one": "{{count}} configuratie verwijderd.",
+    "removed_other": "{{count}} configuraties verwijderd.",
+    "notRemoved_one": "{{count}} configuratie niet verwijderd:",
+    "notRemoved_other": "{{count}} configuraties niet verwijderd:",
+    "failed": "De configuratie kon niet worden verwijderd. Probeer het opnieuw.",
+    "problems": {
+      "publishing": "Dit product wordt nog gepubliceerd of is net gepubliceerd, dus er is niets gewijzigd. Open het om de status te bekijken en probeer het daarna opnieuw.",
+      "notStarted": "Je bent gestopt voordat dit product aan de beurt was, dus er is niets gewijzigd.",
+      "stillLive": "De personalisatie kon niet worden uitgeschakeld. Het product is nog gepubliceerd en de configuratie blijft bewaard. Je kunt het opnieuw proberen.",
+      "stopped": "De personalisatie wordt nog uitgeschakeld en de configuratie blijft bewaard. Probeer het over een paar minuten opnieuw om die ook te verwijderen.",
+      "unfinished": "Het uitschakelen van de personalisatie is niet afgerond. De configuratie blijft bewaard, maar het product is mogelijk niet beschikbaar in je winkel. Open het om te zien wat je kunt doen.",
+      "kept": "De personalisatie is uitgeschakeld, dus klanten kunnen het product gewoon kopen. De configuratie kon niet worden verwijderd en blijft bewaard. Probeer het opnieuw."
+    }
   }
 }

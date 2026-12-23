@@ -91,10 +91,37 @@
   "removeSetup": {
     "action": "Rimuovi la configurazione",
     "heading": "Rimuovere la configurazione di {{productName}}?",
+    "headingMany_one": "Rimuovere la configurazione di {{count}} prodotto?",
+    "headingMany_many": "Rimuovere la configurazione di {{count}} prodotti?",
+    "headingMany_other": "Rimuovere la configurazione di {{count}} prodotti?",
+    "live": "Questo prodotto è pubblicato, quindi prima viene disattivata la personalizzazione. I clienti potranno poi acquistarlo normalmente, senza personalizzazione. Durante la modifica, nessuno può ordinarlo per qualche istante.",
+    "liveMany_one": "{{count}} di questi {{total}} prodotti è pubblicato, quindi prima viene disattivata la sua personalizzazione. I clienti potranno poi acquistarlo normalmente, senza personalizzazione. Durante la modifica, nessuno può ordinarlo per qualche istante.",
+    "liveMany_many": "{{count}} di questi {{total}} prodotti sono pubblicati, quindi prima viene disattivata la loro personalizzazione. I clienti potranno poi acquistarli normalmente, senza personalizzazione. Durante la modifica di un prodotto, nessuno può ordinarlo per qualche istante.",
+    "liveMany_other": "{{count}} di questi {{total}} prodotti sono pubblicati, quindi prima viene disattivata la loro personalizzazione. I clienti potranno poi acquistarli normalmente, senza personalizzazione. Durante la modifica di un prodotto, nessuno può ordinarlo per qualche istante.",
     "effect": "Le viste, le posizioni, i prezzi e le foto caricate vengono rimossi. L'operazione non può essere annullata. Il prodotto resta in Shopify.",
+    "effectMany": "Le viste, le posizioni, i prezzi e le foto caricate vengono rimossi. L'operazione non può essere annullata. I prodotti restano in Shopify.",
     "orders": "Gli ordini già ricevuti conservano la grafica, la scheda di produzione e i download.",
-    "live": "La personalizzazione di questo prodotto è attiva o ancora in fase di pubblicazione. Disattiva prima la personalizzazione, poi rimuovi la configurazione.",
-    "openProduct": "Apri il prodotto",
-    "failed": "Non è stato possibile rimuovere la configurazione. Riprova."
+    "carts": "Gli articoli personalizzati già nei carrelli possono essere ordinati ancora per due giorni al massimo.",
+    "freeProduct": "{{productName}} resta il tuo prodotto Free finché non ne scegli un altro.",
+    "progress": "Rimozione della configurazione in corso.",
+    "progressMany": "Rimozione della configurazione {{current}} di {{total}}: {{productName}}.",
+    "takingOff": "Disattivazione della personalizzazione in corso. Può richiedere uno o due minuti.",
+    "stay": "Tieni aperta questa pagina fino al termine. Se interrompi o esci, le configurazioni non ancora rimosse restano salvate, ma la personalizzazione potrebbe essere già disattivata.",
+    "stop": "Interrompi",
+    "removed_one": "{{count}} configurazione rimossa.",
+    "removed_many": "{{count}} configurazioni rimosse.",
+    "removed_other": "{{count}} configurazioni rimosse.",
+    "notRemoved_one": "{{count}} configurazione non rimossa:",
+    "notRemoved_many": "{{count}} configurazioni non rimosse:",
+    "notRemoved_other": "{{count}} configurazioni non rimosse:",
+    "failed": "Non è stato possibile rimuovere la configurazione. Riprova.",
+    "problems": {
+      "publishing": "Questo prodotto è ancora in fase di pubblicazione o è appena stato pubblicato, quindi non è stato modificato nulla. Aprilo per vedere lo stato, poi riprova.",
+      "notStarted": "Hai interrotto prima di questo prodotto, quindi non è stato modificato nulla.",
+      "stillLive": "Non è stato possibile disattivare la personalizzazione. Il prodotto è ancora pubblicato e la sua configurazione resta salvata. Puoi riprovare.",
+      "stopped": "La personalizzazione è ancora in fase di disattivazione e la configurazione resta salvata. Per rimuovere anche quella, riprova tra qualche minuto.",
+      "unfinished": "La disattivazione della personalizzazione non è stata completata. La configurazione resta salvata, ma il prodotto potrebbe non essere disponibile nel tuo negozio. Aprilo per vedere cosa fare.",
+      "kept": "La personalizzazione è disattivata, quindi i clienti possono acquistare il prodotto normalmente. Non è stato possibile rimuovere la configurazione, che resta salvata. Riprova."
+    }
   }
 }

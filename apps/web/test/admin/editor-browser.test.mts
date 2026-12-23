@@ -1184,7 +1184,8 @@ test('copying setups names Insignia Pro only when the known plan lacks it', { ti
     'Copy setup to products (Insignia Pro)',
     true,
   );
-  assert.equal(await upgrade.link.evaluate((button) => button.textContent?.trim()), 'See plans in Billing');
+  // Billing is linked where text explains the plan, not in this menu.
+  assert.equal(await upgrade.link.count(), 0);
 
   // A stale or unrecognized plan leaves `logoLater` out: still disabled as before, never called a Pro feature.
   const unknown = await open({ productionTools: false }, 'Copy setup to products', true);

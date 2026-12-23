@@ -28,14 +28,16 @@ import {
   productConfigHref,
   productCursorTrail,
 } from '../shared/products-return-path';
+import { showAfterDialog } from '../shared/scroll-in-page.ts';
 import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
+import type { SetupNotRemoved, SetupToRemove } from './product-setup-removal.ts';
 import {
   type ConfigurationFilter,
   initialProductsState,
   type ProductPage,
   productsReducer,
 } from './products-overview-state';
-import RemoveSetupDialog from './remove-setup.tsx';
+import RemoveSetupDialog, { RemovalResult } from './remove-setup.tsx';
 import { installSelectedProductActions } from './selected-product-actions';
 import { customerPreviewProblem } from './selected-product-notices.ts';
 
@@ -78,7 +80,14 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     UNLISTED: t('products:shopifyStatus.unlisted'),
   };
   const configurationRef = useRef<ConfigurationFilter>('all');
-  const [removing, setRemoving] = useState<CatalogProduct | null>(null);
+  const [removing, setRemoving] = useState<SetupToRemove[] | null>(null);
+  const [removal, setRemoval] = useState<{ total: number; notRemoved: SetupNotRemoved[] } | null>(null);
+  const removalNotice = useRef<HTMLDivElement>(null);
+  const removalShown = !!removal && !removing;
+  useEffect(() => {
+    // The button that opened the dialog went with the selection.
+    if (removalShown) return showAfterDialog(() => removalNotice.current);
+  }, [removalShown]);
   const [setupCopyAvailable, setSetupCopyAvailable] = useState(false);
   const [picker, setPicker] = useState<'unavailable' | 'idle' | 'picking' | 'failed'>('unavailable');
   const activePicker = useRef(false);
@@ -156,7 +165,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     void load('', [null]);
     document.getElementById('products-index-query')?.focus({ preventScroll: true });
   }
-  async function load(query: string, pages: (string | null)[], fresh = false) {
+  async function load(query: string, pages: (string | null)[], fresh = false, select: string[] = []) {
     clearTimeout(searchTimer.current);
     activeRequest.current?.abort();
     const controller = new AbortController();
@@ -188,6 +197,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
       if (page.products.some((product) => !productNumber(product.id))) throw new Error('Invalid product response');
       if (request !== sequence.current) return;
       dispatch({ type: 'read-succeeded', page, request });
+      if (select.length) changeSelection(select);
     } catch (error) {
       if (request !== sequence.current || controller.signal.aborted) return;
       const status = typeof error === 'object' && error !== null && 'status' in error ? error.status : null;
@@ -390,8 +400,20 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     document.addEventListener('insignia:product-setups-copied', refreshed);
     return () => document.removeEventListener('insignia:product-setups-copied', refreshed);
   }, [appliedSearch, cursors]);
-  const removable =
-    selected.length === 1 && ['draft', 'published'].includes(configurationState(selected[0]!)) ? selected[0]! : null;
+  const removable = selected.length > 0 && selected.every((product) => configurationState(product) !== 'unavailable');
+  function askRemoval() {
+    setRemoval(null);
+    setRemoving(
+      selected.map(({ id, title, configurationSummary }) => ({
+        id,
+        title,
+        live: configurationSummary?.inEffect === true,
+      })),
+    );
+  }
+  /** The list as it is searched and paged now: a removal can finish after its dialog closed. */
+  const reload = useRef<(select: string[]) => void>(() => {});
+  reload.current = (select) => void load(appliedSearch, cursors, true, select);
   const selectionBar = (
     <div class="resource-selection-bar">
       <div class="resource-selection-summary">
@@ -419,15 +441,12 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
           </AdminActionChip>
         )}
         {canCopySetup && billing.productionToolsUpgrade && (
-          <>
-            <AdminActionChip
-              accessibilityLabel={t('editor:placementWorkflowPreview.copySetupToProductsProOnly')}
-              disabled
-            >
-              {t('editor:placementWorkflowPreview.copySetupToProductsProOnly')}
-            </AdminActionChip>
-            <s-button href="/admin/settings/billing">{t('products:actions.seePlansInBilling')}</s-button>
-          </>
+          <AdminActionChip
+            accessibilityLabel={t('editor:placementWorkflowPreview.copySetupToProductsProOnly')}
+            disabled
+          >
+            {t('editor:placementWorkflowPreview.copySetupToProductsProOnly')}
+          </AdminActionChip>
         )}
         {canChooseFreeProduct && (
           <s-button commandFor="choose-free-product-modal" command="--show">
@@ -443,7 +462,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
           </AdminActionChip>
         )}
         {removable && (
-          <AdminActionChip accessibilityLabel={t('products:removeSetup.action')} onClick={() => setRemoving(removable)}>
+          <AdminActionChip accessibilityLabel={t('products:removeSetup.action')} onClick={askRemoval}>
             {t('products:removeSetup.action')}
           </AdminActionChip>
         )}
@@ -462,10 +481,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
             </s-button>
           )}
           {canCopySetup && billing.productionToolsUpgrade && (
-            <>
-              <s-button disabled>{t('editor:placementWorkflowPreview.copySetupToProductsProOnly')}</s-button>
-              <s-button href="/admin/settings/billing">{t('products:actions.seePlansInBilling')}</s-button>
-            </>
+            <s-button disabled>{t('editor:placementWorkflowPreview.copySetupToProductsProOnly')}</s-button>
           )}
           {canChooseFreeProduct && (
             <s-button commandFor="choose-free-product-modal" command="--show">
@@ -475,7 +491,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
           <s-button onClick={downloadSummary}>{t('products:actions.downloadSummary')}</s-button>
           {canPreview && <s-button onClick={previewSelectedProduct}>{t('products:actions.previewInStore')}</s-button>}
           {removable && (
-            <s-button tone="critical" onClick={() => setRemoving(removable)}>
+            <s-button tone="critical" onClick={askRemoval}>
               {t('products:removeSetup.action')}
             </s-button>
           )}
@@ -506,17 +522,27 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
       {freeChoiceStatus === 'saved' && <s-banner tone="success">{t('products:freeProduct.saved')}</s-banner>}
       {removing && (
         <RemoveSetupDialog
-          productNumber={productNumber(removing.id) ?? ''}
-          productName={removing.title}
-          live={removing.configurationSummary?.inEffect === true}
-          linkToProduct
-          holdsFree={!!billing.view?.freeProductId && productNumber(removing.id) === billing.view.freeProductId}
+          products={removing}
+          freeProduct={removing.find(({ id }) => productNumber(id) === billing.view?.freeProductId)?.title}
           onClose={() => setRemoving(null)}
-          onRemoved={() => {
-            setRemoving(null);
-            void load(appliedSearch, cursors, true);
+          onFinished={(notRemoved) => {
+            setRemoval({ total: removing.length, notRemoved });
+            // What went wrong stays in the dialog until it is closed.
+            if (!notRemoved.length) setRemoving((current) => (current === removing ? null : current));
+            reload.current(notRemoved.map(({ product }) => product.id));
           }}
         />
+      )}
+      {removal && removalShown && (
+        <div ref={removalNotice} tabIndex={-1}>
+          <s-banner
+            tone={removal.notRemoved.length ? 'warning' : 'success'}
+            dismissible
+            onDismiss={() => setRemoval(null)}
+          >
+            <RemovalResult {...removal} />
+          </s-banner>
+        </div>
       )}
       <s-modal id="choose-free-product-modal" heading={t('products:freeProduct.choose')}>
         <s-paragraph>{t('products:freeProduct.explanation')}</s-paragraph>

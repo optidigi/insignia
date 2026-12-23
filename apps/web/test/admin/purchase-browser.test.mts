@@ -2219,7 +2219,7 @@ test('the products list disables Copy setup with an Insignia Pro hint only when 
     hasText: 'Copy setup to products',
   });
   const mobile = page.locator('#products-mobile-selection-actions s-button');
-  const link = page.locator('.resource-selection-desktop s-button[href="/admin/settings/billing"]');
+  const link = page.locator('.resource-selection-bar [href="/admin/settings/billing"]');
   const open = async () => {
     const billed = page.waitForResponse((response) => response.url().endsWith('/api/admin/billing'));
     await page.goto(`${base}/admin/products`);
@@ -2229,12 +2229,12 @@ test('the products list disables Copy setup with an Insignia Pro hint only when 
     await page.waitForLoadState('networkidle');
   };
 
-  // Free or Standard: disabled, names Insignia Pro, links to Billing; the mobile menu says the same.
+  // Free or Standard: disabled and names Insignia Pro, without a link to Billing; the mobile menu says the same.
   await open();
   assert.equal(await copy.isDisabled(), true);
   assert.equal(await copy.getAttribute('aria-label'), 'Copy setup to products (Insignia Pro)');
   assert.equal(await copy.innerText(), 'Copy setup to products (Insignia Pro)');
-  assert.equal(await link.innerText(), 'See plans in Billing');
+  assert.equal(await link.count(), 0);
   const items = await mobile.evaluateAll((buttons) =>
     buttons.map((button) => ({
       text: button.textContent?.trim(),
@@ -2242,10 +2242,7 @@ test('the products list disables Copy setup with an Insignia Pro hint only when 
       href: button.getAttribute('href'),
     })),
   );
-  assert.deepEqual(items.slice(0, 2), [
-    { text: 'Copy setup to products (Insignia Pro)', disabled: true, href: null },
-    { text: 'See plans in Billing', disabled: false, href: '/admin/settings/billing' },
-  ]);
+  assert.deepEqual(items.slice(0, 1), [{ text: 'Copy setup to products (Insignia Pro)', disabled: true, href: null }]);
 
   // A stale or unrecognized plan leaves `logoLater` out: the action stays hidden, with no Pro hint.
   billing = { productionTools: false };

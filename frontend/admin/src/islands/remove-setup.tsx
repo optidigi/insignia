@@ -1,97 +1,157 @@
-/** Removing a product's setup: from the Products list and from the editor's "More actions". */
-import { useRef, useState } from 'preact/hooks';
+/** Removing setups: from the Products list and from the editor's "More actions". */
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import Dialog from '../methods/method-dialog.tsx';
 import { useAdminLocale } from '../shared/admin-i18n.js';
-import { authenticatedJson, isShopifyBusy } from '../shared/admin-request.js';
+import { configRejectionText } from '../shared/config-rejection.js';
+import { productNumber } from '../shared/product-number.js';
 import { productConfigHref } from '../shared/products-return-path.js';
+import {
+  type RemovalProgress,
+  removeSetups,
+  type SetupNotRemoved,
+  type SetupToRemove,
+} from './product-setup-removal.js';
 
-/** Resolves false when customization is live or still being published: nothing was removed then. */
-async function removeSetup(productNumber: string): Promise<boolean> {
-  try {
-    await authenticatedJson(
-      `/api/admin/products/${productNumber}/config`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
-        body: JSON.stringify({ action: 'remove' }),
-      },
-      true,
-    );
-    return true;
-  } catch (error) {
-    if (!isShopifyBusy(error) && error && typeof error === 'object' && 'status' in error && error.status === 409)
-      return false;
-    throw error;
-  }
+/** With more products than this, the question gives their number only. */
+const NAMED = 5;
+
+/** What became of a removal: how many setups are gone, and why the others aren't. */
+export function RemovalResult({ total, notRemoved }: { total: number; notRemoved: readonly SetupNotRemoved[] }) {
+  const { t, formatLocale } = useAdminLocale();
+  const removed = total - notRemoved.length;
+  return (
+    <s-stack gap="base">
+      {removed > 0 && <s-paragraph>{t('products:removeSetup.removed', { count: removed })}</s-paragraph>}
+      {notRemoved.length > 0 && (
+        <>
+          <s-paragraph>{t('products:removeSetup.notRemoved', { count: notRemoved.length })}</s-paragraph>
+          <s-unordered-list>
+            {notRemoved.map(({ product, problem, rejection }) => (
+              <s-list-item key={product.id}>
+                <s-link href={productConfigHref(productNumber(product.id) ?? '')}>{product.title}</s-link>
+                {': '}
+                {rejection && `${configRejectionText(rejection, t, formatLocale)} `}
+                {problem === 'busy'
+                  ? t('admin-shell:errors.shopifyBusy')
+                  : problem === 'failed'
+                    ? t('products:removeSetup.failed')
+                    : t(`products:removeSetup.problems.${problem}`)}
+              </s-list-item>
+            ))}
+          </s-unordered-list>
+        </>
+      )}
+    </s-stack>
+  );
 }
 
 export default function RemoveSetupDialog({
-  productNumber,
-  productName,
-  live = false,
-  linkToProduct = false,
-  holdsFree,
+  products,
+  freeProduct,
   onClose,
-  onRemoved,
+  onFinished,
 }: {
-  productNumber: string;
-  productName: string;
-  /** Already known to be live, so customization is taken off first. */
-  live?: boolean;
-  /** Offers the product's own page, where customization is taken off. */
-  linkToProduct?: boolean;
-  /** This is the Free plan's chosen product, and removing its setup doesn't change that. */
-  holdsFree: boolean;
+  products: readonly SetupToRemove[];
+  /** The name of the Free plan's chosen product, when it is one of these: removing its setup doesn't change that. */
+  freeProduct?: string | undefined;
   onClose(): void;
-  onRemoved(): void;
+  /** Also after the merchant closed the dialog meanwhile, which stops the removal. */
+  onFinished(notRemoved: SetupNotRemoved[]): void;
 }) {
   const { t } = useAdminLocale();
-  const [status, setStatus] = useState<'asking' | 'removing' | 'failed' | 'busy' | 'live'>(live ? 'live' : 'asking');
-  const sending = useRef(false);
+  const [progress, setProgress] = useState<RemovalProgress | null>(null);
+  const [notRemoved, setNotRemoved] = useState<SetupNotRemoved[] | null>(null);
+  const run = useRef<AbortController | null>(null);
+  const status = useRef<HTMLDivElement>(null);
+  const running = progress !== null && !notRemoved;
+  useLayoutEffect(() => {
+    // The button that had focus is gone.
+    if (running || notRemoved) status.current?.focus({ preventScroll: true });
+  }, [running, notRemoved]);
   async function confirm() {
-    if (sending.current) return;
-    sending.current = true;
-    setStatus('removing');
-    try {
-      if (await removeSetup(productNumber)) return onRemoved();
-      setStatus('live');
-    } catch (error) {
-      setStatus(isShopifyBusy(error) ? 'busy' : 'failed');
-    }
-    sending.current = false;
+    if (run.current) return;
+    run.current = new AbortController();
+    const result = await removeSetups(products, run.current.signal, setProgress);
+    if (result.length) setNotRemoved(result);
+    onFinished(result);
   }
+  const [first] = products;
+  const many = products.length > 1;
+  const live = products.filter((product) => product.live).length;
   return (
     <Dialog
-      heading={t('products:removeSetup.heading', { productName })}
-      onClose={onClose}
+      heading={
+        many
+          ? t('products:removeSetup.headingMany', { count: products.length })
+          : t('products:removeSetup.heading', { productName: first?.title ?? '' })
+      }
+      onClose={() => {
+        run.current?.abort();
+        onClose();
+      }}
+      cancelLabel={
+        running ? t('products:removeSetup.stop') : notRemoved ? t('common:actions.close') : t('common:actions.cancel')
+      }
       actions={
-        status !== 'live' ? (
-          <s-button
-            slot="primary-action"
-            variant="primary"
-            tone="critical"
-            loading={status === 'removing'}
-            disabled={status === 'removing'}
-            onClick={() => void confirm()}
-          >
+        !running &&
+        !notRemoved && (
+          <s-button slot="primary-action" variant="primary" tone="critical" onClick={() => void confirm()}>
             {t('products:removeSetup.action')}
           </s-button>
-        ) : linkToProduct ? (
-          <s-button slot="primary-action" variant="primary" href={productConfigHref(productNumber)}>
-            {t('products:removeSetup.openProduct')}
-          </s-button>
-        ) : null
+        )
       }
     >
-      {status === 'live' ? (
-        <s-paragraph>{t('products:removeSetup.live')}</s-paragraph>
-      ) : (
+      <div ref={status} role="status" tabIndex={-1}>
+        {notRemoved ? (
+          <RemovalResult total={products.length} notRemoved={notRemoved} />
+        ) : (
+          progress && (
+            <s-paragraph>
+              {many
+                ? t('products:removeSetup.progressMany', {
+                    current: String(progress.index + 1),
+                    total: String(products.length),
+                    productName: products[progress.index]?.title ?? '',
+                  })
+                : t('products:removeSetup.progress')}
+              {progress.takingOff && ` ${t('products:removeSetup.takingOff')}`}
+            </s-paragraph>
+          )
+        )}
+      </div>
+      {running && (many || live > 0) && (
+        <s-box paddingBlockStart="base">
+          <s-paragraph>{t('products:removeSetup.stay')}</s-paragraph>
+        </s-box>
+      )}
+      {!running && !notRemoved && (
         <s-stack gap="base">
-          {status === 'failed' && <s-banner tone="critical">{t('products:removeSetup.failed')}</s-banner>}
-          {status === 'busy' && <s-banner tone="warning">{t('admin-shell:errors.shopifyBusy')}</s-banner>}
-          <s-paragraph>{t('products:removeSetup.effect')}</s-paragraph>
-          <s-paragraph>{t('products:removeSetup.orders')}</s-paragraph>
-          {holdsFree && <s-paragraph>{t('editor:placementWorkflowPreview.takeOff.freeProduct')}</s-paragraph>}
+          {many && products.length <= NAMED && (
+            <s-unordered-list>
+              {products.map((product) => (
+                <s-list-item key={product.id}>{product.title}</s-list-item>
+              ))}
+            </s-unordered-list>
+          )}
+          {live > 0 && (
+            <s-paragraph>
+              {many
+                ? t('products:removeSetup.liveMany', { count: live, total: String(products.length) })
+                : t('products:removeSetup.live')}
+            </s-paragraph>
+          )}
+          <s-paragraph>{t(many ? 'products:removeSetup.effectMany' : 'products:removeSetup.effect')}</s-paragraph>
+          <s-paragraph>
+            {t('products:removeSetup.orders')}
+            {live > 0 && ` ${t('products:removeSetup.carts')}`}
+          </s-paragraph>
+          {freeProduct && (
+            <s-paragraph>
+              {many
+                ? t('products:removeSetup.freeProduct', { productName: freeProduct })
+                : t('editor:placementWorkflowPreview.takeOff.freeProduct')}
+            </s-paragraph>
+          )}
         </s-stack>
       )}
     </Dialog>

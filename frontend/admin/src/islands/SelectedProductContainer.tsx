@@ -26,7 +26,7 @@ import {
 } from '../shared/config-rejection';
 import { productNumber } from '../shared/product-number.ts';
 import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
-import { scrollInPage } from '../shared/scroll-in-page.ts';
+import { showAfterDialog } from '../shared/scroll-in-page.ts';
 import { storePreparingNoticeText, useStorePreparingUntil } from '../shared/store-preparing';
 import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
 import { LegacyVariantPhotoError } from './legacy-variant-photos';
@@ -92,17 +92,6 @@ const PUBLICATION_POLL_MS = 5_000;
  * status check started at once on `focus` raced the save it preceded. The check waits this long and is
  * skipped when a write (or reload) began meanwhile: that write reads the product back itself. */
 const FOCUS_CHECK_DELAY_MS = 500;
-/** Brings a notice into view and focuses it, two frames later: a dialog that closes in this frame is gone by then. */
-function showAfterDialog(notice: () => HTMLElement | null): () => void {
-  let frame = requestAnimationFrame(() => {
-    frame = requestAnimationFrame(() => {
-      const element = notice();
-      scrollInPage(element, 'start');
-      element?.focus({ preventScroll: true });
-    });
-  });
-  return () => cancelAnimationFrame(frame);
-}
 
 function SelectedProductContainer({
   productId,
@@ -769,7 +758,11 @@ function SelectedProductContainer({
           publicationNeedsReview,
           ...(askTakeOff ? { takeOff: askTakeOff } : {}),
           removable:
-            canEdit.current && !!view.config && !view.config.publication.inEffect && !isBlankSetup(view.config.draft),
+            canEdit.current &&
+            !!view.config &&
+            (!!view.config.publication.inEffect || !isBlankSetup(view.config.draft)),
+          live: !!view.config?.publication.inEffect,
+          recheckPublication: () => requestStatusCheck((count) => count + 1),
           holdsFree: free.holdsFree,
           ...(freeTakenAhead
             ? {
