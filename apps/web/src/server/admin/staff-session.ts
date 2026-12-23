@@ -69,7 +69,8 @@ export function createStaffSessions({
   /** The online grant an authenticated request uses for Shopify. Every newer online exchange
    * for the same staff session revokes the previous token (#480), so when another request
    * has exchanged since, its newer grant replaces this request's one: same shop, staff,
-   * session and permissions, newer token. A grant with different authority is never adopted. */
+   * session and permissions, newer token. A grant with different authority is never adopted.
+   * Staff with order access only get one too: every product, method, billing and settings route checks `canRead` first. */
   function grant(actor: AdminActor): OnlineStaffGrant {
     const session = sessions.get(actor);
     let online = session?.online;
@@ -82,7 +83,7 @@ export function createStaffSessions({
       !online ||
       online.expiresAtMs <= Date.now() + CREDENTIAL_MARGIN_MS ||
       online.shop !== actor.shop ||
-      !actor.canRead
+      !(actor.canRead || actor.canReadOrders)
     )
       throw new Error('Online staff grant unavailable');
     return online;

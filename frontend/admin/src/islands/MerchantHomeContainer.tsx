@@ -292,8 +292,11 @@ function MerchantHomeContainer() {
       }
     });
   }
+  const restricted = !sessionLost && guidanceFailure === 'restricted';
+  // Staff with order access only still get their orders here, beside the notice about product setup.
+  const ordersOnly = restricted && orders.state === 'ready' && orders.items.length > 0;
   const model: MerchantHomeModel =
-    sessionLost || guidanceFailure
+    sessionLost || (guidanceFailure && !ordersOnly)
       ? sessionLost || guidanceFailure !== 'restricted'
         ? {
             state: 'unavailable',
@@ -332,7 +335,7 @@ function MerchantHomeContainer() {
   };
   return (
     <MerchantHome
-      model={model}
+      model={restricted && orders.state === 'loading' ? { state: 'loading' } : model}
       onRetry={load}
       onCreateProduct={createProduct}
       onDismissGuidance={guidanceEditable ? () => dismissGuidance(true) : undefined}

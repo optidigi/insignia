@@ -87,7 +87,7 @@
     "checkoutSetupChecks": "Verifiche della configurazione del check-out",
     "readAccessToCartTransformsAndCheckoutValidationsTheseChecksDoNotChangeYourStore": "Accesso in lettura alle trasformazioni del carrello e alle convalide del check-out. Queste verifiche non modificano il tuo negozio.",
     "ordersAndArtwork": "Ordini e grafica",
-    "requiresTheStoreOwnerSAccountAndShopifyOrderAccess": "Richiede l'account del proprietario del negozio e l'accesso agli ordini Shopify.",
+    "requiresShopifyOrderAccess": "Richiede l'accesso agli ordini in Shopify.",
     "theStoreOwnerCanReviewInsigniaSOrderPermissionsInShopify": "Il proprietario del negozio può controllare in Shopify le autorizzazioni di Insignia per gli ordini.",
     "allowSetupChecks": "Consenti le verifiche della configurazione",
     "allowProductSetup": "Consenti la configurazione dei prodotti",

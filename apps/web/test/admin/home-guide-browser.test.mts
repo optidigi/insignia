@@ -107,8 +107,9 @@ async function openMerchantPage(
     /** The staff member's regional format, and whether App Bridge has it at once or after `answerRegional`. */
     regional?: { locale: string; arrives: 'early' | 'late' };
     viewport?: { width: number; height: number };
-    /** Every admin read answers 403 "Read permission required", as for a fresh install without product access. */
-    readDenied?: boolean;
+    /** Every admin read answers 403 "Read permission required", as for a fresh install without product access;
+     * `products` leaves orders readable, as for staff with order access only. */
+    readDenied?: boolean | 'products';
     /** The first N preference reads answer 503, as while a fresh install's offline token is still being set up. */
     preferencesUnavailable?: number;
     /** The billing read's answer; `fail` is a 503. Defaults to an allowed plan. */
@@ -239,7 +240,7 @@ async function openMerchantPage(
   );
   // Registered last, so it answers before every route above.
   if (scenario.readDenied)
-    await page.route(/\/api\/(admin|purchases)\//, (route) =>
+    await page.route(scenario.readDenied === 'products' ? /\/api\/admin\// : /\/api\/(admin|purchases)\//, (route) =>
       route.fulfill({ status: 403, json: { error: 'Read permission required' } }),
     );
   const url = `${server.base}${path}${scenario.locale ? `?locale=${scenario.locale}` : ''}`;
@@ -640,6 +641,19 @@ test('without product access Home explains the missing permission instead of ask
   const action = page.getByRole('link', { name: 'Check app permissions' });
   assert.equal(await action.count(), 1);
   assert.match((await action.getAttribute('href')) ?? '', /\/admin\/settings\/permissions$/);
+});
+
+test('staff with order access only find their orders on Home, beside the notice about product setup', {
+  timeout: 30000,
+}, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'active',
+    readDenied: 'products',
+    orders: 'test-only',
+  });
+  await page.getByText('Your account doesn’t have access to product setup.', { exact: true }).waitFor();
+  assert.equal(await page.locator('[href="/admin/orders"]').filter({ hasText: 'View all orders' }).count(), 1);
+  assert.equal(await page.getByRole('heading', { name: 'Insignia needs access to your products' }).count(), 0);
 });
 
 test('right after install a briefly unavailable preferences read is retried before Home gives up', {

@@ -2259,3 +2259,32 @@ test('the products list disables Copy setup with an Insignia Pro hint only when 
   assert.equal(await link.count(), 0);
   assert.equal(await mobile.filter({ hasText: '(Insignia Pro)' }).count(), 0);
 });
+
+test('an order offers staff only what their rights allow: view it, add artwork, or the owner’s own actions too', {
+  timeout: 40000,
+}, async (t) => {
+  const { page, base } = await fixture(t);
+  const rights = {
+    viewer: { canUploadArtwork: false, canShareCustomerArtwork: false },
+    staff: { canUploadArtwork: true, canShareCustomerArtwork: true, ownerActionsUnavailable: true as const },
+    owner: { canUploadArtwork: true, canShareCustomerArtwork: true },
+  };
+  let person: keyof typeof rights = 'viewer';
+  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: { ...view(), ...rights[person] } }));
+  const offered = async () => {
+    await page.goto(`${base}/admin/orders/${id}`);
+    await page.getByRole('region', { name: 'Artwork Chest', exact: true }).waitFor();
+    return {
+      upload: await page.getByRole('button', { name: 'Attach artwork', exact: true }).count(),
+      link: await page.getByRole('button', { name: 'Copy customer upload link', exact: true }).count(),
+      check: await orderMenuItem(page, 'Check order updates in Shopify').evaluate(
+        (button: HTMLElementTagNameMap['s-button']) => !button.disabled,
+      ),
+    };
+  };
+  assert.deepEqual(await offered(), { upload: 0, link: 0, check: false });
+  person = 'staff';
+  assert.deepEqual(await offered(), { upload: 1, link: 1, check: false });
+  person = 'owner';
+  assert.deepEqual(await offered(), { upload: 1, link: 1, check: true });
+});

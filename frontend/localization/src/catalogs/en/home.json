@@ -38,7 +38,7 @@
   },
   "permissions": {
     "products": "Your account doesn’t have access to product setup.",
-    "orders": "Orders and artwork require the store owner’s account and order access.",
+    "orders": "Orders and artwork require access to orders in Shopify.",
     "review": "Review app permissions"
   },
   "welcome": {
