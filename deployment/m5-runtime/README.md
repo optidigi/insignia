@@ -72,6 +72,8 @@ Roll back by [releasing an older commit](#release-channels). A database restore 
   ```
 
 - **Sets renewed for another country** after they expired (#1240): a worker from before it records an order with such a set as `AUTHORIZATION_HISTORY_MISMATCH`, without binding or design, until a newer worker reads that order again.
+- **Artwork at the edge of the photo** (#1256): a server from before it refuses such a position. Orders placed in between can then fail to draw on the order page, one failure stops the whole production sheet, and renewing such a design in a cart can be refused. Signed lines stay valid. Once such an order exists, prefer fixing forward.
+- **Products published without a measurement** (#1258): a server from before it can't customize them, and the upload links of their orders are unavailable, until you roll forward or the merchant measures and publishes again. Release the server first and the Shopify version after it.
 - **Theme binding.** A server image older than the binding of the running profile cannot start with it: put Shopify and the profile back first ([rollback](#activate-a-production-shopify-version)).
 - **Verifier** journals are not readable by images from before 1 December ([verifier README](../release-verifier/README.md#journals)).
 
@@ -158,6 +160,8 @@ H() { ssh -t prod "sudo /srv/stacks/bin/insignia-publication-hold prod $(printf 
 3. **Resolve**, when Shopify already shows the original (`before`) state or no longer has the product:
    `H resolve --shop <shopId> --config <configId> --operation <operationId> --command-key <key> --confirm`.
    It never writes to Shopify. It records the resolution, whose `outcome` says which of the two it saw (`ORIGINAL_STATE_OBSERVED` or `PRODUCT_DELETED_OBSERVED`). A live publish stays live (`RESTORED`); any other request fails as `availability-resolved` (`RESOLVED`). A phase `conflict` stays as it is. If field writes had started, the next publish can still be refused with `PUBLICATION_ANCHOR_CONFLICT` ([why](../../docs/architecture/publication-flow.md#how-a-product-leaves-operator_hold)).
+
+**After `resolve` on a first publish**, the merchant can use **Remove setup**, and the product leaves Insignia's list. If field writes had started, leftover Insignia fields in Shopify can still stop shoppers from buying it plain. The remedy is to set the product up and publish it again. If that is refused with `PUBLICATION_ANCHOR_CONFLICT`, support has to correct the fields first.
 
 **When restore refuses or stops** (exit 1; `outcome` and `reasons` in the line):
 - Check `hold.version` in the `inspect` output first. No environment had a v1 or v2 hold on 19 December 2026. No command can clear one, and `equalsBefore` is never true for it: stop and report it.
@@ -414,6 +418,8 @@ The first value is the binding, ready to paste; the second lists the keys. Leave
    4. web reads them back;
    5. web activates, which scrubs the outgoing key's private half.
 3. Disarm. The worker destroys the outgoing key once its window has closed.
+
+**Don't rotate a shop's key twice within three days.** The Functions would then verify with three keys, which puts the heaviest cart 0.46% over Shopify's instruction limit (2.46% with subscriptions), and checkout refuses it.
 
 **A stopped rotation.** While the pending key or the shortened window is stored but not published, Add to cart fails; `public_config_drift` is logged once Add to cart has been failing on drift for 5 minutes (buyer requests raise it, so a quiet shop logs nothing). Resume it: arm again with the same plan file and a new empty run root, keeping the stopped run root as evidence, and start the action again. It reuses the pending key (the signer creates no second seed) and publishes by compare-and-set. It journals the replaced published config's digest and each tolerated difference in `published-config-tolerance.json`. A different plan for that key id, or any other published difference, still stops it.
 - **Activation went through but its acknowledgement was lost** (`ACTIVATE_KEY` uncertain): re-running stops, because an active key cannot be resumed. Check the key's state in `signing_keys`: if it is `active` and the published config equals the expected one, nothing more is needed.

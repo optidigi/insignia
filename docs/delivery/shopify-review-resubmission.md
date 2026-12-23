@@ -2,14 +2,24 @@
 
 This is the live checklist. The owner decides when to resubmit ([active assignment](state.md#active-assignment)); the last resubmission was on 30 November 2026. [Deployed identities](state.md#deployed-identities) has the live releases. Earlier rounds are in the [review evidence through 16 December](../history/shopify-review-through-2026-12-16.md).
 
-**On hold since 22 December** until the release that opens [every market and currency](state.md#active-assignment) is live. That release changes the listing text, the install requirements and the reviewer instructions. Only step 1 can be done before it.
+**On hold since 22 December** until the [production release](state.md#active-assignment) with every market and currency is live. Production doesn't have it yet, so steps 2 to 7 describe the app **after the release**. Only step 1 can be done before it.
 
-**Left to do:**
-1. **Owner, now or later:** complete the protected customer data request in the Dev Dashboard (a draft on 20 December). Shopify doesn't take it while the app is in review.
-2. **Owner, after the release:** paste the new private instructions into Shopify ([instructions](#private-reviewer-instructions)). Don't use v8: it describes country limits that the release removes.
-3. **Owner, after the release:** in the Partner Dashboard, check the emergency contact, the listing text and the install requirements. The new text for both comes with the release. If an old approval for `read_all_orders` is still there, give it back.
-4. **Owner, after the release:** verify reviewer-equivalent login and walk through Admin and storefront from an independent session.
-5. **Owner, after the release:** review the evidence and resubmit in the Partner Dashboard ([release record](#release-record)).
+**Left to do (owner):**
+1. **Now or later:** complete the protected customer data request in the Dev Dashboard (a draft on 20 December). Shopify doesn't take it while the app is in review.
+2. **After the release: reviewer instructions.** Paste v9 into Shopify, once an agent has followed it literally on production ([instructions](#private-reviewer-instructions)). Don't use v8: it describes country limits that the release removes.
+3. **After the release: listing text.**
+   - Customized products sell in every active Market and every currency Shopify offers.
+   - Company customers (Shopify B2B) buy at their own prices. Say this only if production runs with company prices ([state](state.md#active-assignment)); otherwise say that customers signed in to a company account can't buy customized products yet. Volume prices are not supported either way.
+   - Gift cards can't be customized.
+   - After an uninstall, the designs and files of orders stay until Shopify asks for erasure (about 48 hours) or at most 72 hours, and are back after a reinstall in that time. A setup's uploaded photos stay until that request, or 30 days. Uploads that were never ordered go at once; a design already in a cart is kept for at most 10 days.
+4. **After the release: screenshots.** Replace those that show the old **Preview** and **Test** buttons (now **Preview in store**) or the old Products page.
+5. **After the release: install requirements and account.** Remove any limit to USD, EUR or a primary Market. Check the emergency contact. If an old approval for `read_all_orders` is still there, give it back.
+6. **After the release:** verify reviewer-equivalent login and walk through Admin and storefront from an independent session.
+7. **After the release:** review the evidence and resubmit in the Partner Dashboard ([release record](#release-record)).
+
+**With the release (agent):** the [public scope page](../../apps/site/public/review-943780e899a39a0fa1664d29/order-scopes.html) still names `read_markets` and v14. Update it once production runs the new Shopify version.
+
+**Separate from the review (owner): terms update.** The terms promise 30 days' notice, by email or in the app, before any change. The fuller text on deletion and return is ready but not published: the item "Deletion and return" in `terms.html` and `voorwaarden.html` in [`b7ab8cdc`](https://github.com/optidigi/insignia/commit/b7ab8cdcea09212654e1cea97774d36a06ef50ad). Announce it first, then publish it.
 
 ## 9 December review feedback
 
@@ -35,7 +45,7 @@ Earlier checks of the same paths: [staging, 10 December](../history/shopify-revi
 
 | Requirement | Reviewer finding and resubmission check |
 | --- | --- |
-| 5.1.2 Storefront localization | The reviewer started in the actual Philippines/USD storefront context and used Shopify's localization selector to switch to the United States, Belgium and Spain. The reviewer observed native buy buttons and a loop when using **Customise**. Repeat those switches with the reviewer product and verify availability against the shop's currency in the buyer's actual country and Market. In a supported context, **Customise** should open Designer and allow the customized purchase path. In an unsupported context, verify the localized explanation before artwork collection. See the [pricing specification](../architecture/implementation-plan.md#4-pricing-engine). |
+| 5.1.2 Storefront localization | The reviewer started in the actual Philippines/USD storefront context and used Shopify's localization selector to switch to the United States, Belgium and Spain. The reviewer observed native buy buttons and a loop when using **Customise**. Repeat those switches with the reviewer product and verify availability against the shop's currency in the buyer's actual country and Market. **Customise** should open Designer and allow the customized purchase path. Until the release, production still refuses countries outside the primary Market with a localized explanation before artwork collection; after it, every active Market must open. See the [pricing specification](../architecture/implementation-plan.md#4-pricing-engine). |
 | 2.1.1 Designer artwork | The reviewer reports that **Browse files** closes the Designer artwork uploader without a usable file chooser. Repeat the reviewer flow in Designer and verify that the native chooser opens, a file can be selected and the artwork is added to the design. An earlier live native chooser check passed. The [13 December WebKit check](#13-december-webkit-chooser-check) passed; the native Safari file panel on macOS/iOS is unverified. |
 | 4.5.4 and 4.5.5 Reviewer access | Verify the current reviewer instructions from an independent session. Walk through Shopify Admin and the storefront using the access a reviewer receives. Include any applicable test credentials in the private Shopify instructions and verify that the flow requires no external authentication. The [29 November rehearsal](../history/shopify-review-through-2026-12-16.md#independent-shopify-owner-rehearsal) is evidence for its own setup. |
 
@@ -134,8 +144,8 @@ including the storefront password in a private window, and corrected where they 
 The [final round](../history/delivery-2026-12-21.md#final-test-round-after-the-fixes) followed them once more and reworded one step.
 The [last recheck](../history/delivery-2026-12-21.md#last-recheck-before-the-resubmission) followed them again on a new store and added
 where the buyer sees the price. The result is the private v8 text, outside Git, and the
-[last short round](../history/delivery-2026-12-21.md#last-short-round-and-the-cart-box-on-horizon) followed that text without changes. A new version replaces it after the release that opens every market
-and currency. Opening the Shopify admin with a reviewer's own login remains unverified; the November
+[last short round](../history/delivery-2026-12-21.md#last-short-round-and-the-cart-box-on-horizon) followed that text without changes. The v9 draft (`~/insignia-qa/shopify-review/block-v9.txt` on the operator host)
+replaces it after the release that opens every market and currency. The store password is only in Shopify. Opening the Shopify admin with a reviewer's own login remains unverified; the November
 rehearsal did that with the instructions saved in Shopify at that time.
 
 ## Other review items

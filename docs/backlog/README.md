@@ -17,28 +17,33 @@ Tracked in [#1212](https://github.com/optidigi/insignia/issues/1212), which hold
 
 The product editor, the Designer, the merchant config service, the placement canvas and the setup-copy dialog each keep most of their work in one function of 1,000 to 3,300 lines. They work and are tested, but every change there is slower and riskier. The Designer goes last, because it needs a new Shopify version.
 
-## Small points from the last test round
+## Small points from the test rounds
 
-Found on [21 December](../history/delivery-2026-12-21.md#final-test-round-after-the-fixes), also in the [last recheck](../history/delivery-2026-12-21.md#last-recheck-before-the-resubmission), and in the [last short round](../history/delivery-2026-12-21.md#last-short-round-and-the-cart-box-on-horizon), and first left until after the App Store review. The owner moved them forward on 22 December: they are [being fixed](../delivery/state.md#active-assignment) before the resubmission.
+Found on [22 and 23 December](../history/delivery-2026-12-22.md#test-rounds) and left until after the App Store review. Two larger wishes have their own issue: a fixed surcharge per currency ([#1222](https://github.com/optidigi/insignia/issues/1222)) and photos over 5 MB ([#1268](https://github.com/optidigi/insignia/issues/1268)).
 
-**Admin**
+**Product setup**
 
-- The browser's Back button leaves the product editor.
-- Publishing a product that is a draft in Shopify gives no warning in the editor. Only the product list shows its Shopify status.
-- After the product photo changes in Shopify, the notice has no button to choose a new one.
-- The buttons in the dialog that blocks publishing only return to the editor instead of opening the missing step, and the first problems show one at a time.
-- The publish wait on a new store states the time but not the reason.
-- At 390 px the Dutch editor shows "Actions" in English. Shopify's own file picker is also in English.
-- The production sheet of a product without variants has an empty variant cell, and joins several variants as "Black / M / Black / L".
-- On the Free plan, Billing still shows a billing period, and a quantity such as "02" is accepted as typed.
-- After **Check access**, a check can keep reading "Not checked", and publishing ends without a separate "Published" message.
+- Sizes are in centimetres only; merchants in the United States expect inches.
+- With two colours that each have their own print area, dragging artwork follows only the active colour's area.
+- **Remove setup** also removes newer edits of a colleague, because the request carries no draft version. The action shows briefly on a product that was just published.
+- The publish dialog doesn't say that carts keep their old price for up to three days.
+
+**Orders**
+
+- The order page shows line totals and "Original order total", but not the discount or shipping between them.
+- A cut checkout label ends in "+2", which nobody explains.
+- Nothing shows whether **Check order updates** succeeded. Web needs a grant on `watermark` and `last_error_class` of `purchase_reconciliation_cursors` for it.
+- Staff who change a price in a draft order can get the checkout message meant for shoppers.
+- One cart property over 4,096 characters makes [order reading](../../packages/shopify/src/orders/read-order.ts) fail for that order. Only a shopper who tampers with the cart can cause it.
 
 **Storefront**
 
-- Designer writes €15.00 where a theme may write €15,00. The quantity starts at 0, and a resumed design shows "Artwork" instead of the file name.
-- **Review customized items** also shows when nothing needs a review. The cart image shows the product without the artwork.
-- The unsupported-country message has only a Close button, and the browser's Back button leaves the page instead of closing Designer.
-- Keyboard focus returns to the top of the page after a cart line is removed.
+- Volume prices for companies are refused ([#1228](https://github.com/optidigi/insignia/issues/1228), step C).
+- The merchant's own text for an unsupported country isn't used when the refusal comes before the configuration is read.
+- When several designs open again together, a product that can't be customized right now doesn't get its own message.
+- Two designs on the same placement read the same in the cart and checkout. The cart image shows the product without the artwork.
+- **Buy again** on a past order adds the plain product.
+- **Preview in store** shows no prices and starts on the first colour, not the one chosen on the page. After the store password it lands on the home page.
 
 ## Restore exclusions and a returned shop
 
