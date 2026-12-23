@@ -2687,6 +2687,22 @@ for (const arrives of [true, false]) {
     assert.equal(client.hasPending(), false);
   });
 
+  test(`#1283: after ${saveA}, a Discard whose draft can't be shown can be repeated and hides no colleague`, async () => {
+    const server = realServer();
+    const client = server.client();
+    await client.load();
+    server.lose(arrives);
+    await assert.rejects(client.save(titled('A')));
+    server.colleagueSaves();
+    await assert.rejects(
+      client.abandonSave(() => Promise.reject(new Error('A photo did not load'))),
+      /A photo did not load/,
+    );
+    assert.equal(client.hasUnsettledSave(), true, 'the next Discard asks the server again');
+    await assert.rejects(client.save(titled('B')), { status: 409 });
+    assert.equal(server.title(), 'Colleague');
+  });
+
   test(`#1283: after ${saveA}, a publish Shopify is too busy for leaves nothing pending`, async () => {
     const server = realServer();
     const client = server.client();
