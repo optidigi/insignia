@@ -1333,7 +1333,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     );
   }
   function openSetupCopy() {
-    if (adapter.setupCopyAllowed === false) return;
+    if (adapter.setupCopyAllowed === false || copyingSetup) return;
     const candidate = prepareSelectionChange();
     if (!candidate) return;
     const blocking = draftSaveProblems(candidate, adapter.currency);

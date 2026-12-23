@@ -613,7 +613,6 @@ export interface AdminMessageTable {
   'editor:placementMethodManager.uncheckToRemoveThisMissingMethod': object;
   'editor:placementMethodManager.unnamedSize': object;
   'editor:placementMethodManager.variablePriceHeading': { methodName: string };
-  'editor:placementSetupCopyDialog.actions.back': object;
   'editor:placementSetupCopyDialog.actions.copyTo': { count: number; formattedCount: string };
   'editor:placementSetupCopyDialog.actions.reviewCopiedSetup': { productName: string };
   'editor:placementSetupCopyDialog.backToReview': object;
@@ -636,7 +635,6 @@ export interface AdminMessageTable {
   'editor:placementSetupCopyDialog.errors.copyReason_targetHasViews': object;
   'editor:placementSetupCopyDialog.errors.copyReason_unknownSourceView': object;
   'editor:placementSetupCopyDialog.errors.invalidSourceValues': object;
-  'editor:placementSetupCopyDialog.errors.reviewTargetList': object;
   'editor:placementSetupCopyDialog.errors.sourceNeedsView': object;
   'editor:placementSetupCopyDialog.headings.addViewFirst': object;
   'editor:placementSetupCopyDialog.headings.checkSourceSetup': object;
@@ -648,13 +646,9 @@ export interface AdminMessageTable {
   'editor:placementSetupCopyDialog.previousCopyResults': object;
   'editor:placementSetupCopyDialog.productsCouldNotBeLoaded': object;
   'editor:placementSetupCopyDialog.productsNeedingAttention': object;
-  'editor:placementSetupCopyDialog.remove': object;
   'editor:placementSetupCopyDialog.results.copiedMessage': object;
   'editor:placementSetupCopyDialog.results.copiedTo': { count: number; formattedCount: string };
   'editor:placementSetupCopyDialog.results.draftStorageFailed': object;
-  'editor:placementSetupCopyDialog.results.noTargetsCopied': object;
-  'editor:placementSetupCopyDialog.results.productUnavailable': object;
-  'editor:placementSetupCopyDialog.results.retryAfterReview': object;
   'editor:placementSetupCopyDialog.results.sameProduct': object;
   'editor:placementSetupCopyDialog.results.targetAlreadyConfigured': object;
   'editor:placementSetupCopyDialog.results.targetStateCouldNotBeChecked': object;
@@ -663,12 +657,11 @@ export interface AdminMessageTable {
   'editor:placementSetupCopyDialog.reviewACopiedSetup': object;
   'editor:placementSetupCopyDialog.selection.changeProducts': object;
   'editor:placementSetupCopyDialog.selection.chooseProducts': object;
-  'editor:placementSetupCopyDialog.selection.help': { formattedCount: string };
-  'editor:placementSetupCopyDialog.selection.noProductsSelected': object;
   'editor:placementSetupCopyDialog.selection.pickerFailed': object;
-  'editor:placementSetupCopyDialog.selection.removeAll': object;
-  'editor:placementSetupCopyDialog.selection.removeFromSelection': { productName: string };
-  'editor:placementSetupCopyDialog.someProductsCanTReceiveThisSetup': object;
+  'editor:placementSetupCopyDialog.skipped.heading': { count: number; formattedCount: string };
+  'editor:placementSetupCopyDialog.skipped.nothingToCopyTo': object;
+  'editor:placementSetupCopyDialog.skipped.show': object;
+  'editor:placementSetupCopyDialog.skipped.unchecked': { count: number; formattedCount: string };
   'editor:placementSetupCopyDialog.source.reportTitle': { sourceTitle: string };
   'editor:placementSetupCopyDialog.status.alreadyConfigured': object;
   'editor:placementSetupCopyDialog.status.blocked': object;

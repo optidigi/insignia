@@ -4,6 +4,7 @@ import { MerchantDraftSchema } from '@insignia/contracts';
 import { required } from './support/fixtures.mts';
 import { fixture, pickerDouble, product } from './support/selected-browser.mts';
 
+type Page = Awaited<ReturnType<typeof fixture>>['page'];
 const gid = (number: number | string) => `gid://shopify/Product/${number}`;
 const copyLabels = {
   en: 'Copy setup to products',
@@ -13,9 +14,14 @@ const copyLabels = {
   es: 'Copiar configuración a productos',
   it: 'Copia la configurazione nei prodotti',
 };
+const openCopy = (page: Page, label = copyLabels.en) =>
+  page
+    .locator('s-menu#placement-page-actions s-button')
+    .filter({ hasText: label })
+    .evaluate((button: HTMLElement) => button.click());
 const numberOf = (url: string) => required(new URL(url).pathname.split('/').at(-2));
 
-test('Copy reads only the chosen products, tells equal titles apart, and never copies over a setup', {
+test('Copy writes only the chosen products without a setup, and names the ones it skips', {
   timeout: 30000,
 }, async (t) => {
   const f = await fixture(t);
@@ -48,54 +54,152 @@ test('Copy reads only the chosen products, tells equal titles apart, and never c
       },
     });
   });
-  await f.page
-    .locator('s-menu#placement-page-actions s-button')
-    .filter({ hasText: 'Copy setup to products' })
-    .evaluate((button: HTMLElement) => button.click());
-  const dialog = f.page.locator('s-modal').filter({ has: f.page.locator('.placement-setup-copy') });
-  const press = (slot: string) => dialog.locator(`s-button[slot="${slot}"]`).getByRole('button').click();
-  await dialog.locator('.placement-setup-copy__chooser s-button').getByRole('button').click();
+  await openCopy(f.page);
   // Two free products, thirty with a setup, one that can't be read, and the source itself.
   const numbers = [222, 223, ...Array.from({ length: 30 }, (_, index) => 300 + index), 333, 111];
   await picker.answer(
     1,
     numbers.map((number) => ({ id: gid(number), title: number === 111 ? product.title : 'Cap' })),
   );
-  await dialog.getByText('To · 34 products', { exact: true }).waitFor();
-  assert.deepEqual(reads, [], 'choosing reads no setup');
-  await press('primary-action');
+  const dialog = f.page.locator('s-modal').filter({ has: f.page.locator('.placement-setup-copy') });
   const review = dialog.locator('.placement-setup-copy__review');
-  const blockers = review.locator('.placement-setup-copy__blocker');
-  await blockers.first().waitFor();
+  await review.getByText('To · 2 products', { exact: true }).waitFor();
   assert.equal(listed, 0, 'the catalog is not read');
-  assert.equal(await blockers.count(), 32);
-  await blockers.filter({ hasText: 'Cap · #300' }).getByText('This product already has a setup.').waitFor();
-  await blockers.filter({ hasText: 'Cap · #333' }).getByText('Product is unavailable in this catalog.').waitFor();
-  await blockers
-    .filter({ hasText: product.title })
-    .getByText('The source product is also selected as a target.')
-    .waitFor();
-  const copy = dialog.locator('s-button[slot="primary-action"]');
-  assert.ok(await copy.and(f.page.locator('[disabled]')).count(), 'nothing can be copied before they are out');
-  const readBefore = reads.length;
-  await blockers.filter({ hasText: 'Cap · #300' }).getByRole('button').click();
-  await f.page.waitForFunction(() => document.querySelectorAll('.placement-setup-copy__blocker').length === 31);
-  await review.getByRole('button', { name: 'Remove all of these' }).click();
-  await blockers.first().waitFor({ state: 'detached' });
-  assert.equal(reads.length, readBefore, 'taking products out reads nothing again');
-  assert.equal(
-    await f.page.evaluate(() => !!document.activeElement?.closest('[data-copy-stage]')),
-    true,
-    'the focus stays in the dialog',
-  );
   const destinations = review.locator('.placement-setup-copy__destination');
   assert.deepEqual(await destinations.locator('s-text').allInnerTexts(), ['Cap · #222', 'Cap · #223']);
   await destinations.locator('s-icon[type="product"]').first().waitFor({ timeout: 3000 });
-  assert.equal(f.mutations.length, 0);
-  await press('primary-action');
+
+  // One calm notice for the normal skips, closed while there are many; the unreadable one stands apart.
+  const skipped = review.locator('s-banner[tone="info"]');
+  assert.equal(await skipped.count(), 1);
+  assert.equal(await skipped.getAttribute('heading'), '31 products will be skipped');
+  const names = skipped.locator('.placement-setup-copy__named > div');
+  assert.equal(await names.first().isVisible(), false);
+  await skipped.locator('summary').press('Enter');
+  await names.first().waitFor();
+  assert.equal(await names.count(), 31);
+  await names.filter({ hasText: 'Cap · #300' }).getByText('This product already has a setup.').waitFor();
+  await names.filter({ hasText: product.title }).getByText('You’re copying from this product.').waitFor();
+  const unread = review.locator('s-banner[tone="warning"]');
+  assert.equal(await unread.getAttribute('heading'), '1 product couldn’t be checked and won’t get a copy');
+  assert.deepEqual(await unread.locator('.placement-setup-copy__named > div').allInnerTexts(), ['Cap · #333']);
+  assert.equal(await review.getByRole('button', { name: /Remove/ }).count(), 0);
+
+  // Nothing has to be taken out by hand.
+  await dialog.locator('s-button', { hasText: 'Copy to 2 products' }).getByRole('button').click();
   await dialog.locator('.placement-setup-copy__results').waitFor();
   await dialog.locator('s-button[slot="primary-action"]:not([loading])', { hasText: 'Close' }).waitFor();
   assert.deepEqual([...new Set(saved)], ['222', '223'], 'only the products without a setup are written');
+  assert.deepEqual(
+    reads.filter((number) => number === '300'),
+    ['300'],
+    'a skipped product is not read again',
+  );
+});
+
+test('when every product is skipped nothing can be copied; an unreadable one can be read again', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t);
+  const picker = await pickerDouble(f.page);
+  await f.open();
+  const configured = f.view().config;
+  let readable = false;
+  await f.page.route(/\/api\/admin\/products\/2\d\d\/config$/, (route) => {
+    const number = numberOf(route.request().url());
+    if (number === '223' && !readable) return route.fulfill({ status: 503, json: { error: 'Unavailable' } });
+    return route.fulfill({
+      json: {
+        product: { ...product, id: gid(number), title: `Cap ${number}` },
+        config: number === '222' ? configured : null,
+      },
+    });
+  });
+  await openCopy(f.page);
+  const dialog = f.page.locator('s-modal').filter({ has: f.page.locator('.placement-setup-copy') });
+  await picker.answer(1, [{ id: gid(222), title: 'Cap 222' }]);
+  await dialog.getByText('None of the chosen products can get a copy.').waitFor();
+  assert.equal(await dialog.locator('s-banner[tone="info"]').getAttribute('heading'), '1 product will be skipped');
+  const copy = dialog.locator('s-button[slot="primary-action"]').getByRole('button');
+  assert.equal(await copy.isDisabled(), true);
+  const change = dialog.locator('s-button', { hasText: 'Change products' }).getByRole('button');
+  assert.equal(await change.isEnabled(), true);
+  await change.click();
+  await picker.answer(2, [
+    { id: gid(222), title: 'Cap 222' },
+    { id: gid(223), title: 'Cap 223' },
+  ]);
+  const unread = dialog.locator('s-banner[tone="warning"]');
+  await unread.getByText('Cap 223').waitFor();
+  assert.equal(await copy.isDisabled(), true);
+  readable = true;
+  await unread.getByRole('button', { name: 'Try again' }).click();
+  await dialog.getByText('To · 1 product', { exact: true }).waitFor();
+  assert.equal(await unread.count(), 0);
+  assert.equal(await copy.isEnabled(), true);
+  assert.equal((await picker.calls()).length, 2, 'reading again needs no new choice');
+  assert.equal(f.mutations.length, 0);
+});
+
+test('a setup made after the review is not copied over; what failed can be finished on the next press', {
+  timeout: 40000,
+}, async (t) => {
+  const f = await fixture(t);
+  const picker = await pickerDouble(f.page);
+  await f.open();
+  const configured = f.view().config;
+  let made = false;
+  let reachable = true;
+  const written: string[] = [];
+  await f.page.route(/\/api\/admin\/products\/2\d\d\/config$/, (route) => {
+    const number = numberOf(route.request().url());
+    if (route.request().method() !== 'GET') {
+      written.push(number);
+      return route.fulfill({ status: 503, json: { error: 'Unavailable' } });
+    }
+    if (number === '223' && !reachable) return route.fulfill({ status: 503, json: { error: 'Unavailable' } });
+    return route.fulfill({
+      json: {
+        product: { ...product, id: gid(number), title: `Cap ${number}` },
+        config: number === '222' && made ? configured : null,
+      },
+    });
+  });
+  const dialog = f.page.locator('s-modal').filter({ has: f.page.locator('.placement-setup-copy') });
+  const button = (name: string) => dialog.locator('s-button', { hasText: name }).getByRole('button');
+  await openCopy(f.page);
+  await picker.answer(1, [
+    { id: gid(222), title: 'Cap 222' },
+    { id: gid(223), title: 'Cap 223' },
+  ]);
+  await dialog.getByText('To · 2 products', { exact: true }).waitFor();
+  made = true;
+  reachable = false;
+  await button('Copy to 2 products').click();
+  const results = dialog.locator('.placement-setup-copy__result');
+  await results.filter({ hasText: 'Cap 222' }).getByText('This product already has a setup.').waitFor();
+  await results.filter({ hasText: 'Cap 223' }).getByText('The saved setup could not be checked.').waitFor();
+  assert.deepEqual(written, [], 'neither product is written');
+  await dialog.locator('s-button[slot="primary-action"]:not([loading])').getByRole('button').click();
+  await dialog.waitFor({ state: 'detached' });
+
+  // The next press shows what is left to finish instead of the picker.
+  await openCopy(f.page);
+  await results.filter({ hasText: 'Cap 223' }).waitFor();
+  assert.equal(await dialog.getAttribute('heading'), 'Previous copy results');
+  assert.equal((await picker.calls()).length, 1);
+  // A new copy can start from there; cancelling that comes back to the earlier results.
+  await button('Choose products').click();
+  await picker.answer(2);
+  await results.filter({ hasText: 'Cap 223' }).waitFor();
+  assert.deepEqual((await picker.calls())[1]?.options.selectionIds, []);
+  reachable = true;
+  await button('Retry failed targets').click();
+  await results.filter({ hasText: 'Cap 223' }).getByText('The draft could not be copied.').waitFor();
+  assert.deepEqual([...new Set(written)], ['223'], 'only the failed product is tried again');
+  await button('Choose products').click();
+  await picker.answer(3, [{ id: gid(224), title: 'Cap 224' }]);
+  await dialog.locator('.placement-setup-copy__review').getByText('Cap 224', { exact: true }).waitFor();
 });
 
 test('the Products list copies the saved setup of the selected product to chosen products', {
@@ -109,6 +213,10 @@ test('the Products list copies the saved setup of the selected product to chosen
   const draft = MerchantDraftSchema.parse(view.config.draft);
   assert.ok(draft.selectedSetup);
   const front = required(draft.selectedSetup.product.views[0]);
+  const method = required(draft.selectedSetup.product.methods[0]);
+  Object.assign(method, { pricing: 'product', amount: '' });
+  required(required(front.placements[0]).sizes[0]).prices = { [method.id]: '4.00' };
+  draft.selectedSetup.methodBindings = {};
   draft.selectedSetup.product.views.push({ ...front, id: 'back', name: 'Back', placements: [] });
   const configured = {
     ...product,
@@ -140,10 +248,12 @@ test('the Products list copies the saved setup of the selected product to chosen
   unavailable = false;
   await dialog.locator('s-banner[tone="critical"] s-button').evaluate((button: HTMLElement) => button.click());
   const checkbox = dialog.locator('s-checkbox');
-  const choose = dialog.locator('.placement-setup-copy__chooser s-button').getByRole('button');
-  await choose.waitFor();
+  // Cancelling the first pick opens nothing and gives the focus back.
+  await picker.answer(1);
+  await dialog.waitFor({ state: 'detached' });
+  await f.page.waitForFunction(() => document.activeElement?.textContent?.trim() === 'Copy setup to products');
   assert.deepEqual(reads, ['111', '111'], 'no destination is read before it is chosen');
-  assert.match(await dialog.innerText(), /From · Saved draft/);
+  await f.page.keyboard.press('Enter');
   const set = (locator: typeof checkbox, checked: boolean) =>
     locator.evaluate((element: HTMLElementTagNameMap['s-checkbox'], value) => {
       element.checked = value;
@@ -151,71 +261,68 @@ test('the Products list copies the saved setup of the selected product to chosen
     }, checked);
   const press = (slot: string) =>
     dialog.locator(`s-button[slot="${slot}"]`).evaluate((button: HTMLElement) => button.click());
-  await choose.click();
-  await picker.answer(1, [{ id: target, title: 'Empty target' }]);
-  await dialog.locator('.placement-setup-copy__chooser').getByText('Empty target', { exact: true }).waitFor();
-  await press('primary-action');
+  await picker.answer(2, [{ id: target, title: 'Empty target' }]);
   await dialog.locator('.placement-setup-copy__review').waitFor();
+  assert.match(await dialog.innerText(), /From · Saved draft/);
   const back = dialog.locator('s-checkbox[name="copySetupViews"]').nth(1);
   await back.waitFor({ state: 'attached' });
   const text = await dialog.innerText();
   for (const shown of ['Front', 'Empty target', product.title]) assert.ok(text.includes(shown), shown);
   await set(back, false);
+  const prices = dialog.locator('s-checkbox[name="copySetupPrices"]');
+  await set(prices, true);
   await press('secondary-actions');
-  await dialog.locator('.placement-setup-copy__chooser').waitFor();
-  await press('primary-action');
-  await dialog.locator('.placement-setup-copy__review').waitFor();
+  await picker.answer(3, [
+    { id: target, title: 'Empty target' },
+    { id: 'gid://shopify/Product/223', title: 'Second target' },
+  ]);
+  await dialog.getByText('To · 1 product', { exact: true }).waitFor();
+  assert.equal(
+    await prices.evaluate((element: HTMLElementTagNameMap['s-checkbox']) => element.checked),
+    true,
+    'changing products keeps the prices choice',
+  );
   assert.equal(await back.evaluate((element: HTMLElementTagNameMap['s-checkbox']) => element.checked), false);
   assert.equal(f.mutations.length, 0);
 });
 
-test('built Copy Back restores its chooser while the selected hydration request is still held', {
-  timeout: 30000,
-}, async (t) => {
+test('Change products works while the chosen product is still being read', { timeout: 30000 }, async (t) => {
   const f = await fixture(t);
   const picker = await pickerDouble(f.page);
   await f.open();
-  let resolveStarted: () => void = () => {};
-  let release: () => void = () => {};
-  const started = new Promise<void>((resolve) => {
-    resolveStarted = resolve;
+  const started = Promise.withResolvers<void>();
+  const held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  await f.page.route(/\/api\/admin\/products\/22\d\/config$/, async (route) => {
+    const number = numberOf(route.request().url());
+    if (number === '222') {
+      started.resolve();
+      await held.promise;
+    }
+    await route.fulfill({ json: { product: { ...product, id: gid(number) }, config: null } }).catch(() => {});
   });
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  t.after(() => release());
-  await f.page.route('**/api/admin/products/222/config', async (route) => {
-    resolveStarted();
-    await held;
-    await route
-      .fulfill({ json: { product: { ...product, id: 'gid://shopify/Product/222' }, config: null } })
-      .catch(() => {});
-  });
-  await f.page
-    .locator('s-menu#placement-page-actions s-button')
-    .filter({ hasText: 'Copy setup to products' })
-    .evaluate((el: HTMLElement) => el.click());
+  await openCopy(f.page);
+  await picker.answer(1, [{ id: gid(222), title: 'Held target' }]);
+  await started.promise;
   const dialog = f.page.locator('s-modal').filter({ has: f.page.locator('.placement-setup-copy') });
-  const chooser = dialog.locator('.placement-setup-copy__chooser');
-  await chooser.locator('s-button').getByRole('button').click();
-  await picker.answer(1, [{ id: 'gid://shopify/Product/222', title: 'Held target' }]);
-  await chooser.getByText('Held target', { exact: true }).waitFor();
-  await dialog.locator('s-button[slot="primary-action"]').evaluate((el: HTMLElement) => el.click());
-  await started;
-  await dialog.locator('s-button[slot="secondary-actions"]').evaluate((el: HTMLElement) => el.click());
-  await chooser.waitFor({ timeout: 1500 });
-  assert.equal(await chooser.getByText('Held target', { exact: true }).count(), 1);
+  await dialog.locator('s-button', { hasText: 'Change products' }).getByRole('button').click();
+  await picker.answer(2, [{ id: gid(223), title: 'Other target' }]);
+  await dialog.getByText('To · 1 product', { exact: true }).waitFor({ timeout: 3000 });
+  assert.deepEqual((await picker.calls())[1]?.options.selectionIds, [{ id: gid(222) }]);
   assert.equal(f.mutations.length, 0);
 });
 
-test('the copy dialog and its blockers fit a phone in every language', { timeout: 30000 }, async (t) => {
+test('the copy dialog and its notices fit a phone in every language', { timeout: 30000 }, async (t) => {
   const f = await fixture(t);
   const picker = await pickerDouble(f.page);
   await f.page.setViewportSize({ width: 390, height: 844 });
   const { config } = f.view();
-  await f.page.route(/\/api\/admin\/products\/2\d\d\/config$/, (route) =>
-    route.fulfill({ json: { product: { ...product, id: gid(numberOf(route.request().url())) }, config } }),
-  );
+  await f.page.route(/\/api\/admin\/products\/2\d\d\/config$/, (route) => {
+    const number = numberOf(route.request().url());
+    return number === '290'
+      ? route.fulfill({ status: 503, json: { error: 'Unavailable' } })
+      : route.fulfill({ json: { product: { ...product, id: gid(number) }, config } });
+  });
   const fits = () =>
     f.page.evaluate(() => {
       const dialog = document.querySelector('.placement-setup-copy');
@@ -229,20 +336,16 @@ test('the copy dialog and its blockers fit a phone in every language', { timeout
       .waitFor({ state: 'attached' });
     await f.page.evaluate(() => document.fonts.ready);
     const dialog = f.page.locator('s-modal').filter({ has: f.page.locator('.placement-setup-copy') });
-    await f.page
-      .locator('s-menu#placement-page-actions s-button')
-      .filter({ hasText: copyLabel })
-      .evaluate((button: HTMLElement) => button.click());
-    await dialog.locator('.placement-setup-copy__chooser s-button').getByRole('button').click();
+    await openCopy(f.page, copyLabel);
     await picker.answer(1, [
       { id: gid(222), title: 'Heavyweight organic cotton hooded sweatshirt with a long name' },
-      { id: gid(223), title: 'Cap' },
+      ...[223, 224, 225].map((number) => ({ id: gid(number), title: 'Cap' })),
+      { id: gid(290), title: 'Unreadable' },
     ]);
-    await dialog.locator('.placement-setup-copy__destination').first().waitFor();
-    assert.ok(await fits(), `${locale}: chosen products`);
-    await dialog.locator('s-button[slot="primary-action"]').getByRole('button').click();
-    await dialog.locator('.placement-setup-copy__blocker').first().waitFor();
-    assert.ok(await fits(), `${locale}: blockers`);
+    await dialog.locator('s-banner[tone="info"] summary').click();
+    await dialog.locator('s-banner[tone="info"] .placement-setup-copy__named > div').first().waitFor();
+    await dialog.locator('s-banner[tone="warning"] .placement-setup-copy__named > div').first().waitFor();
+    assert.ok(await fits(), locale);
     assert.doesNotMatch(await dialog.innerText(), /placementSetupCopyDialog|\{\{/, locale);
   }
   assert.equal(f.mutations.length, 0);

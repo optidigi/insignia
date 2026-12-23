@@ -575,8 +575,6 @@
     "unavailableMethod_many": "Technique indisponible {{number}}"
   },
   "placementSetupCopyDialog": {
-    "someProductsCanTReceiveThisSetup": "Certains produits ne peuvent pas recevoir cette configuration",
-    "remove": "Supprimer",
     "loadingProducts": "Chargement des produits",
     "productsCouldNotBeLoaded": "Impossible de charger les produits",
     "tryAgain": "Réessayer",
@@ -600,12 +598,8 @@
       "addViewFirst": "Ajouter d’abord une vue"
     },
     "selection": {
-      "removeFromSelection": "Retirer {{productName}} de la sélection",
-      "removeAll": "Retirer tous ces produits",
-      "noProductsSelected": "Aucun produit sélectionné",
       "chooseProducts": "Choisir des produits",
       "changeProducts": "Modifier les produits",
-      "help": "Choisissez jusqu’à {{formattedCount}} produits. Les produits déjà configurés ne sont jamais modifiés.",
       "pickerFailed": "Impossible d’ouvrir la liste de produits de Shopify. Réessayez ou rechargez la page."
     },
     "status": {
@@ -637,12 +631,9 @@
       "copiedTo_one": "Configuration copiée vers {{formattedCount}} produit.",
       "copiedTo_other": "Configuration copiée vers {{formattedCount}} produits.",
       "copiedMessage": "Brouillon copié. Choisissez les images de destination et vérifiez l’alignement.",
-      "sameProduct": "Le produit source est également sélectionné comme destination.",
-      "productUnavailable": "Le produit n’est pas disponible dans ce catalogue.",
+      "sameProduct": "Vous copiez à partir de ce produit.",
       "targetAlreadyConfigured": "Une configuration existe déjà pour ce produit.",
       "targetStateCouldNotBeChecked": "Impossible de vérifier la configuration enregistrée.",
-      "noTargetsCopied": "Aucune destination n’a été copiée, car une autre destination sélectionnée nécessite votre attention.",
-      "retryAfterReview": "Non copié. Réessayez pour ce produit après avoir vérifié les autres résultats.",
       "draftStorageFailed": "Le navigateur n’a pas pu enregistrer ce brouillon. La destination n’a pas changé.",
       "unexpectedCopyFailure": "Impossible de copier le brouillon. Vérifiez le stockage du navigateur et réessayez.",
       "copiedTo_many": "Configuration copiée vers {{formattedCount}} produits."
@@ -650,7 +641,6 @@
     "errors": {
       "invalidSourceValues": "Corrigez les valeurs invalides de cette configuration avant de la copier.",
       "sourceNeedsView": "Ajoutez au moins une vue avant de copier cette configuration.",
-      "reviewTargetList": "Vérifiez la liste des destinations. Aucun brouillon n’a été copié.",
       "copyFailureFallback": "Impossible de copier la configuration.",
       "copyReason_sameProduct": "Le produit source est également sélectionné comme destination.",
       "copyReason_targetHasViews": "Une configuration existe déjà pour ce produit.",
@@ -663,11 +653,20 @@
       "copyReason_idCollision": "Impossible de créer des identifiants de configuration uniques pour la copie."
     },
     "actions": {
-      "back": "Retour",
       "copyTo_one": "Copier vers {{formattedCount}} produit",
       "copyTo_other": "Copier vers {{formattedCount}} produits",
       "reviewCopiedSetup": "Vérifier la configuration de {{productName}}",
       "copyTo_many": "Copier vers {{formattedCount}} produits"
+    },
+    "skipped": {
+      "heading_one": "{{formattedCount}} produit sera ignoré",
+      "heading_other": "{{formattedCount}} produits seront ignorés",
+      "unchecked_one": "{{formattedCount}} produit n’a pas pu être vérifié et ne recevra pas de copie",
+      "unchecked_other": "{{formattedCount}} produits n’ont pas pu être vérifiés et ne recevront pas de copie",
+      "show": "Afficher les produits",
+      "nothingToCopyTo": "Aucun des produits choisis ne peut recevoir de copie.",
+      "heading_many": "{{formattedCount}} produits seront ignorés",
+      "unchecked_many": "{{formattedCount}} produits n’ont pas pu être vérifiés et ne recevront pas de copie"
     }
   },
   "placementSetupCopyReview": {

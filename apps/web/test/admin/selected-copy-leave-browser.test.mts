@@ -23,11 +23,8 @@ test('leaving while a setup is being copied asks first', { timeout: 60_000 }, as
     .filter({ hasText: 'Copy setup to products' })
     .evaluate((button: HTMLElement) => button.click());
   const dialog = f.page.locator('s-modal').filter({ has: f.page.locator('.placement-setup-copy') });
-  await dialog.locator('.placement-setup-copy__chooser s-button').getByRole('button').click();
   await picker.answer(1, [{ id, title: 'Target' }]);
-  await dialog.locator('.placement-setup-copy__chooser').getByText('Target', { exact: true }).waitFor();
   const next = dialog.locator('s-button[slot="primary-action"]').getByRole('button');
-  await next.click();
   await dialog.locator('.placement-setup-copy__review').waitFor();
   await next.click();
   await writing.promise;

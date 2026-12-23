@@ -819,8 +819,6 @@
     "sizeFallback": "formaat"
   },
   "placementSetupCopyDialog": {
-    "someProductsCanTReceiveThisSetup": "Sommige producten kunnen deze configuratie niet overnemen",
-    "remove": "Verwijderen",
     "loadingProducts": "Producten laden",
     "productsCouldNotBeLoaded": "Producten konden niet worden geladen",
     "tryAgain": "Opnieuw proberen",
@@ -844,12 +842,8 @@
       "addViewFirst": "Voeg eerst een aanzicht toe"
     },
     "selection": {
-      "removeFromSelection": "{{productName}} uit selectie verwijderen",
-      "removeAll": "Deze allemaal verwijderen",
-      "noProductsSelected": "Geen producten geselecteerd",
       "chooseProducts": "Producten kiezen",
       "changeProducts": "Producten wijzigen",
-      "help": "Kies maximaal {{formattedCount}} producten. Producten die al een configuratie hebben, worden nooit gewijzigd.",
       "pickerFailed": "De productlijst van Shopify kon niet worden geopend. Probeer het opnieuw of laad de pagina opnieuw."
     },
     "status": {
@@ -877,19 +871,15 @@
       "copiedTo_one": "Configuratie gekopieerd naar {{formattedCount}} product.",
       "copiedTo_other": "Configuratie gekopieerd naar {{formattedCount}} producten.",
       "copiedMessage": "Concept gekopieerd. Kies doelafbeeldingen en controleer de uitlijning.",
-      "sameProduct": "Het bronproduct is ook als doel geselecteerd.",
-      "productUnavailable": "Product niet beschikbaar in deze catalogus.",
+      "sameProduct": "Je kopieert vanuit dit product.",
       "targetAlreadyConfigured": "Dit product heeft al een configuratie.",
       "targetStateCouldNotBeChecked": "De opgeslagen configuratie kon niet worden gecontroleerd.",
-      "noTargetsCopied": "Er zijn geen configuraties naar de geselecteerde producten gekopieerd, omdat een ander geselecteerd product aandacht nodig heeft.",
-      "retryAfterReview": "Niet gekopieerd. Probeer dit product opnieuw nadat je de andere resultaten hebt gecontroleerd.",
       "draftStorageFailed": "De browseropslag kon dit concept niet bewaren. Het doel is ongewijzigd gebleven.",
       "unexpectedCopyFailure": "Het concept kon niet worden gekopieerd. Controleer de browseropslag en probeer het opnieuw."
     },
     "errors": {
       "invalidSourceValues": "Corrigeer de ongeldige waarden in deze configuratie voordat je deze kopieert.",
       "sourceNeedsView": "Voeg ten minste één aanzicht toe voordat je de configuratie kopieert.",
-      "reviewTargetList": "Controleer de doellijst. Er zijn geen concepten gekopieerd.",
       "copyFailureFallback": "De configuratie kon niet worden gekopieerd.",
       "copyReason_sameProduct": "Het bronproduct is ook als doel geselecteerd.",
       "copyReason_targetHasViews": "Dit product heeft al een configuratie.",
@@ -902,10 +892,17 @@
       "copyReason_idCollision": "De configuratie kon geen unieke ID’s krijgen."
     },
     "actions": {
-      "back": "Terug",
       "copyTo_one": "Naar {{formattedCount}} product kopiëren",
       "copyTo_other": "Naar {{formattedCount}} producten kopiëren",
       "reviewCopiedSetup": "Configuratie voor {{productName}} controleren"
+    },
+    "skipped": {
+      "heading_one": "{{formattedCount}} product wordt overgeslagen",
+      "heading_other": "{{formattedCount}} producten worden overgeslagen",
+      "unchecked_one": "{{formattedCount}} product kon niet worden gecontroleerd en krijgt geen kopie",
+      "unchecked_other": "{{formattedCount}} producten konden niet worden gecontroleerd en krijgen geen kopie",
+      "show": "Producten tonen",
+      "nothingToCopyTo": "Geen van de gekozen producten kan een kopie krijgen."
     }
   },
   "placementSetupCopyReview": {
