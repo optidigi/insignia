@@ -216,18 +216,7 @@
 .placement-workflow .placement-count {
   position: relative;
   padding-inline: 4px;
-  color: #616161;
-  font-size: 12px;
-  font-weight: 400;
   white-space: nowrap;
-}
-/* The number in words, for screen readers. */
-.placement-workflow .placement-count-text {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
 }
 /* A keyboard has no hover, so its focus shows the full name in the row. */
 .placement-workflow .placement-view:focus-visible > span:not(.placement-count, .placement-outline-issue),
@@ -245,8 +234,9 @@
   background: var(--placement-selected);
   color: white;
 }
+/* Shopify's text sets its own colour, as its icons do. */
 .placement-workflow .is-selected .placement-count {
-  color: inherit;
+  filter: brightness(0) invert(1);
 }
 .placement-workflow .is-selected s-icon {
   color: white;

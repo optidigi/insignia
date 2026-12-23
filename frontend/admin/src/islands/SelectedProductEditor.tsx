@@ -2347,10 +2347,10 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                         text={item.name || translateUi('editor:placementWorkflowPreview.unnamedView')}
                       />
                       <span class="placement-count">
-                        <span aria-hidden="true" title={placementCount(item.placements.length)}>
+                        <s-text color="subdued" accessibilityVisibility="hidden">
                           {new Intl.NumberFormat(formatLocale).format(item.placements.length)}
-                        </span>
-                        <span class="placement-count-text">{placementCount(item.placements.length)}</span>
+                        </s-text>
+                        <s-text accessibilityVisibility="exclusive">{placementCount(item.placements.length)}</s-text>
                       </span>
                       {outlineIssueLine(item.id)}
                     </button>

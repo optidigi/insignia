@@ -147,7 +147,7 @@ test('a screen reader hears the name, the count in words and the missing step', 
   const issue = page.locator('.placement-view .placement-outline-issue');
   assert.equal(await issue.count(), 1);
   assert.equal(await issue.evaluate((element) => element.scrollWidth <= element.clientWidth), true);
-  assert.equal(await page.locator('.placement-count [title="12 Positionen"]').innerText(), '12');
+  assert.equal(await page.locator('.placement-count [accessibilityvisibility="hidden"]').innerText(), '12');
 });
 
 test('on a phone, a tapped row opens its settings with the full name', { timeout: 45_000 }, async (t) => {
