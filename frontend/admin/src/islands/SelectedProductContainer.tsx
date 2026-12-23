@@ -588,9 +588,19 @@ function SelectedProductContainer({
     if (lastReadsFreeTaken.current !== undefined && readsFreeTaken !== undefined) billing.refresh();
     lastReadsFreeTaken.current = readsFreeTaken;
   }, [readsFreeTaken]);
-  /** The live version lacks the saved changes, so there is something to publish. */
+  useEffect(() => {
+    // A choice in another tab that the product read can't show: the holder was deleted in Shopify, or another refusal
+    // hides the Free one.
+    if (!free.notChosen) return;
+    const visible = () => {
+      if (document.visibilityState === 'visible') billing.refresh();
+    };
+    document.addEventListener('visibilitychange', visible);
+    return () => document.removeEventListener('visibilitychange', visible);
+  }, [free.notChosen]);
+  /** The live version may lack the saved draft, so there is something to publish. */
   const newerChanges =
-    state === 'ACTIVE' && view?.config?.publication.sourceDraftVersion !== view?.config?.draftVersion;
+    state !== 'ACTIVE' || view?.config?.publication.sourceDraftVersion !== view?.config?.draftVersion;
   const freeNotice = useRef<HTMLDivElement>(null);
   const freeChoiceRefused = free.choice === 'changed' || free.choice === 'owner' || free.choice === 'failed';
   useEffect(() => {

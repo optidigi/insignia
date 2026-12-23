@@ -170,16 +170,18 @@ test('Free: choosing from the publish dialog of a published product with newer c
   await focused('This product is now your Free product. You can publish it.');
 });
 
-test('Free: a choice made in another tab replaces the notice at the next status read', {
-  timeout: 30000,
-}, async (t) => {
+test('Free: a choice made elsewhere replaces the notice at the next status read', { timeout: 30000 }, async (t) => {
   let free = freePlan({ freeProductId: '999', freeProductDeleted: false });
   const { f, billingReads } = await openPublished(t, () => free);
   await notice(f.page).waitFor();
   const reads = billingReads.count;
-  const readStatus = () => f.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const readStatus = async () => {
+    const answered = f.page.waitForResponse('**/api/admin/products/111/config');
+    await f.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await answered;
+  };
   await readStatus();
-  await f.page.waitForTimeout(500);
+  await f.page.waitForTimeout(300);
   assert.equal(billingReads.count, reads, 'An unchanged status reads Billing no more');
   free = freePlan({ freeProductId: '111', freeProductDeleted: false });
   await readStatus();
@@ -187,6 +189,18 @@ test('Free: a choice made in another tab replaces the notice at the next status 
   free = freePlan({ freeProductId: '999', freeProductDeleted: false });
   await readStatus();
   await notice(f.page).waitFor();
+});
+
+test('Free: back on the tab, a choice made in another one replaces the notice of a deleted holder', {
+  timeout: 30000,
+}, async (t) => {
+  // The server allows the publish before and after the choice, so only Billing knows of it.
+  let free = freePlan({ freeProductId: '945', freeProductDeleted: true });
+  const { f } = await openPublished(t, () => free);
+  await notice(f.page).waitFor();
+  free = freePlan({ freeProductId: '111', freeProductDeleted: false });
+  await f.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await notice(f.page).waitFor({ state: 'detached' });
 });
 
 test('Free: no notice when this product is the Free product', { timeout: 30000 }, async (t) => {
