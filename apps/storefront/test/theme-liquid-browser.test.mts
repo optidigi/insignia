@@ -1040,6 +1040,10 @@ async function savedLabelCart(t: TestContext, options: { locale?: 'en.default' |
       rows = next;
       await page.evaluate(() => fetch('/cart/change.js', { method: 'POST', body: '{}' }).then((r) => r.text()));
     },
+    /** The cart changes on another page. */
+    later: async (next: SavedRow[]) => {
+      rows = next;
+    },
     /** Holds back every `cart.js` answer until the returned function is called. */
     hold: () => {
       let release = () => {};
@@ -1106,7 +1110,47 @@ test('while the cart and the rows can differ, no row names a position', async (t
   // A cart that can't be read names nothing either.
   await cart.page.route('**/cart.js', (route) => route.fulfill({ status: 500, body: '' }));
   await cart.change([front]);
+  await cart.draw([front]);
   await cart.until(['Customized']);
+});
+
+test('rows the theme leaves alone keep their text during a cart change', async (t) => {
+  const cart = await savedLabelCart(t, { rows: [front, back] });
+  await cart.draw([front, back]);
+  await cart.until(['Customized: Front', 'Customized: Back']);
+  await cart.page.evaluate(() => {
+    const seen: (string | null)[] = [];
+    Object.assign(window, { seen });
+    new MutationObserver((records) => {
+      for (const { addedNodes } of records) for (const node of addedNodes) seen.push(node.textContent);
+    }).observe(document.querySelector('cart-items') ?? document.body, { childList: true, subtree: true });
+  });
+  const release = cart.hold();
+  const asked = cart.page.waitForRequest('**/cart.js');
+  await cart.change([front, back]);
+  await asked;
+  await cart.until(['Customized: Front', 'Customized: Back']);
+  release();
+  await cart.page.waitForTimeout(200);
+  assert.deepEqual(await cart.page.evaluate(() => (window as unknown as { seen: string[] }).seen), []);
+});
+
+test('Back to a kept page names a position only when the cart still says the same', async (t) => {
+  const cart = await savedLabelCart(t, { rows: [front, back] });
+  await cart.draw([front, back]);
+  await cart.until(['Customized: Front', 'Customized: Back']);
+  const comeBack = async (next: SavedRow[]) => {
+    const read = cart.page.waitForResponse('**/cart.js');
+    await cart.later(next);
+    await cart.page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await read;
+    await cart.page.waitForTimeout(100);
+  };
+  await comeBack([front, back]);
+  await cart.until(['Customized: Front', 'Customized: Back']);
+  // Another page changed the cart, and these rows are old.
+  await comeBack([{ title: 'Tee', saved: 'Customized: Left' }, front]);
+  await cart.until(['Customized', 'Customized']);
 });
 
 test('a row that cannot be matched, needs review or has no usable text does not name a position', async (t) => {

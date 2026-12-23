@@ -693,8 +693,8 @@ const LINE_MARKER = 'insignia-cart-line-marker';
  * variant are used: within one cart container the titled links to a variant map to that variant's cart lines in
  * order. When the theme shows a different number of rows, a variant is marked only if all its lines are customized.
  * A line says where its design is (`Customized: Front`) only when the row is certainly that line's: a wrong position is
- * worse than none. So it stays `Customized` while the cart is read again (`current` is false), and with a different
- * number of rows unless every line says the same. More rows than lines can include one that was just removed.
+ * worse than none. So a row drawn while the cart is read again (`current` is false) stays `Customized`, and with a
+ * different number of rows unless every line says the same. More rows than lines can include one just removed.
  * Presentation only: no signed content is read or shown, and lines the theme does not link are left unmarked.
  */
 export function markCustomizedLines(
@@ -897,7 +897,6 @@ export class InsigniaCartRepair extends HTMLElement {
     const cartRoot = this.getAttribute('cart-root') ?? '/';
     if (!/^\/(?:[A-Za-z0-9_-]+\/)*$/.test(cartRoot)) return;
     this.current = false;
-    this.markLines();
     void fetch(`${cartRoot}cart.js`, { cache: 'no-store', signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) return;
@@ -907,8 +906,11 @@ export class InsigniaCartRepair extends HTMLElement {
           currency?: string;
         };
         if (controller.signal.aborted || this.abort !== controller) return;
+        // The browser kept a restored page's rows: they are certain only when the cart still says the same.
+        const said = (lines: CartJsLine[]) => String(lines.map((line) => [line.variant_id, shownLabel(line)]));
+        const before = said(this.lines);
         this.lines = cart.items ?? [];
-        this.current = true;
+        this.current = !restored || said(this.lines) === before;
         this.markLines();
         this.cartFocus?.changed(this.lines.length);
         const customized = this.lines.filter(isCustomized);
