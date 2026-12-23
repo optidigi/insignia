@@ -423,6 +423,22 @@ for (const arrives of [true, false]) {
       assert.deepEqual(server.names(), ['A', 'B', configuration.name]);
     }
   });
+
+  test(`#1290: after a reload with a save ${lost}, going back to the text shown there undoes a newer save too`, async () => {
+    for (const newerArrives of [false, true]) {
+      const server = methodServer('Print');
+      server.lose(arrives);
+      await assert.rejects(server.page().persist(rename(server.shown(), 0, 'A')));
+      server.lose(false);
+      const page = server.page();
+      const shown = server.shown();
+      await assert.rejects(page.resume());
+      server.lose(newerArrives, 1); // A is finished; the answer to B is lost.
+      await assert.rejects(page.persist(rename(shown, 0, 'B')));
+      await page.persist(shown);
+      assert.deepEqual(server.names(), [shown[0]!.name]);
+    }
+  });
 }
 
 test('#1290: an unreadable unfinished save is dropped', async () => {

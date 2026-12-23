@@ -178,6 +178,8 @@ export function createMethodCatalogTransport(input: {
           const journal = { operations, expiresAt: now() + 30 * 60 * 1000 };
           input.storage.setItem(storageKey, JSON.stringify(journal));
           own = true;
+          // What this save sends was seen here, so a later Save of an earlier text is a newer change.
+          for (const { id } of operations) unseen.delete(id);
           await apply(journal);
         }
         ahead = false;
