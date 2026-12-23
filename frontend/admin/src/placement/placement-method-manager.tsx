@@ -135,7 +135,8 @@ export default function PlacementMethodManager({
   // Enter in the name field adds the method, like the primary action. Polaris types carry no key handler.
   const nameField = useRef<HTMLElementTagNameMap['s-text-field']>(null);
   const addByEnter = useRef(() => {});
-  useEffect(() => {
+  // Before the first paint: a quick Enter counts too.
+  useLayoutEffect(() => {
     const field = nameField.current;
     if (!field) return;
     const onKeyDown = (event: KeyboardEvent) => {

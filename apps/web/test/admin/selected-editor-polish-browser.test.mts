@@ -185,9 +185,18 @@ test('#442 item 3: Enter in the Add method name field adds exactly one method; a
   await f.open();
   await f.page.getByRole('button', { name: 'Manage methods', exact: true }).click();
   const dialog = f.page.locator('s-modal[data-method-dialog]');
+  // Enter counts from the moment the field is there, also before the first paint.
+  await f.page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      const field = document.querySelector('s-text-field[data-new-product-method]');
+      if (!field) return;
+      observer.disconnect();
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  });
   await dialog.getByRole('button', { name: 'Add method', exact: true }).first().click();
   const name = dialog.getByRole('textbox', { name: 'Method name', exact: true });
-  await name.press('Enter');
   // An empty name is refused.
   await dialog.locator('s-text-field[data-new-product-method][error]:not([error=""])').waitFor({ state: 'attached' });
   await name.fill('Embroidery');
