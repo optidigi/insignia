@@ -156,9 +156,6 @@ fn cart_validations_generate_run(
             }
             continue;
         };
-        let Ok(variant_num) = parse_gid_suffix(variant.id(), "ProductVariant") else {
-            return Ok(reject());
-        };
         let Ok(quantity) = u32::try_from(*line.quantity()) else {
             return Ok(reject());
         };
@@ -204,6 +201,10 @@ fn cart_validations_generate_run(
         if lines.len() >= usize::from(config.max_buckets) {
             return Ok(reject());
         }
+        // Only for a customized line: on 200 lines this would cost much of Shopify's instruction limit.
+        let Ok(variant_num) = parse_gid_suffix(variant.id(), "ProductVariant") else {
+            return Ok(reject());
+        };
         let amount = line.cost().sum();
         if amount.amount().len() > capacity::MAX_AMOUNT_BYTES {
             return Ok(reject());

@@ -54,7 +54,7 @@ export const CURRENT_FUNCTION_BUILD = {
   },
   validation: {
     inputQuerySha256: '4b2b302de40ce9f5168eeed3dec4eff75f485148124925f38d51f62750c77ed5',
-    wasmSha256: 'a3137ddd283e0f8ea15d0a13eca9f9a7847c2090c81e3b79d9388a31e931b155',
+    wasmSha256: '3de5a3e6046d78837193bb0739579551baa62aed911dd108359fc9e6608ebb9c',
   },
 };
 /** Reads header flags 3: a set signed at a company's own garment prices, for its Shopify location only (#1228,
