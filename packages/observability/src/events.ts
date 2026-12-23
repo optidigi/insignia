@@ -41,6 +41,9 @@ export const RUNTIME_EVENTS = [
    * answer (the storefront treats them as unknown). Names the error class, own-code site and the two counts only;
    * never the shop or product ids. When every product fails the request fails instead (buyer_request_failed). */
   'buyer_eligibility_products_failed',
+  /** Warn (#1305): Shopify gave no answer about a shop's subscription, so a shopper check used the last good one. Names
+   * the internal shop id and installation generation only. */
+  'buyer_last_subscription_used',
   'customer_artwork_notification',
   'worker_started',
   'worker_stopped',

@@ -23,7 +23,12 @@ test('a provider request started inside a signing fence is refused before dispat
 });
 
 test('a subscription read inside a signing fence is refused before the shared single-flight cache (#390)', async () => {
-  const target = { appId: 'gid://shopify/App/7', shopId: 'gid://shopify/Shop/11' };
+  const target = {
+    appId: 'gid://shopify/App/7',
+    shopId: 'gid://shopify/Shop/11',
+    tenantShopId: 'tenant',
+    installationGeneration: '1',
+  };
   const observedAt = new Date().toISOString();
   let dispatched = 0,
     release = () => {};

@@ -1,8 +1,13 @@
+import { PartnerSubscriptionError } from '@insignia/shopify';
+
 /** Owner decision 10 Nov 2026: a shop's Partner subscription read is reused for 60 s. */
 export const SUBSCRIPTION_CACHE_MS = 60_000;
 /** A reused snapshot must still be this far inside the entitlement policy's freshness bound. */
 export const SUBSCRIPTION_FRESHNESS_MARGIN_MS = 5_000;
-const MAX_ENTRIES = 1024;
+/** #1305: how old the last good answer may be when Shopify gives none. Only the two shopper checks accept it. */
+export const LAST_GOOD_ANSWER_MS = 24 * 60 * 60_000;
+/** Shops remembered at once; beyond it the shop answered longest ago is forgotten. */
+export const SUBSCRIPTION_CACHE_SHOPS = 1024;
 
 /**
  * How long a snapshot may be reused. It never outlives the policy's own freshness bound (minus a
@@ -13,40 +18,76 @@ export function subscriptionReuseMs(policyMaxAgeMs: number): number {
   return Math.max(0, Math.min(SUBSCRIPTION_CACHE_MS, policyMaxAgeMs - SUBSCRIPTION_FRESHNESS_MARGIN_MS));
 }
 
+/** The whole identity an answer belongs to: an answer is never found for another app, shop or installation. */
+export type SubscriptionTarget = {
+  appId: string;
+  shopId: string;
+  tenantShopId: string;
+  installationGeneration: string;
+};
+
 /**
- * Single-flight, per-shop reuse of a successful Partner subscription snapshot for up to 60 s (and
- * never past the policy's maxAgeMs minus 5 s) after
- * its own observation. The snapshot keeps its original observation time, so entitlement projection
- * still applies the policy's freshness bound to the true age. Failures are never cached. A
- * cancelled merchant can therefore receive new quotes for at most 60 s after cancellation.
+ * Single-flight, per-installation reuse of a successful Partner subscription snapshot for up to 60 s
+ * (and never past the policy's maxAgeMs minus 5 s) after its own observation. A cancelled merchant can
+ * therefore receive new quotes for at most 60 s after cancellation.
+ *
+ * When a later read fails, the last answer is given back while it is active and younger than 24 hours,
+ * and Shopify is asked again after 60 s (#1305). The snapshot keeps its original observation time, so
+ * projection applies the paid period and the age bound to the true age. Every answer replaces the one
+ * before it, so "not paid" also ends what a later failure can fall back on; "shop not found" is such an
+ * answer too. Without a usable answer the failure is thrown and never cached.
  */
-export function createSubscriptionCache<T extends { observedAt: string }>(
-  read: (target: { appId: string; shopId: string }) => Promise<T>,
+export function createSubscriptionCache<T extends { observedAt: string; active: boolean }>(
+  read: (target: SubscriptionTarget) => Promise<T>,
   policyMaxAgeMs: number,
   clock: () => number = Date.now,
+  onLastGoodAnswer: (target: SubscriptionTarget) => void = () => {},
 ) {
   const reuseMs = subscriptionReuseMs(policyMaxAgeMs);
-  const entries = new Map<string, { value?: T; until: number; pending?: Promise<T> }>();
-  return async (target: { appId: string; shopId: string }): Promise<T> => {
-    const key = `${target.appId}\0${target.shopId}`;
-    const now = clock();
-    const entry = entries.get(key);
-    if (entry?.pending) return entry.pending;
-    if (entry?.value && now < entry.until && now >= Date.parse(entry.value.observedAt)) return entry.value;
-    const pending = read(target);
-    entries.set(key, { pending, until: 0 });
+  type Answer = { value: T; afterFailure: boolean };
+  // In order of the last answer, oldest first.
+  const entries = new Map<string, { answer?: Answer; until: number; pending?: Promise<Answer> }>();
+
+  async function settle(key: string, reading: Promise<T>, last: T | undefined): Promise<Answer> {
     try {
-      const value = await pending;
-      const observed = Date.parse(value.observedAt);
-      if (Number.isFinite(observed)) {
-        if (entries.size > MAX_ENTRIES)
-          for (const [other, item] of entries) if (!item.pending && item.until <= now) entries.delete(other);
-        entries.set(key, { value, until: observed + reuseMs });
-      } else entries.delete(key);
-      return value;
-    } catch (error) {
+      const answer = { value: await reading, afterFailure: false };
+      const observed = Date.parse(answer.value.observedAt);
       entries.delete(key);
-      throw error;
+      if (Number.isFinite(observed)) {
+        entries.set(key, { answer, until: observed + reuseMs });
+        for (const [other, item] of entries) {
+          if (entries.size <= SUBSCRIPTION_CACHE_SHOPS) break;
+          if (!item.pending) entries.delete(other);
+        }
+      }
+      return answer;
+    } catch (error) {
+      const refused = error instanceof PartnerSubscriptionError && error.kind === 'shop_not_found';
+      if (refused || !last?.active || !withinLastGood(last)) {
+        entries.delete(key);
+        throw error;
+      }
+      const answer = { value: last, afterFailure: true };
+      entries.set(key, { answer, until: clock() + SUBSCRIPTION_CACHE_MS });
+      return answer;
     }
+  }
+  function withinLastGood(value: T): boolean {
+    const age = clock() - Date.parse(value.observedAt);
+    return age >= 0 && age < LAST_GOOD_ANSWER_MS;
+  }
+
+  return async (target: SubscriptionTarget): Promise<T> => {
+    const key = JSON.stringify([target.appId, target.shopId, target.tenantShopId, target.installationGeneration]);
+    const entry = entries.get(key);
+    const reusable = entry?.answer && clock() < entry.until && withinLastGood(entry.answer.value);
+    let answer = entry?.pending ?? (reusable ? entry.answer : undefined);
+    if (!answer) {
+      answer = settle(key, read(target), entry?.answer?.value);
+      entries.set(key, { ...entry, until: 0, pending: answer });
+    }
+    const { value, afterFailure } = await answer;
+    if (afterFailure) onLastGoodAnswer(target);
+    return value;
   };
 }

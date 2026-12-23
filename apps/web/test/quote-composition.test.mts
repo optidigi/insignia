@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto';
 import { test } from 'node:test';
 import type { AcceptedQuoteResult, EntitlementPolicyConfig, QuoteRequest } from '@insignia/application';
-import { acceptQuote, BuyerRejectedError } from '@insignia/application';
+import { acceptQuote, BuyerRejectedError, EntitlementObservationUnavailableError } from '@insignia/application';
 import { verifyLineSetV3 } from '@insignia/cart-authorization';
 import type { CustomizationGroup, PublishedConfig } from '@insignia/domain';
 import { createQuoteAuthorityPorts } from '../src/server/quote-composition.ts';
@@ -301,6 +301,23 @@ test('production quote composition rejects unsupported prices and signs complete
   // One fresh provider pass before the signing fence, plus the stored artwork re-check at signing (#390);
   // completed replay reads nothing.
   assert.deepEqual([contextReads, catalogReads, subscriptionReads, artworkReads, signatures], [1, 1, 1, 2, 1]);
+  // #1305: while Shopify gives no answer, an answer of up to 24 hours old still accepts; an older one is retryable.
+  const agedBy = (ms: number) =>
+    createQuoteAuthorityPorts({
+      ...composition,
+      readSubscription: async (target) => ({
+        ...(await composition.readSubscription(target)),
+        observedAt: new Date(+now - ms).toISOString(),
+      }),
+    });
+  const accepted = saved;
+  saved = null;
+  assert.equal((await acceptQuote(request, agedBy(86_400_000))).quote.economics.totalMinor, '2');
+  saved = null;
+  await assert.rejects(acceptQuote(request, agedBy(86_400_001)), EntitlementObservationUnavailableError);
+  assert.equal(signatures, 2);
+  saved = accepted;
+  signatures = 1;
 
   // The country and Market are the request's claim. Both are signed with the price read for that country, so a claim
   // that is not the live cart's yields a header both Functions refuse ("wrong country" and "wrong market" in

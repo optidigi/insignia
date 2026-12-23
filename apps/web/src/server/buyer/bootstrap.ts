@@ -323,9 +323,14 @@ export async function createBuyerBootstrap(
       entitlementPolicy,
       credentials,
       readSubscription: createSubscriptionCache(
-        (target) => partner.read(target),
+        ({ appId, shopId }) => partner.read({ appId, shopId }),
         entitlementPolicy.maxAgeMs,
         () => +clock(),
+        ({ tenantShopId, installationGeneration }) =>
+          webObservability.logger.warn('buyer_last_subscription_used', {
+            shopId: tenantShopId,
+            installationGeneration,
+          }),
       ),
       releaseRefresh: (scope, activeUntil) => refresher.touch(scope, activeUntil),
       expectedFunctions: functions,
