@@ -10,10 +10,7 @@ import {
 import {
   AdminOnlineIdentityError,
   type CatalogProductIdentity,
-  CatalogReadError,
-  OrderPresentationReadError,
   PartnerSubscriptionError,
-  PublicationAdminError,
   ShopifyAdminUnavailableError,
 } from '@insignia/shopify';
 import { type ConfigRejectionCode, EDIT_PERMISSION_REQUIRED, SETUP_CHANGED } from '../../shared/config-rejection.ts';
@@ -22,7 +19,12 @@ import { logOriginDenial } from '../observability.ts';
 import { isStopping, RESTART_WAIT_MS, runPublication } from '../publication-drain.ts';
 import { SelectedEditPermissionError, SelectedSetupAuthorityError } from '../selected-product.ts';
 import { selectedMediaUrlsValid } from '../selected-product-media-urls.ts';
-import { AdminAuthenticationBusyError, type AdminAuthenticationOptions, AdminRecoveryAuthorityError } from './auth.ts';
+import {
+  AdminAuthenticationBusyError,
+  type AdminAuthenticationOptions,
+  AdminRecoveryAuthorityError,
+  onlineGrantRejected,
+} from './auth.ts';
 import { configStage, timeConfigRequest } from './config-timing.ts';
 import type {
   AdminActor,
@@ -283,16 +285,6 @@ export function sessionRefreshResponse(): Response {
   const response = adminJson(401, { error: 'Authentication required' });
   response.headers.set('X-Shopify-Retry-Invalid-Session-Request', '1');
   return response;
-}
-
-/** Shopify refused a read after authentication with 401: usually another request's online
- * exchange for the same staff session revoked the grant this request authenticated with (#480). */
-export function onlineGrantRejected(error: unknown): boolean {
-  return (
-    (error instanceof CatalogReadError && error.kind === 'http_error' && error.status === 401) ||
-    (error instanceof PublicationAdminError && error.kind === 'unauthorized') ||
-    (error instanceof OrderPresentationReadError && error.status === 401)
-  );
 }
 
 /** Runs an authenticated Shopify read. If Shopify refuses the request's online grant, the request

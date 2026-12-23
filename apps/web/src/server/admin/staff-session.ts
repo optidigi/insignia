@@ -18,6 +18,7 @@ import {
   adminGrantKey,
   createAdminAuthenticationCache,
   createAdminGrantAuthenticator,
+  onlineGrantRejected,
   sameGrantAuthority,
 } from './auth.js';
 import type { AdminActor, AdminServices } from './contracts.js';
@@ -85,6 +86,30 @@ export function createStaffSessions({
     )
       throw new Error('Online staff grant unavailable');
     return online;
+  }
+  /** Runs a Shopify read, and once more when Shopify refused the request's online token because another
+   * request of the same staff session exchanged a newer one meanwhile. Shopify can refuse the old token before
+   * it has answered that exchange (#993), so this waits for one in flight; it never exchanges itself, which
+   * would revoke that request's token in turn. `read` must take its token from `grant` on each run.
+   * Reads only: a refused write is never sent again here. */
+  async function repeatRefusedRead<T>(actor: AdminActor, read: () => Promise<T>): Promise<T> {
+    const usable = () => {
+      try {
+        return grant(actor);
+      } catch {
+        return null;
+      }
+    };
+    const before = usable();
+    try {
+      return await read();
+    } catch (error) {
+      if (!onlineGrantRejected(error)) throw error;
+      await authenticationCache.pendingGrants.get(adminGrantKey(actor))?.promise.catch(() => {});
+      const newer = usable();
+      if (!newer || newer === before) throw error;
+    }
+    return read();
   }
   /** The installation a recovery names is still the active one. */
   async function assertRecoverable(recovery: AdminActor) {
@@ -333,6 +358,7 @@ export function createStaffSessions({
     },
     active,
     grant,
+    repeatRefusedRead,
     sessionToken: (actor: AdminActor) => sessions.get(actor)?.token ?? null,
     correlationId: (actor: AdminActor) => sessions.get(actor)?.correlationId,
     /** The store's IANA time zone, as Shopify reported it with this request's installation. */

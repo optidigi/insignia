@@ -1,6 +1,13 @@
 import { CREDENTIAL_MARGIN_MS } from '@insignia/application';
 import type { AdminAuthenticationStage, AdminProviderDiagnosticCode } from '@insignia/observability';
-import { AdminOnlineIdentityError, INSTALLATION_READ_BUDGET_MS, MIN_INSTALLATION_ATTEMPT_MS } from '@insignia/shopify';
+import {
+  AdminOnlineIdentityError,
+  CatalogReadError,
+  INSTALLATION_READ_BUDGET_MS,
+  MIN_INSTALLATION_ATTEMPT_MS,
+  OrderPresentationReadError,
+  PublicationAdminError,
+} from '@insignia/shopify';
 import type { AdminActor } from './contracts.js';
 
 interface VerifiedAdminIdentity {
@@ -211,6 +218,15 @@ export function createAdminAuthenticationCache<G extends OnlineAdminGrant = Onli
 /** The cache key of one staff member's online session in one shop. */
 export const adminGrantKey = (identity: { shop: string; staffId: string; sessionId: string }) =>
   `${identity.shop}\n${identity.staffId}\n${identity.sessionId}`;
+/** Shopify refused a read after authentication with 401: usually another request's online
+ * exchange for the same staff session revoked the grant this request authenticated with (#480). */
+export function onlineGrantRejected(error: unknown): boolean {
+  return (
+    (error instanceof CatalogReadError && error.kind === 'http_error' && error.status === 401) ||
+    (error instanceof PublicationAdminError && error.kind === 'unauthorized') ||
+    (error instanceof OrderPresentationReadError && error.status === 401)
+  );
+}
 /** Same staff, shop and permissions: a newer token of one session that changes no authority. */
 export function sameGrantAuthority(a: OnlineAdminGrant, b: OnlineAdminGrant): boolean {
   const scopes = (values: string[]) => [...values].sort().join(',');

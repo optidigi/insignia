@@ -6,6 +6,8 @@ import {
   createPublicationAdminHttpTransport,
   createShopifyAvailabilityHoldV3Port,
   expectedFunctionOwnership,
+  PublicationAdminError,
+  type PublicationAdminTransport,
   type resolveRuntimeReleaseProfile,
 } from '@insignia/shopify';
 import type { AdminActor } from './contracts.js';
@@ -22,14 +24,14 @@ export function createPublicationActivation({
   core,
   app: { appId, appClientId },
   releaseProfile,
-  sessions: { active, grant, timeZone },
+  sessions: { active, grant, repeatRefusedRead, timeZone },
   authority,
   readiness: activationReadiness,
 }: {
   core: DurableCore;
   app: { appId: string | undefined; appClientId: string };
   releaseProfile: ReturnType<typeof resolveRuntimeReleaseProfile>;
-  sessions: Pick<StaffSessions, 'active' | 'grant' | 'timeZone'>;
+  sessions: Pick<StaffSessions, 'active' | 'grant' | 'repeatRefusedRead' | 'timeZone'>;
   authority: PublicationAuthority;
   /** Server-owned capability that replaces the readiness built from the trusted release record. */
   readiness: Omit<ActivationReadinessPort, 'observeProjection'> | undefined;
@@ -59,16 +61,27 @@ export function createPublicationActivation({
       },
     };
     const transport = createPublicationAdminHttpTransport({ credentials });
+    /** Repeats a field or Function read refused because another request replaced this staff session's token; a
+     * field write (`set`) is always sent as it is, once. */
+    const repeatingReads = ({ execute }: PublicationAdminTransport): PublicationAdminTransport => ({
+      execute: (request, beforeSend) =>
+        ['read_shop', 'read_product', 'function_ownership'].includes(request.operation)
+          ? repeatRefusedRead(actor, async () => {
+              const response = await execute(request, beforeSend);
+              if (response.status === 401) throw new PublicationAdminError('unauthorized');
+              return response;
+            })
+          : execute(request, beforeSend),
+    });
     // #656 O4: each Shopify request of the field reads and writes is counted in the publish request's call
     // summary; a write's own readback inside `set` is a field read.
     const adapter = createPublicationAdminAdapter({
-      transport: {
-        ...transport,
+      transport: repeatingReads({
         execute: (request, beforeSend) =>
           publicationCall(request.operation === 'set' ? 'field-write' : 'field-read', () =>
             transport.execute(request, beforeSend),
           ),
-      },
+      }),
     });
     const remote = {
       ...adapter,
@@ -76,7 +89,7 @@ export function createPublicationActivation({
         return adapter.set(target, () => authority.mayWrite(actor) && (beforeSend?.() ?? true));
       },
     };
-    const functions = createFunctionOwnershipReconciler({ transport });
+    const functions = createFunctionOwnershipReconciler({ transport: repeatingReads(transport) });
     const coordinator = core.productionActivations.create({
       appId,
       appClientId,

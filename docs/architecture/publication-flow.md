@@ -57,6 +57,7 @@ stateDiagram-v2
 | Publish command commits, `prepare` not reached | Nothing was written. After 10 minutes the request counts as abandoned and the merchant can publish again |
 | `prepare` | Writes only to the database. It refuses while another publish or hold is open, and with `PUBLICATION_ANCHOR_CONFLICT` when the product's fields are not the ones Insignia last wrote |
 | A field write | The phase moves only after an exact read-back. The write compares with the earlier value, so repeating it is safe: the next step reads first and skips a write that already landed. The third unclear or network error gives `operator-hold`; any other refusal does so at once |
+| A product, field or Function read is refused with 401 because another request of the same staff session got a newer online token | The read waits for that request's token exchange and is sent once more with the newer token. A write is never repeated this way |
 | The field has an unexpected value | `conflict`, without a write |
 | Changed fields found after `active` | The phase stays `active` with an operator mark (`adminReconciliation`), and the editor asks for support |
 | Keys, installation or a newer publish changed | `operator-hold`, without a write |
