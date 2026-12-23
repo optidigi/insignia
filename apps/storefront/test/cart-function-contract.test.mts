@@ -172,10 +172,12 @@ test('Ajax v3 line carriers satisfy actual production Functions at any quantity;
       assert(Array.isArray(removedLines));
       removedLines.pop();
       assert.equal((await invoke(removed)).length, target === 'transform' ? 1 : 0);
+      // A line that lost its design is a plain product: the other line keeps its price, and checkout is refused.
+      const plain = edit((lines) => {
+        required(lines[0]).line = null;
+      });
+      assert.equal((await invoke(plain)).length, 1);
       for (const changed of [
-        edit((lines) => {
-          required(lines[0]).line = null;
-        }),
         edit((lines) => {
           const value = text(record(required(lines[0]).line).value);
           required(lines[0]).line = { value: `${value.slice(0, -2)}${value.endsWith('AA') ? 'BA' : 'AA'}` };

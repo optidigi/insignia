@@ -107,7 +107,21 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
     check(`one-line-subset-${label}`, subset, transform ? 1 : 0, transform ? ['30.33'] : undefined);
     const missing = structuredClone(valid);
     required(missing.cart.lines[1]).line = null;
-    check(`unmarked-required-${label}`, missing, rejected);
+    // A plain product takes no price from the designs beside it; Validation refuses the cart because of that product.
+    check(`unmarked-required-${label}`, missing, 1, transform ? ['30.33'] : undefined);
+    for (const [name, revision] of [
+      ['required', 1],
+      ['uncertain', 2],
+    ] as const)
+      for (const at of [0, 1, 2]) {
+        const beside = structuredClone(valid),
+          plain = structuredClone(required(valid.cart.lines[0]));
+        plain.id = 'gid://shopify/CartLine/7';
+        plain.line = null;
+        plain.merchandise.product.policy = { value: `${'1'.repeat(32)}:${revision}:required` };
+        beside.cart.lines.splice(at, 0, plain);
+        check(`plain-${name}-at-${at}-${label}`, beside, transform ? 2 : 1, transform ? ['30.33', '30.34'] : undefined);
+      }
     // A discount split line 0 in two: both lines carry its byte-identical carrier and variant (CART-LINE-V3 split lines).
     const split = structuredClone(valid),
       part = required(split.cart.lines[1]);
@@ -175,10 +189,17 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
   check('other-country-other-garment-price', otherPrice, rejected);
   // A very heavy cart: a company buyer, another country, only Insignia products and the two keys of a rotation.
   // Its signed lines carry the longest label, which so many lines no longer get at checkout. Not covered: subscriptions on
-  // its 168 other lines (0.32% left in Transform on 22 December 2026) and a third key, from two rotations within three
-  // days, which takes a cart this large over the limit.
+  // its 168 other lines and a third key, from two rotations within three days (13% left in Transform with both on
+  // 23 December 2026).
   const managed = fixture(target, '32-signed-168-managed');
   check('32-plus-168-managed', managed, transform ? 32 : 0);
+  // The same cart when the 168 other products must be customized. Validation reads every design first when they come last.
+  const plainRequired = structuredClone(managed);
+  for (const line of plainRequired.cart.lines)
+    if (!line.line) line.merchandise.product.policy = { value: `${'1'.repeat(32)}:1:required` };
+  check('32-plus-168-required', plainRequired, transform ? 32 : 1);
+  plainRequired.cart.lines.reverse();
+  check('168-required-plus-32', plainRequired, transform ? 32 : 1);
   const otherLocation = structuredClone(managed);
   otherLocation.cart.buyerIdentity = buyerOf('1');
   check('32-plus-168-managed-other-company-location', otherLocation, rejected);

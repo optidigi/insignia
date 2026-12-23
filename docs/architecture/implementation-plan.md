@@ -323,7 +323,7 @@ A customer who buys for a company gets that company's own garment price from Sho
   - **Limit.** Shopify kept the line properties in the live checks of 22 December 2026. If it ever drops every `_insignia_` property, the order looks ordinary and is never recorded: nobody is told. Approved drafts showed their design on staging on 22 December 2026. Company prices don't go live in production (`maxLineFlags` 3) before a draft approved after its signed days has done so too.
 - **Payment terms.** The order is recorded with its design at creation. The automatic email about missing artwork waits for full payment, so with payment terms it comes late; the merchant can share the upload link before that.
 
-A required product added plain (by a theme's quick add button, for example) has its own checkout message: remove it and customize it on its product page. Every other refused line keeps the message to review the customized items in the cart.
+A required product added plain (by a theme's quick add button, for example) has its own checkout message: remove it and customize it on its product page. The designs beside it keep their prices. The message doesn't name the product yet ([#1295](https://github.com/optidigi/insignia/issues/1295)): Validation doesn't read titles, and the longest ones (255 characters on 200 lines) don't fit in the Function's input of 128 kB. Every other refused line keeps the message to review the customized items in the cart.
 
 ### 5.4 Expiry, replay and renewal
 
@@ -492,7 +492,7 @@ A v3 restoration claim may be rearmed only from a durable, bound **NOT_DISPATCHE
 
 Cart-wide replacement may require several Ajax operations. Do not demand complete sets during every intermediate cart mutation in a way that makes repair impossible. Cart mutation policy:
 
-- Cart Transform returns prices only when every customized line verifies against one signed set; invalid carriers never receive new authoritative customization prices. Native theme quantity changes and removal of signed lines are valid cart states (cart-line v3): the remaining lines keep their signed unit prices and need no Insignia request.
+- Cart Transform returns prices only when every customized line verifies against one signed set; invalid carriers never receive new authoritative customization prices. A line without a carrier is not a customized line and changes no price; whether its product may be bought plain is for Validation alone. Native theme quantity changes and removal of signed lines are valid cart states (cart-line v3): the remaining lines keep their signed unit prices and need no Insignia request.
 - During ordinary cart interaction, allow removal/replacement of stale or malformed lines. The storefront marks expired, context-changed, invalid or mixed-set state as requiring review and does not display a base-price fallback as an accepted customization.
 - During checkout interaction and completion, the Validation Function enforces all authorization, required-product and economic checks. Unknown/missing journey context must not accidentally become a checkout bypass.
 
