@@ -92,6 +92,18 @@ const PUBLICATION_POLL_MS = 5_000;
  * status check started at once on `focus` raced the save it preceded. The check waits this long and is
  * skipped when a write (or reload) began meanwhile: that write reads the product back itself. */
 const FOCUS_CHECK_DELAY_MS = 500;
+/** Brings a notice into view and focuses it, two frames later: a dialog that closes in this frame is gone by then. */
+function showAfterDialog(notice: () => HTMLElement | null): () => void {
+  let frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame(() => {
+      const element = notice();
+      scrollInPage(element, 'start');
+      element?.focus({ preventScroll: true });
+    });
+  });
+  return () => cancelAnimationFrame(frame);
+}
+
 function SelectedProductContainer({
   productId,
   monthlyBilling = false,
@@ -550,8 +562,9 @@ function SelectedProductContainer({
     refused: freeProductTaken,
     onSettled: (chosen) => {
       if (chosen) setRemote('idle');
-      // Chosen from the publish dialog, which has closed: the refusal's banner says why it didn't work.
-      else if (freeTakenAhead)
+      // Chosen from the publish dialog, which has closed: the refusal's banner says why it didn't work. The notice of a
+      // published product says so itself.
+      else if (freeTakenAhead && !free.notChosen)
         setRemote({ kind: 'rejected', rejection: { code: 'FREE_PRODUCT_TAKEN', reason: '', path: null } });
       requestStatusCheck((count) => count + 1);
     },
@@ -567,26 +580,49 @@ function SelectedProductContainer({
     !free.holdsFree &&
     !eligibility?.allowed &&
     ((eligibility?.refusalCode ?? eligibility?.code) === 'FREE_PRODUCT_TAKEN' || free.heldByOther);
+  /** Whether the last read of the product says another one holds Free; undefined until it is read. */
+  const readsFreeTaken = eligibility && (eligibility.refusalCode ?? eligibility.code) === 'FREE_PRODUCT_TAKEN';
+  const lastReadsFreeTaken = useRef(readsFreeTaken);
+  useEffect(() => {
+    // The choice or the plan changed, perhaps in another tab: the Billing read behind the Free notices is out of date.
+    if (lastReadsFreeTaken.current !== undefined && readsFreeTaken !== undefined) billing.refresh();
+    lastReadsFreeTaken.current = readsFreeTaken;
+  }, [readsFreeTaken]);
+  useEffect(() => {
+    // A choice in another tab that the product read can't show: the holder was deleted in Shopify, or another refusal
+    // hides the Free one.
+    if (!free.notChosen) return;
+    const visible = () => {
+      if (document.visibilityState === 'visible') billing.refresh();
+    };
+    document.addEventListener('visibilitychange', visible);
+    return () => document.removeEventListener('visibilitychange', visible);
+  }, [free.notChosen]);
+  /** The live version may lack the saved draft, so there is something to publish. */
+  const newerChanges =
+    state !== 'ACTIVE' || view?.config?.publication.sourceDraftVersion !== view?.config?.draftVersion;
+  const freeNotice = useRef<HTMLDivElement>(null);
+  const freeChoiceRefused = free.choice === 'changed' || free.choice === 'owner' || free.choice === 'failed';
+  useEffect(() => {
+    // Chosen from the publish dialog, far below: the notice says why it didn't work.
+    if (free.notChosen && freeChoiceRefused) return showAfterDialog(() => freeNotice.current);
+  }, [free.choice]);
   useEffect(() => {
     // A refused write changes nothing on the canvas, so show its explanation where the merchant is: bring the banner
     // into view, then move focus to it. Focus is best effort: it waits two frames for an in-page review to close, but a
     // review the Shopify host owns closes outside this frame on its own schedule.
     if (!refusalShown) return;
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => {
-        // A refused Continue can come minutes after the click, when the merchant is working somewhere else.
-        const focused = document.activeElement;
-        if (
-          typeof remote === 'object' &&
-          remote.continued &&
-          !(document.hasFocus() && (focused === document.body || publicationBanner.current?.contains(focused)))
-        )
-          return;
-        scrollInPage(refusalNotice.current, 'start');
-        refusalNotice.current?.focus({ preventScroll: true });
-      });
+    return showAfterDialog(() => {
+      // A refused Continue can come minutes after the click, when the merchant is working somewhere else.
+      const focused = document.activeElement;
+      if (
+        typeof remote === 'object' &&
+        remote.continued &&
+        !(document.hasFocus() && (focused === document.body || publicationBanner.current?.contains(focused)))
+      )
+        return null;
+      return refusalNotice.current;
     });
-    return () => cancelAnimationFrame(frame);
   }, [refusalShown]);
   useEffect(() => {
     // Continue and the banners after it replace each other: focus the one shown now rather than leaving it on the page
@@ -1113,7 +1149,7 @@ function SelectedProductContainer({
         <div ref={free.chosenNotice} tabIndex={-1}>
           <s-banner tone="success">
             {t(
-              free.choice === 'chosen-live'
+              free.choice === 'chosen-live' && !newerChanges
                 ? 'editor:placementWorkflowPreview.configRejection.freeProductChosenLive'
                 : 'editor:placementWorkflowPreview.configRejection.freeProductChosen',
             )}
@@ -1121,21 +1157,23 @@ function SelectedProductContainer({
         </div>
       )}
       {free.notChosen && (
-        <s-banner tone="info">
-          <s-stack gap="small-200">
-            <s-paragraph>{t('editor:placementWorkflowPreview.configRejection.freeProductNotChosen')}</s-paragraph>
-            {free.choice === 'changed' && (
-              <s-paragraph>{t('editor:placementWorkflowPreview.configRejection.freeProductChanged')}</s-paragraph>
+        <div ref={freeNotice} tabIndex={-1}>
+          <s-banner tone="info">
+            <s-stack gap="small-200">
+              <s-paragraph>{t('editor:placementWorkflowPreview.configRejection.freeProductNotChosen')}</s-paragraph>
+              {free.choice === 'changed' && (
+                <s-paragraph>{t('editor:placementWorkflowPreview.configRejection.freeProductChanged')}</s-paragraph>
+              )}
+              {free.choice === 'owner' && <s-paragraph>{t('products:freeProduct.ownerRequired')}</s-paragraph>}
+              {free.choice === 'failed' && <s-paragraph>{t('products:freeProduct.failed')}</s-paragraph>}
+            </s-stack>
+            {canEdit.current && (
+              <s-button slot="secondary-actions" disabled={free.refreshing} commandFor={free.modalId} command="--show">
+                {t('editor:placementWorkflowPreview.configRejection.chooseFreeProduct')}
+              </s-button>
             )}
-            {free.choice === 'owner' && <s-paragraph>{t('products:freeProduct.ownerRequired')}</s-paragraph>}
-            {free.choice === 'failed' && <s-paragraph>{t('products:freeProduct.failed')}</s-paragraph>}
-          </s-stack>
-          {canEdit.current && (
-            <s-button slot="secondary-actions" disabled={free.refreshing} commandFor={free.modalId} command="--show">
-              {t('editor:placementWorkflowPreview.configRejection.chooseFreeProduct')}
-            </s-button>
-          )}
-        </s-banner>
+          </s-banner>
+        </div>
       )}
       {freeProductTaken && rejected && (
         <div ref={refusalNotice} tabIndex={-1} data-refusal-notice={refusalShown ? '' : undefined}>
