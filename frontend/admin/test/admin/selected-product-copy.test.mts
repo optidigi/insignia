@@ -178,6 +178,24 @@ test('a partial copy retry settles only its original exact saved intent, not fre
   assert.equal(reloaded.inspect(observedTarget).readiness, 'configured');
 });
 
+test('the time limit for reading a product does not cut off the copy saved after it', async () => {
+  const f = fixture();
+  const reading = new AbortController();
+  const ports = createSelectedProductCopyPorts({
+    ...f,
+    request: async (path, init) => {
+      init?.signal?.throwIfAborted();
+      return f.request(path, init);
+    },
+  });
+  await ports.load(new AbortController().signal);
+  const [{ product: target } = { product: null }] = await ports.hydrate([targetId], reading.signal);
+  assert.ok(target);
+  reading.abort();
+  await ports.save(prepare(target), intent);
+  assert.equal(f.writes.length, 1);
+});
+
 test('independent copied methods do not share mutable translated descriptions with the source', () => {
   const candidate = structuredClone(source);
   const method = candidate.methods[0];

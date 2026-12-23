@@ -46,10 +46,13 @@ export function createSelectedProductCopyPorts(input: {
     async hydrate(ids, signal) {
       if (!authority) throw new Error('Load the store before snapshots');
       const capturedAuthority = authority;
-      const scopedRequest: Request = (path, init) =>
-        path === '/api/admin/preferences'
-          ? Promise.resolve(capturedAuthority)
-          : request(path, { ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal });
+      // The signal ends this read only: the same client saves the copy later, which must not be cut off halfway.
+      let reading = true;
+      const scopedRequest: Request = (path, init) => {
+        if (path === '/api/admin/preferences') return Promise.resolve(capturedAuthority);
+        if (!reading) return request(path, init);
+        return request(path, { ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal });
+      };
       const selected = [...new Set(ids)];
       const products: PlacementProductSnapshot[] = [];
       let index = 0;
@@ -80,6 +83,7 @@ export function createSelectedProductCopyPorts(input: {
       const failed = completed.find((result) => result.status === 'rejected');
       if (failed) throw failed.reason;
       signal.throwIfAborted();
+      reading = false;
       return products;
     },
     inspect(product) {

@@ -449,7 +449,9 @@ export default function PlacementSetupCopyDialog({
         const unfinished =
           earlier?.sourceId === (currentSource?.id ?? sourceId) &&
           !!earlier?.results.some(({ status }) => status === 'failed');
-        if (unfinished) clearTimeout(slow);
+        // A choice already being made in the picker comes first.
+        const resume = unfinished && !started.current;
+        if (resume) start(true);
         let loaded = currentSource;
         if (!loaded && sourceId) {
           const [saved] = await ports.hydrate([sourceId], controller.signal);
@@ -459,8 +461,7 @@ export default function PlacementSetupCopyDialog({
           if (current) setSavedSource(loaded);
         }
         if (!current || !loaded) return;
-        // A choice already being made in the picker comes first.
-        if (unfinished && !started.current) {
+        if (resume) {
           setReport(earlier);
           setResumedReport(true);
         }
