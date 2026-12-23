@@ -22,6 +22,11 @@ The [engineering lead decides](operating-model.md#effective-resource-scope) ever
 - **Translations:** no native speaker has read the newest German, French, Spanish and Italian texts.
 - **Accessibility:** NVDA, JAWS and VoiceOver, and any screen reader inside a real store. [Orca was run](../history/delivery-2026-12-20.md#screen-reader-check-with-orca) against local pages on 20 December; where the focus goes during an upload and after Open request changed after that. Also a configured sold-out product and missing variant-cell descriptions on live staging.
 
+**Check before the next production release** (23 December). These changes are merged or about to merge, and staging runs them by itself. Remove a line once it is done.
+- [#1307](https://github.com/optidigi/insignia/pull/1307) (trust Shopify's Paid): count the production orders whose newest observation has a payment exception and that still miss artwork. Their customers get no automatic email, so staff may have to share the upload link.
+- [#1311](https://github.com/optidigi/insignia/pull/1311) (staff open orders): sign in on staging as real staff with full rights, with orders and product view, and with orders only.
+- [#1316](https://github.com/optidigi/insignia/pull/1316), [#1317](https://github.com/optidigi/insignia/pull/1317) and [#1318](https://github.com/optidigi/insignia/pull/1318) (250 variants): don't merge #1318 before #1316 and the new storefront file of #1317 are live on staging and production, the latter with a new Shopify version. An older storefront file can't open a product with more than 100 variant photos.
+
 **Next Shopify review.** Watch purchase discovery as the [#790 reopen criteria](shopify-review-resubmission.md#9-december-review-feedback) say. Shopify has yet to confirm how it classifies the Cart Transform price under its fee guidance ([1.1.9](shopify-review-resubmission.md#other-review-items)).
 
 **Open issues** (23 December; no open PRs besides documentation).
