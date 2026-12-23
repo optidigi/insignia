@@ -26,8 +26,19 @@ function session() {
       },
     };
   };
-  const exchange = (run: () => Promise<OnlineAdminGrant>, of = key) => cache.exchange(of, run, () => true, Date.now);
-  return { cache, log, step, exchange };
+  const limits: string[] = [];
+  const exchange = (run: () => Promise<OnlineAdminGrant>, of = key) =>
+    cache.exchange(
+      of,
+      run,
+      () => true,
+      Date.now,
+      (stage) => {
+        limits.push(stage);
+        throw new Error('logger failed');
+      },
+    );
+  return { cache, log, limits, step, exchange };
 }
 
 test('an exchange waits for the calls in flight, later calls wait for it, and they go before the next exchange', async () => {
@@ -71,19 +82,21 @@ test('a failed call or exchange ends its turn', async () => {
 
 test('nobody waits longer than the limit for a call or an exchange without an answer', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { cache, log, step, exchange } = session();
+  const { cache, log, limits, step, exchange } = session();
   const [stuck, slow, waiting, later] = ['stuck call', 'slow exchange', 'waiting', 'later'].map(step);
   const work = [cache.call(key, stuck!.run), exchange(slow!.run), cache.call(key, waiting!.run)];
   await turn();
   t.mock.timers.tick(ADMIN_TOKEN_TURN_MS - 1);
   await turn();
-  assert.deepEqual(log.splice(0), ['stuck call sent']);
+  assert.deepEqual([log.splice(0), limits.splice(0)], [['stuck call sent'], []]);
   t.mock.timers.tick(1);
   await turn();
   assert.deepEqual(log.splice(0), ['slow exchange sent'], 'the exchange goes ahead');
+  assert.deepEqual(limits.splice(0), ['ONLINE_EXCHANGE_WAIT_LIMIT_REACHED'], 'logged once');
   t.mock.timers.tick(ADMIN_TOKEN_TURN_MS);
   await turn();
   assert.deepEqual(log.splice(0), ['waiting sent'], 'then the call does');
+  assert.deepEqual(limits, ['PUBLISH_CALL_WAIT_LIMIT_REACHED']);
   work.push(cache.call(key, later!.run));
   await turn();
   assert.deepEqual(log.splice(0), ['later sent'], 'the same slow exchange holds up no further call');
@@ -91,8 +104,9 @@ test('nobody waits longer than the limit for a call or an exchange without an an
   await Promise.all(work);
 });
 
-test('without contention, and between staff members, everything is sent at once', async () => {
-  const { cache, log, step, exchange } = session();
+test('without contention, and between staff members, everything is sent at once', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { cache, log, limits, step, exchange } = session();
   const names = ['exchange', 'other call', 'other exchange', 'call'];
   const [exchanged, otherCall, otherExchange, call] = names.map(step);
   const work = [
@@ -108,4 +122,6 @@ test('without contention, and between staff members, everything is sent at once'
   );
   for (const { answer } of [exchanged!, otherCall!, otherExchange!, call!]) answer();
   await Promise.all(work);
+  t.mock.timers.tick(ADMIN_TOKEN_TURN_MS);
+  assert.deepEqual(limits, [], 'an answered exchange reports no limit');
 });

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { bootstrapExpiringOfflineCredentials, CREDENTIAL_MARGIN_MS } from '@insignia/application';
 import { type DurableCore, ManagedInstallationError, type ManagedInstallationIdentity } from '@insignia/database';
 import type { Observability } from '@insignia/observability';
@@ -355,6 +356,7 @@ export function createStaffSessions({
           Array.isArray(online.appScopes) &&
           Array.isArray(online.userScopes),
         Date.now,
+        (authStage) => logger.info('admin_authentication', { authStage, correlationId: randomUUID() }),
       ),
   };
 }
