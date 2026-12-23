@@ -227,10 +227,15 @@ test('the Products list copies the saved setup of the selected product to chosen
     route.fulfill({ json: { products: [configured], nextCursor: null } }),
   );
   let unavailable = true;
-  await f.page.route('**/api/admin/products/*/config', (route) => {
-    assert.equal(route.request().method(), 'GET');
+  let slow = false;
+  await f.page.route('**/api/admin/products/*/config', async (route) => {
     const id = required(new URL(route.request().url()).pathname.split('/').at(-2));
+    if (route.request().method() !== 'GET') {
+      assert.equal(id, '222');
+      return route.fulfill({ status: 503, json: { error: 'Unavailable' } });
+    }
     reads.push(id);
+    if (slow) await new Promise((done) => setTimeout(done, 1500));
     if (unavailable) return route.fulfill({ status: 503, json: { error: 'Unavailable' } });
     return route.fulfill({
       json:
@@ -284,6 +289,17 @@ test('the Products list copies the saved setup of the selected product to chosen
   );
   assert.equal(await back.evaluate((element: HTMLElementTagNameMap['s-checkbox']) => element.checked), false);
   assert.equal(f.mutations.length, 0);
+
+  // A copy that failed is shown on the next press, also when the source takes longer than the picker waits.
+  await dialog.locator('s-button', { hasText: 'Copy to 1 product' }).getByRole('button').click();
+  const failed = dialog.locator('.placement-setup-copy__result').filter({ hasText: 'Empty target' });
+  await failed.waitFor();
+  await dialog.locator('s-button[slot="primary-action"]:not([loading])').getByRole('button').click();
+  await dialog.waitFor({ state: 'detached' });
+  slow = true;
+  await f.page.getByRole('button', { name: 'Copy setup to products' }).click();
+  await failed.waitFor();
+  assert.equal((await picker.calls()).length, 3, 'the picker does not open over what is left to finish');
 });
 
 test('Change products works while the chosen product is still being read', { timeout: 30000 }, async (t) => {

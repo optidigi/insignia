@@ -18,7 +18,6 @@ import {
   validatePlacementProduct,
 } from './placement-workflow-model.mts';
 
-/** So that the review can read every chosen product in time. */
 const maxTargets = 100;
 /** How long a press waits for the source and an earlier report before Shopify's picker opens without them. */
 const openWithinMs = 1_000;
@@ -443,6 +442,14 @@ export default function PlacementSetupCopyDialog({
     void ports
       .load(controller.signal)
       .then(async () => {
+        if (!current) return;
+        // Before the source is read: only this decides whether the picker may still open first.
+        const scope = ports.scope();
+        const earlier = scope ? readCopyReport(scope, ports.reportStorage) : null;
+        const unfinished =
+          earlier?.sourceId === (currentSource?.id ?? sourceId) &&
+          !!earlier?.results.some(({ status }) => status === 'failed');
+        if (unfinished) clearTimeout(slow);
         let loaded = currentSource;
         if (!loaded && sourceId) {
           const [saved] = await ports.hydrate([sourceId], controller.signal);
@@ -452,10 +459,7 @@ export default function PlacementSetupCopyDialog({
           if (current) setSavedSource(loaded);
         }
         if (!current || !loaded) return;
-        const scope = ports.scope();
-        const earlier = scope ? readCopyReport(scope, ports.reportStorage) : null;
-        const unfinished = earlier?.sourceId === loaded.id && earlier.results.some(({ status }) => status === 'failed');
-        // A choice already being made comes first; the earlier results are still there for the next press.
+        // A choice already being made in the picker comes first.
         if (unfinished && !started.current) {
           setReport(earlier);
           setResumedReport(true);
@@ -488,7 +492,8 @@ export default function PlacementSetupCopyDialog({
     if (!targets.length || loading || loadError) return;
     const controller = new AbortController();
     let current = true;
-    const timeout = setTimeout(() => controller.abort(), 10_000);
+    // Four products are read at a time.
+    const timeout = setTimeout(() => controller.abort(), Math.max(10_000, targets.length * 300));
     void ports
       .hydrate(selectedTargetIds, controller.signal)
       .then((results) => {
@@ -604,8 +609,9 @@ export default function PlacementSetupCopyDialog({
   function start(showFirst: boolean) {
     if (!active.current || started.current) return;
     started.current = true;
-    if (showFirst) show();
-    else chooseProducts();
+    if (!showFirst) chooseProducts();
+    // After "Try again" it is still open. Showing it once more would wait for a show event that never comes.
+    else if (!shown.current) show();
   }
 
   /** Shopify's picker is a dialog of its own: this one steps aside for it and returns with the answer. */

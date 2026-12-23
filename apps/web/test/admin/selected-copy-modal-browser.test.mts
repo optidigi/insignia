@@ -109,6 +109,34 @@ test('a source that can’t be read is said before the picker opens; trying agai
   );
 });
 
+test('closing after a second failed start leaves Copy ready for the next press', { timeout: 30000 }, async (t) => {
+  const f = await fixture(t, { shopifyModal: true });
+  const picker = await pickerDouble(f.page);
+  await routeTarget(f.page);
+  await f.open();
+  let fail = true;
+  let reads = 0;
+  await f.page.route('**/api/admin/preferences', (route) => {
+    reads++;
+    return fail ? route.fulfill({ status: 503, json: { error: 'Unavailable' } }) : route.fallback();
+  });
+  await press(f.page);
+  const dialog = f.page.locator('s-modal').filter({ has: f.page.locator('.placement-setup-copy') });
+  const error = dialog.locator('s-banner[tone="critical"]');
+  await error.waitFor();
+  const before = reads;
+  await error.getByRole('button', { name: 'Try again' }).click();
+  await f.page.waitForFunction(() => !document.querySelector('.placement-setup-copy s-spinner'));
+  await error.waitFor();
+  assert.ok(reads > before, 'the second try has failed as well');
+  await dialog.locator('s-button[slot="secondary-actions"]').evaluate((button: HTMLElement) => button.click());
+  await closed(f.page);
+  fail = false;
+  await press(f.page);
+  await picker.answer(1, [target]);
+  await f.page.locator('.placement-setup-copy__review').waitFor();
+});
+
 declare global {
   interface Window {
     copyPendingOriginalDismiss: () => void;
