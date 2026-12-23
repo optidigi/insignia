@@ -168,8 +168,9 @@ function MerchantHomeContainer() {
         const failure = guidanceFailureFrom(error);
         const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined;
         // Right after an install the store's access is still being set up for a few seconds: retry quietly
-        // before saying Home is unavailable. A permission or session answer is final.
-        if (failure !== 'restricted' && status !== 401 && attempt < GUIDANCE_RETRIES) {
+        // before saying Home is unavailable. A permission or session answer is final, and a busy Shopify was already
+        // asked again (`authenticatedJson`).
+        if (failure !== 'restricted' && failure !== 'busy' && status !== 401 && attempt < GUIDANCE_RETRIES) {
           const timer = setTimeout(() => {
             timers.delete(timer);
             if (mounted.current) void loadGuidance(attempt + 1);

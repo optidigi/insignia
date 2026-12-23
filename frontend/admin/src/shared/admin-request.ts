@@ -102,18 +102,74 @@ export function isUnansweredRequest(error: unknown): boolean {
 // `_top` do. A page restored by Back needs nothing extra: the clock kept running while it was away.
 const LEAVING_MS = 5000;
 let leavingUntil = 0;
-if (typeof window !== 'undefined')
+/** How often this page was left; Back can restore it with its timers. */
+let departures = 0;
+if (typeof window !== 'undefined') {
   window.addEventListener('beforeunload', () => {
     leavingUntil = performance.now() + LEAVING_MS;
   });
+  window.addEventListener('pagehide', () => {
+    departures++;
+  });
+}
 async function holdWhileLeaving(caller?: AbortSignal | null): Promise<void> {
   while (performance.now() < leavingUntil && !caller?.aborted) await new Promise((resolve) => setTimeout(resolve, 100));
 }
-/** `resendValidityMs`: a resent publish's required session-token validity (#468). */
+/** The waits before the second and the third try while Shopify is busy, as in the artwork upload client. */
+const BUSY_WAITS_MS = [2_000, 5_000];
+/** Signing setup consumes a single-use owner allocation, including ambiguous replies. */
+const singleAttempt = (path: string, init: RequestInit) =>
+  path === '/api/admin/signing' && init.method?.toUpperCase() === 'POST';
+/** The artwork upload client repeats its own requests (artwork-upload.ts). */
+const repeatsWhileBusy = (path: string, init: RequestInit) =>
+  !singleAttempt(path, init) && !path.startsWith('/api/artwork');
+function pause(ms: number, caller?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer);
+      reject(caller?.reason);
+    };
+    const timer = setTimeout(() => {
+      caller?.removeEventListener('abort', abort);
+      resolve();
+    }, ms);
+    caller?.addEventListener('abort', abort, { once: true });
+  });
+}
+/**
+ * Sends a request with a verified session. BUSY means that nothing happened (`busyWithoutEffect` on the server), so the
+ * same request is sent again, at most twice; any other failure is the caller's. Aborting `init.signal` or leaving the
+ * page ends the waiting; `stopRepeating` does that too, but never cancels a request that was already sent.
+ * `resendValidityMs`: a resent publish's required session-token validity (#468).
+ */
 export async function authenticatedJson<T>(
   path: string,
   init: RequestInit = {},
   forceFresh = false,
+  resendValidityMs?: number,
+  stopRepeating?: AbortSignal,
+): Promise<T> {
+  const departed = departures;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await requestOnce<T>(path, init, forceFresh, resendValidityMs);
+    } catch (error) {
+      const wait = BUSY_WAITS_MS[attempt];
+      if (!isShopifyBusy(error) || wait === undefined || !repeatsWhileBusy(path, init) || init.signal?.aborted)
+        throw error;
+      if (stopRepeating?.aborted) throw error;
+      await pause(wait, stopRepeating ?? init.signal).catch((reason) => {
+        throw stopRepeating ? error : reason;
+      });
+      await holdWhileLeaving(init.signal);
+      if (departed !== departures || stopRepeating?.aborted) throw error;
+    }
+  }
+}
+async function requestOnce<T>(
+  path: string,
+  init: RequestInit,
+  forceFresh: boolean,
   resendValidityMs?: number,
 ): Promise<T> {
   const policy = adminRequestPolicy(path, init, resendValidityMs);
@@ -162,9 +218,7 @@ function authenticatedRequest<T>(
         });
       };
       let response = await send();
-      // Signing setup consumes a single-use owner allocation, including ambiguous replies.
-      const singleAttempt = path === '/api/admin/signing' && init.method?.toUpperCase() === 'POST';
-      if (response.status === 401 && !singleAttempt) response = await send(true);
+      if (response.status === 401 && !singleAttempt(path, init)) response = await send(true);
       return jsonResponse<T>(response);
     },
     init.signal,

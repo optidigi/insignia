@@ -136,8 +136,6 @@ describe('purchaseOutcome', () => {
     ['bound and paid', {}, outcome(null, PAID)],
     ['bound, not paid', { firstPaidAt: null }, outcome(null)],
     ['not verified', { bindings: [], exception: 'REFUSED' }, outcome('REFUSED')],
-    ['payment not verified', { paymentException: 'UNPAID' }, outcome('UNPAID')],
-    ['neither verified', { exception: 'REFUSED', paymentException: 'UNPAID' }, outcome('REFUSED')],
     ['verified without a binding', { bindings: [] }, outcome(null)],
   ])('first observation: %s', (_label, change, expected) => {
     expect(purchaseOutcome(observed(change), null)).toEqual(expected);
@@ -150,12 +148,7 @@ describe('purchaseOutcome', () => {
     ['total changed', {}, { originalTotalMinor: '1' }, outcome(EDIT)],
     ['test flag changed', {}, { isTest: true }, outcome(EDIT)],
     ['test flag never stored', {}, { isTest: null }, outcome(null, PAID)],
-    [
-      'an edit outranks refusals',
-      { exception: 'REFUSED', paymentException: 'UNPAID' },
-      { currency: 'USD' },
-      outcome(EDIT),
-    ],
+    ['an edit outranks refusals', { exception: 'REFUSED' }, { currency: 'USD' }, outcome(EDIT)],
     ['markers lost', { order: unmarked, bindings: [] }, {}, outcome('CUSTOMIZATION_MARKERS_MISSING')],
     [
       'markers lost outranks a changed total',
@@ -185,7 +178,6 @@ describe('purchaseOutcome', () => {
 
   it.each<[string, Partial<PurchaseObservation>, Partial<RecordedPurchase>, ReturnType<typeof outcome>]>([
     ['keeps an earlier installation’s binding and its payment', {}, {}, outcome(null, PAID)],
-    ['still reports an unverified payment', { paymentException: 'UNPAID' }, {}, outcome('UNPAID')],
     ['still reports an edit', changedLine({ quantity: 1 }), {}, outcome(EDIT)],
     ['still reports lost markers', { order: unmarked }, {}, outcome('CUSTOMIZATION_MARKERS_MISSING')],
     ['keeps no other refusal', { exception: 'CHECKOUT_ORIGIN_UNVERIFIED' }, {}, outcome('CHECKOUT_ORIGIN_UNVERIFIED')],

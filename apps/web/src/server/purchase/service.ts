@@ -10,6 +10,7 @@ import {
 } from '@insignia/application';
 import { currencyExponent } from '@insignia/cart-authorization';
 import {
+  type MerchantPresentation,
   MerchantPresentationSchema,
   type PurchaseListQuery,
   PurchaseListQuerySchema,
@@ -30,6 +31,43 @@ const record = (value: unknown): Record<string, unknown> =>
 const value = (input: unknown) => record(input).value ?? input;
 function scope(actor: AdminActor): PurchaseScope {
   return { shopId: actor.tenantShopId, installationGeneration: actor.installationGeneration, kind: 'merchant' };
+}
+/** Order screens show the ordered variants only. The rest of a product with many variants would fill the answer. */
+function orderedGeometry(geometry: GeometryV1, variants: readonly { variantId: string }[]): GeometryV1 {
+  const ids = new Set(variants.map(({ variantId }) => variantId.split('/').at(-1)));
+  const ordered = ({ variantId }: { variantId: string }) => ids.has(variantId);
+  return {
+    ...geometry,
+    views: geometry.views.map((view) => ({
+      ...view,
+      variantImages: view.variantImages.filter(ordered),
+      placements: view.placements.map((placement) => ({
+        ...placement,
+        ...(placement.variantOverrides && { variantOverrides: placement.variantOverrides.filter(ordered) }),
+      })),
+    })),
+  };
+}
+/** The labels of a design, and of its setup only the product: an order without a Shopify title shows that one. */
+function orderedPresentation({ version, labels, selectedSetup }: MerchantPresentation): MerchantPresentation {
+  const { methods, placements, steps, views } = labels;
+  return {
+    version,
+    labels: { methods, placements, steps, views },
+    ...(selectedSetup && {
+      selectedSetup: {
+        version: selectedSetup.version,
+        methodBindings: {},
+        product: {
+          id: selectedSetup.product.id,
+          title: selectedSetup.product.title,
+          images: [],
+          methods: [],
+          views: [],
+        },
+      },
+    }),
+  };
 }
 export type PurchaseServices = ReturnType<typeof createPurchaseServices>;
 /** Only composition roots supply provider authority. Browser input never selects a tenant or storage key. */
@@ -104,7 +142,7 @@ export function createPurchaseServices(input: {
         const revision = binding.designPayload.revisions.find((r) => r.revisionId === selected.configRevisionId);
         let geometry: unknown | null = revision ? value(revision.geometry) : null;
         try {
-          if (geometry) geometry = buyerGeometry(geometry as GeometryV1);
+          if (geometry) geometry = orderedGeometry(buyerGeometry(geometry as GeometryV1), variants);
         } catch {
           geometry = null;
         }
@@ -157,7 +195,7 @@ export function createPurchaseServices(input: {
           }),
           placements,
           geometry,
-          presentation: presentation.success ? presentation.data : null,
+          presentation: presentation.success ? orderedPresentation(presentation.data) : null,
           imageUrls:
             geometry && input.previewImages
               ? await input.previewImages(

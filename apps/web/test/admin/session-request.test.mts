@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import {
   isUnansweredRequest,
   authenticatedJson as selectedJson,
@@ -495,3 +495,92 @@ test('selected and retained consumers share one in-flight session token acquisit
     globalThis.fetch = originalFetch;
   }
 });
+
+/** Requests on a fake clock, against a server that gives `answers` in order and then succeeds. */
+async function answering(
+  t: TestContext,
+  answers: (number | 'BUSY' | 'lost')[],
+  use: (sent: string[], pass: (ms: number) => Promise<void>) => Promise<void>,
+) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const originalFetch = globalThis.fetch;
+  const restore = replaceWindow({ shopify: { idToken: async () => 'synthetic' } });
+  const sent: string[] = [];
+  globalThis.fetch = async (path, init) => {
+    sent.push(`${path} ${new Headers(init?.headers).get('Idempotency-Key')} ${init?.body}`);
+    const answer = answers.shift() ?? 200;
+    if (answer === 'lost') throw new TypeError('Failed to fetch');
+    if (answer === 'BUSY') return Response.json({ error: 'Busy', code: 'BUSY' }, { status: 409 });
+    return Response.json({ ok: true }, { status: answer });
+  };
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  try {
+    await use(sent, async (ms) => {
+      await settle();
+      t.mock.timers.tick(ms);
+      await settle();
+    });
+  } finally {
+    restore();
+    globalThis.fetch = originalFetch;
+  }
+}
+const publishPath = '/api/admin/products/111/config';
+const publishCommand = {
+  method: 'POST',
+  headers: { 'Idempotency-Key': 'same' },
+  body: JSON.stringify({ action: 'publish' }),
+};
+
+test('a request answered BUSY is sent again unchanged after 2 and then 5 seconds', async (t) => {
+  await answering(t, ['BUSY', 'BUSY'], async (sent, pass) => {
+    const result = authenticatedJson(publishPath, publishCommand);
+    await pass(1999);
+    assert.equal(sent.length, 1);
+    await pass(1);
+    assert.equal(sent.length, 2);
+    await pass(4999);
+    assert.equal(sent.length, 2);
+    await pass(1);
+    assert.deepEqual(await result, { ok: true });
+    assert.deepEqual(sent, Array(3).fill(`${publishPath} same ${publishCommand.body}`));
+  });
+});
+test('a third BUSY answer reaches the caller', async (t) => {
+  await answering(t, ['BUSY', 'BUSY', 'BUSY'], async (sent, pass) => {
+    const rejected = assert.rejects(authenticatedJson(publishPath, publishCommand), { status: 409, code: 'BUSY' });
+    await pass(2000);
+    await pass(5000);
+    await rejected;
+    assert.equal(sent.length, 3);
+  });
+});
+test('aborting while Shopify is busy sends nothing more', async (t) => {
+  await answering(t, ['BUSY'], async (sent, pass) => {
+    const controller = new AbortController();
+    const rejected = assert.rejects(authenticatedJson('/read', { signal: controller.signal }), (error) => {
+      assert.equal((error as Error).name, 'AbortError');
+      assert.equal(isUnansweredRequest(error), false);
+      return true;
+    });
+    await pass(1000);
+    controller.abort();
+    await rejected;
+    await pass(10_000);
+    assert.equal(sent.length, 1);
+  });
+});
+for (const [name, path, answer] of [
+  ['a 503', publishPath, 503],
+  ['a lost answer', publishPath, 'lost'],
+  ['a busy signing setup', '/api/admin/signing', 'BUSY'],
+  ['a busy artwork upload, which its own client repeats,', '/api/artwork', 'BUSY'],
+] as const)
+  test(`${name} is not sent again`, async (t) => {
+    await answering(t, [answer], async (sent, pass) => {
+      const rejected = assert.rejects(authenticatedJson(path, publishCommand));
+      await pass(10_000);
+      await rejected;
+      assert.equal(sent.length, 1);
+    });
+  });
