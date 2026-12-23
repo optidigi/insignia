@@ -40,7 +40,13 @@ import {
   isMerchantPublicationStopped,
   publicationNotice,
 } from './publication-state';
-import { PlacementEditor, type ProductEditorAdapter, type ProductPublicationResult } from './SelectedProductEditor';
+import {
+  type NotReplaceable,
+  PlacementEditor,
+  type ProductEditorAdapter,
+  type ProductEditorHandle,
+  type ProductPublicationResult,
+} from './SelectedProductEditor';
 import {
   applyMethodImport,
   bindNewProductCells,
@@ -172,6 +178,7 @@ function SelectedProductContainer({
   const selectionScope = useRef('');
   const requestVersion = useRef(0);
   const activity = useRef(0);
+  const editor = useRef<ProductEditorHandle | null>(null);
   const copyPorts = useMemo(() => {
     try {
       return typeof window === 'undefined'
@@ -215,10 +222,16 @@ function SelectedProductContainer({
         )
           return;
         const publishing = owned.hasPendingPublication();
-        if (!owned.adoptObservation(fresh)) {
-          // An unconfirmed create or save may itself have made this version: only Retry can tell.
-          if (!owned.hasPending() || owned.hasPendingPublication()) setRemote('conflict');
-          return;
+        const newer = !owned.adoptObservation(fresh);
+        if (newer) {
+          const refused = await showNewer(owned, fresh).catch(() => 'unsaved' as const);
+          if (version !== requestVersion.current || owned.isBusy() || owned.isUnverified() || refused === 'later')
+            return;
+          if (refused) {
+            // An unconfirmed create or save may itself have made this version: only Retry can tell.
+            if (!owned.hasPending() || owned.hasPendingPublication()) setRemote('conflict');
+            return;
+          }
         }
         if (publishing && !owned.hasPending()) {
           // The followed publication settled: adopt the server's confirmed draft, as a direct answer would.
@@ -242,7 +255,8 @@ function SelectedProductContainer({
                 previous.rejection.code === 'PUBLICATION_ANCHOR_CONFLICT',
               );
               if (continued) return continued === previous.continued ? previous : { ...previous, continued };
-            } else if (previous !== 'pending') return previous;
+            } else if (newer) return 'idle';
+            else if (previous !== 'pending') return previous;
             return observed?.state === 'FAILED' ? 'failed' : 'idle';
           });
       } catch {
@@ -353,9 +367,12 @@ function SelectedProductContainer({
     bindings.current = next;
     renderMetadata((value) => value + 1);
   }
-  async function hydrate(value: ConfigView, target: Media = media.current!) {
+  async function openPhotos(value: ConfigView, target: Media) {
     const product = selectedProductFromConfig(value);
-    const opened = withoutGoneUploads(product, await target.hydrate(product.images));
+    return withoutGoneUploads(product, await target.hydrate(product.images));
+  }
+  async function hydrate(value: ConfigView, target: Media = media.current!) {
+    const opened = await openPhotos(value, target);
     // A save of the setup without them must not take the notice away before other photos are chosen.
     if (opened.gone.size) goneUploads.current = opened.gone;
     return target.display(opened.product);
@@ -372,6 +389,38 @@ function SelectedProductContainer({
     setSettled(product);
     renderMetadata((count) => count + 1);
     return product;
+  }
+  /** Shows the newer draft another tab saved, unless something here is unsaved or open. Resolves with what refused it. */
+  async function showNewer(owned: Client, fresh: ConfigView): Promise<NotReplaceable | null> {
+    const refused = owned.isNewer(fresh) ? notReplaceable.current() : 'unsaved';
+    if (refused) return refused;
+    const started = activity.current;
+    const draft = MerchantDraftSchema.parse(fresh.config!.draft);
+    // Read again with it: a Method added in the other tab is not a deleted one.
+    const catalogue = MethodCatalogViewSchema.parse(await authorizedRequest('/api/admin/methods?view=catalog'));
+    if (
+      catalogue.authority !== methodAuthority.current ||
+      [catalogue.currency, fresh.config!.currentShopCurrency ?? catalogue.currency, draft.shopCurrency].some(
+        (value) => value !== currency.current,
+      )
+    )
+      return 'unsaved';
+    const target = media.current!;
+    const opened = await openPhotos(fresh, target);
+    const product = target.display(opened.product);
+    // The merchant may have started something meanwhile. From here to the end nothing else can run.
+    const now = notReplaceable.current();
+    if (now) return now;
+    if (started !== activity.current || !owned.adoptNewer(fresh)) return 'later';
+    goneUploads.current = opened.gone;
+    records.current = catalogue.methods;
+    bindings.current = currentProductMethodReviews(draft.selectedSetup?.methodBindings ?? {}, catalogue.methods);
+    currentProduct.current = product;
+    editor.current!.replace(product);
+    setView(fresh);
+    setSettled(product);
+    setSaveBusy(false);
+    return null;
   }
   async function load() {
     const version = ++requestVersion.current;
@@ -498,6 +547,13 @@ function SelectedProductContainer({
   }, [view, initial, settled]);
   const storedCurrency = view?.config ? MerchantDraftSchema.parse(view.config.draft).shopCurrency : currency.current;
   const currencyReview = !!initial && !!view?.config && storedCurrency !== currency.current && !adopted;
+  /** Why the shown draft must stay when another tab saved a newer one; null when nothing here would be lost. */
+  const notReplaceable = useRef<() => NotReplaceable | null>(() => 'later');
+  notReplaceable.current = () => {
+    if (remote === 'pending') return 'later';
+    if (takeOff === 'asking' || storedCurrency !== currency.current || !editor.current) return 'unsaved';
+    return editor.current.notReplaceable();
+  };
   const usedMethods = new Set(
     currentProduct.current?.views.flatMap((entry) => entry.placements.flatMap((placement) => placement.methodIds)) ??
       [],
@@ -761,6 +817,7 @@ function SelectedProductContainer({
     initial && view && copyPorts
       ? {
           kind: 'production',
+          editor,
           currency: adopted ? currency.current! : storedCurrency!,
           selectionScope: selectionScope.current,
           publication,

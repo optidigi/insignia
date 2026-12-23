@@ -273,3 +273,29 @@ test('Confirm alignment waits until the image is shown and then has focus', { ti
     false,
   );
 });
+
+for (const choice of ['an open grouping choice', 'ticked photos'])
+  test(`#1284: ${choice} stays when another tab saved a newer version`, { timeout: 45000 }, async (t) => {
+    const { f, panel, edit, varyBy } = await openGroupedByColour(t);
+    const tick = panel.locator('s-checkbox[label="Select Navy"]').first();
+    if (choice === 'ticked photos') await panel.getByRole('checkbox', { name: 'Select Navy' }).click();
+    else {
+      await edit();
+      await varyBy.selectOption({ label: 'Same image for all variants' });
+    }
+    await f.page.route('**/api/admin/products/111/config', async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const view = f.view();
+      required(view.config).draftVersion = '2';
+      return route.fulfill({ json: view });
+    });
+    await f.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await f.page.getByText('This draft was saved elsewhere', { exact: false }).first().waitFor();
+    if (choice === 'ticked photos')
+      assert.equal(await tick.evaluate((element: HTMLElementTagNameMap['s-checkbox']) => element.checked), true);
+    else
+      assert.equal(
+        await varyBy.evaluate((select: HTMLSelectElement) => select.selectedOptions[0]?.textContent),
+        'Same image for all variants',
+      );
+  });

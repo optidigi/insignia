@@ -199,7 +199,13 @@ export default function PlacementVariantPhotoPanel({
   }
 
   return (
-    <section class="variant-photo-panel" data-variant-photo-panel tabIndex={-1} aria-labelledby={headingId}>
+    <section
+      class="variant-photo-panel"
+      data-variant-photo-panel
+      data-unapplied-choice={editingGrouping || selected.length > 0 ? '' : undefined}
+      tabIndex={-1}
+      aria-labelledby={headingId}
+    >
       <div class="variant-photo-panel__heading">
         <s-heading id={headingId}>
           {translateUi('editor:variantPanel.viewImages', { viewName: view?.name ?? '' })}
