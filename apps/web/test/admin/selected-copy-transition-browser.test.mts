@@ -108,7 +108,8 @@ test('Close and reopen fences late hydration and gives the new modal a distinct 
   const id = await f.page.locator('s-modal').getAttribute('id');
   await f.page.locator('s-modal').evaluate((modal: any) => modal.hideOverlay());
   await f.page.locator('s-modal').waitFor({ state: 'detached' });
-  assert.equal(await f.page.evaluate(() => (window as any).reads[0].signal.aborted), true);
+  // Preact runs effect cleanup after the next paint, so the abort follows the removal.
+  await f.page.waitForFunction(() => (window as any).reads[0].signal.aborted, undefined, { timeout: 5_000 });
   await f.page.evaluate(() => (window as any).openDialog());
   await f.reading(2);
   assert.notEqual(await f.page.locator('s-modal').getAttribute('id'), id);
