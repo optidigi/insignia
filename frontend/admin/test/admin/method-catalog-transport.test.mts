@@ -44,7 +44,6 @@ test('Method writes survive a lost reply and reload with the identical command a
   };
   const first = createMethodCatalogTransport({ ...scope, records: [], storage: journal, request });
   await assert.rejects(first.persist([configuration]), /Lost reply/);
-  await assert.rejects(first.persist([{ ...configuration, name: 'Changed request' }]), /original Method write/);
   const reloaded = createMethodCatalogTransport({ ...scope, records: [], storage: journal, request });
   await reloaded.resume();
   assert.equal(sends.length, 2);
@@ -222,4 +221,215 @@ test('#1283: a Method write without a clear answer is sent once more, and stays 
       if (lost === 2) await transport.persist([configuration]);
       assert.equal(new Set(sends).size, 1);
     }
+});
+
+/** #1290: a server that does each request once per key, checks versions and never creates a deleted ID again. `lose`
+ * answers the next writes with nothing: each never arrived, or only its answer was lost. */
+function methodServer(...names: string[]) {
+  type Row = { configuration: typeof configuration; version: string; currency: string };
+  const ids = names.map((_, index) => `cc756ade-f50a-4f5c-94b7-fd320a7a75a${index}`);
+  let rows: Row[] = names.map((name, index) => ({
+    configuration: { ...configuration, id: ids[index]!, name },
+    version: '1',
+    currency: 'USD',
+  }));
+  const used = new Set(ids);
+  const receipts = new Map<string, { method?: Row; kind: string }>();
+  const outages: (boolean | null)[] = [];
+  let sends = 0;
+  function answer(method: string, id: string, body: { configuration: typeof configuration; version?: string }) {
+    const row = rows.find((value) => value.configuration.id === id);
+    if (method === 'POST' ? used.has(id) : row?.version !== body.version) return { kind: 'conflict' };
+    if (method === 'DELETE') {
+      rows = rows.filter((value) => value !== row);
+      return { kind: 'deleted' };
+    }
+    used.add(id);
+    const next = { configuration: body.configuration, version: String(Number(row?.version ?? 0) + 1), currency: 'USD' };
+    rows = row ? rows.map((value) => (value === row ? next : value)) : [...rows, next];
+    return { kind: row ? 'saved' : 'created', method: next };
+  }
+  const request = async (path: string, init?: RequestInit) => {
+    sends++;
+    const lost = () => Object.assign(new TypeError('Failed to fetch'), { dispatched: true });
+    const outage = outages.length ? outages.shift() : null;
+    if (outage === false) throw lost();
+    const key = new Headers(init?.headers).get('Idempotency-Key')!;
+    const body = JSON.parse(String(init?.body));
+    const id = init?.method === 'POST' ? body.configuration.id : path.split('/').at(-1);
+    if (!receipts.has(key)) receipts.set(key, answer(init!.method!, id, body));
+    if (outage) throw lost();
+    const receipt = receipts.get(key)!;
+    const stored = receipt.method;
+    if (
+      receipt.kind === 'conflict' ||
+      (stored && !rows.some((row) => row.configuration.id === id && row.version === stored.version))
+    )
+      throw Object.assign(new Error('This method changed or was removed.'), { status: 409 });
+    return receipt;
+  };
+  const journal = storage();
+  return {
+    journal,
+    sends: () => sends,
+    /** Answers `before` writes, then gives none to the next one and its automatic repeat. */
+    lose: (arrives: boolean, before = 0) => {
+      outages.push(...Array<null>(before).fill(null), arrives, arrives);
+    },
+    online: () => {
+      outages.length = 0;
+    },
+    shown: () => rows.map((row) => row.configuration),
+    names: () => rows.map((row) => row.configuration.name),
+    colleague: (name: string) => {
+      rows = rows.map((row, index) =>
+        index ? row : { ...row, configuration: { ...row.configuration, name }, version: `${Number(row.version) + 1}` },
+      );
+    },
+    page: (now: () => number = () => 0) =>
+      createMethodCatalogTransport({
+        ...scope,
+        records: structuredClone(rows),
+        storage: journal,
+        request,
+        now,
+        wait: async () => undefined,
+      }),
+  };
+}
+const rename = (methods: (typeof configuration)[], index: number, name: string) =>
+  methods.map((method, position) => (position === index ? { ...method, name } : method));
+const resultOf = (page: ReturnType<typeof createMethodCatalogTransport>) =>
+  page.currentRecords().map((record) => record.configuration.name);
+
+for (const arrives of [true, false]) {
+  const lost = arrives ? 'whose answer was lost' : 'that never arrived';
+  test(`#1290: after a save ${lost}, the next save ends at the newer edits`, async () => {
+    const server = methodServer('Print');
+    const shown = server.shown();
+    const page = server.page();
+    server.lose(arrives);
+    await assert.rejects(page.persist(rename(shown, 0, 'A')), /Failed to fetch/);
+    assert.equal(page.hasUnfinished(), true);
+    server.lose(arrives);
+    await assert.rejects(page.persist(rename(shown, 0, 'B')), /Failed to fetch/, 'still offline');
+    await page.persist(rename(shown, 0, 'B'));
+    assert.deepEqual(server.names(), ['B']);
+    assert.deepEqual(resultOf(page), ['B']);
+    assert.equal(page.hasUnfinished(), false);
+  });
+
+  test(`#1290: after a save ${lost}, saving the earlier list again restores it`, async () => {
+    const server = methodServer('Print', 'Flock');
+    const shown = server.shown();
+    const page = server.page();
+    server.lose(arrives);
+    await assert.rejects(page.persist(rename(shown, 0, 'A')));
+    server.lose(arrives, 1); // The restoring save gets no answer either.
+    await assert.rejects(page.persist(shown));
+    assert.equal(page.hasUnfinished(), true);
+    await page.persist(shown);
+    assert.deepEqual(server.names(), ['Print', 'Flock']);
+  });
+
+  test(`#1290: a create ${lost} and a new name make one method; discarding it makes none`, async () => {
+    for (const name of ['B', null]) {
+      const server = methodServer();
+      const page = server.page();
+      server.lose(arrives);
+      await assert.rejects(page.persist([configuration]));
+      await page.persist(name ? [{ ...configuration, name }] : []);
+      assert.deepEqual(server.names(), name ? [name] : []);
+    }
+  });
+
+  test(`#1290: any one of several changes ${lost} leaves no duplicate and what is on the screen`, async () => {
+    for (const before of [0, 1, 2]) {
+      const server = methodServer('Print', 'Flock');
+      const shown = server.shown();
+      const page = server.page();
+      const change = [
+        { ...shown[0]!, name: 'A' },
+        { ...configuration, name: 'New' },
+      ]; // One edited, deleted and new.
+      server.lose(arrives, before);
+      await assert.rejects(page.persist(change), /Failed to fetch/, `${before}`);
+      assert.equal(page.hasUnfinished(), true);
+      await page.persist(rename(change, 0, 'B'));
+      assert.deepEqual(server.names(), ['B', 'New']);
+      assert.deepEqual(resultOf(page), ['B', 'New']);
+    }
+  });
+
+  test(`#1290: a delete ${lost} stands, also when that method is still on the screen`, async () => {
+    const server = methodServer('Print', 'Flock');
+    const shown = server.shown();
+    const page = server.page();
+    server.lose(arrives);
+    await assert.rejects(page.persist(shown.slice(1)));
+    await page.persist(rename(shown, 1, 'B'));
+    assert.deepEqual(server.names(), ['B']);
+    assert.deepEqual(resultOf(page), ['B']);
+    await page.persist(rename(shown, 0, 'Changed'));
+    assert.deepEqual(resultOf(page), ['Flock'], 'never created again');
+  });
+
+  test(`#1290: after a save ${lost}, a colleague's newer version is never overwritten`, async () => {
+    const server = methodServer('Print');
+    const shown = server.shown();
+    const page = server.page();
+    server.lose(arrives);
+    await assert.rejects(page.persist(rename(shown, 0, 'A')));
+    server.colleague('Colleague');
+    for (const name of ['B', 'B']) await assert.rejects(page.persist(rename(shown, 0, name)), { status: 409 });
+    assert.deepEqual(server.names(), ['Colleague']);
+  });
+
+  test(`#1290: a save ${lost} more than 30 minutes ago blocks neither an open page nor a new one`, async () => {
+    let now = 0;
+    const server = methodServer('Print');
+    const shown = server.shown();
+    const page = server.page(() => now);
+    server.lose(arrives);
+    await assert.rejects(page.persist(rename(shown, 0, 'A')));
+    now = 31 * 60 * 1000;
+    const kept = server.journal.getItem(`insignia:method-write:v1:${scope.shop}:${scope.authority}`)!;
+    await page.persist(rename(shown, 0, 'B'));
+    assert.deepEqual(server.names(), ['B']);
+    server.journal.setItem(`insignia:method-write:v1:${scope.shop}:${scope.authority}`, kept);
+    const reloaded = server.page(() => now);
+    const sends = server.sends();
+    await reloaded.resume();
+    assert.equal(server.sends(), sends, 'dropped, not sent');
+    await reloaded.persist(rename(shown, 0, 'C'));
+    assert.deepEqual(server.names(), ['C']);
+  });
+
+  test(`#1290: a save ${lost} that a reload can't finish either is finished by the next save, not undone`, async () => {
+    for (const lostAgain of [false, true]) {
+      const server = methodServer('Print', 'Flock');
+      server.lose(arrives);
+      await assert.rejects(server.page().persist([...rename(server.shown(), 0, 'A'), configuration]));
+      server.lose(false);
+      const page = server.page();
+      const shown = server.shown();
+      await assert.rejects(page.resume());
+      assert.equal(page.hasUnfinished(), false, 'nothing on this page is unsaved');
+      if (lostAgain) {
+        server.lose(arrives, 2); // The new save, or the last part of the earlier one.
+        await assert.rejects(page.persist(rename(shown, 1, 'B')));
+      }
+      await page.persist(rename(shown, 1, 'B'));
+      assert.deepEqual(server.names(), ['A', 'B', configuration.name]);
+    }
+  });
+}
+
+test('#1290: an unreadable unfinished save is dropped', async () => {
+  const server = methodServer('Print');
+  server.journal.setItem(`insignia:method-write:v1:${scope.shop}:${scope.authority}`, '{"operations":');
+  const page = server.page();
+  await page.resume();
+  await page.persist(rename(server.shown(), 0, 'B'));
+  assert.deepEqual(server.names(), ['B']);
 });

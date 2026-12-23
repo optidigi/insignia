@@ -55,6 +55,7 @@ async function start() {
           currency="EUR"
           persist={async (next) => {
             sessionStorage.setItem(storageKey, JSON.stringify(next));
+            return next;
           }}
         />
       </AdminLocaleProvider>,
