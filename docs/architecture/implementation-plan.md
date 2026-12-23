@@ -594,9 +594,8 @@ chosen yet, the refusal says that none is chosen, and the confirmation names no
 product as stopping. Choosing asks for confirmation
 first, saying customers can't buy the holding product until it is chosen again or the plan is upgraded:
 its native purchase buttons stay hidden and checkout still needs a signature. While the current plan is Free,
-the editor of a published product that isn't the chosen product, with no product chosen or the chosen
-one marked deleted in Shopify, says customers can't buy it and offers the same
-choice; its confirmation names no product as stopping. These texts call Free customization for one product, never one live product: a product without customization can always be bought. Only the store owner can choose, and the
+the editor of a published product that isn't the chosen product says customers can't buy it and offers the same
+choice; its confirmation names no product as stopping when none is chosen or the chosen one is marked deleted in Shopify. These texts call Free customization for one product, never one live product: a product without customization can always be bought. Only the store owner can choose, and the
 choice is a compare-and-set: a choice made meanwhile changes nothing. Taking customization off the
 chosen product keeps the choice (22 December 2026), and the confirmation says so: only the store owner chooses another. The current plan
 controls new checkout authorization. Previously accepted signed carts, fulfilled or pending

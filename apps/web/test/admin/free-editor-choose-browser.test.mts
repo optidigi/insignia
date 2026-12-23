@@ -6,8 +6,8 @@ import { draft, editName, fixture, selectedConfigView, setup } from './support/s
 
 // Staging (insignia-free958-1214): a published product that lost the Free slot to a product later deleted in Shopify
 // could not be chosen again from its editor. With nothing to publish, the editor now says why customers can't order it
-// and offers the same choice and confirmation as the Free refusal (#971), while the slot is free or held by a product
-// marked deleted. A live holder is the publish refusal's case; paid plans carry no Free fields and show nothing.
+// and offers the same choice and confirmation as the Free refusal (#971), whoever holds the slot. Paid plans carry no
+// Free fields and show nothing.
 
 const notChosenText =
   'This product isn’t your Free product, so customers can’t buy it. To sell it, choose it for Free or upgrade your plan.';
@@ -59,7 +59,12 @@ async function openPublished(
       return route.fulfill(answer);
     }
     if (route.request().method() !== 'GET') return route.fallback();
-    return route.fulfill({ json: selectedConfigView(structuredClone(draft), '1', true, 'ACTIVE', setup) });
+    const view = selectedConfigView(structuredClone(draft), '1', true, 'ACTIVE', setup);
+    const { freeProductId, freeProductDeleted } = billing();
+    // The server refuses a publish while another live product holds Free.
+    if (view.config && freeProductId && freeProductId !== '111' && !freeProductDeleted)
+      view.config.publishEligibility = { allowed: false, reason: 'Free is taken.', code: 'FREE_PRODUCT_TAKEN' };
+    return route.fulfill({ json: view });
   });
   await f.open();
   return { f, choices, billingReads };
@@ -94,17 +99,38 @@ test('Free: a published product shows the notice while a product marked deleted 
   assert.equal(await dialog(f.page).getByText('still has customization on', { exact: false }).count(), 0);
 });
 
-test('Free: no notice while a live product holds Free, nor when this product is the Free product', {
+// Staging (insignia-s3-edit-1222, 23 December): after another product was chosen, this editor only said "Published".
+test('Free: a published product shows the notice while a live product holds Free, and can take Free back', {
   timeout: 30000,
 }, async (t) => {
   let free = freePlan({ freeProductId: '999', freeProductDeleted: false });
+  let owner = false;
+  const { f, choices } = await openPublished(
+    t,
+    () => free,
+    () => {
+      if (!owner) return { status: 403, json: { error: 'Store owner access required', code: 'STORE_OWNER_REQUIRED' } };
+      free = freePlan({ freeProductId: '111', freeProductDeleted: false });
+      return { status: 200, json: { selected: true } };
+    },
+  );
+  await chooseButton(f.page).click();
+  await dialog(f.page).getByText('customers can’t buy it until you choose it again', { exact: false }).waitFor();
+  await dialog(f.page).getByRole('button', { name: 'Use this product', exact: true }).click();
+  // The notice explains a refused choice itself: nothing was published, so no publish refusal shows.
+  await notice(f.page).getByText('Only the store owner can choose the Free product.', { exact: true }).waitFor();
+  assert.equal(await f.page.locator('[data-refusal-notice]').count(), 0);
+  owner = true;
+  await chooseButton(f.page).click();
+  await dialog(f.page).getByRole('button', { name: 'Use this product', exact: true }).click();
+  await f.page.getByText(chosenLiveText, { exact: true }).waitFor();
+  assert.deepEqual(choices, ['999', '999']);
+  await notice(f.page).waitFor({ state: 'detached' });
+});
+
+test('Free: no notice when this product is the Free product', { timeout: 30000 }, async (t) => {
+  const free = freePlan({ freeProductId: '111', freeProductDeleted: false });
   const { f, billingReads } = await openPublished(t, () => free);
-  await settled(f.page, billingReads);
-  assert.equal(await notice(f.page).count(), 0);
-  free = freePlan({ freeProductId: '111', freeProductDeleted: false });
-  // Reset before reloading: the reloaded page may read Billing before reload() returns.
-  billingReads.count = 0;
-  await f.page.reload();
   await settled(f.page, billingReads);
   assert.equal(await notice(f.page).count(), 0);
 });

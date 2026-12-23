@@ -550,8 +550,9 @@ function SelectedProductContainer({
     refused: freeProductTaken,
     onSettled: (chosen) => {
       if (chosen) setRemote('idle');
-      // Chosen from the publish dialog, which has closed: the refusal's banner says why it didn't work.
-      else if (freeTakenAhead)
+      // Chosen from the publish dialog, which has closed: the refusal's banner says why it didn't work. The notice of a
+      // published product says so itself.
+      else if (freeTakenAhead && !free.notChosen)
         setRemote({ kind: 'rejected', rejection: { code: 'FREE_PRODUCT_TAKEN', reason: '', path: null } });
       requestStatusCheck((count) => count + 1);
     },

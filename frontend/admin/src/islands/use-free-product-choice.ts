@@ -40,19 +40,12 @@ export function useFreeProductChoice({
   const expected = slot.holder;
   /** Another product, not marked deleted in Shopify, holds Free: choosing this one stops it. */
   const liveHolder = typeof expected === 'string' && expected !== number && !slot.holderDeleted;
-  /** Free, and this published product isn't the Free product while the slot is free or held by a product marked
-   * deleted in Shopify (§6.6): nothing to publish, so the editor offers the choice itself. A live holder is the
-   * publish refusal's case, except right after a choice found one chosen meanwhile. Only the current plan decides
-   * checkout, so a paid plan with a pending move to Free (whose Billing view also carries the Free choice) shows none;
-   * it can choose ahead from the Products list. Paid plans read no Free fields. */
+  /** Free, and this published product isn't the Free product (§6.6), so customers can't buy it. With no changes there
+   * is nothing to publish and no refusal to explain it, so the editor says it and offers the choice itself. Only the
+   * current plan decides checkout, so a paid plan with a pending move to Free (whose Billing view also carries the Free
+   * choice) shows none; it can choose ahead from the Products list. Paid plans read no Free fields. */
   const notChosen =
-    !refused &&
-    !chosen &&
-    slot.currentPlanFree &&
-    expected !== undefined &&
-    expected !== number &&
-    !!activeRevision &&
-    (!liveHolder || choice === 'changed');
+    !refused && !chosen && slot.currentPlanFree && expected !== undefined && expected !== number && !!activeRevision;
   const modalId = 'editor-choose-free-product-modal';
   async function choose() {
     if (!number || expected === undefined || billing.refreshing || busy.current) return;
