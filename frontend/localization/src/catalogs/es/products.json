@@ -91,10 +91,39 @@
   "removeSetup": {
     "action": "Eliminar la configuración",
     "heading": "¿Eliminar la configuración de {{productName}}?",
+    "headingMany_one": "¿Eliminar la configuración de {{count}} producto?",
+    "headingMany_many": "¿Eliminar la configuración de {{count}} productos?",
+    "headingMany_other": "¿Eliminar la configuración de {{count}} productos?",
+    "live": "Este producto está publicado, así que primero se desactiva la personalización. Después, los clientes podrán comprarlo de forma normal, sin personalización. Mientras Insignia hace el cambio, nadie podrá pedirlo durante un momento.",
+    "liveMany_one": "{{count}} de estos {{total}} productos está publicado, así que primero se desactiva su personalización. Después, los clientes podrán comprarlo de forma normal, sin personalización. Mientras Insignia hace el cambio, nadie podrá pedirlo durante un momento.",
+    "liveMany_many": "{{count}} de estos {{total}} productos están publicados, así que primero se desactiva su personalización. Después, los clientes podrán comprarlos de forma normal, sin personalización. Mientras Insignia cambia un producto, nadie podrá pedirlo durante un momento.",
+    "liveMany_other": "{{count}} de estos {{total}} productos están publicados, así que primero se desactiva su personalización. Después, los clientes podrán comprarlos de forma normal, sin personalización. Mientras Insignia cambia un producto, nadie podrá pedirlo durante un momento.",
     "effect": "Se eliminan sus vistas, zonas de diseño, precios y fotos subidas. No se puede deshacer. El producto sigue en Shopify.",
+    "effectMany": "Se eliminan sus vistas, zonas de diseño, precios y fotos subidas. No se puede deshacer. Los productos siguen en Shopify.",
     "orders": "Los pedidos que ya has recibido conservan su diseño, su hoja de producción y sus descargas.",
-    "live": "La personalización de este producto está activa o todavía se está publicando. Desactiva primero la personalización y luego elimina la configuración.",
-    "openProduct": "Abrir producto",
-    "failed": "No se ha podido eliminar la configuración. Inténtalo de nuevo."
+    "carts": "Los artículos personalizados que ya están en un carrito se pueden pedir durante dos días como máximo.",
+    "freeProduct": "{{productName}} seguirá siendo tu producto de Free hasta que elijas otro.",
+    "progress": "Eliminando la configuración.",
+    "progressMany": "Eliminando la configuración {{current}} de {{total}}: {{productName}}.",
+    "takingOff": "Desactivando la personalización. Puede tardar uno o dos minutos.",
+    "stay": "Mantén esta página abierta hasta que termine. Si detienes el proceso o sales, las configuraciones restantes se conservan.",
+    "stayLive": "En el producto que se está cambiando, es posible que la personalización ya esté desactivada, o que siga sin estar disponible en tu tienda hasta que lo abras y continúes.",
+    "stop": "Detener",
+    "removed_one": "{{count}} configuración eliminada.",
+    "removed_many": "{{count}} configuraciones eliminadas.",
+    "removed_other": "{{count}} configuraciones eliminadas.",
+    "notRemoved_one": "{{count}} configuración no eliminada:",
+    "notRemoved_many": "{{count}} configuraciones no eliminadas:",
+    "notRemoved_other": "{{count}} configuraciones no eliminadas:",
+    "failed": "No se ha podido eliminar la configuración. Inténtalo de nuevo.",
+    "problems": {
+      "publishing": "Este producto todavía se está publicando o se acaba de publicar, así que no se ha cambiado nada. Ábrelo para ver su estado y vuelve a intentarlo.",
+      "notStarted": "Has detenido el proceso antes de este producto, así que no se ha cambiado nada.",
+      "stillLive": "No se ha podido desactivar la personalización. El producto sigue publicado y su configuración se conserva. Puedes intentarlo de nuevo.",
+      "stopped": "La personalización todavía se está desactivando y la configuración se conserva. Para eliminarla también, inténtalo de nuevo en unos minutos.",
+      "unfinished": "La desactivación de la personalización no se completó. La configuración se conserva, pero es posible que el producto no esté disponible en tu tienda. Ábrelo para ver qué hacer.",
+      "kept": "La personalización está desactivada, así que los clientes pueden comprar el producto de forma normal. La configuración no se ha podido eliminar y se conserva. Inténtalo de nuevo.",
+      "changed": "Esta configuración ha cambiado mientras tanto, así que no se ha eliminado. Revísala y vuelve a intentarlo."
+    }
   }
 }

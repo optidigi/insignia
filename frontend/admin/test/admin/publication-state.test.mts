@@ -8,6 +8,7 @@ import {
   isMerchantPublicationStopped,
   publicationNotice,
 } from '../../src/islands/publication-state.ts';
+import { adminRequestPolicy } from '../../src/shared/admin-request-policy.ts';
 import type { PublicationState } from '../../src/shared/admin-view.ts';
 
 test('#466: each abandoned-hold state has one classification and one notice', () => {
@@ -95,4 +96,11 @@ test('#1161: a refused Continue is shown until its publish ends, is restored or 
     for (const state of ['ACTIVE', 'FAILED', 'OPERATOR_HOLD'] as const)
       assert.equal(after(refusal, state, false, true), null, `support: ${state}`);
   }
+});
+
+test('taking customization off gets the time of a publish, because it is one', () => {
+  const policy = (action: string) =>
+    adminRequestPolicy('/api/admin/products/111/config', { method: 'POST', body: JSON.stringify({ action }) });
+  assert.deepEqual(policy('take-off'), policy('publish'));
+  assert.ok(policy('remove').timeoutMs < policy('take-off').timeoutMs);
 });

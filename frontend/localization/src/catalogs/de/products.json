@@ -89,10 +89,35 @@
   "removeSetup": {
     "action": "Einrichtung entfernen",
     "heading": "Einrichtung von {{productName}} entfernen?",
+    "headingMany_one": "Einrichtung von {{count}} Produkt entfernen?",
+    "headingMany_other": "Einrichtung von {{count}} Produkten entfernen?",
+    "live": "Dieses Produkt ist live, deshalb wird zuerst die Personalisierung ausgeschaltet. Kunden können es danach ganz normal ohne Personalisierung kaufen. Während Insignia die Änderung vornimmt, kann es kurz niemand bestellen.",
+    "liveMany_one": "{{count}} von diesen {{total}} Produkten ist live, deshalb wird dort zuerst die Personalisierung ausgeschaltet. Kunden können es danach ganz normal ohne Personalisierung kaufen. Während Insignia die Änderung vornimmt, kann es kurz niemand bestellen.",
+    "liveMany_other": "{{count}} von diesen {{total}} Produkten sind live, deshalb wird dort zuerst die Personalisierung ausgeschaltet. Kunden können sie danach ganz normal ohne Personalisierung kaufen. Während Insignia ein Produkt ändert, kann es kurz niemand bestellen.",
     "effect": "Ansichten, Positionen, Preise und hochgeladene Fotos werden entfernt. Das lässt sich nicht rückgängig machen. Das Produkt bleibt in Shopify.",
+    "effectMany": "Ansichten, Positionen, Preise und hochgeladene Fotos werden entfernt. Das lässt sich nicht rückgängig machen. Die Produkte bleiben in Shopify.",
     "orders": "Bestellungen, die Sie bereits erhalten haben, behalten ihr Motiv, ihr Produktionsblatt und ihre Downloads.",
-    "live": "Die Personalisierung dieses Produkts ist aktiv oder wird noch veröffentlicht. Schalten Sie zuerst die Personalisierung aus und entfernen Sie dann die Einrichtung.",
-    "openProduct": "Produkt öffnen",
-    "failed": "Die Einrichtung konnte nicht entfernt werden. Versuchen Sie es erneut."
+    "carts": "Personalisierte Artikel, die bereits in Warenkörben liegen, können noch bis zu zwei Tage lang bestellt werden.",
+    "freeProduct": "{{productName}} bleibt Ihr Produkt für Free, bis Sie ein anderes auswählen.",
+    "progress": "Die Einrichtung wird entfernt.",
+    "progressMany": "Einrichtung {{current}} von {{total}} wird entfernt: {{productName}}.",
+    "takingOff": "Die Personalisierung wird ausgeschaltet. Das kann ein bis zwei Minuten dauern.",
+    "stay": "Lassen Sie diese Seite geöffnet, bis alles erledigt ist. Wenn Sie anhalten oder die Seite verlassen, bleiben die übrigen Einrichtungen erhalten.",
+    "stayLive": "Beim Produkt, das gerade geändert wird, kann die Personalisierung dann schon ausgeschaltet sein, oder es bleibt in Ihrem Shop nicht verfügbar, bis Sie es öffnen und fortfahren.",
+    "stop": "Anhalten",
+    "removed_one": "{{count}} Einrichtung entfernt.",
+    "removed_other": "{{count}} Einrichtungen entfernt.",
+    "notRemoved_one": "{{count}} Einrichtung nicht entfernt:",
+    "notRemoved_other": "{{count}} Einrichtungen nicht entfernt:",
+    "failed": "Die Einrichtung konnte nicht entfernt werden. Versuchen Sie es erneut.",
+    "problems": {
+      "publishing": "Dieses Produkt wird noch veröffentlicht oder wurde gerade veröffentlicht, deshalb wurde nichts geändert. Öffnen Sie es, um den Status zu sehen, und versuchen Sie es dann erneut.",
+      "notStarted": "Sie haben vor diesem Produkt angehalten, deshalb wurde nichts geändert.",
+      "stillLive": "Die Personalisierung konnte nicht ausgeschaltet werden. Das Produkt ist weiterhin veröffentlicht und seine Einrichtung bleibt erhalten. Sie können es erneut versuchen.",
+      "stopped": "Die Personalisierung wird noch ausgeschaltet und die Einrichtung bleibt erhalten. Um auch sie zu entfernen, versuchen Sie es in ein paar Minuten erneut.",
+      "unfinished": "Das Ausschalten der Personalisierung wurde nicht abgeschlossen. Die Einrichtung bleibt erhalten, aber das Produkt ist in Ihrem Shop möglicherweise nicht verfügbar. Öffnen Sie es, um zu sehen, was zu tun ist.",
+      "kept": "Die Personalisierung ist ausgeschaltet, Kunden können das Produkt also ganz normal kaufen. Die Einrichtung konnte nicht entfernt werden und bleibt erhalten. Versuchen Sie es erneut.",
+      "changed": "Diese Einrichtung wurde in der Zwischenzeit geändert und deshalb nicht entfernt. Prüfen Sie sie und versuchen Sie es dann erneut."
+    }
   }
 }

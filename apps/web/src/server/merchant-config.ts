@@ -1619,19 +1619,20 @@ export function createMerchantConfigService(input: {
     },
     /** Removes a product's setup: its draft becomes the blank one a new setup starts with, which the Products list and
      * the editor read as no setup. The row and its published revisions stay, so orders keep their design, production
-     * sheet and downloads. Refused while its publication is in effect or one still has work. */
+     * sheet and downloads. Refused while its publication is in effect or one still has work, and when the saved draft
+     * is another version than the merchant saw. */
     async remove(
       actor: Actor,
       productId: string,
-      key: string,
+      { draftVersion, idempotencyKey }: { draftVersion: string; idempotencyKey: string },
       source?: CatalogProductIdentity,
-    ): Promise<'removed' | 'live'> {
+    ): Promise<'removed' | 'live' | 'changed'> {
       const currency = await productCurrency(actor, productId, source);
       const { resultRef } = await configStage('transaction', () =>
         executeCommand(
           commandTransactions(actor),
           core.commands,
-          command(actor, 'm5-remove-setup', key, { productId }),
+          command(actor, 'm5-remove-setup', idempotencyKey, { productId, draftVersion }),
           async (tx) => {
             const config = await core.configs.getByProductForUpdate(tx, actor.tenantShopId, productNumber(productId));
             if (!config) return 'removed';
@@ -1640,6 +1641,7 @@ export function createMerchantConfigService(input: {
               (await core.configs.inEffect(actor.tenantShopId, config.configId, tx))
             )
               return 'live';
+            if (config.draftVersion !== draftVersion) return 'changed';
             const updated = await core.configs.updateDraft(tx, {
               shopId: actor.tenantShopId,
               configId: config.configId,
@@ -1652,7 +1654,7 @@ export function createMerchantConfigService(input: {
           },
         ),
       );
-      return resultRef === 'live' ? 'live' : 'removed';
+      return resultRef === 'live' || resultRef === 'changed' ? resultRef : 'removed';
     },
     /** #656 O3: starts the publish reads that have no effect, for the route to run alongside the request's
      * fresh staff exchange: the Partner subscription read (the app's credential, not the staff grant that

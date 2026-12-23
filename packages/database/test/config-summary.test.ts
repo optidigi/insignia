@@ -198,6 +198,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('database-only published-produ
     expect(await read()).toEqual({
       productId,
       draft: { edited: true },
+      draftVersion: '2',
       published: true,
       inEffect: true,
       publishedPresentation: presentation,

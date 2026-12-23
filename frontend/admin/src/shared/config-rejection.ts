@@ -11,7 +11,7 @@ import type { ConfigView, PublicationState } from './admin-view.ts';
 import { SUPPORT_EMAIL } from './help-links.ts';
 import { storePreparingUntil, storeReadyTime } from './store-preparing.ts';
 
-export { EDIT_PERMISSION_REQUIRED } from '../../../../apps/web/src/shared/config-rejection.ts';
+export { EDIT_PERMISSION_REQUIRED, SETUP_CHANGED } from '../../../../apps/web/src/shared/config-rejection.ts';
 
 type Translate = AdminLocaleSnapshot['t'];
 

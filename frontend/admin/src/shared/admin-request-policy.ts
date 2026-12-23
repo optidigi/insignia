@@ -1,7 +1,7 @@
 import { MERCHANT_PHOTO_TOKEN_MARGIN_MS } from '@insignia/contracts';
 
 const ordinary = Object.freeze({ timeoutMs: 10000, minimumValidityMs: 2000 });
-// #468: a publish is sent with the ordinary token window. Its steps may run on the server for up to
+// #468: a publish, or a take-off, is sent with the ordinary token window. Its steps may run on the server for up to
 // 60 s after it accepts the request, past the token's expiry (owner decision, 25 Nov 2026); near that
 // limit the server answers `resend` with the validity its next request needs. The deadline covers that
 // 60 s plus the longest token wait (a resend waits up to ~31 s for a new 60 s token) and the network.
@@ -23,7 +23,12 @@ export function adminRequestPolicy(path: string, init: RequestInit = {}, resendV
   ) {
     try {
       const body: unknown = JSON.parse(init.body);
-      if (body && typeof body === 'object' && 'action' in body && body.action === 'publish')
+      if (
+        body &&
+        typeof body === 'object' &&
+        'action' in body &&
+        (body.action === 'publish' || body.action === 'take-off')
+      )
         return resendValidityMs === undefined || !Number.isFinite(resendValidityMs)
           ? publication
           : Object.freeze({

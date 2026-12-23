@@ -6,7 +6,13 @@ import {
 } from '@insignia/contracts';
 import type { CatalogProduct } from './contracts.js';
 
-type SummaryRecord = { draft: unknown; published: boolean; inEffect?: boolean; publishedPresentation: unknown };
+type SummaryRecord = {
+  draft: unknown;
+  draftVersion: string;
+  published: boolean;
+  inEffect?: boolean;
+  publishedPresentation: unknown;
+};
 function setupNames({ methods, views }: SelectedProductSetup['product']) {
   const placements = views.flatMap((view) => view.placements);
   const used = new Set(placements.flatMap((placement) => placement.methodIds));
@@ -79,6 +85,7 @@ export function productSummary(product: CatalogProduct, record?: SummaryRecord):
     ...product,
     configurationSummary: {
       state: record.published ? 'published' : 'draft',
+      draftVersion: record.draftVersion,
       ...(record.inEffect ? { inEffect: true } : {}),
       ...(listed
         ? setupNames(listed)

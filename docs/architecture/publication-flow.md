@@ -139,6 +139,20 @@ The editor's **Take off customization** (action `take-off`) publishes the live v
 - **Undone.** After `ABANDON_RESTORED` the previous publish is live again: the product is back as it was, its fields still say required, and shoppers can customize and order it. `publication_is_live` in the database decides this for Designer, new offers, renewals and the Products list. It accepts a later request only when that was abandoned, which happens only before any product field was written. The editor says that customers can still customize it only when that version is live, in the shop's currency, and the product may be published now (the plan, for example). After an operator's `resolve` the product needs a new publish.
 - **Meanwhile** nobody can order the product, plain or customized: from the hold until it finishes, or until the worker undoes it (10 quiet minutes at phase `prepared`).
 
+### Removing a live product's setup
+
+**Remove setup** on a live product is two existing requests from the merchant's page, `take-off` and then `remove` ([`product-setup-removal.ts`](../../frontend/admin/src/islands/product-setup-removal.ts)); the server has no combined action. The page sends `remove` only after it reads that customization is no longer in effect and no publish is open. `remove` names the draft version the merchant saw; the server compares it under the config's lock and answers 409 `SETUP_CHANGED` for another one. Several products go one after another, and one that fails doesn't stop the others.
+
+| What happens | What the product is then |
+| --- | --- |
+| Another publish of it is open, or it went live after the merchant opened the page | Not touched |
+| The take-off is refused or undone | Published, with its setup |
+| A stopped take-off is found | Continued with its own key, then the setup is removed |
+| The take-off needs support, or takes longer than 5 minutes | As any unfinished take-off; the setup is kept, and the editor shows what to do |
+| `remove` fails after the take-off | Sold plain; the setup is kept as a draft |
+| The merchant stops or leaves the page | The setup is kept. A take-off already sent normally finishes on the server, but can stop halfway like any publish: the product can then stay unavailable until someone continues it ([known gaps](#known-gaps)) |
+| Someone saved the setup after the merchant opened the page | Not touched. When that shows only after the take-off: sold plain, with the newer setup as a draft |
+
 ## After a reinstall
 
 Shopify keeps the product fields through an uninstall. The Functions refuse a field of another installation, so such a product could not be bought, not even plain, until it was published again. The worker removes both fields instead: a product without them is an ordinary product under every shop config, and its next publish starts from nothing.

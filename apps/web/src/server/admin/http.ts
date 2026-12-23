@@ -16,7 +16,7 @@ import {
   PublicationAdminError,
   ShopifyAdminUnavailableError,
 } from '@insignia/shopify';
-import { type ConfigRejectionCode, EDIT_PERMISSION_REQUIRED } from '../../shared/config-rejection.ts';
+import { type ConfigRejectionCode, EDIT_PERMISSION_REQUIRED, SETUP_CHANGED } from '../../shared/config-rejection.ts';
 import { ConfigProductNotFoundError, PUBLICATION_REQUEST_DEADLINE_MS, resendOutcome } from '../merchant-config.ts';
 import { logOriginDenial } from '../observability.ts';
 import { isStopping, RESTART_WAIT_MS, runPublication } from '../publication-drain.ts';
@@ -624,7 +624,12 @@ async function handleAuthenticatedAdminRequest(
     }
     const creating = request.method === 'POST' && body.action === 'create' && Object.keys(body).length === 1;
     const saving = request.method === 'PUT' && body.action === 'save';
-    const removing = request.method === 'POST' && body.action === 'remove' && Object.keys(body).length === 1;
+    const removing =
+      request.method === 'POST' &&
+      body.action === 'remove' &&
+      typeof body.draftVersion === 'string' &&
+      VERSION.test(body.draftVersion) &&
+      Object.keys(body).length === 2;
     // A pure read before any effect of the command, so only it is repeated after a revoked grant. Draft save, create
     // and remove need only the product's identity and the shop currency: one light read, handed to the command so it
     // reads neither again (#713). Every other command keeps the full product read.
@@ -652,8 +657,11 @@ async function handleAuthenticatedAdminRequest(
     }
     if (removing) {
       if (!services.configs.remove) return adminJson(503, { error: 'Removal unavailable' });
-      return (await services.configs.remove(actor, route.productId, key, identity)) === 'removed'
-        ? adminJson(200, { removed: true })
+      const removal = { draftVersion: String(body.draftVersion), idempotencyKey: key };
+      const result = await services.configs.remove(actor, route.productId, removal, identity);
+      if (result === 'removed') return adminJson(200, { removed: true });
+      return result === 'changed'
+        ? adminJson(409, { error: 'The setup changed', code: SETUP_CHANGED })
         : adminJson(409, { error: 'Customization is live or still being published' });
     }
     if (request.method === 'POST' && body.action === 'choose-free-product') {

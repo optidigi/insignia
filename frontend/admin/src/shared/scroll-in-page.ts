@@ -55,3 +55,15 @@ export function goToControl(control: HTMLElement | null | undefined): void {
   scrollInPage(control, 'center');
   control?.focus({ preventScroll: true });
 }
+
+/** Brings a notice into view and focuses it, two frames later: a dialog that closes in this frame is gone by then. */
+export function showAfterDialog(notice: () => HTMLElement | null): () => void {
+  let frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame(() => {
+      const element = notice();
+      scrollInPage(element, 'start');
+      element?.focus({ preventScroll: true });
+    });
+  });
+  return () => cancelAnimationFrame(frame);
+}
