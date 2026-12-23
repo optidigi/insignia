@@ -1646,6 +1646,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       dispatchDialog({ type: 'publish-issues-updated', id: publishReview.id, issues: imageIssues });
       return;
     }
+    // An earlier try's error goes away.
+    dispatchDialog({ type: 'publish-issues-updated', id: publishReview.id, issues: [] });
     writeBusyRef.current = true;
     setWriteBusy(true);
     let result: ProductPublicationResult;
@@ -1676,13 +1678,14 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     // A refused publish can follow a committed draft save. The draft that save stored (only this write's, never an
     // observation that merely arrived meanwhile) becomes the editor's draft, as a successful save's would.
     const confirmed =
-      (refused || result.status === 'rejected') && !adapter.pending()
+      (refused || shopifyBusy || result.status === 'rejected') && !adapter.pending()
         ? (adapter.savedByRefusedPublish?.() ?? null)
         : null;
     if (refused) {
       if (confirmed) adoptSettled(confirmed);
       return;
     }
+    if (shopifyBusy && confirmed) adoptSettled(confirmed);
     if (result.status === 'changed') {
       adoptSettled(result.product);
       dispatchDialog({ type: 'dialog-closed', id: publishReview.id });

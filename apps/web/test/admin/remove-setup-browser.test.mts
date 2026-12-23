@@ -3,6 +3,7 @@ import { type TestContext, test } from 'node:test';
 import { MerchantDraftSchema } from '@insignia/contracts';
 import type { Locator, Page } from 'playwright';
 import type { PublicationState } from '../../src/shared/admin-view.ts';
+import { busyWaits } from './support/busy-waits.mts';
 import { required } from './support/fixtures.mts';
 import {
   draft,
@@ -186,11 +187,12 @@ test('the Products list removes the setup of a product that isn’t live, and sa
     { 111: draftItem('Tee', { remove: () => answer }), 222: draftItem('Hoodie') },
     { billing: { freeProductId: '111' } },
   );
+  const passWaits = await busyWaits(f.page);
   await f.select('Tee');
   const attempt = async () => {
     await f.button.click();
     await confirm(f.page).click();
-    await cancel(f.page, 'Close').waitFor();
+    await passWaits(cancel(f.page, 'Close'));
     const text = await reason(dialog(f.page), 'Tee');
     await cancel(f.page, 'Close').click();
     await dialog(f.page).waitFor({ state: 'detached' });
@@ -214,7 +216,7 @@ test('the Products list removes the setup of a product that isn’t live, and sa
   // Published in another tab meanwhile: customization is not taken off without asking.
   answer = { status: 409, json: { error: 'Live' } };
   assert.equal(await attempt(), publishing);
-  assert.deepEqual(f.sent, ['remove 111', 'remove 111', 'remove 111']);
+  assert.deepEqual(f.sent, Array(5).fill('remove 111'), 'a busy Shopify is asked three times');
 
   // An answer that got lost is asked for again.
   let lost = false;
@@ -417,6 +419,28 @@ test('stopping or leaving halfway removes nothing more', { timeout: 60_000 }, as
   done.resolve(undefined);
   await stop.page.waitForTimeout(3_500); // Longer than the time between two reads.
   for (const f of [stop, away]) assert.deepEqual(f.sent, ['remove 111', 'take-off 222']);
+});
+
+test('stopping while Shopify is busy removes nothing, not even after the wait', { timeout: 60_000 }, async (t) => {
+  const f = await productsPage(t, {
+    111: draftItem('Tee', { remove: () => ({ status: 409, json: { error: 'Shopify is busy', code: 'BUSY' } }) }),
+  });
+  await f.page.clock.install();
+  await f.select('Tee');
+  await f.button.click();
+  const busy = f.page.waitForEvent('requestfinished', (request) => request.postData()?.includes('remove') === true);
+  await confirm(f.page).click();
+  await busy;
+  await cancel(f.page, 'Stop').click();
+  const said = notice(f.page, 'warning');
+  await said.waitFor();
+  assert.equal(
+    await reason(said, 'Tee'),
+    'Shopify is busy right now, so nothing was changed. Wait a few seconds and try again.',
+  );
+  await f.page.clock.runFor(10_000);
+  await f.page.waitForTimeout(200);
+  assert.deepEqual(f.sent, ['remove 111']);
 });
 
 test('after stopping, the list shows the real state by itself once the take-off has finished', {
