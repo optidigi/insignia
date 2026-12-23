@@ -94,6 +94,21 @@ export function isUnansweredRequest(error: unknown): boolean {
     !!error && typeof error === 'object' && !('status' in error) && 'dispatched' in error && error.dispatched === true
   );
 }
+// A navigation cancels this page's requests before the next page appears (Firefox does so at once), and that looks
+// like a lost connection. So after `beforeunload` a failure without an HTTP answer is held back: the page keeps its
+// loading state until it is gone. No event says that the merchant stayed after all (cancelled "Leave page?", Esc, a
+// download), so the hold simply ends 5 s after the last `beforeunload`; the caller then gets its original failure, a
+// write's unknown outcome included. Links to a new tab send this page no `beforeunload`, links to `_top` do. A page
+// restored by Back needs nothing extra: the clock kept running while it was away.
+const LEAVING_MS = 5000;
+let leavingUntil = 0;
+if (typeof window !== 'undefined')
+  window.addEventListener('beforeunload', () => {
+    leavingUntil = performance.now() + LEAVING_MS;
+  });
+async function holdWhileLeaving(caller?: AbortSignal | null): Promise<void> {
+  while (performance.now() < leavingUntil && !caller?.aborted) await new Promise((resolve) => setTimeout(resolve, 100));
+}
 /** `resendValidityMs`: a resent publish's required session-token validity (#468). */
 export async function authenticatedJson<T>(
   path: string,
@@ -108,12 +123,14 @@ export async function authenticatedJson<T>(
       dispatched = sent;
     });
   } catch (error) {
-    if (error && typeof error === 'object' && !('status' in error))
+    if (error && typeof error === 'object' && !('status' in error)) {
       try {
         Object.defineProperty(error, 'dispatched', { value: dispatched, configurable: true });
       } catch {
         /* A frozen error stays unmarked, which reads as not dispatched. */
       }
+      await holdWhileLeaving(init.signal);
+    }
     throw error;
   }
 }
