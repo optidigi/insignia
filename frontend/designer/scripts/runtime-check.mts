@@ -112,6 +112,25 @@ function delayed() {
   });
   return { promise, resolve, reject };
 }
+/** White is ordered; black is on the list but not ordered. Front and back can be printed, and only the front is. */
+function lookedElsewhere(quantities: Record<string, number> = { 'white:s': 4 }): DesignerState {
+  const state = ready();
+  const front = state.rules.positions[0]!;
+  return {
+    ...state,
+    rules: {
+      ...state.rules,
+      positions: [front, { ...front, id: 'back', name: 'Back', view: 'back' }],
+      colorIds: ['white', 'black', 'red'],
+      availableSizes: { white: ['s'], black: ['s'], red: ['s'] },
+    },
+    quantities,
+    colorRows: ['white', 'black', 'red'],
+    color: 'black',
+    view: 'back',
+    step: 1,
+  };
+}
 const receipt = (request: CartRequest): CartReceipt => ({
   kind: 'applied',
   requestId: request.requestId,
@@ -2746,4 +2765,45 @@ test('a new design starts with the product page variant and quantity, which are 
     initialDesign: { id: 'cart', prints: [], quantities: { 'white:s': 7 } },
   });
   assert.deepEqual(designerReducer(editing, hint('black', 's', 2)).quantities, { 'white:s': 7 });
+});
+
+test('Review opens with an ordered colour on a printed side, both ways in, and changes nothing else (#1297)', () => {
+  const before = lookedElsewhere();
+  for (const event of [{ type: 'step-selected', step: 2 }, { type: 'step-advanced' }] as const)
+    assert.deepEqual(designerReducer(before, event), { ...before, step: 2, color: 'white', view: 'front' }, event.type);
+  // An ordered colour and a printed side stay as the buyer left them.
+  const kept = lookedElsewhere({ 'white:s': 4, 'red:s': 1 });
+  const print = { ...kept.prints[0]!, id: 'back' };
+  const own = { ...kept, color: 'red', prints: [...kept.prints, print] };
+  assert.deepEqual(designerReducer(own, { type: 'step-advanced' }), { ...own, step: 2 });
+  // Other steps keep the colour and side that the buyer looks at.
+  const quantities = designerReducer({ ...before, step: 0 }, { type: 'step-advanced' });
+  assert.deepEqual([quantities.color, quantities.view], ['black', 'back']);
+});
+
+test('on Review a side without a print stays open, and another ordered colour only changes the picture (#1297)', () => {
+  const review = designerReducer(lookedElsewhere({ 'white:s': 4, 'red:s': 1 }), { type: 'step-selected', step: 2 });
+  const back = designerReducer(review, { type: 'view-selected', view: 'back' });
+  assert.equal(designerReducer(back, { type: 'step-selected', step: 2 }).view, 'back');
+  assert.deepEqual(designerReducer(back, { type: 'quantity-focused', color: 'red' }), { ...back, color: 'red' });
+});
+
+test('a colour that leaves the cart line on Review is no longer shown (#1297)', () => {
+  const prints = ready().prints;
+  const line = (quantities: Record<string, number>) => ({ id: 'cart-design', prints, quantities });
+  const both = { 'white:s': 4, 'red:s': 1 };
+  const review = { ...lookedElsewhere(both), step: 2 as const, color: 'white', view: 'back' };
+  const inCart = { ...review, editing: 'cart-design', baseline: line(both) };
+  const state = designerReducer(inCart, { type: 'cart-line-observed', design: line({ 'red:s': 1 }) });
+  assert.deepEqual([state.color, state.view], ['red', 'back']);
+  assert.equal(hasDraftChanges(state), false);
+  const design = { ...inCart, step: 1 as const };
+  assert.equal(designerReducer(design, { type: 'cart-line-observed', design: line({ 'red:s': 1 }) }).color, 'white');
+});
+
+test('undoing the removal of a colour without quantities does not show it on Review (#1297)', () => {
+  const removed = designerReducer(lookedElsewhere(), { type: 'color-row-removed', color: 'black', name: 'Black' });
+  const review = designerReducer(removed, { type: 'step-selected', step: 2 });
+  const undone = designerReducer(review, { type: 'recovery-undone' });
+  assert.deepEqual([undone.color, undone.colorRows], ['white', ['white', 'black', 'red']]);
 });

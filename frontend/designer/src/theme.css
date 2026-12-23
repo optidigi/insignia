@@ -241,7 +241,8 @@
 }
 @media (forced-colors: active) {
   .size-options button[aria-pressed="true"],
-  .color-option[aria-pressed="true"] {
+  .color-option[aria-pressed="true"],
+  .review-option-button[aria-pressed="true"] {
     outline: 2px solid Highlight;
     outline-offset: -3px;
   }
