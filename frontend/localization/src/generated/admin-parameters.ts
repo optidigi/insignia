@@ -2154,6 +2154,7 @@ export const adminParameterContracts = {
   'products:removeSetup.progressMany': { current: 'string', productName: 'string', total: 'string' },
   'products:removeSetup.removed': { count: 'number' },
   'products:removeSetup.stay': {},
+  'products:removeSetup.stayLive': {},
   'products:removeSetup.stop': {},
   'products:removeSetup.takingOff': {},
   'products:results.shown': { count: 'number', formattedCount: 'string' },

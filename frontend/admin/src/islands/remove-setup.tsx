@@ -123,7 +123,12 @@ export default function RemoveSetupDialog({
                   : t('products:removeSetup.progress')}
                 {progress.takingOff && ` ${t('products:removeSetup.takingOff')}`}
               </s-paragraph>
-              {(many || live > 0) && <s-paragraph>{t('products:removeSetup.stay')}</s-paragraph>}
+              {(many || live > 0) && (
+                <s-paragraph>
+                  {t('products:removeSetup.stay')}
+                  {live > 0 && ` ${t('products:removeSetup.stayLive')}`}
+                </s-paragraph>
+              )}
             </s-stack>
           )
         )}

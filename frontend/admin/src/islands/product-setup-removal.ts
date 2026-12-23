@@ -45,6 +45,11 @@ const POLL_MS = 3_000;
 const TAKE_OFF_LIMIT_MS = 5 * 60_000;
 /** The server works on one request for at most this long, so an unanswered one can still take effect until then. */
 const UNANSWERED_MS = 60_000;
+/** Failed reads in a row after the limit: a computer that just woke up is not online at once. */
+const LAST_READS = 6;
+
+const isGone = ({ config }: Pick<ConfigView, 'config'>) =>
+  !config || (isBlankSetup(config.draft) && !config.publication.inEffect);
 
 /** Null once customization is off and the product is back in the store. */
 async function takeOff(product: SetupToRemove, signal: AbortSignal, started: () => void): Promise<Problem | null> {
@@ -61,8 +66,10 @@ async function takeOff(product: SetupToRemove, signal: AbortSignal, started: () 
   let asked = false;
   let unansweredUntil = 0;
   let last = false;
+  let misses = 0;
   let view: Awaited<ReturnType<typeof client.peek>> = await client.load();
-  if (view.config && view.config.draftVersion !== product.draftVersion) return { problem: 'changed' };
+  // One that someone else already removed is not changed but gone, and `remove` says so.
+  if (view.config && view.config.draftVersion !== product.draftVersion && !isGone(view)) return { problem: 'changed' };
   for (;;) {
     let wait = true;
     if (view) {
@@ -92,11 +99,12 @@ async function takeOff(product: SetupToRemove, signal: AbortSignal, started: () 
         }
       }
     }
-    if (denied || (!view && last)) return { problem: 'unfinished' };
+    if (denied || (last && misses >= LAST_READS)) return { problem: 'unfinished' };
     if (wait) await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     // Past the limit, also after the computer slept, one more read says how it ended.
     last = Date.now() > deadline;
     view = await client.peek().catch(() => null);
+    misses = view ? 0 : misses + 1;
   }
 }
 
@@ -123,12 +131,12 @@ async function remove({ id, draftVersion }: SetupToRemove): Promise<'publishing'
     });
     return null;
   } catch (error) {
-    if (!isShopifyBusy(error) && error && typeof error === 'object' && 'status' in error && error.status === 409)
-      return 'code' in error && error.code === SETUP_CHANGED ? 'changed' : 'publishing';
-    if (unanswered) {
-      const { config } = await authenticatedJson<ConfigView>(path);
-      if (!config || (isBlankSetup(config.draft) && !config.publication.inEffect)) return null;
-    }
+    const refused =
+      !isShopifyBusy(error) && error && typeof error === 'object' && 'status' in error && error.status === 409;
+    const changed = refused && 'code' in error && error.code === SETUP_CHANGED;
+    // The setup may be gone: by a removal whose answer was lost, or by someone else.
+    if ((unanswered || changed) && isGone(await authenticatedJson<ConfigView>(path))) return null;
+    if (refused) return changed ? 'changed' : 'publishing';
     throw error;
   }
 }

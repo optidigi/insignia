@@ -2119,6 +2119,7 @@ export interface AdminMessageTable {
   'products:removeSetup.progressMany': { current: string; productName: string; total: string };
   'products:removeSetup.removed': { count: number };
   'products:removeSetup.stay': object;
+  'products:removeSetup.stayLive': object;
   'products:removeSetup.stop': object;
   'products:removeSetup.takingOff': object;
   'products:results.shown': { count: number; formattedCount: string };

@@ -170,8 +170,6 @@ export interface ProductEditorAdapter {
   removable?: boolean;
   /** Its customization is in effect in the store, so removing the setup takes that off first. */
   live?: boolean;
-  /** The saved draft this editor shows; removing the setup removes only that one. */
-  draftVersion?: string;
   /** Reads the publication again, after something else changed it. */
   recheckPublication?(): void;
   /** This is the Free plan's chosen product. */
@@ -3449,7 +3447,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       {removingSetup && (
         <RemoveSetupDialog
           products={[
-            { id: product.id, title: product.title, draftVersion: adapter.draftVersion ?? '', live: !!adapter.live },
+            { id: product.id, title: product.title, draftVersion: String(adapter.revision()), live: !!adapter.live },
           ]}
           freeProduct={adapter.holdsFree ? product.title : undefined}
           onClose={() => setRemovingSetup(false)}

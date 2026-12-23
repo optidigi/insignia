@@ -33,8 +33,8 @@ const kept =
 const stopped =
   'Customization is still being taken off, and the setup is kept. To remove it too, try again in a few minutes.';
 const changed = 'This setup was changed in the meantime, so it wasn’t removed. Check it, then try again.';
-const stay =
-  'Keep this page open until it’s done. If you stop or leave, the remaining setups are kept. The product being changed may be without customization by then, or stay unavailable in your store until you open it and continue.';
+const stay = 'Keep this page open until it’s done. If you stop or leave, the remaining setups are kept.';
+const stayLive = `${stay} The product being changed may be without customization by then, or stay unavailable in your store until you open it and continue.`;
 const takingOff = 'Taking customization off. This can take a minute or two.';
 const dialog = (page: Page) => page.locator('s-modal[data-method-dialog]');
 const confirm = (page: Page) => dialog(page).locator('s-button[slot="primary-action"]');
@@ -252,7 +252,7 @@ test('one confirmation takes a live product’s customization off, waits until t
   assert.deepEqual(f.sent, []);
   await confirm(f.page).click();
   await progress(f.page).getByText(`Removing the setup. ${takingOff}`, { exact: true }).waitFor();
-  await progress(f.page).getByText(stay, { exact: true }).waitFor();
+  await progress(f.page).getByText(stayLive, { exact: true }).waitFor();
   assert.equal(await progress(f.page).evaluate((element) => element === document.activeElement), true);
   assert.equal(
     await f.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
@@ -473,6 +473,61 @@ test('after the time limit, one more read says how the take-off ended', { timeou
     }
     assert.deepEqual(f.sent, done ? ['take-off 111', 'remove 111'] : ['take-off 111']);
   }
+});
+
+test('a computer that is not online yet when it wakes up after the time limit reads again', {
+  timeout: 45_000,
+}, async (t) => {
+  const tee = liveItem('Tee', {
+    takeOff(item) {
+      Object.assign(item, { state: 'HELD_ACTIVATION_PENDING', takingOff: true });
+      return 'lost' as const;
+    },
+  });
+  const f = await productsPage(t, { 111: tee }, {}, { clock: true });
+  await f.select('Tee');
+  await f.button.click();
+  const sent = f.page.waitForEvent('requestfailed');
+  await confirm(f.page).click();
+  await sent;
+  await f.page.waitForResponse((response) => response.url().endsWith('/111/config'));
+  finish(tee);
+  let failures = 0;
+  await f.page.route('**/api/admin/products/111/config', (route) =>
+    route.request().method() === 'GET' && failures < 3
+      ? (failures++, route.abort('internetdisconnected'))
+      : route.fallback(),
+  );
+  await f.page.clock.fastForward('10:00');
+  await notice(f.page, 'success').waitFor();
+  assert.equal(failures, 3);
+  assert.deepEqual(f.sent, ['take-off 111', 'remove 111']);
+});
+
+test('setups that a colleague already removed count as removed', { timeout: 45_000 }, async (t) => {
+  const items = { 111: draftItem('Tee'), 222: liveItem('Hoodie') };
+  const f = await productsPage(t, items);
+  await f.select('Tee', 'Hoodie');
+  for (const item of Object.values(items)) Object.assign(finish(item), { gone: true, version: '2' });
+  await f.button.click();
+  await confirm(f.page).click();
+  await notice(f.page, 'success').getByText('2 setups removed.', { exact: true }).waitFor();
+  assert.deepEqual(f.sent, ['remove 111', 'remove 222']);
+});
+
+test('while drafts are removed, nothing is said about products in the store', { timeout: 45_000 }, async (t) => {
+  const answered = Promise.withResolvers<void>();
+  const f = await productsPage(t, { 111: draftItem('Tee'), 222: draftItem('Hoodie') });
+  await f.page.route('**/api/admin/products/*/config', async (route) => {
+    await answered.promise;
+    return route.fallback();
+  });
+  await f.select('Tee', 'Hoodie');
+  await f.button.click();
+  await confirm(f.page).click();
+  await progress(f.page).getByText(stay, { exact: true }).waitFor();
+  answered.resolve();
+  await notice(f.page, 'success').getByText('2 setups removed.', { exact: true }).waitFor();
 });
 
 test('an unsettled save of the editor in the same tab doesn’t stop a removal, and stays', {
