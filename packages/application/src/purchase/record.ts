@@ -35,8 +35,8 @@ function carriedLine(order: VerifiedOrder, line: RecordedLine) {
 }
 
 /**
- * An order without Insignia markers is ordinary commerce: verification exceptions about it (an edit, an
- * unusual payment time) are not customization facts and must not create a record. A known purchase keeps
+ * An order without Insignia markers is ordinary commerce: verification exceptions about it (such
+ * as an edit) are not customization facts and must not create a record. A known purchase keeps
  * reconciling, so it can still record lost markers or edits.
  */
 export function isOrdinaryOrder({ order, bindings }: Pick<PurchaseObservation, 'order' | 'bindings'>): boolean {
@@ -122,7 +122,6 @@ export function purchaseOutcome(
     )
       exception = 'UNSUPPORTED_ORDER_EDIT';
   }
-  exception ??= input.paymentException ?? null;
   // A paid fact records only Shopify's payment; a kept binding is as verified as a new one.
   return { exception, firstPaidAt: !exception && (bindings.length > 0 || keptBinding) ? input.firstPaidAt : null };
 }

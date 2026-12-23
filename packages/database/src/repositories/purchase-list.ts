@@ -3,6 +3,20 @@ import { type Kysely, sql } from 'kysely';
 import type { Database } from '../client/database.js';
 import { orderDataReadable } from './order-data.js';
 
+/**
+ * What Insignia once stored when it added up an order's payments itself. Shopify's status now decides, so these older
+ * observations read as having no exception. `INVALID_PROVIDER_TIME` stays: the order's own dates raise it too.
+ */
+export const RETIRED_PAYMENT_EXCEPTIONS = [
+  'PAYMENT_TIME_UNAVAILABLE',
+  'PAYMENT_SEQUENCE_AMBIGUOUS',
+  'INVALID_PAYMENT_FACT',
+  'INVALID_PAYMENT_TIME',
+  'PAYMENT_HISTORY_INCOMPLETE',
+  'PAYMENT_FACT_UNVERIFIED',
+  'INVALID_PROVIDER_MONEY',
+];
+
 /** Query projection only. This never changes immutable order/economic records. */
 export function createPurchaseListRepository(db: Kysely<Database>) {
   return {
@@ -104,7 +118,7 @@ const refundedUnits = (shopId: string) => sql`(
     SELECT r.purchase_id,l.value->>'lineId' AS line_id,sum((l.value->>'quantity')::bigint) AS quantity
     FROM purchase_refund_facts r CROSS JOIN LATERAL jsonb_array_elements(r.lines) l(value)
     WHERE r.shop_id=${shopId} GROUP BY 1,2
-  ) t WHERE (SELECT x.exception FROM purchase_observations x WHERE x.purchase_id=t.purchase_id ORDER BY x.source_updated_at DESC,x.observed_at DESC,x.observation_id DESC LIMIT 1) IS NULL)`;
+  ) t WHERE COALESCE((SELECT x.exception FROM purchase_observations x WHERE x.purchase_id=t.purchase_id ORDER BY x.source_updated_at DESC,x.observed_at DESC,x.observation_id DESC LIMIT 1)=ANY(${RETIRED_PAYMENT_EXCEPTIONS}::text[]),true))`;
 
 // Same currently-usable artwork requirement as the selected list presentation.
 // A lock remains audit state, not a promise that expired originals are available.
