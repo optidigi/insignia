@@ -378,6 +378,19 @@ test('admin auth diagnostics emit only a bounded stage and independent correlati
     correlationId: String(record.correlationId),
   });
   const superseded = parseRecord(output.trim());
+  // Two waits of publishing that ended at their limit are told apart, with no detail but the stage.
+  for (const authStage of ['ONLINE_EXCHANGE_WAIT_LIMIT_REACHED', 'PUBLISH_CALL_WAIT_LIMIT_REACHED'] as const) {
+    output = '';
+    logger.info('admin_authentication', { authStage, correlationId: String(record.correlationId) });
+    const { level, time: _time, ...line } = parseRecord(output.trim());
+    assert.equal(level, 30);
+    assert.deepEqual(line, {
+      event: 'admin_authentication',
+      authStage,
+      correlationId: record.correlationId,
+      statusClass: 'failure',
+    });
+  }
   assert.equal(superseded.level, 30);
   assert.equal(superseded.failureStage, 'UNINSTALL_ENROLLMENT_FAILED');
   assert.equal(superseded.durationMs, 5);

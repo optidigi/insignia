@@ -22,6 +22,11 @@ const ADMIN_AUTH_STAGES = [
   'ONLINE_EXCHANGE_REFRESH_REQUIRED',
   'ONLINE_EXCHANGE_FAILED',
   'ONLINE_GRANT_MISMATCH',
+  /** An online exchange went ahead at its 2 s limit while a publish call of its staff session was still in flight;
+   * Shopify may refuse that call. Logged at info under the exchanging request's correlation id. */
+  'ONLINE_EXCHANGE_WAIT_LIMIT_REACHED',
+  /** An online exchange was still unanswered after 2 s, so the session's publish calls no longer wait for it. */
+  'PUBLISH_CALL_WAIT_LIMIT_REACHED',
   'INSTALLATION_PROVIDER_READ_FAILED',
   'INSTALLATION_PROVIDER_SHAPE_OR_IDENTITY_MISMATCH',
   'TENANT_READ_FAILED',

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { bootstrapExpiringOfflineCredentials, CREDENTIAL_MARGIN_MS } from '@insignia/application';
 import { type DurableCore, ManagedInstallationError, type ManagedInstallationIdentity } from '@insignia/database';
 import type { Observability } from '@insignia/observability';
@@ -333,6 +334,10 @@ export function createStaffSessions({
     },
     active,
     grant,
+    /** Runs one Shopify call of a publish while no other request replaces the actor's online token. */
+    call<T>(actor: AdminActor, run: () => Promise<T>) {
+      return authenticationCache.call(adminGrantKey(actor), run);
+    },
     sessionToken: (actor: AdminActor) => sessions.get(actor)?.token ?? null,
     correlationId: (actor: AdminActor) => sessions.get(actor)?.correlationId,
     /** The store's IANA time zone, as Shopify reported it with this request's installation. */
@@ -351,6 +356,7 @@ export function createStaffSessions({
           Array.isArray(online.appScopes) &&
           Array.isArray(online.userScopes),
         Date.now,
+        (authStage) => logger.info('admin_authentication', { authStage, correlationId: randomUUID() }),
       ),
   };
 }

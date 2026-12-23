@@ -129,6 +129,15 @@ export function adminAuthorityExpiry(
 }
 
 type Pending<T> = { value?: T; promise: Promise<T> };
+/** The longest an online exchange waits for the publish calls of its staff session, and the longest those calls
+ * then wait for its answer. Staging measured an exchange at about 0.4 s and a call at 0.1-0.35 s; the longest turn
+ * of a call (a hold's reads and write) is 3 calls, 5 with a re-hold. Together they add at most 4 s per exchange.
+ * One activation step can meet two exchanges, at its pre-hold snapshot and at `acquire`. If both are slow, the waits
+ * can outlast a release record that had little more than its least 7 s left (PUBLICATION_STEP_RELEASE_LEAD_MS). The
+ * status write is then refused after ACQUISITION_PENDING was committed: the product stays ACTIVE, and Retry answers
+ * OPERATOR_HOLD. Past either limit nobody waits, and Shopify may refuse the call as it did before turns. */
+export const ADMIN_TOKEN_TURN_MS = 2_000;
+type TurnLimitStage = Extract<AdminAuthenticationStage, `${string}_WAIT_LIMIT_REACHED`>;
 /** A verified observation and the identity of its one background refresh (#913). A result carries
  * `refreshedFrom` only if the refresh verified the same installation. */
 type InstallationObservation = {
@@ -147,6 +156,9 @@ export function createAdminAuthenticationCache<G extends OnlineAdminGrant = Onli
   const installations = new Map<string, InstallationObservation>();
   const pendingGrants = new Map<string, Pending<G>>();
   const pendingInstallations = new Map<string, Pending<AdminInstallation>>();
+  /** Per staff session: the publish calls in flight, and the exchange that has the turn. */
+  const calls = new Map<string, Set<Promise<unknown>>>();
+  const turns = new Map<string, Promise<void>>();
   /** A changed installation revokes every reused grant for the shop as well. */
   function forgetShop(shop: string) {
     installations.delete(shop);
@@ -191,16 +203,77 @@ export function createAdminAuthenticationCache<G extends OnlineAdminGrant = Onli
     },
     /** One online exchange for `key`, started after any exchange already issuing for it: Shopify
      * revokes the session's previous online token on issuance (#480), so exchanges never overlap.
-     * A matching result is published at once, so other requests take it instead of exchanging. */
-    exchange(key: string, run: () => Promise<G>, matches: (grant: G) => boolean, now: () => number): Promise<G> {
+     * A matching result is published at once, so other requests take it instead of exchanging.
+     * It takes turns with the session's publish calls (`call`): it first lets those in flight finish.
+     * `limitReached` logs a wait that ended at ADMIN_TOKEN_TURN_MS instead. */
+    exchange(
+      key: string,
+      run: () => Promise<G>,
+      matches: (grant: G) => boolean,
+      now: () => number,
+      limitReached: (stage: TurnLimitStage) => void = () => {},
+    ): Promise<G> {
       const previous = pendingGrants.get(key);
       return start(pendingGrants, key, async () => {
         if (previous) await previous.promise.catch(() => {});
-        const startedAt = now();
-        const exchanged = await run();
-        if (matches(exchanged)) bounded(grants, key, { grant: exchanged, rememberedAtMs: startedAt }, maxGrants);
-        return exchanged;
+        let release = () => {};
+        const turn = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        turns.set(key, turn);
+        const endTurn = () => {
+          if (turns.get(key) === turn) turns.delete(key);
+          release();
+        };
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const limit = (stage: TurnLimitStage, reached: () => void) => {
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            reached();
+            try {
+              limitReached(stage);
+            } catch {
+              /* Logging never changes the exchange. */
+            }
+          }, ADMIN_TOKEN_TURN_MS);
+        };
+        try {
+          const inFlight = calls.get(key);
+          if (inFlight)
+            await Promise.race([
+              Promise.allSettled(inFlight),
+              new Promise<void>((resolve) => limit('ONLINE_EXCHANGE_WAIT_LIMIT_REACHED', resolve)),
+            ]);
+          limit('PUBLISH_CALL_WAIT_LIMIT_REACHED', endTurn);
+          const startedAt = now();
+          const exchanged = await run();
+          if (matches(exchanged)) bounded(grants, key, { grant: exchanged, rememberedAtMs: startedAt }, maxGrants);
+          return exchanged;
+        } finally {
+          clearTimeout(timer);
+          endTurn();
+        }
       });
+    },
+    /** One Shopify call of a publish with the session's online token, or a few that need the same one. No exchange
+     * of the session replaces that token meanwhile: a refused or half-seen status or field write stops a publish
+     * for good. A call waits for the exchange that has the turn, and goes before the next one queued. `run` takes its
+     * token itself, and starts its own deadlines and last checks, after the wait. It must not make another `call`
+     * or exchange for the same session, which would wait for this one.
+     * The shop currency read takes a turn wherever it is used, so also when the editor opens.
+     * Turns hold within one web process, and each environment runs one. While a deploy overlaps two, an exchange in
+     * the other process can still revoke the token during a call, as before turns. */
+    async call<T>(key: string, run: () => Promise<T>): Promise<T> {
+      for (let turn = turns.get(key); turn; turn = turns.get(key)) await turn;
+      const running = run();
+      const inFlight = calls.get(key) ?? new Set();
+      calls.set(key, inFlight.add(running));
+      try {
+        return await running;
+      } finally {
+        inFlight.delete(running);
+        if (!inFlight.size && calls.get(key) === inFlight) calls.delete(key);
+      }
     },
     forgetShop,
     size() {
@@ -491,7 +564,7 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
         const previous = cache.pendingGrants.get(grantKey);
         if (reuse && previous) return await previous.promise;
         // Fresh actions still get their own exchange, after any older exchange has finished issuing.
-        return await cache.exchange(grantKey, exchange, grantMatches, now);
+        return await cache.exchange(grantKey, exchange, grantMatches, now, diagnostic);
       } catch (error) {
         diagnostic(
           error instanceof AdminOnlineIdentityError ? error.stage : 'ONLINE_EXCHANGE_FAILED',

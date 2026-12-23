@@ -1,4 +1,4 @@
-import type { ActivationReadinessPort } from '@insignia/application';
+import type { ActivationReadinessPort, ProductAvailabilityHoldV3Port } from '@insignia/application';
 import type { DurableCore } from '@insignia/database';
 import {
   createFunctionOwnershipReconciler,
@@ -22,14 +22,14 @@ export function createPublicationActivation({
   core,
   app: { appId, appClientId },
   releaseProfile,
-  sessions: { active, grant, timeZone },
+  sessions: { active, grant, call, timeZone },
   authority,
   readiness: activationReadiness,
 }: {
   core: DurableCore;
   app: { appId: string | undefined; appClientId: string };
   releaseProfile: ReturnType<typeof resolveRuntimeReleaseProfile>;
-  sessions: Pick<StaffSessions, 'active' | 'grant' | 'timeZone'>;
+  sessions: Pick<StaffSessions, 'active' | 'grant' | 'call' | 'timeZone'>;
   authority: PublicationAuthority;
   /** Server-owned capability that replaces the readiness built from the trusted release record. */
   readiness: Omit<ActivationReadinessPort, 'observeProjection'> | undefined;
@@ -58,15 +58,16 @@ export function createPublicationActivation({
         };
       },
     };
-    const transport = createPublicationAdminHttpTransport({ credentials });
+    const { execute } = createPublicationAdminHttpTransport({ credentials });
     // #656 O4: each Shopify request of the field reads and writes is counted in the publish request's call
     // summary; a write's own readback inside `set` is a field read.
     const adapter = createPublicationAdminAdapter({
       transport: {
-        ...transport,
         execute: (request, beforeSend) =>
-          publicationCall(request.operation === 'set' ? 'field-write' : 'field-read', () =>
-            transport.execute(request, beforeSend),
+          call(actor, () =>
+            publicationCall(request.operation === 'set' ? 'field-write' : 'field-read', () =>
+              execute(request, beforeSend),
+            ),
           ),
       },
     });
@@ -76,32 +77,43 @@ export function createPublicationActivation({
         return adapter.set(target, () => authority.mayWrite(actor) && (beforeSend?.() ?? true));
       },
     };
-    const functions = createFunctionOwnershipReconciler({ transport });
+    const functions = createFunctionOwnershipReconciler({
+      transport: { execute: (request, beforeSend) => call(actor, () => execute(request, beforeSend)) },
+    });
+    /** A whole hold operation is one turn: its calls share one 8 s budget, which a wait between them would use up. */
+    const inTurn = (hold: ProductAvailabilityHoldV3Port): ProductAvailabilityHoldV3Port => ({
+      snapshot: (...input) => call(actor, () => hold.snapshot(...input)),
+      acquire: (...input) => call(actor, () => hold.acquire(...input)),
+      observe: (...input) => call(actor, () => hold.observe(...input)),
+      restore: (...input) => call(actor, () => hold.restore(...input)),
+    });
     const coordinator = core.productionActivations.create({
       appId,
       appClientId,
       remote,
-      availability: createShopifyAvailabilityHoldV3Port({
-        credentials,
-        beforeWrite: () => authority.mayWrite(actor),
-        isCurrent: async (scope) => {
-          if (
-            scope.shopId !== actor.tenantShopId ||
-            scope.installationGeneration !== actor.installationGeneration ||
-            scope.appClientId !== appClientId ||
-            scope.shopifyShopId !== actor.shopId
-          )
-            return false;
-          try {
-            await active(actor);
-            return true;
-          } catch {
-            return false;
-          }
-        },
-        fetchImpl: globalThis.fetch.bind(globalThis),
-        timeCall: publicationCall,
-      }),
+      availability: inTurn(
+        createShopifyAvailabilityHoldV3Port({
+          credentials,
+          beforeWrite: () => authority.mayWrite(actor),
+          isCurrent: async (scope) => {
+            if (
+              scope.shopId !== actor.tenantShopId ||
+              scope.installationGeneration !== actor.installationGeneration ||
+              scope.appClientId !== appClientId ||
+              scope.shopifyShopId !== actor.shopId
+            )
+              return false;
+            try {
+              await active(actor);
+              return true;
+            } catch {
+              return false;
+            }
+          },
+          fetchImpl: globalThis.fetch.bind(globalThis),
+          timeCall: publicationCall,
+        }),
+      ),
       readiness:
         activationReadiness ??
         createBoundProductionActivationReadiness({

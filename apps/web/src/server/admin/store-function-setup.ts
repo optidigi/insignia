@@ -1,4 +1,5 @@
 import type { FunctionBlockingStage, Observability } from '@insignia/observability';
+import { createPublicationAdminHttpTransport } from '@insignia/shopify';
 import type { AdminActor } from './contracts.js';
 import type { AutomaticFunctionResult } from './function-automatic.js';
 import type { PublicationAuthority } from './publication-authority.ts';
@@ -40,7 +41,7 @@ export function createStoreFunctionSetup({
 }: {
   /** The app whose Functions to deploy; null leaves every store to owner setup. */
   app: { id: string; clientId: string } | null;
-  sessions: Pick<StaffSessions, 'active' | 'grant' | 'authenticateFresh' | 'correlationId'>;
+  sessions: Pick<StaffSessions, 'active' | 'grant' | 'call' | 'authenticateFresh' | 'correlationId'>;
   storedRelease: PublicationAuthority['stored'];
   logger: Observability['logger'];
 }) {
@@ -100,6 +101,10 @@ export function createStoreFunctionSetup({
           },
           active: sessions.active,
           grant: sessions.grant,
+          transportFor: (credentials) => {
+            const { execute } = createPublicationAdminHttpTransport({ credentials });
+            return { execute: (request, beforeSend) => sessions.call(actor, () => execute(request, beforeSend)) };
+          },
           onCreating,
           authenticateFresh: () => sessions.authenticateFresh(actor),
         }),

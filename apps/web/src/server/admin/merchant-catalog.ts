@@ -46,7 +46,7 @@ function project(value: ShopifyCatalogProduct): CatalogProduct {
 }
 /** Reads the store's products with the actor's own online grant, between two checks of the installation. */
 export function createMerchantCatalog(
-  { active, grant }: Pick<StaffSessions, 'active' | 'grant'>,
+  { active, grant, call }: Pick<StaffSessions, 'active' | 'grant' | 'call'>,
   configs: Pick<DurableCore['configs'], 'summaries' | 'listProducts'>,
 ) {
   const reader = (actor: AdminActor) =>
@@ -121,7 +121,7 @@ export function createMerchantCatalog(
     },
     async shopCurrency(actor: AdminActor) {
       await active(actor);
-      const currency = await reader(actor).shopCurrency();
+      const currency = await call(actor, () => reader(actor).shopCurrency());
       await active(actor);
       return currency;
     },

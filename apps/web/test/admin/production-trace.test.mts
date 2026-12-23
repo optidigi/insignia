@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict';
 import { createHmac, randomUUID } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Writable } from 'node:stream';
 import { test } from 'node:test';
 import type { DurableCore } from '@insignia/database';
-import type { createShopifyAvailabilityHoldV3Port, TrustedReleaseEvidenceRecord } from '@insignia/shopify';
+import type {
+  createFunctionOwnershipReconciler,
+  createShopifyAvailabilityHoldV3Port,
+  TrustedReleaseEvidenceRecord,
+} from '@insignia/shopify';
 import { abstractFetch, setAbstractFetchFunc } from '@shopify/shopify-api/runtime';
 import { build, type Plugin } from 'esbuild';
 import { Pool } from 'pg';
@@ -13,7 +19,7 @@ import type { createProductionAdminServices } from '../../src/server/admin/produ
 import type { createMerchantConfigService } from '../../src/server/merchant-config.ts';
 import { uninstallSubscriptionFixture } from '../support/uninstall-subscription.mts';
 import { required } from './support/fixtures.mts';
-import { store, tenant } from './support/function-store.mts';
+import { expected, store, tenant } from './support/function-store.mts';
 import { traceStatements } from './support/statement-trace.mts';
 
 /**
@@ -28,12 +34,14 @@ const scopes = ['read_products', 'write_products', 'read_orders', 'read_cart_tra
 
 type Ports = Parameters<typeof createMerchantConfigService>[0];
 type Availability = Parameters<typeof createShopifyAvailabilityHoldV3Port>[0];
+type FunctionReads = ReturnType<typeof createFunctionOwnershipReconciler>;
 type Hooks = {
   stream: Writable;
   core(core: DurableCore): DurableCore;
   ports(ports: Ports): void;
   publish(): Promise<unknown>;
   availability(options: Availability): void;
+  functions(reconciler: FunctionReads): void;
 };
 /** Wraps the composition's real collaborators at their module boundary; nothing is replaced but publish. */
 const observed = (real: string, exports: string): Plugin => ({
@@ -62,7 +70,7 @@ const plugins = [
   ),
   observed(
     '@insignia/shopify',
-    'export const createShopifyAvailabilityHoldV3Port = (options) => { hooks.availability(options); return real.createShopifyAvailabilityHoldV3Port(options); };',
+    'export const createShopifyAvailabilityHoldV3Port = (options) => { hooks.availability(options); return real.createShopifyAvailabilityHoldV3Port(options); }; export const createFunctionOwnershipReconciler = (options) => { const made = real.createFunctionOwnershipReconciler(options); hooks.functions(made); return made; };',
   ),
   observed(
     '../merchant-config.js',
@@ -108,7 +116,12 @@ async function composition(env: Record<string, string> = {}) {
     recordId: 'stored',
     collected: Promise.withResolvers<void>(),
   };
-  const seen: { ports?: Ports; availability?: Availability; publish: () => Promise<unknown> } = {
+  const seen: {
+    ports?: Ports;
+    availability?: Availability;
+    functions?: FunctionReads;
+    publish: () => Promise<unknown>;
+  } = {
     publish: async () => ({ kind: 'published' }),
   };
   const hooks: Hooks = {
@@ -148,6 +161,9 @@ async function composition(env: Record<string, string> = {}) {
     publish: () => seen.publish(),
     availability: (options) => {
       seen.availability = options;
+    },
+    functions: (reconciler) => {
+      seen.functions = reconciler;
     },
   };
   (globalThis as unknown as { productionTrace: Hooks }).productionTrace = hooks;
@@ -264,6 +280,7 @@ async function composition(env: Record<string, string> = {}) {
       headers: { Authorization: `Bearer ${staffToken(shop)}` },
     });
   return {
+    shopId,
     services,
     request,
     release,
@@ -448,4 +465,77 @@ test('a fresh release record needs no Function check, and a publish refreshes no
   } finally {
     await f.close();
   }
+});
+
+test("another tab's token exchange waits for a publish's Function reads and writes and for capture's product read", {
+  skip: !database,
+  timeout: 60_000,
+}, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'production-trace-'));
+  t.after(() => rm(directory, { recursive: true }));
+  const profile = join(directory, 'storage.json');
+  await writeFile(profile, JSON.stringify({ accessKeyId: 'synthetic-key', secretAccessKey: 'synthetic-secret' }), {
+    mode: 0o600,
+  });
+  const f = await composition({
+    INSIGNIA_M7_BUYER_ENABLED: '0',
+    INSIGNIA_M8_MERCHANT_PREVIEWS_ENABLED: '1',
+    ARTWORK_STORAGE_PROFILE: profile,
+    ARTWORK_R2_ENDPOINT: 'http://127.0.0.1:1',
+    ARTWORK_R2_BUCKET: 'synthetic-previews',
+    ARTWORK_R2_PREFIX: 'synthetic',
+  });
+  t.after(() => f.close());
+  const answer = globalThis.fetch;
+  /** Runs `work`, in which another tab signs in afresh while Shopify handles the first `operation`; what followed. */
+  const during = async (operation: string, work: () => Promise<unknown>) => {
+    let other: Promise<unknown> | undefined;
+    const exchanges = () => f.trace.filter((entry) => entry === 'exchange online').length;
+    let whileInFlight = -1;
+    globalThis.fetch = async (url, init) => {
+      const response = await answer(url, init);
+      if (other || !new RegExp(`(query|mutation) ${operation}\\b`).test(String(init?.body))) return response;
+      const before = exchanges();
+      other = f.services.authenticate(f.request(), { fresh: true });
+      // Long enough for an exchange that does not wait; one that does is sent after this call is answered.
+      for (let waited = 0; waited < 100 && exchanges() === before; waited += 5)
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      whileInFlight = exchanges() - before;
+      return response;
+    };
+    await work();
+    assert.ok(other, `${operation} was sent`);
+    await other;
+    assert.equal(whileInFlight, 0, `${operation}: no exchange while it is in flight`);
+  };
+  const staff = required(await f.services.authenticate(f.request()));
+  const { prepareDraft, activation, capturePublicationPreviews } = f.ports();
+  await during('InsigniaCreateOwnedTransform', async () => required(prepareDraft)(staff));
+  assert.ok(f.functions.state.validation, 'the Function setup went on after the exchange');
+  await during('InsigniaOwnedFunctions', async () => {
+    required(activation)(staff);
+    await required(f.seen.functions).read(
+      {
+        shopId: staff.tenantShopId,
+        installationGeneration: staff.installationGeneration,
+        appId: '123',
+        shopifyShopId: f.shopId,
+      },
+      expected,
+    );
+  });
+  const image = { revisionId: 'image_1', width: 1, height: 1 };
+  // The product has no such image, so the capture stops after its product read.
+  await during('M5001Product', () =>
+    assert.rejects(
+      required(capturePublicationPreviews)(staff, {
+        productId: 'gid://shopify/Product/555',
+        configId: randomUUID(),
+        draftVersion: '1',
+        idempotencyKey: 'capture-in-turn',
+        draft: { geometry: { views: [{ image, variantImages: [] }] } } as never,
+      }),
+      { message: 'INVALID_REFERENCE' },
+    ),
+  );
 });

@@ -267,6 +267,16 @@ export async function firstPublication(
     /** Editor labels on the draft, as a merchant's saved draft carries them. The immutable revision
      * publish decides on after its command has none. */
     labels?: boolean;
+    /** The activation under test, in place of one on this model's own remote double and fixed clock. */
+    compose?: (store: {
+      shopId: string;
+      providerShop: string;
+      appId: string;
+      clientId: string;
+      count: (label: string) => Promise<void>;
+      /** Shopify's product reads and status write. */
+      products: (init?: RequestInit) => Promise<Response>;
+    }) => Promise<ReturnType<DurableCore['productionActivations']['create']>>;
   } = {},
 ) {
   const preCommand = options.preCommand;
@@ -514,7 +524,15 @@ export async function firstPublication(
       }),
     },
   );
-  const activation = core.productionActivations.create({
+  const composed = await options.compose?.({
+    shopId,
+    providerShop,
+    appId,
+    clientId,
+    count,
+    products: (init) => providerFetch(undefined, init),
+  });
+  const own = core.productionActivations.create({
     appId,
     appClientId: clientId,
     remote,
@@ -524,6 +542,7 @@ export async function firstPublication(
     maxObservationAgeMs: 1000,
     beforeWrite: () => authorityFresh(),
   });
+  const activation = composed ?? own;
   // Each publication or activation advance is one step between persisted states (#468 margin).
   const steps: { kind: string; ms: number; rounds: number }[] = [];
   const step =

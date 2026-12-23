@@ -270,6 +270,7 @@ test('after a failed check, early checks wait a minute before the next one; a pu
     sessions: {
       active: async () => {},
       grant: () => ({ shop: actor.shop, accessToken: 'token', expiresAtMs: START + 3_600_000 }),
+      call: (_actor: unknown, run: () => Promise<unknown>) => run(),
       authenticateFresh: async () => null,
       correlationId: () => undefined,
     } as unknown as Parameters<typeof createStoreFunctionSetup>[0]['sessions'],

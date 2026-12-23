@@ -190,7 +190,8 @@ export function createProductionAdminServices(
             await active(actor);
             grant(actor);
           },
-          readProduct: catalog.product,
+          readProduct: (actor, productId, ahead) =>
+            ahead ? catalog.product(actor, productId) : sessions.call(actor, () => catalog.product(actor, productId)),
           readUploadedImage: media
             ? (actor, productId, imageRevisionId) => media.readOriginal(actor, productId, imageRevisionId)
             : undefined,
