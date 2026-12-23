@@ -15,16 +15,14 @@
       required and optional scopes.
       Insignia uses <code>read_orders</code> to show merchants customized items, production details and artwork from
       recent orders. Shopify's standard order access covers the last 60 days.</p>
-    <p>Insignia requires <code>read_markets</code>, <code>read_orders</code>, <code>read_publications</code>,
+    <p>Insignia requires <code>read_orders</code>, <code>read_publications</code>,
       <code>unauthenticated_read_product_listings</code>, <code>write_app_proxy</code>, <code>write_cart_transforms</code>,
       <code>write_products</code> and <code>write_validations</code>. It requests no optional scopes.</p>
     <p>The <code>unauthenticated_read_product_listings</code> scope lets Insignia check through Shopify's Storefront API
       whether the selected product variants are available in the buyer's Market before quoting. It grants product-listing
-      access only. The version 10 scope update prompt asked to view product listings and collections.</p>
+      access only.</p>
     <p>The separate <code>read_all_orders</code> approval in Dev Dashboard is from an earlier version. Insignia does not use it
       and it can be revoked. A fresh installation uses the current scope declaration.</p>
-    <p>Production is version 14 (<code>1304594612225</code>), active since 21 December 2026. It has the same required
-      scopes as version 10 and no optional scopes.</p>
     <h2>Historical proof from the reviewer walkthrough store</h2>
     <p>On 27 November 2026, a Shopify Admin API readback of the Insignia installation on the walkthrough store
       returned <code>read_orders</code> and omitted <code>read_all_orders</code>.

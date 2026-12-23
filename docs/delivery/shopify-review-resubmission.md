@@ -17,7 +17,7 @@ This is the live checklist. The owner decides when to resubmit ([active assignme
 6. **After the release:** verify reviewer-equivalent login and walk through Admin and storefront from an independent session.
 7. **After the release:** review the evidence and resubmit in the Partner Dashboard ([release record](#release-record)).
 
-**With the release (agent):** the [public scope page](../../apps/site/public/review-943780e899a39a0fa1664d29/order-scopes.html) still names `read_markets` and v14. Update it once production runs the new Shopify version.
+**With the release (agent):** the [public scope page](../../apps/site/public/review-943780e899a39a0fa1664d29/order-scopes.html) lists the scopes of the new Shopify version, without `read_markets`. It ships in the site image of that release. Once production runs both, compare the live page with the Active version.
 
 **Separate from the review (owner): terms update.** The terms promise 30 days' notice, by email or in the app, before any change. The fuller text on deletion and return is ready but not published: the item "Deletion and return" in `terms.html` and `voorwaarden.html` in [`b7ab8cdc`](https://github.com/optidigi/insignia/commit/b7ab8cdcea09212654e1cea97774d36a06ef50ad). Announce it first, then publish it.
 
