@@ -188,10 +188,8 @@ test('#442 item 3: Enter in the Add method name field adds exactly one method; a
   await dialog.getByRole('button', { name: 'Add method', exact: true }).first().click();
   const name = dialog.getByRole('textbox', { name: 'Method name', exact: true });
   await name.press('Enter');
-  assert.ok(
-    await dialog.locator('s-text-field[data-new-product-method]').getAttribute('error'),
-    'empty name is refused',
-  );
+  // An empty name is refused.
+  await dialog.locator('s-text-field[data-new-product-method][error]:not([error=""])').waitFor({ state: 'attached' });
   await name.fill('Embroidery');
   await name.press('Enter');
   await f.page.keyboard.press('Enter');

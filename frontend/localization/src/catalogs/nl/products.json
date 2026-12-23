@@ -102,7 +102,8 @@
     "progress": "De configuratie wordt verwijderd.",
     "progressMany": "Configuratie {{current}} van {{total}} wordt verwijderd: {{productName}}.",
     "takingOff": "Personalisatie wordt uitgeschakeld. Dit kan een minuut of twee duren.",
-    "stay": "Houd deze pagina open tot het klaar is. Als je stopt of de pagina verlaat, blijven de overige configuraties bewaard.",
+    "stay": "Houd deze pagina open tot het klaar is. Als je stopt of de pagina verlaat, blijft de configuratie bewaard.",
+    "stayMany": "Houd deze pagina open tot het klaar is. Als je stopt of de pagina verlaat, blijven de overige configuraties bewaard.",
     "stayLive": "Bij het product dat wordt aangepast, kan de personalisatie dan al uitgeschakeld zijn, of het blijft niet beschikbaar in je winkel tot je het opent en verdergaat.",
     "stop": "Stoppen",
     "removed_one": "{{count}} configuratie verwijderd.",
@@ -114,7 +115,7 @@
       "publishing": "Dit product wordt nog gepubliceerd of is net gepubliceerd, dus er is niets gewijzigd. Open het om de status te bekijken en probeer het daarna opnieuw.",
       "notStarted": "Je bent gestopt voordat dit product aan de beurt was, dus er is niets gewijzigd.",
       "stillLive": "De personalisatie kon niet worden uitgeschakeld. Het product is nog gepubliceerd en de configuratie blijft bewaard. Je kunt het opnieuw proberen.",
-      "stopped": "De personalisatie wordt nog uitgeschakeld en de configuratie blijft bewaard. Probeer het over een paar minuten opnieuw om die ook te verwijderen.",
+      "stopped": "De personalisatie wordt nog uitgeschakeld en de configuratie blijft bewaard. Probeer het zo meteen opnieuw om die ook te verwijderen.",
       "unfinished": "Het uitschakelen van de personalisatie is niet afgerond. De configuratie blijft bewaard, maar het product is mogelijk niet beschikbaar in je winkel. Open het om te zien wat je kunt doen.",
       "kept": "De personalisatie is uitgeschakeld, dus klanten kunnen het product gewoon kopen. De configuratie kon niet worden verwijderd en blijft bewaard. Probeer het opnieuw.",
       "changed": "Deze configuratie is intussen gewijzigd en daarom niet verwijderd. Controleer de configuratie en probeer het daarna opnieuw."
