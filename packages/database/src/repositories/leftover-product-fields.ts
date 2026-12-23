@@ -54,9 +54,16 @@ export function createLeftoverProductFieldsRepository(db: Kysely<Database>) {
   const pageRow = (page: LeftoverFieldsPage) => sql`shop_id=${page.shopId}
     AND installation_generation=${page.installationGeneration}::bigint AND rereads=${page.rereads}
     AND after_cursor IS NOT DISTINCT FROM ${page.after}`;
+  /** Which of these products were ever published. */
+  const publishedOf = async (executor: DatabaseExecutor, shopId: string, productNumbers: readonly string[]) => {
+    const result = await sql<{ product_id: string }>`SELECT c.external_product_id AS product_id FROM product_configs c
+      WHERE c.shop_id=${shopId} AND c.external_product_id=ANY(${[...productNumbers]}::text[])
+        AND ${PUBLICATION_RECORDED}`.execute(executor);
+    return new Set(result.rows.map((row) => row.product_id));
+  };
   return {
-    /** The next page of each shop that is due, at most `shops`. Starts a shop after a reinstall or its first
-     * publication. */
+    /** The next page of each shop that is due, at most `shops`: first of shops whose products were not all read yet,
+     * then the checks of a last page. Starts a shop after a reinstall or its first publication. */
     async selectDue(input: { shops: number; excludeShopIds?: readonly string[] }): Promise<LeftoverFieldsPage[]> {
       if (!Number.isInteger(input.shops) || input.shops < 1 || input.shops > 5) throw new RangeError('Invalid budget');
       // The row goes with its installation (a trigger), so a new one starts over. A row this inserted just after an
@@ -68,10 +75,11 @@ export function createLeftoverProductFieldsRepository(db: Kysely<Database>) {
         WHERE i.deactivated_at IS NULL AND f.shop_id IS NULL AND (s.current_generation>1
           OR EXISTS (SELECT 1 FROM publication_operations o WHERE o.shop_id=s.shop_id))
         ON CONFLICT (shop_id) DO UPDATE SET installation_generation=EXCLUDED.installation_generation,
-          next_at=clock_timestamp(), after_cursor=NULL, skipped=false, rereads=0, reread_at=NULL
+          next_at=clock_timestamp(), after_cursor=NULL, skipped=false, rereads=0, reread_at=NULL,
+          watching=false
           WHERE leftover_product_fields.installation_generation<EXCLUDED.installation_generation`.execute(db);
       await sql`UPDATE leftover_product_fields SET after_cursor=NULL, skipped=false, rereads=rereads+1, reread_at=NULL,
-          next_at=clock_timestamp() WHERE reread_at<=clock_timestamp()`.execute(db);
+          watching=false, next_at=clock_timestamp() WHERE reread_at<=clock_timestamp()`.execute(db);
       // An empty next_at is due: a worker from before the watch leaves it when it finishes a shop.
       const rows = await sql<{
         shop_id: string;
@@ -93,7 +101,7 @@ export function createLeftoverProductFieldsRepository(db: Kysely<Database>) {
           AND i.deactivated_at IS NULL AND s.shopify_shop_id IS NOT NULL
           AND k.state IN ('active','refresh-in-progress')
           AND NOT (f.shop_id=ANY(${[...(input.excludeShopIds ?? [])]}::text[]))
-        ORDER BY f.next_at NULLS FIRST, f.shop_id LIMIT ${input.shops}`.execute(db);
+        ORDER BY f.watching, f.next_at NULLS FIRST, f.shop_id LIMIT ${input.shops}`.execute(db);
       return rows.rows.map((row) => ({
         shopId: row.shop_id,
         installationGeneration: row.generation,
@@ -135,10 +143,10 @@ export function createLeftoverProductFieldsRepository(db: Kysely<Database>) {
                 AND o.config_id=p.config_id AND o.operation_id=p.revision_id))
             OR EXISTS (SELECT 1 FROM m5_activation_state a WHERE a.shop_id=c.shop_id AND a.config_id=c.config_id
               AND a.hold IS NOT NULL AND a.kind NOT IN ('RESTORED','RESOLVED','ABANDON_RESTORED')))`.execute(tx);
-        const published = await sql<{ product_id: string }>`SELECT c.external_product_id AS product_id
-          FROM product_configs c WHERE c.shop_id=${page.shopId} AND c.external_product_id=ANY(${[...copies]}::text[])
-            AND ${PUBLICATION_RECORDED}`.execute(tx);
-        const kept = new Set([...busy.rows, ...published.rows].map((row) => row.product_id));
+        const kept = new Set([
+          ...busy.rows.map((row) => row.product_id),
+          ...(await publishedOf(tx, page.shopId, copies)),
+        ]);
         const free = productNumbers.filter((number) => !kept.has(number));
         const updated = await sql<{
           until: string | null;
@@ -150,6 +158,18 @@ export function createLeftoverProductFieldsRepository(db: Kysely<Database>) {
         const row = updated.rows[0];
         return row ? { products: free, until: row.until } : null;
       });
+    },
+
+    /** Which of these products have no record of a publication. */
+    async unpublished(page: LeftoverFieldsPage, productNumbers: readonly string[]): Promise<string[]> {
+      const published = await publishedOf(db, page.shopId, productNumbers);
+      return productNumbers.filter((number) => !published.has(number));
+    },
+
+    /** Starts over at the first product: Shopify no longer accepts the page's cursor. */
+    async restart(page: LeftoverFieldsPage): Promise<void> {
+      await sql`UPDATE leftover_product_fields SET after_cursor=NULL, watching=false, next_at=clock_timestamp()
+        WHERE ${pageRow(page)}`.execute(db);
     },
 
     /** Lifts this fence only, never one another worker set after it ran out: nothing was sent, or Shopify confirmed
@@ -164,6 +184,7 @@ export function createLeftoverProductFieldsRepository(db: Kysely<Database>) {
     async advance(page: LeftoverFieldsPage, next: string | null): Promise<void> {
       await sql`UPDATE leftover_product_fields SET after_cursor=COALESCE(${next}, after_cursor),
           skipped=skipped AND ${next !== null},
+          watching=${next === null},
           reread_at=CASE WHEN skipped AND ${next === null}
             THEN COALESCE(reread_at, clock_timestamp()+${REVISIT}) ELSE reread_at END,
           next_at=clock_timestamp()+CASE WHEN ${next === null} THEN ${WATCH}::interval ELSE interval '0' END

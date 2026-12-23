@@ -80,8 +80,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('leftover product fields', () 
         skipped: boolean;
         rereads: number;
         reread_at: Date | null;
+        watching: boolean;
         fenced_products: string[];
-      }>`SELECT installation_generation::text AS generation,next_at,after_cursor,skipped,rereads,reread_at,fenced_products
+      }>`SELECT installation_generation::text AS generation,next_at,after_cursor,skipped,rereads,reread_at,watching,fenced_products
         FROM leftover_product_fields WHERE shop_id=${shopId}`.execute(database)
     ).rows[0];
   async function setup(target: Shop, productId: string): Promise<string> {
@@ -145,6 +146,30 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('leftover product fields', () 
     // An older worker writes no next time for a shop it finished.
     await sql`UPDATE leftover_product_fields SET next_at=NULL WHERE shop_id=${target.shopId}`.execute(database);
     expect(await due(target)).toEqual(last);
+  });
+
+  test('shops whose products were not all read go before the checks of a last page', async () => {
+    const [checked, unread] = [await shop(), await shop()];
+    for (const target of [checked, unread]) {
+      await reinstall(target, '2');
+      await leftovers.advance((await due(target))!, 'cursor-1');
+    }
+    await leftovers.advance((await due(checked))!, null);
+    // The check has been due for longer.
+    await sql`UPDATE leftover_product_fields SET next_at=clock_timestamp()-interval '1 hour'
+      WHERE shop_id=${checked.shopId}`.execute(database);
+    const first = async () => (await leftovers.selectDue({ shops: 1 }))[0]?.shopId;
+    expect(await first()).toBe(unread.shopId);
+    await leftovers.advance((await due(unread))!, null);
+    expect(await first()).toBe(checked.shopId);
+    // Many new products are again a list that was not read to its end, and so is a second reading of everything.
+    await leftovers.advance((await due(checked))!, 'cursor-2');
+    expect(await row(checked)).toMatchObject({ watching: false });
+    await sql`UPDATE leftover_product_fields SET reread_at=clock_timestamp() WHERE shop_id=${unread.shopId}`.execute(
+      database,
+    );
+    await due(unread);
+    expect(await row(unread)).toMatchObject({ watching: false, after_cursor: null });
   });
 
   test('of the copies, only one without a record of a publication is fenced', async () => {

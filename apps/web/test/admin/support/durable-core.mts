@@ -198,6 +198,8 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       fence: unexpected,
       release: unexpected,
       advance: unexpected,
+      unpublished: unexpected,
+      restart: unexpected,
       // No product's old fields are being removed unless a test says so.
       fencedUntil: async () => null,
       ...overrides.leftoverProductFields,

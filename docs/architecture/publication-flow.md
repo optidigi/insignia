@@ -163,13 +163,14 @@ One row per shop (`leftover_product_fields`) holds the place in the shop's produ
 
 1. Read the page. A product is left over only when **every** field it has names an ended installation of this shop. Anything else (the current installation, an unknown value) is not touched, except a [duplicate](#a-duplicated-product).
 2. Fence those products in one transaction under the shop lock, leaving out any with an open publish or hold. Until the fence ends, web does not record a publish of them and answers `STORE_PREPARING` with the time.
-3. Read again, remove both fields in one request, read back, lift the fence, and store the next page. The last page stays the shop's place and is read again every 5 minutes.
+3. Read again, remove both fields in one request, read back, lift the fence, and store the next page. The last page stays the shop's place and is read again every 5 minutes. Shops whose products were not all read yet go before these checks.
 
 | Stops or fails | What follows |
 | --- | --- |
 | Before the removal is sent | The fence is lifted, or ends by itself after 2 minutes. The page is read again |
 | The answer is lost | Shopify's delete has no compare-and-set, so the fence stays for its 2 minutes: longer than a late request can take. Then the page is read again; a removal that did arrive reads as clean |
 | Shopify throttles or fails, or less than half of the shop's Admin API budget is left before a removal | The shop rests 5 minutes; the place is kept. Other shops go on |
+| Shopify no longer accepts the stored cursor | The shop starts over at its first product after that rest |
 | A product had an open publish or hold | The products are read once more after an hour, then after 2, 4, 8 and 16 hours and from then on daily, until none is left out |
 | A worker stalls until after its fence ended | It can lift only its own fence, not the one another worker set since |
 | The shop uninstalls | A database trigger removes the row at once, also with the switch off. The next installation needs no fence of it: its first publish waits at least 30 minutes for its new Functions |
@@ -196,7 +197,9 @@ The second rule needs none of our records. So a product whose publish is missing
 | A copy the merchant is publishing right now | Nothing while the publish is open: it writes the product's own fields |
 | A copy made halfway a publish of its original | Nothing: its fields are half-written, so buying and publishing it stay refused until support corrects them |
 
-New products come last in the list, so reading its last page again finds a new copy. That normally takes at most about 6 minutes. It takes longer in the first 10 minutes after the worker starts, while the shop's products are still being read for the first time, when Shopify throttles or fails, or with more than about 50 shops to read.
+New products come last in the list, so reading its last page again finds a new copy. That normally takes at most about 6 minutes. It takes longer in the first 10 minutes after the worker starts, while the shop's products are still being read for the first time, when Shopify throttles or fails, with more than about 50 shops to read, or while the products of five or more other shops are being read.
+
+That Shopify dates a copy's fields when it makes the copy was not checked in a store. If it dates them later, the copy keeps its fields and the worker logs `unrecorded_product_fields`.
 
 **A publish** of a copy does not wait for the worker. `prepare` treats a finished pair on a product without a recorded publish like fields an earlier installation left: a first publish, which takes the hold and replaces the values by compare-and-set. It doesn't look at the dates, because it never leaves the product without fields.
 

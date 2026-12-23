@@ -66,9 +66,12 @@ async function reinstalledShop(t: TestContext, pageSize = 50) {
   const products = new Map<number, Fields>();
   const requests: string[] = [];
   const failures: string[] = [];
+  const warnings: unknown[] = [];
   const shopify = {
     /** Answers instead of the normal one; `land` applies the removal. Null: the normal answer. */
-    intercept: null as null | ((kind: 'read' | 'remove', land: () => void) => Response | Promise<Response> | null),
+    intercept: null as
+      | null
+      | ((kind: 'read' | 'remove', land: () => void, after?: string) => Response | Promise<Response> | null),
   };
   /** What Shopify says is left of the shop's 2,000 budget points. */
   const budget = { left: 2_000 };
@@ -100,6 +103,9 @@ async function reinstalledShop(t: TestContext, pageSize = 50) {
           accessExpiresAt: new Date(Date.now() + 3_600_000),
         }),
       },
+      observability: {
+        logger: { info: () => {}, warn: (event: string, details: unknown) => warnings.push([event, details]) },
+      } as never,
       onFailure: (failure: WorkerTargetFailure) => failures.push(String(describeWorkerFailure(failure).failureKind)),
       fetchImpl: async (_url, init) => {
         const { query, variables } = JSON.parse(String(init?.body));
@@ -111,7 +117,7 @@ async function reinstalledShop(t: TestContext, pageSize = 50) {
             if (product) product[key === 'insignia_policy_v2' ? 'policy' : 'registration'] = null;
           }
         };
-        const instead = await shopify.intercept?.(kind, land);
+        const instead = await shopify.intercept?.(kind, land, variables.after);
         if (instead) return instead;
         if (kind === 'remove') {
           land();
@@ -192,6 +198,7 @@ async function reinstalledShop(t: TestContext, pageSize = 50) {
     products,
     requests,
     failures,
+    warnings,
     shopify,
     budget,
     create,
@@ -460,3 +467,57 @@ test('a duplicate that is published between the first read and the fence keeps i
   assert.deepEqual(await shop.finish(), { pages: 1, cleaned: 0, failed: 0 });
   assert.equal(shop.requests.includes('remove'), false);
 });
+
+test(
+  'a cursor that Shopify no longer accepts starts the shop over; any other failure keeps its place',
+  postgres,
+  async (t) => {
+    const shop = await reinstalledShop(t, 1);
+    for (const number of [1, 2]) shop.products.set(number, { ...NONE });
+    const worker = shop.create();
+    assert.deepEqual(await shop.finish(worker), { pages: 2, cleaned: 0, failed: 0 });
+    assert.equal((await shop.row()).after_cursor, '1');
+    shop.products.set(3, { ...(await shop.fieldsOf(2)), writtenAt: 1 });
+    const refusal = () => Response.json({ errors: [{ message: 'synthetic refusal' }] });
+    // Shopify answers nothing at all.
+    shop.shopify.intercept = refusal;
+    await shop.passTime(5 * 60_000);
+    assert.equal((await worker.runOnce()).failed, 1);
+    assert.equal((await shop.row()).after_cursor, '1');
+    // It refuses only the cursor.
+    shop.shopify.intercept = (_kind, _land, after) => (after === '1' ? refusal() : null);
+    await shop.passTime(5 * 60_000);
+    assert.equal((await worker.runOnce()).failed, 1);
+    assert.equal((await shop.row()).after_cursor, null);
+    assert.deepEqual(shop.failures, ['product_fields.graphql_error', 'product_fields.graphql_error']);
+    shop.shopify.intercept = null;
+    await shop.passTime(5 * 60_000);
+    assert.deepEqual(await shop.finish(worker), { pages: 3, cleaned: 1, failed: 0 });
+  },
+);
+
+test(
+  'finished fields without a record that are too new for a duplicate are logged once, by number only',
+  postgres,
+  async (t) => {
+    const shop = await reinstalledShop(t);
+    const fields = await shop.fieldsOf(2);
+    shop.products.set(1, { ...fields });
+    await shop.recorded(1, 'activated');
+    shop.products.set(2, { ...fields, writtenAt: 11 });
+    shop.products.set(3, { ...fields, writtenAt: 60 });
+    const worker = shop.create();
+    await shop.finish(worker);
+    const line = (count: number) => [
+      'unrecorded_product_fields',
+      { shopId: shop.shopId, installationGeneration: '2', count },
+    ];
+    assert.deepEqual(shop.warnings, [line(2)]);
+    shop.products.set(4, { ...fields, writtenAt: 60 });
+    for (let check = 0; check < 2; check++) {
+      await shop.passTime(5 * 60_000);
+      assert.equal((await shop.finish(worker)).pages, 1);
+    }
+    assert.deepEqual(shop.warnings, [line(2), line(1)]);
+  },
+);

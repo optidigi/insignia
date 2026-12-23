@@ -32,17 +32,19 @@ const COPIED_WITHIN_MS = 10_000;
  * `copied`: a finished pair of the current installation that nobody wrote since Shopify created the product, so
  * Shopify's Duplicate brought it. This holds without our records, so a product whose publication a restored database
  * no longer knows is not taken for a copy; the fence also asks the records.
+ * `newer`: such a pair, but written later. Left alone: normally the product's own publication.
  * Anything else, half-written fields or a value Insignia never writes, leaves the product alone.
  */
-function removable(fields: ProductFields, ended: ReadonlySet<string>, current: string): 'ended' | 'copied' | null {
+function classify(
+  fields: ProductFields,
+  ended: ReadonlySet<string>,
+  current: string,
+): 'ended' | 'copied' | 'newer' | null {
   const { registration, policy, createdAt, writtenAt } = fields;
   const values = [registration, policy].filter((value) => value !== null);
   if (values.length > 0 && values.every((value) => ended.has(FIELD.exec(value)?.[1] ?? ''))) return 'ended';
-  return FINISHED.exec(`${registration} ${policy}`)?.[1] === current &&
-    writtenAt !== null &&
-    writtenAt - createdAt <= COPIED_WITHIN_MS
-    ? 'copied'
-    : null;
+  if (writtenAt === null || FINISHED.exec(`${registration} ${policy}`)?.[1] !== current) return null;
+  return writtenAt - createdAt <= COPIED_WITHIN_MS ? 'copied' : 'newer';
 }
 
 /**
@@ -55,7 +57,8 @@ function removable(fields: ProductFields, ended: ReadonlySet<string>, current: s
  * and read back. The place in the shop's products is durable, so a restart, a throttled shop or a failure resumes at
  * the page it was on; a page already cleaned reads as clean. A removal without a certain outcome keeps its fence, so
  * no publication is recorded for these products until the request can no longer arrive. After the last page, that page
- * is read again every 5 minutes, because new products come last.
+ * is read again every 5 minutes, because new products come last. A cursor Shopify no longer accepts starts the shop
+ * over at its first product.
  */
 export function createWorkerLeftoverProductFields(input: {
   core: Pick<DurableCore, 'leftoverProductFields'>;
@@ -74,6 +77,8 @@ export function createWorkerLeftoverProductFields(input: {
   const store = input.core.leftoverProductFields;
   const startAt = clock() + START_DELAY_MS;
   const backoff = new Map<string, number>();
+  /** Products already logged as `unrecorded_product_fields`: once per process, not at every check. */
+  const logged = new Set<string>();
 
   /** The number of products cleaned. Once `stopping`, nothing more is sent but the check of a removal already sent. */
   async function clean(
@@ -95,15 +100,28 @@ export function createWorkerLeftoverProductFields(input: {
     const ended = new Set(page.endedGenerations);
     const read = async () => {
       const { products, next, busy } = await admin.read(tenant, page.after);
-      const found = new Map(
-        products.flatMap((product) => {
-          const why = removable(product, ended, page.currentGeneration);
-          return why ? [[product.productId.replace('gid://shopify/Product/', ''), why] as const] : [];
-        }),
-      );
-      return { next, found, busy };
+      const found = new Map<string, 'ended' | 'copied'>();
+      const newer: string[] = [];
+      for (const product of products) {
+        const number = product.productId.replace('gid://shopify/Product/', '');
+        const why = classify(product, ended, page.currentGeneration);
+        if (why === 'newer') newer.push(number);
+        else if (why) found.set(number, why);
+      }
+      return { next, found, newer, busy };
     };
-    const first = await read();
+    const first = await read().catch(async (error: unknown) => {
+      // Shopify has no code for a cursor it refuses: then the first page still answers. The failure is reported as any
+      // other, so the shop starts over after its rest.
+      if (page.after !== null && error instanceof PublicationAdminError && error.kind === 'graphql_error') {
+        const answers = await admin.read(tenant, null).then(
+          () => true,
+          () => false,
+        );
+        if (answers) await store.restart(page);
+      }
+      throw error;
+    });
     let cleaned = 0;
     if (first.found.size) {
       if (stopping()) return 0;
@@ -149,6 +167,19 @@ export function createWorkerLeftoverProductFields(input: {
       await store.release(page, fence);
     }
     await store.advance(page, first.next);
+    const key = (number: string) => `${page.shopId}:${number}`;
+    const unseen = first.newer.filter((number) => !logged.has(key(number)));
+    const unrecorded = unseen.length ? await store.unpublished(page, unseen) : [];
+    if (unrecorded.length) {
+      for (const number of unrecorded) logged.add(key(number));
+      try {
+        input.observability?.logger.warn('unrecorded_product_fields', {
+          shopId: page.shopId,
+          installationGeneration: page.installationGeneration,
+          count: unrecorded.length,
+        });
+      } catch {}
+    }
     return cleaned;
   }
 
