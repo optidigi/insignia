@@ -9,7 +9,7 @@ interface FileNameProps {
 }
 
 /**
- * A restored design keeps no file names (drafts store IDs only), so its artwork has an empty name. The label is
+ * A design restored in another tab or browser has no file names (drafts store IDs only), so its artwork has an empty name. The label is
  * chosen here, when shown, so it follows the Designer language instead of the language at restore time.
  */
 export function useArtworkName() {

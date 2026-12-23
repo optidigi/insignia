@@ -241,7 +241,6 @@ export const customerWordingLabels = {
   'customer:review.customizedProduct': 'settings:translations.fields.customer_review_customizedProduct',
   'customer:review.designTotals': 'settings:translations.fields.customer_review_designTotals',
   'customer:review.allCustomizedItems': 'settings:translations.fields.customer_review_allCustomizedItems',
-  'customer:review.totalWithOthers': 'settings:translations.fields.customer_review_totalWithOthers',
   'customer:review.cartDesigns': 'settings:translations.fields.customer_review_cartDesigns',
   'customer:review.currentDesign': 'settings:translations.fields.customer_review_currentDesign',
   'customer:review.itemCount': 'settings:translations.fields.customer_review_itemCount',

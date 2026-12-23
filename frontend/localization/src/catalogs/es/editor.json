@@ -1232,6 +1232,7 @@
       "logoLaterPlanRequired": "Los pedidos sin diseño requieren Insignia Pro. Desactiva «Permitir pedidos sin diseño» para este producto o cámbiate a Insignia Pro en Facturación y vuelve a publicar.",
       "freeProductTaken": "Free permite la personalización de un solo producto, que ahora es «{{productName}}». Para publicar este producto, elígelo para Free o mejora tu plan en Facturación.",
       "freeProductTakenUnnamed": "Free permite la personalización de un solo producto, que ahora es otro. Para publicar este producto, elígelo para Free o mejora tu plan en Facturación.",
+      "freeProductNoneChosen": "Free permite la personalización de un solo producto, que aún no has elegido. Para publicar este producto, elígelo para Free o mejora tu plan en Facturación.",
       "chooseFreeProduct": "Elegir este producto para Free",
       "chooseFreeProductConsequence": "Si «{{productName}}» todavía tiene la personalización activada, los clientes no podrán comprarlo hasta que vuelvas a elegirlo para Free o mejores tu plan.",
       "chooseFreeProductConsequenceUnnamed": "Si el producto actual de Free todavía tiene la personalización activada, los clientes no podrán comprarlo hasta que vuelvas a elegirlo o mejores tu plan.",

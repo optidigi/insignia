@@ -659,6 +659,7 @@ describe('configured products by number', () => {
       vendor: 'Acme',
       productType: 'Sweaters',
       tags: ['winter'],
+      isGiftCard: true,
       featuredMedia: null,
       variantsCount: { count: 42, precision: 'EXACT' },
     },
@@ -689,6 +690,7 @@ describe('configured products by number', () => {
         variantsTruncated: true,
         variantsCount: { count: 42, precision: 'EXACT' },
         tags: ['winter'],
+        isGiftCard: true,
       },
     ]);
     expect(bodies).toHaveLength(1);

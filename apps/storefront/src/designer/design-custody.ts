@@ -20,6 +20,10 @@ type SharedStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' 
  * unfinished new design per product (its UUID and the buyer session it belongs to) lives in `shared` storage beside
  * the buyer session (buyer-session.ts), so a reload, another page or another tab can offer to continue it (#347).
  * It expires with that session: a pointer of any other session is removed.
+ *
+ * The shopper's own file names never leave the browser. This tab keeps them beside its hints, per unfinished draft,
+ * so a reload can still name the artwork; they go when the draft is discarded, gone or in the cart, or when its
+ * expired pointer is removed.
  */
 export function createSelectedDesignCustody(input: {
   api: Api;
@@ -44,6 +48,9 @@ export function createSelectedDesignCustody(input: {
   // The cart quantities a draft was based on, as a SHA-256 of sorted [variantId, quantity] pairs. A cart that no longer has them
   // was edited natively since, and its quantities are the buyer's latest choice (#341).
   const baseKey = (id: string) => `insignia:selected-design-cart:v1:${input.namespace}:${id}`;
+  /** File names by artwork revision, of the uploads and restored drafts of this page load. */
+  const fileNames = new Map<string, string>();
+  const namesKey = (id: string) => `insignia:selected-design-files:v1:${input.namespace}:${id}`;
   const shared = input.shared;
   // Shared storage can be full or blocked; a hint it cannot hold is simply absent.
   const attempt = (write: () => void) => {
@@ -56,15 +63,13 @@ export function createSelectedDesignCustody(input: {
   // One per product under the App Proxy mount (a locale prefix shares it), like the buyer session.
   const latestPrefix = `insignia:selected-design-latest:v1:${input.namespace.slice(input.namespace.lastIndexOf('/apps/'))}:`;
   const latestKey = (productId: string) => `${latestPrefix}${productId}`;
-  /** A stored pointer's draft UUID while it belongs to the current session. */
-  function current(value: string | null, session: string | undefined) {
+  /** A stored pointer's draft UUID; with `session`, only while it belongs to that session. */
+  function pointed(value: string | null, session?: string) {
     try {
       const parsed: unknown = JSON.parse(value ?? 'null');
-      return session &&
-        parsed &&
+      return parsed &&
         typeof parsed === 'object' &&
-        'session' in parsed &&
-        parsed.session === session &&
+        (session === undefined || ('session' in parsed && parsed.session === session)) &&
         'id' in parsed &&
         typeof parsed.id === 'string'
         ? parsed.id
@@ -73,9 +78,13 @@ export function createSelectedDesignCustody(input: {
       return undefined;
     }
   }
+  /** The draft UUID of a pointer that belongs to the current session. */
+  const current = (value: string | null, session: string | undefined) =>
+    session ? pointed(value, session) : undefined;
   /**
    * The latest unfinished design's UUID for this product. Every pointer of this mount that does not belong to the
-   * current session is removed first, so products never reopened keep none either.
+   * current session is removed first, with this tab's file names of its draft, so products never reopened keep none
+   * either.
    */
   function latestId(productId: string) {
     if (!shared) return undefined;
@@ -86,7 +95,11 @@ export function createSelectedDesignCustody(input: {
         const key = shared.key(index);
         if (key?.startsWith(latestPrefix) && !current(shared.getItem(key), session)) stale.push(key);
       }
-      for (const key of stale) shared.removeItem(key);
+      for (const key of stale) {
+        const id = pointed(shared.getItem(key));
+        if (id) forgetNames(id);
+        shared.removeItem(key);
+      }
     });
     try {
       return current(shared.getItem(latestKey(productId)), session);
@@ -94,7 +107,28 @@ export function createSelectedDesignCustody(input: {
       return undefined;
     }
   }
+  function forgetNames(id: string) {
+    attempt(() => {
+      if (input.storage.getItem(namesKey(id))) input.storage.setItem(namesKey(id), '');
+    });
+  }
+  function keepNames(id: string, group: BuyerDraftGroup) {
+    const names = group.design.placements.flatMap(({ artwork }) => {
+      if (artwork.kind !== 'revision') return [];
+      const name = fileNames.get(artwork.revisionId);
+      return name ? [[artwork.revisionId, name]] : [];
+    });
+    if (names.length) attempt(() => input.storage.setItem(namesKey(id), JSON.stringify(names)));
+    else forgetNames(id);
+  }
+  function readNames(id: string) {
+    attempt(() => {
+      for (const [revisionId, name] of JSON.parse(input.storage.getItem(namesKey(id)) || '[]'))
+        fileNames.set(revisionId, String(name));
+    });
+  }
   function forgetLatest(productId: string, id: string) {
+    forgetNames(id);
     if (shared && latestId(productId) === id) attempt(() => shared.removeItem(latestKey(productId)));
   }
   const quantities = (group: BuyerDesiredGroup) =>
@@ -110,14 +144,19 @@ export function createSelectedDesignCustody(input: {
     try {
       const saved = BuyerDesignRestorationSchema.parse(await input.api.private(`designs/${id}/restore`, {}, signal));
       known.set(id, saved);
+      readNames(id);
       return saved;
     } catch (error) {
       known.delete(id);
-      if (error && typeof error === 'object' && 'status' in error && error.status === 404) return null;
+      if (error && typeof error === 'object' && 'status' in error && error.status === 404) {
+        forgetNames(id);
+        return null;
+      }
       throw error;
     }
   }
   return {
+    fileNames,
     async forget(id: string, group: BuyerDesiredGroup) {
       // Every hint of this design in this tab, not only the one for these contents (#366).
       for (const pointer of new Set([await key(group), ...(hints.get(id) ?? [])]))
@@ -252,6 +291,7 @@ export function createSelectedDesignCustody(input: {
     input.storage.setItem(pointer, id);
     if (originalPointer) input.storage.setItem(originalPointer, id);
     input.storage.setItem(baseKey(id), base);
+    keepNames(id, group);
     // A design not yet in the cart becomes the product's latest unfinished one, for this session only.
     const session = input.session?.();
     if (!original && shared && session)

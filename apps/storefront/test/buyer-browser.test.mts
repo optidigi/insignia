@@ -1165,7 +1165,7 @@ test('Review keeps this design as the main figure and gives the whole retained c
         release();
         const whole = host.locator('.footer-cart-total');
         await whole.waitFor();
-        assert.equal(await whole.locator('dt').textContent(), 'With your other customized items (5)');
+        assert.equal(await whole.locator('dt').textContent(), 'All customized items (5)');
         assert.equal(await count.textContent(), '3 items', 'the main figure stays this design');
         // This design's items and customization make its total, and the designs' totals make the whole.
         const minor = async (target: Locator) =>

@@ -219,7 +219,6 @@
     "itemCount_many": "{{formattedCount}} artículos",
     "designTotals": "Totales por personalización",
     "allCustomizedItems": "Todos los artículos personalizados ({{formattedCount}})",
-    "totalWithOthers": "Con tus otros artículos personalizados ({{formattedCount}})",
     "cartDesigns": "Personalizaciones en tu carrito",
     "currentDesign": "Personalización actual",
     "customizedProduct": "Producto personalizado"

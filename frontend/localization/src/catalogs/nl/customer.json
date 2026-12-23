@@ -215,7 +215,6 @@
     "itemCount_other": "{{formattedCount}} artikelen",
     "designTotals": "Totalen per ontwerp",
     "allCustomizedItems": "Alle gepersonaliseerde artikelen ({{formattedCount}})",
-    "totalWithOthers": "Met je andere gepersonaliseerde artikelen ({{formattedCount}})",
     "cartDesigns": "Ontwerpen in je winkelwagen",
     "currentDesign": "Huidig ontwerp",
     "customizedProduct": "Gepersonaliseerd product"

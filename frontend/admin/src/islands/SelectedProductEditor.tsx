@@ -171,6 +171,15 @@ export interface ProductEditorAdapter {
   removable?: boolean;
   /** This is the Free plan's chosen product. */
   holdsFree?: boolean;
+  /** Another product holds the Free plan, so publishing this one is refused. */
+  freeProductTaken?: {
+    text: string;
+    /** Reads the plan and the choice again. */
+    recheck(): void;
+    checking: boolean;
+    /** Asks the merchant to choose this product for Free; absent while the page doesn't know the current choice. */
+    choose?(): void;
+  };
   /** Where this draft uses a photo that is gone from Shopify, if it does. */
   removedPhotoStep?(product: PlacementProduct): PlacementPublicationIssue | undefined;
   /** The live setup shows such a photo, whatever this draft uses. */
@@ -204,8 +213,9 @@ export interface ProductEditorAdapter {
   createMethod(input: { id: string; key: string; name: string }): Promise<EditorMethod>;
   copyPorts: PlacementSetupCopyPorts;
   upload?(image: EditorProductImage): Promise<EditorProductImage>;
-  /** Opens the product's page in the store. `live`: shoppers have exactly this setup. */
-  preview(
+  /** Opens the product's page in the store. `live`: shoppers have exactly this setup. Absent for a gift card, which
+   * can't be sold customized. */
+  preview?(
     product: PlacementProduct,
     live: boolean,
     onError: (reason: CustomerPreviewFailure) => void,
@@ -1618,6 +1628,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       revision: adapter.revision(),
       issues: [...publicationIssues(candidate), ...imageLoadIssues(candidate)],
     });
+    adapter.freeProductTaken?.recheck();
     if (adapter.checkPublicationWait) {
       setCheckingWait(true);
       void adapter.checkPublicationWait().finally(() => setCheckingWait(false));
@@ -1625,7 +1636,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   }
   async function confirmPublish() {
     if (adapter.readOnly || adapter.publicationBlocked || writeBusyRef.current || adapter.pending()) return;
-    if (adapter.publicationWait || checkingWait) return;
+    if (adapter.publicationWait || adapter.freeProductTaken || checkingWait) return;
     if (!publishReview || dialog.kind !== 'publish' || dialog.id !== publishReview.id) return;
     const imageIssues = imageLoadIssues(publishReview.product);
     if (imageIssues.length) {
@@ -2037,26 +2048,28 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             </s-button>
           </s-menu>
           {/* #996: Shopify's centred save bar covers the leftmost actions; keep Preview next to Publish. */}
-          <s-button
-            slot="secondary-actions"
-            variant="secondary"
-            icon="external"
-            disabled={movementEditing || drawing || calibrationEditing}
-            onClick={() => {
-              setNotice(null);
-              adapter.preview(
-                canonicalPlacementDecimals(product, adapter.currency),
-                publishedCurrent,
-                (reason) => {
-                  setNotice({ kind: 'customer-preview-failed', reason });
-                  setPanel('settings');
-                },
-                activePhoto ? { appearanceGroupKey: activePhoto.key } : {},
-              );
-            }}
-          >
-            {translateUi('products:actions.previewInStore')}
-          </s-button>
+          {adapter.preview && (
+            <s-button
+              slot="secondary-actions"
+              variant="secondary"
+              icon="external"
+              disabled={movementEditing || drawing || calibrationEditing}
+              onClick={() => {
+                setNotice(null);
+                adapter.preview?.(
+                  canonicalPlacementDecimals(product, adapter.currency),
+                  publishedCurrent,
+                  (reason) => {
+                    setNotice({ kind: 'customer-preview-failed', reason });
+                    setPanel('settings');
+                  },
+                  activePhoto ? { appearanceGroupKey: activePhoto.key } : {},
+                );
+              }}
+            >
+              {translateUi('products:actions.previewInStore')}
+            </s-button>
+          )}
           {adapter.kind !== 'production' && (
             <s-button
               slot="secondary-actions"
@@ -3383,6 +3396,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           progressing={!!adapter.publicationProgressing}
           wait={adapter.publicationWait}
           checkingWait={checkingWait}
+          freeTaken={adapter.freeProductTaken}
           onClose={() => dispatchDialog({ type: 'dialog-closed', id: publishReview.id })}
           onConfirm={confirmPublish}
           onReviewIssue={reviewPublishIssue}

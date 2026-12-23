@@ -66,7 +66,7 @@ export type CatalogProduct = {
   onlineStoreUrl?: string | null;
   /** Shopify's preview of that page, also for a draft product (detail reads only). */
   onlineStorePreviewUrl?: string | null;
-  /** Shopify's cart transform leaves gift cards alone, so one can't be sold customized (detail reads only). */
+  /** Shopify's cart transform leaves gift cards alone, so one can't be sold customized. */
   isGiftCard?: true;
 };
 
@@ -111,7 +111,7 @@ const detailMetadata =
 const variantNode =
   'id title selectedOptions { name value optionValue { swatch { color } } } image { id url altText width height }';
 // What a line in a list shows, without nested connections.
-const rowFields = 'id title status featuredMedia { preview { image { id url altText width height } } }';
+const rowFields = 'id title status isGiftCard featuredMedia { preview { image { id url altText width height } } }';
 const listQuery = `query M5001Products($first: Int!, $after: String, $search: String) {
   products(first: $first, after: $after, query: $search, sortKey: TITLE) {
     nodes { ${rowFields} }

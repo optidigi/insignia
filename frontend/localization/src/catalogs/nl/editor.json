@@ -406,6 +406,7 @@
       "logoLaterPlanRequired": "Bestellen zonder ontwerp vereist Insignia Pro. Zet ‘Bestellen zonder ontwerp toestaan’ uit voor dit product of stap bij Facturering over op Insignia Pro en publiceer daarna opnieuw.",
       "freeProductTaken": "Met Free kan één product personalisatie hebben, en dat is nu “{{productName}}”. Kies dit product voor Free of upgrade bij Facturering om het te publiceren.",
       "freeProductTakenUnnamed": "Met Free kan één product personalisatie hebben, en dat is nu een ander product. Kies dit product voor Free of upgrade bij Facturering om het te publiceren.",
+      "freeProductNoneChosen": "Met Free kan één product personalisatie hebben, en dat heb je nog niet gekozen. Kies dit product voor Free of upgrade bij Facturering om het te publiceren.",
       "chooseFreeProduct": "Dit product voor Free kiezen",
       "chooseFreeProductConsequence": "Staat de personalisatie van “{{productName}}” nog aan? Dan kunnen klanten het niet kopen, totdat je het opnieuw voor Free kiest of je abonnement upgradet.",
       "chooseFreeProductConsequenceUnnamed": "Staat de personalisatie van het product dat nu voor Free is gekozen nog aan? Dan kunnen klanten het niet kopen, totdat je het opnieuw kiest of je abonnement upgradet.",

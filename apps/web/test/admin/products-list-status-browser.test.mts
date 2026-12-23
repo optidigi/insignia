@@ -50,6 +50,13 @@ test('the Products list marks the Free product and products shoppers cannot see 
             status: 'ARCHIVED',
             configurationSummary: { state: 'draft', methods: [], locations: [] },
           },
+          {
+            ...product,
+            id: 'gid://shopify/Product/303',
+            title: 'Gift voucher',
+            isGiftCard: true,
+            configurationSummary: { state: 'draft', methods: [], locations: [] },
+          },
         ],
         nextCursor: null,
       },
@@ -97,6 +104,12 @@ test('the Products list marks the Free product and products shoppers cannot see 
   await f.page.setViewportSize({ width: 1280, height: 900 });
   await f.page.getByRole('checkbox', { name: 'Select Draft polo' }).click();
   await f.page.getByText('1 selected', { exact: true }).waitFor();
+  const preview = f.page.locator('.resource-selection-desktop').getByText('Preview in store', { exact: true });
+  await preview.first().waitFor();
+  // Shopify can't sell a gift card customized, so there is nothing to look at in the store.
+  await f.page.getByRole('checkbox', { name: 'Select Draft polo' }).click();
+  await f.page.getByRole('checkbox', { name: 'Select Gift voucher' }).click();
+  await preview.first().waitFor({ state: 'detached' });
   for (const width of [390, 320]) {
     await f.page.setViewportSize({ width, height: 900 });
     assert.ok(

@@ -100,6 +100,9 @@ test('a stored photo whose preview cannot be read says so, and retrying the same
   assert.equal(posts[0]?.key, posts[1]?.key, 'a retry of the same file reuses its idempotency key');
   assert.equal(posts[0]?.digest, posts[1]?.digest);
   assert.equal(stored.size, 1, 'one stored media row');
+  // Polaris keeps the chosen option's text; the filter has to count the new photo too.
+  const filter = f.page.locator('.placement-image-filter s-select');
+  assert.equal(await filter.evaluate((select) => select.shadowRoot?.querySelector('.value')?.textContent), 'All (2)');
 });
 
 test('a remembered upload identity is dropped when the retry fails for any other reason', {

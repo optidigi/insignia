@@ -550,9 +550,23 @@ function SelectedProductContainer({
     refused: freeProductTaken,
     onSettled: (chosen) => {
       if (chosen) setRemote('idle');
+      // Chosen from the publish dialog, which has closed: the refusal's banner says why it didn't work.
+      else if (freeTakenAhead)
+        setRemote({ kind: 'rejected', rejection: { code: 'FREE_PRODUCT_TAKEN', reason: '', path: null } });
       requestStatusCheck((count) => count + 1);
     },
   });
+  /** Free is also refused while no product is chosen yet and others are published: then nobody holds it. */
+  const freeRefusalText =
+    free.noneChosen && !freeProductTitle
+      ? t('editor:placementWorkflowPreview.configRejection.freeProductNoneChosen')
+      : freeProductTakenText(t, freeProductTitle);
+  /** The same refusal, known before a publish: from the editor read, or from Billing while that read judged no
+   * publishable draft. */
+  const freeTakenAhead =
+    !free.holdsFree &&
+    !eligibility?.allowed &&
+    ((eligibility?.refusalCode ?? eligibility?.code) === 'FREE_PRODUCT_TAKEN' || free.heldByOther);
   useEffect(() => {
     // A refused write changes nothing on the canvas, so show its explanation where the merchant is: bring the banner
     // into view, then move focus to it. Focus is best effort: it waits two frames for an in-page review to close, but a
@@ -721,6 +735,25 @@ function SelectedProductContainer({
           removable:
             canEdit.current && !!view.config && !view.config.publication.inEffect && !isBlankSetup(view.config.draft),
           holdsFree: free.holdsFree,
+          ...(freeTakenAhead
+            ? {
+                freeProductTaken: {
+                  text: freeRefusalText,
+                  // The plan or the choice may have changed in another tab.
+                  recheck: () => {
+                    billing.refresh();
+                    requestStatusCheck((count) => count + 1);
+                  },
+                  checking: free.refreshing,
+                  ...(free.known
+                    ? {
+                        choose: () =>
+                          document.querySelector<HTMLElementTagNameMap['s-modal']>(`#${free.modalId}`)?.showOverlay(),
+                      }
+                    : {}),
+                },
+              }
+            : {}),
           livePhotoRemoved: photoRemoved,
           removedPhotoStep: (product) => removedPhotoIssues(view, product)[0],
           goneUploads: goneUploads.current,
@@ -834,15 +867,21 @@ function SelectedProductContainer({
           priceEdited: (placementId, sizeId, methodId, amount) =>
             updateBindings(overrideProductPrice(bindings.current, placementId, sizeId, methodId, amount)),
           upload: async (image) => media.current!.upload(image),
-          preview: (product, live, onError, options) =>
-            previewInStore({
-              draft: { product, live, photo: media.current!.photo },
-              read: () =>
-                authorizedRequest(`/api/admin/products/${productNumber(productId)}/config`) as Promise<ConfigView>,
-              t,
-              onError,
-              options,
-            }),
+          ...(view.product.isGiftCard
+            ? {}
+            : {
+                preview: (product, live, onError, options) =>
+                  previewInStore({
+                    draft: { product, live, photo: media.current!.photo },
+                    read: () =>
+                      authorizedRequest(
+                        `/api/admin/products/${productNumber(productId)}/config`,
+                      ) as Promise<ConfigView>,
+                    t,
+                    onError,
+                    options,
+                  }),
+              }),
           async save(product) {
             const owned = client.current!;
             activity.current++;
@@ -1102,7 +1141,7 @@ function SelectedProductContainer({
         <div ref={refusalNotice} tabIndex={-1} data-refusal-notice={refusalShown ? '' : undefined}>
           <s-banner tone={configRejectionTone(rejected)}>
             <s-stack gap="small-200">
-              <s-paragraph>{freeProductTakenText(t, freeProductTitle)}</s-paragraph>
+              <s-paragraph>{freeRefusalText}</s-paragraph>
               {free.choice === 'changed' && (
                 <s-paragraph>{t('editor:placementWorkflowPreview.configRejection.freeProductChanged')}</s-paragraph>
               )}
@@ -1120,13 +1159,13 @@ function SelectedProductContainer({
           </s-banner>
         </div>
       )}
-      {(freeProductTaken || free.notChosen) && free.known && canEdit.current && (
+      {(freeProductTaken || freeTakenAhead || free.notChosen) && free.known && canEdit.current && (
         <s-modal id={free.modalId} heading={t('editor:placementWorkflowPreview.configRejection.chooseFreeProduct')}>
           <s-stack gap="small-200">
             {/* A free slot or one held by a deleted product stops no live product, so nothing is said to stop. */}
-            {(freeProductTaken || free.liveHolder) && (
+            {(freeProductTitle || free.liveHolder) && (
               <s-paragraph>
-                {freeProductTaken && freeProductTitle
+                {freeProductTitle
                   ? t('editor:placementWorkflowPreview.configRejection.chooseFreeProductConsequence', {
                       productName: freeProductTitle,
                     })

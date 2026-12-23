@@ -219,7 +219,6 @@
     "itemCount_other": "{{formattedCount}} articles",
     "designTotals": "Totaux par création",
     "allCustomizedItems": "Tous les articles personnalisés ({{formattedCount}})",
-    "totalWithOthers": "Avec vos autres articles personnalisés ({{formattedCount}})",
     "cartDesigns": "Créations dans votre panier",
     "currentDesign": "Création actuelle",
     "customizedProduct": "Produit personnalisé"

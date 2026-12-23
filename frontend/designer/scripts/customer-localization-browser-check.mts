@@ -832,7 +832,7 @@ test('review separates exact multi-design totals from per-item costs and only li
     assert.equal(await page.locator('.footer-price > span').innerText(), '2 items');
     assert.equal(await page.locator('.footer-price strong').innerText(), euro(2213));
     assert.deepEqual(await page.locator('.footer-cart-total dd').allTextContents(), [euro(8087)]);
-    assert.equal(await page.locator('.footer-cart-total dt').innerText(), 'With your other customized items (7)');
+    assert.equal(await page.locator('.footer-cart-total dt').innerText(), 'All customized items (7)');
 
     await page.evaluate(
       (review) =>

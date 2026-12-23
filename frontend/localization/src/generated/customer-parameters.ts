@@ -278,7 +278,6 @@ export const customerParameterContracts = {
   'customer:review.methodSizeCustom': { customPosition: 'string', methodLabel: 'string', sizeLabel: 'string' },
   'customer:review.previewDisclaimer': {},
   'customer:review.pricePerItem': {},
-  'customer:review.totalWithOthers': { formattedCount: 'string' },
   'customer:review.updated': {},
   'customer:startup.failure': {},
   'customer:startup.loading': {},

@@ -1136,6 +1136,7 @@
       "logoLaterPlanRequired": "Les commandes sans visuel nécessitent Insignia Pro. Désactivez « Autoriser les commandes sans visuel » pour ce produit ou passez à Insignia Pro dans Facturation, puis publiez à nouveau.",
       "freeProductTaken": "Free permet la personnalisation d’un seul produit, actuellement « {{productName}} ». Pour publier ce produit, choisissez-le pour Free ou passez à un forfait supérieur dans Facturation.",
       "freeProductTakenUnnamed": "Free permet la personnalisation d’un seul produit, actuellement un autre produit. Pour publier ce produit, choisissez-le pour Free ou passez à un forfait supérieur dans Facturation.",
+      "freeProductNoneChosen": "Free permet la personnalisation d’un seul produit, que vous n’avez pas encore choisi. Pour publier ce produit, choisissez-le pour Free ou passez à un forfait supérieur dans Facturation.",
       "chooseFreeProduct": "Choisir ce produit pour Free",
       "chooseFreeProductConsequence": "Si la personnalisation de « {{productName}} » est toujours activée, les clients ne pourront pas l’acheter tant que vous ne l’aurez pas choisi à nouveau pour Free ou que vous ne serez pas passé à un forfait supérieur.",
       "chooseFreeProductConsequenceUnnamed": "Si la personnalisation du produit Free actuel est toujours activée, les clients ne pourront pas l’acheter tant que vous ne l’aurez pas choisi à nouveau ou que vous ne serez pas passé à un forfait supérieur.",
