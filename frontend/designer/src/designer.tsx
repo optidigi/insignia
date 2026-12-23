@@ -574,9 +574,10 @@ function DesignerSession({
       // Whole minutes, rounded up; without Retry-After the one-hour window is the longest wait.
       case 'session-limited':
         return t('customer:artwork.sessionLimited', { count: Math.ceil((retryAfterSeconds ?? 3600) / 60) });
-      // The owner's upload quota: name its wait when the server sent one (#337).
+      // The owner's upload quota: name its wait when the server sent one (#337). It can be up to a day,
+      // and a wait is capped at an hour on its way here (port-failure.ts), so from an hour on it is "later".
       case 'rate-limited':
-        return retryAfterSeconds
+        return retryAfterSeconds && retryAfterSeconds < 3600
           ? t('customer:artwork.uploadRateLimitedWait', { count: Math.ceil(retryAfterSeconds / 60) })
           : t('customer:artwork.uploadRateLimited');
       case 'read-failed':
@@ -2215,7 +2216,7 @@ function DesignerSession({
                   <dl className="review-costs footer-cart-total">
                     <div>
                       <dt>
-                        {t('customer:review.totalWithOthers', {
+                        {t('customer:review.allCustomizedItems', {
                           formattedCount: itemCount(quoteReview.customizedQuantity, formatLocale).formattedCount,
                         })}
                       </dt>

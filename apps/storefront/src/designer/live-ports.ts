@@ -505,6 +505,7 @@ export function createLiveDesignerPorts(input: {
           (state) => request.onProgress?.(state === 'processing' ? 'processing' : 'uploading'),
           request.signal,
         );
+        custody.fileNames.set(preview.assetId, file.name);
         return {
           id: preview.assetId,
           name: file.name,
@@ -784,8 +785,8 @@ export function createLiveDesignerPorts(input: {
               return undefined;
             return {
               id,
-              // Drafts keep IDs only. The Designer labels a nameless artwork in its current language.
-              name: '',
+              // Drafts keep IDs only, this tab the file names. The Designer labels a nameless artwork in its language.
+              name: custody.fileNames.get(id) ?? '',
               url: preview.url,
               width: preview.width,
               height: preview.height,

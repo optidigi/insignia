@@ -550,3 +550,58 @@ test('a draft keeps one tab hint for its current contents and Start new forgets 
   await custody.forget(id, group);
   assert.equal(hints().length, 0, 'forgetting the design forgets every hint of it');
 });
+
+test('this tab names the artwork of an unfinished draft after a reload, and only as long as the draft lasts', async () => {
+  const tab = memoryStorage();
+  const shared = memoryStorage();
+  const server = draftServer({ session: 'session-1' });
+  const load = () =>
+    createSelectedDesignCustody({
+      namespace: '/apps/insignia',
+      storage: tab,
+      shared,
+      session: () => 'session-1',
+      api: server.api,
+    });
+  const revisionId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+  const uploaded = {
+    ...group,
+    design: {
+      ...group.design,
+      placements: [
+        {
+          placementId: 'front',
+          methodId: 'print',
+          stepId: 'small',
+          artwork: { kind: 'revision' as const, revisionId },
+        },
+      ],
+    },
+  };
+  const kept = () => [...tab.data.values(), ...shared.data.values()].some((value) => value.includes('jane-doe'));
+  const first = load();
+  first.fileNames.set(revisionId, 'jane-doe.png');
+  await first.save(id, uploaded, undefined);
+  assert.doesNotMatch(JSON.stringify([...server.drafts.values(), ...shared.data.values()]), /jane-doe/);
+  const reloaded = load();
+  await reloaded.latest('11');
+  assert.equal(reloaded.fileNames.get(revisionId), 'jane-doe.png');
+  // In the cart.
+  reloaded.forgetLatest('11', id);
+  assert.equal(kept(), false);
+  // Discarded.
+  await reloaded.save(id, { ...uploaded, variants: [{ variantId: '101', quantity: 2 }] }, undefined);
+  assert.equal(kept(), true);
+  await reloaded.forget(id, uploaded);
+  assert.equal(kept(), false);
+  // Replaced by "artwork later".
+  await reloaded.save(id, uploaded, undefined);
+  await reloaded.save(id, group, undefined);
+  assert.equal(kept(), false);
+  // Gone from the server.
+  await reloaded.save(id, uploaded, undefined);
+  assert.equal(kept(), true);
+  server.drafts.clear();
+  assert.equal(await load().latest('11'), null);
+  assert.equal(kept(), false);
+});

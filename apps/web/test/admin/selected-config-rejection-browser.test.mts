@@ -410,8 +410,8 @@ async function confirmChoice(page: Page, consequence: string, confirm: (button: 
 const click = (button: Locator) => button.click();
 const chooseRequest = (route: Route) =>
   route.request().method() === 'POST' && route.request().postDataJSON().action === 'choose-free-product';
-/** Free on a store whose one live product is `holder()`: the save's view and status reads refuse this product until
- * a choice request succeeds. `choose` answers each choice request with its status and body. */
+/** Free on a store where `holder()` took Free after this page was read (a refusal known beforehand is said in the
+ * publish dialog): the save's view and later status reads refuse this product until a choice request succeeds. `choose` answers each choice request with its status and body. */
 async function freeSlotTaken(
   f: SelectedFixture,
   choose: (expectedProductId: unknown) => { status: number; json?: object },
@@ -439,7 +439,7 @@ async function freeSlotTaken(
     // Status reads see the saved draft (this stand-in answers the save itself), refused until the choice.
     const view = saved ?? f.view();
     if (request.method() !== 'GET' || !view.config) return route.fallback();
-    const publishEligibility = state.chosen ? { allowed: true, reason: null } : freeTaken(holder());
+    const publishEligibility = state.chosen || !saved ? { allowed: true, reason: null } : freeTaken(holder());
     return route.fulfill({ json: { ...view, config: { ...view.config, publishEligibility } } });
   });
   return state;

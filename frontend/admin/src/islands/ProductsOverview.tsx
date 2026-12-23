@@ -379,6 +379,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     productNumber(selected[0]!.id) !== billing.view.freeProductId;
 
   const canCopySetup = setupCopyAvailable && selected.length === 1;
+  const canPreview = canCopySetup && !selected[0]?.isGiftCard;
   function copySetupToProducts() {
     const product = selected[0];
     if (!billing.productionTools || !canCopySetup || !product) return;
@@ -436,7 +437,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
         <AdminActionChip accessibilityLabel={t('products:actions.downloadSummary')} onClick={downloadSummary}>
           {t('products:actions.downloadSummary')}
         </AdminActionChip>
-        {setupCopyAvailable && selected.length === 1 && (
+        {canPreview && (
           <AdminActionChip accessibilityLabel={t('products:actions.previewInStore')} onClick={previewSelectedProduct}>
             {t('products:actions.previewInStore')}
           </AdminActionChip>
@@ -472,9 +473,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
             </s-button>
           )}
           <s-button onClick={downloadSummary}>{t('products:actions.downloadSummary')}</s-button>
-          {setupCopyAvailable && selected.length === 1 && (
-            <s-button onClick={previewSelectedProduct}>{t('products:actions.previewInStore')}</s-button>
-          )}
+          {canPreview && <s-button onClick={previewSelectedProduct}>{t('products:actions.previewInStore')}</s-button>}
           {removable && (
             <s-button tone="critical" onClick={() => setRemoving(removable)}>
               {t('products:removeSetup.action')}

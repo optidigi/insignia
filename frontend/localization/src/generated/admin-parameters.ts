@@ -2642,7 +2642,6 @@ export const adminParameterContracts = {
   'settings:translations.fields.customer_review_methodSizeCustom': {},
   'settings:translations.fields.customer_review_previewDisclaimer': {},
   'settings:translations.fields.customer_review_pricePerItem': {},
-  'settings:translations.fields.customer_review_totalWithOthers': {},
   'settings:translations.fields.customer_review_updated': {},
   'settings:translations.fields.customer_startup_failure': {},
   'settings:translations.fields.customer_startup_loading': {},

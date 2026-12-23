@@ -375,7 +375,9 @@ export default function PlacementImagePicker({
                   />
                 </div>
                 <div class="placement-image-filter">
+                  {/* s-select keeps the text its chosen option had when it was chosen, so new counts need a new element. */}
                   <s-select
+                    key={`${unusedCount}/${images.length}`}
                     label={translateUi('editor:placementImagePicker.filterImages')}
                     labelAccessibilityVisibility="exclusive"
                     name="placement-image-filter"

@@ -215,7 +215,6 @@
     "itemCount_other": "{{formattedCount}} Artikel",
     "designTotals": "Summen je Design",
     "allCustomizedItems": "Alle personalisierten Artikel ({{formattedCount}})",
-    "totalWithOthers": "Mit Ihren anderen personalisierten Artikeln ({{formattedCount}})",
     "cartDesigns": "Designs in Ihrem Warenkorb",
     "currentDesign": "Aktuelles Design",
     "customizedProduct": "Personalisiertes Produkt"

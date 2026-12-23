@@ -1,8 +1,10 @@
 /** The product editor's publish review: what still needs attention, or what goes live. */
+import { useRef } from 'preact/hooks';
 import Dialog from '../methods/method-dialog.tsx';
 import { defaultNamesIn } from '../placement/placement-workflow-model.mts';
 import type { PlacementDialogState } from '../placement/placement-workflow-state.mts';
 import { useAdminLocale } from '../shared/admin-i18n.js';
+import type { ProductEditorAdapter } from './SelectedProductEditor.tsx';
 import { publicationIssueAction, publicationIssueText } from './selected-product-notices.ts';
 import type { PlacementPublicationIssue } from './selected-product-publication.ts';
 
@@ -17,6 +19,7 @@ export default function ProductPublishDialog({
   progressing,
   wait,
   checkingWait,
+  freeTaken,
   onClose,
   onConfirm,
   onReviewIssue,
@@ -39,11 +42,13 @@ export default function ProductPublishDialog({
   wait?: string;
   /** Whether there is such a wait is still being read. */
   checkingWait: boolean;
+  freeTaken: ProductEditorAdapter['freeProductTaken'];
   onClose(): void;
   onConfirm(): void;
   onReviewIssue(issue: PlacementPublicationIssue): void;
 }) {
   const { t: translateUi, formatLocale } = useAdminLocale();
+  const choosing = useRef(false);
   const error = review.error
     ? translateUi(
         review.error === 'pending'
@@ -71,13 +76,17 @@ export default function ProductPublishDialog({
           : translateUi('editor:placementWorkflowPreview.publishHeadings.publishSetup')
       }
       size={!review.issues.length ? 'small-100' : 'base'}
-      onClose={onClose}
+      onClose={() => {
+        onClose();
+        // One dialog after the other: the question whether to choose this product opens once this one has closed.
+        if (choosing.current) freeTaken?.choose?.();
+      }}
       actions={
         review.issues.length ? null : (
           <s-button
             slot="primary-action"
             variant="primary"
-            disabled={busy || pending || checkingWait || !!wait}
+            disabled={busy || pending || checkingWait || !!wait || !!freeTaken}
             loading={busy || pending || checkingWait}
             onClick={onConfirm}
           >
@@ -135,32 +144,59 @@ export default function ProductPublishDialog({
                 })}
               </s-banner>
             )}
-            <s-paragraph>
-              {translateUi(
-                published
-                  ? production
-                    ? 'editor:placementWorkflowPreview.realReplacePublishedQuestion'
-                    : 'editor:placementWorkflowPreview.publishQuestions.replacePublishedPreview'
-                  : production
-                    ? 'editor:placementWorkflowPreview.realPublishQuestion'
-                    : 'editor:placementWorkflowPreview.publishQuestions.publishPreview',
-              )}
-            </s-paragraph>
-            {/* Turning customization on takes the product off sale while its rules are written (publication-flow.md). */}
-            {production && !published && !hiddenInShopify && (
-              <s-paragraph data-unavailable-meanwhile="">
-                {translateUi('editor:placementWorkflowPreview.unavailableMeanwhile')}
-              </s-paragraph>
-            )}
-            {production && !published && (
-              <s-paragraph data-publish-limit="">
-                {translateUi('editor:placementWorkflowPreview.realPublishCustomizedOnly')}{' '}
-                {translateUi(
-                  companyPrices
-                    ? 'editor:placementWorkflowPreview.realPublishCompanyBuyers'
-                    : 'editor:placementWorkflowPreview.realPublishNoCompanyBuyers',
+            {freeTaken ? (
+              <s-banner tone="warning" data-free-taken="">
+                <s-stack gap="small-200">
+                  <s-paragraph>{freeTaken.text}</s-paragraph>
+                  {/* Not the banner's action slot: that row does not wrap on a phone. */}
+                  <s-stack direction="inline" gap="small-200">
+                    {freeTaken.choose && (
+                      <s-button
+                        disabled={freeTaken.checking}
+                        onClick={(event) => {
+                          choosing.current = true;
+                          event.currentTarget.closest('s-modal')?.hideOverlay();
+                        }}
+                      >
+                        {translateUi('editor:placementWorkflowPreview.configRejection.chooseFreeProduct')}
+                      </s-button>
+                    )}
+                    <s-button href="/admin/settings/billing">
+                      {translateUi('products:actions.seePlansInBilling')}
+                    </s-button>
+                  </s-stack>
+                </s-stack>
+              </s-banner>
+            ) : (
+              <>
+                <s-paragraph>
+                  {translateUi(
+                    published
+                      ? production
+                        ? 'editor:placementWorkflowPreview.realReplacePublishedQuestion'
+                        : 'editor:placementWorkflowPreview.publishQuestions.replacePublishedPreview'
+                      : production
+                        ? 'editor:placementWorkflowPreview.realPublishQuestion'
+                        : 'editor:placementWorkflowPreview.publishQuestions.publishPreview',
+                  )}
+                </s-paragraph>
+                {/* Turning customization on takes the product off sale while its rules are written (publication-flow.md). */}
+                {production && !published && !hiddenInShopify && (
+                  <s-paragraph data-unavailable-meanwhile="">
+                    {translateUi('editor:placementWorkflowPreview.unavailableMeanwhile')}
+                  </s-paragraph>
                 )}
-              </s-paragraph>
+                {production && !published && (
+                  <s-paragraph data-publish-limit="">
+                    {translateUi('editor:placementWorkflowPreview.realPublishCustomizedOnly')}{' '}
+                    {translateUi(
+                      companyPrices
+                        ? 'editor:placementWorkflowPreview.realPublishCompanyBuyers'
+                        : 'editor:placementWorkflowPreview.realPublishNoCompanyBuyers',
+                    )}
+                  </s-paragraph>
+                )}
+              </>
             )}
           </>
         )}
@@ -168,7 +204,7 @@ export default function ProductPublishDialog({
           <s-banner tone="info">{translateUi('editor:placementWorkflowPreview.realPublicationProgress')}</s-banner>
         )}
         {error && <s-banner tone={review.error === 'pending' ? 'info' : 'critical'}>{error}</s-banner>}
-        {!review.issues.length && (
+        {!review.issues.length && !freeTaken && (
           <s-text color="subdued">
             {translateUi(
               production

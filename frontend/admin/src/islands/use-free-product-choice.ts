@@ -90,6 +90,8 @@ export function useFreeProductChoice({
      * the last one, which the server compares before it changes anything. */
     refreshing: billing.refreshing,
     liveHolder,
+    /** The store is on Free now and another product holds it, so publishing this one is refused. */
+    heldByOther: slot.currentPlanFree && liveHolder,
     /** This product is the Free product of a store that is on Free now. */
     holdsFree: slot.currentPlanFree && number !== null && expected === number,
     notChosen,

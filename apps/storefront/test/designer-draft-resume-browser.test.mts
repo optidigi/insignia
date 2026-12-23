@@ -683,6 +683,9 @@ test('artwork uploaded and placed before choosing quantities is offered again af
     // The artwork and its placement are back, through the session that owns them.
     await resumed.locator('article.print-card img').first().waitFor();
     assert.equal(await resumed.locator('article.print-card').count(), 1);
+    // Its file name too: this tab kept it, the server never got it.
+    assert.match(await resumed.locator('article.print-card').innerText(), /logo\.png|logo/);
+    assert.doesNotMatch(JSON.stringify([...drafts.values()]), /logo/);
     await resumed.getByRole('button', { name: 'Choose quantities', exact: true }).click();
     assert.equal(
       await resumed.locator('input[inputmode=numeric]:enabled').first().inputValue(),

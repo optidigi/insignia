@@ -132,6 +132,7 @@ test('a published gift card can’t be changed or published, only taken off', { 
   const notice = page.locator('[data-gift-card]');
   await notice.getByText('Shopify doesn’t support customizing gift cards', { exact: false }).waitFor();
   assert.equal(await page.locator('.placement-workflow-content').getAttribute('inert'), '');
+  assert.equal(await page.locator('s-button').filter({ hasText: 'Preview in store' }).count(), 0);
   await notice
     .locator('s-button')
     .filter({ hasText: /^Take off customization$/ })

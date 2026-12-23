@@ -2603,7 +2603,6 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_review_methodSizeCustom': object;
   'settings:translations.fields.customer_review_previewDisclaimer': object;
   'settings:translations.fields.customer_review_pricePerItem': object;
-  'settings:translations.fields.customer_review_totalWithOthers': object;
   'settings:translations.fields.customer_review_updated': object;
   'settings:translations.fields.customer_startup_failure': object;
   'settings:translations.fields.customer_startup_loading': object;
@@ -3010,7 +3009,6 @@ export interface CustomerMessageTable {
   'customer:review.methodSizeCustom': { customPosition: string; methodLabel: string; sizeLabel: string };
   'customer:review.previewDisclaimer': object;
   'customer:review.pricePerItem': object;
-  'customer:review.totalWithOthers': { formattedCount: string };
   'customer:review.updated': object;
   'customer:startup.failure': object;
   'customer:startup.loading': object;

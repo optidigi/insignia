@@ -310,7 +310,9 @@ export default function PlacementVariantPhotoPanel({
                 value={query}
                 onInput={(event) => setQuery(event.currentTarget.value)}
               />
+              {/* s-select keeps the text its chosen option had when it was chosen, so new counts need a new element. */}
               <s-select
+                key={`${missingGroups.length}/${groups.length}`}
                 label={translateUi('editor:variantPanel.showVariantImages')}
                 labelAccessibilityVisibility="exclusive"
                 value={statusFilter}
