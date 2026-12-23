@@ -405,6 +405,13 @@ export function createLeftoverProductFieldsAdapter(config: { transport: Publicat
         query: READ_PRODUCT_FIELDS,
         variables: { after },
       });
+      // Shopify's own fault can arrive as a 200. It says nothing about the cursor, so it must not read as a refusal.
+      const errors = jsonObject(response.body)?.errors;
+      if (
+        Array.isArray(errors) &&
+        errors.some((error) => jsonObject(jsonObject(error)?.extensions)?.code === 'INTERNAL_SERVER_ERROR')
+      )
+        return fail('provider_unavailable');
       const data = unwrap(response);
       const cost = jsonObject(jsonObject(jsonObject(response.body)?.extensions)?.cost);
       const budget = jsonObject(cost?.throttleStatus);

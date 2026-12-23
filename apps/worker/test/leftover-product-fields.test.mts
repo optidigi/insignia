@@ -484,12 +484,24 @@ test(
     await shop.passTime(5 * 60_000);
     assert.equal((await worker.runOnce()).failed, 1);
     assert.equal((await shop.row()).after_cursor, '1');
+    // Shopify itself fails, on this page only.
+    shop.shopify.intercept = (_kind, _land, after) =>
+      after === '1'
+        ? Response.json({ errors: [{ message: 'synthetic', extensions: { code: 'INTERNAL_SERVER_ERROR' } }] })
+        : null;
+    await shop.passTime(5 * 60_000);
+    assert.equal((await worker.runOnce()).failed, 1);
+    assert.equal((await shop.row()).after_cursor, '1');
     // It refuses only the cursor.
     shop.shopify.intercept = (_kind, _land, after) => (after === '1' ? refusal() : null);
     await shop.passTime(5 * 60_000);
     assert.equal((await worker.runOnce()).failed, 1);
     assert.equal((await shop.row()).after_cursor, null);
-    assert.deepEqual(shop.failures, ['product_fields.graphql_error', 'product_fields.graphql_error']);
+    assert.deepEqual(shop.failures, [
+      'product_fields.graphql_error',
+      'product_fields.provider_unavailable',
+      'product_fields.graphql_error',
+    ]);
     shop.shopify.intercept = null;
     await shop.passTime(5 * 60_000);
     assert.deepEqual(await shop.finish(worker), { pages: 3, cleaned: 1, failed: 0 });
