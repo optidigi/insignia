@@ -71,15 +71,6 @@ async function openPublished(
   await f.open();
   return { f, choices, billingReads };
 }
-/** Presses a button that closes the dialog and waits until it has closed. Reopened within about 0.1 s, while it is still
- * closing, it ends up closed: no person is that fast, but a test is. */
-async function closeDialogWith(page: Page, name: 'Use this product' | 'Cancel') {
-  const closed = await dialog(page).evaluateHandle((modal) => ({
-    event: new Promise<void>((resolve) => modal.addEventListener('afterhide', () => resolve(), { once: true })),
-  }));
-  await dialog(page).getByRole('button', { name, exact: true }).click();
-  await closed.evaluate(({ event }) => event);
-}
 /** The editor settled with its Billing read answered. */
 async function settled(page: Page, reads: { count: number }) {
   await page.waitForFunction(() => document.documentElement.dataset.adminReady === 'true');
@@ -127,7 +118,7 @@ test('Free: a published product shows the notice while a live product holds Free
   );
   await chooseButton(f.page).click();
   await dialog(f.page).getByText('customers can’t buy it until you choose it again', { exact: false }).waitFor();
-  await closeDialogWith(f.page, 'Use this product');
+  await dialog(f.page).getByRole('button', { name: 'Use this product', exact: true }).click();
   // The notice explains a refused choice itself: nothing was published, so no publish refusal shows.
   await notice(f.page).getByText('Only the store owner can choose the Free product.', { exact: true }).waitFor();
   assert.equal(await f.page.locator('[data-refusal-notice]').count(), 0);
@@ -253,7 +244,8 @@ test('Free: choosing from the notice, confirmed once, makes this the Free produc
   );
   await chooseButton(f.page).click();
   // Cancelling sends nothing.
-  await closeDialogWith(f.page, 'Cancel');
+  await dialog(f.page).getByRole('button', { name: 'Cancel', exact: true }).click();
+  await dialog(f.page).waitFor({ state: 'hidden' });
   assert.deepEqual(choices, []);
   await chooseButton(f.page).click();
   await dialog(f.page)
@@ -270,7 +262,7 @@ test('Free: choosing from the notice, confirmed once, makes this the Free produc
 
 test('Free: a choice made meanwhile changes nothing and the notice says so', { timeout: 30000 }, async (t) => {
   let free = freePlan({ freeProductId: null });
-  const { f, choices } = await openPublished(
+  const { f, choices, billingReads } = await openPublished(
     t,
     () => free,
     () => {
@@ -280,11 +272,15 @@ test('Free: a choice made meanwhile changes nothing and the notice says so', { t
     },
   );
   await chooseButton(f.page).click();
-  await closeDialogWith(f.page, 'Use this product');
+  const reads = billingReads.count;
+  await dialog(f.page).getByRole('button', { name: 'Use this product', exact: true }).click();
   await f.page
     .getByText('Another product was chosen for Free in the meantime, so nothing was changed.', { exact: false })
     .waitFor();
   assert.deepEqual(choices, [null]);
+  // Billing is read twice after this choice, for the choice and for the product that now reads as Free taken. The button
+  // is disabled during each read, and a press then is lost.
+  while (billingReads.count < reads + 2) await f.page.waitForTimeout(50);
   // The next choice expects the new holder, and the confirmation now says a live product stops.
   await chooseButton(f.page).click();
   await dialog(f.page)
@@ -320,7 +316,7 @@ test('Free: a failed choice can be tried again when Billing cannot be read after
     return route.fulfill({ status: 503, json: { error: 'Unavailable' } });
   });
   await chooseButton(f.page).click();
-  await closeDialogWith(f.page, 'Use this product');
+  await dialog(f.page).getByRole('button', { name: 'Use this product', exact: true }).click();
   await notice(f.page)
     .getByText('Could not select the Free product. Check the current plan and try again.', { exact: true })
     .waitFor();
