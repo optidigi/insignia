@@ -795,7 +795,8 @@ test('the editor asks about the live product whenever the publication is in effe
 test('the editor takes a live product’s customization off and removes its setup; stopping keeps it', {
   timeout: 60_000,
 }, async (t) => {
-  for (const stop of [false, true]) {
+  // Stopped early: the server says that it takes customization off only some reads later.
+  for (const stop of [false, true, 'early']) {
     const f = await fixture(t);
     const sent: string[] = [];
     const answered = Promise.withResolvers<void>();
@@ -816,7 +817,8 @@ test('the editor takes a live product’s customization off and removes its setu
       if (action === 'prepare') return route.fallback();
       sent.push(action);
       if (action === 'remove') return route.fulfill({ json: { removed: true } });
-      asked = true;
+      if (stop === 'early') setTimeout(() => (asked = true), 2_000);
+      else asked = true;
       await answered.promise;
       off = true;
       return route.fulfill({ status: 202, json: { kind: 'accepted', state: 'ACTIVE', revisionId: 'revision-off' } });

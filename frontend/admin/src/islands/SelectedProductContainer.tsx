@@ -766,6 +766,8 @@ function SelectedProductContainer({
           live: !!view.config?.publication.inEffect,
           recheckPublication: () => {
             setRemovalEnded(true);
+            // The server may show only some reads later that it is taking customization off.
+            setFollowUntil(Date.now() + PUBLICATION_FOLLOW_MS);
             requestStatusCheck((count) => count + 1);
           },
           holdsFree: free.holdsFree,
