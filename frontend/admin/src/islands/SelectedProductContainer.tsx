@@ -944,6 +944,8 @@ function SelectedProductContainer({
             free.reset();
             setContinued('no');
             setTakeOff('idle');
+            // Left by a stopped removal: only this publish's own missing answer is followed, without Retry meanwhile.
+            setFollowUntil(0);
             const savedBefore = owned.view()?.config?.draftVersion;
             publishSaved.current = null;
             activity.current++;
