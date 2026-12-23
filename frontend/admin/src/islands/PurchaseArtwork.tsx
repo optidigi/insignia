@@ -628,9 +628,10 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
     artworkUnavailable &&
     (purchase.groups.length === 0 || purchase.artworkState === 'ERASED');
   const shopifyOrderId = purchase?.orderId.match(/^gid:\/\/shopify\/Order\/([1-9][0-9]*)$/)?.[1];
+  const canCommand = purchase?.canUploadArtwork === true && !purchase.ownerActionsUnavailable;
   const canLock =
     !!purchase &&
-    purchase.canUploadArtwork === true &&
+    canCommand &&
     !needsRefresh &&
     purchase.artworkState === 'READY' &&
     !purchase.artworkEvents.some((event) => event.kind === 'LOCK') &&
@@ -639,14 +640,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
     purchase.groups.every((group) => Date.parse(group.payloadExpiresAt) > Date.now()) &&
     artworkStatus(purchase, Date.now()) === 'complete';
   async function command(kind: 'lock' | 'reconcile') {
-    if (
-      !purchase ||
-      busy ||
-      commandRequest.current ||
-      needsRefresh ||
-      purchase.canUploadArtwork !== true ||
-      (kind === 'lock' && !canLock)
-    )
+    if (!purchase || busy || commandRequest.current || needsRefresh || !canCommand || (kind === 'lock' && !canLock))
       return;
     const token = Symbol(kind),
       generation = current.current,
@@ -824,7 +818,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                     {t('orders:purchaseArtwork.commands.refresh')}
                   </s-button>
                   <s-button
-                    disabled={busy || denied || needsRefresh || purchase.canUploadArtwork !== true}
+                    disabled={busy || denied || needsRefresh || !canCommand}
                     onClick={() => void command('reconcile')}
                   >
                     {t('orders:purchaseArtwork.commands.reconcile')}

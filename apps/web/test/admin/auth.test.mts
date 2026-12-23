@@ -244,51 +244,26 @@ test('early authentication rejection emits one bounded stage without downstream 
   }
 });
 
-test('private artwork permissions require the verified online account owner, independently of product scopes', async () => {
-  assert.equal(required(await setup().auth(request)).canReadArtwork, false);
-  assert.equal(required(await setup().auth(request)).canUploadArtwork, false);
-  const owner = required(
-    await setup({ exchangeOnlineGrant: async () => ({ ...grant, accountOwner: true }) }).auth(request),
-  );
-  assert.equal(owner.canReadArtwork, true);
-  assert.equal(owner.canUploadArtwork, true);
-  const reader = required(
-    await setup({
-      exchangeOnlineGrant: async () => ({ ...grant, accountOwner: true, userScopes: ['read_products'] }),
-    }).auth(request),
-  );
-  assert.equal(reader.canReadArtwork, true);
-  assert.equal(reader.canUploadArtwork, false);
-});
-
-test('purchase access requires account owner and read_orders in online app, user and current installation grants', async () => {
-  const allowed = {
-    ...grant,
-    accountOwner: true,
-    appScopes: ['write_products', 'read_orders'],
-    userScopes: ['write_products', 'read_orders'],
-  };
-  const current = { ...installation, grantedScopes: ['write_products', 'read_orders'] };
-  const verified = required(
-    await setup({
-      exchangeOnlineGrant: async () => allowed,
-      readInstallation: async () => current,
-    }).auth(request),
-  );
-  assert.equal(verified.canReadOrders, true);
-  for (const [online, installed] of [
-    [{ ...allowed, accountOwner: false }, current],
-    [{ ...allowed, appScopes: ['write_products'] }, current],
-    [{ ...allowed, userScopes: ['write_products'] }, current],
-    [allowed, { ...current, grantedScopes: ['write_products'] }],
-  ] satisfies [OnlineAdminGrant, AdminInstallation][]) {
+test('order access needs read_orders of the app, the staff member and the installation, for the owner too', async () => {
+  const scopes = ['write_products', 'read_orders'];
+  const allowed = { ...grant, appScopes: scopes, userScopes: scopes };
+  const current = { ...installation, grantedScopes: scopes };
+  const permissions = async (online: OnlineAdminGrant, installed: AdminInstallation = current) => {
     const actor = required(
-      await setup({
-        exchangeOnlineGrant: async () => online,
-        readInstallation: async () => installed,
-      }).auth(request),
+      await setup({ exchangeOnlineGrant: async () => online, readInstallation: async () => installed }).auth(request),
     );
-    assert.equal(actor.canReadOrders, false);
+    return [actor.canReadOrders, actor.canReadArtwork, actor.canUploadArtwork, actor.isAccountOwner];
+  };
+  for (const accountOwner of [true, false]) {
+    assert.deepEqual(await permissions({ ...allowed, accountOwner }), [true, true, true, accountOwner]);
+    for (const userScopes of [['read_products', 'read_orders'], ['read_orders']])
+      assert.deepEqual(await permissions({ ...allowed, accountOwner, userScopes }), [true, true, false, accountOwner]);
+    for (const [online, installed] of [
+      [{ ...allowed, appScopes: ['write_products'] }, current],
+      [{ ...allowed, userScopes: ['write_products'] }, current],
+      [allowed, { ...current, grantedScopes: ['write_products'] }],
+    ] satisfies [OnlineAdminGrant, AdminInstallation][])
+      assert.deepEqual(await permissions({ ...online, accountOwner }, installed), [false, false, false, accountOwner]);
   }
 });
 

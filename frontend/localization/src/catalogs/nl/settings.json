@@ -86,7 +86,7 @@
     "checkoutSetupChecks": "Controles voor checkoutinstellingen",
     "readAccessToCartTransformsAndCheckoutValidationsTheseChecksDoNotChangeYourStore": "Leestoegang tot aanpassingen van de winkelwagen en validaties bij het afrekenen. Deze controles wijzigen niets aan je winkel.",
     "ordersAndArtwork": "Bestellingen en ontwerpen",
-    "requiresTheStoreOwnerSAccountAndShopifyOrderAccess": "Hiervoor heb je het account van de winkeleigenaar en toegang tot bestellingen in Shopify nodig.",
+    "requiresShopifyOrderAccess": "Hiervoor heb je toegang tot bestellingen in Shopify nodig.",
     "theStoreOwnerCanReviewInsigniaSOrderPermissionsInShopify": "De winkeleigenaar kan de machtigingen van Insignia voor bestellingen in Shopify controleren.",
     "allowSetupChecks": "Controles voor instellingen toestaan",
     "allowProductSetup": "Productconfiguratie toestaan",

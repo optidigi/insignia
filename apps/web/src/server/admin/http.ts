@@ -317,7 +317,8 @@ export async function readWithCurrentGrant<T>(
   if (!refreshed) throw new AdminOnlineIdentityError('ONLINE_EXCHANGE_REFRESH_REQUIRED');
   if (
     !validActor(refreshed, Date.now()) ||
-    !refreshed.canRead ||
+    (actor.canRead && !refreshed.canRead) ||
+    (actor.canReadOrders && !refreshed.canReadOrders) ||
     refreshed.shop !== actor.shop ||
     refreshed.shopId !== actor.shopId ||
     refreshed.tenantShopId !== actor.tenantShopId ||
@@ -674,7 +675,7 @@ async function handleAuthenticatedAdminRequest(
         return adminJson(422, { error: 'Invalid Free product choice' });
       const fresh = await authenticateAdmin(request, services, failureRoute, { fresh: true });
       if (fresh instanceof Response) return fresh;
-      if (fresh.tenantShopId !== actor.tenantShopId || fresh.staffId !== actor.staffId || !fresh.canReadOrders)
+      if (fresh.tenantShopId !== actor.tenantShopId || fresh.staffId !== actor.staffId || !fresh.isAccountOwner)
         return adminJson(403, { error: 'Store owner access required', code: 'STORE_OWNER_REQUIRED' });
       const result = await services.configs.chooseFreeProduct?.(fresh, route.productId, body.expectedProductId);
       if (result === 'selected') return adminJson(200, { selected: true });

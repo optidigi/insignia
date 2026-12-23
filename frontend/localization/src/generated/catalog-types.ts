@@ -2275,7 +2275,7 @@ export interface AdminMessageTable {
   'settings:readinessPermissions.permissionNeeded': object;
   'settings:readinessPermissions.productPermissionSummary': { productEditing: string; publicationSettings: string };
   'settings:readinessPermissions.readAccessToCartTransformsAndCheckoutValidationsTheseChecksDoNotChangeYourStore': object;
-  'settings:readinessPermissions.requiresTheStoreOwnerSAccountAndShopifyOrderAccess': object;
+  'settings:readinessPermissions.requiresShopifyOrderAccess': object;
   'settings:readinessPermissions.staffWrite': object;
   'settings:readinessPermissions.theStoreOwnerCanReviewInsigniaSOrderPermissionsInShopify': object;
   'settings:readinessPermissions.unavailable': object;

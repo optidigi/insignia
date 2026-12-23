@@ -86,7 +86,7 @@
     "checkoutSetupChecks": "Checkout setup checks",
     "readAccessToCartTransformsAndCheckoutValidationsTheseChecksDoNotChangeYourStore": "Read access to cart transforms and checkout validations. These checks do not change your store.",
     "ordersAndArtwork": "Orders and artwork",
-    "requiresTheStoreOwnerSAccountAndShopifyOrderAccess": "Requires the store owner’s account and Shopify order access.",
+    "requiresShopifyOrderAccess": "Requires access to orders in Shopify.",
     "theStoreOwnerCanReviewInsigniaSOrderPermissionsInShopify": "The store owner can review Insignia’s order permissions in Shopify.",
     "allowSetupChecks": "Allow setup checks",
     "allowProductSetup": "Allow product setup",

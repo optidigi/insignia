@@ -2313,7 +2313,7 @@ export const adminParameterContracts = {
   'settings:readinessPermissions.permissionNeeded': {},
   'settings:readinessPermissions.productPermissionSummary': { productEditing: 'string', publicationSettings: 'string' },
   'settings:readinessPermissions.readAccessToCartTransformsAndCheckoutValidationsTheseChecksDoNotChangeYourStore': {},
-  'settings:readinessPermissions.requiresTheStoreOwnerSAccountAndShopifyOrderAccess': {},
+  'settings:readinessPermissions.requiresShopifyOrderAccess': {},
   'settings:readinessPermissions.staffWrite': {},
   'settings:readinessPermissions.theStoreOwnerCanReviewInsigniaSOrderPermissionsInShopify': {},
   'settings:readinessPermissions.unavailable': {},

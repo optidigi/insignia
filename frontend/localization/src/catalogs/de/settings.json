@@ -86,7 +86,7 @@
     "checkoutSetupChecks": "Prüfungen zur Checkout-Einrichtung",
     "readAccessToCartTransformsAndCheckoutValidationsTheseChecksDoNotChangeYourStore": "Lesezugriff auf Warenkorbumwandlungen und Checkout-Validierungen. Diese Prüfungen ändern nichts an Ihrem Shop.",
     "ordersAndArtwork": "Bestellungen und Motive",
-    "requiresTheStoreOwnerSAccountAndShopifyOrderAccess": "Erfordert das Konto der Shop-Inhaberin oder des Shop-Inhabers und Zugriff auf Bestellungen in Shopify.",
+    "requiresShopifyOrderAccess": "Erfordert Zugriff auf Bestellungen in Shopify.",
     "theStoreOwnerCanReviewInsigniaSOrderPermissionsInShopify": "Die Shop-Inhaberin oder der Shop-Inhaber kann die Bestellberechtigungen von Insignia in Shopify prüfen.",
     "allowSetupChecks": "Einrichtungsprüfungen zulassen",
     "allowProductSetup": "Produkteinrichtung zulassen",

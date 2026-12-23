@@ -121,11 +121,8 @@ async function respondArtwork(
     if (route.audience === 'merchant') {
       if (!/^Bearer [^\s]{1,8192}$/.test(request.headers.get('Authorization') ?? ''))
         return adminJson(401, { error: 'Authentication required' });
-      // Artwork writes and downloads are staff-sensitive: fresh online exchange.
-      const actor = await services.authenticate(
-        request,
-        write || route.kind === 'download' ? { fresh: true } : undefined,
-      );
+      // Artwork writes, previews and downloads are staff-sensitive: fresh online exchange.
+      const actor = await services.authenticate(request, route.kind === 'status' ? undefined : { fresh: true });
       if (!validActor(actor, Date.now())) return adminJson(401, { error: 'Authentication required' });
       if (actor.canReadArtwork !== true || (write && actor.canUploadArtwork !== true))
         return adminJson(403, { error: 'Artwork permission required' });
