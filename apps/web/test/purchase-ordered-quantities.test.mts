@@ -11,6 +11,7 @@ import {
   type PublishedConfig,
   priceProposal,
 } from '@insignia/domain';
+import { handlePurchaseRequest } from '../src/server/purchase/http.ts';
 import { createPurchaseServices } from '../src/server/purchase/service.ts';
 import { actorFixture, coreFixture, purchaseRecord, required } from './http-fixtures.mts';
 
@@ -461,6 +462,182 @@ test('the orders list counts refunds as the order page does, and an order that n
   const { items } = await services.list(actor, { limit: 10, before: null });
   assert.equal(items.length, 1);
   assert.equal(counted(items), true);
+});
+
+/** A shirt in 12 colours and 8 sizes, with a photo and a position of its own per colour, as the editor publishes it. */
+function shirtWith96Variants() {
+  const option = 'gid://shopify/ProductOption/1';
+  const colors = Array.from({ length: 12 }, (_, color) => `Colour ${color}`);
+  const rect = { centerX: 0.5123456789012345, centerY: 0.4123456789012345, width: 0.2123456789012345, height: 0.2 };
+  const photo = (id: string) => ({
+    id,
+    url: `https://cdn.shopify.com/s/files/1/0912/3456/7890/files/organic-cotton-shirt-front-view-${id}.jpg?v=1766480000`,
+    width: 2048,
+    height: 2048,
+    alt: `Organic cotton shirt, front view, ${id}`,
+  });
+  const variants = colors.flatMap((color, index) =>
+    Array.from({ length: 8 }, (_, size) => ({ id: `512345678901${10 + index * 8 + size}`, color, index })),
+  );
+  const image = (id: string) => ({ revisionId: id, width: 2048, height: 2048 });
+  const placement = (id: string) => ({ id, rect });
+  const overrides = variants.map(({ id, index }) => ({
+    variantId: `variant_${id}`,
+    rect: { ...rect, centerX: rect.centerX + index / 1000 },
+  }));
+  return {
+    ordered: [required(variants[0]).id, required(variants[95]).id] as const,
+    geometry: {
+      version: 'm5-geometry-v1',
+      views: [
+        {
+          id: 'front-view',
+          image: image('shared'),
+          variantImages: variants.map(({ id, index }) => ({
+            variantId: `variant_${id}`,
+            image: image(`photo_${index}`),
+          })),
+          placements: ['front', 'back'].map((id) => ({ ...placement(id), variantOverrides: overrides })),
+        },
+      ],
+      steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 100, height: 100 } }],
+    },
+    presentation: {
+      version: 'm5-presentation-v1',
+      labels: {
+        methods: { embroidery: 'Embroidery' },
+        placements: { front: 'Front', back: 'Back' },
+        steps: { small: 'Small' },
+        views: { 'front-view': 'Front view' },
+      },
+      selectedSetup: {
+        version: 'selected-product-setup-v1',
+        methodBindings: {},
+        product: {
+          id: 'gid://shopify/Product/9123456789012',
+          title: 'Organic shirt',
+          images: ['shared', ...colors.map((_, index) => `photo_${index}`)].map(photo),
+          methods: [],
+          views: [
+            {
+              id: 'front-view',
+              name: 'Front view',
+              imageUrl: photo('shared').url,
+              imageWidth: 2048,
+              imageHeight: 2048,
+              placements: [],
+            },
+          ],
+          variantPhotos: {
+            options: [{ id: option, name: 'Colour', values: colors.map((id) => ({ id, label: id })) }],
+            variants: variants.map(({ id, color }) => ({
+              id: `gid://shopify/ProductVariant/${id}`,
+              label: color,
+              optionValues: { [option]: color },
+            })),
+            groupingOptionIds: [option],
+            assignments: colors.map((color, index) => ({
+              groupKey: JSON.stringify([[option, color]]),
+              viewId: 'front-view',
+              imageId: `photo_${index}`,
+            })),
+          },
+        },
+      },
+    },
+  };
+}
+
+test('an order carries only the photos and positions of its own variants, so a full page of orders for a product with 96 variants is answered', async () => {
+  const shirt = shirtWith96Variants();
+  const source = pricedBinding();
+  const [first, last] = shirt.ordered;
+  // The order holds the first and the last variant of the shirt.
+  const [group] = source.request.groups;
+  const ordered = binding(source, []);
+  const payload = required(ordered.designPayload);
+  const record = purchaseRecord({
+    shopId: 'shop',
+    currency: 'EUR',
+    bindings: [
+      {
+        ...ordered,
+        economics: null,
+        designPayload: {
+          ...payload,
+          request: {
+            ...source.request,
+            groups: [
+              {
+                group: {
+                  ...required(group).group,
+                  variants: [
+                    { variantId: first, quantity: 3 },
+                    { variantId: last, quantity: 1 },
+                  ],
+                },
+              },
+            ],
+          },
+          revisions: [
+            {
+              revisionId: required(group).group.configRevisionId,
+              published: null,
+              geometry: shirt.geometry,
+              presentation: shirt.presentation,
+            },
+          ],
+        },
+      },
+    ],
+  });
+  const services = createPurchaseServices({
+    core: coreFixture({
+      purchases: {
+        get: async () => record,
+        getAuthorizedArtwork: async () => null,
+        listPage: async () => ({ purchases: Array.from({ length: 20 }, () => record), nextCursor: null }),
+        firstOrderReadPending: async () => false,
+        getAuthorizedArtworkExpirations: async () => new Map(),
+      },
+    }),
+    appOrigin: 'https://insignia.example',
+    authenticate: async () => actor,
+    previewImages: async (_scope, { geometry }) =>
+      Object.fromEntries(
+        geometry.views
+          .flatMap((view) => [required(view.image), ...view.variantImages.map(({ image }) => image)])
+          .map(({ revisionId }) => [revisionId, `https://photos.example/${revisionId}.png?${'signature'.repeat(45)}`]),
+      ),
+  });
+
+  const response = await handlePurchaseRequest(
+    new Request('https://insignia.example/api/purchases/v1?limit=20', { headers: { Authorization: 'Bearer token' } }),
+    services,
+  );
+  assert.equal(response.status, 200, 'The page of orders is answered');
+
+  const design = required(required(await services.get(actor, record.purchaseId)).groups[0]);
+  const [view] = (design.geometry as typeof shirt.geometry).views;
+  assert.deepEqual(
+    required(view).variantImages.map(({ variantId, image }) => [variantId, image.revisionId]),
+    [
+      [first, 'photo_0'],
+      [last, 'photo_11'],
+    ],
+  );
+  for (const placement of required(view).placements)
+    assert.deepEqual(
+      placement.variantOverrides.map(({ variantId, rect }) => [variantId, rect.centerX]),
+      [
+        [first, 0.5123456789012345],
+        [last, 0.5123456789012345 + 11 / 1000],
+      ],
+    );
+  assert.deepEqual(Object.keys(design.imageUrls).sort(), ['photo_0', 'photo_11', 'shared']);
+  // The labels, and the title Home names the order by.
+  assert.deepEqual(design.presentation?.labels, shirt.presentation.labels);
+  assert.equal(design.presentation?.selectedSetup?.product.title, 'Organic shirt');
 });
 
 test('unverifiable line mapping keeps the accepted vectors rather than inventing a production quantity', async () => {

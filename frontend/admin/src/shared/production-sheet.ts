@@ -192,7 +192,7 @@ export function productionOrderWarnings(purchase: PurchaseView, archive = false)
           } satisfies ProductionWarning,
         ]
       : []),
-    ...(!purchase.firstPaidAt || !(purchase.refunds.length > 0 ? refundsClear : purchase.financialStatus === 'PAID')
+    ...(!(purchase.refunds.length > 0 ? purchase.firstPaidAt && refundsClear : purchase.financialStatus === 'PAID')
       ? [
           {
             code: 'paymentReview',

@@ -48,62 +48,18 @@ function validTime(value: string): number {
   if (!Number.isFinite(result)) fail('INVALID_PROVIDER_TIME');
   return result;
 }
-function amount(value: string): bigint {
-  if (!/^(0|[1-9][0-9]*)$/.test(value) || value.length > 20) fail('INVALID_PROVIDER_MONEY');
-  return BigInt(value);
-}
 /**
- * How long before the order's `createdAt` a payment may be stamped. Shopify processes a checkout's
- * payment (authorization/sale) before it creates the order, so `processedAt` is normally a few
- * seconds earlier; redirect and 3-D Secure gateways can take minutes. An hour bounds that while still
- * rejecting stale or foreign transactions. Refunds stay strict: a refund cannot precede its order.
+ * When Shopify's `PAID` order was paid, or null for every other status: refund statuses compare with what was paid, not
+ * with the order total. Shopify's status decides; its payments only date it, between the order's creation and this read.
  */
-export const PAYMENT_BEFORE_ORDER_TOLERANCE_MS = 60 * 60 * 1000;
-/**
- * First full chronological settlement. Later refunds preserve that fact; no usage dispatch. A payment
- * processed just before the order existed counts from the order's creation: the recorded time never
- * precedes `createdAt`.
- */
-export function firstFullyPaid(order: VerifiedOrder): string | null {
-  const seen = new Set<string>();
-  const payments = order.transactions.filter(
-    (transaction) =>
-      transaction.status === 'SUCCESS' &&
-      (transaction.kind === 'SALE' || transaction.kind === 'CAPTURE' || transaction.kind === 'REFUND'),
-  );
-  if (payments.some((transaction) => transaction.occurredAt === null)) fail('PAYMENT_TIME_UNAVAILABLE');
-  let settled = 0n;
-  let firstPaidAt: string | null = null;
-  const target = amount(order.totalPriceMinor);
-  for (const transaction of [...payments].sort(
-    (a, b) => validTime(a.occurredAt!) - validTime(b.occurredAt!) || a.transactionId.localeCompare(b.transactionId),
-  )) {
-    if (
-      firstPaidAt === null &&
-      payments.some(
-        (other) =>
-          other !== transaction &&
-          validTime(other.occurredAt!) === validTime(transaction.occurredAt!) &&
-          (other.kind === 'REFUND') !== (transaction.kind === 'REFUND'),
-      )
-    )
-      fail('PAYMENT_SEQUENCE_AMBIGUOUS');
-    if (!transaction.transactionId || seen.has(transaction.transactionId) || transaction.currency !== order.currency)
-      fail('INVALID_PAYMENT_FACT');
-    seen.add(transaction.transactionId);
-    const created = validTime(order.createdAt);
-    const occurred = validTime(transaction.occurredAt!);
-    if (
-      occurred < created - (transaction.kind === 'REFUND' ? 0 : PAYMENT_BEFORE_ORDER_TOLERANCE_MS) ||
-      occurred > validTime(order.observedAt)
-    )
-      fail('INVALID_PAYMENT_TIME');
-    settled += (transaction.kind === 'REFUND' ? -1n : 1n) * amount(transaction.amountMinor);
-    if (settled < 0n) fail('PAYMENT_HISTORY_INCOMPLETE');
-    if (firstPaidAt === null && transaction.kind !== 'REFUND' && settled >= target)
-      firstPaidAt = occurred < created ? order.createdAt : transaction.occurredAt;
-  }
-  return firstPaidAt;
+export function firstPaidTime(order: VerifiedOrder): string | null {
+  if (order.financialStatus !== 'PAID') return null;
+  const payments = order.transactions
+    .filter(({ status, kind }) => status === 'SUCCESS' && (kind === 'SALE' || kind === 'CAPTURE'))
+    .map(({ occurredAt }) => Date.parse(occurredAt ?? ''))
+    .filter(Number.isFinite);
+  const paidAt = Math.min(Math.max(...payments), Date.parse(order.observedAt));
+  return paidAt > Date.parse(order.createdAt) ? new Date(paidAt).toISOString() : order.createdAt;
 }
 /**
  * Shopify's own Draft Orders app made this order from a draft: the merchant's staff approved it, or the customer paid the
@@ -501,12 +457,5 @@ export async function reconcilePurchase(
     bindings.length = 0;
     exception = error instanceof Error ? error.message : 'PURCHASE_BINDING_FAILED';
   }
-  let firstPaidAt: string | null = null;
-  let paymentException: string | null = null;
-  try {
-    firstPaidAt = order.edited ? null : firstFullyPaid(order);
-  } catch (error) {
-    paymentException = error instanceof Error ? error.message : 'PAYMENT_FACT_UNVERIFIED';
-  }
-  return ports.store.reconcile({ order, bindings, exception, paymentException, firstPaidAt });
+  return ports.store.reconcile({ order, bindings, exception, firstPaidAt: order.edited ? null : firstPaidTime(order) });
 }
