@@ -1572,7 +1572,6 @@ export const adminParameterContracts = {
   'home:guidance.observedNote': {},
   'home:guidance.product.addDescription': {},
   'home:guidance.product.addTitle': {},
-  'home:guidance.product.configure': {},
   'home:guidance.product.continue': {},
   'home:guidance.product.finishDescription': {},
   'home:guidance.product.finishTitle': {},

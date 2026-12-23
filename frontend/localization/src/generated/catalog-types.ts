@@ -1537,7 +1537,6 @@ export interface AdminMessageTable {
   'home:guidance.observedNote': object;
   'home:guidance.product.addDescription': object;
   'home:guidance.product.addTitle': object;
-  'home:guidance.product.configure': object;
   'home:guidance.product.continue': object;
   'home:guidance.product.finishDescription': object;
   'home:guidance.product.finishTitle': object;

@@ -139,7 +139,6 @@
       "addDescription": "Créez un produit dans Shopify, puis choisissez où vos clients pourront ajouter un visuel.",
       "finishTitle": "Terminer la configuration du produit",
       "finishDescription": "Configurez les zones de personnalisation, les options et les prix, puis publiez le produit.",
-      "configure": "Configurer le produit",
       "continue": "Continuer la configuration",
       "view": "Afficher les produits"
     },

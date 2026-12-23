@@ -86,6 +86,14 @@ const statistics = {
   series: [],
 };
 
+type PickerDouble = {
+  pickerCalls: unknown[];
+  answerPicker(selection?: { id: string }[] | 'fails'): void;
+};
+const answerPicker = (page: Page, selection?: { id: string }[] | 'fails') =>
+  page.evaluate((value) => (window as unknown as PickerDouble).answerPicker(value), selection);
+const pickerCalls = (page: Page) => page.evaluate(() => (window as unknown as PickerDouble).pickerCalls);
+
 async function openMerchantPage(
   t: Parameters<typeof browserFixture>[0],
   path: string,
@@ -98,6 +106,12 @@ async function openMerchantPage(
     setupStatusHangs?: boolean;
     /** The product list answers 503, or never; `catalog-fails` is a 503 for the store's whole catalog only. */
     products?: 'fail' | 'hang' | 'catalog-fails';
+    /** The store's catalog is empty. */
+    noProducts?: true;
+    /** App Bridge has a resource picker: a test double that records its calls and waits for `answerPicker`. */
+    picker?: true;
+    /** The merchant put the setup guide away earlier. */
+    guideDismissed?: true;
     /** Receives the body of every saved guidance command. */
     saves?: unknown[];
     acknowledged?: GuideStep[];
@@ -131,10 +145,12 @@ async function openMerchantPage(
   page.on('pageerror', (error) => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, [], 'Merchant page must not throw unhandled browser errors'));
   await page.addInitScript(
-    ({ read, locale, regional }) => {
+    ({ read, locale, regional, picker }) => {
       // Record top-level navigations instead of leaving the synthetic admin.
       const opened: [string, string][] = [];
       Object.assign(window, { openedForTest: opened });
+      const host = window as unknown as PickerDouble;
+      host.pickerCalls = [];
       window.open = (url, target) => {
         opened.push([String(url), String(target)]);
         return null;
@@ -157,6 +173,17 @@ async function openMerchantPage(
             }
           : {}),
         idToken: async () => 'synthetic-home-guide',
+        ...(picker
+          ? {
+              resourcePicker: (options: unknown) => {
+                host.pickerCalls.push(options);
+                return new Promise((resolve, reject) => {
+                  host.answerPicker = (selection) =>
+                    selection === 'fails' ? reject(new Error('No picker')) : resolve(selection);
+                });
+              },
+            }
+          : {}),
         app: {
           extensions: async () => {
             if (read === 'reject') throw new Error('Synthetic App Bridge failure');
@@ -165,7 +192,7 @@ async function openMerchantPage(
         },
       };
     },
-    { read: embedRead[scenario.embed], locale: scenario.locale, regional: scenario.regional },
+    { read: embedRead[scenario.embed], locale: scenario.locale, regional: scenario.regional, picker: scenario.picker },
   );
   await page.route('**/*', (route) =>
     new URL(route.request().url()).origin === server.base ? route.continue() : route.abort('blockedbyclient'),
@@ -174,7 +201,7 @@ async function openMerchantPage(
   await routePolaris(page, source);
   await page.route('https://cdn.shopify.com/shopifycloud/app-bridge.js', (route) => route.fulfill({ body: '' }));
   await page.route('https://cdn.shopify.com/static/fonts/**', (route) => route.fulfill({ body: '' }));
-  let guidance = { dismissed: false, completedSteps: scenario.acknowledged ?? [] };
+  let guidance = { dismissed: scenario.guideDismissed ?? false, completedSteps: scenario.acknowledged ?? [] };
   let guidanceVersion = 0;
   let unavailable = scenario.preferencesUnavailable ?? 0;
   await page.route('**/api/admin/preferences', (route) => {
@@ -203,8 +230,9 @@ async function openMerchantPage(
     const drafts = new URL(route.request().url()).searchParams.get('configuration') === 'draft';
     if (!drafts && scenario.products === 'catalog-fails')
       return route.fulfill({ status: 503, json: { error: 'Products unavailable' } });
+    const listed = !scenario.noProducts && (!drafts || state === 'draft');
     return route.fulfill({
-      json: { products: !drafts || state === 'draft' ? [product(state)] : [], nextCursor: null },
+      json: { products: listed ? [product(state)] : [], nextCursor: null },
     });
   });
   // Publication comes from Insignia's database, not from paging the Shopify catalog.
@@ -956,4 +984,151 @@ test('Home and Settings end with Help: support by email and the privacy policy a
     ['Voorwaarden', 'https://insigniacustomizer.com/nl/voorwaarden', '_blank'],
   ]);
   await settings.close();
+});
+
+const configureButton = (page: Page) => page.getByRole('button', { name: 'Configure product', exact: true });
+const picked = [{ id: 'gid://shopify/Product/111' }];
+const editorOpened = (page: Page) => page.waitForURL((url) => url.pathname === '/admin/products/111/config');
+
+test('the setup guide opens Shopify’s product picker with one press, and the chosen product’s editor', {
+  timeout: 30000,
+}, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'available',
+    picker: true,
+    viewport: { width: 390, height: 844 },
+  });
+  const configure = configureButton(page);
+  await configure.waitFor();
+  assert.equal(await configure.count(), 1);
+  const home = page.url();
+  // A second press while the picker is open does not open another one; cancelling leaves everything as it was.
+  await configure.focus();
+  await page.keyboard.press('Enter');
+  await page.locator('s-button[loading]', { hasText: 'Configure product' }).dispatchEvent('click');
+  assert.deepEqual(await pickerCalls(page), [
+    {
+      type: 'product',
+      action: 'select',
+      multiple: false,
+      filter: { variants: false, hidden: true, archived: false, query: 'gift_card:false' },
+    },
+  ]);
+  await answerPicker(page);
+  await page.waitForFunction(() => document.activeElement?.localName === 's-button');
+  assert.equal(page.url(), home);
+
+  // From the keyboard again: the button kept the focus.
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => (window as unknown as PickerDouble).pickerCalls.length === 2);
+  await answerPicker(page, 'fails');
+  await page.locator('s-banner[tone="warning"]', { hasText: 'The product could not be selected' }).waitFor();
+
+  // A 204 answer leaves the browser here, as a page that Back restores.
+  const editor = '**/admin/products/111/config*';
+  await page.route(editor, (route) => route.fulfill({ status: 204 }));
+  const leaving = page.waitForRequest(editor);
+  await configure.click();
+  await answerPicker(page, picked);
+  await leaving;
+  const busy = page.locator('s-button[loading]', { hasText: 'Configure product' });
+  await busy.waitFor();
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await busy.waitFor({ state: 'detached' });
+  await page.unroute(editor);
+  await configure.click();
+  await answerPicker(page, picked);
+  await editorOpened(page);
+});
+
+test('the cards for a store without a set-up product or without orders open the picker too', {
+  timeout: 30000,
+}, async (t) => {
+  for (const [state, heading] of [
+    ['not_configured', 'Make a product customizable'],
+    ['published', 'No customized orders yet'],
+  ] as const) {
+    const page = await openMerchantPage(t, '/admin/home', {
+      embed: 'active',
+      product: state,
+      picker: true,
+      guideDismissed: true,
+    });
+    await page.getByRole('heading', { name: heading }).waitFor();
+    assert.equal(await configureButton(page).count(), 1, state);
+    await configureButton(page).click();
+    await answerPicker(page, picked);
+    await editorOpened(page);
+  }
+});
+
+test('Home of a store with orders has no Configure product button, also without its guide', {
+  timeout: 30000,
+}, async (t) => {
+  for (const guideDismissed of [undefined, true] as const)
+    for (const viewport of [
+      { width: 1280, height: 900 },
+      { width: 390, height: 844 },
+    ]) {
+      const page = await openMerchantPage(t, '/admin/home', {
+        embed: 'active',
+        product: 'published',
+        orders: 'test-only',
+        picker: true,
+        viewport,
+        ...(guideDismissed && { guideDismissed }),
+      });
+      await page.getByText('#1001', { exact: true }).waitFor();
+      if (guideDismissed) await page.locator('s-button[slot="secondary-actions"]').waitFor({ state: 'attached' });
+      else await page.getByText('3 of 3 complete', { exact: true }).waitFor();
+      assert.equal(await page.locator('s-button[slot="primary-action"]').count(), 0);
+      assert.equal(await configureButton(page).count(), 0);
+    }
+});
+
+test('without a plan, a picker or a product Home keeps its other ways on', { timeout: 30000 }, async (t) => {
+  const first = { embed: 'available', product: 'not_configured' } as const;
+  const noPlan = await openMerchantPage(t, '/admin/home', {
+    ...first,
+    picker: true,
+    billing: { newActionsAllowed: false },
+  });
+  await noPlan.locator('s-button[href^="/admin/products"]', { hasText: 'View products' }).first().waitFor();
+  assert.equal(await configureButton(noPlan).count(), 0);
+
+  const noPicker = await openMerchantPage(t, '/admin/home', first);
+  await noPicker.locator('s-button[href^="/admin/products"]', { hasText: 'Configure product' }).waitFor();
+
+  const empty = await openMerchantPage(t, '/admin/home', { ...first, picker: true, noProducts: true });
+  await empty.locator('s-button', { hasText: 'Add product' }).waitFor();
+  assert.equal(await configureButton(empty).count(), 0);
+});
+
+test('the guide’s picker button and its failure fit a phone in every language', { timeout: 30000 }, async (t) => {
+  await Promise.all(
+    (
+      [
+        ['en', 'Configure product'],
+        ['nl', 'Product configureren'],
+        ['de', 'Produkt konfigurieren'],
+        ['fr', 'Configurer le produit'],
+        ['es', 'Configurar producto'],
+        ['it', 'Configura il prodotto'],
+      ] as const
+    ).map(async ([locale, label]) => {
+      const page = await openMerchantPage(t, '/admin/home', {
+        embed: 'available',
+        picker: true,
+        locale,
+        viewport: { width: 390, height: 844 },
+      });
+      // In Dutch the step's own title reads the same.
+      await page.locator('s-button', { hasText: label }).getByRole('button').click();
+      await answerPicker(page, 'fails');
+      const notice = page.locator('s-banner[tone="warning"]');
+      await notice.waitFor();
+      assert.doesNotMatch(await notice.innerText(), /selectionFailed/, locale);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), locale);
+    }),
+  );
 });

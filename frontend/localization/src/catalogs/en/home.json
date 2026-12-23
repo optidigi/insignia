@@ -138,7 +138,6 @@
       "addDescription": "Create a product in Shopify, then choose where customers can add artwork.",
       "finishTitle": "Finish product setup",
       "finishDescription": "Set artwork areas, decoration options and prices, then publish.",
-      "configure": "Configure product",
       "continue": "Continue setup",
       "view": "View products"
     },
