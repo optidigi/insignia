@@ -2095,7 +2095,7 @@ for (const engine of [chromium, firefox])
           } else {
             await ui
               .getByRole('alert')
-              .getByText('This image was rejected. Choose a supported static image.', { exact: true })
+              .getByText("We can't use this file. Save it as a PNG and try again.", { exact: true })
               .waitFor();
             assert.equal(await ui.getByRole('button', { name: 'progress.png Change', exact: true }).count(), 0);
             assert.equal(await ui.getByRole('button', { name: 'Choose another file', exact: true }).isEnabled(), true);
@@ -2155,7 +2155,7 @@ test('#349, #445: four rejected uploads, then a valid PNG is checked and applied
     for (const [file, message] of [
       [
         { name: 'corrupt.png', mimeType: 'image/png', buffer: Buffer.from('not a png') },
-        'This image was rejected. Choose a supported static image.',
+        "We can't use this file. Save it as a PNG and try again.",
       ],
       [
         { name: 'huge-noise.png', mimeType: 'image/png', buffer: Buffer.alloc(5 * 1024 * 1024 + 1) },

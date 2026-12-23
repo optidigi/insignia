@@ -599,7 +599,7 @@
       "customer_artwork_uploadFailed": "Upload mislukt. Kies het bestand opnieuw.",
       "customer_artwork_processingFailed": "Het bestand kon niet worden gecontroleerd. Probeer opnieuw.",
       "customer_artwork_processingTimeout": "Het controleren duurt langer dan verwacht. Probeer opnieuw.",
-      "customer_artwork_inspectionRejected": "Deze afbeelding is afgewezen. Kies een ondersteunde statische afbeelding.",
+      "customer_artwork_inspectionRejected": "We kunnen dit bestand niet gebruiken. Sla het op als PNG en probeer het opnieuw.",
       "customer_artwork_dimensionsTooLarge": "Afbeelding is te groot",
       "customer_artwork_tooLargeToProcess": "Afbeelding is te groot om te controleren",
       "customer_artwork_artworkExpired": "Dit bestand is verlopen. Upload het opnieuw.",

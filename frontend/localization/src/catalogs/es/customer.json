@@ -90,7 +90,7 @@
     "uploadFailed": "La carga ha fallado. Inténtalo de nuevo o elige otro archivo.",
     "processingFailed": "No se pudo comprobar el archivo. Inténtalo de nuevo.",
     "processingTimeout": "La comprobación está tardando más de lo esperado. Inténtalo de nuevo.",
-    "inspectionRejected": "Esta imagen fue rechazada. Elige una imagen estática compatible.",
+    "inspectionRejected": "No podemos usar este archivo. Guárdalo como PNG e inténtalo de nuevo.",
     "dimensionsTooLarge": "Esta imagen es demasiado grande (máximo {{maxEdgePx}} px por lado y {{maxMegapixels}} megapíxeles). Redimensiónala e inténtalo de nuevo.",
     "tooLargeToProcess": "Esta imagen es demasiado grande para comprobarla. Redimensiónala e inténtalo de nuevo.",
     "artworkExpired": "Este archivo ha caducado. Súbelo de nuevo.",
