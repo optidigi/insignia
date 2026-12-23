@@ -6,7 +6,7 @@ For current work use [delivery state](../delivery/state.md), the [operating mode
 
 | Looking for | File |
 | --- | --- |
-| Releases, deployments, owner decisions and measurements by date | [10–13 November](delivery-2026-11-10-to-2026-11-13.md) · [12 November – 11 December](delivery-2026-11-12-to-2026-12-09.md) · [12–14 December](delivery-2026-12-12-to-2026-12-14.md) · [15 December](delivery-2026-12-15.md) · [16 December](delivery-2026-12-16.md) · [19 December](delivery-2026-12-19.md) · [20 December](delivery-2026-12-20.md) · [21 December](delivery-2026-12-21.md) · [22 and 23 December](delivery-2026-12-22.md) |
+| Releases, deployments, owner decisions and measurements by date | [10–13 November](delivery-2026-11-10-to-2026-11-13.md) · [12 November – 11 December](delivery-2026-11-12-to-2026-12-09.md) · [12–14 December](delivery-2026-12-12-to-2026-12-14.md) · [15 December](delivery-2026-12-15.md) · [16 December](delivery-2026-12-16.md) · [19 December](delivery-2026-12-19.md) · [20 December](delivery-2026-12-20.md) · [21 December](delivery-2026-12-21.md) · [22 and 23 December](delivery-2026-12-22.md) · [23 December, production release](delivery-2026-12-23.md) |
 | The development deployment before production | [Rewrite-dev through 15 November](rewrite-dev-through-2026-11-15.md) |
 | What an applied migration did, its rollout steps and read-back values | [Applied runbook steps](runbook-through-2026-12-19.md) · [pg-boss 43 to 48](pg-boss-48.md) · [privacy migrations 77–79](privacy-apply-2026-12.md) |
 | The blocked #1032 shop erasure, closed 20 December | [Operator decision](shop-erasure-operator-decision-2026-12.md) |

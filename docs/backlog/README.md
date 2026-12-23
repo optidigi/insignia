@@ -26,6 +26,7 @@ Found on [22 and 23 December](../history/delivery-2026-12-22.md#test-rounds) and
 - Sizes are in centimetres only; merchants in the United States expect inches.
 - With two colours that each have their own print area, dragging artwork follows only the active colour's area.
 - The publish dialog doesn't say that carts keep their old price for up to three days.
+- With two editors open, the message that a product is now the Free product stays in one tab after the other tab switches the choice. Publishing checks it again.
 
 **Orders**
 
@@ -58,7 +59,7 @@ The owner plans a server-wide refactor of app and database naming after the App 
 
 ## Stop asking Shopify for the Market in both Functions
 
-Shopify deprecated `localization.market`. Both Functions still query it for one reason: a cart line signed without its base price is valid only in its own Market ([other countries](../architecture/CART-LINE-V3.md#other-countries-at-the-same-garment-price)). When every environment has run a release profile with `maxLineFlags` 1 or 3 for more than three days, no such line can still be bought. Then remove the field from both queries and let the Functions reject lines without base prices; purchase reconciliation keeps reading them. Drop the value 0 of `maxLineFlags` in the same step.
+Shopify deprecated `localization.market`. Both Functions still query it for one reason: a cart line signed without its base price is valid only in its own Market ([other countries](../architecture/CART-LINE-V3.md#other-countries-at-the-same-garment-price)). When every environment has run a release profile with `maxLineFlags` 1 or 3 for more than three days, no such line can still be bought. Production has since 23 December, 10:34 UTC. Then remove the field from both queries and let the Functions reject lines without base prices; purchase reconciliation keeps reading them. Drop the value 0 of `maxLineFlags` in the same step.
 
 ## Products held for the operator
 
