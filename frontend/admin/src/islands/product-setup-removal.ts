@@ -2,8 +2,9 @@
  * request and recovery as the editor's Take off customization; the server refuses to remove a setup before that. */
 
 import { authenticatedJson, isShopifyBusy, isUnansweredRequest } from '../shared/admin-request.ts';
-import { sessionStore } from '../shared/browser-storage.ts';
-import { type ConfigRejection, configRejectionFrom } from '../shared/config-rejection.ts';
+import type { ConfigView } from '../shared/admin-view.ts';
+import { memoryStorage } from '../shared/browser-storage.ts';
+import { type ConfigRejection, configRejectionFrom, SETUP_CHANGED } from '../shared/config-rejection.ts';
 import { productNumber } from '../shared/product-number.ts';
 import {
   isMerchantPublicationContinuing,
@@ -11,10 +12,13 @@ import {
   isMerchantPublicationStopped,
 } from './publication-state.ts';
 import { createSelectedProductClient } from './selected-product-client.ts';
+import { isBlankSetup } from './selected-product-view.ts';
 
 export type SetupToRemove = {
   id: string;
   title: string;
+  /** The saved draft the merchant saw; another one is not removed. */
+  draftVersion: string;
   /** The merchant was told that this product is live. Without that, customization is never taken off. */
   live: boolean;
 };
@@ -24,6 +28,8 @@ export type RemovalProblem =
   | 'busy'
   | 'publishing'
   | 'notStarted'
+  /** Someone saved the setup since; with `off`, customization was taken off before that showed. */
+  | 'changed'
   /** The product is as it was: published, with its setup. */
   | 'stillLive'
   /** Taking customization off has not finished; the setup is kept. */
@@ -31,26 +37,32 @@ export type RemovalProblem =
   | 'unfinished'
   /** Customization is off; the setup is kept. */
   | 'kept';
-type Problem = { problem: RemovalProblem; rejection?: ConfigRejection };
+type Problem = { problem: RemovalProblem; rejection?: ConfigRejection; off?: boolean };
 export type SetupNotRemoved = Problem & { product: SetupToRemove };
 export type RemovalProgress = { index: number; takingOff: boolean };
 
 const POLL_MS = 3_000;
 const TAKE_OFF_LIMIT_MS = 5 * 60_000;
+/** The server works on one request for at most this long, so an unanswered one can still take effect until then. */
+const UNANSWERED_MS = 60_000;
 
 /** Null once customization is off and the product is back in the store. */
-async function takeOff(productId: string, signal: AbortSignal, started: () => void): Promise<Problem | null> {
+async function takeOff(product: SetupToRemove, signal: AbortSignal, started: () => void): Promise<Problem | null> {
   let denied = false;
   const client = createSelectedProductClient({
-    productId,
-    storage: sessionStore(),
+    productId: product.id,
+    // A save the editor in this tab still has to settle is not part of this.
+    storage: memoryStorage(),
     onDenied: () => {
       denied = true;
     },
   });
   const deadline = Date.now() + TAKE_OFF_LIMIT_MS;
   let asked = false;
+  let unansweredUntil = 0;
+  let last = false;
   let view: Awaited<ReturnType<typeof client.peek>> = await client.load();
+  if (view.config && view.config.draftVersion !== product.draftVersion) return { problem: 'changed' };
   for (;;) {
     let wait = true;
     if (view) {
@@ -59,49 +71,64 @@ async function takeOff(productId: string, signal: AbortSignal, started: () => vo
       const open = blocked || (!!publication && isMerchantPublicationContinuing(publication.state));
       if (!open && !publication?.inEffect) return null;
       if (open && !publication?.takingOff) return { problem: 'publishing' };
-      if (blocked) return { problem: 'unfinished' };
-      if (!open && asked) return { problem: 'stillLive' };
+      if (blocked || (open && last)) return { problem: 'unfinished' };
       if (signal.aborted) return { problem: asked ? 'stopped' : 'notStarted' };
-      // One that already runs, from another tab or an earlier try, is followed instead.
-      asked = true;
-      started();
-      wait = open;
-      try {
-        if (!open) await client.takeOff();
-        else if (isMerchantPublicationStopped(publication!) && client.adoptObservation(view))
-          await client.continueStopped();
-      } catch (error) {
-        // After any other failure the next read shows what became of it.
-        const rejection = configRejectionFrom(error);
-        if (rejection) return { problem: open ? 'unfinished' : 'stillLive', rejection };
+      if (!open && asked) {
+        if (last || Date.now() > unansweredUntil) return { problem: 'stillLive' };
+      } else {
+        // One that already runs, from another tab or an earlier try, is followed instead.
+        asked = true;
+        started();
+        wait = open;
+        try {
+          if (!open) await client.takeOff();
+          else if (isMerchantPublicationStopped(publication!) && client.adoptObservation(view))
+            await client.continueStopped();
+        } catch (error) {
+          // After any other failure the next read shows what became of it.
+          const rejection = configRejectionFrom(error);
+          if (rejection) return { problem: open ? 'unfinished' : 'stillLive', rejection };
+          if (isUnansweredRequest(error)) unansweredUntil = Date.now() + UNANSWERED_MS;
+        }
       }
     }
-    if (denied || Date.now() > deadline) return { problem: 'unfinished' };
+    if (denied || (!view && last)) return { problem: 'unfinished' };
     if (wait) await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    // Past the limit, also after the computer slept, one more read says how it ended.
+    last = Date.now() > deadline;
     view = await client.peek().catch(() => null);
   }
 }
 
-/** False when the server refused, because the product is live or still being published. */
-async function remove(productId: string): Promise<boolean> {
+/** Null when the setup is gone; otherwise the server refused and changed nothing. */
+async function remove({ id, draftVersion }: SetupToRemove): Promise<'publishing' | 'changed' | null> {
+  const path = `/api/admin/products/${productNumber(id)}/config`;
   const key = crypto.randomUUID();
   const send = () =>
     authenticatedJson(
-      `/api/admin/products/${productNumber(productId)}/config`,
+      path,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
-        body: JSON.stringify({ action: 'remove' }),
+        body: JSON.stringify({ action: 'remove', draftVersion }),
       },
       true,
     );
+  let unanswered = false;
   try {
     // The same key again: a removal whose answer was lost is not done twice.
-    await send().catch((error: unknown) => (isUnansweredRequest(error) ? send() : Promise.reject(error)));
-    return true;
+    await send().catch((error: unknown) => {
+      unanswered = isUnansweredRequest(error);
+      return unanswered ? send() : Promise.reject(error);
+    });
+    return null;
   } catch (error) {
     if (!isShopifyBusy(error) && error && typeof error === 'object' && 'status' in error && error.status === 409)
-      return false;
+      return 'code' in error && error.code === SETUP_CHANGED ? 'changed' : 'publishing';
+    if (unanswered) {
+      const { config } = await authenticatedJson<ConfigView>(path);
+      if (!config || (isBlankSetup(config.draft) && !config.publication.inEffect)) return null;
+    }
     throw error;
   }
 }
@@ -119,7 +146,7 @@ async function removeOne(product: SetupToRemove, signal: AbortSignal, takingOff:
         }),
       );
       const problem = await Promise.race([
-        takeOff(product.id, signal, () => {
+        takeOff(product, signal, () => {
           started = true;
           takingOff();
         }),
@@ -128,7 +155,8 @@ async function removeOne(product: SetupToRemove, signal: AbortSignal, takingOff:
       if (problem) return problem;
       off = true;
     }
-    return (await remove(product.id)) ? null : { problem: 'publishing' };
+    const refused = await remove(product);
+    return refused && { problem: refused, off };
   } catch (error) {
     return { problem: off ? 'kept' : isShopifyBusy(error) ? 'busy' : 'failed' };
   }

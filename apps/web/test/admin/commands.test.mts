@@ -802,23 +802,23 @@ test('a gift card is refused at create and save, before the command, but its set
     assert.equal(response.status, 422);
     assert.equal((await response.json()).code, 'GIFT_CARD_UNSUPPORTED');
   }
-  assert.equal((await send('POST', { action: 'remove' })).status, 200);
+  assert.equal((await send('POST', { action: 'remove', draftVersion: '2' })).status, 200);
 });
 
 test('removing a setup is its own command: only for staff who may edit, and never while customization is live', async () => {
   const removed: unknown[] = [];
-  let answer: 'removed' | 'live' = 'removed';
+  let answer: 'removed' | 'live' | 'changed' = 'removed';
   const light = lightCatalog({ id: productId });
   const h = deps({
     catalog: light.catalog,
     configs: {
-      remove: async (_actor, id, key, source) => {
-        removed.push({ id, key, source });
+      remove: async (_actor, id, input, source) => {
+        removed.push({ id, version: input.draftVersion, source });
         return answer;
       },
     },
   });
-  const send = (body: Record<string, unknown> = { action: 'remove' }) =>
+  const send = (body: Record<string, unknown> = { action: 'remove', draftVersion: '2' }) =>
     handleAdminRequest(request('/api/admin/products/10485042479387/config', 'POST', body), h.services, {
       kind: 'config',
       productId,
@@ -826,11 +826,22 @@ test('removing a setup is its own command: only for staff who may edit, and neve
   const done = await send();
   assert.deepEqual([done.status, await done.json()], [200, { removed: true }]);
   assert.deepEqual(light.reads, [`identity:${productId}`]);
-  assert.equal(removed.length, 1);
+  assert.deepEqual(removed, [
+    { id: productId, version: '2', source: { product: { id: productId }, shopCurrency: 'EUR' } },
+  ]);
   answer = 'live';
-  assert.equal((await send()).status, 409);
-  await send({ action: 'remove', configId: 'config-1' }).catch(() => null);
-  assert.equal(removed.length, 2, 'nothing but the action itself is accepted');
+  const live = await send();
+  assert.deepEqual([live.status, (await live.json()).code], [409, undefined]);
+  answer = 'changed';
+  const changed = await send();
+  assert.deepEqual([changed.status, (await changed.json()).code], [409, 'SETUP_CHANGED']);
+  for (const body of [
+    { action: 'remove' },
+    { action: 'remove', draftVersion: 2 },
+    { action: 'remove', draftVersion: '2', configId: 'config-1' },
+  ])
+    await send(body).catch(() => null);
+  assert.equal(removed.length, 3, 'the draft version is required and nothing else is accepted');
 });
 
 test('#713: create answers with the id alone unless the request opts in to the draft and version', async () => {

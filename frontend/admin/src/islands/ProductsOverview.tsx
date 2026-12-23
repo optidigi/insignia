@@ -400,13 +400,14 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     document.addEventListener('insignia:product-setups-copied', refreshed);
     return () => document.removeEventListener('insignia:product-setups-copied', refreshed);
   }, [appliedSearch, cursors]);
-  const removable = selected.length > 0 && selected.every((product) => configurationState(product) !== 'unavailable');
+  const removable = selected.length > 0 && selected.every((product) => product.configurationSummary?.draftVersion);
   function askRemoval() {
     setRemoval(null);
     setRemoving(
       selected.map(({ id, title, configurationSummary }) => ({
         id,
         title,
+        draftVersion: configurationSummary?.draftVersion ?? '',
         live: configurationSummary?.inEffect === true,
       })),
     );

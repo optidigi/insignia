@@ -5,6 +5,8 @@ export type ProductConfigurationSummary = {
   state: 'not_configured' | 'draft' | 'published';
   methods: string[] | null;
   locations: string[] | null;
+  /** The saved draft this describes; removing the setup names it. Absent without a setup. */
+  draftVersion?: string;
   /** Its publication still applies in the store, so the setup can't be removed; also true while buyers can't order it. */
   inEffect?: boolean;
 };

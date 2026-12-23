@@ -48,6 +48,7 @@ function setup(t: TestContext, count: number, deleted: string[] = []) {
         ids.map((productId) => ({
           productId,
           draft: null,
+          draftVersion: '1',
           published: false,
           inEffect: false,
           publishedPresentation: null,

@@ -109,3 +109,6 @@ export type PublicationProblem = {
  * installation or setup authority is gone.
  */
 export const EDIT_PERMISSION_REQUIRED = 'EDIT_PERMISSION_REQUIRED';
+
+/** The `code` of a 409 from removing a setup: its saved draft is another version than the page showed. Nothing changed. */
+export const SETUP_CHANGED = 'SETUP_CHANGED';

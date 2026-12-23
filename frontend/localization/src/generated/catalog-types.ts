@@ -2108,6 +2108,7 @@ export interface AdminMessageTable {
   'products:removeSetup.liveMany': { count: number; total: string };
   'products:removeSetup.notRemoved': { count: number };
   'products:removeSetup.orders': object;
+  'products:removeSetup.problems.changed': object;
   'products:removeSetup.problems.kept': object;
   'products:removeSetup.problems.notStarted': object;
   'products:removeSetup.problems.publishing': object;

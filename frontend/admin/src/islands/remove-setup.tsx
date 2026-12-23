@@ -15,6 +15,9 @@ import {
 /** With more products than this, the question gives their number only. */
 const NAMED = 5;
 
+/** Their texts tell the merchant to publish again, which is not what they were doing. */
+const ABOUT_PUBLISHING = new Set<unknown>(['STORE_PREPARING', 'STORE_SETUP_INTERRUPTED']);
+
 /** What became of a removal: how many setups are gone, and why the others aren't. */
 export function RemovalResult({ total, notRemoved }: { total: number; notRemoved: readonly SetupNotRemoved[] }) {
   const { t, formatLocale } = useAdminLocale();
@@ -26,11 +29,14 @@ export function RemovalResult({ total, notRemoved }: { total: number; notRemoved
         <>
           <s-paragraph>{t('products:removeSetup.notRemoved', { count: notRemoved.length })}</s-paragraph>
           <s-unordered-list>
-            {notRemoved.map(({ product, problem, rejection }) => (
+            {notRemoved.map(({ product, problem, rejection, off }) => (
               <s-list-item key={product.id}>
                 <s-link href={productConfigHref(productNumber(product.id) ?? '')}>{product.title}</s-link>
                 {': '}
-                {rejection && `${configRejectionText(rejection, t, formatLocale)} `}
+                {rejection &&
+                  !ABOUT_PUBLISHING.has(rejection.code) &&
+                  `${configRejectionText(rejection, t, formatLocale)} `}
+                {problem === 'changed' && off && `${t('editor:placementWorkflowPreview.takeOff.done')} `}
                 {problem === 'busy'
                   ? t('admin-shell:errors.shopifyBusy')
                   : problem === 'failed'
@@ -101,29 +107,27 @@ export default function RemoveSetupDialog({
         )
       }
     >
-      <div ref={status} role="status" tabIndex={-1}>
+      <div ref={status} role="status" aria-atomic={false} tabIndex={-1}>
         {notRemoved ? (
           <RemovalResult total={products.length} notRemoved={notRemoved} />
         ) : (
           progress && (
-            <s-paragraph>
-              {many
-                ? t('products:removeSetup.progressMany', {
-                    current: String(progress.index + 1),
-                    total: String(products.length),
-                    productName: products[progress.index]?.title ?? '',
-                  })
-                : t('products:removeSetup.progress')}
-              {progress.takingOff && ` ${t('products:removeSetup.takingOff')}`}
-            </s-paragraph>
+            <s-stack gap="base">
+              <s-paragraph>
+                {many
+                  ? t('products:removeSetup.progressMany', {
+                      current: String(progress.index + 1),
+                      total: String(products.length),
+                      productName: products[progress.index]?.title ?? '',
+                    })
+                  : t('products:removeSetup.progress')}
+                {progress.takingOff && ` ${t('products:removeSetup.takingOff')}`}
+              </s-paragraph>
+              {(many || live > 0) && <s-paragraph>{t('products:removeSetup.stay')}</s-paragraph>}
+            </s-stack>
           )
         )}
       </div>
-      {running && (many || live > 0) && (
-        <s-box paddingBlockStart="base">
-          <s-paragraph>{t('products:removeSetup.stay')}</s-paragraph>
-        </s-box>
-      )}
       {!running && !notRemoved && (
         <s-stack gap="base">
           {many && products.length <= NAMED && (

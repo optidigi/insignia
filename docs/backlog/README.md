@@ -25,7 +25,6 @@ Found on [22 and 23 December](../history/delivery-2026-12-22.md#test-rounds) and
 
 - Sizes are in centimetres only; merchants in the United States expect inches.
 - With two colours that each have their own print area, dragging artwork follows only the active colour's area.
-- **Remove setup** also removes newer edits of a colleague, because the request carries no draft version. The action shows briefly on a product that was just published.
 - The publish dialog doesn't say that carts keep their old price for up to three days.
 
 **Orders**

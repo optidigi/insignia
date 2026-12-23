@@ -4,6 +4,7 @@ import type { DatabaseExecutor } from '../client/database.js';
 export type ConfigSummaryRecord = {
   productId: string;
   draft: unknown;
+  draftVersion: string;
   published: boolean;
   /** The published setup still applies in the store, also when `published` is false: see `inEffect`. */
   inEffect: boolean;
@@ -84,11 +85,12 @@ export async function readConfigSummaries(
   const rows = await sql<{
     product_id: string;
     draft_value: unknown;
+    draft_version: string;
     published: boolean;
     in_effect: boolean;
     published_presentation: unknown;
   }>`
-    SELECT c.external_product_id AS product_id, c.draft_value, ${publishedProjection} AS published, ${inEffect} AS in_effect,
+    SELECT c.external_product_id AS product_id, c.draft_value, c.draft_version::text, ${publishedProjection} AS published, ${inEffect} AS in_effect,
       CASE WHEN ${publishedProjection} AND r.source_draft_version IS DISTINCT FROM c.draft_version
         THEN r.presentation_value END AS published_presentation
     ${configsWithPublication}
@@ -98,6 +100,7 @@ export async function readConfigSummaries(
   return rows.rows.map((row) => ({
     productId: row.product_id,
     draft: row.draft_value,
+    draftVersion: row.draft_version,
     published: row.published === true,
     inEffect: row.in_effect,
     publishedPresentation: row.published_presentation,

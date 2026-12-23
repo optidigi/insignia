@@ -183,13 +183,14 @@ export interface AdminServices {
       input: { configId: string; draftVersion: string; draft: unknown; idempotencyKey: string; authority?: string },
       source?: CatalogProductIdentity,
     ): Promise<CommandOutcome>;
-    /** Removes the setup of a product that isn't live; 'live' changes nothing. */
+    /** Removes the setup of a product that isn't live, if its saved draft is still `draftVersion`; 'live' and
+     * 'changed' change nothing. */
     remove?(
       actor: AdminActor,
       productId: string,
-      idempotencyKey: string,
+      input: { draftVersion: string; idempotencyKey: string },
       source?: CatalogProductIdentity,
-    ): Promise<'removed' | 'live'>;
+    ): Promise<'removed' | 'live' | 'changed'>;
     /** #656 O3: the publish reads with no effect, started alongside the request's fresh staff exchange and
      * handed to `publish` as `input.readAhead`. */
     readAhead?(

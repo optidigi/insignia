@@ -93,7 +93,7 @@
     "headingMany_other": "Remove the setup of {{count}} products?",
     "live": "This product is live, so customization is taken off first. Customers can then buy it normally, without customization. While Insignia makes the change, nobody can order it for a moment.",
     "liveMany_one": "{{count}} of these {{total}} products is live, so its customization is taken off first. Customers can then buy it normally, without customization. While Insignia makes the change, nobody can order it for a moment.",
-    "liveMany_other": "{{count}} of these {{total}} products are live, so their customization is taken off first. Customers can then buy them normally, without customization. While Insignia makes the change, nobody can order that product for a moment.",
+    "liveMany_other": "{{count}} of these {{total}} products are live, so their customization is taken off first. Customers can then buy them normally, without customization. While Insignia changes a product, nobody can order it for a moment.",
     "effect": "Its views, placements, prices and uploaded photos are removed. You can’t undo this. The product stays in Shopify.",
     "effectMany": "Their views, placements, prices and uploaded photos are removed. You can’t undo this. The products stay in Shopify.",
     "orders": "Orders you’ve already received keep their design, production sheet and downloads.",
@@ -102,7 +102,7 @@
     "progress": "Removing the setup.",
     "progressMany": "Removing setup {{current}} of {{total}}: {{productName}}.",
     "takingOff": "Taking customization off. This can take a minute or two.",
-    "stay": "Keep this page open until it’s done. If you stop or leave, setups that aren’t removed yet are kept, but customization may already be off.",
+    "stay": "Keep this page open until it’s done. If you stop or leave, the remaining setups are kept. The product being changed may be without customization by then, or stay unavailable in your store until you open it and continue.",
     "stop": "Stop",
     "removed_one": "{{count}} setup removed.",
     "removed_other": "{{count}} setups removed.",
@@ -115,7 +115,8 @@
       "stillLive": "Customization couldn’t be taken off. The product is still published and its setup is kept. You can try again.",
       "stopped": "Customization is still being taken off, and the setup is kept. To remove it too, try again in a few minutes.",
       "unfinished": "Taking customization off didn’t finish. The setup is kept, but the product may be unavailable in your store. Open it to see what to do.",
-      "kept": "Customization is off, so customers can buy the product normally. The setup couldn’t be removed and is kept. Try again."
+      "kept": "Customization is off, so customers can buy the product normally. The setup couldn’t be removed and is kept. Try again.",
+      "changed": "This setup was changed in the meantime, so it wasn’t removed. Check it, then try again."
     }
   }
 }

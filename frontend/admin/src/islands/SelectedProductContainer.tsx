@@ -762,6 +762,7 @@ function SelectedProductContainer({
             !!view.config &&
             (!!view.config.publication.inEffect || !isBlankSetup(view.config.draft)),
           live: !!view.config?.publication.inEffect,
+          draftVersion: view.config?.draftVersion ?? '',
           recheckPublication: () => requestStatusCheck((count) => count + 1),
           holdsFree: free.holdsFree,
           ...(freeTakenAhead

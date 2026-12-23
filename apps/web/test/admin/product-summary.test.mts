@@ -65,10 +65,16 @@ const presentation = (selectedSetup: ReturnType<typeof setup>) => ({
 test('a published product lists what it was published with, not later unpublished edits', () => {
   const summary = productSummary(product, {
     draft: draft(setup([])),
+    draftVersion: '3',
     published: true,
     publishedPresentation: presentation(setup(['Chest'])),
   });
-  assert.deepEqual(summary.configurationSummary, { state: 'published', methods: ['Print'], locations: ['Chest'] });
+  assert.deepEqual(summary.configurationSummary, {
+    state: 'published',
+    draftVersion: '3',
+    methods: ['Print'],
+    locations: ['Chest'],
+  });
   // Method usage counts and method changes concern the draft the merchant edits.
   assert.deepEqual(summary.methodSetup, []);
 });
@@ -76,8 +82,12 @@ test('a published product lists what it was published with, not later unpublishe
 test('a product without a newer draft, or never published, lists its draft', () => {
   for (const published of [true, false])
     assert.deepEqual(
-      productSummary(product, { draft: draft(setup(['Back'])), published, publishedPresentation: null })
-        .configurationSummary,
-      { state: published ? 'published' : 'draft', methods: ['Print'], locations: ['Back'] },
+      productSummary(product, {
+        draft: draft(setup(['Back'])),
+        draftVersion: '1',
+        published,
+        publishedPresentation: null,
+      }).configurationSummary,
+      { state: published ? 'published' : 'draft', draftVersion: '1', methods: ['Print'], locations: ['Back'] },
     );
 });

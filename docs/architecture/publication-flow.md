@@ -141,7 +141,7 @@ The editor's **Take off customization** (action `take-off`) publishes the live v
 
 ### Removing a live product's setup
 
-**Remove setup** on a live product is two existing requests from the merchant's page, `take-off` and then `remove` ([`product-setup-removal.ts`](../../frontend/admin/src/islands/product-setup-removal.ts)); the server has no combined action. The page sends `remove` only after it reads that customization is no longer in effect and no publish is open. Several products go one after another, and one that fails doesn't stop the others.
+**Remove setup** on a live product is two existing requests from the merchant's page, `take-off` and then `remove` ([`product-setup-removal.ts`](../../frontend/admin/src/islands/product-setup-removal.ts)); the server has no combined action. The page sends `remove` only after it reads that customization is no longer in effect and no publish is open. `remove` names the draft version the merchant saw; the server compares it under the config's lock and answers 409 `SETUP_CHANGED` for another one. Several products go one after another, and one that fails doesn't stop the others.
 
 | What happens | What the product is then |
 | --- | --- |
@@ -150,7 +150,8 @@ The editor's **Take off customization** (action `take-off`) publishes the live v
 | A stopped take-off is found | Continued with its own key, then the setup is removed |
 | The take-off needs support, or takes longer than 5 minutes | As any unfinished take-off; the setup is kept, and the editor shows what to do |
 | `remove` fails after the take-off | Sold plain; the setup is kept as a draft |
-| The merchant stops or leaves the page | A take-off already sent finishes on the server; the setup is kept |
+| The merchant stops or leaves the page | The setup is kept. A take-off already sent normally finishes on the server, but can stop halfway like any publish: the product can then stay unavailable until someone continues it ([known gaps](#known-gaps)) |
+| Someone saved the setup after the merchant opened the page | Not touched. When that shows only after the take-off: sold plain, with the newer setup as a draft |
 
 ## After a reinstall
 

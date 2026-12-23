@@ -106,7 +106,7 @@
     "progress": "Rimozione della configurazione in corso.",
     "progressMany": "Rimozione della configurazione {{current}} di {{total}}: {{productName}}.",
     "takingOff": "Disattivazione della personalizzazione in corso. Può richiedere uno o due minuti.",
-    "stay": "Tieni aperta questa pagina fino al termine. Se interrompi o esci, le configurazioni non ancora rimosse restano salvate, ma la personalizzazione potrebbe essere già disattivata.",
+    "stay": "Tieni aperta questa pagina fino al termine. Se interrompi o esci, le configurazioni rimanenti restano salvate. Per il prodotto in fase di modifica, la personalizzazione potrebbe essere già disattivata, oppure il prodotto potrebbe restare non disponibile nel tuo negozio finché non lo apri e continui.",
     "stop": "Interrompi",
     "removed_one": "{{count}} configurazione rimossa.",
     "removed_many": "{{count}} configurazioni rimosse.",
@@ -121,7 +121,8 @@
       "stillLive": "Non è stato possibile disattivare la personalizzazione. Il prodotto è ancora pubblicato e la sua configurazione resta salvata. Puoi riprovare.",
       "stopped": "La personalizzazione è ancora in fase di disattivazione e la configurazione resta salvata. Per rimuovere anche quella, riprova tra qualche minuto.",
       "unfinished": "La disattivazione della personalizzazione non è stata completata. La configurazione resta salvata, ma il prodotto potrebbe non essere disponibile nel tuo negozio. Aprilo per vedere cosa fare.",
-      "kept": "La personalizzazione è disattivata, quindi i clienti possono acquistare il prodotto normalmente. Non è stato possibile rimuovere la configurazione, che resta salvata. Riprova."
+      "kept": "La personalizzazione è disattivata, quindi i clienti possono acquistare il prodotto normalmente. Non è stato possibile rimuovere la configurazione, che resta salvata. Riprova.",
+      "changed": "Questa configurazione è stata modificata nel frattempo, quindi non è stata rimossa. Controllala, poi riprova."
     }
   }
 }

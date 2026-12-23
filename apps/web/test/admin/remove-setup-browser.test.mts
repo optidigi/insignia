@@ -1,9 +1,18 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { MerchantDraftSchema } from '@insignia/contracts';
 import type { Locator, Page } from 'playwright';
 import type { PublicationState } from '../../src/shared/admin-view.ts';
 import { required } from './support/fixtures.mts';
-import { draft, editName, fixture, product, selectedConfigView } from './support/selected-browser.mts';
+import {
+  draft,
+  editName,
+  fixture,
+  hostSave,
+  product,
+  selectedConfigView,
+  storedIntent,
+} from './support/selected-browser.mts';
 
 const effect =
   'Its views, placements, prices and uploaded photos are removed. You can’t undo this. The product stays in Shopify.';
@@ -23,6 +32,9 @@ const kept =
   'Customization is off, so customers can buy the product normally. The setup couldn’t be removed and is kept. Try again.';
 const stopped =
   'Customization is still being taken off, and the setup is kept. To remove it too, try again in a few minutes.';
+const changed = 'This setup was changed in the meantime, so it wasn’t removed. Check it, then try again.';
+const stay =
+  'Keep this page open until it’s done. If you stop or leave, the remaining setups are kept. The product being changed may be without customization by then, or stay unavailable in your store until you open it and continue.';
 const takingOff = 'Taking customization off. This can take a minute or two.';
 const dialog = (page: Page) => page.locator('s-modal[data-method-dialog]');
 const confirm = (page: Page) => dialog(page).locator('s-button[slot="primary-action"]');
@@ -46,12 +58,24 @@ type Item = {
   inEffect: boolean;
   takingOff?: boolean;
   quiet?: boolean;
+  /** The saved draft's version, also in the list. */
+  version?: string;
+  /** Removed on the server, whatever the page was told. */
+  gone?: boolean;
   /** What the server does with a take-off or its continuation; by default it finishes at once. */
   takeOff?: (item: Item) => Promise<Answer | undefined> | Answer | undefined;
   /** Answers a removal instead of the server's own rule. */
   remove?: () => Answer | undefined;
 };
 type Answer = { status: number; json: object } | 'lost';
+const blank = MerchantDraftSchema.parse({
+  ...draft,
+  methods: [],
+  placements: [],
+  pricingRules: [],
+  labels: undefined,
+  selectedSetup: undefined,
+});
 const finish = (item: Item) => Object.assign(item, { state: 'DRAFT', inEffect: false, takingOff: false, quiet: false });
 const open = new Set<PublicationState>(['REMOTE_PENDING', 'HELD_ACTIVATION_PENDING', 'OPERATOR_HOLD']);
 
@@ -60,14 +84,14 @@ async function productsPage(
   t: TestContext,
   items: Record<string, Item>,
   scenario: Parameters<typeof fixture>[1] = {},
-  locale = 'en',
+  { locale = 'en', clock = false } = {},
 ) {
   const f = await fixture(t, scenario);
   const sent: string[] = [];
   await f.page.route('**/api/admin/products?*', (route) =>
     route.fulfill({
       json: {
-        products: Object.entries(items).map(([number, { title, state, inEffect }]) => ({
+        products: Object.entries(items).map(([number, { title, state, inEffect, version = '1' }]) => ({
           ...product,
           id: `gid://shopify/Product/${number}`,
           title,
@@ -75,6 +99,7 @@ async function productsPage(
             state: inEffect && state === 'ACTIVE' ? 'published' : 'draft',
             methods: ['Printing'],
             locations: ['Chest'],
+            draftVersion: version,
             ...(inEffect ? { inEffect } : {}),
           },
         })),
@@ -87,7 +112,7 @@ async function productsPage(
     const number = required(new URL(request.url()).pathname.split('/')[4]);
     const item = required(items[number]);
     if (request.method() === 'GET') {
-      const view = selectedConfigView(draft, '1', true, 'ACTIVE', null);
+      const view = selectedConfigView(item.gone ? blank : draft, item.version ?? '1', true, 'ACTIVE', null);
       view.product = { ...view.product, id: `gid://shopify/Product/${number}`, title: item.title };
       Object.assign(required(view.config).publication, {
         state: item.state,
@@ -100,12 +125,14 @@ async function productsPage(
       });
       return route.fulfill({ json: view });
     }
-    const { action } = request.postDataJSON();
+    const { action, draftVersion } = request.postDataJSON();
     sent.push(`${action} ${number}`);
     let answer: Answer | undefined;
     if (action === 'remove') {
       answer = item.remove?.();
       if (!answer && (item.inEffect || open.has(item.state))) answer = { status: 409, json: { error: 'Live' } };
+      if (!answer && draftVersion !== (item.version ?? '1'))
+        answer = { status: 409, json: { error: 'Changed', code: 'SETUP_CHANGED' } };
       if (!answer) {
         delete items[number];
         answer = { status: 200, json: { removed: true } };
@@ -116,6 +143,7 @@ async function productsPage(
     }
     return answer === 'lost' ? route.abort('connectionreset') : route.fulfill(answer);
   });
+  if (clock) await f.page.clock.install();
   await f.page.goto(`${f.base}/admin/products?locale=${locale}`);
   await f.page.locator('.product-resource-identity s-link').first().waitFor();
   const checkbox = (title: string) => f.page.getByRole('checkbox', { name: `Select ${title}`, exact: true });
@@ -224,12 +252,7 @@ test('one confirmation takes a live product’s customization off, waits until t
   assert.deepEqual(f.sent, []);
   await confirm(f.page).click();
   await progress(f.page).getByText(`Removing the setup. ${takingOff}`, { exact: true }).waitFor();
-  await dialog(f.page)
-    .getByText(
-      'Keep this page open until it’s done. If you stop or leave, setups that aren’t removed yet are kept, but customization may already be off.',
-      { exact: true },
-    )
-    .waitFor();
+  await progress(f.page).getByText(stay, { exact: true }).waitFor();
   assert.equal(await progress(f.page).evaluate((element) => element === document.activeElement), true);
   assert.equal(
     await f.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
@@ -277,7 +300,7 @@ test('several products go one after another; what fails is named, kept and stays
   assert.equal(await dialog(f.page).getAttribute('heading'), 'Remove the setup of 5 products?');
   assert.deepEqual(await dialog(f.page).locator('s-list-item').allInnerTexts(), ['Tee', 'Hoodie', 'Cap', 'Bag', 'Mug']);
   for (const text of [
-    '3 of these 5 products are live, so their customization is taken off first. Customers can then buy them normally, without customization. While Insignia makes the change, nobody can order that product for a moment.',
+    '3 of these 5 products are live, so their customization is taken off first. Customers can then buy them normally, without customization. While Insignia changes a product, nobody can order it for a moment.',
     effectMany,
     'Cap stays your Free product until you choose another one.',
   ])
@@ -330,17 +353,15 @@ test('a take-off that doesn’t finish keeps the setup and says what the product
       unfinished,
       ['take-off 111'],
     ],
-    [{ takeOff: () => ({ status: 422, json: interrupted }) }, new RegExp(`. ${stillLive}$`), ['take-off 111']],
+    [{ takeOff: () => ({ status: 422, json: interrupted }) }, stillLive, ['take-off 111']],
     [{ remove: () => ({ status: 503, json: { error: 'Unavailable' } }) }, kept, ['take-off 111', 'remove 111']],
-  ] satisfies [Partial<Item>, string | RegExp, string[]][]) {
+  ] satisfies [Partial<Item>, string, string[]][]) {
     const f = await productsPage(t, { 111: liveItem('Tee', scenario) });
     await f.select('Tee');
     await f.button.click();
     await confirm(f.page).click();
     await cancel(f.page, 'Close').waitFor();
-    const text = await reason(dialog(f.page), 'Tee');
-    if (typeof expected === 'string') assert.equal(text, expected);
-    else assert.match(required(text ?? undefined), expected);
+    assert.equal(await reason(dialog(f.page), 'Tee'), expected);
     assert.deepEqual(f.sent, sent);
   }
 });
@@ -391,33 +412,210 @@ test('stopping or leaving halfway removes nothing more', { timeout: 60_000 }, as
   for (const f of [stop, away]) assert.deepEqual(f.sent, ['remove 111', 'take-off 222']);
 });
 
+test('a take-off whose answer is lost is followed until the server can no longer be working on it', {
+  timeout: 60_000,
+}, async (t) => {
+  // The first read is too early: the server records the request only after it.
+  const late = liveItem('Tee', { takeOff: () => 'lost' });
+  const never = liveItem('Tee', { takeOff: () => 'lost' });
+  const reads = (page: Page, count: number) => {
+    let seen = 0;
+    return page.waitForResponse(
+      (response) => response.request().method() === 'GET' && response.url().endsWith('/config') && ++seen === count,
+    );
+  };
+  const start = async (item: Item) => {
+    const f = await productsPage(t, { 111: item }, {}, { clock: true });
+    await f.select('Tee');
+    await f.button.click();
+    const second = reads(f.page, 2);
+    await confirm(f.page).click();
+    await second;
+    await progress(f.page).getByText(takingOff).waitFor();
+    return f;
+  };
+  const f = await start(late);
+  Object.assign(late, { state: 'HELD_ACTIVATION_PENDING', takingOff: true });
+  await reads(f.page, 1);
+  finish(late);
+  await notice(f.page, 'success').waitFor();
+  assert.deepEqual(f.sent, ['take-off 111', 'remove 111']);
+
+  const g = await start(never);
+  assert.equal(await cancel(g.page, 'Close').count(), 0);
+  await g.page.clock.fastForward('01:01');
+  await cancel(g.page, 'Close').waitFor();
+  assert.equal(await reason(dialog(g.page), 'Tee'), stillLive);
+  assert.deepEqual(g.sent, ['take-off 111']);
+});
+
+test('after the time limit, one more read says how the take-off ended', { timeout: 60_000 }, async (t) => {
+  for (const done of [true, false]) {
+    const tee = liveItem('Tee', {
+      takeOff(item) {
+        Object.assign(item, { state: 'HELD_ACTIVATION_PENDING', takingOff: true });
+        return 'lost' as const;
+      },
+    });
+    const f = await productsPage(t, { 111: tee }, {}, { clock: true });
+    await f.select('Tee');
+    await f.button.click();
+    const sent = f.page.waitForEvent('requestfailed');
+    await confirm(f.page).click();
+    await sent;
+    await f.page.waitForResponse((response) => response.url().endsWith('/111/config'));
+    if (done) finish(tee);
+    await f.page.clock.fastForward('10:00'); // The computer slept.
+    if (done) await notice(f.page, 'success').waitFor();
+    else {
+      await cancel(f.page, 'Close').waitFor();
+      assert.equal(await reason(dialog(f.page), 'Tee'), unfinished);
+    }
+    assert.deepEqual(f.sent, done ? ['take-off 111', 'remove 111'] : ['take-off 111']);
+  }
+});
+
+test('an unsettled save of the editor in the same tab doesn’t stop a removal, and stays', {
+  timeout: 45_000,
+}, async (t) => {
+  const f = await productsPage(t, { 111: liveItem('Tee') });
+  const stored = JSON.stringify({
+    authority: 'a'.repeat(64),
+    key: '6f1c1c6e-5f0b-4c53-9d0c-0c8f0d3f7a11',
+    expiresAt: Date.now() + 3_600_000,
+    publish: false,
+    stage: 'save',
+    configId: 'cfg-selected-111',
+    draftVersion: '1',
+    installationGeneration: '1',
+    requiresReconciliation: true,
+  });
+  await f.page.evaluate(
+    (value) =>
+      sessionStorage.setItem(
+        'insignia:selected-product-write:v1:selected-browser.myshopify.com:gid://shopify/Product/111',
+        value,
+      ),
+    stored,
+  );
+  await f.select('Tee');
+  await f.button.click();
+  await confirm(f.page).click();
+  await notice(f.page, 'success').waitFor();
+  assert.deepEqual(f.sent, ['take-off 111', 'remove 111']);
+  assert.equal(await storedIntent(f.page), stored);
+});
+
+test('a setup that a colleague saved meanwhile is not removed, nor its customization taken off', {
+  timeout: 45_000,
+}, async (t) => {
+  const items = {
+    111: draftItem('Tee'),
+    222: liveItem('Hoodie'),
+    333: liveItem('Cap', {
+      takeOff: (item) => {
+        finish(item);
+        item.version = '2';
+        return undefined;
+      },
+    }),
+  };
+  const f = await productsPage(t, items);
+  await f.select('Tee', 'Hoodie', 'Cap');
+  for (const number of [111, 222] as const) items[number].version = '2';
+  await f.button.click();
+  await confirm(f.page).click();
+  await cancel(f.page, 'Close').waitFor();
+  assert.equal(await reason(dialog(f.page), 'Tee'), changed);
+  assert.equal(await reason(dialog(f.page), 'Hoodie'), changed);
+  assert.equal(
+    await reason(dialog(f.page), 'Cap'),
+    `Customization is off. Customers can buy this product normally. ${changed}`,
+  );
+  assert.deepEqual(f.sent, ['remove 111', 'take-off 333', 'remove 333']);
+});
+
+test('a removal without any answer is looked up before it is called failed', { timeout: 45_000 }, async (t) => {
+  const items = {
+    111: draftItem('Tee', {
+      remove() {
+        items[111].gone = true;
+        return 'lost';
+      },
+    }),
+    222: draftItem('Hoodie', { remove: () => 'lost' }),
+  };
+  const f = await productsPage(t, items);
+  await f.select('Tee', 'Hoodie');
+  await f.button.click();
+  await confirm(f.page).click();
+  await cancel(f.page, 'Close').waitFor();
+  await progress(f.page).getByText('1 setup removed.', { exact: true }).waitFor();
+  assert.equal(await dialog(f.page).locator('s-list-item').count(), 1);
+  assert.equal(await reason(dialog(f.page), 'Hoodie'), 'The setup couldn’t be removed. Try again.');
+  assert.deepEqual(f.sent, ['remove 111', 'remove 111', 'remove 222', 'remove 222']);
+});
+
 test('the dialog fits a phone in every language', { timeout: 60_000 }, async (t) => {
-  for (const [locale, stop] of [
-    ['nl', 'Stoppen'],
-    ['de', 'Anhalten'],
-    ['fr', 'Arrêter'],
-    ['es', 'Detener'],
-    ['it', 'Interrompi'],
+  /** Everything the dialog shows lies inside it, and nothing in it scrolls sideways. */
+  const fits = (page: Page) =>
+    dialog(page)
+      .getByRole('dialog')
+      .evaluate((box) => {
+        const { left, right } = box.getBoundingClientRect();
+        const host = document.querySelector('s-modal[data-method-dialog]')!;
+        const shown = [...host.querySelectorAll('*')].map((element) => element.getBoundingClientRect());
+        return (
+          left >= 0 &&
+          right <= innerWidth &&
+          shown.some((rect) => rect.width > 0) &&
+          shown.every((rect) => !rect.width || (rect.left >= left && rect.right <= right)) &&
+          [box, ...box.querySelectorAll('*')].every(
+            (element) =>
+              element.scrollWidth <= element.clientWidth ||
+              !element.clientWidth ||
+              getComputedStyle(element).overflowX === 'visible',
+          )
+        );
+      });
+  for (const [locale, stop, close] of [
+    ['en', 'Stop', 'Close'],
+    ['nl', 'Stoppen', 'Sluiten'],
+    ['de', 'Anhalten', 'Schließen'],
+    ['fr', 'Arrêter', 'Fermer'],
+    ['es', 'Detener', 'Cerrar'],
+    ['it', 'Interrompi', 'Chiudi'],
   ] as const) {
-    const never = new Promise<undefined>(() => {});
+    const answer = Promise.withResolvers<void>();
     const f = await productsPage(
       t,
-      { 111: liveItem('Tee', { takeOff: () => never }), 222: liveItem('Hoodie') },
+      {
+        111: liveItem('Heavyweight organic cotton hoodie with embroidered sleeves', {
+          async takeOff(item) {
+            await answer.promise;
+            Object.assign(item, { state: 'OPERATOR_HOLD', takingOff: true });
+            return { status: 503, json: { error: 'Unavailable' } };
+          },
+        }),
+        222: liveItem('Donaudampfschifffahrtsgesellschaftskapitän', { state: 'REMOTE_PENDING' }),
+      },
       {},
-      locale,
+      { locale },
     );
     await f.page.locator('th').getByRole('checkbox').first().check();
     await f.page.setViewportSize({ width: 390, height: 844 });
     await f.page
       .locator('#products-mobile-selection-actions s-button[tone="critical"]')
       .evaluate((button: HTMLElement) => button.click());
+    await confirm(f.page).waitFor();
+    assert.equal(await fits(f.page), true, `${locale}: the question`);
     await confirm(f.page).click();
     await cancel(f.page, stop).waitFor();
-    assert.equal(
-      await f.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
-      true,
-      locale,
-    );
+    assert.equal(await fits(f.page), true, `${locale}: the progress`);
+    answer.resolve();
+    await cancel(f.page, close).waitFor();
+    assert.equal(await dialog(f.page).locator('s-list-item').count(), 2);
+    assert.equal(await fits(f.page), true, `${locale}: the result`);
   }
 });
 
@@ -438,13 +636,17 @@ test('the editor removes a setup that isn’t live and leaves for the Products l
     void leave.accept();
   });
   await f.open();
+  // It names the draft this page saved last.
+  await editName(f.page, 'Saved name');
+  await hostSave(f.page);
+  await f.page.waitForFunction(() => window.saveBarEvents.at(-1)?.[0] === 'hide');
   await editName(f.page, 'Unsaved name');
   const item = f.page.locator('#placement-page-actions s-button').filter({ hasText: /^Remove setup$/ });
   await item.evaluate((button: HTMLElement) => button.click());
   await dialog(f.page).getByText(effect, { exact: true }).waitFor();
   await confirm(f.page).evaluate((button: HTMLElement) => button.click());
   await f.page.waitForURL((url) => url.pathname === '/admin/products');
-  assert.deepEqual(sent, [{ action: 'remove' }]);
+  assert.deepEqual(sent, [{ action: 'remove', draftVersion: '2' }]);
   assert.deepEqual(asked, [], 'no question about unsaved changes after this one');
 });
 

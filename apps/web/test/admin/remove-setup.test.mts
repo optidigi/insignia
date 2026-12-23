@@ -54,6 +54,14 @@ async function shop(t: { after(callback: () => Promise<void>): void }) {
     actor,
     shopId,
     config,
+    /** What the page sends: the draft version it shows, by default the current one. */
+    async remove(
+      number: string,
+      { draftVersion, key = randomUUID(), as = actor }: { draftVersion?: string; key?: string; as?: typeof actor } = {},
+    ) {
+      const version = draftVersion ?? (await core.configs.getByProduct(shopId, number))?.draftVersion ?? '1';
+      return service.remove(as, `gid://shopify/Product/${number}`, { draftVersion: version, idempotencyKey: key });
+    },
     listed: () => core.configs.listProducts(shopId, { after: null, limit: 20 }),
     summary: async (number: string) => (await core.configs.summaries(shopId, [number]))[0],
     /** A saved setup with something in it. */
@@ -138,30 +146,58 @@ async function shop(t: { after(callback: () => Promise<void>): void }) {
 }
 
 test('removing a setup empties its draft and keeps its record', { skip: !database, timeout: 15000 }, async (t) => {
-  const { service, actor, setup, config, listed } = await shop(t);
-  const productId = 'gid://shopify/Product/111';
-  assert.equal(await service.remove(actor, productId, randomUUID()), 'removed', 'nothing to remove');
+  const { remove, setup, config, listed } = await shop(t);
+  assert.equal(await remove('111'), 'removed', 'nothing to remove');
   const { created } = await setup('111');
   assert.deepEqual(await listed(), ['111']);
 
   const key = randomUUID();
-  assert.equal(await service.remove(actor, productId, key), 'removed');
+  assert.equal(await remove('111', { draftVersion: '2', key }), 'removed');
   const removed = await config('111');
   assert.equal(removed.configId, created.configId, 'the record that orders and revisions refer to stays');
   assert.deepEqual(removed.draftValue, created.draftValue, 'the blank draft a new setup starts with');
   assert.equal(removed.draftVersion, '3', 'a page still open on the old draft can’t save over this');
   assert.deepEqual(await listed(), []);
-  assert.equal(await service.remove(actor, productId, key), 'removed');
+  assert.equal(await remove('111', { draftVersion: '2', key }), 'removed');
   assert.equal((await config('111')).draftVersion, '3', 'a repeat changes nothing');
+});
+
+test('a setup that someone saved since the page was opened stays', { skip: !database, timeout: 15000 }, async (t) => {
+  const { core, shopId, remove, setup, config, listed, summary } = await shop(t);
+  const { created, draftValue } = await setup('111');
+  const seen = required(await summary('111')).draftVersion;
+  assert.equal(seen, (await config('111')).draftVersion, 'the list names the saved draft');
+  const newer = { ...draftValue, methods: [{ id: 'newer' }] };
+  const save = (expectedVersion: string) =>
+    core.transactions.run((tx) =>
+      core.configs.updateDraft(tx, {
+        shopId,
+        configId: created.configId,
+        expectedVersion,
+        schemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
+        draftValue: newer,
+      }),
+    );
+  await save(seen);
+  const key = randomUUID();
+  for (const again of [key, key]) assert.equal(await remove('111', { draftVersion: seen, key: again }), 'changed');
+  assert.deepEqual((await config('111')).draftValue, newer);
+  assert.deepEqual(await listed(), ['111']);
+
+  // A save and a removal of the same version at once: whichever is first, the other one changes nothing.
+  const { draftVersion } = await config('111');
+  const [saved, removed] = await Promise.all([save(draftVersion), remove('111', { draftVersion })]);
+  assert.equal(saved.kind === 'updated', removed === 'changed');
+  assert.deepEqual(await listed(), removed === 'changed' ? ['111'] : []);
 });
 
 test('a setup stays while its publication is in effect or open, and goes once customization is off', {
   skip: !database,
   timeout: 15000,
 }, async (t) => {
-  const { service, actor, setup, config, listed, summary, publication } = await shop(t);
+  const { service, actor, remove, setup, config, listed, summary, publication } = await shop(t);
   const refused = async (number: string, draftValue: unknown, why: string) => {
-    assert.equal(await service.remove(actor, `gid://shopify/Product/${number}`, randomUUID()), 'live', why);
+    assert.equal(await remove(number), 'live', why);
     assert.deepEqual((await config(number)).draftValue, draftValue, why);
     assert.ok((await listed()).includes(number), why);
   };
@@ -187,7 +223,7 @@ test('a setup stays while its publication is in effect or open, and goes once cu
   await publication('222', 3, 'live', 'optional');
   assert.equal((await summary('222'))?.inEffect, false);
   assert.equal((await read('222')).inEffect, undefined);
-  assert.equal(await service.remove(actor, 'gid://shopify/Product/222', randomUUID()), 'removed');
+  assert.equal(await remove('222'), 'removed');
   assert.deepEqual(await listed(), ['111']);
 });
 
@@ -195,7 +231,7 @@ test('after a reinstall the earlier publication no longer keeps a setup', {
   skip: !database,
   timeout: 15000,
 }, async (t) => {
-  const { core, service, actor, shopId, setup, listed, summary, publication } = await shop(t);
+  const { core, service, actor, shopId, remove, setup, listed, summary, publication } = await shop(t);
   await setup('111');
   await publication('111', 1, 'live');
   await core.transactions.run((tx) => core.tenants.startInstallation(tx, shopId, actor.installationId));
@@ -203,6 +239,6 @@ test('after a reinstall the earlier publication no longer keeps a setup', {
   assert.equal((await summary('111'))?.inEffect, false);
   const seen = required((await service.read(current, 'gid://shopify/Product/111')).config).publication;
   assert.equal(seen.inEffect, undefined);
-  assert.equal(await service.remove(current, 'gid://shopify/Product/111', randomUUID()), 'removed');
+  assert.equal(await remove('111', { as: current }), 'removed');
   assert.deepEqual(await listed(), []);
 });

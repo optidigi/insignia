@@ -67,6 +67,7 @@ export const AdminCatalogProductSchema = z.object({
       state: z.enum(['not_configured', 'draft', 'published']),
       methods: z.array(z.string()).nullable(),
       locations: z.array(z.string()).nullable(),
+      draftVersion: version.optional(),
       inEffect: z.boolean().optional(),
     })
     .optional(),

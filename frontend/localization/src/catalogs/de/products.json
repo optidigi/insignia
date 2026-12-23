@@ -102,7 +102,7 @@
     "progress": "Die Einrichtung wird entfernt.",
     "progressMany": "Einrichtung {{current}} von {{total}} wird entfernt: {{productName}}.",
     "takingOff": "Die Personalisierung wird ausgeschaltet. Das kann ein bis zwei Minuten dauern.",
-    "stay": "Lassen Sie diese Seite geöffnet, bis alles erledigt ist. Wenn Sie anhalten oder die Seite verlassen, bleiben noch nicht entfernte Einrichtungen erhalten, aber die Personalisierung kann bereits ausgeschaltet sein.",
+    "stay": "Lassen Sie diese Seite geöffnet, bis alles erledigt ist. Wenn Sie anhalten oder die Seite verlassen, bleiben die übrigen Einrichtungen erhalten. Beim Produkt, das gerade geändert wird, kann die Personalisierung dann schon ausgeschaltet sein, oder es bleibt in Ihrem Shop nicht verfügbar, bis Sie es öffnen und fortfahren.",
     "stop": "Anhalten",
     "removed_one": "{{count}} Einrichtung entfernt.",
     "removed_other": "{{count}} Einrichtungen entfernt.",
@@ -115,7 +115,8 @@
       "stillLive": "Die Personalisierung konnte nicht ausgeschaltet werden. Das Produkt ist weiterhin veröffentlicht und seine Einrichtung bleibt erhalten. Sie können es erneut versuchen.",
       "stopped": "Die Personalisierung wird noch ausgeschaltet und die Einrichtung bleibt erhalten. Um auch sie zu entfernen, versuchen Sie es in ein paar Minuten erneut.",
       "unfinished": "Das Ausschalten der Personalisierung wurde nicht abgeschlossen. Die Einrichtung bleibt erhalten, aber das Produkt ist in Ihrem Shop möglicherweise nicht verfügbar. Öffnen Sie es, um zu sehen, was zu tun ist.",
-      "kept": "Die Personalisierung ist ausgeschaltet, Kunden können das Produkt also ganz normal kaufen. Die Einrichtung konnte nicht entfernt werden und bleibt erhalten. Versuchen Sie es erneut."
+      "kept": "Die Personalisierung ist ausgeschaltet, Kunden können das Produkt also ganz normal kaufen. Die Einrichtung konnte nicht entfernt werden und bleibt erhalten. Versuchen Sie es erneut.",
+      "changed": "Diese Einrichtung wurde in der Zwischenzeit geändert und deshalb nicht entfernt. Prüfen Sie sie und versuchen Sie es dann erneut."
     }
   }
 }

@@ -2143,6 +2143,7 @@ export const adminParameterContracts = {
   'products:removeSetup.liveMany': { count: 'number', total: 'string' },
   'products:removeSetup.notRemoved': { count: 'number' },
   'products:removeSetup.orders': {},
+  'products:removeSetup.problems.changed': {},
   'products:removeSetup.problems.kept': {},
   'products:removeSetup.problems.notStarted': {},
   'products:removeSetup.problems.publishing': {},

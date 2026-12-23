@@ -106,7 +106,7 @@
     "progress": "Suppression de la configuration en cours.",
     "progressMany": "Suppression de la configuration {{current}} sur {{total}} : {{productName}}.",
     "takingOff": "Désactivation de la personnalisation en cours. Cela peut prendre une à deux minutes.",
-    "stay": "Gardez cette page ouverte jusqu’à la fin. Si vous arrêtez ou quittez la page, les configurations pas encore supprimées sont conservées, mais la personnalisation est peut-être déjà désactivée.",
+    "stay": "Gardez cette page ouverte jusqu’à la fin. Si vous arrêtez ou quittez la page, les configurations restantes sont conservées. Pour le produit en cours de modification, la personnalisation peut alors déjà être désactivée, ou le produit peut rester indisponible dans votre boutique jusqu’à ce que vous l’ouvriez et continuiez.",
     "stop": "Arrêter",
     "removed_one": "{{count}} configuration supprimée.",
     "removed_many": "{{count}} configurations supprimées.",
@@ -121,7 +121,8 @@
       "stillLive": "La personnalisation n’a pas pu être désactivée. Le produit est toujours publié et sa configuration est conservée. Vous pouvez réessayer.",
       "stopped": "La désactivation de la personnalisation est encore en cours et la configuration est conservée. Pour la supprimer aussi, réessayez dans quelques minutes.",
       "unfinished": "La désactivation de la personnalisation n’a pas abouti. La configuration est conservée, mais le produit est peut-être indisponible dans votre boutique. Ouvrez-le pour voir quoi faire.",
-      "kept": "La personnalisation est désactivée : les clients peuvent acheter le produit normalement. La configuration n’a pas pu être supprimée et est conservée. Réessayez."
+      "kept": "La personnalisation est désactivée : les clients peuvent acheter le produit normalement. La configuration n’a pas pu être supprimée et est conservée. Réessayez.",
+      "changed": "Cette configuration a été modifiée entre-temps et n’a donc pas été supprimée. Vérifiez-la, puis réessayez."
     }
   }
 }
