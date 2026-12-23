@@ -21,22 +21,41 @@ const START_DELAY_MS = 10 * 60_000;
 const DISPATCH_WITHIN_MS = 30_000;
 
 const FIELD = /^([0-9a-f]{32}):[1-9][0-9]{0,9}:(?:pending|ready|required|optional)$/;
-/** Every field the product has was written by an installation that ended. One field of the current installation, or
- * one Insignia never writes, leaves the product alone. */
-function leftOver({ registration, policy }: ProductFields, ended: ReadonlySet<string>): boolean {
+/** What a finished publication leaves: the same installation and number in both fields. */
+const FINISHED = /^([0-9a-f]{32}):([1-9][0-9]{0,9}):ready \1:\2:(?:required|optional)$/;
+/** Shopify writes a copy's fields while it creates the copy. A publication of the product itself comes later: someone
+ * has to set it up first, and every publication writes its registration again. */
+const COPIED_WITHIN_MS = 10_000;
+
+/**
+ * `ended`: every field the product has was written by an installation that ended.
+ * `copied`: a finished pair of the current installation that nobody wrote since Shopify created the product, so
+ * Shopify's Duplicate brought it. This holds without our records, so a product whose publication a restored database
+ * no longer knows is not taken for a copy; the fence also asks the records.
+ * Anything else, half-written fields or a value Insignia never writes, leaves the product alone.
+ */
+function removable(fields: ProductFields, ended: ReadonlySet<string>, current: string): 'ended' | 'copied' | null {
+  const { registration, policy, createdAt, writtenAt } = fields;
   const values = [registration, policy].filter((value) => value !== null);
-  return values.length > 0 && values.every((value) => ended.has(FIELD.exec(value)?.[1] ?? ''));
+  if (values.length > 0 && values.every((value) => ended.has(FIELD.exec(value)?.[1] ?? ''))) return 'ended';
+  return FINISHED.exec(`${registration} ${policy}`)?.[1] === current &&
+    writtenAt !== null &&
+    writtenAt - createdAt <= COPIED_WITHIN_MS
+    ? 'copied'
+    : null;
 }
 
 /**
- * After a reinstall: removes the product fields earlier installations left in Shopify, which keep a product from
- * being bought until it is published again (publication-flow.md). `INSIGNIA_LEFTOVER_PRODUCT_FIELDS=on|off` (default
- * on); any other value fails at startup. The first pass comes some minutes after the start.
+ * Removes the product fields that belong to no publication of their product: those earlier installations left in
+ * Shopify, and those Shopify's Duplicate copied. They keep a product from being bought until it is published
+ * (publication-flow.md). `INSIGNIA_LEFTOVER_PRODUCT_FIELDS=on|off` (default on); any other value fails at startup. The
+ * first pass comes some minutes after the start.
  *
  * Each page is read first; only when it has leftovers are those products fenced, read again, cleaned in one request
  * and read back. The place in the shop's products is durable, so a restart, a throttled shop or a failure resumes at
  * the page it was on; a page already cleaned reads as clean. A removal without a certain outcome keeps its fence, so
- * no publication is recorded for these products until the request can no longer arrive.
+ * no publication is recorded for these products until the request can no longer arrive. After the last page, that page
+ * is read again every 5 minutes, because new products come last.
  */
 export function createWorkerLeftoverProductFields(input: {
   core: Pick<DurableCore, 'leftoverProductFields'>;
@@ -76,25 +95,34 @@ export function createWorkerLeftoverProductFields(input: {
     const ended = new Set(page.endedGenerations);
     const read = async () => {
       const { products, next, busy } = await admin.read(tenant, page.after);
-      const ids = products.filter((product) => leftOver(product, ended)).map((product) => product.productId);
-      return { next, ids, busy };
+      const found = new Map(
+        products.flatMap((product) => {
+          const why = removable(product, ended, page.currentGeneration);
+          return why ? [[product.productId.replace('gid://shopify/Product/', ''), why] as const] : [];
+        }),
+      );
+      return { next, found, busy };
     };
     const first = await read();
     let cleaned = 0;
-    if (first.ids.length) {
+    if (first.found.size) {
       if (stopping()) return 0;
       // The merchant's own work goes first. The page is read again later.
       if (first.busy) throw new PublicationAdminError('throttled');
       const fencedAt = clock();
       const fence = await store.fence(
         page,
-        first.ids.map((id) => id.replace('gid://shopify/Product/', '')),
+        [...first.found.keys()],
+        [...first.found].filter(([, why]) => why === 'copied').map(([number]) => number),
       );
       if (!fence) return 0;
       const free = fence.products;
       let sent = false;
-      const fenced = async () =>
-        (await read()).ids.filter((id) => free.includes(id.replace('gid://shopify/Product/', '')));
+      // Only for the reason the fence was asked for: it checks the records of copies alone.
+      const fenced = async () => {
+        const { found } = await read();
+        return free.filter((number) => found.has(number) && found.get(number) === first.found.get(number));
+      };
       try {
         // Read again: a publication may have finished between the first read and the fence.
         const ids = free.length ? await fenced() : [];
@@ -103,10 +131,14 @@ export function createWorkerLeftoverProductFields(input: {
           return 0;
         }
         if (ids.length) {
-          await admin.remove(tenant, ids, () => {
-            sent = clock() - fencedAt < DISPATCH_WITHIN_MS;
-            return sent;
-          });
+          await admin.remove(
+            tenant,
+            ids.map((number) => `gid://shopify/Product/${number}`),
+            () => {
+              sent = clock() - fencedAt < DISPATCH_WITHIN_MS;
+              return sent;
+            },
+          );
           if ((await fenced()).length) throw new Error('Leftover product fields are still there');
           cleaned = ids.length;
         }

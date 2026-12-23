@@ -15,7 +15,7 @@ import { createPublicationRepository } from '../src/repositories/publication.js'
 import { createTenantRepository } from '../src/repositories/tenant.js';
 import { openTestDatabase } from './support/postgres.js';
 
-/** After a reinstall the worker removes the product fields the earlier installation left; this is its place and fence. */
+/** The worker removes product fields that belong to no publication of their product; this is its place and fence. */
 describe.runIf(Boolean(process.env.DATABASE_URL))('leftover product fields', () => {
   let database: Kysely<Database>;
   let leftovers: ReturnType<typeof createLeftoverProductFieldsRepository>;
@@ -30,7 +30,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('leftover product fields', () 
   beforeEach(async () => {
     // Shops other tests reinstalled would compete for the 5 shops of a pass.
     await leftovers.selectDue({ shops: 1 });
-    await sql`UPDATE leftover_product_fields SET next_at=NULL`.execute(database);
+    await sql`UPDATE leftover_product_fields SET next_at='infinity', reread_at=NULL`.execute(database);
   });
 
   type Shop = { shopId: string; shopifyShopId: string };
@@ -79,17 +79,42 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('leftover product fields', () 
         after_cursor: string | null;
         skipped: boolean;
         rereads: number;
+        reread_at: Date | null;
         fenced_products: string[];
-      }>`SELECT installation_generation::text AS generation,next_at,after_cursor,skipped,rereads,fenced_products
+      }>`SELECT installation_generation::text AS generation,next_at,after_cursor,skipped,rereads,reread_at,fenced_products
         FROM leftover_product_fields WHERE shop_id=${shopId}`.execute(database)
     ).rows[0];
+  async function setup(target: Shop, productId: string): Promise<string> {
+    const configId = randomUUID();
+    await createConfigRepositoryInternal(database).createConfig({
+      shopId: target.shopId,
+      configId,
+      externalProductId: productId,
+      draftSchemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
+      draftValue: {},
+    });
+    return configId;
+  }
+  /** What a publication leaves in our records. */
+  async function publication(target: Shop, productId: string, status: string, generation: string) {
+    const configId = await setup(target, productId);
+    const digest = 'a'.repeat(64);
+    await withTransaction(database, async (tx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(tx);
+      await sql`INSERT INTO publication_operations(shop_id,config_id,operation_id,revision_id,installation_generation,
+          operation_sequence,expected_projection,expected_projection_digest,status,acknowledged_at,observed_at,
+          observed_projection,observed_projection_digest,activated_at,failed_at)
+        VALUES(${target.shopId},${configId},${configId},${configId},${generation}::bigint,1,'{}',${digest},${status},
+          now(),now(),'{}',${digest},now(),now())`.execute(tx);
+    });
+  }
   const fencedUntil = (target: Shop, product: string) => leftoverFieldsFencedUntil(database, target.shopId, product);
   const expireFence = ({ shopId }: Shop) =>
     sql`UPDATE leftover_product_fields SET fenced_until=clock_timestamp()-interval '1 second' WHERE shop_id=${shopId}`.execute(
       database,
     );
 
-  test('a first installation has nothing to remove; a reinstalled shop starts at its first product', async () => {
+  test('a first installation without a publication has nothing to remove; a reinstalled shop starts at its first product', async () => {
     const target = await shop();
     expect(await due(target)).toBeUndefined();
     expect(await row(target)).toBeUndefined();
@@ -101,7 +126,46 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('leftover product fields', () 
       after: null,
       rereads: 0,
       endedGenerations: [await generationHex(target, 1)],
+      currentGeneration: await generationHex(target, 2),
     });
+  });
+
+  test('a first installation starts with its first publication; the last page is read again every five minutes', async () => {
+    const target = await shop();
+    await publication(target, String(nextProduct++), 'activated', '1');
+    const page = (await due(target))!;
+    expect(page).toMatchObject({ installationGeneration: '1', endedGenerations: [], after: null });
+    await leftovers.advance(page, 'last');
+    const last = (await due(target))!;
+    await leftovers.advance(last, null);
+    expect(await due(target)).toBeUndefined();
+    const waiting = (await row(target))!;
+    expect(waiting).toMatchObject({ after_cursor: 'last', reread_at: null });
+    expect((waiting.next_at!.getTime() - Date.now()) / 60_000).toBeCloseTo(5, 1);
+    // An older worker writes no next time for a shop it finished.
+    await sql`UPDATE leftover_product_fields SET next_at=NULL WHERE shop_id=${target.shopId}`.execute(database);
+    expect(await due(target)).toEqual(last);
+  });
+
+  test('of the copies, only one without a record of a publication is fenced', async () => {
+    const target = await shop();
+    const [never, draft, live, stopped, earlier, elsewhere] = Array.from({ length: 6 }, () =>
+      String(nextProduct++),
+    ) as [string, string, string, string, string, string];
+    await publication(target, earlier, 'activated', '1');
+    await reinstall(target, '2');
+    await setup(target, draft);
+    await publication(target, live, 'activated', '2');
+    await publication(target, stopped, 'failed', '2');
+    // The same number in another shop says nothing about this one.
+    await publication(await shop(), elsewhere, 'activated', '1');
+    const page = (await due(target))!;
+    const all = [never, draft, live, stopped, earlier, elsewhere];
+    const fence = (await leftovers.fence(page, all, all))!;
+    expect(fence.products).toEqual([never, draft, elsewhere]);
+    await leftovers.release(page, fence);
+    // Fields of an ended installation go whatever was published before; only the live publication keeps its product.
+    expect((await leftovers.fence(page, all))?.products).toEqual(all.filter((number) => number !== live));
   });
 
   test('a shop whose credential is missing, or that is backing off, is not due', async () => {
@@ -128,7 +192,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('leftover product fields', () 
     expect(await leftovers.fence(first, ['1'])).toBeNull();
     await leftovers.advance(second, null);
     expect(await due(target)).toBeUndefined();
-    expect(await row(target)).toMatchObject({ next_at: null, after_cursor: null });
+    expect(await row(target)).toMatchObject({ after_cursor: 'cursor-1', reread_at: null });
   });
 
   test('a second reinstall starts over with both ended generations and never the live one', async () => {
@@ -259,24 +323,30 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('leftover product fields', () 
       const fence = (await leftovers.fence(page, products))!;
       expect(fence.products).toEqual([products[2]]);
       await leftovers.release(page, fence);
-      await leftovers.advance(page, null);
+      await leftovers.advance(page, 'last');
+      const last = (await due(target))!;
+      await leftovers.advance(last, null);
       const waiting = await row(target);
-      expect(waiting).toMatchObject({ after_cursor: null, skipped: false });
-      expect((waiting!.next_at!.getTime() - Date.now()) / 3_600_000).toBeCloseTo(hours, 1);
+      expect(waiting).toMatchObject({ after_cursor: 'last', skipped: false });
+      expect((waiting!.reread_at!.getTime() - Date.now()) / 3_600_000).toBeCloseTo(hours, 1);
       expect(await due(target)).toBeUndefined();
-      // A second worker that stalled in the same round leaves the next one planned, also once that is due.
-      await leftovers.advance(page, null);
-      expect(await row(target)).toEqual(waiting);
-      await sql`UPDATE leftover_product_fields SET next_at=clock_timestamp() WHERE shop_id=${target.shopId}`.execute(
+      // Meanwhile the last page is read again, and leaving the product out once more plans nothing sooner or later.
+      expect((await leftovers.fence(last, [products[0]]))?.products).toEqual([]);
+      await leftovers.advance(last, null);
+      expect((await row(target))!.reread_at).toEqual(waiting!.reread_at);
+      await sql`UPDATE leftover_product_fields SET reread_at=clock_timestamp() WHERE shop_id=${target.shopId}`.execute(
         database,
       );
-      await leftovers.advance(page, null);
       page = (await due(target))!;
-      expect(page).toBeDefined();
+      expect(page).toMatchObject({ after: null, rereads: last.rereads + 1 });
+      // A second worker that stalled in the earlier round changes nothing.
+      const started = await row(target);
+      await leftovers.advance(last, null);
+      expect(await row(target)).toEqual(started);
     }
-    // A round that leaves nothing out is the last one.
+    // A round that leaves nothing out plans no other.
     await leftovers.advance(page, null);
-    expect(await row(target)).toMatchObject({ next_at: null });
+    expect(await row(target)).toMatchObject({ reread_at: null });
   });
 
   test('the worker role from queue-roles.sql can run a whole page', async () => {
@@ -300,7 +370,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('leftover product fields', () 
       expect(fence.products).toEqual(['1']);
       await store.release(page, fence);
       await store.advance(page, null);
-      expect(await row(target)).toMatchObject({ next_at: null });
+      expect(await store.selectDue({ shops: 5 })).not.toContainEqual(page);
     } finally {
       await worker.close();
       await owner.query(`DROP OWNED BY ${role}; DROP ROLE ${role}`);

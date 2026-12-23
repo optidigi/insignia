@@ -10,7 +10,9 @@ import { durableCoreFixture } from './support/durable-core-fixture.mts';
 
 const connectionString = process.env.DATABASE_URL;
 const postgres = { skip: !connectionString && process.env.INSIGNIA_REQUIRE_POSTGRES_TEST !== '1', timeout: 60_000 };
-type Fields = { registration: string | null; policy: string | null };
+/** `writtenAt`: when the fields were last written, in seconds after Shopify created the product; an hour by default, as
+ * after a publication. */
+type Fields = { registration: string | null; policy: string | null; writtenAt?: number };
 const NONE: Fields = { registration: null, policy: null };
 const START_DELAY_MS = 10 * 60_000;
 const gid = (number: number) => `gid://shopify/Product/${number}`;
@@ -50,9 +52,6 @@ async function reinstalledShop(t: TestContext, pageSize = 50) {
     );
   }
   await reinstall(2);
-  // Shops of other tests would take this pass's places.
-  await core.leftoverProductFields.selectDue({ shops: 1 });
-  await pool.query('UPDATE leftover_product_fields SET next_at=NULL WHERE shop_id<>$1', [shopId]);
   const hex = async (generation: number) =>
     (
       await pool.query<{ hex: string }>(
@@ -80,11 +79,15 @@ async function reinstalledShop(t: TestContext, pageSize = 50) {
       core: {
         leftoverProductFields: {
           ...core.leftoverProductFields,
-          // Other test files reinstall shops in the same database meanwhile.
-          selectDue: async (budget) =>
-            (await core.leftoverProductFields.selectDue({ ...budget, shops: 5 })).filter(
-              (page) => page.shopId === shopId,
-            ),
+          // Shops of other tests in the same database would take this pass's places.
+          selectDue: async (budget) => {
+            for (;;) {
+              const pages = await core.leftoverProductFields.selectDue({ ...budget, shops: 5 });
+              const own = pages.filter((page) => page.shopId === shopId);
+              if (own.length || !pages.length) return own;
+              await pool.query(`UPDATE leftover_product_fields SET next_at='infinity' WHERE shop_id<>$1`, [shopId]);
+            }
+          },
         },
       },
       env: {},
@@ -116,7 +119,9 @@ async function reinstalledShop(t: TestContext, pageSize = 50) {
         }
         const rest = [...products].filter(([number]) => number > Number(variables.after ?? 0));
         const nodes = rest.slice(0, pageSize);
-        const value = (text: string | null) => (text === null ? null : { value: text });
+        const createdAt = Date.UTC(2026, 11, 1);
+        const value = (text: string | null, { writtenAt = 3_600 }: Fields) =>
+          text === null ? null : { value: text, updatedAt: new Date(createdAt + writtenAt * 1_000).toISOString() };
         return Response.json({
           extensions: { cost: { throttleStatus: { maximumAvailable: 2_000, currentlyAvailable: budget.left } } },
           data: {
@@ -124,8 +129,9 @@ async function reinstalledShop(t: TestContext, pageSize = 50) {
             products: {
               nodes: nodes.map(([number, fields]) => ({
                 id: gid(number),
-                registration: value(fields.registration),
-                policy: value(fields.policy),
+                createdAt: new Date(createdAt).toISOString(),
+                registration: value(fields.registration, fields),
+                policy: value(fields.policy, fields),
               })),
               pageInfo: { hasNextPage: rest.length > pageSize, endCursor: String(nodes.at(-1)?.[0] ?? '') || null },
             },
@@ -149,6 +155,30 @@ async function reinstalledShop(t: TestContext, pageSize = 50) {
       if (!pass.pages || pass.failed) return total;
     }
   };
+  /** What a publication of the product leaves in our records. */
+  const recorded = async (number: number, status: string, generation = 2) => {
+    const id = randomUUID();
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL session_replication_role = replica');
+      await client.query(
+        `INSERT INTO product_configs(shop_id,config_id,external_product_id,draft_schema_version,draft_value)
+         VALUES($1,$2,$3,'synthetic','{}')`,
+        [shopId, id, String(number)],
+      );
+      await client.query(
+        `INSERT INTO publication_operations(shop_id,config_id,operation_id,revision_id,installation_generation,
+           operation_sequence,expected_projection,expected_projection_digest,status,acknowledged_at,observed_at,
+           observed_projection,observed_projection_digest,activated_at,failed_at,superseded_at)
+         VALUES($1,$2,$2,$2,$3,1,'{}',$4,$5,now(),now(),'{}',$4,now(),now(),now())`,
+        [shopId, id, generation, 'a'.repeat(64), status],
+      );
+      await client.query('COMMIT');
+    } finally {
+      client.release();
+    }
+  };
   const row = async () =>
     (
       await pool.query('SELECT next_at,after_cursor,fenced_products FROM leftover_product_fields WHERE shop_id=$1', [
@@ -170,12 +200,14 @@ async function reinstalledShop(t: TestContext, pageSize = 50) {
     reinstall,
     fieldsOf,
     row,
+    recorded,
     fenced: (number: number) =>
       core.transactions.run((tx) => core.leftoverProductFields.fencedUntil(tx, shopId, String(number))),
     passTime: async (ms: number) => {
       now += ms;
       await pool.query(
-        `UPDATE leftover_product_fields SET fenced_until=fenced_until-make_interval(secs=>$2) WHERE shop_id=$1`,
+        `UPDATE leftover_product_fields SET fenced_until=fenced_until-make_interval(secs=>$2),
+           next_at=next_at-make_interval(secs=>$2) WHERE shop_id=$1`,
         [shopId, ms / 1000],
       );
     },
@@ -205,7 +237,7 @@ test(
       assert.deepEqual(shop.products.get(number), before.get(number), String(number));
     assert.equal(await shop.fenced(1), null, 'A confirmed removal lifts its fence');
 
-    // Done: nothing more is read, until the shop reinstalls once more.
+    // Nothing more is read for a while; a shop that reinstalls once more starts over at once.
     shop.requests.length = 0;
     assert.deepEqual(await worker.runOnce(), { pages: 0, cleaned: 0, failed: 0 });
     assert.deepEqual(shop.requests, []);
@@ -308,7 +340,7 @@ test('a removal without an answer keeps publications away until it can no longer
   assert.equal(await shop.fenced(1), null);
   assert.deepEqual(await worker.runOnce(), { pages: 1, cleaned: 0, failed: 0 });
   assert.deepEqual(shop.requests, ['read'], 'It had arrived: the page reads as clean');
-  assert.equal((await shop.row()).next_at, null);
+  assert.equal((await worker.runOnce()).pages, 0);
 });
 
 test(
@@ -348,4 +380,83 @@ test('a removal that did not happen is a failure and is tried again', postgres, 
   shop.shopify.intercept = null;
   await shop.passTime(6 * 60_000);
   assert.deepEqual(await worker.runOnce(), { pages: 1, cleaned: 1, failed: 0 });
+});
+
+test('a duplicate becomes an ordinary product, and its original stays as it is', postgres, async (t) => {
+  const shop = await reinstalledShop(t, 2);
+  const fields = await shop.fieldsOf(2);
+  shop.products.set(1, { ...fields });
+  await shop.recorded(1, 'activated');
+  const worker = shop.create();
+  assert.deepEqual(await shop.finish(worker), { pages: 1, cleaned: 0, failed: 0 });
+  // Duplicated twice, and one of the copies once more. Shopify dates a copy's fields when it makes the copy; should it
+  // keep the original's date instead, they are older than the copy.
+  shop.products.set(2, { ...fields, writtenAt: 1 });
+  shop.products.set(3, { ...fields, writtenAt: 10 });
+  shop.products.set(4, { ...(await shop.fieldsOf(2, 'ready', 'optional')), writtenAt: -86_400 });
+  assert.equal((await worker.runOnce()).pages, 0);
+  await shop.passTime(5 * 60_000);
+  assert.deepEqual(await shop.finish(worker), { pages: 2, cleaned: 3, failed: 0 });
+  for (const number of [2, 3, 4]) {
+    const { registration, policy } = shop.products.get(number)!;
+    assert.deepEqual({ registration, policy }, NONE, String(number));
+  }
+  assert.deepEqual(shop.products.get(1), fields);
+  // The next check reads only the last page again.
+  shop.requests.length = 0;
+  await shop.passTime(5 * 60_000);
+  assert.deepEqual(await shop.finish(worker), { pages: 1, cleaned: 0, failed: 0 });
+  assert.deepEqual(shop.requests, ['read']);
+});
+
+test('fields that may be the product’s own are never removed', postgres, async (t) => {
+  const shop = await reinstalledShop(t);
+  const fields = await shop.fieldsOf(2);
+  // Without a record, as after restoring an older database: written after the product was made, so by a publication.
+  shop.products.set(1, { ...fields, writtenAt: 11 });
+  shop.products.set(2, { ...fields });
+  // With a record, whatever the dates say: live or taken off, running, stopped, superseded or resolved by hand, and
+  // published by the earlier installation only.
+  for (const [number, status, generation] of [
+    [3, 'activated', 2],
+    [4, 'requested', 2],
+    [5, 'observed', 2],
+    [6, 'superseded', 2],
+    [7, 'failed', 2],
+    [8, 'activated', 1],
+  ] as const) {
+    shop.products.set(number, { ...fields, writtenAt: 1 });
+    await shop.recorded(number, status, generation);
+  }
+  // Duplicated during a publication, or changed by something else.
+  const hex = fields.registration!.split(':')[0];
+  const values: [string | null, string | null][] = [
+    [`${hex}:1:pending`, null],
+    [`${hex}:1:pending`, `${hex}:1:required`],
+    [`${hex}:2:pending`, `${hex}:1:required`],
+    [`${hex}:2:ready`, `${hex}:1:required`],
+    [`${hex}:1:ready`, null],
+    [null, `${hex}:1:required`],
+    [`${hex}:1:ready`, 'something:else'],
+    [`${'f'.repeat(32)}:1:ready`, `${'f'.repeat(32)}:1:required`],
+  ];
+  for (const [index, [registration, policy]] of values.entries())
+    shop.products.set(20 + index, { registration, policy, writtenAt: 1 });
+  const before = structuredClone(shop.products);
+  assert.deepEqual(await shop.finish(), { pages: 1, cleaned: 0, failed: 0 });
+  assert.deepEqual(shop.products, before);
+  assert.equal(shop.requests.includes('remove'), false);
+});
+
+test('a duplicate that is published between the first read and the fence keeps its new fields', postgres, async (t) => {
+  const shop = await reinstalledShop(t);
+  shop.products.set(1, { ...(await shop.fieldsOf(2)), writtenAt: 1 });
+  let reads = 0;
+  shop.shopify.intercept = () => {
+    // The policy can keep the copied value; the registration is always written again.
+    if (++reads === 2) shop.products.get(1)!.writtenAt = 60;
+    return null;
+  };
+  assert.deepEqual(await shop.finish(), { pages: 1, cleaned: 0, failed: 0 });
+  assert.equal(shop.requests.includes('remove'), false);
 });
