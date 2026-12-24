@@ -855,7 +855,8 @@ export class InsigniaCartRepair extends HTMLElement {
         };
         if (controller.signal.aborted || this.abort !== controller) return;
         // The browser kept a restored page's rows: they are certain only when the cart still says the same.
-        const said = (lines: CartJsLine[]) => String(lines.map((line) => [line.key, line.variant_id, shownLabel(line)]));
+        const said = (lines: CartJsLine[]) =>
+          String(lines.map((line) => [line.key, line.variant_id, shownLabel(line)]));
         const before = said(this.lines);
         this.lines = cart.items ?? [];
         this.current = !restored || said(this.lines) === before;
