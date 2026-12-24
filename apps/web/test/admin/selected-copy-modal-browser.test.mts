@@ -125,7 +125,10 @@ test('closing after a second failed start leaves Copy ready for the next press',
   const error = dialog.locator('s-banner[tone="critical"]');
   await error.waitFor();
   const before = reads;
+  // The first error is still there right after the press, so wait for the second read itself.
+  const again = f.page.waitForResponse('**/api/admin/preferences');
   await error.getByRole('button', { name: 'Try again' }).click();
+  await again;
   await f.page.waitForFunction(() => !document.querySelector('.placement-setup-copy s-spinner'));
   await error.waitFor();
   assert.ok(reads > before, 'the second try has failed as well');

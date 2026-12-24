@@ -157,7 +157,6 @@ async function openStore(t: TestContext) {
     await visit('insignia-buyer', country);
     await page.getByRole('button', { name: 'Customize this product' }).click();
     await frame.getByRole('button', { name: 'Add artwork', exact: true }).first().click();
-    await frame.locator('.artwork-choice').first().click();
     await frame.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
     await frame.getByRole('button', { name: 'Choose quantities', exact: true }).click();
     await frame.locator('input[inputmode=numeric]:enabled').first().fill(String(quantity));

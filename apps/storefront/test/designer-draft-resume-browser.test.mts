@@ -203,10 +203,6 @@ async function openDesigner(page: Page): Promise<FrameLocator> {
 /** Artwork later on the front, three items, Review: the eager quote saves the draft. */
 async function buildToReview(ui: FrameLocator, { quoted = true } = {}) {
   await ui.getByRole('button', { name: 'Add artwork', exact: true }).first().click();
-  const card = ui.locator('article.print-card').first();
-  const heading = card.locator('.print-card-heading');
-  if ((await heading.getAttribute('aria-expanded')) === 'false') await heading.click();
-  await card.locator('.artwork-choice').click();
   await ui.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
   await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
   await ui.locator('input[inputmode=numeric]:enabled').first().fill('3');
@@ -659,10 +655,6 @@ test('artwork uploaded and placed before choosing quantities is offered again af
     const page = await openPage();
     const ui = await openDesigner(page);
     await ui.getByRole('button', { name: 'Add artwork', exact: true }).first().click();
-    const card = ui.locator('article.print-card').first();
-    const heading = card.locator('.print-card-heading');
-    if ((await heading.getAttribute('aria-expanded')) === 'false') await heading.click();
-    await card.locator('.artwork-choice').click();
     await ui
       .locator('input[type=file]')
       .setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: previewPhoto.body });
@@ -724,10 +716,6 @@ test('artwork removed after its autosave is not offered after a reload (#366)', 
     const page = await openPage();
     const ui = await openDesigner(page);
     await ui.getByRole('button', { name: 'Add artwork', exact: true }).first().click();
-    const card = ui.locator('article.print-card').first();
-    const heading = card.locator('.print-card-heading');
-    if ((await heading.getAttribute('aria-expanded')) === 'false') await heading.click();
-    await card.locator('.artwork-choice').click();
     await ui.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
     await expectEventually(
       async () => drafts.size === 1 && (await latestDraft(page)) !== null,

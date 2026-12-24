@@ -352,11 +352,10 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
     }
 
     case 'step-selected':
-      return { ...state, step: event.step };
+      return enterStep(state, event.step);
     case 'step-advanced':
       return {
-        ...state,
-        step: Math.min(2, state.step + 1) as DesignerStep,
+        ...enterStep(state, Math.min(2, state.step + 1) as DesignerStep),
         attemptedStep: null,
       };
     case 'validation-attempted':
@@ -649,7 +648,7 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
             : state.modal,
       };
     case 'recovery-undone':
-      return undoRecovery(state);
+      return showOrderedColor(undoRecovery(state));
     case 'recovery-dismissed':
       return { ...state, recovery: noRecovery };
     case 'recovery-expired':
@@ -657,6 +656,24 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
         ? { ...state, recovery: noRecovery }
         : state;
   }
+}
+
+/** Review opens with a colour that is in the order, on a side with a print (#1297). */
+function enterStep(state: DesignerState, step: DesignerStep): DesignerState {
+  if (step !== 2 || state.step === 2) return { ...state, step };
+  const views = state.prints.flatMap(
+    (print) => state.rules.positions.find((position) => position.id === print.id)?.view ?? [],
+  );
+  const view = views.includes(state.view) ? state.view : (views[0] ?? state.view);
+  return showOrderedColor({ ...state, step, view });
+}
+
+function showOrderedColor(state: DesignerState): DesignerState {
+  if (state.step !== 2) return state;
+  const isOrdered = (color: ColorId) =>
+    state.rules.sizeIds.some((size) => (state.quantities[`${color}:${size}`] ?? 0) > 0);
+  const color = isOrdered(state.color) ? state.color : (state.colorRows.find(isOrdered) ?? state.color);
+  return { ...state, color };
 }
 
 /** Nothing chosen yet beyond the colour: no artwork, changed quantity, cart line, resumed draft or open decision. */
@@ -996,7 +1013,12 @@ function observeCartLine(state: DesignerState, design: Design): DesignerState {
     (color) =>
       !state.colorRows.includes(color) && state.rules.sizeIds.some((size) => (quantities[`${color}:${size}`] ?? 0) > 0),
   );
-  return { ...state, quantities, colorRows: [...state.colorRows, ...added], baseline: copyDesign(design) };
+  return showOrderedColor({
+    ...state,
+    quantities,
+    colorRows: [...state.colorRows, ...added],
+    baseline: copyDesign(design),
+  });
 }
 
 function requestProductDesignEdit(state: DesignerState, design: Design): DesignerState {

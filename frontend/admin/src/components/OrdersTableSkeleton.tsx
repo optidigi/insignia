@@ -51,6 +51,7 @@ export default function OrdersTableSkeleton({
               {shown.map(({ key, label }) => (
                 <ResourceTableHeader
                   key={key}
+                  column={key}
                   format={key === 'total' ? 'currency' : key === 'items' ? 'numeric' : 'base'}
                 >
                   <span>{label}</span>

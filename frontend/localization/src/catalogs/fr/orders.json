@@ -95,6 +95,7 @@
       "date": "Date",
       "total": "Total",
       "payment": "État du paiement",
+      "fulfillment": "État du traitement",
       "artwork": "État du visuel",
       "methods": "Techniques de personnalisation",
       "items": "Articles personnalisés"
@@ -110,6 +111,19 @@
     "pending": "En attente",
     "expired": "Expirée",
     "unknown": "Inconnu"
+  },
+  "fulfillment": {
+    "fulfilled": "Traitée",
+    "notRequired": "Non requis",
+    "inProgress": "En cours",
+    "onHold": "Suspendu",
+    "open": "Ouverte",
+    "partiallyFulfilled": "Partiellement traitée",
+    "pendingFulfillment": "Traitement en attente",
+    "requestDeclined": "Demande refusée",
+    "restocked": "Remise en stock",
+    "scheduled": "Planifié",
+    "unfulfilled": "Non traitée"
   },
   "badges": {
     "test": "Test",

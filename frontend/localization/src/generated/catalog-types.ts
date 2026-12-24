@@ -1897,6 +1897,17 @@ export interface AdminMessageTable {
   'orders:filters.editOrderDate': object;
   'orders:filters.filterOrders': object;
   'orders:filters.orderDateRange': { from: string; to: string };
+  'orders:fulfillment.fulfilled': object;
+  'orders:fulfillment.inProgress': object;
+  'orders:fulfillment.notRequired': object;
+  'orders:fulfillment.onHold': object;
+  'orders:fulfillment.open': object;
+  'orders:fulfillment.partiallyFulfilled': object;
+  'orders:fulfillment.pendingFulfillment': object;
+  'orders:fulfillment.requestDeclined': object;
+  'orders:fulfillment.restocked': object;
+  'orders:fulfillment.scheduled': object;
+  'orders:fulfillment.unfulfilled': object;
   'orders:items.conversion': { paidAmount: string; rate: string; storeAmount: string };
   'orders:items.empty': object;
   'orders:items.heading': object;
@@ -2016,6 +2027,7 @@ export interface AdminMessageTable {
   'orders:summary.viewAllMethods': { orderLabel: string };
   'orders:table.columns.artwork': object;
   'orders:table.columns.date': object;
+  'orders:table.columns.fulfillment': object;
   'orders:table.columns.items': object;
   'orders:table.columns.methods': object;
   'orders:table.columns.order': object;

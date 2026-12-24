@@ -142,10 +142,10 @@ test('purchase listing batches optional order names once and never performs per-
     core: coreFixture({ purchases: { listPage: async () => ({ purchases: [record, record], nextCursor: id }) } }),
     appOrigin: 'https://insignia.example',
     authenticate: async () => actor,
-    orderNames: async (_actor, ids) => {
+    orderSummaries: async (_actor, ids) => {
       batches++;
       assert.deepEqual(ids, [record.orderId, record.orderId]);
-      return { [record.orderId]: '#1001' };
+      return { [record.orderId]: { name: '#1001', fulfillmentStatus: 'PARTIALLY_FULFILLED' as const } };
     },
     orderPresentation: async () => {
       throw Error('No per-row lookup');
@@ -155,9 +155,24 @@ test('purchase listing batches optional order names once and never performs per-
   assert.equal(result.nextCursor, id);
   assert.equal(batches, 1);
   assert.deepEqual(
-    result.items.map((item) => item.orderName),
-    ['#1001', '#1001'],
+    result.items.map((item) => [item.orderName, item.fulfillmentStatus]),
+    [
+      ['#1001', 'PARTIALLY_FULFILLED'],
+      ['#1001', 'PARTIALLY_FULFILLED'],
+    ],
   );
+  // Shopify busy or no answer (#1306): the same list, without names and shipping statuses.
+  const busy = createPurchaseServices({
+    core: coreFixture({ purchases: { listPage: async () => ({ purchases: [record], nextCursor: null }) } }),
+    appOrigin: 'https://insignia.example',
+    authenticate: async () => actor,
+    orderSummaries: async () => {
+      throw Error('Shopify is busy');
+    },
+  });
+  const [item] = (await busy.list(actor, { limit: 10, before: null })).items;
+  assert.equal(required(item).orderName, null);
+  assert.equal('fulfillmentStatus' in required(item), false);
 });
 
 test('expiry or installation/grant loss during optional label reads cannot return private purchase data', async () => {
@@ -180,7 +195,7 @@ test('expiry or installation/grant loss during optional label reads cannot retur
         assertCurrentAccess: async () => {
           if (!active) throw Error('Current installation is inactive');
         },
-        orderNames: loseAccess,
+        orderSummaries: loseAccess,
         orderPresentation: loseAccess,
       });
       const response = await handlePurchaseRequest(
@@ -203,7 +218,7 @@ test('empty retained order list does not query Shopify for labels', async () => 
     core: coreFixture({ purchases: { listPage: async () => ({ purchases: [], nextCursor: null }) } }),
     appOrigin: 'https://insignia.example',
     authenticate: async () => actor,
-    orderNames: async () => {
+    orderSummaries: async () => {
       calls++;
       return {};
     },
@@ -287,7 +302,7 @@ test('search reconciles one bounded label batch and refuses to claim complete re
     }),
     appOrigin: 'https://insignia.example',
     authenticate: async () => actor,
-    orderNames: async () => ({ [record.orderId]: '#1001' }),
+    orderSummaries: async () => ({ [record.orderId]: { name: '#1001' } }),
   });
   assert.equal((await services.list(actor, { limit: 10, before: null, q: '#1001' })).items.length, 1);
   assert.equal(pages, 1);
@@ -297,7 +312,7 @@ test('search reconciles one bounded label batch and refuses to claim complete re
     }),
     appOrigin: 'https://insignia.example',
     authenticate: async () => actor,
-    orderNames: async () => ({ [record.orderId]: '#1001' }),
+    orderSummaries: async () => ({ [record.orderId]: { name: '#1001' } }),
   });
   await assert.rejects(() => incomplete.list(actor, { limit: 10, before: null, q: '#1001' }), /SEARCH_INCOMPLETE/);
 });
@@ -316,7 +331,7 @@ test('needs-review follows the newest observation: an earlier exception a later 
       core: coreFixture({ purchases: { listPage: async () => ({ purchases: [record], nextCursor: null }) } }),
       appOrigin: 'https://insignia.example',
       authenticate: async () => actor,
-      orderNames: async () => ({}),
+      orderSummaries: async () => ({}),
       orderPresentation: async () => {
         throw Error('No per-row lookup');
       },

@@ -60,6 +60,7 @@ for (const engine of [chromium, firefox])
       await frame.getByRole('button', { name: language.overflow, exact: true }).waitFor({ timeout: 2000 });
       // Empty placement artwork (#415): heading and trailing action are both visible; the name says the action once.
       await frame.locator('.empty-state button').click();
+      await frame.locator('.artwork-dialog .icon-button').click();
       const artwork = frame.locator('.artwork-choice');
       await artwork.waitFor();
       const visible = ((await artwork.textContent()) ?? '').replaceAll(/\s+/g, ' ').toLowerCase();
@@ -91,6 +92,7 @@ for (const engine of [chromium, firefox])
       },
     });
     await frame.locator('.empty-state button').click();
+    await frame.locator('.artwork-dialog .icon-button').click();
     await frame.locator('.artwork-choice').waitFor();
     await frame.getByRole('button', { name: 'Your logo Upload', exact: true }).waitFor({ timeout: 2000 });
   });
@@ -257,7 +259,6 @@ for (const [locale, names] of Object.entries(quantityNames))
         assert.doesNotMatch(shown, /Title|Selection/);
       };
       await frame.locator('.empty-state button').click();
-      await frame.locator('.artwork-choice').click();
       await frame.locator('.later-button').click();
       await clean(0);
       assert.equal(await frame.locator('.color-section').count(), 0);
@@ -302,7 +303,6 @@ for (const [locale, word] of Object.entries({
     } as BuyerConfig);
     const frame = await openDesigner(t, chromium, locale, undefined, config);
     await frame.locator('.empty-state button').click();
-    await frame.locator('.artwork-choice').click();
     await frame.locator('.later-button').click();
     await frame.locator('.panel-footer .primary-button').click();
     const input = frame.locator('.app[data-step="1"] input[inputmode="numeric"]').first();
