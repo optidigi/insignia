@@ -16,6 +16,7 @@ const productSchema = z.object({
   methodSetup: methodProductSchema.shape.setup,
 });
 const productPage = z.object({ products: z.array(productSchema), nextCursor: z.string().nullable() });
+const livePricesSchema = z.object({ changed: z.number(), own: z.number() });
 type Ready = {
   kind: 'ready';
   canEdit: boolean;
@@ -166,6 +167,9 @@ function MethodsContainer() {
         initial={state.methods}
         products={state.products}
         persist={state.persist}
+        livePrices={async (id) =>
+          livePricesSchema.parse(await authenticatedJson(`/api/admin/methods/${id}?view=live-prices`))
+        }
         hasUnfinished={state.hasUnfinished}
         translationsEnabled
         currency={state.currency}

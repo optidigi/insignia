@@ -23,7 +23,7 @@ import type { ConfigRejectionCode, PublicationProblem, PublishEligibilityCode } 
 import { projectActivationPublicationState } from './admin/activation-state.ts';
 import { configStage } from './admin/config-timing.ts';
 import type { AdminActor as Actor, CatalogProduct } from './admin/contracts.js';
-import { FREE_PRODUCT_TAKEN_REASON } from './admin/publication-features.ts';
+import { PLACES_TAKEN_REASON } from './admin/publication-features.ts';
 import { publicationStage } from './admin/publication-timing.ts';
 import {
   reconcileIncomingSelectedSetup,
@@ -74,8 +74,6 @@ export type Eligibility = {
   goneProducts?: string[];
   /** The refusal's code; omitted means the generic plan refusal. */
   code?: Extract<PublishEligibilityCode, 'PLAN_FEATURE_REQUIRED' | 'LOGO_LATER_PLAN_REQUIRED' | 'FREE_PRODUCT_TAKEN'>;
-  /** FREE_PRODUCT_TAKEN only: the title of the product holding Free, when its read gave one. */
-  freeProductTitle?: string;
 };
 /** #656 O3: preview sources of one exact publish command (each image's bytes and inspection), read with no
  * effect while the publish's gates are still being checked: at most capture's first group of images. An image
@@ -454,7 +452,7 @@ const REFUSED_PUBLISH: Record<string, Outcome | undefined> = {
     kind: 'invalid',
     code: 'FREE_PRODUCT_TAKEN',
     noEffect: true,
-    message: FREE_PRODUCT_TAKEN_REASON,
+    message: PLACES_TAKEN_REASON,
   },
   invalid: {
     kind: 'invalid',
@@ -748,7 +746,7 @@ export function createMerchantConfigService(input: {
       recovery !== null &&
       (recovery.operationId !== progress?.operationId ||
         recovery.installationGeneration !== actor.installationGeneration);
-    let eligibility: Pick<Eligibility, 'allowed' | 'reason' | 'freeProductTitle'> & { code?: PublishEligibilityCode };
+    let eligibility: Pick<Eligibility, 'allowed' | 'reason'> & { code?: PublishEligibilityCode };
     let currentShopCurrency: string | null = null;
     try {
       currentShopCurrency = await shopCurrency();
@@ -856,12 +854,7 @@ export function createMerchantConfigService(input: {
               reason: eligibility.reason,
               // Every refusal names its code; a plan refusal without one is the generic plan refusal, as in a publish.
               ...(eligibility.allowed ? {} : { refusalCode: eligibility.code ?? 'PLAN_FEATURE_REQUIRED' }),
-              ...(eligibility.code === 'FREE_PRODUCT_TAKEN'
-                ? {
-                    code: eligibility.code,
-                    ...(eligibility.freeProductTitle ? { freeProductTitle: eligibility.freeProductTitle } : {}),
-                  }
-                : {}),
+              ...(eligibility.code === 'FREE_PRODUCT_TAKEN' ? { code: eligibility.code } : {}),
             },
       },
     };
@@ -1778,6 +1771,9 @@ export function createMerchantConfigService(input: {
       const existing = await core.configs.getCurrentPublication(actor.tenantShopId, data.configId);
       if (existing?.operationId === revisionId && unpreparedAbandoned(existing))
         return { kind: 'accepted', revisionId, state: 'ABANDONED_RESTORED' };
+      // It finished, and a method price saved since gave the product a newer version: the answer stays the same.
+      if (existing && existing.operationId !== revisionId && existing.requestKey === data.idempotencyKey)
+        return { kind: 'accepted', revisionId, state: 'ACTIVE' };
       if (existing && existing.operationId !== revisionId && existing.phase !== 'active')
         return { kind: 'conflict', message: 'A newer publication request exists' };
       const beforeRecovery = resendWhenSessionEnds(actor, revisionId);
@@ -1844,13 +1840,19 @@ export function createMerchantConfigService(input: {
           };
         throw error;
       }
-      return advancePublish(actor, {
+      // Undone, and a method price saved since gave the product a newer version, so it was not found above.
+      if (prepared.phase === 'abandoned') return { kind: 'accepted', revisionId, state: 'ABANDONED_RESTORED' };
+      const outcome = await advancePublish(actor, {
         configId: data.configId,
         revisionId,
         eligible: stillEligible,
         publication,
         prepared,
       });
+      // A method price saved meanwhile goes live now; when this fails, the worker does it within a minute.
+      if (outcome.kind === 'accepted' && outcome.state === 'ACTIVE')
+        await core.livePrices.settle(actor.tenantShopId, data.configId).catch(() => {});
+      return outcome;
     },
   };
   return {

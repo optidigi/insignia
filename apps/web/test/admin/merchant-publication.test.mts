@@ -151,9 +151,18 @@ async function run(mode: string) {
       assert.deepEqual(captured.draft, draft());
       // #945: another staff member chooses a live product after the decision, before the command.
       if (mode === 'free-rechosen')
-        await core.transactions.run((tx) =>
-          core.includedProducts.choose(tx, { shopId, installationGeneration: '1' }, 1, ['888']),
-        );
+        await core.transactions.run(async (tx) => {
+          const scope = { shopId, installationGeneration: '1' };
+          await core.configs.createConfig(tx, {
+            shopId,
+            configId: randomUUID(),
+            externalProductId: '888',
+            draftSchemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
+            draftValue: draft(),
+          });
+          const { version } = await core.includedProducts.upcoming(scope, 1);
+          assert.equal(await core.includedProducts.choose(tx, scope, 1, ['888'], version), 'chosen');
+        });
       // A separate real transaction must be able to lock the tenant/config while
       // this hook runs. Capture must not hold the publication command's locks.
       await core.transactions.run(async (tx) => {
@@ -240,7 +249,7 @@ async function run(mode: string) {
     };
     if (free) {
       await core.transactions.run((tx) =>
-        core.includedProducts.choose(tx, { shopId, installationGeneration: '1' }, 1, ['999']),
+        core.includedProducts.take(tx, { shopId, installationGeneration: '1' }, 1, '999'),
       );
       // The deleted Free product still has its stored setup.
       await core.transactions.run((tx) =>

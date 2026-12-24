@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
+import ChooseProductsDialog from '../plan/choose-products-dialog';
 import { withAdminLocale } from '../shared/admin-i18n';
 import { authenticatedJson, isShopifyBusy } from '../shared/admin-request';
 import { planEnding } from '../shared/billing-status';
@@ -25,6 +26,7 @@ import {
   homeStatisticsFromResponse,
 } from '../shared/merchant-home-source';
 import { createMerchantPreferencesClient } from '../shared/merchant-preferences-client';
+import { limitingPlan, planProductsMessage } from '../shared/plan-products.ts';
 import { claimPlanSelectionPrompt, planPageUrl, planSelectionTarget } from '../shared/plan-prompt';
 import { type ThemeSetupStatus, themeSetupStatus } from '../shared/storefront-setup';
 import MerchantHome from './MerchantHome';
@@ -55,7 +57,9 @@ function MerchantHomeContainer() {
     orders.state === 'ready' && orders.items.length > 0,
   );
   const [planNotice, setPlanNotice] = useState<HomeNotice | null>(null);
-  const restrictedPlan = planNotice?.kind === 'plan-restriction';
+  const [restrictedPlan, setRestrictedPlan] = useState(false);
+  const [choosingFor, setChoosingFor] = useState<number | null>(null);
+  const readBilling = useRef(() => {});
   const [sessionLost, setSessionLost] = useState(false);
   const [statistics, setStatistics] = useState<HomeStatistics | undefined>({ state: 'loading' });
   const [guidance, dispatchGuidance] = useReducer(homeGuidanceReducer, undefined, initialHomeGuidanceState);
@@ -219,20 +223,28 @@ function MerchantHomeContainer() {
         // Managed pricing: a store definitively without a plan goes to Shopify's plan selection once per
         // session. The plan banner stays as the fallback if the navigation is blocked or the merchant returns.
         const planSelection = planSelectionTarget(value);
+        setRestrictedPlan(value.newActionsAllowed === false);
         // Where the browser denies storage (third-party cookies blocked) the automatic prompt cannot be
         // limited to once per session, so the banner offers plan selection directly instead.
         const ending = planEnding(value);
         const planPage = planPageUrl(value.managementUrl);
+        const planProducts = planProductsMessage(value);
+        // An open window follows the plan: another number, or nothing to choose anymore.
+        setChoosingFor((open) => (open === null ? null : (limitingPlan(value)?.places ?? null)));
         setPlanNotice(
-          value.newActionsAllowed === false
-            ? { kind: 'plan-restriction', ...(planSelection && { planSelectionUrl: planSelection }) }
-            : ending && { kind: 'plan-ending', ...ending, ...(planPage && { planSelectionUrl: planPage }) },
+          // A plan that ends says more than what that plan leaves out now.
+          planProducts && !(ending && planProducts.kind === 'limit')
+            ? { kind: 'plan-products', view: value }
+            : value.newActionsAllowed === false
+              ? { kind: 'plan-restriction', ...(planSelection && { planSelectionUrl: planSelection }) }
+              : ending && { kind: 'plan-ending', ...ending, ...(planPage && { planSelectionUrl: planPage }) },
         );
         if (planSelection && claimPlanSelectionPrompt(() => window.sessionStorage)) window.open(planSelection, '_top');
       } catch {
         /* A failed observation never implies an inactive plan. Billing owns recovery. */
       }
     }
+    readBilling.current = () => void billing();
     const reload = () => {
       void loadGuidance();
       void load('products');
@@ -335,16 +347,31 @@ function MerchantHomeContainer() {
     updateGuidance({ type: dismissed ? 'guide-dismissed' : 'guide-restored' });
   };
   return (
-    <MerchantHome
-      model={restricted && orders.state === 'loading' ? { state: 'loading' } : model}
-      onRetry={load}
-      onCreateProduct={createProduct}
-      onDismissGuidance={guidanceEditable ? () => dismissGuidance(true) : undefined}
-      onRestoreGuidance={guidanceEditable ? () => dismissGuidance(false) : undefined}
-      onCompleteGuidanceStep={
-        guidanceEditable ? (step, complete) => updateGuidance({ type: 'step-acknowledged', step, complete }) : undefined
-      }
-    />
+    <>
+      <MerchantHome
+        onChooseProducts={() =>
+          setChoosingFor((planNotice?.kind === 'plan-products' && limitingPlan(planNotice.view)?.places) || null)
+        }
+        model={restricted && orders.state === 'loading' ? { state: 'loading' } : model}
+        onRetry={load}
+        onCreateProduct={createProduct}
+        onDismissGuidance={guidanceEditable ? () => dismissGuidance(true) : undefined}
+        onRestoreGuidance={guidanceEditable ? () => dismissGuidance(false) : undefined}
+        onCompleteGuidanceStep={
+          guidanceEditable
+            ? (step, complete) => updateGuidance({ type: 'step-acknowledged', step, complete })
+            : undefined
+        }
+      />
+      {choosingFor !== null && (
+        <ChooseProductsDialog
+          places={choosingFor}
+          onClose={() => setChoosingFor(null)}
+          onChanged={() => readBilling.current()}
+          onSaved={() => readBilling.current()}
+        />
+      )}
+    </>
   );
 }
 

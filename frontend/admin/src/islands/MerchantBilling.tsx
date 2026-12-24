@@ -239,12 +239,6 @@ function MerchantBilling() {
                 )}
               </div>
             )}
-            {view.freeProductId !== undefined && (
-              <s-banner tone={view.freeProductId === null ? 'warning' : 'info'}>
-                <s-paragraph>{translateUi('products:freeProduct.explanation')}</s-paragraph>
-                <s-link href="/admin/products">{translateUi('products:freeProduct.choose')}</s-link>
-              </s-banner>
-            )}
             {!view.newActionsAllowed && (
               <s-banner
                 tone="warning"

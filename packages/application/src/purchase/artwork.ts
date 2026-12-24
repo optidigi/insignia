@@ -41,15 +41,6 @@ export async function attachPurchaseArtwork<T>(
     throw new Error('INVALID_ARTWORK_COMMAND');
   return store.appendArtwork(scope, { ...input, ownerHash: scope.ownerHash });
 }
-export async function lockPurchaseArtwork<T>(
-  scope: PurchaseMerchant,
-  input: { purchaseId: string; expectedVersion: number },
-  store: { lockArtwork(scope: PurchaseMerchant, input: { purchaseId: string; expectedVersion: number }): Promise<T> },
-): Promise<T> {
-  merchant(scope);
-  versioned(input);
-  return store.lockArtwork(scope, input);
-}
 export type PurchaseArtworkAccessPorts = {
   getAuthorizedArtwork(
     scope: PurchaseMerchant,

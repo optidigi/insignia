@@ -88,11 +88,14 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
       await core.tenants.lockActiveAuthorizationScope(tx, scope);
       return core.includedProducts.take(tx, scope, places, product, gone);
     });
-  const choose = (scope: Scope, places: number, products: string[]) =>
+  const chooseOver = (scope: Scope, places: number, products: string[], version: string) =>
     core.transactions.run(async (tx) => {
       await core.tenants.lockActiveAuthorizationScope(tx, scope);
-      await core.includedProducts.choose(tx, scope, places, products);
+      return core.includedProducts.choose(tx, scope, places, products, version);
     });
+  const seen = async (scope: Scope, places: number) => (await core.includedProducts.upcoming(scope, places)).version;
+  const choose = async (scope: Scope, places: number, products: string[]) =>
+    expect(await chooseOver(scope, places, products, await seen(scope, places))).toBe('chosen');
   const freeProduct = async (scope: Scope) =>
     (
       await sql<{ free_product_id: string | null }>`SELECT free_product_id FROM merchant_preferences
@@ -189,7 +192,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
       await publish(target, ['42', '43']);
       await sell(target, { product: '43' });
     }
-    expect(await core.includedProducts.stored(scope, 1)).toBeNull();
+    expect(await core.includedProducts.upcoming(scope, 1)).toEqual({
+      productIds: ['43'],
+      deletedIds: [],
+      chosen: false,
+      version: expect.any(String),
+    });
     expect(await included(scope, 1)).toEqual(['43']);
     expect(await included(chosen, 1)).toEqual(['41']);
   });
@@ -204,7 +212,32 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     // Back on the bigger plan: the same products again, without publishing.
     expect(await included(scope, 3)).toEqual(['51', '52', '53']);
     // An installation sees nothing of an earlier one.
-    expect(await core.includedProducts.stored({ ...scope, installationGeneration: '2' }, 3)).toBeNull();
+    expect(await core.includedProducts.upcoming({ ...scope, installationGeneration: '2' }, 3)).toMatchObject({
+      chosen: false,
+      version: 'none',
+    });
+  });
+
+  test('a choice is saved only over the one that was seen', async () => {
+    const scope = await shop();
+    await publish(scope, ['151', '152', '153', '154']);
+    // Before the plan starts nothing is stored, and looking stores nothing.
+    const opened = await seen(scope, 2);
+    expect(opened).toBe('none');
+    expect(await seen(scope, 2)).toBe('none');
+    expect(await chooseOver(scope, 2, ['151', '152'], opened)).toBe('chosen');
+    // A second window, opened before that, changes nothing. The first one sent again is no conflict.
+    expect(await chooseOver(scope, 2, ['153'], opened)).toBe('changed');
+    expect(await chooseOver(scope, 2, ['152', '151'], opened)).toBe('chosen');
+    expect(await included(scope, 2)).toEqual(['151', '152']);
+    // A publish that filled a place counts too, and so does a choice by an older image.
+    const one = await seen(scope, 1);
+    await olderImageChooses(scope, '154');
+    expect(await chooseOver(scope, 1, ['153'], one)).toBe('changed');
+    // A product without a setup can't be chosen.
+    expect(await chooseOver(scope, 1, ['999'], await seen(scope, 1))).toBe('changed');
+    await choose(scope, 1, ['153']);
+    expect(await included(scope, 1)).toEqual(['153']);
   });
 
   test('a product deleted in Shopify holds no place', async () => {
@@ -361,7 +394,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     expect(await core.includedProducts.read(await reinstalled(older), 1)).toEqual(nothing);
     // Stored here: included_products. For more than one place it is the only column.
     const scope = await shop();
-    await choose(scope, 3, ['97', '98', '99']);
+    for (const id of ['97', '98', '99']) await take(scope, 3, id);
     const next = await reinstalled(scope);
     expect(await core.includedProducts.read(next, 3)).toEqual(nothing);
     // A choice in the new installation removes the earlier ones.
@@ -394,6 +427,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
 
   test('the migration rolls back only without choices for other numbers, keeps the Free product, and applies again', async () => {
     const scope = await shop();
+    await publish(scope, ['85', '86']);
     await choose(scope, 1, ['85']);
     await choose(scope, 3, ['85', '86']);
     const [up, down] = (

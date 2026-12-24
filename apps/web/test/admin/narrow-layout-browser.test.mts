@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { PurchaseListViewSchema } from '@insignia/contracts';
 import type { Locator, Page } from 'playwright';
 import { assertAccessible, assertMenusAnnounced } from './support/accessibility.mts';
-import { fixture, product } from './support/selected-browser.mts';
+import { fixture, includes, product } from './support/selected-browser.mts';
 import { methodsFixture } from './support/selected-methods-browser.mts';
 
 // Scope: the built merchant UI with synthetic provider HTTP in an isolated Chromium (#444).
@@ -267,19 +267,19 @@ test('the editor header exports no unlabelled button group to the host', {
   assert.equal(unlabelled, 0);
 });
 
-/** Free, with another product holding the slot: selecting a published product offers to choose it instead. */
-async function selectProductOnFree(f: Fixture) {
+/** A plan for one product, which another product holds: a selected product offers to choose again. */
+async function selectProductOnFullPlan(f: Fixture) {
   await openProducts(f, 1280, 800);
   await f.page.getByRole('checkbox', { name: 'Select Plain tee', exact: true }).check();
-  await f.page.getByRole('button', { name: 'Choose product for Free', exact: true }).waitFor();
+  await f.page.getByRole('button', { name: 'Choose products', exact: true }).waitFor();
 }
-const onFree = { billing: { productionTools: false, logoLater: false, freeProductId: '999' } };
+const onFullPlan = { billing: { includedProducts: includes('999') } };
 
 test('axe: the Products list with a selected product has no violations', {
   timeout: 60000,
 }, async (t) => {
-  const f = await fixture(t, onFree);
-  await selectProductOnFree(f);
+  const f = await fixture(t, onFullPlan);
+  await selectProductOnFullPlan(f);
   await assertAccessible(f.page);
 });
 
@@ -287,7 +287,7 @@ test('axe: the Products list with a selected product has no violations', {
 test('axe: the Products list at phone width in Dutch, with a selected product, has no violations', {
   timeout: 60000,
 }, async (t) => {
-  const f = await fixture(t, onFree);
+  const f = await fixture(t, onFullPlan);
   await openProducts(f, 390, 844, 'nl');
   await f.page.getByRole('checkbox', { name: 'Plain tee selecteren', exact: true }).check();
   const name = 'Acties voor geselecteerde producten';
@@ -448,35 +448,6 @@ test('the Methods selection menu stays operable on desktop and mobile', { timeou
   await mobile.click();
   await menu.waitFor({ state: 'hidden' });
   await mobile.and(page.getByRole('button', { expanded: false })).waitFor();
-});
-
-test('Choose-for-Free confirmation supports keyboard navigation and Escape, and has no axe violations', {
-  timeout: 60000,
-}, async (t) => {
-  const f = await fixture(t, onFree);
-  await selectProductOnFree(f);
-  const { page } = f;
-  const opener = page.getByRole('button', { name: 'Choose product for Free', exact: true });
-  await opener.focus();
-  await page.keyboard.press('Enter');
-  const dialog = page.getByRole('dialog', { name: 'Choose product for Free', exact: true });
-  // The action buttons are slotted into the shadow dialog, so their locators start at the page.
-  const confirm = page.getByRole('button', { name: 'Use this product', exact: true });
-  const focused = page.locator(':focus-within');
-  await confirm.waitFor();
-  await dialog.and(focused).waitFor();
-  for (let tab = 0; tab < 4; tab++) {
-    await page.keyboard.press('Tab');
-    assert.equal(await dialog.and(focused).count(), 1, 'focus stays inside the dialog on the way to confirmation');
-    if (await confirm.and(focused).count()) break;
-  }
-  assert.equal(await confirm.and(focused).count(), 1, 'Tab reaches the confirmation button');
-  await page.keyboard.press('Shift+Tab');
-  assert.equal(await page.getByRole('button', { name: 'Cancel', exact: true }).and(focused).count(), 1);
-  await assertAccessible(page);
-  await page.keyboard.press('Escape');
-  await dialog.waitFor({ state: 'hidden' });
-  await opener.and(focused).waitFor();
 });
 
 test('the editor says whether the setup is published at every width, on either tab', { timeout: 40000 }, async (t) => {

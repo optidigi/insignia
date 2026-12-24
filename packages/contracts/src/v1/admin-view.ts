@@ -123,14 +123,12 @@ export const AdminConfigViewSchema = z.object({
       publishEligibility: z.object({
         allowed: z.boolean(),
         reason: nullableText,
-        /** Present only on Free's refusal of a second product. Never widen it: pages open since before a release parse
+        /** Present only when every product the plan includes is in use. Never widen it: pages open since before a release parse
          * this strictly, so another value would fail their whole view. */
         code: z.literal('FREE_PRODUCT_TAKEN').optional(),
         /** Why a refusal is one, for the admin to say in the merchant's language; present on every refusal. A code this
          * page does not know reads as none instead of failing the view. */
         refusalCode: AdminPublishEligibilityCodeSchema.optional().catch(undefined),
-        /** FREE_PRODUCT_TAKEN only: the title of the product holding Free, when the server could read it. */
-        freeProductTitle: z.string().min(1).optional(),
       }),
     })
     .nullable(),

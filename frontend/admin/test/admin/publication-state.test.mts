@@ -104,3 +104,15 @@ test('taking customization off gets the time of a publish, because it is one', (
   assert.deepEqual(policy('take-off'), policy('publish'));
   assert.ok(policy('remove').timeoutMs < policy('take-off').timeoutMs);
 });
+
+test('saving a method gets the time of a publish: its new price goes live in every product at once', () => {
+  const policy = (path: string, method: string) => adminRequestPolicy(path, { method, body: '{}' });
+  const method = '/api/admin/methods/cc756ade-f50a-4f5c-94b7-fd320a7a75e6';
+  assert.equal(policy(method, 'PUT').timeoutMs, 95_000);
+  for (const [path, verb] of [
+    [method, 'DELETE'],
+    [`${method}?view=live-prices`, 'GET'],
+    ['/api/admin/methods', 'POST'],
+  ] as const)
+    assert.equal(policy(path, verb).timeoutMs, 10_000);
+});

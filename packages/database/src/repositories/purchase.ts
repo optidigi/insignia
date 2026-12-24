@@ -76,7 +76,7 @@ export async function purchaseReceiptOutlastsQueueJob(executor: Kysely<Database>
 }
 export type PurchaseScope = { shopId: string; installationGeneration: string; kind: 'merchant' };
 export class PurchaseStateError extends Error {
-  constructor(public readonly code: 'NOT_FOUND' | 'CONFLICT' | 'INVALID' | 'LOCKED' | 'EXPIRED' | 'NOT_READY') {
+  constructor(public readonly code: 'NOT_FOUND' | 'CONFLICT' | 'INVALID' | 'LOCKED' | 'EXPIRED') {
     super(code);
   }
 }
@@ -566,31 +566,6 @@ export function createPurchaseRepository(db: Kysely<Database>) {
   }
   return {
     ...createPurchaseCursorRepository(db),
-    /** Merchant requests advance only the existing current-installation schedule.
-     * Worker claims, windows and economic facts remain untouched. */
-    async requestReconciliation(scope: PurchaseScope, purchaseId: string): Promise<void> {
-      if (scope.kind !== 'merchant') fail('INVALID');
-      await db.transaction().execute(async (tx) => {
-        await active(tx, scope, true);
-        const result = await sql`UPDATE purchase_reconciliation_cursors p
-          SET next_attempt_at=LEAST(p.next_attempt_at,clock_timestamp())
-          WHERE p.shop_id=${scope.shopId} AND p.installation_generation=${scope.installationGeneration}::bigint
-          AND EXISTS(SELECT 1 FROM purchase_orders o WHERE o.shop_id=p.shop_id AND o.purchase_id=${purchaseId}::uuid)
-          RETURNING p.shop_id`.execute(tx);
-        if (!result.rows.length) fail('NOT_FOUND');
-      });
-    },
-    /**
-     * Whether the installation's order read is due or running. `false` does not mean that it succeeded: a failed read also
-     * plans the next one ahead.
-     */
-    async reconciliationPending(scope: PurchaseScope): Promise<boolean> {
-      await active(db, scope);
-      const result = await sql`SELECT 1 FROM purchase_reconciliation_cursors
-        WHERE shop_id=${scope.shopId} AND installation_generation=${scope.installationGeneration}::bigint
-        AND next_attempt_at<=clock_timestamp()`.execute(db);
-      return result.rows.length > 0;
-    },
     /**
      * Whether a new installation certainly has not finished its first order read. A finished or failed read plans the
      * next one 5 minutes ahead, so an earlier time, or none, means that there was no such read yet. Only the first 10
@@ -1071,7 +1046,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       },
     ) {
       if (!Number.isInteger(input.expectedVersion) || input.expectedVersion < 0) fail('INVALID');
-      // Keep a final slot for LOCK within the bounded merchant response contract.
+      // The merchant response holds at most 1,000 events. The last one was kept for a lock, which old orders can have.
       if (input.expectedVersion >= 999) fail('CONFLICT');
       if (
         scope.kind !== 'merchant' ||
@@ -1110,53 +1085,6 @@ export function createPurchaseRepository(db: Kysely<Database>) {
         ).rows[0];
         if (!asset) return fail('NOT_FOUND');
         await sql`INSERT INTO purchase_artwork_events(event_id,shop_id,installation_generation,purchase_id,version,kind,group_index,placement_id,asset_id,expires_at) VALUES(${randomUUID()}::uuid,${scope.shopId},${order.installation_generation}::bigint,${input.purchaseId}::uuid,${input.expectedVersion + 1},'ATTACH',${input.groupIndex},${input.placementId},${input.assetId}::uuid,${asset.expires_at})`.execute(
-          tx,
-        );
-      });
-      return (await get(scope, input.purchaseId)) ?? fail('NOT_FOUND');
-    },
-    async lockArtwork(scope: PurchaseScope, input: { purchaseId: string; expectedVersion: number }) {
-      if (!Number.isInteger(input.expectedVersion) || input.expectedVersion < 0 || input.expectedVersion > 1000)
-        fail('INVALID');
-      if (scope.kind !== 'merchant') fail('INVALID');
-      await db.transaction().execute(async (tx) => {
-        await active(tx, scope, true);
-        const order = (
-          await sql<{
-            installation_generation: string;
-          }>`SELECT installation_generation::text FROM purchase_orders WHERE shop_id=${scope.shopId} AND purchase_id=${input.purchaseId}::uuid FOR UPDATE`.execute(
-            tx,
-          )
-        ).rows[0];
-        if (!order) return fail('NOT_FOUND');
-        const record = await get(scope, input.purchaseId, tx);
-        if (!record) return fail('NOT_FOUND');
-        if (record.artworkVersion !== input.expectedVersion) fail('CONFLICT');
-        if (record.artworkState === 'ARTWORK_LOCKED') return;
-        if (record.artworkVersion >= 1000) fail('CONFLICT');
-        if (record.artworkState !== 'READY') fail('NOT_READY');
-        const assets = purchaseDesigns(record).flatMap(({ group, ordered }, index) =>
-          !ordered
-            ? []
-            : group.design.placements.map(
-                (p) =>
-                  record.artworkEvents
-                    .filter((e) => e.kind === 'ATTACH' && e.groupIndex === index && e.placementId === p.placementId)
-                    .at(-1)?.assetId ?? (p.artwork.kind === 'revision' ? p.artwork.revisionId : null),
-              ),
-        );
-        for (const assetId of assets) {
-          if (!assetId) fail('NOT_READY');
-          if (
-            !(
-              await sql`SELECT 1 FROM artwork_assets WHERE asset_id=${assetId}::uuid AND shop_id=${scope.shopId} AND state='USABLE' AND expires_at>clock_timestamp() FOR SHARE`.execute(
-                tx,
-              )
-            ).rows.length
-          )
-            fail('NOT_READY');
-        }
-        await sql`INSERT INTO purchase_artwork_events(event_id,shop_id,installation_generation,purchase_id,version,kind) VALUES(${randomUUID()}::uuid,${scope.shopId},${order.installation_generation}::bigint,${input.purchaseId}::uuid,${input.expectedVersion + 1},'LOCK')`.execute(
           tx,
         );
       });
