@@ -90,6 +90,7 @@ export const customerWordingLabels = {
   'customer:artwork.printQualityLargerImage': 'settings:translations.fields.customer_artwork_printQualityLargerImage',
   'customer:artwork.printQualityPixels': 'settings:translations.fields.customer_artwork_printQualityPixels',
   'customer:artwork.placementMessage': 'settings:translations.fields.customer_artwork_placementMessage',
+  'customer:artwork.upToSize': 'settings:translations.fields.customer_artwork_upToSize',
   'customer:artwork.emptyTitle': 'settings:translations.fields.customer_artwork_emptyTitle',
   'customer:artwork.emptyDescription': 'settings:translations.fields.customer_artwork_emptyDescription',
   'customer:artwork.addArtwork': 'settings:translations.fields.customer_artwork_addArtwork',
