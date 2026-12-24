@@ -19,15 +19,23 @@ export type RecordedPurchase = {
   lines: readonly RecordedLine[];
 };
 
-const hasMarkers = (order: VerifiedOrder) =>
-  order.lines.some((line) => line.attributes.some((attribute) => attribute.key.startsWith('_insignia_')));
+/**
+ * Staff edited the order in Shopify, and every recorded line is still on it with its design: the same line, variant,
+ * price and Insignia property. Only the counts may differ, so production can go on with Shopify's current ones.
+ */
+export const ORDER_EDITED = 'ORDER_EDITED';
+
+const isMarked = (line: VerifiedOrder['lines'][number]) =>
+  line.attributes.some((attribute) => attribute.key.startsWith('_insignia_'));
+const hasMarkers = (order: VerifiedOrder) => order.lines.some(isMarked);
 const sameResource = (a: string | null, b: string) => a?.split('/').at(-1) === b.split('/').at(-1);
-/** The order still carries this line as it was bought: same variant, quantity and price, no selling plan. */
+/** The order still carries this line as it was bought: same variant and price, no selling plan, and unless edited the
+ * same quantity. */
 function carriedLine(order: VerifiedOrder, line: RecordedLine) {
   const actual = order.lines.find((item) => item.lineId === line.orderLineId);
   return actual &&
     sameResource(actual.variantId, line.variantId) &&
-    actual.quantity === line.quantity &&
+    (order.edited || actual.quantity === line.quantity) &&
     actual.originalUnitPriceMinor === line.unitPriceMinor &&
     actual.sellingPlanId === null
     ? actual
@@ -72,7 +80,7 @@ export function orderCarriesBinding(order: VerifiedOrder, binding: Pick<Purchase
   return binding.lines.every((line) => sameResource(carriedLine(order, line)?.productId ?? null, line.productId));
 }
 
-function bindingsChanged(bindings: PurchaseObservation['bindings'], recorded: RecordedPurchase) {
+function bindingsChanged({ order, bindings }: PurchaseObservation, recorded: RecordedPurchase) {
   return (
     recorded.authorizationSetIds.length !== bindings.length ||
     recorded.authorizationSetIds.some((id) => !bindings.some((binding) => binding.authorizationSetId === id)) ||
@@ -84,11 +92,28 @@ function bindingsChanged(bindings: PurchaseObservation['bindings'], recorded: Re
               x.orderLineId === line.orderLineId &&
               x.lineIndex === line.lineIndex &&
               x.variantId === line.variantId &&
-              x.quantity === line.quantity &&
+              (order.edited || x.quantity === line.quantity) &&
               x.unitPriceMinor === line.unitPriceMinor,
           ),
         ),
     )
+  );
+}
+
+function sameCustomizedLines(order: VerifiedOrder, recorded: RecordedPurchase) {
+  const marked = order.lines.filter(isMarked);
+  return (
+    marked.length === recorded.lines.length &&
+    marked.every(({ lineId }) => recorded.lines.some(({ orderLineId }) => orderLineId === lineId))
+  );
+}
+
+/** What each recorded line of an edited order counts now, without refunded and removed units. */
+export function currentQuantities(order: VerifiedOrder, lines: readonly RecordedLine[]): Record<string, number> {
+  return Object.fromEntries(
+    order.lines
+      .filter(({ lineId }) => lines.some(({ orderLineId }) => orderLineId === lineId))
+      .map(({ lineId, currentQuantity }) => [lineId, currentQuantity]),
   );
 }
 
@@ -118,10 +143,15 @@ export function purchaseOutcome(
     if (!hasMarkers(order)) exception = 'CUSTOMIZATION_MARKERS_MISSING';
     if (
       recorded.lines.some((line) => !carriedLine(order, line)) ||
-      (bindings.length > 0 && bindingsChanged(bindings, recorded))
+      (bindings.length > 0 && bindingsChanged(input, recorded)) ||
+      // Every customized line is a recorded one: units added on a line of their own have no recorded design.
+      (order.edited && hasMarkers(order) && !sameCustomizedLines(order, recorded))
     )
       exception = 'UNSUPPORTED_ORDER_EDIT';
   }
+  // An order edited before it was matched to its design never is: its first counts are unknown.
+  if (order.edited && !exception) exception = ORDER_EDITED;
+  if (order.edited && !bound) exception = 'UNSUPPORTED_ORDER_EDIT';
   // A paid fact records only Shopify's payment; a kept binding is as verified as a new one.
   return { exception, firstPaidAt: !exception && (bindings.length > 0 || keptBinding) ? input.firstPaidAt : null };
 }

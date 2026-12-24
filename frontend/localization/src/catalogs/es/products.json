@@ -45,9 +45,7 @@
     "outsideHeading": "No disponible para los clientes",
     "chooseThis": "Elige este producto para que esté disponible.",
     "ready": "Este producto ahora está incluido en tu plan. Puedes publicarlo.",
-    "live": "Este producto ahora está incluido en tu plan y disponible para los clientes.",
-    "keeps": "Este producto sigue contando para tu límite de productos.",
-    "keepsNamed": "{{productName}} sigue contando para tu límite de productos."
+    "live": "Este producto ahora está incluido en tu plan y disponible para los clientes."
   },
   "pageTitle": "Productos",
   "actions": {
@@ -81,11 +79,9 @@
     "unavailable": "No disponible"
   },
   "shopifyStatus": {
-    "active": "Shopify: Activo",
     "archived": "Shopify: Archivado",
     "draft": "Shopify: Borrador",
     "unlisted": "Shopify: No listado",
-    "unknown": "Shopify: Estado desconocido",
     "hidden": "No visible para los clientes en Shopify"
   },
   "results": {

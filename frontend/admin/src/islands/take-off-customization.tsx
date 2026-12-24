@@ -2,16 +2,7 @@
 import Dialog from '../methods/method-dialog.tsx';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 
-export default function TakeOffCustomizationDialog({
-  holdsPlace,
-  onClose,
-  onConfirm,
-}: {
-  /** The product has a place in a limited plan, and taking customization off doesn't change that. */
-  holdsPlace: boolean;
-  onClose(): void;
-  onConfirm(): void;
-}) {
+export default function TakeOffCustomizationDialog({ onClose, onConfirm }: { onClose(): void; onConfirm(): void }) {
   const { t } = useAdminLocale();
   return (
     <Dialog
@@ -30,7 +21,6 @@ export default function TakeOffCustomizationDialog({
         </s-paragraph>
         <s-paragraph>{t('editor:placementWorkflowPreview.takeOff.setupKept')}</s-paragraph>
         <s-paragraph>{t('editor:placementWorkflowPreview.takeOff.carts')}</s-paragraph>
-        {holdsPlace && <s-paragraph>{t('products:planProducts.keeps')}</s-paragraph>}
       </s-stack>
     </Dialog>
   );

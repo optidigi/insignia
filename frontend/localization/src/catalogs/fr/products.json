@@ -45,9 +45,7 @@
     "outsideHeading": "Indisponible pour les clients",
     "chooseThis": "Choisissez ce produit pour le rendre disponible.",
     "ready": "Ce produit est maintenant inclus dans votre forfait. Vous pouvez le publier.",
-    "live": "Ce produit est maintenant inclus dans votre forfait et disponible pour les clients.",
-    "keeps": "Ce produit compte toujours dans votre limite de produits.",
-    "keepsNamed": "{{productName}} compte toujours dans votre limite de produits."
+    "live": "Ce produit est maintenant inclus dans votre forfait et disponible pour les clients."
   },
   "pageTitle": "Produits",
   "actions": {
@@ -81,11 +79,9 @@
     "unavailable": "Indisponible"
   },
   "shopifyStatus": {
-    "active": "Shopify : Actif",
     "archived": "Shopify : Archivé",
     "draft": "Shopify : Brouillon",
     "unlisted": "Shopify : Non répertorié",
-    "unknown": "Shopify : Statut inconnu",
     "hidden": "Non visible par les clients dans Shopify"
   },
   "results": {

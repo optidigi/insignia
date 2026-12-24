@@ -6,10 +6,20 @@ export type OrderPresentationTarget = {
 };
 export type OrderPresentation = {
   orderName: string | null;
-  lines: { orderLineId: string; title: string | null; variantTitle: string | null }[];
+  /** Whether staff edited the order after it was placed. */
+  edited: boolean;
+  /** When the newest edit was made; null without one, or when Shopify's list of edits does not say for certain. */
+  editedAt: string | null;
+  lines: {
+    orderLineId: string;
+    title: string | null;
+    variantTitle: string | null;
+    /** Without refunded and removed units; null when Shopify gave no usable count. */
+    currentQuantity: number | null;
+  }[];
 };
 /** No product or variant fields: Shopify may refuse those to staff without product access, and with them every name. */
-const query = `query InsigniaOrderPresentation($id: ID!) { order(id: $id) { id name lineItems(first: 250) { nodes { id title variantTitle } pageInfo { hasNextPage } } } }`;
+const query = `query InsigniaOrderPresentation($id: ID!) { order(id: $id) { id name edited agreements(first: 100) { nodes { __typename happenedAt } pageInfo { hasNextPage } } lineItems(first: 250) { nodes { id title variantTitle quantity currentQuantity } pageInfo { hasNextPage } } } }`;
 const label = (value: unknown): string | null =>
   typeof value === 'string' &&
   value.trim().length > 0 &&
@@ -17,6 +27,26 @@ const label = (value: unknown): string | null =>
   ![...value].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)
     ? value
     : null;
+/** `quantity` includes removed units, so it only bounds the current count and is never shown. */
+const count = (current: unknown, ordered: unknown): number | null =>
+  Number.isSafeInteger(current) &&
+  Number.isSafeInteger(ordered) &&
+  (current as number) >= 0 &&
+  (current as number) <= (ordered as number)
+    ? (current as number)
+    : null;
+/** A refund or a return makes an agreement too; only an edit moves the date. */
+function newestEdit(agreements: unknown): string | null {
+  const { nodes, pageInfo } = (agreements ?? {}) as {
+    nodes?: { __typename?: unknown; happenedAt?: unknown }[];
+    pageInfo?: { hasNextPage?: unknown };
+  };
+  if (!Array.isArray(nodes) || pageInfo?.hasNextPage !== false) return null;
+  const edits = nodes
+    .filter((node) => node?.__typename === 'OrderEditAgreement')
+    .map(({ happenedAt }) => (typeof happenedAt === 'string' ? Date.parse(happenedAt) : Number.NaN));
+  return edits.length && edits.every(Number.isFinite) ? new Date(Math.max(...edits)).toISOString() : null;
+}
 export async function readOrderPresentation(
   transport: { read(variables: Record<string, unknown>): Promise<unknown> },
   target: OrderPresentationTarget,
@@ -27,11 +57,15 @@ export async function readOrderPresentation(
     order: null | {
       id: string;
       name: unknown;
+      edited: unknown;
+      agreements: unknown;
       lineItems: {
         nodes: {
           id: string;
           title: unknown;
           variantTitle: unknown;
+          quantity: unknown;
+          currentQuantity: unknown;
         }[];
         pageInfo: { hasNextPage: boolean };
       };
@@ -53,9 +87,16 @@ export async function readOrderPresentation(
     if (!line || typeof line.id !== 'string' || ids.has(line.id)) throw new Error('Invalid order line identity');
     ids.add(line.id);
     if (target.lines.some((item) => item.orderLineId === line.id))
-      lines.push({ orderLineId: line.id, title: label(line.title), variantTitle: label(line.variantTitle) });
+      lines.push({
+        orderLineId: line.id,
+        title: label(line.title),
+        variantTitle: label(line.variantTitle),
+        currentQuantity: count(line.currentQuantity, line.quantity),
+      });
   }
-  return { orderName: label(order.name), lines };
+  // Anything but a clear `false` counts as edited: the counts then need a date and a match.
+  const edited = order.edited !== false;
+  return { orderName: label(order.name), edited, editedAt: edited ? newestEdit(order.agreements) : null, lines };
 }
 /** A non-OK HTTP answer to an order presentation read; 401 means Shopify refused the online grant. */
 export class OrderPresentationReadError extends Error {

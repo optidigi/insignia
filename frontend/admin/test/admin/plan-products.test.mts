@@ -16,7 +16,7 @@ const plan = (rest: Partial<NonNullable<Included['current']>> = {}) => ({
 const startsAt = '2027-01-14T09:00:00.000Z';
 const view = (rest: Partial<Included> = {}, status: BillingView['status'] = 'active') => ({
   status,
-  includedProducts: { published: 60, canChoose: true, timeZone: 'UTC', current: null, next: null, ...rest },
+  includedProducts: { published: 60, canChoose: true, current: null, next: null, ...rest },
 });
 const gid = (id: string) => `gid://shopify/Product/${id}`;
 
@@ -68,7 +68,8 @@ test('each product says whether customers can buy it now and from the start of a
 
 test('the start day is the store’s own day, in the merchant’s language', () => {
   const late = '2027-01-14T23:30:00.000Z';
-  const on = (timeZone: string | null, locale: string) => planStartDay(late, view({ timeZone }), locale);
+  const on = (timeZone: string | null, locale: string) =>
+    planStartDay(late, { ...view(), ...(timeZone && { timeZone }) }, locale);
   assert.equal(on('Europe/Amsterdam', 'nl'), '15 januari');
   assert.equal(on('America/New_York', 'en-GB'), '14 January');
   assert.equal(on(null, 'de'), '14. Januar');

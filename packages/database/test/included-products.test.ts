@@ -173,7 +173,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
 
   test('without a published product nothing is stored, and first publishes take the free places', async () => {
     const scope = await shop();
-    expect(await core.includedProducts.read(scope, 3)).toEqual({ productIds: [], deletedIds: [], chosen: false });
+    expect(await core.includedProducts.read(scope, 3)).toEqual({ productIds: [], freedIds: [], chosen: false });
     for (const id of ['31', '32', '33']) expect(await take(scope, 3, id)).toBe('included');
     expect(await take(scope, 3, '34')).toBe('full');
     expect(await take(scope, 3, '32')).toBe('included');
@@ -194,7 +194,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     }
     expect(await core.includedProducts.upcoming(scope, 1)).toEqual({
       productIds: ['43'],
-      deletedIds: [],
+      freedIds: [],
       chosen: false,
       version: expect.any(String),
     });
@@ -253,7 +253,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     await markShopifyProductDeleted(database, scope.shopId, '63');
     expect(await core.includedProducts.read(scope, 3)).toEqual({
       productIds: ['62', '64'],
-      deletedIds: ['63'],
+      freedIds: ['63'],
       chosen: true,
     });
     expect(await take(scope, 3, '65')).toBe('included');
@@ -264,6 +264,177 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     expect(await core.configs.isShopifyDeleted(scope.shopId, '62')).toBe(true);
     // A chosen product that is there again after the publish was checked keeps its place.
     expect(await take(scope, 3, '67', ['61'])).toBe('full');
+  });
+
+  /** The next publish (`required`) or take-off (`optional`) of a product, written as rows, as far as `stage`: recorded,
+   * working in Shopify, final but still being put back on sale, done, stopped for support, or undone. */
+  type Stage = 'recorded' | 'working' | 'restoring' | 'done' | 'stopped' | 'undone';
+  async function command(scope: Scope, product: string, mode: 'required' | 'optional', stage: Stage) {
+    const { shopId, installationGeneration } = scope;
+    const config = `c${product}`;
+    const id = randomUUID();
+    const final = stage === 'restoring' || stage === 'done';
+    const kind = { working: 'HELD', restoring: 'RESTORATION_PENDING', done: 'RESTORED', stopped: 'OPERATOR_HOLD' };
+    const hold = JSON.stringify({
+      version: 'm5-availability-hold-v1',
+      operationId: id,
+      before: { scope: { shopId } },
+    });
+    const projection = JSON.stringify({ mode });
+    await withTransaction(database, async (tx) => {
+      await sql`SET LOCAL session_replication_role=replica`.execute(tx);
+      await sql`INSERT INTO product_configs(shop_id,config_id,external_product_id,draft_schema_version,draft_value,publication_sequence)
+        VALUES(${shopId},${config},${product},'v','{}',0) ON CONFLICT DO NOTHING`.execute(tx);
+      await sql`DELETE FROM m5_current_publication_pointer WHERE shop_id=${shopId} AND config_id=${config}`.execute(tx);
+      await sql`INSERT INTO config_revisions(shop_id,config_id,revision_id,schema_version,published_value,content_hash)
+        VALUES(${shopId},${config},${id},'v','{}',repeat('a',64))`.execute(tx);
+      await sql`INSERT INTO config_revision_geometry(shop_id,config_id,revision_id,schema_version,geometry_value,content_hash,mode)
+        VALUES(${shopId},${config},${id},'v','{}',repeat('a',64),${mode})`.execute(tx);
+      if (stage !== 'undone')
+        await sql`INSERT INTO m5_current_publication_pointer(shop_id,config_id,revision_id,installation_generation,source_draft_version,idempotency_key)
+          VALUES(${shopId},${config},${id},${installationGeneration}::bigint,1,${id})`.execute(tx);
+      if (stage === 'recorded') return;
+      await sql`UPDATE product_configs SET publication_sequence=publication_sequence+1
+        WHERE shop_id=${shopId} AND config_id=${config}`.execute(tx);
+      await sql`INSERT INTO publication_operations(shop_id,config_id,operation_id,revision_id,installation_generation,operation_sequence,
+          expected_projection,expected_projection_digest,status,acknowledged_at,observed_at,observed_projection,observed_projection_digest,
+          activated_at,failed_at,failure_class,availability_resolved_at)
+        SELECT ${shopId},${config},${id},${id},${installationGeneration}::bigint,publication_sequence,${projection}::jsonb,repeat('b',64),
+          ${final ? 'activated' : stage === 'undone' ? 'failed' : 'requested'},
+          ${final ? sql`now(),now(),${projection}::jsonb,repeat('b',64),now()` : sql`NULL,NULL,NULL,NULL,NULL`},
+          ${stage === 'undone' ? sql`now(),'publication-abandoned',now()` : sql`NULL,NULL,NULL`}
+        FROM product_configs WHERE shop_id=${shopId} AND config_id=${config}`.execute(tx);
+      await sql`INSERT INTO m4_publication_progress(shop_id,config_id,operation_id,phase,mode,activation_evidence)
+        VALUES(${shopId},${config},${id},${final ? 'active' : stage === 'undone' ? 'abandoned' : 'prepared'},${mode},'e')`.execute(
+        tx,
+      );
+      if (stage === 'undone') return;
+      await sql`INSERT INTO m5_activation_state(shop_id,config_id,operation_id,kind,hold,evidence_digest)
+        VALUES(${shopId},${config},${id},${kind[stage]},${stage === 'done' ? null : hold}::jsonb,repeat('e',64))`.execute(
+        tx,
+      );
+      if (final)
+        await sql`UPDATE product_configs SET effective_revision_id=${id}, effective_operation_id=${id}
+          WHERE shop_id=${shopId} AND config_id=${config}`.execute(tx);
+    });
+  }
+  /** The recorded command's own request stopped this long ago, before its Shopify work existed. */
+  const stoppedAgo = (scope: Scope, product: string, minutes: number) =>
+    sql`UPDATE m5_current_publication_pointer SET updated_at=clock_timestamp()-${minutes}*interval '1 minute'
+      WHERE shop_id=${scope.shopId} AND config_id=${`c${product}`}`.execute(database);
+
+  test.each([1, 3, 25])('taking customization off frees one of %i places as soon as it is done', async (places) => {
+    const scope = await shop();
+    const products = numbers(places);
+    const [mug = ''] = products;
+    await publish(scope, products);
+    // The other choice belongs to another number of products.
+    const other = places === 3 ? 25 : 3;
+    await choose(scope, places, products);
+    await choose(scope, other, products.slice(0, 3));
+    expect(await take(scope, places, '901')).toBe('full');
+    for (const stage of ['recorded', 'working', 'restoring', 'stopped', 'undone'] as const) {
+      // Each stage is a take-off of its own, in a store of its own.
+      const running = await shop();
+      await publish(running, products);
+      await choose(running, places, products);
+      await command(running, mug, 'optional', stage);
+      expect(await included(running, places), stage).toEqual(products);
+      expect(await take(running, places, '901'), stage).toBe('full');
+    }
+    await command(scope, mug, 'optional', 'done');
+    expect(await core.includedProducts.read(scope, places)).toEqual({
+      productIds: products.slice(1),
+      freedIds: [mug],
+      chosen: true,
+    });
+    expect(await included(scope, other)).toEqual(products.slice(1, 3));
+    // Two publishes at once for the one place.
+    const results = await Promise.all([take(scope, places, '901'), take(scope, places, '902')]);
+    expect([...results].sort()).toEqual(['full', 'included']);
+    expect(await included(scope, places)).toHaveLength(places);
+    // The product itself needs a place again too.
+    expect(await take(scope, places, mug)).toBe('full');
+  });
+
+  test('a product that is published again holds its place from the start, and loses it when that request stops', async () => {
+    const scope = await shop();
+    await publish(scope, ['81', '82']);
+    await choose(scope, 2, ['81', '82']);
+    await command(scope, '81', 'optional', 'done');
+    expect(await take(scope, 2, '81')).toBe('included');
+    await command(scope, '81', 'required', 'recorded');
+    expect(await take(scope, 2, '83')).toBe('full');
+    await stoppedAgo(scope, '81', 9);
+    expect(await take(scope, 2, '83')).toBe('full');
+    await stoppedAgo(scope, '81', 11);
+    expect(await included(scope, 2)).toEqual(['82']);
+    expect(await take(scope, 2, '83')).toBe('included');
+    expect(await take(scope, 2, '81')).toBe('full');
+  });
+
+  test('with one place, the owner’s choice stays a choice when that product or another one is published', async () => {
+    for (const published of ['81', '83']) {
+      const scope = await shop();
+      await publish(scope, ['81', '82']);
+      await command(scope, '81', 'optional', 'done');
+      await choose(scope, 1, ['81']);
+      expect(await take(scope, 1, published)).toBe('included');
+      await command(scope, published, 'required', 'recorded');
+      expect(await core.includedProducts.read(scope, 1)).toMatchObject({ productIds: [published], chosen: true });
+      if (published !== '81') continue;
+      // That publish stopped: the place waits for the next publish, not for the best seller.
+      await stoppedAgo(scope, published, 11);
+      expect(await included(scope, 1)).toEqual([]);
+    }
+  });
+
+  test('a first publish that was undone frees its place; a chosen product that was never published keeps it', async () => {
+    const scope = await shop();
+    expect(await take(scope, 1, '84')).toBe('included');
+    expect(await included(scope, 1)).toEqual(['84']);
+    await command(scope, '84', 'required', 'working');
+    expect(await take(scope, 1, '85')).toBe('full');
+    const undone = await shop();
+    expect(await take(undone, 1, '84')).toBe('included');
+    await command(undone, '84', 'required', 'undone');
+    expect(await included(undone, 1)).toEqual([]);
+    expect(await take(undone, 1, '85')).toBe('included');
+  });
+
+  test('a free place goes to the best seller that was left out, unless the owner chose', async () => {
+    const scope = await shop();
+    await publish(scope, ['86', '87', '88', '89']);
+    await sell(scope, { product: '86' }, { product: '87' }, { product: '89' });
+    expect(await included(scope, 2)).toEqual(['86', '87']);
+    await command(scope, '86', 'optional', 'done');
+    expect(await included(scope, 2)).toEqual(['87', '89']);
+    await choose(scope, 2, ['87', '88']);
+    await command(scope, '87', 'optional', 'done');
+    expect(await included(scope, 2)).toEqual(['88']);
+    expect(await take(scope, 2, '89')).toBe('included');
+  });
+
+  test('a choice of an older image follows the same rule', async () => {
+    const scope = await shop();
+    await publish(scope, ['91', '92']);
+    await olderImageChooses(scope, '91');
+    expect(await included(scope, 1)).toEqual(['91']);
+    await command(scope, '91', 'optional', 'done');
+    expect(await included(scope, 1)).toEqual([]);
+    expect(await take(scope, 1, '92')).toBe('included');
+    expect(await freeProduct(scope)).toBe('92');
+  });
+
+  test('the same choice sent twice stays saved when it contains a product that is off', async () => {
+    const scope = await shop();
+    await publish(scope, ['93', '94', '95']);
+    await command(scope, '93', 'optional', 'done');
+    const version = await seen(scope, 2);
+    expect(await chooseOver(scope, 2, ['93', '94'], version)).toBe('chosen');
+    expect(await chooseOver(scope, 2, ['93', '94'], version)).toBe('chosen');
+    expect(await chooseOver(scope, 2, ['93', '95'], version)).toBe('changed');
+    expect(await included(scope, 2)).toEqual(['94']);
   });
 
   test('two publishes at the same moment never both take the last place', async () => {
@@ -386,7 +557,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
       await sql`UPDATE shops SET current_generation=2 WHERE shop_id=${scope.shopId}`.execute(database);
       return { ...scope, installationGeneration: '2' };
     };
-    const nothing = { productIds: [], deletedIds: [], chosen: false };
+    const nothing = { productIds: [], freedIds: [], chosen: false };
     // Stored by an image from before this migration: only free_product_id.
     const older = await shop();
     await olderImageChooses(older, '96');
@@ -414,7 +585,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     // The older one's choice counts here, and other numbers of products are not touched.
     await choose(scope, 3, ['81', '82']);
     await olderImageChooses(scope, '83');
-    expect(await core.includedProducts.read(scope, 1)).toEqual({ productIds: ['83'], deletedIds: [], chosen: true });
+    expect(await core.includedProducts.read(scope, 1)).toEqual({ productIds: ['83'], freedIds: [], chosen: true });
     expect(await included(scope, 3)).toEqual(['81', '82']);
     expect(await freeProduct(scope)).toBe('83');
     expect(await take(scope, 1, '81')).toBe('full');

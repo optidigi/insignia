@@ -39,9 +39,7 @@
     "outsideHeading": "Niet beschikbaar voor klanten",
     "chooseThis": "Kies dit product om het beschikbaar te maken.",
     "ready": "Dit product is nu inbegrepen in je abonnement. Je kunt het publiceren.",
-    "live": "Dit product is nu inbegrepen in je abonnement en beschikbaar voor klanten.",
-    "keeps": "Dit product telt nog steeds mee voor je productlimiet.",
-    "keepsNamed": "{{productName}} telt nog steeds mee voor je productlimiet."
+    "live": "Dit product is nu inbegrepen in je abonnement en beschikbaar voor klanten."
   },
   "pageTitle": "Producten",
   "actions": {
@@ -74,11 +72,9 @@
     "unavailable": "Niet beschikbaar"
   },
   "shopifyStatus": {
-    "active": "Shopify: Actief",
     "archived": "Shopify: Gearchiveerd",
     "draft": "Shopify: Concept",
     "unlisted": "Shopify: Niet vermeld",
-    "unknown": "Shopify: Onbekende status",
     "hidden": "Niet zichtbaar voor klanten in Shopify"
   },
   "results": {

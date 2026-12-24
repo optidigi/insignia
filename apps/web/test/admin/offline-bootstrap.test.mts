@@ -116,9 +116,18 @@ for (const mode of [
             data: { nodes: [{ id: orderId, name: '#1001', displayFulfillmentStatus: 'UNFULFILLED' }] },
           });
         if (query.includes('InsigniaOrderPresentation')) {
-          const nodes = [{ id: orderLineId, title: 'Shirt', variantTitle: 'Blue' }];
+          const nodes = [{ id: orderLineId, title: 'Shirt', variantTitle: 'Blue', quantity: 3, currentQuantity: 2 }];
+          const pageInfo = { hasNextPage: false };
           return Response.json({
-            data: { order: { id: orderId, name: '#1001', lineItems: { nodes, pageInfo: { hasNextPage: false } } } },
+            data: {
+              order: {
+                id: orderId,
+                name: '#1001',
+                edited: false,
+                agreements: { nodes: [], pageInfo },
+                lineItems: { nodes, pageInfo },
+              },
+            },
           });
         }
         const enrolled = lifecycle(query, variables);
@@ -177,7 +186,9 @@ for (const mode of [
         });
         assert.deepEqual(await services.orderPresentation(actor, { orderId, lines: [{ orderLineId }] }), {
           orderName: '#1001',
-          lines: [{ orderLineId, title: 'Shirt', variantTitle: 'Blue' }],
+          edited: false,
+          editedAt: null,
+          lines: [{ orderLineId, title: 'Shirt', variantTitle: 'Blue', currentQuantity: 2 }],
         });
         assert.equal(await core.credentials.metadata({ shopId: tenant, installationGeneration: '1' }), undefined);
       } else if (mode === 'recovery') {

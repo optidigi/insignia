@@ -17,7 +17,7 @@ const includedPlan = z.strictObject({
   outside: z.number().int().nonnegative(),
   /** The store owner chose them; otherwise they are the best sellers. */
   chosen: z.boolean(),
-  /** A chosen product was deleted in Shopify since, so there is a place to choose for. */
+  /** A chosen product was deleted in Shopify since, or its customization taken off: there is a place to choose for. */
   deleted: z.boolean(),
 });
 
@@ -27,6 +27,8 @@ export const BillingViewSchema = z.strictObject({
   observedAt: z.string().nullable(),
   trialEndsAt: z.string().nullable(),
   currentCycle: z.strictObject({ startTime: z.string(), endTime: z.string() }).nullable(),
+  /** The store's own time zone, for every date here. Absent from an older server and when Shopify gave none. */
+  timeZone: z.string().optional(),
   scheduledCancellation: z.boolean(),
   pendingChange: z.boolean(),
   newActionsAllowed: z.boolean(),
@@ -43,7 +45,6 @@ export const BillingViewSchema = z.strictObject({
       published: z.number().int().nonnegative(),
       /** This staff member is the store owner, who may choose. */
       canChoose: z.boolean(),
-      timeZone: z.string().nullable(),
       current: includedPlan.nullable(),
       next: includedPlan.extend({ startsAt: z.string() }).nullable(),
     })

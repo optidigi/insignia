@@ -1,6 +1,7 @@
 import type { ArtworkStorage } from '@insignia/application';
 import {
   attachPurchaseArtwork,
+  ORDER_EDITED,
   orderedGroupVariants,
   orderPriceDiffers,
   purchaseArtworkDownload,
@@ -104,24 +105,65 @@ export function createPurchaseServices(input: {
     options?: { deferArtworkAuthorization: true },
   ): Promise<PurchaseView> {
     const lines = purchase.bindings.flatMap((b) => b.lines.map(({ lineIndex, ...line }) => line));
+    const newest = purchase.observations[0];
+    const edited = newest?.exception === ORDER_EDITED;
     const refunded = new Map<string, number>();
     // Not when the order no longer matches what was recorded: a unit added later and refunded would then count as one
     // that was recorded.
-    const counted = purchase.observations[0]?.exception ? [] : purchase.refunds;
+    const counted = newest?.exception ? [] : purchase.refunds;
     for (const { lineId, quantity } of counted.flatMap((refund) => refund.lines))
       refunded.set(lineId, (refunded.get(lineId) ?? 0) + quantity);
-    const refundedOf = (line: { orderLineId: string; quantity: number }) =>
-      Math.min(line.quantity, refunded.get(line.orderLineId) ?? 0);
     let presentation: import('@insignia/shopify').OrderPresentation | null = null;
+    /** Shopify answered without this order: it returns none older than 60 days to this app. */
+    let notReturned = false;
     const fulfillmentStatus = summaries?.[purchase.orderId]?.fulfillmentStatus;
-    if (summaries) presentation = { orderName: summaries[purchase.orderId]?.name ?? null, lines: [] };
+    if (summaries)
+      presentation = { orderName: summaries[purchase.orderId]?.name ?? null, edited: false, editedAt: null, lines: [] };
     if (!summaries && actor.canReadOrders && actor.expiresAtMs > now().getTime()) {
       try {
-        presentation = (await input.orderPresentation?.(actor, { orderId: purchase.orderId, lines })) ?? null;
+        const answer = await input.orderPresentation?.(actor, { orderId: purchase.orderId, lines });
+        notReturned = answer === null;
+        presentation = answer ?? null;
       } catch {
         /* Optional labels never hide durable purchase/artwork. */
       }
     }
+    const live = new Map(presentation?.lines.map((line) => [line.orderLineId, line.currentQuantity]));
+    // The worker checked the lines of an edited order after its newest edit, by Shopify's clock or by ours.
+    const editChecked =
+      !!presentation?.editedAt &&
+      !!newest &&
+      Math.max(Date.parse(newest.sourceUpdatedAt), Date.parse(newest.observedAt)) >=
+        Date.parse(presentation.editedAt) &&
+      purchase.bindings.every((binding) => !binding.designPayload || orderedGroupVariants(binding));
+    // A sheet needs Shopify's own word on what is left to make, now; only an order it no longer returns, without a known
+    // edit, keeps the stored counts. The list makes no sheets and shows what was stored.
+    const quantitiesUnread =
+      !summaries &&
+      lines.length > 0 &&
+      (edited || (!newest?.exception && !notReturned)) &&
+      (lines.some(({ orderLineId }) => typeof live.get(orderLineId) !== 'number') ||
+        (edited ? !editChecked : presentation?.edited !== false));
+    const editedQuantities = !edited
+      ? null
+      : summaries
+        ? new Map(Object.entries(newest.currentQuantities ?? {}))
+        : quantitiesUnread
+          ? null
+          : live;
+    const quantityOf = (line: { orderLineId: string; quantity: number }) =>
+      editedQuantities?.get(line.orderLineId) ?? line.quantity;
+    // An edited order's counts leave refunded units out already.
+    const refundedOf = (line: { orderLineId: string; quantity: number }) =>
+      edited || newest?.exception
+        ? 0
+        : Math.min(
+            line.quantity,
+            Math.max(
+              refunded.get(line.orderLineId) ?? 0,
+              line.quantity - (live.get(line.orderLineId) ?? line.quantity),
+            ),
+          );
     const groups: PurchaseView['groups'] = [];
     const authorized = new Map<string, Awaited<ReturnType<typeof store.getAuthorizedArtwork>>>();
     const events = purchase.artworkEvents;
@@ -130,10 +172,13 @@ export function createPurchaseServices(input: {
     for (const binding of purchase.bindings) {
       if (!binding.designPayload) continue;
       const ordered = orderedGroupVariants(binding);
-      const refundedVariants = orderedGroupVariants({
-        ...binding,
-        lines: binding.lines.map((line) => ({ ...line, quantity: refundedOf(line) })),
-      });
+      const countVariants = (count: typeof quantityOf) =>
+        orderedGroupVariants({
+          ...binding,
+          lines: binding.lines.map((line) => ({ ...line, quantity: count(line) })),
+        });
+      const refundedVariants = countVariants(refundedOf);
+      const editedVariants = editedQuantities && countVariants(quantityOf);
       for (const [position, { group: selected }] of binding.designPayload.request.groups.entries()) {
         index++;
         // Ordered lines are the production truth; a design with no ordered line is not shown.
@@ -191,7 +236,11 @@ export function createPurchaseServices(input: {
             const refundedQuantity = refundedVariants?.[position]?.find(
               ({ variantId }) => variantId === variant.variantId,
             )?.quantity;
-            return { ...variant, ...(refundedQuantity && { refundedQuantity }) };
+            // A removed variant or design stays, so that people see it must not be made.
+            const quantity = editedVariants
+              ? (editedVariants[position]?.find(({ variantId }) => variantId === variant.variantId)?.quantity ?? 0)
+              : variant.quantity;
+            return { ...variant, quantity, ...(refundedQuantity && { refundedQuantity }) };
           }),
           placements,
           geometry,
@@ -213,7 +262,6 @@ export function createPurchaseServices(input: {
         });
       }
     }
-    const latest = purchase.observations[0];
     const exponent = currencyExponent(purchase.currency);
     if (exponent === undefined) throw new Error('UNSUPPORTED_CURRENCY');
     const conversions = purchaseConversions(purchase.bindings);
@@ -254,14 +302,20 @@ export function createPurchaseServices(input: {
       exponent,
       originalTotalMinor: purchase.originalTotalMinor,
       firstPaidAt: purchase.firstPaidAt,
-      financialStatus: latest?.financialStatus ?? 'UNKNOWN',
+      financialStatus: newest?.financialStatus ?? 'UNKNOWN',
       ...(fulfillmentStatus && { fulfillmentStatus }),
-      cancelledAt: latest?.cancelledAt ?? null,
+      cancelledAt: newest?.cancelledAt ?? null,
       // Review state is the newest observation's verdict (observations arrive newest first). Each
       // observation re-checks the whole order against what was recorded at creation, so lasting problems
       // (edits, missing markers, unreconciled payments) are re-flagged by every later observation, while
       // a problem a later observation no longer finds, such as a payment fact fixed by #539, clears.
-      exceptions: latest?.exception ? [latest.exception] : [],
+      exceptions: newest?.exception && !edited ? [newest.exception] : [],
+      // Also when Shopify knows of an edit that was not checked yet: the counts are outdated then.
+      ...(!summaries &&
+        (edited || (quantitiesUnread && presentation?.edited)) && {
+          orderEditedAt: quantitiesUnread ? null : (presentation?.editedAt ?? null),
+        }),
+      ...(quantitiesUnread && { quantitiesUnread }),
       canUploadArtwork: actor.canUploadArtwork,
       canShareCustomerArtwork:
         actor.canUploadArtwork &&
@@ -321,6 +375,7 @@ export function createPurchaseServices(input: {
         const refundedQuantity = refundedOf(line);
         return {
           ...line,
+          quantity: quantityOf(line),
           ...(refundedQuantity && { refundedQuantity }),
           title: label?.title ?? null,
           variantTitle: label?.variantTitle ?? null,

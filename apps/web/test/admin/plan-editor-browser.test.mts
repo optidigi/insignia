@@ -300,6 +300,75 @@ test('a publish refused because the plan is full says so, and the next publish r
   await row(page, 'Synthetic selected hoodie').waitFor();
 });
 
+test('customization taken off a product frees its place, without reading the page again (#1357)', {
+  timeout: 45000,
+}, async (t) => {
+  const { page, state } = await open(t, {
+    places: 3,
+    plan: 'current',
+    editor: 'published',
+    chosen: ['111', '1001', '1002'],
+  });
+  await settled(page, state);
+  let off = false;
+  const answer = Promise.withResolvers<void>();
+  await page.route('**/api/admin/products/111/config', async (route: Route) => {
+    const request = route.request();
+    if (request.method() === 'POST' && request.postDataJSON().action === 'take-off') {
+      await answer.promise;
+      off = true;
+      state.chosen = ['1001', '1002'];
+      return route.fulfill({ json: { kind: 'accepted', state: 'ACTIVE', revisionId: 'revision-off' } });
+    }
+    if (request.method() !== 'GET' || !off) return route.fallback();
+    const view = selectedConfigView(structuredClone(draft), '1', true, 'DRAFT', null);
+    if (view.config && state.chosen?.length === 3)
+      view.config.publishEligibility = { allowed: false, reason: 'Full.', code: 'FREE_PRODUCT_TAKEN' };
+    return route.fulfill({ json: view });
+  });
+  const reads = state.billingReads;
+  await page
+    .locator('#placement-page-actions s-button')
+    .filter({ hasText: /^Take off customization$/ })
+    .evaluate((button: HTMLElement) => button.click());
+  const dialog = page.locator('s-modal').filter({ hasText: 'Take off customization?' });
+  assert.equal(await dialog.getByText('product limit', { exact: false }).count(), 0);
+  await dialog.locator('s-button[slot="primary-action"]').evaluate((button: HTMLElement) => button.click());
+  await page.getByText(/^Taking customization off\./).waitFor();
+  assert.equal(state.billingReads, reads, 'nothing is free while it runs');
+  answer.resolve();
+  await page.getByText('Customization is off. Customers can buy this product normally.', { exact: true }).waitFor();
+  while (state.billingReads === reads) await page.waitForTimeout(50);
+  // Another product took the place meanwhile: this one needs a place like any other.
+  state.chosen = ['1001', '1002', '1003'];
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await openReview(page);
+  await page.locator('[data-plan-full]').getByText(used(3), { exact: true }).waitFor();
+});
+
+test('a product can be published in an open tab as soon as another one frees its place (#1357)', {
+  timeout: 40000,
+}, async (t) => {
+  const { page, state } = await open(t, {
+    places: 3,
+    plan: 'current',
+    editor: 'draft',
+    chosen: ['1001', '1002', '1003'],
+  });
+  await settled(page, state);
+  await openReview(page);
+  const full = page.locator('[data-plan-full]');
+  await full.getByText(used(3), { exact: true }).waitFor();
+  state.chosen = ['1001', '1003'];
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await full.waitFor({ state: 'detached' });
+  await page
+    .locator('s-modal')
+    .filter({ hasText: 'Publish setup' })
+    .getByRole('button', { name: 'Publish', exact: true, disabled: false })
+    .waitFor();
+});
+
 test('an upgrade in another tab ends the refusal of a full plan', { timeout: 40000 }, async (t) => {
   const { page, state } = await open(
     t,

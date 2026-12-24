@@ -2489,7 +2489,7 @@ test('#1332: the Designer and the price check ask for the same included products
   const asked: unknown[] = [];
   input.core.includedProducts.read = async (scope, places) => {
     asked.push([scope.shopId, scope.installationGeneration, places]);
-    return { productIds, deletedIds: [], chosen: false };
+    return { productIds, freedIds: [], chosen: false };
   };
   const opens = () =>
     createProductionBuyerServices(input)

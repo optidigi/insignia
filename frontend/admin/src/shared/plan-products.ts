@@ -3,7 +3,7 @@ import type { BillingView } from './billing-view.js';
 import { productNumber } from './product-number.ts';
 
 /** What a page read about the plan and its products (#1332). */
-export type PlanProductsView = Pick<BillingView, 'status' | 'includedProducts'>;
+export type PlanProductsView = Pick<BillingView, 'status' | 'includedProducts' | 'timeZone'>;
 type Plan = NonNullable<NonNullable<BillingView['includedProducts']>['current']>;
 /** The plan that leaves products out. `startsAt` is null when it is in force. */
 export type LimitingPlan = Plan & { startsAt: string | null };
@@ -22,7 +22,8 @@ export function limitingPlan(view: PlanProductsView | null): LimitingPlan | null
 }
 
 /** Everything about the one message on Home and Products, or null when there is nothing to say. Once the plan is in
- * force the store owner's choice ends it, until a chosen product is deleted in Shopify. */
+ * force the store owner's choice ends it, until a chosen product is deleted in Shopify or its
+ * customization is taken off. */
 export function planProductsMessage(
   view: PlanProductsView | null,
 ): { kind: 'no-plan'; published: number } | { kind: 'limit'; plan: LimitingPlan } | null {
@@ -54,7 +55,7 @@ export function planStartDay(startsAt: string, view: PlanProductsView | null, lo
   return new Intl.DateTimeFormat(locale, {
     day: 'numeric',
     month: 'long',
-    timeZone: view?.includedProducts?.timeZone ?? 'UTC',
+    timeZone: view?.timeZone ?? 'UTC',
   }).format(new Date(startsAt));
 }
 

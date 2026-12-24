@@ -39,9 +39,7 @@
     "outsideHeading": "Für die Kundschaft nicht verfügbar",
     "chooseThis": "Wählen Sie dieses Produkt aus, um es verfügbar zu machen.",
     "ready": "Dieses Produkt ist jetzt in Ihrem Tarif enthalten. Sie können es veröffentlichen.",
-    "live": "Dieses Produkt ist jetzt in Ihrem Tarif enthalten und für die Kundschaft verfügbar.",
-    "keeps": "Dieses Produkt zählt weiterhin zu Ihrem Produktlimit.",
-    "keepsNamed": "{{productName}} zählt weiterhin zu Ihrem Produktlimit."
+    "live": "Dieses Produkt ist jetzt in Ihrem Tarif enthalten und für die Kundschaft verfügbar."
   },
   "pageTitle": "Produkte",
   "actions": {
@@ -74,11 +72,9 @@
     "unavailable": "Nicht verfügbar"
   },
   "shopifyStatus": {
-    "active": "Shopify: Aktiv",
     "archived": "Shopify: Archiviert",
     "draft": "Shopify: Entwurf",
     "unlisted": "Shopify: Nicht gelistet",
-    "unknown": "Shopify: Unbekannter Status",
     "hidden": "In Shopify für die Kundschaft nicht sichtbar"
   },
   "results": {
