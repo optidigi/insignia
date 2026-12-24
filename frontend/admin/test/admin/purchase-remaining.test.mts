@@ -139,7 +139,7 @@ test('a refund of only an amount is named with its sum, and changes nothing abou
     [{ orderEditedAt: now }, 'paymentReview'],
   ];
   for (const [change, code] of holds) {
-    const codes = said(partly([amount('500')], change)).map(([value]) => value);
+    const codes: string[] = productionOrderWarnings(partly([amount('500')], change)).map((warning) => warning.code);
     assert.ok(codes.includes(code) && !codes.includes('amountRefunded'), code);
   }
   const undrawn = holdForPlacements(holdForPlacements(productionOrderWarnings(partly([amount('500')]))));
