@@ -333,10 +333,12 @@
     "startNew": "Inizia un nuovo design"
   },
   "close": {
-    "title": "Chiudere la personalizzazione?",
-    "help": "La tua personalizzazione resta disponibile finché questa pagina è aperta. Una bozza salvata potrebbe essere disponibile al tuo ritorno. Chiudere non modifica il carrello.",
-    "keepEditing": "Continua a modificare",
-    "leave": "Chiudi personalizzazione"
+    "title": "Chiudere senza aggiungere al carrello?",
+    "titleFromCart": "Chiudere senza aggiornare il carrello?",
+    "help": "La tua personalizzazione resta salvata in questo browser fino a 7 giorni.",
+    "helpFromCart": "Le tue modifiche restano salvate finché non chiudi questa scheda.",
+    "keepEditing": "Continua a personalizzare",
+    "leave": "Chiudi"
   },
   "resume": {
     "title": "Continuare la personalizzazione?",

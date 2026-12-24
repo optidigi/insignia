@@ -523,8 +523,8 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
           modal: { kind: 'confirm-upload-cancel', positionId: state.upload.target, destination: 'customizer' },
         };
       // The upload dialog closes here, so a rejected upload's error ends with it.
-      if (hasDraftChanges(state)) return { ...state, modal: { kind: 'confirm-close' }, upload: noUpload };
-      // An untouched design can return straight to its Shopify host.
+      if (asksBeforeClosing(state)) return { ...state, modal: { kind: 'confirm-close' }, upload: noUpload };
+      // An untouched design, or a new one without artwork, returns straight to its Shopify host. This page keeps it.
       return designerReducer(state, { type: 'product-return-requested' });
     case 'upload-close-requested':
       return state.modal.kind === 'artwork' && state.upload.kind === 'reading'
@@ -752,6 +752,11 @@ export function hasDraftChanges(state: DesignerState): boolean {
         ![quantitySignature({}), quantitySignature(state.startingQuantities ?? {})].includes(
           quantitySignature(state.quantities),
         );
+}
+
+/** Only a new design with artwork is saved; without any there is nothing to tell. */
+function asksBeforeClosing(state: DesignerState): boolean {
+  return hasDraftChanges(state) && (!!state.editing || !!buildDraftDesign(state, 'draft'));
 }
 
 function defaultProductionChoices(rules: DesignerRules) {

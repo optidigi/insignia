@@ -29,6 +29,7 @@ const ROUTES: [
   [/^\/api\/admin\/readiness$/, 'readiness'],
   [/^\/api\/admin\/billing$/, 'billing'],
   [/^\/api\/admin\/setup-status$/, 'setup-status'],
+  [/^\/api\/admin\/included-products$/, 'included-products'],
   [/^\/api\/admin\/methods$/, 'methods'],
   [/^\/api\/admin\/methods\/[^/]+$/, 'method'],
   [/^\/api\/admin\/signing$/, 'signing'],

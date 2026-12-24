@@ -333,10 +333,12 @@
     "startNew": "Commencer une nouvelle création"
   },
   "close": {
-    "title": "Fermer la personnalisation ?",
-    "help": "Votre création reste disponible tant que cette page est ouverte. Un brouillon enregistré peut aussi être disponible à votre retour. Fermer la personnalisation ne modifie pas votre panier.",
-    "keepEditing": "Continuer à modifier",
-    "leave": "Fermer la personnalisation"
+    "title": "Fermer sans ajouter au panier ?",
+    "titleFromCart": "Fermer sans mettre à jour le panier ?",
+    "help": "Votre personnalisation est conservée dans ce navigateur pendant 7 jours maximum.",
+    "helpFromCart": "Vos modifications sont conservées jusqu’à la fermeture de cet onglet.",
+    "keepEditing": "Continuer la personnalisation",
+    "leave": "Fermer"
   },
   "resume": {
     "title": "Reprendre votre personnalisation ?",

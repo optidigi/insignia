@@ -9,6 +9,7 @@ import {
 import { useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import { AdminNotFound } from '../components/AdminNotFound';
 import { previewInStore } from '../placement/placement-customer-preview.mts';
+import ChooseProductsDialog from '../plan/choose-products-dialog';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson, isShopifyBusy, isUnansweredRequest } from '../shared/admin-request';
@@ -21,9 +22,9 @@ import {
   configRejectionNeedsReload,
   configRejectionText,
   configRejectionTone,
-  freeProductTakenText,
   publicationDetailText,
 } from '../shared/config-rejection';
+import { planUsedText } from '../shared/plan-products.ts';
 import { productNumber } from '../shared/product-number.ts';
 import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
 import { showAfterDialog } from '../shared/scroll-in-page.ts';
@@ -76,7 +77,7 @@ import {
   withoutGoneUploads,
 } from './selected-product-view';
 import TakeOffCustomizationDialog from './take-off-customization';
-import { useFreeProductChoice } from './use-free-product-choice';
+import { usePlanPlace } from './use-plan-place';
 
 /** `rejected`: the server refused the write and nothing is pending, so the merchant fixes the edit and saves anew. */
 type Remote =
@@ -547,13 +548,11 @@ function SelectedProductContainer({
   }, [view, initial, settled]);
   const storedCurrency = view?.config ? MerchantDraftSchema.parse(view.config.draft).shopCurrency : currency.current;
   const currencyReview = !!initial && !!view?.config && storedCurrency !== currency.current && !adopted;
-  /** The Free product question is open. */
-  const freeAsking = useRef(false);
   /** Why the shown draft must stay when another tab saved a newer one; null when nothing here would be lost. */
   const notReplaceable = useRef<() => NotReplaceable | null>(() => 'later');
   notReplaceable.current = () => {
     if (remote === 'pending') return 'later';
-    if (takeOff === 'asking' || (freeAsking.current && document.getElementById(free.modalId))) return 'unsaved';
+    if (takeOff === 'asking' || place.window) return 'unsaved';
     if (storedCurrency !== currency.current || !editor.current) return 'unsaved';
     return editor.current.notReplaceable();
   };
@@ -617,65 +616,49 @@ function SelectedProductContainer({
   /** The existing review states stay in the write-state banner; a state with its own notice does not. */
   const reviewInBanner = publicationNeedsReview && !notice;
   const eligibility = view?.config?.publishEligibility;
-  /** Free's one live product is held by another product: the refused publish (422), or the publish the saved view
-   * made ineligible (adapter.publish turns that into the same rejection). It has its own banner, with its ways out. */
-  const freeProductTaken = !reviewInBanner && rejected?.code === 'FREE_PRODUCT_TAKEN';
+  /** Every product the plan includes is in use: the refused publish (422), or the publish the saved view made
+   * ineligible (adapter.publish turns that into the same rejection). It has its own banner, with its ways out. */
+  const planFull = !reviewInBanner && rejected?.code === 'FREE_PRODUCT_TAKEN';
   /** The refusal a banner is explaining: a review state in the write-state banner says something else instead. */
   const refusalShown = reviewInBanner ? null : rejected;
   const detail = view?.config ? publicationDetailText(view.config, t) : null;
-  const freeProductTitle = eligibility?.code === 'FREE_PRODUCT_TAKEN' ? eligibility.freeProductTitle : undefined;
-  const free = useFreeProductChoice({
+  const place = usePlanPlace({
     productId,
     activeRevision: view ? (view.config?.publication.activeRevisionId ?? null) : undefined,
     billing,
-    refused: freeProductTaken,
-    onSettled: (chosen) => {
-      if (chosen) setRemote('idle');
-      // Chosen from the publish dialog, which has closed: the refusal's banner says why it didn't work. The notice of a
-      // published product says so itself.
-      else if (freeTakenAhead && !free.notChosen)
-        setRemote({ kind: 'rejected', rejection: { code: 'FREE_PRODUCT_TAKEN', reason: '', path: null } });
-      requestStatusCheck((count) => count + 1);
-    },
   });
-  /** Free is also refused while no product is chosen yet and others are published: then nobody holds it. */
-  const freeRefusalText =
-    free.noneChosen && !freeProductTitle
-      ? t('editor:placementWorkflowPreview.configRejection.freeProductNoneChosen')
-      : freeProductTakenText(t, freeProductTitle);
-  /** The same refusal, known before a publish: from the editor read, or from Billing while that read judged no
-   * publishable draft. */
-  const freeTakenAhead =
-    !free.holdsFree &&
-    !eligibility?.allowed &&
-    ((eligibility?.refusalCode ?? eligibility?.code) === 'FREE_PRODUCT_TAKEN' || free.heldByOther);
-  /** Whether the last read of the product says another one holds Free; undefined until it is read. */
-  const readsFreeTaken = eligibility && (eligibility.refusalCode ?? eligibility.code) === 'FREE_PRODUCT_TAKEN';
-  const lastReadsFreeTaken = useRef(readsFreeTaken);
+  /** Whether the last read of the product says the plan is full; undefined until it is read. */
+  const readsPlanFull = eligibility && (eligibility.refusalCode ?? eligibility.code) === 'FREE_PRODUCT_TAKEN';
+  /** The same refusal, known before a publish: from the editor read, or from Billing after a refused publish and while
+   * that read judged no publishable draft. */
+  const planFullAhead =
+    !place.included && (readsPlanFull === true || (place.full && (planFull || !eligibility?.allowed)));
   useEffect(() => {
-    // The choice or the plan changed, perhaps in another tab: the Billing read behind the Free notices is out of date.
-    if (lastReadsFreeTaken.current !== undefined && readsFreeTaken !== undefined) billing.refresh();
-    lastReadsFreeTaken.current = readsFreeTaken;
-  }, [readsFreeTaken]);
+    // The refused publish knew more than this page: read both again, so the next publish review says it beforehand.
+    if (!planFull) return;
+    billing.refresh();
+    requestStatusCheck((count) => count + 1);
+  }, [planFull]);
+  const lastReadsPlanFull = useRef(readsPlanFull);
   useEffect(() => {
-    // A choice in another tab that the product read can't show: the holder was deleted in Shopify, or another refusal
-    // hides the Free one.
-    if (!free.notChosen) return;
+    // The choice or the plan changed, perhaps in another tab: the Billing read behind these notices is out of date.
+    if (lastReadsPlanFull.current !== undefined && readsPlanFull !== undefined) billing.refresh();
+    // A place came free, so the refusal is over.
+    if (lastReadsPlanFull.current && readsPlanFull === false && planFull) setRemote('idle');
+    lastReadsPlanFull.current = readsPlanFull;
+  }, [readsPlanFull]);
+  useEffect(() => {
+    // A choice in another tab that the product read can't show: another refusal hides it.
+    if (!place.leftOut) return;
     const visible = () => {
       if (document.visibilityState === 'visible') billing.refresh();
     };
     document.addEventListener('visibilitychange', visible);
     return () => document.removeEventListener('visibilitychange', visible);
-  }, [free.notChosen]);
+  }, [place.leftOut]);
   /** The live version may lack the saved draft, so there is something to publish. */
   const newerChanges =
     state !== 'ACTIVE' || view?.config?.publication.sourceDraftVersion !== view?.config?.draftVersion;
-  const freeNotice = useRef<HTMLDivElement>(null);
-  const freeChoiceRefused = free.choice === 'changed' || free.choice === 'owner' || free.choice === 'failed';
-  useEffect(() => {
-    // Chosen from the publish dialog, far below: the notice says why it didn't work.
-    if (free.notChosen && freeChoiceRefused) return showAfterDialog(() => freeNotice.current);
-  }, [free.choice]);
   useEffect(() => {
     // A refused write changes nothing on the canvas, so show its explanation where the merchant is: bring the banner
     // into view, then move focus to it. Focus is best effort: it waits two frames for an in-page review to close, but a
@@ -768,7 +751,7 @@ function SelectedProductContainer({
     if (!owned || takeOff === 'sending') return;
     setTakeOff('sending');
     setContinued('no');
-    free.reset();
+    place.reset();
     setRemote('idle');
     let rejection: ConfigRejection | null = null;
     try {
@@ -851,23 +834,17 @@ function SelectedProductContainer({
             setFollowUntil(Date.now() + PUBLICATION_FOLLOW_MS);
             requestStatusCheck((count) => count + 1);
           },
-          holdsFree: free.holdsFree,
-          ...(freeTakenAhead
+          holdsPlace: place.included,
+          ...(planFullAhead
             ? {
-                freeProductTaken: {
-                  text: freeRefusalText,
+                planFull: {
+                  places: place.places,
                   // The plan or the choice may have changed in another tab.
                   recheck: () => {
                     billing.refresh();
                     requestStatusCheck((count) => count + 1);
                   },
-                  checking: free.refreshing,
-                  ...(free.known
-                    ? {
-                        choose: () =>
-                          document.querySelector<HTMLElementTagNameMap['s-modal']>(`#${free.modalId}`)?.showOverlay(),
-                      }
-                    : {}),
+                  ...(canEdit.current && place.choose ? { choose: place.choose } : {}),
                 },
               }
             : {}),
@@ -1043,7 +1020,7 @@ function SelectedProductContainer({
           },
           async publish(product, _revision, settledEarlier): Promise<ProductPublicationResult> {
             const owned = client.current!;
-            free.reset();
+            place.reset();
             setSaveBusy(false);
             setContinued('no');
             setTakeOff('idle');
@@ -1270,97 +1247,64 @@ function SelectedProductContainer({
           {storePreparingNoticeText(storePreparing, t, formatLocale, 'editor')}
         </s-banner>
       )}
-      {free.chosen && (
-        <div ref={free.chosenNotice} tabIndex={-1}>
+      {place.outcome !== 'none' && (
+        <div ref={place.outcomeNotice} tabIndex={-1}>
           <s-banner tone="success">
             {t(
-              free.choice === 'chosen-live' && !newerChanges
-                ? 'editor:placementWorkflowPreview.configRejection.freeProductChosenLive'
-                : 'editor:placementWorkflowPreview.configRejection.freeProductChosen',
+              place.outcome === 'live' && !newerChanges ? 'products:planProducts.live' : 'products:planProducts.ready',
             )}
           </s-banner>
         </div>
       )}
-      {free.notChosen && (
-        <div ref={freeNotice} tabIndex={-1}>
-          <s-banner tone="info">
-            <s-stack gap="small-200">
-              <s-paragraph>{t('editor:placementWorkflowPreview.configRejection.freeProductNotChosen')}</s-paragraph>
-              {free.choice === 'changed' && (
-                <s-paragraph>{t('editor:placementWorkflowPreview.configRejection.freeProductChanged')}</s-paragraph>
-              )}
-              {free.choice === 'owner' && <s-paragraph>{t('products:freeProduct.ownerRequired')}</s-paragraph>}
-              {free.choice === 'failed' && <s-paragraph>{t('products:freeProduct.failed')}</s-paragraph>}
-            </s-stack>
-            {canEdit.current && (
-              <s-button slot="secondary-actions" disabled={free.refreshing} commandFor={free.modalId} command="--show">
-                {t('editor:placementWorkflowPreview.configRejection.chooseFreeProduct')}
-              </s-button>
-            )}
-          </s-banner>
-        </div>
-      )}
-      {freeProductTaken && rejected && (
-        <div ref={refusalNotice} tabIndex={-1} data-refusal-notice={refusalShown ? '' : undefined}>
-          <s-banner tone={configRejectionTone(rejected)}>
-            <s-stack gap="small-200">
-              <s-paragraph>{freeRefusalText}</s-paragraph>
-              {free.choice === 'changed' && (
-                <s-paragraph>{t('editor:placementWorkflowPreview.configRejection.freeProductChanged')}</s-paragraph>
-              )}
-              {free.choice === 'owner' && <s-paragraph>{t('products:freeProduct.ownerRequired')}</s-paragraph>}
-              {free.choice === 'failed' && <s-paragraph>{t('products:freeProduct.failed')}</s-paragraph>}
-            </s-stack>
-            {free.known && canEdit.current && (
-              <s-button slot="secondary-actions" disabled={free.refreshing} commandFor={free.modalId} command="--show">
-                {t('editor:placementWorkflowPreview.configRejection.chooseFreeProduct')}
-              </s-button>
-            )}
-            <s-button slot="secondary-actions" href="/admin/settings/billing">
-              {t('products:actions.seePlansInBilling')}
-            </s-button>
-          </s-banner>
-        </div>
-      )}
-      {(freeProductTaken || freeTakenAhead || free.notChosen) && free.known && canEdit.current && (
-        <s-modal
-          id={free.modalId}
-          heading={t('editor:placementWorkflowPreview.configRejection.chooseFreeProduct')}
-          onShow={() => {
-            freeAsking.current = true;
-          }}
-          onHide={() => {
-            freeAsking.current = false;
-          }}
+      {(planFull || place.leftOut) && (
+        <div
+          ref={planFull ? refusalNotice : undefined}
+          tabIndex={-1}
+          data-refusal-notice={planFull && refusalShown ? '' : undefined}
         >
-          <s-stack gap="small-200">
-            {/* A free slot or one held by a deleted product stops no live product, so nothing is said to stop. */}
-            {(freeProductTitle || free.liveHolder) && (
-              <s-paragraph>
-                {freeProductTitle
-                  ? t('editor:placementWorkflowPreview.configRejection.chooseFreeProductConsequence', {
-                      productName: freeProductTitle,
-                    })
-                  : t('editor:placementWorkflowPreview.configRejection.chooseFreeProductConsequenceUnnamed')}
-              </s-paragraph>
+          <s-banner
+            tone={planFull && rejected ? configRejectionTone(rejected) : 'warning'}
+            heading={t(
+              planFull || place.full ? 'products:planProducts.fullHeading' : 'products:planProducts.outsideHeading',
             )}
-            <s-paragraph>{t('products:freeProduct.explanation')}</s-paragraph>
-          </s-stack>
-          <s-button slot="secondary-actions" commandFor={free.modalId} command="--hide">
-            {t('common:actions.cancel')}
-          </s-button>
-          <s-button
-            slot="primary-action"
-            variant="primary"
-            loading={free.choice === 'saving'}
-            disabled={free.refreshing}
-            onClick={() => void free.choose()}
+            data-plan-place=""
           >
-            {t('products:freeProduct.confirm')}
-          </s-button>
-        </s-modal>
+            <s-paragraph>
+              {planFull
+                ? planUsedText(place.places, t)
+                : t(
+                    place.full
+                      ? 'products:planProducts.outside'
+                      : place.choose
+                        ? 'products:planProducts.chooseThis'
+                        : 'products:planProducts.ownerOnly',
+                  )}
+            </s-paragraph>
+            {planFull || place.full ? (
+              <s-button slot="secondary-actions" href="/admin/settings/billing">
+                {t('products:planProducts.seePlans')}
+              </s-button>
+            ) : (
+              // A place is free: another product was taken off, or fewer were chosen than the plan includes.
+              place.choose && (
+                <s-button slot="secondary-actions" onClick={place.choose}>
+                  {t('products:planProducts.choose')}
+                </s-button>
+              )
+            )}
+          </s-banner>
+        </div>
       )}
-      {(remote !== 'idle' || reviewInBanner) && !freeProductTaken && (
+      {place.window && (
+        <ChooseProductsDialog
+          {...place.window}
+          onSaved={(productIds) => {
+            if (place.chosen(productIds) && planFull) setRemote('idle');
+            requestStatusCheck((count) => count + 1);
+          }}
+        />
+      )}
+      {(remote !== 'idle' || reviewInBanner) && !planFull && (
         <div ref={refusalNotice} tabIndex={-1} data-refusal-notice={refusalShown ? '' : undefined}>
           <s-banner
             tone={
@@ -1417,7 +1361,7 @@ function SelectedProductContainer({
       {initial && adapter ? <PlacementEditor initial={initial} adapter={adapter} /> : loadFailure}
       {takeOff === 'asking' && (
         <TakeOffCustomizationDialog
-          holdsFree={free.holdsFree}
+          holdsPlace={place.included}
           onClose={() => setTakeOff((previous) => (previous === 'asking' ? 'idle' : previous))}
           onConfirm={() => void takeOffCustomization()}
         />

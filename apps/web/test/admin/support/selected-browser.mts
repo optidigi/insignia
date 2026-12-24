@@ -194,6 +194,14 @@ function ensureBrowser() {
   startup ??= startBrowser();
   return startup;
 }
+/** A plan that includes these products only (#1332). */
+const includes = (...productIds: string[]): BillingView['includedProducts'] => ({
+  published: productIds.length + 1,
+  canChoose: true,
+  timeZone: 'UTC',
+  current: { places: productIds.length, productIds, outside: 1, chosen: true, deleted: false },
+  next: null,
+});
 async function startBrowser() {
   polaris = await readFile(
     new URL('../../../../../frontend/admin/examples/fixtures/polaris-2.0.snapshot', import.meta.url),
@@ -275,12 +283,9 @@ type Scenario = {
   holdSave?: boolean;
   publicationPending?: boolean;
   /** Serve the page with monthly billing on and answer `/api/admin/billing` with these plan features. */
-  billing?: Pick<BillingView, 'productionTools' | 'logoLater'> &
-    Pick<Partial<BillingView>, 'freeProductId' | 'freeProductDeleted'>;
+  billing?: Pick<BillingView, 'productionTools' | 'logoLater' | 'includedProducts'>;
   /** The editor read names a new store's Function wait (spec §6.2). */
   storePreparingUntil?: string;
-  /** The current Free choice each Billing read answers, when it changes during the test. */
-  freeProductId?: () => string | null;
 };
 async function fixture(t: TestContext, scenario: Scenario = {}) {
   await ensureBrowser();
@@ -437,11 +442,7 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
     if (url.pathname === '/api/admin/methods') return route.fulfill({ json: catalog });
     if (url.pathname === '/api/admin/billing' && scenario.billing)
       return route.fulfill({
-        json: {
-          ...billingView,
-          ...scenario.billing,
-          ...(scenario.freeProductId ? { freeProductId: scenario.freeProductId() } : {}),
-        },
+        json: { ...billingView, ...scenario.billing },
       });
     if (url.pathname !== '/api/admin/products/111/config')
       return route.fulfill({ status: 404, json: { error: 'No synthetic endpoint' } });
@@ -756,6 +757,7 @@ export {
   fixture,
   hostSave,
   imageUrl,
+  includes,
   methodId,
   pickerDouble,
   polarisUrl,

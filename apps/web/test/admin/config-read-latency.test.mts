@@ -137,20 +137,10 @@ test('a refusal keeps its own code in the view, and Free adds the holding produc
     refusalCode: logo.code,
     reason: logo.reason,
   });
-  const taken = {
-    allowed: false,
-    code: 'FREE_PRODUCT_TAKEN',
-    reason: 'Free holds one.',
-    freeProductTitle: 'Team hoodie',
-  };
+  const taken = { allowed: false, code: 'FREE_PRODUCT_TAKEN', reason: 'All places are in use.' };
   assert.deepEqual((await eligibility({ partner: async () => async () => taken as never })).eligibility, {
     ...taken,
     refusalCode: taken.code,
-  });
-  const unnamed = { allowed: false, code: 'FREE_PRODUCT_TAKEN', reason: 'Free holds one.' };
-  assert.deepEqual((await eligibility({ partner: async () => async () => unnamed as never })).eligibility, {
-    ...unnamed,
-    refusalCode: unnamed.code,
   });
 });
 

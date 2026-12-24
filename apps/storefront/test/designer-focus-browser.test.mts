@@ -227,18 +227,18 @@ for (const engine of [chromium, firefox]) {
       );
     }
 
-    // An edited design: Escape asks "Close customization?" with focus on Keep editing (#350).
+    // An edited design: Escape asks "Close without adding to cart?" with focus on Keep customizing (#350).
     const page = await openProductPage(t, engine, { artwork: true });
     await openWithKeyboard(page);
     const frame = page.frameLocator('dialog > iframe');
     await page.keyboard.press('Escape');
-    await frame.getByRole('heading', { name: 'Close customization?', exact: true }).waitFor();
+    await frame.getByRole('heading', { name: 'Close without adding to cart?', exact: true }).waitFor();
     await page.waitForFunction(
       () =>
         document.querySelector<HTMLIFrameElement>('dialog > iframe')?.contentDocument?.activeElement?.tagName ===
         'BUTTON',
     );
-    assert.equal((await focusState(page)).name, 'Keep editing');
+    assert.equal((await focusState(page)).name, 'Keep customizing');
     for (let press = 0; press < 5; press++) {
       await page.keyboard.press('Tab');
       const state = await focusState(page);
@@ -249,14 +249,16 @@ for (const engine of [chromium, firefox]) {
       );
     }
     await page.keyboard.press('Escape');
-    await frame.getByRole('heading', { name: 'Close customization?', exact: true }).waitFor({ state: 'detached' });
+    await frame
+      .getByRole('heading', { name: 'Close without adding to cart?', exact: true })
+      .waitFor({ state: 'detached' });
     // The Designer restores focus on the next frame; wait for that state rather than a delay.
     await page.waitForFunction(() => {
       const inner = document.querySelector<HTMLIFrameElement>('dialog > iframe')?.contentDocument;
       return Boolean(inner?.activeElement && inner.activeElement !== inner.body);
     });
     const after = await focusState(page);
-    assert.equal(after.host === 'iframe' && after.inFrame, true, 'focus stays inside the Designer after Keep editing');
+    assert.equal(after.host === 'iframe' && after.inFrame, true, 'focus stays inside the Designer');
   });
 
   test(`${engine.name()}: advancing a step by keyboard moves focus to the new step's content (#502)`, async (t) => {

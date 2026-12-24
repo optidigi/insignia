@@ -449,7 +449,7 @@ for (const ending of [
         const policy = () => String(cells.get('policy').value).split(':')[2];
         const scope = { shopId, installationGeneration: '1' };
         const included = async () => (await core.includedProducts.read(scope, 1)).productIds;
-        await core.transactions.run((tx) => core.includedProducts.choose(tx, scope, 1, [productId]));
+        await core.transactions.run((tx) => core.includedProducts.take(tx, scope, 1, productId));
         assert.equal(policy(), 'required');
         assert.ok(await effective());
         // A newer draft is saved, the plan ended and the shop's currency changed: none of them holds a take-off back.

@@ -11,10 +11,14 @@ const expired = refused({ status: 401 });
 const limited = (retryAfter?: number) => refused({ status: 429, code: 'RATE_LIMITED', retryAfter });
 
 /** What happens at a moment, in seconds: a draft changes, the oldest unanswered save is answered, or all is cancelled. */
-type Step = [at: number, event: { change: string } | { saved: true } | { refused: Error } | { cancel: true }];
+type Step = [
+  at: number,
+  event: { change: string } | { saved: true } | { refused: Error } | { cancel: true } | { close: true },
+];
 const change = (draft: string) => ({ change: draft });
 const saved = { saved: true } as const;
 const cancel = { cancel: true } as const;
+const close = { close: true } as const;
 
 /** The saves as `<second>:<draft>`, with `!` when the save was aborted. */
 const transitions: [name: string, steps: Step[], saves: string[]][] = [
@@ -100,6 +104,24 @@ const transitions: [name: string, steps: Step[], saves: string[]][] = [
       [14, saved],
     ],
     ['2:a', '12:b'],
+  ],
+  [
+    'closing saves the waiting draft at once, only once',
+    [
+      [0, change('a')],
+      [3, change('b')],
+      [4, close],
+    ],
+    ['2:a', '4:b'],
+  ],
+  [
+    'closing does not break a pause',
+    [
+      [0, change('a')],
+      [3, { refused: limited(30) }],
+      [4, close],
+    ],
+    ['2:a', '33:a'],
   ],
   [
     'cancelling drops the waiting draft',
@@ -246,6 +268,7 @@ for (const [name, steps, expected] of transitions)
       await until(at);
       if ('change' in event) autosave.queue('design', () => event.change);
       else if ('cancel' in event) autosave.cancel();
+      else if ('close' in event) autosave.flush();
       else {
         const answer = open.shift();
         assert.ok(answer, `a save is unanswered at ${at} s`);
