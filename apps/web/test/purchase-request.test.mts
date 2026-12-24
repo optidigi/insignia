@@ -77,7 +77,7 @@ test('retained order labels tolerate provider failure while expired or missing m
     authenticate: async () => actor,
     orderPresentation: async () => {
       calls++;
-      return { orderName: '#1001', lines: [] };
+      return { orderName: '#1001', edited: false, editedAt: null, lines: [] };
     },
   });
   assert.equal(required(await services.get(actor, id)).orderName, '#1001');

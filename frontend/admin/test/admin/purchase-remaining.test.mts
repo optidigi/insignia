@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { PurchaseView } from '@insignia/contracts';
 import { createRichPurchasePreviewFixtures } from '../../examples/admin/support/purchase-preview-fixtures.mts';
 import { homeOrdersFromResponse } from '../../src/shared/merchant-home-source.ts';
-import { productionOrderWarnings } from '../../src/shared/production-sheet.ts';
+import { assertProductionSheetAvailable, productionOrderWarnings } from '../../src/shared/production-sheet.ts';
 import { PurchaseListViewSchema } from '../../src/shared/purchase-presentation.ts';
 
 const now = '2026-12-22T13:00:00.000Z';
@@ -102,6 +102,40 @@ test('the hold stays while the payment or a refund leaves a doubt', () => {
     'more units refunded than counted': order(1, { refunds: [refund(1), refund(1, 'refund2')] }),
   };
   for (const [doubt, purchase] of Object.entries(doubts)) assert.equal(held(purchase), true, doubt);
+});
+
+test('an edited order has no hold once paid; money due or money sent back keeps it', () => {
+  const edited = (change: Partial<PurchaseView> = {}) => order(0, { orderEditedAt: now, ...change });
+  const removal = { ...refund(1), amountMinor: '0' };
+  assert.equal(held(edited()), false);
+  assert.equal(held(edited({ firstPaidAt: null, refunds: [removal] })), false, 'units removed, no money moved');
+  assert.equal(held(edited({ financialStatus: 'PARTIALLY_PAID' })), true, 'money due');
+  assert.equal(held(edited({ financialStatus: 'PENDING' })), true);
+  assert.equal(held(edited({ financialStatus: 'PARTIALLY_REFUNDED', refunds: [refund(1)] })), true);
+  assert.equal(held(edited({ refunds: [refund(1)] })), true, 'the money has not moved');
+  assert.equal(
+    held(edited({ orderEditedAt: null, quantitiesUnread: true }), true),
+    true,
+    'a ZIP file with unread counts',
+  );
+});
+
+test('the sheet says when the order was edited, in the shop’s time zone, and refuses counts Shopify did not confirm', () => {
+  const edited = order(0, { orderEditedAt: '2026-10-20T23:30:00.000Z', timeZone: 'Europe/Amsterdam' });
+  const [warning] = productionOrderWarnings(edited, false, 'en-GB');
+  assert.deepEqual(
+    [warning?.code, warning?.tone, warning?.message],
+    [
+      'orderEdited',
+      'informational',
+      { key: 'exports:productionSheet.warnings.orderEdited', args: [{ date: '21 Oct 2026' }] },
+    ],
+  );
+  assert.doesNotThrow(() => assertProductionSheetAvailable(edited, Date.parse(now)));
+  for (const change of [{ quantitiesUnread: true as const }, { quantitiesUnread: true as const, orderEditedAt: null }])
+    assert.throws(() => assertProductionSheetAvailable(order(0, change), Date.parse(now)), {
+      code: 'quantitiesUnread',
+    });
 });
 
 test('Home counts what is left and asks no artwork for a refunded design', () => {

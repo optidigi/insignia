@@ -18,6 +18,8 @@ import { actorFixture, coreFixture, purchaseRecord, required } from './http-fixt
 type Binding = PurchaseRecord['bindings'][number];
 type StoredLine = Binding['lines'][number];
 
+import { assertProductionSheetAvailable } from '../../../frontend/admin/src/shared/production-sheet.ts';
+
 const actor = actorFixture({
   tenantShopId: 'shop',
   canReadOrders: true,
@@ -247,7 +249,9 @@ function wholeSet(source: ReturnType<typeof pricedBinding> | ReturnType<typeof f
     unitPriceMinor: line.unitPriceMinor,
   }));
 }
-async function view(bindings: Binding[], overrides: Partial<PurchaseRecord> = {}) {
+type Live = NonNullable<Parameters<typeof createPurchaseServices>[0]['orderPresentation']>;
+/** `live` is Shopify's answer; without one the read failed. */
+async function view(bindings: Binding[], overrides: Partial<PurchaseRecord> = {}, live?: Live) {
   const record = purchaseRecord({ shopId: 'shop', bindings, ...overrides });
   const services = createPurchaseServices({
     core: coreFixture({
@@ -259,6 +263,7 @@ async function view(bindings: Binding[], overrides: Partial<PurchaseRecord> = {}
     }),
     appOrigin: 'https://insignia.example',
     authenticate: async () => actor,
+    ...(live && { orderPresentation: live }),
   });
   return required(await services.get(actor, record.purchaseId));
 }
@@ -462,6 +467,169 @@ test('the orders list counts refunds as the order page does, and an order that n
   const { items } = await services.list(actor, { limit: 10, before: null });
   assert.equal(items.length, 1);
   assert.equal(counted(items), true);
+});
+
+const at = (day: number) => `2026-10-${day}T10:00:00.000Z`;
+const observed = (exception: string | null, day: number, currentQuantities?: Record<string, number>) =>
+  ({
+    sourceUpdatedAt: at(day),
+    observedAt: at(day),
+    financialStatus: 'PAID',
+    cancelledAt: null,
+    exception,
+    ...(currentQuantities && { currentQuantities }),
+  }) as const;
+const answer =
+  (editedAt: string | null, counts: Record<string, number | null>, edited = true): Live =>
+  async () => ({
+    orderName: '#1045',
+    edited,
+    editedAt,
+    lines: Object.entries(counts).map(([orderLineId, currentQuantity]) => ({
+      orderLineId,
+      title: 'Mug',
+      variantTitle: 'White',
+      currentQuantity,
+    })),
+  });
+
+test('an edited order shows the counts Shopify has now, once each, and only when every one of them is certain', async () => {
+  const source = pricedBinding();
+  const lines = wholeSet(source);
+  const [first, second] = [required(lines[0]), required(lines[1])];
+  const now = <T extends number | null = number>(changes: Record<string, T> = {}): Record<string, number | T> => ({
+    ...Object.fromEntries(lines.map((line) => [line.orderLineId, line.quantity])),
+    ...changes,
+  });
+  const quantities = (result: Awaited<ReturnType<typeof view>>) =>
+    Object.fromEntries(result.lines.map((line) => [line.orderLineId, line.quantity]));
+  const total = (entries: { quantity: number }[]) => entries.reduce((sum, { quantity }) => sum + quantity, 0);
+  const edited = (live?: Live, change: Partial<PurchaseRecord> = {}) =>
+    view(
+      [binding(source, lines)],
+      { currency: 'EUR', observations: [observed('ORDER_EDITED', 21, now({ [first.orderLineId]: 3 }))], ...change },
+      live,
+    );
+
+  for (const count of [6, 12, 0]) {
+    const counts = now({ [first.orderLineId]: count });
+    const result = await edited(answer(at(21), counts));
+    assert.deepEqual(result.exceptions, []);
+    assert.equal(result.orderEditedAt, at(21));
+    assert.equal(result.quantitiesUnread, undefined);
+    assert.deepEqual(quantities(result), counts);
+    assert.equal(total(result.groups.flatMap(({ variants }) => variants)), total(result.lines));
+    assert.doesNotThrow(() => assertProductionSheetAvailable(result, Date.parse(at(22))));
+  }
+
+  // Shopify's counts leave refunded units out already.
+  const refunds = [
+    {
+      refundId: 'gid://shopify/Refund/1',
+      occurredAt: at(20),
+      currency: 'EUR',
+      amountMinor: '100',
+      lines: [{ lineId: first.orderLineId, quantity: 1, amountMinor: '100' }],
+    },
+  ];
+  const both = await edited(answer(at(21), now({ [first.orderLineId]: 5 })), { refunds });
+  assert.equal(required(both.lines[0]).quantity, 5);
+  assert.equal(JSON.stringify(both).includes('refundedQuantity'), false);
+
+  // A removed design stays, so that the sheet can say not to make it.
+  const cap = lines.filter(({ productId }) => productId === 'cap');
+  const none = await edited(answer(at(21), now(Object.fromEntries(cap.map((line) => [line.orderLineId, 0])))));
+  const removed = required(none.groups.find(({ productId }) => productId === 'cap'));
+  assert.deepEqual(removed.variants, [{ variantId: 'one', quantity: 0 }]);
+
+  // The worker checks the lines after every edit; a second edit counts once it did.
+  const twice = answer(at(23), now({ [first.orderLineId]: 4 }));
+  const checked = await edited(twice, {
+    observations: [observed('ORDER_EDITED', 23, now()), observed('ORDER_EDITED', 21, now())],
+  });
+  assert.deepEqual([checked.orderEditedAt, required(checked.lines[0]).quantity], [at(23), 4]);
+
+  const { [second.orderLineId]: _gone, ...missing } = now();
+  const uncertain: Record<string, Live | undefined> = {
+    'the read failed': undefined,
+    'no answer': async () => null,
+    'no permission': async () => {
+      throw new Error('denied');
+    },
+    'no date': answer(null, now()),
+    'a line is gone': answer(at(21), missing),
+    'a count is unreadable': answer(at(21), now({ [second.orderLineId]: null })),
+    'a newer edit was not checked': twice,
+  };
+  for (const [reason, live] of Object.entries(uncertain)) {
+    const result = await edited(live);
+    assert.equal(result.orderEditedAt, null, reason);
+    assert.throws(
+      () => assertProductionSheetAvailable(result, Date.parse(at(22))),
+      { message: 'Couldn’t read this order from Shopify. Try again.' },
+      reason,
+    );
+  }
+});
+
+test('an order without a stored edit gets a sheet only when Shopify confirms its counts', async () => {
+  const source = pricedBinding();
+  const lines = wholeSet(source);
+  const first = required(lines[0]);
+  const counts = Object.fromEntries(lines.map((line) => [line.orderLineId, line.quantity]));
+  const read = (live?: Live, exception: string | null = null) =>
+    view([binding(source, lines)], { currency: 'EUR', observations: [observed(exception, 20)] }, live);
+
+  const same = await read(answer(null, counts, false));
+  assert.deepEqual([same.orderEditedAt, same.quantitiesUnread], [undefined, undefined]);
+  // A refund that Insignia did not store yet: the sheet leaves its unit out, and never prints more than Shopify has.
+  const refunded = await read(answer(null, { ...counts, [first.orderLineId]: first.quantity - 1 }, false));
+  assert.equal(required(refunded.lines[0]).refundedQuantity, 1);
+
+  // Shopify knows of an edit that was not checked yet.
+  const unchecked = await read(answer(at(21), { ...counts, [first.orderLineId]: 1 }));
+  assert.deepEqual([unchecked.orderEditedAt, unchecked.quantitiesUnread], [null, true]);
+  const failed = await read();
+  assert.deepEqual([failed.orderEditedAt, failed.quantitiesUnread], [undefined, true]);
+  for (const result of [unchecked, failed])
+    assert.throws(() => assertProductionSheetAvailable(result, Date.parse(at(22))), /Couldn’t read this order/);
+
+  // Shopify answered, but no longer returns this order (older than 60 days): the stored counts stay, and a known edit
+  // still needs Shopify's.
+  const old = await read(async () => null);
+  assert.deepEqual([old.orderEditedAt, old.quantitiesUnread], [undefined, undefined]);
+  assertProductionSheetAvailable(old, Date.parse(at(22)));
+  assert.equal((await read(async () => null, 'ORDER_EDITED')).quantitiesUnread, true);
+
+  const review = await read(answer(at(21), counts), 'UNSUPPORTED_ORDER_EDIT');
+  assert.deepEqual(review.exceptions, ['UNSUPPORTED_ORDER_EDIT']);
+  assert.throws(() => assertProductionSheetAvailable(review, Date.parse(at(22))), /need verification/);
+});
+
+test('the orders list shows the stored counts of an edited order without a mark', async () => {
+  const source = pricedBinding();
+  const lines = wholeSet(source);
+  const stored = Object.fromEntries(lines.map((line, index) => [line.orderLineId, index ? line.quantity : 1]));
+  const record = purchaseRecord({
+    shopId: 'shop',
+    bindings: [binding(source, lines)],
+    currency: 'EUR',
+    observations: [observed('ORDER_EDITED', 21, stored)],
+  });
+  const services = createPurchaseServices({
+    core: coreFixture({
+      purchases: {
+        listPage: async () => ({ purchases: [record], nextCursor: null }),
+        getAuthorizedArtworkExpirations: async () => new Map(),
+      },
+    }),
+    appOrigin: 'https://insignia.example',
+    authenticate: async () => actor,
+  });
+  const item = required((await services.list(actor, { limit: 10, before: null })).items[0]);
+  assert.deepEqual(item.exceptions, []);
+  assert.deepEqual([item.orderEditedAt, item.quantitiesUnread], [undefined, undefined]);
+  assert.deepEqual(Object.fromEntries(item.lines.map((line) => [line.orderLineId, line.quantity])), stored);
 });
 
 /** A shirt in 12 colours and 8 sizes, with a photo and a position of its own per colour, as the editor publishes it. */

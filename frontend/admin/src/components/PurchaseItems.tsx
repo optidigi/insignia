@@ -4,7 +4,13 @@ import { type GeometryV1, validateGeometry } from '@insignia/ui-visualizer/geome
 import { useEffect, useState } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { purchasedVariantLabel } from '../shared/purchase-presentation.ts';
-import { nothingToMake, orderItemCount, remainingQuantity, remainingTotal } from '../shared/purchase-remaining.ts';
+import {
+  nothingToMake,
+  orderItemCount,
+  quantitiesOutdated,
+  remainingQuantity,
+  remainingTotal,
+} from '../shared/purchase-remaining.ts';
 import { localizedPurchaseMoney, purchaseRate } from '../shared/purchase-view';
 import AdminDisclosure from './AdminDisclosure';
 
@@ -68,6 +74,7 @@ export default function PurchaseItems({ purchase, aside = false }: { purchase: P
     else products.set(key, [line]);
   }
   const number = new Intl.NumberFormat(formatLocale);
+  const outdated = quantitiesOutdated(purchase);
   const variantLabel = (line: PurchaseView['lines'][number]) =>
     purchasedVariantLabel(line, t('orders:items.variantUnavailable'));
   return (
@@ -76,7 +83,7 @@ export default function PurchaseItems({ purchase, aside = false }: { purchase: P
         <s-badge slot="graphic" icon="order" size="large" />
         <s-text slot="accessory" color="subdued">
           {purchase.lines.length
-            ? orderItemCount(purchase.lines, t, formatLocale)
+            ? !outdated && orderItemCount(purchase.lines, t, formatLocale)
             : t(purchase.beingMatched ? 'orders:artwork.checking' : 'orders:items.needsVerification')}
         </s-text>
         <s-box padding="base">
@@ -108,41 +115,47 @@ export default function PurchaseItems({ purchase, aside = false }: { purchase: P
                             formatLocale,
                           )}
                         </s-text>
-                        <div class="purchase-quantity">
-                          <s-stack direction="inline" gap="small-300" alignItems="center">
-                            <s-text color="subdued">×</s-text>
-                            <s-box
-                              background="subdued"
-                              borderRadius="small"
-                              paddingInline="small-300"
-                              minInlineSize="20px"
-                            >
-                              <s-stack alignItems="center">
-                                <s-text>{number.format(item.quantity)}</s-text>
-                              </s-stack>
-                            </s-box>
-                          </s-stack>
-                        </div>
+                        {!outdated && (
+                          <div class="purchase-quantity">
+                            <s-stack direction="inline" gap="small-300" alignItems="center">
+                              <s-text color="subdued">×</s-text>
+                              <s-box
+                                background="subdued"
+                                borderRadius="small"
+                                paddingInline="small-300"
+                                minInlineSize="20px"
+                              >
+                                <s-stack alignItems="center">
+                                  <s-text>{number.format(item.quantity)}</s-text>
+                                </s-stack>
+                              </s-box>
+                            </s-stack>
+                          </div>
+                        )}
                       </s-stack>
-                      <s-stack alignItems="end">
-                        <s-text type="strong">
-                          {localizedPurchaseMoney(
-                            (BigInt(item.unitPriceMinor) * BigInt(item.quantity)).toString(),
-                            purchase.exponent,
-                            purchase.currency,
-                            formatLocale,
-                          )}
-                        </s-text>
-                      </s-stack>
+                      {!outdated && (
+                        <s-stack alignItems="end">
+                          <s-text type="strong">
+                            {localizedPurchaseMoney(
+                              (BigInt(item.unitPriceMinor) * BigInt(item.quantity)).toString(),
+                              purchase.exponent,
+                              purchase.currency,
+                              formatLocale,
+                            )}
+                          </s-text>
+                        </s-stack>
+                      )}
                     </s-grid>
-                    {!!item.refundedQuantity && (
+                    {(!!item.refundedQuantity || nothingToMake([item])) && (
                       <s-stack direction="inline" gap="small-200" alignItems="center">
                         {nothingToMake([item]) ? (
                           <s-badge tone="warning">{t('orders:items.nothingToMake')}</s-badge>
                         ) : (
                           <s-text>
                             {[
-                              t('orders:items.refundedCount', { formattedCount: number.format(item.refundedQuantity) }),
+                              t('orders:items.refundedCount', {
+                                formattedCount: number.format(item.refundedQuantity ?? 0),
+                              }),
                               t('orders:items.leftToMake', { formattedCount: number.format(remainingQuantity(item)) }),
                             ].join(' · ')}
                           </s-text>
@@ -164,7 +177,7 @@ export default function PurchaseItems({ purchase, aside = false }: { purchase: P
                           )}
                         </s-stack>
                       </s-grid>
-                      {lines.length > 3 ? (
+                      {lines.length > 3 && !outdated ? (
                         <AdminDisclosure
                           label={breakdown}
                           actionLabels={{

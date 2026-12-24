@@ -143,7 +143,10 @@ const availableArtwork = (shopId: string) => sql<boolean>`
     -- Only designs with a line left to make need artwork. If the spans do not reconcile, every design counts.
     SELECT s.group_index,s.placements,
       EXISTS(SELECT 1 FROM economic e JOIN purchase_lines pl ON pl.purchase_id=o.purchase_id AND pl.set_id=e.set_id AND pl.line_index=e.line_index
-        WHERE pl.quantity>COALESCE((${refundedUnits(shopId)}->>(pl.purchase_id||' '||pl.line_id))::bigint,0) AND e.set_id=s.set_id AND e.first_unit>=s.first_unit AND e.first_unit<s.first_unit+s.quantity)
+        WHERE pl.quantity>COALESCE((${refundedUnits(shopId)}->>(pl.purchase_id||' '||pl.line_id))::bigint,0)
+          -- An edited order has Shopify's own counts, without the refunded units.
+          AND COALESCE((SELECT x.current_quantities->>pl.line_id FROM purchase_observations x WHERE x.purchase_id=o.purchase_id ORDER BY x.source_updated_at DESC,x.observed_at DESC,x.observation_id DESC LIMIT 1)::bigint,1)>0
+          AND e.set_id=s.set_id AND e.first_unit>=s.first_unit AND e.first_unit<s.first_unit+s.quantity)
       OR (SELECT COALESCE(sum(quantity),0) FROM designs x WHERE x.set_id=s.set_id) IS DISTINCT FROM
         (SELECT COALESCE(sum((l.value->>'quantity')::bigint),0) FROM purchase_bindings b CROSS JOIN LATERAL jsonb_array_elements(b.economics#>'{economics,lines}') l(value) WHERE b.purchase_id=o.purchase_id AND b.set_id=s.set_id) AS ordered
     FROM spans s

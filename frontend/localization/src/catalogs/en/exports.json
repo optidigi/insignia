@@ -32,6 +32,7 @@
       "orderDetailsUnverified": "Order details need verification in Shopify before creating a production sheet.",
       "designDetailsExpired": "Some design details have expired. A complete production sheet is unavailable.",
       "quantitiesUnverified": "Some design quantities could not be verified. Check the order in Shopify.",
+      "quantitiesUnread": "Couldn’t read this order from Shopify. Try again.",
       "budgetInvalid": "Sheet page and image budgets must be positive whole numbers.",
       "geometryMissing": "Missing geometry",
       "placementDetailsMissing": "Missing placement or decoration size",
@@ -55,6 +56,7 @@
     },
     "warnings": {
       "orderCancelled": "Hold: order canceled",
+      "orderEdited": "Order edited {{date}}",
       "paymentReview": "Hold: check payment and refund records in Shopify",
       "testOrder": "Test order: this sheet is for testing",
       "testStatusUnknown": "Hold: test status unknown",

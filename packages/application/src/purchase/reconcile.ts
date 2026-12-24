@@ -402,7 +402,6 @@ export async function reconcilePurchase(
       order.refunds.length > 1000
     )
       fail('UNSUPPORTED_ORDER_BOUNDARY');
-    if (order.edited) fail('UNSUPPORTED_ORDER_EDIT');
     const ids = new Set<string>();
     const grouped = new Map<string, { protocol: 2 | 3; carrier: string; lines: VerifiedOrder['lines'][number][] }>();
     for (const line of order.lines) {

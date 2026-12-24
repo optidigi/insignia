@@ -497,7 +497,7 @@ describe('verified purchase reconciliation', () => {
       expect.objectContaining({ exception: 'INVALID_AUTHORIZATION_SIGNATURE', bindings: [] }),
     );
   });
-  it('retains verified refund observations on an unsupported edited order without inventing a new binding', async () => {
+  it('verifies an edited order in full and saves no payment time for it', async () => {
     const { order, ports } = fixture();
     order.edited = true;
     order.refunds = [
@@ -511,7 +511,19 @@ describe('verified purchase reconciliation', () => {
     ];
     await reconcilePurchase({ shopId: 'shop', installationGeneration: '1', orderId: order.orderId }, ports);
     expect(ports.store.reconcile).toHaveBeenCalledWith(
-      expect.objectContaining({ exception: 'UNSUPPORTED_ORDER_EDIT', bindings: [], firstPaidAt: null, order }),
+      expect.objectContaining({
+        exception: null,
+        bindings: [expect.objectContaining({ quoteId: expect.any(String) })],
+        firstPaidAt: null,
+        order,
+      }),
+    );
+    order.lines = order.lines.map((line, index) =>
+      index ? line : { ...line, variantId: 'gid://shopify/ProductVariant/999' },
+    );
+    await reconcilePurchase({ shopId: 'shop', installationGeneration: '1', orderId: order.orderId }, ports);
+    expect(ports.store.reconcile).toHaveBeenLastCalledWith(
+      expect.objectContaining({ exception: 'ORDER_LINE_MISMATCH', bindings: [] }),
     );
   });
   it('does not rebind a refunded line using its current remaining quantity', async () => {

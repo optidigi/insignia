@@ -33,6 +33,7 @@
       "orderDetailsUnverified": "Vérifiez les détails de la commande dans Shopify avant de créer une fiche de production.",
       "designDetailsExpired": "Certains détails de personnalisation ont expiré. Impossible de créer une fiche de production complète.",
       "quantitiesUnverified": "Certaines quantités de la personnalisation n’ont pas pu être vérifiées. Vérifiez la commande dans Shopify.",
+      "quantitiesUnread": "Impossible de charger cette commande depuis Shopify. Réessayez.",
       "budgetInvalid": "Les limites de pages et d’images doivent être des nombres entiers positifs.",
       "geometryMissing": "Géométrie manquante",
       "placementDetailsMissing": "Emplacement ou taille du visuel manquant",
@@ -56,6 +57,7 @@
     },
     "warnings": {
       "orderCancelled": "Ne pas produire : commande annulée",
+      "orderEdited": "Commande modifiée le {{date}}",
       "paymentReview": "Ne pas produire : vérifiez les paiements et remboursements dans Shopify",
       "testOrder": "Commande de test : cette fiche sert uniquement aux tests",
       "testStatusUnknown": "Ne pas produire : statut du test inconnu",

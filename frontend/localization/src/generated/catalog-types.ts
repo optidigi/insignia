@@ -1393,6 +1393,7 @@ export interface AdminMessageTable {
   'exports:productionSheet.errors.placementDetailsMissing': object;
   'exports:productionSheet.errors.placementPreviewUnavailable': object;
   'exports:productionSheet.errors.prepareFailed': object;
+  'exports:productionSheet.errors.quantitiesUnread': object;
   'exports:productionSheet.errors.quantitiesUnverified': object;
   'exports:productionSheet.errors.renderUnavailable': object;
   'exports:productionSheet.fileName': object;
@@ -1466,6 +1467,7 @@ export interface AdminMessageTable {
   'exports:productionSheet.warnings.artworkNeeded': object;
   'exports:productionSheet.warnings.orderCancelled': object;
   'exports:productionSheet.warnings.orderDetailsUnverified': object;
+  'exports:productionSheet.warnings.orderEdited': { date: string };
   'exports:productionSheet.warnings.paymentReview': object;
   'exports:productionSheet.warnings.placementPreviewUnavailable': object;
   'exports:productionSheet.warnings.testOrder': object;
@@ -2010,8 +2012,11 @@ export interface AdminMessageTable {
   'orders:purchaseArtwork.warnings.missingArtworkExact': { formattedCount: string };
   'orders:purchaseArtwork.warnings.orderCancelledBody': object;
   'orders:purchaseArtwork.warnings.orderCancelledHeading': object;
+  'orders:purchaseArtwork.warnings.orderEditedBody': object;
+  'orders:purchaseArtwork.warnings.orderEditedHeading': { date: string };
   'orders:purchaseArtwork.warnings.orderReviewBody': object;
   'orders:purchaseArtwork.warnings.orderReviewHeading': object;
+  'orders:purchaseArtwork.warnings.orderUnreadHeading': object;
   'orders:purchaseArtwork.warnings.priceDiffers': object;
   'orders:search.label': object;
   'orders:search.placeholder': object;

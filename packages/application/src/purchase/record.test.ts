@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PurchaseBinding, PurchaseObservation, VerifiedOrder } from './model.js';
 import {
+  currentQuantities,
   isOrdinaryOrder,
   orderCarriesBinding,
   purchaseInstallation,
@@ -190,6 +191,67 @@ describe('purchaseOutcome', () => {
         recorded({ installationGeneration: '1', ...stored }),
       ),
     ).toEqual(expected);
+  });
+
+  const edited = (lines = [line('1'), line('2')], change: Partial<VerifiedOrder> = {}) =>
+    order({ edited: true, lines, ...change });
+  const recount = (index: number, quantity: number) => ({
+    bindings: [binding({ lines: [boundLine(0), boundLine(1)].map((x, i) => (i === index ? { ...x, quantity } : x)) })],
+  });
+  it.each<[string, Partial<PurchaseObservation>, Partial<RecordedPurchase>, string]>([
+    ['units removed', { order: edited([line('1', { currentQuantity: 1 }), line('2')]) }, {}, 'ORDER_EDITED'],
+    [
+      'units added to a line',
+      { order: edited([line('1', { quantity: 3, currentQuantity: 3 }), line('2')]), ...recount(0, 3) },
+      {},
+      'ORDER_EDITED',
+    ],
+    ['a removed design', { order: edited([line('1'), line('2', { currentQuantity: 0 })]) }, {}, 'ORDER_EDITED'],
+    [
+      'a plain item added',
+      { order: edited([line('1'), line('2'), line('3', { attributes: [] })]) },
+      {},
+      'ORDER_EDITED',
+    ],
+    ['a line gone', { order: edited([line('1')]) }, {}, EDIT],
+    ['another variant', { order: edited([line('1'), line('2', { variantId: '3' })]) }, {}, EDIT],
+    [
+      'another product',
+      { order: edited([line('1'), line('2')]), exception: 'ORDER_LINE_MISMATCH' },
+      {},
+      'ORDER_LINE_MISMATCH',
+    ],
+    ['the property lost on one line', { order: edited([line('1'), line('2', { attributes: [] })]) }, {}, EDIT],
+    [
+      'the property lost everywhere',
+      { order: edited(unmarked.lines as OrderLine[]) },
+      {},
+      'CUSTOMIZATION_MARKERS_MISSING',
+    ],
+    ['units added on a line of their own', { order: edited([line('1'), line('2'), line('3')]) }, {}, EDIT],
+    ['another price', { order: edited([line('1'), line('2', { originalUnitPriceMinor: '1' })]) }, {}, EDIT],
+    ['another total at purchase', { order: edited() }, { originalTotalMinor: '1' }, EDIT],
+    ['not verified', { order: edited(), bindings: [], exception: 'REFUSED' }, {}, 'REFUSED'],
+    ['never matched to its design', { order: edited() }, { authorizationSetIds: [], lines: [] }, EDIT],
+  ])('edited order: %s', (_label, change, stored, expected) => {
+    expect(purchaseOutcome(observed({ firstPaidAt: null, ...change }), recorded(stored))).toEqual(outcome(expected));
+  });
+  it('an order edited before it was first read is never matched', () => {
+    expect(purchaseOutcome(observed({ order: edited(), firstPaidAt: null }), null)).toEqual(outcome(EDIT));
+  });
+  it('an edited order of an earlier installation needs its property on every line', () => {
+    const earlier = recorded({ installationGeneration: '1' });
+    const refused = { bindings: [], exception: REFUSED, firstPaidAt: null };
+    expect(purchaseOutcome(observed({ ...refused, order: edited() }), earlier)).toEqual(outcome('ORDER_EDITED'));
+    const lost = edited([line('1'), line('2', { attributes: [] })]);
+    expect(purchaseOutcome(observed({ ...refused, order: lost }), earlier)).toEqual(outcome(EDIT));
+  });
+  it('counts the recorded lines of an edited order as Shopify does now', () => {
+    const changed = edited([line('1', { quantity: 10, currentQuantity: 6 }), line('2'), line('3', { attributes: [] })]);
+    expect(currentQuantities(changed, recorded().lines)).toEqual({
+      'gid://shopify/LineItem/1': 6,
+      'gid://shopify/LineItem/2': 2,
+    });
   });
 
   it('re-reads a split signed line idempotently, part by part', () => {
