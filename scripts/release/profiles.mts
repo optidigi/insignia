@@ -43,8 +43,10 @@ const targetModules = (transform: string, validation: string) => ({
 });
 /** The Wasm the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI Functions suite) fails
  * when the rebuilt Wasm differs. Change it only with a reviewed new build. In this one Validation refuses customized items
- * of a product whose customization was taken off (#1387). No app version runs it yet, so it names no source commit. */
+ * of a product whose customization was taken off (#1387). Merged as 3c41ce41 (#1390); Staging 23 is the first release
+ * that ships it. */
 export const CURRENT_FUNCTION_BUILD = {
+  sourceCommit: '3c41ce4142d5ffd24acaaedb76a3ee6395d66e4d',
   /** Its extensions' `api_version`. */
   apiVersion: '2026-10' as const,
   transform: {
@@ -113,6 +115,13 @@ const functionBuilds = [
     functions: {
       ...SPLIT_LINE_BUILD,
       targetModules: targetModules('45533d90-f2ea-4aa2-9ffc-cc57cf9d032e', 'b4a9ec5e-ae07-4e46-8893-782669405f21'),
+    },
+  },
+  {
+    app: SHOPIFY_APPS.staging,
+    functions: {
+      ...CURRENT_FUNCTION_BUILD,
+      targetModules: targetModules('ebf7d20b-a1a5-488f-9e80-9bbe85f6a87f', '776e9be4-a128-444c-b8bd-a1f2c45858a6'),
     },
   },
   {
