@@ -1071,15 +1071,19 @@
   flex: none;
   min-height: 0;
 }
-.placement-workflow .placement-zoom-controls {
+.placement-workflow .placement-canvas-controls {
   position: absolute;
-  inset-inline-start: 50%;
+  inset-inline-end: 12px;
   inset-block-end: 12px;
-  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  max-inline-size: calc(100% - 24px);
+}
+.placement-workflow .placement-zoom-controls {
   display: grid;
   grid-template-columns: 32px minmax(56px, max-content) 32px;
   inline-size: max-content;
-  max-inline-size: calc(100% - 24px);
   align-items: center;
   gap: 2px;
   padding: 2px;
@@ -1238,9 +1242,6 @@
 .placement-workflow fieldset.placement-zoom-controls {
   margin: 0;
   min-width: 0;
-}
-.placement-workflow .placement-zoom-controls {
-  z-index: 5;
 }
 @media (max-width: 800px) {
   .placement-workflow .placement-editor.is-empty {
@@ -1580,12 +1581,6 @@
 }
 
 /* Help stays available without reserving a permanent instructional footer. */
-.placement-workflow .placement-canvas-help {
-  position: absolute;
-  inset-inline-start: 12px;
-  inset-block-end: 12px;
-  z-index: 5;
-}
 .placement-workflow .placement-canvas-help-content {
   padding: 16px;
 }
@@ -1681,10 +1676,7 @@
 
 /* Optional measuring tool shares the canvas utility row with help and zoom. */
 .placement-workflow .placement-canvas-ruler {
-  position: absolute;
-  inset-inline-end: 12px;
-  inset-block-end: 12px;
-  z-index: 5;
+  position: relative;
 }
 .placement-workflow .placement-canvas-measure-prompt {
   position: absolute;
@@ -1728,6 +1720,8 @@
   .placement-workflow .placement-canvas-help,
   .placement-workflow .placement-canvas-ruler {
     height: 44px;
+  }
+  .placement-workflow .placement-canvas-controls {
     inset-block-end: max(7px, env(safe-area-inset-bottom));
   }
 }

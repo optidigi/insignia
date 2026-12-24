@@ -1105,187 +1105,195 @@ export default function PlacementCanvas({
           )}
         </section>
       </div>
-      <fieldset class="placement-zoom-controls" aria-label={translateUi('editor:canvas.canvasZoom')}>
-        <s-button
-          variant="tertiary"
-          icon="minus"
-          accessibilityLabel={translateUi('editor:canvas.zoomOut')}
-          disabled={zoom <= 1 || drawing}
-          onClick={() => zoomTo(cameraRef.current.scale - 0.25)}
-        />
-        <s-button
-          variant="tertiary"
-          disabled={drawing}
-          accessibilityLabel={translateUi('editor:canvas.fitAccessible', {
-            zoom: new Intl.NumberFormat(formatLocale, { style: 'percent' }).format(zoom),
-          })}
-          onClick={fitCamera}
-        >
-          <span class="placement-zoom-label">
-            {zoom === 1
-              ? translateUi('editor:canvas.fit')
-              : new Intl.NumberFormat(formatLocale, { style: 'percent' }).format(zoom)}
-          </span>
-        </s-button>
-        <s-button
-          variant="tertiary"
-          icon="plus"
-          accessibilityLabel={translateUi('editor:canvas.zoomIn')}
-          disabled={zoom >= 3 || drawing}
-          onClick={() => zoomTo(cameraRef.current.scale + 0.25)}
-        />
-      </fieldset>
-      {!drawing && (
-        <div class="placement-canvas-help">
+      {/* On the right: Shopify's own bar covers the bottom left and middle of an embedded page. */}
+      <div class="placement-canvas-controls">
+        <fieldset class="placement-zoom-controls" aria-label={translateUi('editor:canvas.canvasZoom')}>
           <s-button
-            icon="question-circle"
             variant="tertiary"
-            accessibilityLabel={translateUi('editor:canvas.canvasControls')}
-            commandFor={`${statusId}-help`}
+            icon="minus"
+            accessibilityLabel={translateUi('editor:canvas.zoomOut')}
+            disabled={zoom <= 1 || drawing}
+            onClick={() => zoomTo(cameraRef.current.scale - 0.25)}
           />
-          <s-popover id={`${statusId}-help`} inlineSize="300px">
-            <div class="placement-canvas-help-content">
-              <s-heading>{translateUi('editor:canvas.canvasControls')}</s-heading>
-              <dl class="placement-canvas-help-touch">
-                <div>
-                  <dt>{translateUi('editor:canvas.zoom')}</dt>
-                  <dd>{translateUi('editor:canvas.useTheFitAndButtons')}</dd>
-                </div>
-                {!preview && !measuring && (
-                  <>
+          <s-button
+            variant="tertiary"
+            disabled={drawing}
+            accessibilityLabel={translateUi('editor:canvas.fitAccessible', {
+              zoom: new Intl.NumberFormat(formatLocale, { style: 'percent' }).format(zoom),
+            })}
+            onClick={fitCamera}
+          >
+            <span class="placement-zoom-label">
+              {zoom === 1
+                ? translateUi('editor:canvas.fit')
+                : new Intl.NumberFormat(formatLocale, { style: 'percent' }).format(zoom)}
+            </span>
+          </s-button>
+          <s-button
+            variant="tertiary"
+            icon="plus"
+            accessibilityLabel={translateUi('editor:canvas.zoomIn')}
+            disabled={zoom >= 3 || drawing}
+            onClick={() => zoomTo(cameraRef.current.scale + 0.25)}
+          />
+        </fieldset>
+        {!drawing && (
+          <div class="placement-canvas-help">
+            <s-button
+              icon="question-circle"
+              variant="tertiary"
+              accessibilityLabel={translateUi('editor:canvas.canvasControls')}
+              commandFor={`${statusId}-help`}
+            />
+            <s-popover id={`${statusId}-help`} inlineSize="300px">
+              <div class="placement-canvas-help-content">
+                <s-heading>{translateUi('editor:canvas.canvasControls')}</s-heading>
+                <dl class="placement-canvas-help-touch">
+                  <div>
+                    <dt>{translateUi('editor:canvas.zoom')}</dt>
+                    <dd>{translateUi('editor:canvas.useTheFitAndButtons')}</dd>
+                  </div>
+                  {!preview && !measuring && (
+                    <>
+                      <div>
+                        <dt>{translateUi('editor:canvas.moveImage')}</dt>
+                        <dd>{translateUi('editor:canvas.dragEmptySpace')}</dd>
+                      </div>
+                      <div>
+                        <dt>{translateUi('editor:canvas.moveArea')}</dt>
+                        <dd>{translateUi('editor:canvas.dragTheSelectedArea')}</dd>
+                      </div>
+                      <div>
+                        <dt>{translateUi('editor:canvas.resizeArea')}</dt>
+                        <dd>{translateUi('editor:canvas.dragACornerHandle')}</dd>
+                      </div>
+                    </>
+                  )}
+                </dl>
+                <dl class="placement-canvas-help-desktop">
+                  <div>
+                    <dt>{translateUi('editor:canvas.zoom')}</dt>
+                    <dd>{translateUi('editor:canvas.buttonsOrMouseWheel')}</dd>
+                  </div>
+                  {!measuring && (
                     <div>
-                      <dt>{translateUi('editor:canvas.moveImage')}</dt>
+                      <dt>{translateUi('editor:canvas.pan')}</dt>
                       <dd>{translateUi('editor:canvas.dragEmptySpace')}</dd>
                     </div>
-                    <div>
-                      <dt>{translateUi('editor:canvas.moveArea')}</dt>
-                      <dd>{translateUi('editor:canvas.dragTheSelectedArea')}</dd>
-                    </div>
-                    <div>
-                      <dt>{translateUi('editor:canvas.resizeArea')}</dt>
-                      <dd>{translateUi('editor:canvas.dragACornerHandle')}</dd>
-                    </div>
-                  </>
-                )}
-              </dl>
-              <dl class="placement-canvas-help-desktop">
-                <div>
-                  <dt>{translateUi('editor:canvas.zoom')}</dt>
-                  <dd>{translateUi('editor:canvas.buttonsOrMouseWheel')}</dd>
-                </div>
-                {!measuring && (
-                  <div>
-                    <dt>{translateUi('editor:canvas.pan')}</dt>
-                    <dd>{translateUi('editor:canvas.dragEmptySpace')}</dd>
-                  </div>
-                )}
-                <div>
-                  <dt>{translateUi('editor:canvas.panAnywhere')}</dt>
-                  <dd>
-                    <kbd>{translateUi('editor:canvas.space')}</kbd>
-                    <span>{translateUi('editor:canvas.drag')}</span>
-                  </dd>
-                </div>
-                {!preview && !measuring && (
-                  <>
-                    <div>
-                      <dt>{translateUi('editor:canvas.moveArea')}</dt>
-                      <dd>
-                        <kbd aria-label={translateUi('editor:canvas.arrowKeys')}>↑ ↓ ← →</kbd>
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>{translateUi('editor:canvas.largerStep')}</dt>
-                      <dd>
-                        <kbd aria-label={translateUi('editor:canvas.shift')}>{appleKeyboard ? '⇧' : 'Shift'}</kbd>
-                        <span>+</span>
-                        <kbd aria-label={translateUi('editor:canvas.arrowKeys')}>↑ ↓ ← →</kbd>
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>{translateUi('editor:canvas.ignoreGrid')}</dt>
-                      <dd>
-                        <kbd
-                          aria-label={translateUi(
-                            appleKeyboard ? 'editor:canvas.keyNames.option' : 'editor:canvas.keyNames.alt',
-                          )}
-                        >
-                          {appleKeyboard ? '⌥' : 'Alt'}
-                        </kbd>
-                        <span>{translateUi('editor:canvas.drag')}</span>
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>{translateUi('editor:canvas.undo')}</dt>
-                      <dd>
-                        <kbd
-                          aria-label={translateUi(
-                            appleKeyboard ? 'editor:canvas.keyNames.command' : 'editor:canvas.keyNames.control',
-                          )}
-                        >
-                          {shortcutModifier}
-                        </kbd>
-                        <kbd>Z</kbd>
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>{translateUi('editor:canvas.redo')}</dt>
-                      <dd>
-                        <kbd
-                          aria-label={translateUi(
-                            appleKeyboard ? 'editor:canvas.keyNames.command' : 'editor:canvas.keyNames.control',
-                          )}
-                        >
-                          {shortcutModifier}
-                        </kbd>
-                        <kbd aria-label={translateUi('editor:canvas.shift')}>{appleKeyboard ? '⇧' : 'Shift'}</kbd>
-                        <kbd>Z</kbd>
-                      </dd>
-                    </div>
-                  </>
-                )}
-              </dl>
-              {!preview && (
-                <p class="placement-canvas-help-note">
-                  {translateUi(
-                    'editor:canvas.arrowKeysMoveTheSelectedPlacementWhenTheCanvasIsFocusedUndoAndRedoApplyOutsideTextFields',
                   )}
-                </p>
-              )}
-            </div>
-          </s-popover>
-        </div>
-      )}
-      {!preview && !drawing && !editingLocked && status === 'ready' && onStartMeasure && (
-        <div class={`placement-canvas-ruler ${measuring ? 'is-active' : ''}`}>
-          {/* Keep native icon-button metrics; the empty glyph reserves the custom ruler's slot. */}
-          <s-button
-            icon="empty"
-            variant="tertiary"
-            accessibilityLabel={
-              measuring ? translateUi('editor:canvas.cancelMeasurement') : translateUi('editor:canvas.measureImage')
-            }
-            interestFor={`${statusId}-ruler-tip`}
-            onClick={measuring ? onCancelMeasure : onStartMeasure}
-          />
-          <svg
-            class="placement-ruler-glyph"
-            focusable="false"
-            width="16"
-            height="16"
-            viewBox="0 0 20 20"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path
-              d="m3 12 9-9a1.5 1.5 0 0 1 2.1 0L17 5.9a1.5 1.5 0 0 1 0 2.1l-9 9a1.5 1.5 0 0 1-2.1 0L3 14.1A1.5 1.5 0 0 1 3 12Z"
-              stroke="currentColor"
-              stroke-width="1.5"
+                  <div>
+                    <dt>{translateUi('editor:canvas.panAnywhere')}</dt>
+                    <dd>
+                      <kbd>{translateUi('editor:canvas.space')}</kbd>
+                      <span>{translateUi('editor:canvas.drag')}</span>
+                    </dd>
+                  </div>
+                  {!preview && !measuring && (
+                    <>
+                      <div>
+                        <dt>{translateUi('editor:canvas.moveArea')}</dt>
+                        <dd>
+                          <kbd aria-label={translateUi('editor:canvas.arrowKeys')}>↑ ↓ ← →</kbd>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>{translateUi('editor:canvas.largerStep')}</dt>
+                        <dd>
+                          <kbd aria-label={translateUi('editor:canvas.shift')}>{appleKeyboard ? '⇧' : 'Shift'}</kbd>
+                          <span>+</span>
+                          <kbd aria-label={translateUi('editor:canvas.arrowKeys')}>↑ ↓ ← →</kbd>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>{translateUi('editor:canvas.ignoreGrid')}</dt>
+                        <dd>
+                          <kbd
+                            aria-label={translateUi(
+                              appleKeyboard ? 'editor:canvas.keyNames.option' : 'editor:canvas.keyNames.alt',
+                            )}
+                          >
+                            {appleKeyboard ? '⌥' : 'Alt'}
+                          </kbd>
+                          <span>{translateUi('editor:canvas.drag')}</span>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>{translateUi('editor:canvas.undo')}</dt>
+                        <dd>
+                          <kbd
+                            aria-label={translateUi(
+                              appleKeyboard ? 'editor:canvas.keyNames.command' : 'editor:canvas.keyNames.control',
+                            )}
+                          >
+                            {shortcutModifier}
+                          </kbd>
+                          <kbd>Z</kbd>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>{translateUi('editor:canvas.redo')}</dt>
+                        <dd>
+                          <kbd
+                            aria-label={translateUi(
+                              appleKeyboard ? 'editor:canvas.keyNames.command' : 'editor:canvas.keyNames.control',
+                            )}
+                          >
+                            {shortcutModifier}
+                          </kbd>
+                          <kbd aria-label={translateUi('editor:canvas.shift')}>{appleKeyboard ? '⇧' : 'Shift'}</kbd>
+                          <kbd>Z</kbd>
+                        </dd>
+                      </div>
+                    </>
+                  )}
+                </dl>
+                {!preview && (
+                  <p class="placement-canvas-help-note">
+                    {translateUi(
+                      'editor:canvas.arrowKeysMoveTheSelectedPlacementWhenTheCanvasIsFocusedUndoAndRedoApplyOutsideTextFields',
+                    )}
+                  </p>
+                )}
+              </div>
+            </s-popover>
+          </div>
+        )}
+        {!preview && !drawing && !editingLocked && status === 'ready' && onStartMeasure && (
+          <div class={`placement-canvas-ruler ${measuring ? 'is-active' : ''}`}>
+            {/* Keep native icon-button metrics; the empty glyph reserves the custom ruler's slot. */}
+            <s-button
+              icon="empty"
+              variant="tertiary"
+              accessibilityLabel={
+                measuring ? translateUi('editor:canvas.cancelMeasurement') : translateUi('editor:canvas.measureImage')
+              }
+              interestFor={`${statusId}-ruler-tip`}
+              onClick={measuring ? onCancelMeasure : onStartMeasure}
             />
-            <path d="m10.5 4.5 2 2m-5 1 2 2m-5 1 2 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-          </svg>
-        </div>
-      )}
+            <svg
+              class="placement-ruler-glyph"
+              focusable="false"
+              width="16"
+              height="16"
+              viewBox="0 0 20 20"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="m3 12 9-9a1.5 1.5 0 0 1 2.1 0L17 5.9a1.5 1.5 0 0 1 0 2.1l-9 9a1.5 1.5 0 0 1-2.1 0L3 14.1A1.5 1.5 0 0 1 3 12Z"
+                stroke="currentColor"
+                stroke-width="1.5"
+              />
+              <path
+                d="m10.5 4.5 2 2m-5 1 2 2m-5 1 2 2"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+              />
+            </svg>
+          </div>
+        )}
+      </div>
       <div class="placement-control-overlays">
         <s-tooltip id={`${statusId}-ruler-tip`}>
           {measuring ? translateUi('editor:canvas.cancelMeasurement') : translateUi('editor:canvas.measureImage')}

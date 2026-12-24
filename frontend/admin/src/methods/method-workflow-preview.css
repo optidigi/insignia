@@ -21,6 +21,10 @@
   gap: 24px;
   align-items: start;
 }
+.method-notice {
+  max-width: 1120px;
+  margin-inline: auto;
+}
 .method-main-column {
   display: grid;
   gap: 20px;
@@ -83,17 +87,6 @@
 .method-workflow .admin-resource-table td:last-child {
   min-width: 32px;
   width: 36px;
-}
-
-.method-editor-notice {
-  display: block;
-  position: fixed;
-  z-index: 4;
-  inset-block-end: 8px;
-  inset-inline-start: 50%;
-  transform: translateX(-50%);
-  width: calc(100% - 32px);
-  max-width: 520px;
 }
 
 /* Keep the offscreen action-heading label inside the horizontally scrolling table. */
