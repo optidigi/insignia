@@ -6,7 +6,7 @@ import {
 } from '@insignia/contracts';
 import { type AdminLocaleSnapshot, adminMessage, createAdminTranslator } from '@insignia/ui-localization/admin';
 import { formatExactCount } from '@insignia/ui-localization/core';
-import { type GeometryV1, projectScene, validateGeometry } from '@insignia/ui-visualizer/geometry';
+import { type GeometryV1, type PixelRect, projectScene, validateGeometry } from '@insignia/ui-visualizer/geometry';
 import { authenticatedJson } from './admin-request.js';
 import {
   assertProductionSheetAvailable,
@@ -15,9 +15,9 @@ import {
   ProductionSheetError,
   type ProductionWarning,
   productionArtworkAvailable,
+  productionArtworkSize,
   productionOrderWarnings,
   productionSheetOrderMessage,
-  productionSizeLines,
 } from './production-sheet.js';
 import { purchasedVariantLabel } from './purchase-presentation.ts';
 import { nothingToMake, remainingQuantity, remainingTotal } from './purchase-remaining.ts';
@@ -48,7 +48,8 @@ const english = createAdminTranslator('en');
 
 const pageWidth = 1240,
   pageHeight = 1754,
-  margin = 64;
+  margin = 64,
+  bottom = 84;
 /** Rasterize the worksheet at 150dpi so browser Unicode/shaping matches its on-screen labels. */
 export async function renderProductionSheet(
   purchase: PurchaseView,
@@ -192,15 +193,10 @@ export async function renderProductionSheet(
   const pages: ProductionSheetResult['pages'] = [];
   const contentWidth = pageWidth - margin * 2;
   const orderLabel = localization.message(productionSheetOrderMessage(purchase));
-  const artworkNumbers = new Map<string, number>();
-  for (const group of purchase.groups)
-    for (const placement of group.placements)
-      if (
-        productionArtworkAvailable(group, placement, preparedAt) &&
-        placement.currentAssetId &&
-        !artworkNumbers.has(placement.currentAssetId)
-      )
-        artworkNumbers.set(placement.currentAssetId, artworkNumbers.size + 1);
+  const orderDate = new Intl.DateTimeFormat(localization.formatLocale, {
+    dateStyle: 'medium',
+    timeZone: purchase.timeZone ?? 'UTC',
+  }).format(new Date(purchase.orderCreatedAt));
   function drawingSurface() {
     const canvas = document.createElement('canvas');
     canvas.width = pageWidth;
@@ -215,10 +211,8 @@ export async function renderProductionSheet(
   }
   let { canvas, context } = drawingSurface();
   let y = 0;
-  let title = '';
   let productTitle = '';
   let quantity = 0n;
-  let productWidth = contentWidth - 260;
   let designPage = 0;
   let section = '';
   let continuationDetail = '';
@@ -288,58 +282,61 @@ export async function renderProductionSheet(
     context.restore();
     draw(value, x + 8, top + 24, 20, 700, ink);
   }
+  /** The largest size up to `size` at which a fact stays on one line. */
+  function fitted(value: string, size: number, weight: number, width: number, smallest = 22): number {
+    context.font = `${weight} ${size}px system-ui, sans-serif`;
+    return Math.max(smallest, Math.min(size, Math.floor((size * width) / context.measureText(value).width)));
+  }
+  /** A bordered line above the facts; solid when nobody may start before it is settled. */
+  function notice(value: string, solid = false) {
+    const lines = wrapped(value, 24, 600, contentWidth - 40);
+    const height = lines.length * 33 + 22;
+    context.lineWidth = 2;
+    context.strokeStyle = ink;
+    context.fillStyle = solid ? ink : '#fff';
+    context.fillRect(margin + 1, y, contentWidth - 2, height);
+    context.strokeRect(margin + 1, y, contentWidth - 2, height);
+    for (const [index, line] of lines.entries())
+      draw(line, margin + 20, y + 36 + index * 33, 24, 600, solid ? '#fff' : ink);
+    y += height + 14;
+  }
+  let designTop = 0;
+  /** The page an earlier product ended on, kept open while the next one may still fit under it. */
+  let open: { canvas: typeof canvas; context: typeof context; y: number } | null = null;
+  function productHead() {
+    const formatted = formatExactCount(quantity, localization.formatLocale);
+    const unit =
+      formatted.kind === 'plural'
+        ? localization.t('exports:productionSheet.unit', { count: formatted.count })
+        : localization.t('exports:productionSheet.unitExact');
+    const size = Math.min(44, 600 / formatted.formatted.length);
+    context.font = '500 20px system-ui, sans-serif';
+    const unitWidth = context.measureText(unit).width;
+    context.font = `750 ${size}px system-ui, sans-serif`;
+    const countWidth = context.measureText(formatted.formatted).width;
+    // The same number as in the names of the artwork files.
+    const name = purchase.groups.length > 1 ? `${currentDesign}. ${productTitle}` : productTitle;
+    const titleLines = wrapped(name, 30, 700, contentWidth - countWidth - unitWidth - 48);
+    titleLines.forEach((line, index) => {
+      draw(line, margin, y + 40 + index * 38, 30, 700);
+    });
+    draw(unit, pageWidth - margin - unitWidth, y + 40, 20, 500);
+    draw(formatted.formatted, pageWidth - margin - unitWidth - 10 - countWidth, y + 40, size, 750);
+    y += 24 + titleLines.length * 38;
+  }
   function newPage(repeatSection = true) {
-    if (pages.length >= maxPages)
-      throw new ProductionSheetError(
-        'pageBudgetExceeded',
-        adminMessage('exports:productionSheet.errors.pageBudgetExceeded'),
-      );
     designPage++;
     ({ canvas, context } = drawingSurface());
     context.fillStyle = '#fff';
     context.fillRect(0, 0, pageWidth, pageHeight);
-    draw(localization.t('exports:productionSheet.pdf.header'), margin, 68, 18, 650, muted);
-    const headerColumnWidth = (contentWidth - 48) / 2;
-    draw(compact(orderLabel, 42, 750, headerColumnWidth), margin, 116, 42, 750);
-    const pageContext = localization.t('exports:productionSheet.pageContext', {
-      designName: title,
-      formattedDesignCount: new Intl.NumberFormat(localization.formatLocale).format(purchase.groups.length),
-      formattedPage: new Intl.NumberFormat(localization.formatLocale).format(designPage),
-    });
-    context.font = '650 20px system-ui, sans-serif';
-    const pageContextWidth = Math.min(context.measureText(pageContext).width, headerColumnWidth);
-    draw(compact(pageContext, 20, 650, headerColumnWidth), pageWidth - margin - pageContextWidth, 111, 20, 650, muted);
-    rule(142, '#d9dfe3');
-    const countFormat = formatExactCount(quantity, localization.formatLocale);
-    const count = countFormat.formatted;
-    const countSize = Math.min(48, 600 / count.length);
-    context.font = `750 ${countSize}px system-ui, sans-serif`;
-    const countWidth = context.measureText(count).width;
-    productWidth = contentWidth - Math.max(260, countWidth + 36);
-    draw(compact(productTitle, 29, 650, productWidth), margin, 208, 29, 650);
-    draw(count, pageWidth - margin - countWidth, 202, countSize, 750);
-    const unit =
-      countFormat.kind === 'plural'
-        ? localization.t('exports:productionSheet.unit', { count: countFormat.count })
-        : localization.t('exports:productionSheet.unitExact');
-    context.font = '500 19px system-ui, sans-serif';
-    draw(unit, pageWidth - margin - context.measureText(unit).width, 229, 19, 500, muted);
-    y = 264;
-    if (warnings.length) {
-      const lines = wrapped(
-        warnings.map((warning) => localization.message(warning.message)).join('  /  '),
-        19,
-        650,
-        contentWidth - 36,
-      );
-      const height = lines.length * 27 + 22;
-      context.fillStyle = '#eeeeee';
-      context.fillRect(margin, y - 13, contentWidth, height);
-      context.fillStyle = ink;
-      context.fillRect(margin, y - 13, 5, height);
-      for (const [index, line] of lines.entries()) draw(line, margin + 18, y + 10 + index * 27, 19, 650);
-      y += height + 12;
-    }
+    context.font = '500 22px system-ui, sans-serif';
+    const dateWidth = context.measureText(orderDate).width;
+    draw(orderDate, pageWidth - margin - dateWidth, 92, 22, 500);
+    draw(compact(orderLabel, 42, 750, contentWidth - dateWidth - 40), margin, 94, 42, 750);
+    y = 124;
+    for (const warning of warnings) notice(localization.message(warning.message), warning.tone === 'caution');
+    designTop = y;
+    productHead();
     if (repeatSection && designPage > 1 && section) {
       draw(localization.t('exports:productionSheet.pdf.continuedSection', { section }), margin, y + 24, 23, 650);
       y += 46;
@@ -349,8 +346,30 @@ export async function renderProductionSheet(
       }
     }
   }
-  async function finish() {
+  async function emitOpen() {
+    if (!open) return;
+    const next = { canvas, context, y };
+    ({ canvas, context, y } = open);
+    open = null;
+    await emit();
+    ({ canvas, context, y } = next);
+  }
+  async function finish(more = true) {
+    await emitOpen();
+    await emit(more);
+  }
+  async function emit(more = true) {
     check();
+    if (pages.length >= maxPages)
+      throw new ProductionSheetError(
+        'pageBudgetExceeded',
+        adminMessage('exports:productionSheet.errors.pageBudgetExceeded'),
+      );
+    if (more || pages.length) {
+      const pageNumber = new Intl.NumberFormat(localization.formatLocale).format(pages.length + 1);
+      context.font = '500 22px system-ui, sans-serif';
+      draw(pageNumber, pageWidth - margin - context.measureText(pageNumber).width, pageHeight - 48, 22, 500);
+    }
     report(
       'page',
       adminMessage('exports:productionSheet.progress.page', {
@@ -358,19 +377,6 @@ export async function renderProductionSheet(
         formattedDesignCount: new Intl.NumberFormat(localization.formatLocale).format(purchase.groups.length),
         formattedPage: new Intl.NumberFormat(localization.formatLocale).format(pages.length + 1),
       }),
-    );
-    rule(pageHeight - 115);
-    draw(localization.t('exports:productionSheet.pdf.footerGuidance'), margin, pageHeight - 82, 18);
-    draw(
-      localization.t('exports:productionSheet.pdf.footerTimestamp', {
-        version: new Intl.NumberFormat(localization.formatLocale).format(purchase.artworkVersion),
-        date: new Date(generatedAt).toISOString().slice(0, 16).replace('T', ' '),
-      }),
-      margin,
-      pageHeight - 51,
-      17,
-      400,
-      '#555',
     );
     const blob = await new Promise<Blob>((resolve, reject) =>
       canvas.toBlob(
@@ -398,14 +404,13 @@ export async function renderProductionSheet(
     pages.push({
       url,
       label: localization.t('exports:productionSheet.pageLabel', {
-        designName: title,
         formattedPage: new Intl.NumberFormat(localization.formatLocale).format(pages.length + 1),
       }),
       png: blob,
     });
   }
   async function room(height: number, repeatSection = true): Promise<boolean> {
-    if (y + height <= pageHeight - 145) return false;
+    if (y + height <= pageHeight - bottom) return false;
     await finish();
     newPage(repeatSection);
     return true;
@@ -517,17 +522,15 @@ export async function renderProductionSheet(
       productTitle =
         purchase.lines.find((line) => line.productId === group.productId)?.title ??
         localization.t('exports:productionSheet.pdf.customizedItem');
-      title = localization.t('exports:productionSheet.designTitle', {
-        formattedNumber: new Intl.NumberFormat(localization.formatLocale).format(group.index + 1),
-      });
       quantity = remainingTotal(group.variants);
+      if (currentDesign > 1) open = { canvas, context, y };
       designPage = 0;
       section = '';
       continuationDetail = '';
       newPage();
+      const firstRow = y;
       // Retain arbitrarily long merchant text in the body; compact repeated page headers remain readable.
-      if (compact(orderLabel, 42, 750, (contentWidth - 48) / 2) !== orderLabel) await paragraph(orderLabel, 22);
-      if (compact(productTitle, 29, 650, productWidth) !== productTitle) await paragraph(productTitle, 25, 600);
+      if (compact(orderLabel, 42, 750, contentWidth - 300) !== orderLabel) await paragraph(orderLabel, 22);
       if (nothingToMake(group.variants)) {
         await paragraph(localization.t('orders:items.nothingToMake'), 28, 750);
         y += 12;
@@ -538,48 +541,91 @@ export async function renderProductionSheet(
           purchase.lines.find((line) => line.productId === group.productId && line.variantId === variantId),
           localization.t('exports:productionSheet.pdf.variantUnavailable'),
         ) ?? '';
-      await heading(localization.t('exports:productionSheet.pdf.garments'), 90);
-      context.font = '650 24px system-ui, sans-serif';
-      const quantityColumnWidth = Math.max(
-        155,
-        ...group.variants.map((variant) => context.measureText(String(variant.quantity)).width + 36),
-      );
-      const tableHeader = () => {
-        context.fillStyle = '#f3f5f6';
-        context.fillRect(margin, y, contentWidth, 38);
-        draw(localization.t('exports:productionSheet.pdf.garmentSize'), margin + 12, y + 26, 18, 500);
-        draw(localization.t('exports:productionSheet.pdf.quantity'), pageWidth - margin - 56, y + 26, 18, 500);
-        y += 44;
-      };
-      tableHeader();
+      if (y > firstRow) y += 8;
+      // The variants by their first option, as Shopify groups them: "Black" names a photo for every black one.
+      type Box = { label: string; variant: (typeof group.variants)[number] };
+      const optionGroups = new Map<string, Box[]>();
       for (const variant of group.variants) {
-        const label = variantName(variant.variantId) || productTitle;
-        const lines = wrapped(label, 22, 400, contentWidth - quantityColumnWidth);
-        for (let index = 0; index < lines.length; index++) {
-          if (await room(35)) tableHeader();
-          draw(lines[index] ?? '', margin + 12, y + 23, 22);
-          if (index === 0) {
-            context.font = '650 24px system-ui, sans-serif';
-            const count = String(remainingQuantity(variant));
-            draw(count, pageWidth - margin - 12 - context.measureText(count).width, y + 23, 24, 650);
-          }
-          y += 32;
-        }
-        if (variant.refundedQuantity) {
-          const refunded = localization.t('orders:items.refundedCount', {
-            formattedCount: new Intl.NumberFormat(localization.formatLocale).format(variant.refundedQuantity),
-          });
-          await paragraph(refunded, 20, 650, contentWidth - quantityColumnWidth, margin + 12);
-        }
-        rule(y + 5);
-        y += 14;
+        const name = variantName(variant.variantId) || productTitle;
+        const split = name.indexOf(' / ');
+        const option = split > 0 && name !== productTitle ? name.slice(0, split) : '';
+        const boxes = optionGroups.get(option) ?? [];
+        boxes.push({ label: option ? name.slice(split + 3) : name, variant });
+        optionGroups.set(option, boxes);
       }
-      await room(48);
-      draw(localization.t('exports:productionSheet.pdf.designTotal'), margin + 12, y + 25, 21, 650);
-      context.font = '700 23px system-ui, sans-serif';
-      const formattedQuantity = formatExactCount(quantity, localization.formatLocale).formatted;
-      draw(formattedQuantity, pageWidth - margin - 12 - context.measureText(formattedQuantity).width, y + 25, 23, 700);
-      y += 52;
+      // One row per variant. A long list runs on in a second column, so it takes half the paper.
+      const [only] = group.variants;
+      const listed =
+        group.variants.length > 1 || (only && (variantName(only.variantId) || only.refundedQuantity))
+          ? group.variants
+          : [];
+      const number = new Intl.NumberFormat(localization.formatLocale);
+      const columnGap = 48;
+      const half = (contentWidth - columnGap) / 2;
+      const columnCount = listed.length > 8 ? 2 : 1;
+      const columnWidth = columnCount === 2 ? half : contentWidth;
+      const entries = listed.map((variant) => {
+        const count = number.format(remainingQuantity(variant));
+        context.font = '700 25px system-ui, sans-serif';
+        const countWidth = context.measureText(count).width;
+        const refunded = variant.refundedQuantity
+          ? localization.t('orders:items.refundedCount', { formattedCount: number.format(variant.refundedQuantity) })
+          : '';
+        const lines = wrapped(
+          variantName(variant.variantId) || productTitle,
+          22,
+          400,
+          columnWidth - Math.max(100, countWidth + 40),
+        );
+        const notes = refunded ? wrapped(refunded, 18, 650, columnWidth - Math.max(100, countWidth + 40)) : [];
+        return { count, countWidth, lines, notes, height: lines.length * 28 + notes.length * 25 + 12 };
+      });
+      let next = 0;
+      while (next < entries.length) {
+        await room(8 + entries.slice(next, next + 3).reduce((sum, entry) => sum + entry.height, 0), false);
+        const available = pageHeight - bottom - y - 4;
+        const rest = entries.slice(next);
+        const columns: (typeof entries)[] = [];
+        // Two columns share what is left by height. No column is ever longer than the room on this page.
+        const total = rest.reduce((sum, entry) => sum + entry.height, 0);
+        let start = 0;
+        for (const goal of columnCount === 1 ? [available] : [Math.min(available, total / 2), available]) {
+          let used = 0;
+          let end = start;
+          for (const entry of rest.slice(start)) {
+            // At least one row, so an endless name can never stop the list.
+            if (used >= goal || (end > 0 && used + entry.height > available)) break;
+            used += entry.height;
+            end++;
+          }
+          columns.push(rest.slice(start, end));
+          start = end;
+        }
+        const top = y;
+        let lowest = y;
+        columns.forEach((column, index) => {
+          if (!column.length) return;
+          const x = margin + index * (half + columnGap);
+          context.fillStyle = '#8a8a8a';
+          context.fillRect(x, top, columnWidth, 1.5);
+          let rowY = top + 2;
+          for (const entry of column) {
+            entry.lines.forEach((line, lineIndex) => {
+              draw(line, x, rowY + 27 + lineIndex * 28, 22);
+            });
+            entry.notes.forEach((line, lineIndex) => {
+              draw(line, x, rowY + 25 + entry.lines.length * 28 + lineIndex * 25, 18, 650);
+            });
+            draw(entry.count, x + columnWidth - entry.countWidth, rowY + 28, 25, 700);
+            rowY += entry.height;
+            context.fillStyle = '#d9dfe3';
+            context.fillRect(x, rowY - 1, columnWidth, 1.5);
+          }
+          lowest = Math.max(lowest, rowY);
+          next += column.length;
+        });
+        y = lowest + 14;
+      }
       const artwork = new Map<string, { image: ImageBitmap; ratio: number }>();
       const geometry = geometries.get(group.index) ?? null;
       const previews = garments.get(group.index) ?? [];
@@ -621,7 +667,7 @@ export async function renderProductionSheet(
           );
         }
       }
-      const detailsFor = (placement: (typeof group.placements)[number], index: number) => {
+      const detailsFor = (placement: (typeof group.placements)[number], index: number, width: number) => {
         const label =
           group.presentation?.labels.placements?.[placement.id] ??
           localization.t('exports:productionSheet.pdf.placementFallback', {
@@ -634,69 +680,36 @@ export async function renderProductionSheet(
           group.presentation?.labels.steps?.[placement.stepId] ??
           localization.t('exports:productionSheet.pdf.sizeUnavailable');
         const size = geometry?.steps.find((entry) => entry.id === placement.stepId);
+        const measured = productionArtworkSize(size, artwork.get(placement.id)?.ratio, localization);
+        // The size to print is the largest fact. Only a measured photo gives one; otherwise the size name leads.
         return [
-          { value: label, size: 24, weight: 650 },
-          {
-            value: localization.t('exports:productionSheet.pdf.methodName', { methodName: method }),
-            size: 21,
-            weight: 400,
-          },
-          {
-            value: localization.t('exports:productionSheet.pdf.decorationSize', { sizeName: step }),
-            size: 21,
-            weight: 400,
-          },
-          ...productionSizeLines(size, artwork.get(placement.id)?.ratio, localization).map((value) => ({
-            value,
-            size: 20,
-            weight: 400,
-          })),
+          { value: label, size: 26, weight: 650 },
+          measured
+            ? { value: measured, size: fitted(measured, 38, 750, width), weight: 750 }
+            : { value: step, size: 32, weight: 750 },
+          { value: method, size: 22, weight: 500 },
+          ...(size && !size.physicalMm
+            ? [{ value: localization.t('exports:productionSheet.pdf.noSize'), size: 21, weight: 500 }]
+            : []),
           ...(!artwork.has(placement.id) && !nothingToMake(group.variants)
-            ? [{ value: localization.t('exports:productionSheet.pdf.artworkNeeded'), size: 21, weight: 650 }]
+            ? [{ value: localization.t('exports:productionSheet.pdf.artworkNeeded'), size: 22, weight: 700 }]
             : []),
         ];
       };
-      const artworkCaptionFor = (placement: (typeof group.placements)[number]) => {
-        if (artwork.has(placement.id)) {
-          const number = placement.currentAssetId ? artworkNumbers.get(placement.currentAssetId) : undefined;
-          return {
-            lines: wrapped(
-              localization.t('exports:productionSheet.pdf.artworkReference', {
-                formattedNumber: new Intl.NumberFormat(localization.formatLocale).format(number ?? 0),
-              }),
-              18,
-              500,
-              124,
-            ),
-            xOffset: 0,
-            baselineOffset: 165,
-            lineHeight: 18 * 1.4,
-            size: 18,
-            weight: 500,
-          };
-        }
-        return {
-          lines: wrapped(localization.t('exports:productionSheet.pdf.missingArtwork'), 20, 600, 104),
-          xOffset: 20,
-          baselineOffset: 99,
-          lineHeight: 20 * 1.4,
-          size: 20,
-          weight: 600,
-        };
-      };
+      const thumbnailWidth = 210;
+      const thumbnailHeight = 150;
+      const thumbnailColumn = thumbnailWidth + 24;
       const instructionRowHeight = (
         placement: (typeof group.placements)[number],
         index: number,
         detailWidth: number,
       ) => {
-        const detailHeight = detailsFor(placement, index).reduce(
+        const detailHeight = detailsFor(placement, index, detailWidth).reduce(
           (height, detail) =>
             height + wrapped(detail.value, detail.size, detail.weight, detailWidth).length * detail.size * 1.4,
           0,
         );
-        const caption = artworkCaptionFor(placement);
-        const captionExtra = artwork.has(placement.id) ? (caption.lines.length - 1) * caption.lineHeight : 0;
-        return Math.max(180, detailHeight + 28, 180 + captionExtra);
+        return Math.max(thumbnailHeight, 44 + detailHeight) + 28;
       };
       // Keep each proof and its production facts together, using the same P reference on both.
       const instruction = async (
@@ -706,94 +719,107 @@ export async function renderProductionSheet(
         width: number,
       ) => {
         const current = artwork.get(placement.id);
-        const details = detailsFor(placement, index);
-        const caption = artworkCaptionFor(placement);
-        const captionExtra = current ? (caption.lines.length - 1) * caption.lineHeight : 0;
+        const textWidth = width - thumbnailColumn;
+        const details = detailsFor(placement, index, textWidth);
         continuationDetail = `P${index + 1} / ${
           details[0]?.value ??
           localization.t('exports:productionSheet.pdf.placementFallback', {
             formattedNumber: new Intl.NumberFormat(localization.formatLocale).format(index + 1),
           })
         }`;
-        const textWidth = width - 156;
-        const detailHeight = details.reduce(
-          (sum, detail) =>
-            sum + wrapped(detail.value, detail.size, detail.weight, textWidth).length * detail.size * 1.4,
-          0,
-        );
-        const beside = detailHeight < 700;
-        await room(
-          beside ? Math.max(instructionRowHeight(placement, index, textWidth), 180 + captionExtra) : 184 + captionExtra,
-        );
+        const height = instructionRowHeight(placement, index, textWidth);
+        await room(height);
         const startY = y;
-        badge(`P${index + 1}`, x, startY, index);
-        const thumbnailY = startY + 45;
         context.fillStyle = '#a8a8a8';
-        context.fillRect(x, thumbnailY, 124, 94);
+        context.fillRect(x, startY, thumbnailWidth, thumbnailHeight);
         if (current) {
-          const imageWidth = Math.min(108, 78 * current.ratio);
+          const imageWidth = Math.min(190, 134 * current.ratio);
           const imageHeight = imageWidth / current.ratio;
           context.drawImage(
             current.image,
-            x + (124 - imageWidth) / 2,
-            thumbnailY + (94 - imageHeight) / 2,
+            x + (thumbnailWidth - imageWidth) / 2,
+            startY + (thumbnailHeight - imageHeight) / 2,
             imageWidth,
             imageHeight,
           );
-          caption.lines.forEach((line, lineIndex) => {
-            draw(
-              line,
-              x + caption.xOffset,
-              startY + caption.baselineOffset + lineIndex * caption.lineHeight,
-              caption.size,
-              caption.weight,
-              muted,
-            );
-          });
         } else {
-          const firstBaseline = thumbnailY + 54 - ((caption.lines.length - 1) * caption.lineHeight) / 2;
-          caption.lines.forEach((line, lineIndex) => {
-            draw(
-              line,
-              x + caption.xOffset,
-              firstBaseline + lineIndex * caption.lineHeight,
-              caption.size,
-              caption.weight,
-            );
+          const missing = wrapped(
+            localization.t('exports:productionSheet.pdf.missingArtwork'),
+            20,
+            600,
+            thumbnailWidth - 40,
+          );
+          missing.forEach((line, lineIndex) => {
+            draw(line, x + 20, startY + thumbnailHeight / 2 + 7 + (lineIndex - (missing.length - 1) / 2) * 28, 20, 600);
           });
         }
-        if (!beside) y += 190 + captionExtra;
+        badge(`P${index + 1}`, x + thumbnailColumn, startY, index);
+        y += 44;
         for (const detail of details)
-          await paragraph(detail.value, detail.size, detail.weight, beside ? textWidth : width, beside ? x + 156 : x);
-        y = (beside ? Math.max(y, startY + 170 + captionExtra) : y) + 24;
+          await paragraph(detail.value, detail.size, detail.weight, textWidth, x + thumbnailColumn);
+        y = Math.max(y + 28, startY + height);
         continuationDetail = '';
       };
       if (geometry && previews.length) {
-        const proofWidth = 454;
-        const detailX = margin + proofWidth + 44;
-        const detailWidth = contentWidth - proofWidth - 44;
-        for (const { view, viewName, variant, variants, background } of previews) {
-          const placements = group.placements
-            .map((placement, index) => ({ placement, index }))
-            .filter(({ placement }) => view.placements.some((area) => area.id === placement.id));
-          const detailHeight = placements.reduce(
-            (sum, { placement, index }) => sum + instructionRowHeight(placement, index, detailWidth - 156),
-            0,
-          );
-          // Long labels get the full page width and may continue naturally. Ordinary sections
-          // stay whole, with enough image area to judge the placement.
-          const beside = detailHeight <= 900;
-          const imageHeight = previews.length >= 3 ? Math.min(390, Math.max(280, detailHeight)) : 340;
+        const nameColumn = 124;
+        const photoX = margin + nameColumn;
+        const proofWidth = 454 - nameColumn;
+        const detailX = photoX + proofWidth + 44;
+        const detailWidth = pageWidth - margin - detailX;
+        const sectionHeight = 1040;
+        const rowHeight = ({ placement, index }: Section['placements'][number]) =>
+          instructionRowHeight(placement, index, detailWidth - thumbnailColumn);
+        // A view with more positions than one page holds is shown again with the rest, so photo and facts stay together.
+        type Section = (typeof previews)[number] & {
+          placements: { placement: (typeof group.placements)[number]; index: number }[];
+          more: boolean;
+        };
+        const sections = previews.flatMap((preview): Section[] => {
+          const { view } = preview;
+          const parts: Section[] = [];
+          let height = Number.POSITIVE_INFINITY;
+          for (const [index, placement] of group.placements.entries()) {
+            if (!view.placements.some((area) => area.id === placement.id)) continue;
+            const next = rowHeight({ placement, index });
+            if (height + next > sectionHeight) {
+              parts.push({ ...preview, placements: [], more: parts.length > 0 });
+              height = 0;
+            }
+            parts.at(-1)?.placements.push({ placement, index });
+            height += next;
+          }
+          return parts;
+        });
+        const share = Math.floor((pageHeight - bottom - y) / sections.length) - 24;
+        for (const { view, viewName, variant, variants, background, placements, more } of sections) {
+          const detailHeight = placements.reduce((sum, entry) => sum + rowHeight(entry), 0);
+          const imageHeight = purchase.groups.length > 1 ? 230 : Math.max(280, Math.min(420, share));
+          // The view's name stands beside its photo. A long word gets smaller, never broken.
+          const viewLabel = more
+            ? localization.t('exports:productionSheet.pdf.continuedSection', { section: viewName })
+            : viewName;
+          const viewSize = Math.min(...viewLabel.split(' ').map((word) => fitted(word, 24, 650, nameColumn - 12, 15)));
+          const nameLines = wrapped(viewLabel, viewSize, 650, nameColumn - 10);
+          const rowsHeight = Math.max(imageHeight, detailHeight, nameLines.length * 30);
           section = viewName;
           continuationDetail = '';
-          await room(44 + (beside ? Math.max(imageHeight, detailHeight) : imageHeight), false);
-          draw(viewName, margin, y + 29, 24, 650);
-          y += 44;
+          await room(rowsHeight, false);
           if (variants.length !== group.variants.length) {
-            // Shopify joins one variant's options with " / ", so variants need another separator.
-            await paragraph(variants.map((entry) => variantName(entry.variantId)).join(' · '), 20, 400);
-            await room(beside ? Math.max(imageHeight, detailHeight) : imageHeight);
+            const shown = new Set(variants.map(({ variantId }) => variantId));
+            const names = [...optionGroups].flatMap(([option, boxes]) => {
+              const own = boxes.filter(({ variant: { variantId } }) => shown.has(variantId));
+              // Shopify joins one variant's options with " / ", so variants need another separator.
+              return option && own.length === boxes.length
+                ? [option]
+                : own.map(({ label }) => (option ? `${option} / ${label}` : label));
+            });
+            await paragraph(names.join(' · '), 20, 400);
+            y += 8;
+            await room(rowsHeight);
           }
+          nameLines.forEach((line, index) => {
+            draw(line, margin, y + 26 + index * 30, viewSize, 650);
+          });
           const startY = y;
           check();
           const viewport = { width: proofWidth, height: imageHeight, pixelRatio: 1 };
@@ -808,7 +834,7 @@ export async function renderProductionSheet(
               adminMessage('exports:productionSheet.errors.placementPreviewUnavailable'),
             );
           const rect = scene.contentRect;
-          context.drawImage(background, margin + rect.x, startY + rect.y, rect.width, rect.height);
+          context.drawImage(background, photoX + rect.x, startY + rect.y, rect.width, rect.height);
           // Tint the configured area before drawing artwork, so the original proof stays visible.
           for (const { placement, index } of placements) {
             const area = scene.placements.find((area) => area.id === placement.id)?.bounds;
@@ -816,7 +842,7 @@ export async function renderProductionSheet(
             context.save();
             context.fillStyle = placementColor(index);
             context.globalAlpha = 0.1;
-            context.fillRect(margin + area.x, startY + area.y, area.width, area.height);
+            context.fillRect(photoX + area.x, startY + area.y, area.width, area.height);
             context.restore();
           }
           for (const { placement } of placements) {
@@ -838,14 +864,14 @@ export async function renderProductionSheet(
             );
             if (decorated.artwork) {
               const rect = decorated.artwork.bounds;
-              context.drawImage(current.image, margin + rect.x, startY + rect.y, rect.width, rect.height);
+              context.drawImage(current.image, photoX + rect.x, startY + rect.y, rect.width, rect.height);
             }
           }
           const proofBadges: { x: number; y: number }[] = [];
           for (const { placement, index } of placements) {
             const area = scene.placements.find((area) => area.id === placement.id)?.bounds;
             if (!area) continue;
-            const left = margin + area.x;
+            const left = photoX + area.x;
             const top = startY + area.y;
             context.save();
             context.lineWidth = 3;
@@ -869,19 +895,29 @@ export async function renderProductionSheet(
                 { x: left + offset, y: top + area.height + 2 },
               ]),
             ].map((candidate) => ({
-              x: Math.max(margin, Math.min(margin + proofWidth - 56, candidate.x)),
+              x: Math.max(photoX, Math.min(photoX + proofWidth - 56, candidate.x)),
               y: Math.max(startY, Math.min(startY + imageHeight - 34, candidate.y)),
             }));
+            const clear = (candidate: { x: number; y: number }, box: PixelRect) =>
+              candidate.x + 60 <= box.x ||
+              box.x + box.width <= candidate.x ||
+              candidate.y + 38 <= box.y ||
+              box.y + box.height <= candidate.y;
+            const free = candidates.filter((candidate) =>
+              proofBadges.every((badge) => clear(candidate, { ...badge, width: 60, height: 38 })),
+            );
+            // Rather not over the artwork of another position.
             const position =
-              candidates.find((candidate) =>
-                proofBadges.every(
-                  (badge) =>
-                    candidate.x + 60 <= badge.x ||
-                    badge.x + 60 <= candidate.x ||
-                    candidate.y + 38 <= badge.y ||
-                    badge.y + 38 <= candidate.y,
+              free.find((candidate) =>
+                scene.placements.every(
+                  ({ id, bounds }) =>
+                    id === placement.id ||
+                    !placements.some((other) => other.placement.id === id) ||
+                    clear(candidate, { ...bounds, x: photoX + bounds.x, y: startY + bounds.y }),
                 ),
-              ) ?? candidates[0];
+              ) ??
+              free[0] ??
+              candidates[0];
             if (position) proofBadges.push(position);
           }
           // Paint references last, keeping them legible where the configured areas overlap.
@@ -889,10 +925,8 @@ export async function renderProductionSheet(
             const position = proofBadges[placementIndex];
             if (position) badge(`P${index + 1}`, position.x, position.y, index);
           }
-          if (!beside) y += imageHeight + 28;
-          for (const { placement, index } of placements)
-            await instruction(placement, index, beside ? detailX : margin, beside ? detailWidth : contentWidth);
-          y = Math.max(y, startY + imageHeight) + 18;
+          for (const { placement, index } of placements) await instruction(placement, index, detailX, detailWidth);
+          y = Math.max(y, startY + imageHeight, startY + nameLines.length * 30) + 12;
           await tick();
         }
       } else {
@@ -902,20 +936,20 @@ export async function renderProductionSheet(
         for (const [index, placement] of group.placements.entries())
           await instruction(placement, index, margin, contentWidth);
       }
-      await room(38, false);
-      rule(y + 1, '#d9dfe3');
-      draw(
-        localization.t('exports:productionSheet.pdf.endOfDesign', {
-          formattedNumber: new Intl.NumberFormat(localization.formatLocale).format(group.index + 1),
-        }),
-        margin,
-        y + 29,
-        18,
-        500,
-        muted,
-      );
-      await finish();
+      const previous = open as { canvas: typeof canvas; context: typeof context; y: number } | null;
+      const height = y - designTop;
+      // Whole pixels, so that moving it doesn't blur the text.
+      const top = Math.ceil(previous?.y ?? 0);
+      if (previous && top + 26 + height <= pageHeight - bottom + 12) {
+        // It fits under the product before it: move it there.
+        previous.context.drawImage(canvas, 0, designTop, pageWidth, height, 0, top + 26, pageWidth, height);
+        ({ canvas, context } = previous);
+        open = null;
+        rule(top + 8, ink);
+        y = top + 26 + height;
+      } else await emitOpen();
     }
+    await finish(false);
     check();
     return {
       pages,

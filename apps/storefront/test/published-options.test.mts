@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { createAdminTranslator } from '@insignia/ui-localization/admin';
 import { createCustomerTranslator } from '@insignia/ui-localization/customer';
 import { build } from 'esbuild';
-import { productionSizeLines } from '../../../frontend/admin/src/shared/production-sheet.ts';
+import { productionArtworkSize } from '../../../frontend/admin/src/shared/production-sheet.ts';
 import { printedSizeText } from '../../../frontend/designer/src/printed-size.ts';
 import type { BuyerConfig } from '../src/buyer.ts';
 
@@ -173,7 +173,7 @@ test('with photos and areas per colour the Designer shows the size on the produc
     assert(position);
     return {
       designer: printedSizeText(position, 0, artwork, locale),
-      sheet: productionSizeLines(step, artwork.width / artwork.height, admin),
+      sheet: productionArtworkSize(step, artwork.width / artwork.height, admin),
     };
   };
   for (const [width, height] of [
@@ -183,20 +183,18 @@ test('with photos and areas per colour the Designer shows the size on the produc
     [1777, 1000],
   ] as const) {
     const { designer, sheet } = sizes(true, { width, height });
-    const numbers = (text = '') => (text.match(/[\d.]+/g) ?? []).map(Number);
+    const numbers = (text: string | null) => (text?.match(/[\d.]+/g) ?? []).map(Number);
     const shown = numbers(designer);
-    const printed = numbers(sheet[1]);
+    const printed = numbers(sheet);
     assert.equal(shown.length, 2, designer);
-    assert.equal(printed.length, 2, sheet[1]);
+    assert.equal(printed.length, 2, `${sheet}`);
     // Half centimetres in the Designer, whole millimetres on the sheet.
-    for (const side of [0, 1])
-      assert.ok(Math.abs(shown[side]! * 10 - printed[side]!) <= 3, `${designer} / ${sheet[1]}`);
+    for (const side of [0, 1]) assert.ok(Math.abs(shown[side]! - printed[side]!) <= 0.3, `${designer} / ${sheet}`);
   }
   assert.equal(sizes(true, { width: 300, height: 180 }).designer, '30 × 18 cm');
   const without = sizes(false, { width: 300, height: 180 });
   assert.equal(without.designer, '');
-  assert.equal(without.sheet.length, 1);
-  assert.doesNotMatch(without.sheet[0]!, /\d/);
+  assert.equal(without.sheet, null);
 });
 
 test('asymmetric retained sizes, tiny geometry and missing optional previews retain exact editable production facts', () => {
