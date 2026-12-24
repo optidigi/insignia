@@ -887,6 +887,11 @@ export function createLiveDesignerPorts(input: {
     input.onApplied?.(reviewed.accepted?.desired ?? []);
     window.dispatchEvent(new CustomEvent('insignia-cart-updated'));
   }
+  /** The Designer closes: the buyer may leave the page before the next autosave. */
+  function saveDraftNow() {
+    autosave.flush();
+    custody.flush();
+  }
   async function discardDrafts() {
     autosave.cancel();
     for (const [id, saved] of draftSaves) {
@@ -899,6 +904,7 @@ export function createLiveDesignerPorts(input: {
     ports,
     observe,
     readCart: cart.read,
+    saveDraftNow,
     restoreArtwork,
     async restoreSaved(group: DesiredGroup, signal?: AbortSignal) {
       const restored = await custody.restore(group, signal, (id) => {

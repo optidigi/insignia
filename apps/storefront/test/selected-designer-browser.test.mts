@@ -55,8 +55,8 @@ for (const engine of [chromium, firefox]) {
     );
     // Real srcdoc host Escape uses the same reducer decision as the visible X.
     await frame.getByRole('button', { name: 'Close customizer', exact: true }).click();
-    await frame.getByRole('heading', { name: 'Close customization?', exact: true }).waitFor();
-    await frame.getByRole('button', { name: 'Keep editing', exact: true }).click();
+    await frame.getByRole('heading', { name: 'Close without adding to cart?', exact: true }).waitFor();
+    await frame.getByRole('button', { name: 'Keep customizing', exact: true }).click();
     await frame.locator('#artwork-chest').click();
     await frame
       .locator('input[type=file]')
@@ -75,8 +75,8 @@ for (const engine of [chromium, firefox]) {
     await page.waitForFunction(() => Reflect.get(window, 'uploadSignal')?.aborted === true);
     assert.match(await frame.locator('.app').innerText(), /Logo.png/);
     await page.locator('dialog').dispatchEvent('cancel');
-    await frame.getByRole('heading', { name: 'Close customization?', exact: true }).waitFor();
-    await frame.getByRole('button', { name: 'Close customization', exact: true }).click();
+    await frame.getByRole('heading', { name: 'Close without adding to cart?', exact: true }).waitFor();
+    await frame.getByRole('button', { name: 'Close', exact: true }).click();
     await page.waitForFunction(() => Reflect.get(window, 'designerClosed') === 1);
     await page.evaluate(() => {
       Reflect.set(window, 'designerClosed', 0);
@@ -190,7 +190,7 @@ for (const engine of [chromium, firefox]) {
     assert.equal(await quantity.inputValue(), '2');
     await frame.getByRole('button', { name: 'Review', exact: true }).last().click();
     await frame.getByRole('button', { name: 'Close customizer', exact: true }).click();
-    await frame.getByRole('button', { name: 'Close customization', exact: true }).click();
+    await frame.getByRole('button', { name: 'Close', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('iframe')?.hidden === true);
     await page.evaluate(() => Reflect.get(window, 'liveFrame').open());
     await page.waitForFunction(() => Reflect.get(window, 'preparations').length === 3);

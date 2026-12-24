@@ -22,7 +22,7 @@ describe('customer catalogs loaded per language', () => {
     const controller = createCustomerLocaleController('en');
     expect(await controller.setLocale('it-IT')).toEqual({ status: 'activated' });
     expect(controller.getSnapshot()).toMatchObject({ activeLanguage: 'it', lang: 'it' });
-    expect(controller.getSnapshot().t('customer:close.title')).toBe('Chiudere la personalizzazione?');
+    expect(controller.getSnapshot().t('customer:close.title')).toBe('Chiudere senza aggiungere al carrello?');
   });
 
   it('a merchant wording overlay for a loaded language still applies', async () => {
