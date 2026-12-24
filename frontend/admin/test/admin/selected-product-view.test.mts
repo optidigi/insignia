@@ -4,6 +4,7 @@ import { MerchantDraftSchema, placementProductSchema, resolveVariantPhotoView } 
 import { placementPublicationIssues } from '../../src/islands/selected-product-publication.ts';
 import {
   productPhotoRemovedInShopify,
+  sameAsPublished,
   selectedProductFromConfig,
   withFirstPhoto,
   withoutGoneUploads,
@@ -560,4 +561,21 @@ test('#1369: a product nobody set up starts with its first Shopify photo, which 
   assert.deepEqual(start(['image_1'], config(emptied)), [], 'saved without views stays empty');
   const own = { ...saved, images: [photo('image_9')] };
   assert.equal(withFirstPhoto({ config: null }, own, 'first', 'View'), own, 'a view that is there stays');
+});
+
+test('#1345: a new price of a method that no placement uses leaves nothing to publish', () => {
+  const method = (id: string, amount: string) => ({ id, name: id, explanation: '', pricing: 'fixed', amount });
+  const product = (used: string, unused: string, methodIds = ['used']) =>
+    placementProductSchema.parse({
+      ...saved,
+      methods: [method('used', used), method('unused', unused)],
+      views: saved.views.map((view) => ({
+        ...view,
+        placements: view.placements.map((placement) => ({ ...placement, methodIds })),
+      })),
+    });
+  assert.equal(sameAsPublished(product('5.00', '6.00'), product('5.00', '5.00')), true);
+  assert.equal(sameAsPublished(product('6.00', '5.00'), product('5.00', '5.00')), false);
+  assert.equal(sameAsPublished(product('5.00', '5.00', ['used', 'unused']), product('5.00', '5.00')), false);
+  assert.equal(sameAsPublished(product('5.00', '5.00', []), product('5.00', '5.00')), false);
 });

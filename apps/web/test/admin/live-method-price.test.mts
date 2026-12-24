@@ -590,6 +590,58 @@ test('which products change: the live version decides, own prices and drafts sta
   }
 });
 
+/** As the editor saves it: every size has its own price record, also when the method has one price. */
+function withSizePrices(value: SelectedProductSetup): SelectedProductSetup {
+  const next = structuredClone(value);
+  for (const placement of next.product.views.flatMap((view) => view.placements))
+    for (const size of placement.sizes)
+      for (const [id, binding] of Object.entries(next.methodBindings)) {
+        const amount = required(binding.prices.default).value;
+        binding.prices[JSON.stringify([placement.id, size.id])] = field(amount);
+        size.prices[id] = amount;
+      }
+  return SelectedProductSetupSchema.parse(next);
+}
+
+test('after a new method price the editor finds nothing to publish, and still finds an own edit', {
+  skip: !database,
+}, async () => {
+  const s = await shop();
+  try {
+    const id = randomUUID();
+    await s.method(id, '5.00', null);
+    const saved = withSizePrices(setup('601', [id], '5.00', small));
+    await s.draft('601', saved);
+    active(await s.publish('601'));
+    assert.deepEqual(liveOf(await s.method(id, '6.00', '1')), { changed: 1, own: 0 });
+    assert.deepEqual(required(await s.live('601')).prices, ['6.00', '6.00']);
+    const view = await s.view('601');
+    // The editor says "Published" when these are the same.
+    assert.deepEqual(MerchantDraftSchema.parse(view.draft).selectedSetup?.product, view.publishedSetup?.product);
+    assert.equal(view.publication.sourceDraftVersion, view.draftVersion);
+
+    const edited = structuredClone(saved);
+    required(required(edited.product.views[0]).placements[0]).name = 'Unfinished';
+    await s.draft('601', edited);
+    await s.method(id, '7.00', '2');
+    const changed = await s.view('601');
+    const draft = required(MerchantDraftSchema.parse(changed.draft).selectedSetup).product;
+    assert.notDeepEqual(draft, changed.publishedSetup?.product);
+    required(required(draft.views[0]).placements[0]).name = 'Place 0';
+    assert.deepEqual(draft, changed.publishedSetup?.product, 'only the own edit differs');
+
+    // One own price for the whole method, with a size added after it was set.
+    await s.draft('602', withSizePrices(setup('602', [id], '7.00', small, 'method')));
+    active(await s.publish('602'));
+    assert.deepEqual(liveOf(await s.method(id, '8.00', '3')), { changed: 1, own: 1 });
+    const own = await s.view('602');
+    assert.deepEqual(required(await s.live('602')).prices, ['9.00', '9.00']);
+    assert.deepEqual(MerchantDraftSchema.parse(own.draft).selectedSetup?.product, own.publishedSetup?.product);
+  } finally {
+    await s.core.close();
+  }
+});
+
 test('wrong amounts, another currency, and two staff at once', { skip: !database }, async () => {
   const s = await shop();
   try {

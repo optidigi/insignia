@@ -125,6 +125,7 @@ import {
   placementPublicationIssues,
 } from './selected-product-publication.ts';
 import ProductPublishDialog from './selected-product-publish-dialog.tsx';
+import { sameAsPublished } from './selected-product-view.ts';
 
 /** Typed decimal text as a number; NaN keeps schema checks failing for text the shared parser rejects. */
 const decimalOrNaN = (text: string): number => parseDecimalNumber(text) ?? Number.NaN;
@@ -848,10 +849,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     movementEditing ||
     !!adapter.unsettledSave?.();
   const publishedCurrent =
-    !!publication?.published &&
-    !adapter.pending() &&
-    placementDraftEqual(product, publication.published) &&
-    !geometryInput;
+    !!publication?.published && !adapter.pending() && sameAsPublished(product, publication.published) && !geometryInput;
   const setupStatus = translateUi(
     publication?.published || adapter.hasPublished
       ? publishedCurrent

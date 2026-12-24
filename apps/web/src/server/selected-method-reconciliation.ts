@@ -87,7 +87,10 @@ export function reconcileSelectedMethodSetup(
       pricing,
       amount,
     };
-    for (const { size, field } of cells) if (field) size.prices[localId] = field.value;
+    // With one price of the product's own, a size added later still says "catalog", but no catalog price applies to it.
+    const own = pricing === 'fixed' && explicitDefault !== null;
+    for (const { size, field } of cells)
+      if (field && !(own && field.source === 'catalog')) size.prices[localId] = field.value;
   }
   return { ...source, product, methodBindings: bindings };
 }
