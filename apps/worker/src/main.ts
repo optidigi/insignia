@@ -110,7 +110,7 @@ if (process.argv.includes('--diagnostic')) {
     observability: queue.observability,
     onFailure: (failure) => void reportFailure('PRODUCT_PRESENCE_UNAVAILABLE', failure),
   });
-  // On unless INSIGNIA_LEFTOVER_PRODUCT_FIELDS=off: after a reinstall, the earlier installation's product fields go.
+  // On unless INSIGNIA_LEFTOVER_PRODUCT_FIELDS=off: product fields of an ended installation or a duplicate go.
   const leftoverProductFields = createWorkerLeftoverProductFields({
     core,
     env: process.env,

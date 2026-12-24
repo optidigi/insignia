@@ -600,6 +600,70 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     expect(remote.writes).toEqual([]);
   });
 
+  it.each([
+    ['required', 'required'],
+    ['optional', 'required'],
+  ] as const)('publishes a duplicate over the copied %s fields', async (copied, mode) => {
+    const f = await fixture();
+    const hex = f.authorizationGeneration.replaceAll('-', '');
+    const remote = await leftoverRemote(f, `${hex}:8:ready`, `${hex}:8:${copied}`);
+    const prior = { registration: cell(remote, 'registration'), policy: cell(remote, 'policy') };
+    const publisher = new PgProductionPublication(database, remote, '101', admitted());
+    const operationId = randomUUID();
+    await publisher.prepare({ ...f, operationId, mode });
+    // As for any first publication: no earlier mode, so it takes the hold.
+    const progress = await sql<Record<string, string | null>>`
+      SELECT prior_mode, prior_registration_digest, prior_policy_digest FROM m4_publication_progress
+      WHERE shop_id=${f.shopId} AND operation_id=${operationId}`.execute(database);
+    expect(progress.rows[0]).toEqual({
+      prior_mode: null,
+      prior_registration_digest: prior.registration.compareDigest,
+      prior_policy_digest: prior.policy.compareDigest,
+    });
+    for (let i = 0; i < 4; i++)
+      expect((await publisher.advance(f.shopId, f.configId, operationId)).kind).toBe('PENDING');
+    expect((await publisher.advance(f.shopId, f.configId, operationId)).kind).toBe('REMOTE_READY_ACTIVATION_PENDING');
+    expect(cell(remote, 'registration').value).toBe(`${hex}:1:ready`);
+    expect(cell(remote, 'policy').value).toBe(`${hex}:1:${mode}`);
+  });
+
+  it.each([
+    ['1:pending', null],
+    ['1:pending', '1:required'],
+    ['2:pending', '1:required'],
+    ['2:ready', '1:required'],
+    ['1:ready', null],
+    [null, '1:required'],
+  ] as const)(
+    'still refuses half-written fields of the current installation (%s, %s)',
+    async (registration, policy) => {
+      const f = await fixture();
+      const hex = f.authorizationGeneration.replaceAll('-', '');
+      const remote = await leftoverRemote(f, `${hex}:${registration}`, policy && `${hex}:${policy}`);
+      if (!registration) remote.cells.delete('registration');
+      const publisher = new PgProductionPublication(database, remote, '101', admitted());
+      await expect(publisher.prepare({ ...f, operationId: randomUUID(), mode: 'required' })).rejects.toThrow(
+        PublicationAnchorConflictError,
+      );
+      expect(remote.writes).toEqual([]);
+    },
+  );
+
+  it('still refuses finished fields that a stopped publication of the product itself may have written', async () => {
+    const f = await fixture();
+    const remote = new FakeRemote();
+    const publisher = new PgProductionPublication(database, remote, '101', admitted());
+    await publishUntil(publisher, f, 4);
+    await database.transaction().execute(async (tx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(tx);
+      await sql`UPDATE publication_operations SET status='failed', failed_at=clock_timestamp()
+        WHERE shop_id=${f.shopId}`.execute(tx);
+    });
+    await expect(publisher.prepare({ ...f, operationId: randomUUID(), mode: 'required' })).rejects.toThrow(
+      PublicationAnchorConflictError,
+    );
+  });
+
   it('refuses a concurrent change to an earlier registration digest at compare-and-set', async () => {
     const f = await fixture(1);
     const earlier = f.earlier[0];

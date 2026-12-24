@@ -8,7 +8,7 @@ import {
 import { type Kysely, sql } from 'kysely';
 import type { Database } from '../client/database.js';
 import { PgOutboxRepository } from './delivery/pg-outbox-repository.js';
-import { createPublicationRepository } from './publication.js';
+import { createPublicationRepository, PUBLICATION_RECORDED } from './publication.js';
 
 type Field = 'public_config' | 'registration' | 'policy';
 type Tenant = {
@@ -158,12 +158,14 @@ function deactivatedLeftover(
 }
 
 /** Only coherent current anchors supply a prior mode and sequence. Verified leftovers still supply
- * their compare-and-set digests and require the first publication's owned hold (spec §5.5). */
+ * their compare-and-set digests and require the first publication's owned hold (spec §5.5). So does the finished
+ * pair on a product that was never published: Shopify's Duplicate copied it from another product. */
 function parsePrior(
   registration: Observed | null,
   policy: Observed | null,
   generationHex: string,
   earlier: ReadonlyMap<string, bigint>,
+  neverPublished: boolean,
 ): { mode: ProductPolicyMode; sequence: number } | null {
   if (!registration && !policy) return null;
   const r = parseAnchor(registration?.value, REGISTRATION_ANCHOR);
@@ -179,6 +181,7 @@ function parsePrior(
     r.sequence !== p.sequence
   )
     throw new PublicationAnchorConflictError('Product enforcement anchors drifted or belong to another installation');
+  if (neverPublished) return null;
   return { mode: p.state as ProductPolicyMode, sequence: r.sequence };
 }
 
@@ -285,9 +288,11 @@ export class PgProductionPublication {
       product_id: string;
       publication_sequence: string;
       effective_operation_id: string | null;
+      recorded: boolean;
     }>`SELECT s.current_generation::text AS generation,
       i.authorization_generation::text, i.authorization_epoch::text, s.shopify_shop_id,
-      c.external_product_id AS product_id, c.publication_sequence::text, c.effective_operation_id
+      c.external_product_id AS product_id, c.publication_sequence::text, c.effective_operation_id,
+      ${PUBLICATION_RECORDED} AS recorded
       FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation
       JOIN product_configs c ON c.shop_id=s.shop_id
       JOIN config_revisions r ON r.shop_id=c.shop_id AND r.config_id=c.config_id
@@ -323,6 +328,8 @@ export class PgProductionPublication {
       priorPolicy,
       uuidHex(first.authorization_generation),
       new Map(deactivated.rows.map((row) => [uuidHex(row.authorization_generation), BigInt(row.generation)])),
+      // A publication recorded meanwhile moves the sequence, which the transaction below refuses.
+      first.effective_operation_id === null && !first.recorded,
     );
     const priorMode = priorAnchors?.mode ?? null;
     if ((first.effective_operation_id === null) !== (priorMode === null))
