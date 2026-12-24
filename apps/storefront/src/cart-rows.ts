@@ -25,8 +25,10 @@ export function createCartRows(input: {
   cartLine: Pick<typeof cartLine, 'isCustomized' | 'LINE' | 'shownLabel'>;
   /** Theme containers that list cart lines. */
   containers: string;
-  labels: { customized: string; review: string; edit: string };
+  labels: { customized: string; review: string; gone: string; edit: string };
   needsReview(line: CartJsLine): boolean;
+  /** Checkout certainly refuses the line, and nothing here can change that. */
+  isGone(line: CartJsLine): boolean;
   isShown(element: HTMLElement): boolean;
   /** The buyer is about to open the Designer. */
   prepare(): void;
@@ -144,6 +146,9 @@ export function createCartRows(input: {
    * link needs the same certainty. While the cart is read again a row the theme left alone keeps its link, and a new
    * row keeps the link's space free.
    *
+   * A line that can't be ordered anymore says so instead and has no link, but only when the row names that line or
+   * when all the variant's lines are such: the cart's order alone is not enough for that.
+   *
    * No signed content is shown, and lines the theme does not link are left unmarked. Returns whether every customized
    * line has a link on the page itself: one in a slide-out cart may be out of sight.
    */
@@ -193,10 +198,23 @@ export function createCartRows(input: {
             matched || (!contradicted && anchors.length <= lines.length && new Set(lines.map(value)).size === 1);
           const labelled = current && same(shownLabel);
           const linked = current && same(carrierOf);
+          // Then any of the variant's rows is one of them, whatever the theme's order.
+          const allGone = !contradicted && anchors.length <= lines.length && lines.every(input.isGone);
           anchors.forEach((anchor, index) => {
             const own = contradicted ? undefined : named.get(anchor);
             const line =
               own ?? (matched ? lines[index] : allCustomized ? (lines.find(input.needsReview) ?? lines[0]) : undefined);
+            // There is nothing to edit. While the cart is read again only a row that the theme left alone keeps it.
+            const gone = current
+              ? own
+                ? input.isGone(own)
+                : allGone
+              : anchor.nextElementSibling?.classList.contains(MARKER) &&
+                anchor.nextElementSibling.textContent === input.labels.gone;
+            if (gone) {
+              texts.set(anchor, input.labels.gone);
+              return;
+            }
             if (!line || !isCustomized(line)) return;
             texts.set(
               anchor,

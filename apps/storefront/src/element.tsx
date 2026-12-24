@@ -722,6 +722,8 @@ export class InsigniaCartRepair extends HTMLElement {
   private mutations?: MutationObserver;
   private frame = 0;
   private lines: CartJsLine[] = [];
+  /** The keys of the lines that can't be ordered anymore. */
+  private goneKeys: readonly string[] = [];
   /** Marks the theme's rows and links them to the Designer. Loaded once the cart holds a customized item. */
   private rows?: ReturnType<typeof createCartRows>;
   private loadingRows?: Promise<ReturnType<typeof createCartRows> | undefined>;
@@ -868,6 +870,8 @@ export class InsigniaCartRepair extends HTMLElement {
           if (reason === 'expired' && !renewable && !this.renewFailed)
             reason = cartReviewReason(customized, context, 0) ?? reason;
           const gone = standing?.gone;
+          this.goneKeys = standing?.goneKeys ?? [];
+          this.markLines();
           // A changed context the shop's Insignia does not serve (#609's UNSUPPORTED_MARKET) cannot be repaired by
           // re-quoting: the notice says so. The notice shows the context wording at once and
           // swaps the text when the (page-lifetime, shared) support answer arrives.
@@ -910,9 +914,11 @@ export class InsigniaCartRepair extends HTMLElement {
           labels: {
             customized: this.getAttribute('line-label') ?? 'Customized',
             review: this.getAttribute('line-review-label') ?? 'Customized · needs review',
+            gone: this.getAttribute('line-gone-label') ?? 'Can’t be ordered anymore',
             edit: this.getAttribute('line-edit-label') ?? 'Edit customization',
           },
           needsReview: customizedLineNeedsReview,
+          isGone: ({ key }) => !!key && this.goneKeys.includes(key),
           isShown,
           prepare: () => {
             const locale = document.documentElement.lang;

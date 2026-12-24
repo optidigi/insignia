@@ -223,12 +223,10 @@
     "cartDesigns": "Articles personnalisés dans votre panier",
     "currentDesign": "Personnalisation actuelle",
     "customizedProduct": "Produit personnalisé",
-    "leavingAdd_one": "L’ajout de cet article retire {{formattedCount}} article de votre panier.",
-    "leavingAdd_many": "L’ajout de cet article retire {{formattedCount}} articles de votre panier.",
-    "leavingAdd_other": "L’ajout de cet article retire {{formattedCount}} articles de votre panier.",
-    "leavingUpdate_one": "La mise à jour de cet article retire {{formattedCount}} autre article de votre panier.",
-    "leavingUpdate_many": "La mise à jour de cet article retire {{formattedCount}} autres articles de votre panier.",
-    "leavingUpdate_other": "La mise à jour de cet article retire {{formattedCount}} autres articles de votre panier."
+    "leaving_one": "{{formattedCount}} article sera retiré de votre panier. Il ne peut pas être commandé avec cet article.",
+    "leaving_many": "{{formattedCount}} articles seront retirés de votre panier. Ils ne peuvent pas être commandés avec cet article.",
+    "leaving_other": "{{formattedCount}} articles seront retirés de votre panier. Ils ne peuvent pas être commandés avec cet article.",
+    "leavingNamed": "{{productName}} sera retiré de votre panier. Ce produit ne peut pas être commandé avec cet article."
   },
   "validation": {
     "checkDesign": "Vérifiez votre personnalisation",
@@ -306,7 +304,8 @@
     "impossibleMarket": "Non disponible pour votre pays ou votre devise.",
     "impossibleCompany": "Non disponible pour votre entreprise. Contactez la boutique pour commander.",
     "itemGone": "Cet article ne peut plus être commandé.",
-    "otherSession": "Cet article a peut-être été ajouté dans un autre navigateur ou lors d’une visite précédente."
+    "cantEdit": "Vous ne pouvez pas modifier cet article",
+    "otherSession": "Retirez-le et ajoutez-en un nouveau."
   },
   "language": {
     "label": "Langue",

@@ -195,7 +195,13 @@ export function createDesignerModal(input: {
       settled?.();
       const code = String((error as { code?: unknown } | null | undefined)?.code);
       const reason = Object.hasOwn(REFUSALS, code) ? REFUSALS[code as keyof typeof REFUSALS] : undefined;
-      heading.textContent = t(reason ? 'customer:recovery.impossible' : 'customer:startup.failureTitle');
+      heading.textContent = t(
+        !reason
+          ? 'customer:startup.failureTitle'
+          : code === 'OTHER_SESSION' || code === 'ITEM_GONE'
+            ? 'customer:recovery.cantEdit'
+            : 'customer:recovery.impossible',
+      );
       dialog.setAttribute('aria-label', heading.textContent);
       message.setAttribute('role', 'alert');
       message.textContent = t(reason ?? 'customer:startup.failure');

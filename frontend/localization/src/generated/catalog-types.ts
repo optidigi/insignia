@@ -2540,6 +2540,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_recovery_artworkRemoved': object;
   'settings:translations.fields.customer_recovery_artworkRestored': object;
   'settings:translations.fields.customer_recovery_busy': object;
+  'settings:translations.fields.customer_recovery_cantEdit': object;
   'settings:translations.fields.customer_recovery_cartBusy': object;
   'settings:translations.fields.customer_recovery_cartCommitFailed': object;
   'settings:translations.fields.customer_recovery_cartLimit': object;
@@ -2609,8 +2610,8 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_review_fullFilename': object;
   'settings:translations.fields.customer_review_itemCount': object;
   'settings:translations.fields.customer_review_items': object;
-  'settings:translations.fields.customer_review_leavingAdd': object;
-  'settings:translations.fields.customer_review_leavingUpdate': object;
+  'settings:translations.fields.customer_review_leaving': object;
+  'settings:translations.fields.customer_review_leavingNamed': object;
   'settings:translations.fields.customer_review_methodSize': object;
   'settings:translations.fields.customer_review_methodSizeCustom': object;
   'settings:translations.fields.customer_review_previewDisclaimer': object;
@@ -2950,6 +2951,7 @@ export interface CustomerMessageTable {
   'customer:recovery.artworkRemoved': object;
   'customer:recovery.artworkRestored': object;
   'customer:recovery.busy': object;
+  'customer:recovery.cantEdit': object;
   'customer:recovery.cartBusy': object;
   'customer:recovery.cartCommitFailed': object;
   'customer:recovery.cartLimit': { formattedMaxItems: string; formattedMaxLines: string };
@@ -3019,8 +3021,8 @@ export interface CustomerMessageTable {
   'customer:review.fullFilename': object;
   'customer:review.itemCount': { count: number; formattedCount: string };
   'customer:review.items': object;
-  'customer:review.leavingAdd': { count: number; formattedCount: string };
-  'customer:review.leavingUpdate': { count: number; formattedCount: string };
+  'customer:review.leaving': { count: number; formattedCount: string };
+  'customer:review.leavingNamed': { productName: string };
   'customer:review.methodSize': { methodLabel: string; sizeLabel: string };
   'customer:review.methodSizeCustom': { customPosition: string; methodLabel: string; sizeLabel: string };
   'customer:review.previewDisclaimer': object;

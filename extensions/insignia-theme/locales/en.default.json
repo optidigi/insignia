@@ -14,6 +14,7 @@
       "renew_failed_message": "Prices could not be renewed. Review your customized items before checkout.",
       "line_label": "Customized",
       "line_review_label": "Customized · needs review",
+      "line_gone_label": "Can’t be ordered anymore",
       "line_edit_label": "Edit customization",
       "gone_message": "One customized item can’t be ordered anymore.",
       "gone_message_many": "[count] customized items can’t be ordered anymore.",

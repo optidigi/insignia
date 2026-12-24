@@ -350,7 +350,7 @@ test('"Remove it" takes only the customized items out that can’t be ordered an
     initial: mixed,
     cartState: () => answers(['gone', 'good', 'unsure'], ['gone', 'keep', 'named']),
   });
-  assert.deepEqual((await f.standing()).result, { gone: 5, renewable: false });
+  assert.deepEqual((await f.standing()).result, { gone: 5, goneKeys: ['gone'], renewable: false });
   assert.deepEqual(f.writes, [], 'asking changes nothing');
   const { result, events } = await f.remove();
   assert.equal(result, true);
@@ -384,7 +384,7 @@ test('without a session an item is gone only once its days are over everywhere, 
       { key: 'unreadable', variant_id: 102, quantity: 1, properties: { [LINE]: 'x' } },
     ],
   });
-  assert.deepEqual((await f.standing(false)).result, { gone: 1, renewable: false });
+  assert.deepEqual((await f.standing(false)).result, { gone: 1, goneKeys: ['over'], renewable: false });
   assert.equal((await f.remove(false)).result, true);
   assert.deepEqual(
     f.items().map(({ key }) => key),
@@ -403,11 +403,11 @@ test('an unreachable server, an older one and a wrong country or currency call n
   await assert.rejects(outage.remove());
   assert.deepEqual(outage.items(), before);
   const older = fixture({ renewable: false });
-  assert.deepEqual((await older.standing()).result, { gone: 0, renewable: false });
+  assert.deepEqual((await older.standing()).result, { gone: 0, goneKeys: [], renewable: false });
   await older.remove();
   assert.deepEqual(older.items(), before);
   const elsewhere = fixture({ cartState: () => answers(['custom-0', 'custom-2'], ['named', 'named']) });
-  assert.deepEqual((await elsewhere.standing()).result, { gone: 0, renewable: false });
+  assert.deepEqual((await elsewhere.standing()).result, { gone: 0, goneKeys: [], renewable: false });
   await elsewhere.remove();
   assert.deepEqual(elsewhere.items(), before);
   assert.deepEqual([...outage.writes, ...older.writes, ...elsewhere.writes], []);
@@ -415,6 +415,6 @@ test('an unreachable server, an older one and a wrong country or currency call n
 
 test('"Renew prices" stays for an expired set that this session can renew (#1301)', async () => {
   const f = fixture({ cartState: () => answers(['custom-0', 'custom-2'], ['keep', 'keep'], true) });
-  assert.deepEqual((await f.standing()).result, { gone: 0, renewable: true });
+  assert.deepEqual((await f.standing()).result, { gone: 0, goneKeys: [], renewable: true });
   assert.equal((await f.run()).result, true);
 });

@@ -246,7 +246,11 @@ test('an expired stored session is replaced, and Review says that its orderable 
     const ui = await openDesigner(page);
     await buildToReview(ui);
     // One cart line of three items: the items count, as in the cart.
-    await ui.getByText('Adding this item removes 3 items from your cart.', { exact: true }).waitFor();
+    await ui
+      .getByText('3 items will be removed from your cart. They can’t be ordered together with this item.', {
+        exact: true,
+      })
+      .waitFor();
     assert.equal(proposals.at(-1), 1, 'only the new item is priced');
     assert.equal(sessions(), 1);
     const stored = await page.evaluate((key) => localStorage.getItem(key), SESSION_KEY);
@@ -263,7 +267,7 @@ test('an expired stored session is replaced, and Review says that its orderable 
 test('an item of an earlier session can’t be opened from the cart, and stays in it', async () => {
   await withStorefront(async ({ openPage, items, expired }) => {
     for (const [reason, over] of [
-      ['This item may have been added in another browser or on an earlier visit.', false],
+      ['Remove it and add a new one.', false],
       ['This item can’t be ordered anymore.', true],
     ] as const) {
       if (over) expired.add(carrierA);
@@ -271,6 +275,7 @@ test('an item of an earlier session can’t be opened from the cart, and stays i
       await openDesigner(page, { repair: '' });
       const screen = page.locator('dialog[open]');
       await screen.getByText(reason, { exact: true }).waitFor();
+      assert.equal(await screen.getByRole('heading').innerText(), 'You can’t edit this item');
       assert.deepEqual(await screen.getByRole('button').allInnerTexts(), ['Close']);
       await screen.getByRole('button', { name: 'Close', exact: true }).click();
       await screen.waitFor({ state: 'detached' });
@@ -305,7 +310,11 @@ test('a capability the server rejects is cleared from shared storage, not kept f
     );
     const ui = await openDesigner(page);
     await buildToReview(ui);
-    await ui.getByText('Adding this item removes 3 items from your cart.', { exact: true }).waitFor();
+    await ui
+      .getByText('3 items will be removed from your cart. They can’t be ordered together with this item.', {
+        exact: true,
+      })
+      .waitFor();
     assert.equal(sessions(), 1);
     const other = await openPage();
     const stored = await other.evaluate((key) => localStorage.getItem(key), SESSION_KEY);

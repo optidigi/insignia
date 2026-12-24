@@ -219,10 +219,9 @@
     "cartDesigns": "Gepersonaliseerde artikelen in je winkelwagen",
     "currentDesign": "Huidige personalisatie",
     "customizedProduct": "Gepersonaliseerd product",
-    "leavingAdd_one": "Als je dit artikel toevoegt, wordt {{formattedCount}} artikel uit je winkelwagen verwijderd.",
-    "leavingAdd_other": "Als je dit artikel toevoegt, worden {{formattedCount}} artikelen uit je winkelwagen verwijderd.",
-    "leavingUpdate_one": "Als je dit artikel bijwerkt, wordt {{formattedCount}} ander artikel uit je winkelwagen verwijderd.",
-    "leavingUpdate_other": "Als je dit artikel bijwerkt, worden {{formattedCount}} andere artikelen uit je winkelwagen verwijderd."
+    "leaving_one": "{{formattedCount}} artikel wordt uit je winkelwagen verwijderd. Het kan niet samen met dit artikel worden besteld.",
+    "leaving_other": "{{formattedCount}} artikelen worden uit je winkelwagen verwijderd. Ze kunnen niet samen met dit artikel worden besteld.",
+    "leavingNamed": "{{productName}} wordt uit je winkelwagen verwijderd. Het kan niet samen met dit artikel worden besteld."
   },
   "validation": {
     "checkDesign": "Controleer je personalisatie",
@@ -297,7 +296,8 @@
     "impossibleMarket": "Niet beschikbaar voor je land of valuta.",
     "impossibleCompany": "Niet beschikbaar voor je bedrijf. Neem contact op met de winkel om te bestellen.",
     "itemGone": "Dit artikel kan niet meer worden besteld.",
-    "otherSession": "Dit artikel is mogelijk in een andere browser of tijdens een eerder bezoek toegevoegd."
+    "cantEdit": "Je kunt dit artikel niet bewerken",
+    "otherSession": "Verwijder het en voeg een nieuw artikel toe."
   },
   "language": {
     "label": "Taal",

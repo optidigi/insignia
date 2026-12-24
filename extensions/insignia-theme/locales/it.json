@@ -14,6 +14,7 @@
       "renew_failed_message": "Non è stato possibile rinnovare i prezzi. Verifica i tuoi articoli personalizzati prima del pagamento.",
       "line_label": "Personalizzato",
       "line_review_label": "Personalizzato · da verificare",
+      "line_gone_label": "Non può più essere ordinato",
       "line_edit_label": "Modifica personalizzazione",
       "gone_message": "Un articolo personalizzato non può più essere ordinato.",
       "gone_message_many": "[count] articoli personalizzati non possono più essere ordinati.",

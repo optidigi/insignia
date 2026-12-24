@@ -2158,7 +2158,6 @@ function DesignerSession({
                   {...(quoteStatus ? { quoteStatus } : {})}
                   productionChoices={workflow.productionChoices}
                   {...(printQuantity ? { printQuantity } : {})}
-                  updating={!!editing}
                   {...(quoteReview ? { quoteReview } : {})}
                   {...(onSelectQuoteGroup
                     ? {

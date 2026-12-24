@@ -620,12 +620,13 @@
       "customer_review_currentDesign": "Label huidig ontwerp",
       "customer_artwork_addPositionArtwork": "Actie ontwerp aan positie toevoegen",
       "customer_positioning_adjustPosition": "Knop positie aanpassen",
-      "customer_review_leavingAdd": "Melding artikelen verwijderd bij toevoegen",
-      "customer_review_leavingUpdate": "Melding artikelen verwijderd bij bijwerken",
+      "customer_review_leaving": "Melding artikelen uit winkelwagen verwijderd",
+      "customer_review_leavingNamed": "Melding artikel uit winkelwagen verwijderd",
       "customer_recovery_impossible": "Kop personaliseren niet mogelijk",
       "customer_recovery_impossibleMarket": "Uitleg land of valuta niet beschikbaar",
       "customer_recovery_impossibleCompany": "Uitleg bedrijf niet beschikbaar",
       "customer_recovery_itemGone": "Uitleg artikel niet meer te bestellen",
+      "customer_recovery_cantEdit": "Kop artikel niet te bewerken",
       "customer_recovery_otherSession": "Uitleg artikel uit andere browser of ander bezoek"
     },
     "discard": "Verwerpen"

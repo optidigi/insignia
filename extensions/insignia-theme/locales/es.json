@@ -14,6 +14,7 @@
       "renew_failed_message": "No se pudieron renovar los precios. Revisa tus artículos personalizados antes de pagar.",
       "line_label": "Personalizado",
       "line_review_label": "Personalizado · requiere revisión",
+      "line_gone_label": "Ya no se puede pedir",
       "line_edit_label": "Editar personalización",
       "gone_message": "Un artículo personalizado ya no se puede pedir.",
       "gone_message_many": "[count] artículos personalizados ya no se pueden pedir.",

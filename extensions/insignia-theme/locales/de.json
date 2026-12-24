@@ -14,6 +14,7 @@
       "renew_failed_message": "Die Preise konnten nicht erneuert werden. Prüfen Sie Ihre personalisierten Artikel vor dem Checkout.",
       "line_label": "Personalisiert",
       "line_review_label": "Personalisiert · Prüfung erforderlich",
+      "line_gone_label": "Kann nicht mehr bestellt werden",
       "line_edit_label": "Personalisierung bearbeiten",
       "gone_message": "Ein personalisierter Artikel kann nicht mehr bestellt werden.",
       "gone_message_many": "[count] personalisierte Artikel können nicht mehr bestellt werden.",

@@ -95,10 +95,17 @@ async function readStanding(input: StandingInput) {
   });
   return { cart, baseline, gone, renewable: false };
 }
-/** What the cart page can say and offer about the cart's customized items: `gone` counts those that can't be ordered. */
+/**
+ * What the cart can say and offer about its customized items: `gone` counts those that can't be ordered, and `goneKeys`
+ * are their lines.
+ */
 export async function cartStanding(input: StandingInput) {
   const { gone, renewable } = await readStanding(input);
-  return { gone: gone.reduce((sum, { quantity }) => sum + quantity, 0), renewable };
+  return {
+    gone: gone.reduce((sum, { quantity }) => sum + quantity, 0),
+    goneKeys: gone.map(({ key }) => key),
+    renewable,
+  };
 }
 /** Takes only the items out that can't be ordered anymore, as the cart and the server say now. */
 export async function removeGoneItems(input: StandingInput): Promise<boolean> {

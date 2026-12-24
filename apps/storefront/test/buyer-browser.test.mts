@@ -2875,15 +2875,15 @@ async function withContextRepair(
   }
 }
 
-for (const [context, reason] of [
-  ['unsupported', unsupported],
-  ['no-live-setup', notCustomizable],
-  ['supported', 'This item may have been added in another browser or on an earlier visit.'],
+for (const [context, reason, title] of [
+  ['unsupported', unsupported, 'You can’t customize this right now'],
+  ['no-live-setup', notCustomizable, 'You can’t customize this right now'],
+  ['supported', 'Remove it and add a new one.', 'You can’t edit this item'],
 ] as const)
   test(`a cart item that can’t be customized (${context}) gets one screen with one line and Close (#1301)`, async () => {
     await withContextRepair(context, async ({ page, trigger, items, updates, configReads, otherRequests }) => {
       const screen = page.locator('dialog[open]');
-      await screen.getByRole('heading', { name: 'You can’t customize this right now', exact: true }).waitFor(firstLoad);
+      await screen.getByRole('heading', { name: title, exact: true }).waitFor(firstLoad);
       assert.equal(await screen.getByRole('alert').innerText(), reason);
       assert.deepEqual(await screen.getByRole('button').allInnerTexts(), ['Close']);
       assert.equal(await screen.locator('iframe').count(), 0, 'no Designer behind it');
@@ -2911,7 +2911,7 @@ test('a product without a live setup opens again once it is live', async () => {
     await page.getByRole('button', { name: 'Close', exact: true }).click();
     await page.locator('dialog[open]').waitFor({ state: 'detached' });
     await trigger.click();
-    await page.getByText(/^This item may have been added/).waitFor(firstLoad);
+    await page.getByText('Remove it and add a new one.', { exact: true }).waitFor(firstLoad);
     assert.ok(configReads().length > reads);
   });
 });

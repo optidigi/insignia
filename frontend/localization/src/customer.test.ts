@@ -88,36 +88,47 @@ describe('audience-scoped translators', () => {
   });
 
   it.each([
-    ['en', 'Adding this item removes 1 item from your cart.', 'Adding this item removes 2 items from your cart.'],
+    [
+      'en',
+      '1 item will be removed from your cart. It can’t be ordered together with this item.',
+      '2 items will be removed from your cart. They can’t be ordered together with this item.',
+      'Mug will be removed from your cart. It can’t be ordered together with this item.',
+    ],
     [
       'nl',
-      'Als je dit artikel toevoegt, wordt 1 artikel uit je winkelwagen verwijderd.',
-      'Als je dit artikel toevoegt, worden 2 artikelen uit je winkelwagen verwijderd.',
+      '1 artikel wordt uit je winkelwagen verwijderd. Het kan niet samen met dit artikel worden besteld.',
+      '2 artikelen worden uit je winkelwagen verwijderd. Ze kunnen niet samen met dit artikel worden besteld.',
+      'Mug wordt uit je winkelwagen verwijderd. Het kan niet samen met dit artikel worden besteld.',
     ],
     [
       'de',
-      'Wenn Sie diesen Artikel hinzufügen, wird 1 Artikel aus Ihrem Warenkorb entfernt.',
-      'Wenn Sie diesen Artikel hinzufügen, werden 2 Artikel aus Ihrem Warenkorb entfernt.',
+      '1 Artikel wird aus Ihrem Warenkorb entfernt. Er kann nicht zusammen mit diesem Artikel bestellt werden.',
+      '2 Artikel werden aus Ihrem Warenkorb entfernt. Sie können nicht zusammen mit diesem Artikel bestellt werden.',
+      'Mug wird aus Ihrem Warenkorb entfernt. Das Produkt kann nicht zusammen mit diesem Artikel bestellt werden.',
     ],
     [
       'fr',
-      'L’ajout de cet article retire 1 article de votre panier.',
-      'L’ajout de cet article retire 2 articles de votre panier.',
+      '1 article sera retiré de votre panier. Il ne peut pas être commandé avec cet article.',
+      '2 articles seront retirés de votre panier. Ils ne peuvent pas être commandés avec cet article.',
+      'Mug sera retiré de votre panier. Ce produit ne peut pas être commandé avec cet article.',
     ],
     [
       'es',
-      'Al añadir este artículo se elimina 1 artículo de tu carrito.',
-      'Al añadir este artículo se eliminan 2 artículos de tu carrito.',
+      'Se eliminará 1 artículo de tu carrito. No se puede pedir junto con este artículo.',
+      'Se eliminarán 2 artículos de tu carrito. No se pueden pedir junto con este artículo.',
+      'Se eliminará Mug de tu carrito. No se puede pedir junto con este artículo.',
     ],
     [
       'it',
-      'Se aggiungi questo articolo, viene rimosso 1 articolo dal carrello.',
-      'Se aggiungi questo articolo, vengono rimossi 2 articoli dal carrello.',
+      '1 articolo verrà rimosso dal carrello. Non può essere ordinato insieme a questo articolo.',
+      '2 articoli verranno rimossi dal carrello. Non possono essere ordinati insieme a questo articolo.',
+      'Mug verrà rimosso dal carrello. Non può essere ordinato insieme a questo articolo.',
     ],
-  ])('counts the items that leave the cart in %s', (locale, one, several) => {
+  ])('says which items leave the cart and why in %s', (locale, one, several, named) => {
     const { t } = createCustomerTranslator(locale);
-    expect(t('customer:review.leavingAdd', { count: 1, formattedCount: '1' })).toBe(one);
-    expect(t('customer:review.leavingAdd', { count: 2, formattedCount: '2' })).toBe(several);
+    expect(t('customer:review.leaving', { count: 1, formattedCount: '1' })).toBe(one);
+    expect(t('customer:review.leaving', { count: 2, formattedCount: '2' })).toBe(several);
+    expect(t('customer:review.leavingNamed', { productName: 'Mug' })).toBe(named);
   });
 
   it('uses an expanded pseudo catalog without changing interpolation values', () => {

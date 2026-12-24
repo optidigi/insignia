@@ -39,6 +39,7 @@
   border-color: var(--danger);
 }
 .review-leaving {
+  overflow-wrap: anywhere;
   color: var(--text);
   background: var(--surface-selected);
   border: 1px solid var(--border-selected);

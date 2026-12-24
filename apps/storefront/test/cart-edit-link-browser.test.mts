@@ -237,7 +237,7 @@ const linkedRows = (page: Page, scope = '') =>
       return link?.checkVisibility({ visibilityProperty: true }) ? (link.getAttribute('aria-label') ?? '') : '';
     }),
   );
-async function eventually<T>(read: () => Promise<T>, expected: T, message?: string) {
+async function eventually<T>(read: () => Promise<T>, expected: T, message = 'It never became so') {
   const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) {
     if (JSON.stringify(await read().catch(() => undefined)) === JSON.stringify(expected)) return;
@@ -407,11 +407,32 @@ for (const [name, over, text, label] of [
     const notice = page.locator('.insignia-cart-review');
     await notice.getByText(text, { exact: true }).waitFor();
     assert.deepEqual(await notice.getByRole('button').allInnerTexts(), [label], 'one button');
-    assert.equal(
-      await notice.evaluate((element) => element.nextElementSibling?.className),
-      'cart__ctas',
-      'above the theme’s checkout controls',
-    );
+    const GONE = 'Can’t be ordered anymore';
+    const said = () => page.locator('.insignia-cart-line-marker').allTextContents();
+    const shown = items.map((item, at) => ({ item, at }));
+    const draw = (html: string) =>
+      page.evaluate((html) => {
+        const list = document.querySelector('table');
+        if (list) list.outerHTML = html;
+      }, html);
+    // The cart's order alone doesn't say which rows it is.
+    assert.equal((await said()).includes(GONE), false);
+    // A row that names its line does, in any order, and has nothing to edit.
+    const marks = items.slice(0, -1).map(({ over }) => (over ? GONE : 'Customized'));
+    const linkTexts = items.map(({ title }) => (title === 'New tee' ? 'Edit customization: New tee' : ''));
+    for (const evidence of ['key', 'number', 'link'] as const) {
+      await draw(namedRows(shown, evidence));
+      await eventually(said, marks);
+      assert.deepEqual(await linkedRows(page), linkTexts);
+      await draw(namedRows([...shown].reverse(), evidence));
+      await eventually(said, [...marks].reverse());
+      assert.deepEqual(await linkedRows(page), [...linkTexts].reverse());
+    }
+    await draw(namedRows([...shown].reverse(), 'none'));
+    await eventually(async () => {
+      const texts = await said();
+      return [texts.length, texts.includes(GONE)];
+    }, [items.length - 1, false]);
     // An update that Shopify doesn't answer removes nothing, and the same button tries again.
     cart.refuse(true);
     const remove = notice.getByRole('button', { name: label, exact: true });
@@ -426,6 +447,37 @@ for (const [name, over, text, label] of [
     await cartPageLoaded;
     assert.deepEqual(cart.titles(), ['New tee', 'Mug']);
   });
+
+test('without a line of its own, a row can’t be ordered only when none of its variant can (#1301)', async (t) => {
+  const old: Item[] = [
+    { ...frontTee, title: 'Old tee', variant: 223, over: true },
+    { ...backTee, title: 'Old tee', variant: 223, over: true },
+  ];
+  const items = [backTee, ...old, mug];
+  const cart = await shop(t, { items, phone: true });
+  const { page } = cart;
+  const GONE = 'Can’t be ordered anymore';
+  const said = () => page.locator('.insignia-cart-line-marker').allTextContents();
+  await cart.start(cartPage(items));
+  await eventually(said, ['Customized', GONE, GONE]);
+  // Reading the cart again changes nothing in rows that the theme left alone; a new row waits for the answer.
+  const release = cart.hold();
+  await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
+  await page.evaluate(() => document.body.append(document.createElement('i')));
+  await page.waitForTimeout(200);
+  assert.deepEqual(await said(), ['Customized', GONE, GONE]);
+  await cart.draw('#lines', [...old, backTee, mug]);
+  await page.waitForTimeout(200);
+  assert.equal((await said()).includes(GONE), false);
+  release();
+  await eventually(said, [GONE, GONE, 'Customized']);
+  // One row more than the cart has lines: it may be another item's.
+  await cart.draw('#lines', [backTee, ...old, { ...frontTee, title: 'Old tee', variant: 223 }, mug]);
+  await eventually(async () => {
+    const texts = await said();
+    return [texts.length, texts.includes(GONE)];
+  }, [4, false]);
+});
 
 test('two customizations of one product each open their own, also after the other one was chosen in the Designer', async (t) => {
   const items = [frontTee, backTee, mug];

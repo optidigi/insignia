@@ -68,6 +68,7 @@ function shop(
       key,
       variant_id: Number(`${id}1`),
       quantity,
+      product_title: `Product ${id}`,
       properties: { _insignia_line_v3: v3Carrier(`${id}1`, index + 2) },
     })),
   ];
@@ -205,6 +206,7 @@ function shop(
     followed,
     writes,
     leaving: () => reviews.at(-1)?.leavingQuantity,
+    leavingName: () => reviews.at(-1)?.leavingName,
     review: () => live.ports.review!.prepare(request),
     add: () => withWindow(() => live.ports.cart.commit(request)) as Promise<CartReceipt>,
     /** Each customized cart line as its variant and quantity. */
@@ -271,6 +273,7 @@ for (const [name, cart, count] of [
     const app = shop(cart);
     await app.review();
     assert.equal(app.leaving(), count);
+    assert.equal(app.leavingName(), count === 1 ? 'Product 222' : undefined);
     assert.equal(app.customized().length, cart.length, 'still in the cart');
     assert.equal((await app.add()).kind, 'applied');
     assert.deepEqual(app.customized(), ['1111×1']);

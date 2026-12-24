@@ -457,6 +457,7 @@ export function createLiveDesignerPorts(input: {
       input.onPriceRefresh?.(refreshed, request);
       const { labels, proposal, groups, left } = await quoting;
       const leaving = [...named, ...left];
+      const leavingQuantity = leaving.reduce((total, [, quantity]) => total + quantity, 0);
       signal.throwIfAborted();
       if (
         proposal.currency !== source.shopCurrency ||
@@ -489,7 +490,9 @@ export function createLiveDesignerPorts(input: {
           expiresAt: proposal.expiresAt,
           totalMinor: proposal.totalMinor,
           customizedQuantity: proposal.customizedQuantity,
-          leavingQuantity: leaving.reduce((total, [, quantity]) => total + quantity, 0),
+          leavingQuantity,
+          // A single item can be named, when Shopify's cart says how.
+          leavingName: leavingQuantity === 1 ? observed.cart.shown.get(leaving[0]?.[0] ?? '')?.title : undefined,
           groups: proposal.groups.map((group, index) => ({
             id: group.canonicalIdentitySha256 ?? `${group.productId}-${index}`,
             editable: !!group.selection,

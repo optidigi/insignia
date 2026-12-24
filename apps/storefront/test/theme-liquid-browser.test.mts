@@ -115,6 +115,7 @@ async function renderTheme(
         'insignia.cart_review.remove_failed_message': 'Cart not updated.',
         'insignia.cart_review.line_label': 'Customized',
         'insignia.cart_review.line_review_label': 'Customized · needs review',
+        'insignia.cart_review.line_gone_label': 'Can’t be ordered anymore',
         'insignia.cart_review.line_edit_label': 'Edit customization',
       };
   engine.registerFilter('t', (key: unknown) => {

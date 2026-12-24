@@ -219,10 +219,9 @@
     "cartDesigns": "Personalisierte Artikel in Ihrem Warenkorb",
     "currentDesign": "Aktuelle Personalisierung",
     "customizedProduct": "Personalisiertes Produkt",
-    "leavingAdd_one": "Wenn Sie diesen Artikel hinzufügen, wird {{formattedCount}} Artikel aus Ihrem Warenkorb entfernt.",
-    "leavingAdd_other": "Wenn Sie diesen Artikel hinzufügen, werden {{formattedCount}} Artikel aus Ihrem Warenkorb entfernt.",
-    "leavingUpdate_one": "Wenn Sie diesen Artikel aktualisieren, wird {{formattedCount}} anderer Artikel aus Ihrem Warenkorb entfernt.",
-    "leavingUpdate_other": "Wenn Sie diesen Artikel aktualisieren, werden {{formattedCount}} andere Artikel aus Ihrem Warenkorb entfernt."
+    "leaving_one": "{{formattedCount}} Artikel wird aus Ihrem Warenkorb entfernt. Er kann nicht zusammen mit diesem Artikel bestellt werden.",
+    "leaving_other": "{{formattedCount}} Artikel werden aus Ihrem Warenkorb entfernt. Sie können nicht zusammen mit diesem Artikel bestellt werden.",
+    "leavingNamed": "{{productName}} wird aus Ihrem Warenkorb entfernt. Das Produkt kann nicht zusammen mit diesem Artikel bestellt werden."
   },
   "validation": {
     "checkDesign": "Prüfen Sie Ihre Personalisierung",
@@ -297,7 +296,8 @@
     "impossibleMarket": "Nicht verfügbar für Ihr Land oder Ihre Währung.",
     "impossibleCompany": "Nicht verfügbar für Ihr Unternehmen. Kontaktieren Sie den Shop, um zu bestellen.",
     "itemGone": "Dieser Artikel kann nicht mehr bestellt werden.",
-    "otherSession": "Dieser Artikel wurde möglicherweise in einem anderen Browser oder bei einem früheren Besuch hinzugefügt."
+    "cantEdit": "Sie können diesen Artikel nicht bearbeiten",
+    "otherSession": "Entfernen Sie ihn und fügen Sie einen neuen hinzu."
   },
   "language": {
     "label": "Sprache",

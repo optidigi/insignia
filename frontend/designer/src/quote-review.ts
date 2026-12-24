@@ -9,6 +9,8 @@ export type DesignerQuoteReview = {
   customizedQuantity: number;
   /** Items that leave the cart with this change, though they could still be ordered. */
   leavingQuantity?: number;
+  /** The product's title, when exactly one item leaves and its name is known. */
+  leavingName?: string;
   /** Host navigation identity only; never purchase authority. */
   currentGroupId?: string;
   /** What a removal takes out of the cart, named like `groups`. */
