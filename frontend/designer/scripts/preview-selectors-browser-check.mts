@@ -214,7 +214,10 @@ test('the row of sides follows the keyboard, stays still under a mouse and keeps
     await page.getByRole('img', { name: /Side 8/ }).waitFor();
     // A wider window and back: the row gets narrower without a new choice.
     await page.setViewportSize({ width: 1280, height: 667 });
-    await row.evaluate((element) => {
+    await page.waitForFunction(() => innerWidth === 1280);
+    await row.evaluate(async (element) => {
+      // Only a drawn frame reports the wide row. Without one, the row never got narrower.
+      for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame);
       element.scrollLeft = 0;
     });
     await page.setViewportSize({ width: 320, height: 667 });
