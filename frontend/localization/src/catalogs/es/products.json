@@ -42,6 +42,8 @@
     "publishMore": "Mejora tu plan para publicar más.",
     "full": "Límite de productos alcanzado. Mejora tu plan para publicar más.",
     "outside": "Este producto no está disponible para los clientes. Mejora tu plan para que esté disponible.",
+    "outsideHeading": "No disponible para los clientes",
+    "chooseThis": "Elige este producto para que esté disponible.",
     "ready": "Este producto ahora está incluido en tu plan. Puedes publicarlo.",
     "live": "Este producto ahora está incluido en tu plan y disponible para los clientes.",
     "keeps": "Este producto sigue contando para tu límite de productos.",

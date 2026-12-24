@@ -43,7 +43,7 @@ async function open(
       published ? 'ACTIVE' : 'DRAFT',
       published ? setup : null,
     );
-    if (view.config && !included())
+    if (view.config && !included() && (state.chosen?.length ?? store.places) >= (state.store.places ?? store.places))
       view.config.publishEligibility = {
         allowed: false,
         reason: 'Every product in your plan is in use.',
@@ -100,6 +100,32 @@ test('a published product the plan leaves out says so, and Products is where the
   await save(page).click();
   await page.locator('.choose-products').waitFor({ state: 'detached' });
   assert.deepEqual(state.chosen, ['1001', '1003', '111']);
+});
+
+test('a published product that is left out while a place is free can be chosen by the store owner', {
+  timeout: 40000,
+}, async (t) => {
+  const { page, state } = await open(t, {
+    places: 3,
+    plan: 'current',
+    editor: 'published',
+    chosen: ['1001', '1002'],
+  });
+  await notice(page).getByText('Choose this product to make it available.', { exact: true }).waitFor();
+  assert.equal(await notice(page).getAttribute('heading'), 'Unavailable to customers');
+  assert.deepEqual(await notice(page).locator('s-button').allInnerTexts(), ['Choose products']);
+  state.store.staff = true;
+  await page.reload();
+  await notice(page).getByText('Only the store owner can choose products.', { exact: true }).waitFor();
+  assert.equal(await notice(page).locator('s-button').count(), 0);
+  state.store.staff = false;
+  await page.reload();
+  await notice(page).getByRole('button', { name: 'Choose products', exact: true }).click();
+  await row(page, 'Synthetic selected hoodie').waitFor();
+  assert.equal(await count(page).innerText(), '3 of 3 selected');
+  await save(page).click();
+  await focusedText(page, live);
+  assert.deepEqual(state.chosen, ['1001', '1002', '111']);
 });
 
 test('a product that keeps its place shows nothing, now or when a smaller plan is coming', {
@@ -272,4 +298,38 @@ test('a publish refused because the plan is full says so, and the next publish r
   await openReview(page);
   await page.locator('[data-plan-full]').getByRole('button', { name: 'Choose products', exact: true }).click();
   await row(page, 'Synthetic selected hoodie').waitFor();
+});
+
+test('an upgrade in another tab ends the refusal of a full plan', { timeout: 40000 }, async (t) => {
+  const { page, state } = await open(
+    t,
+    {
+      published: 3,
+      places: 4,
+      plan: 'current',
+      editor: 'draft',
+      chosen: ['1001'],
+    },
+    { version: '0' },
+  );
+  await settled(page, state);
+  await page.route('**/api/admin/products/111/config', (route: Route) =>
+    route.request().method() === 'POST' && route.request().postDataJSON().action === 'publish'
+      ? route.fulfill({
+          status: 422,
+          json: { kind: 'invalid', code: 'FREE_PRODUCT_TAKEN', noEffect: true, message: 'Full.' },
+        })
+      : route.fallback(),
+  );
+  state.chosen = ['1001', '1002', '1003', '1004'];
+  await openReview(page);
+  await page
+    .locator('s-modal')
+    .filter({ hasText: 'Publish setup' })
+    .getByRole('button', { name: 'Publish', exact: true })
+    .click();
+  await notice(page).getByText(used(4), { exact: true }).waitFor();
+  Object.assign(state.store, { places: 25 });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await notice(page).waitFor({ state: 'detached' });
 });

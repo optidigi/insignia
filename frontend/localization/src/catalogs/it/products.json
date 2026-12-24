@@ -42,6 +42,8 @@
     "publishMore": "Passa a un piano superiore per pubblicarne altri.",
     "full": "Limite di prodotti raggiunto. Passa a un piano superiore per pubblicarne altri.",
     "outside": "Questo prodotto non è disponibile per i clienti. Passa a un piano superiore per renderlo disponibile.",
+    "outsideHeading": "Non disponibile per i clienti",
+    "chooseThis": "Scegli questo prodotto per renderlo disponibile.",
     "ready": "Questo prodotto è ora incluso nel tuo piano. Puoi pubblicarlo.",
     "live": "Questo prodotto è ora incluso nel tuo piano e disponibile per i clienti.",
     "keeps": "Questo prodotto conta ancora per il tuo limite di prodotti.",

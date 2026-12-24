@@ -2071,6 +2071,7 @@ export interface AdminMessageTable {
   'products:planProducts.changed': object;
   'products:planProducts.choose': object;
   'products:planProducts.chooseOrUpgrade': object;
+  'products:planProducts.chooseThis': object;
   'products:planProducts.failed': object;
   'products:planProducts.fromHeading': { date: string; places: string };
   'products:planProducts.full': object;
@@ -2086,6 +2087,7 @@ export interface AdminMessageTable {
   'products:planProducts.notForSale': object;
   'products:planProducts.orders': { count: number };
   'products:planProducts.outside': object;
+  'products:planProducts.outsideHeading': object;
   'products:planProducts.ownerOnly': object;
   'products:planProducts.period': object;
   'products:planProducts.plan': { count: number; included: string };

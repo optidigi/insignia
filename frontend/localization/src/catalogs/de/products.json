@@ -36,6 +36,8 @@
     "publishMore": "Führen Sie ein Tarif-Upgrade durch, um mehr zu veröffentlichen.",
     "full": "Produktlimit erreicht. Führen Sie ein Tarif-Upgrade durch, um mehr zu veröffentlichen.",
     "outside": "Dieses Produkt ist für die Kundschaft nicht verfügbar. Führen Sie ein Tarif-Upgrade durch, um es verfügbar zu machen.",
+    "outsideHeading": "Für die Kundschaft nicht verfügbar",
+    "chooseThis": "Wählen Sie dieses Produkt aus, um es verfügbar zu machen.",
     "ready": "Dieses Produkt ist jetzt in Ihrem Tarif enthalten. Sie können es veröffentlichen.",
     "live": "Dieses Produkt ist jetzt in Ihrem Tarif enthalten und für die Kundschaft verfügbar.",
     "keeps": "Dieses Produkt zählt weiterhin zu Ihrem Produktlimit.",

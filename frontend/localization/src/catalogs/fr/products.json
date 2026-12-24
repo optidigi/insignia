@@ -42,6 +42,8 @@
     "publishMore": "Passez à un forfait supérieur pour en publier davantage.",
     "full": "Limite de produits atteinte. Passez à un forfait supérieur pour en publier davantage.",
     "outside": "Ce produit n’est pas disponible pour les clients. Passez à un forfait supérieur pour le rendre disponible.",
+    "outsideHeading": "Indisponible pour les clients",
+    "chooseThis": "Choisissez ce produit pour le rendre disponible.",
     "ready": "Ce produit est maintenant inclus dans votre forfait. Vous pouvez le publier.",
     "live": "Ce produit est maintenant inclus dans votre forfait et disponible pour les clients.",
     "keeps": "Ce produit compte toujours dans votre limite de produits.",

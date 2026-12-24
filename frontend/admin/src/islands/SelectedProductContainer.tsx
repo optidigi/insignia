@@ -643,6 +643,8 @@ function SelectedProductContainer({
   useEffect(() => {
     // The choice or the plan changed, perhaps in another tab: the Billing read behind these notices is out of date.
     if (lastReadsPlanFull.current !== undefined && readsPlanFull !== undefined) billing.refresh();
+    // A place came free, so the refusal is over.
+    if (lastReadsPlanFull.current && readsPlanFull === false && planFull) setRemote('idle');
     lastReadsPlanFull.current = readsPlanFull;
   }, [readsPlanFull]);
   useEffect(() => {
@@ -1262,13 +1264,34 @@ function SelectedProductContainer({
         >
           <s-banner
             tone={planFull && rejected ? configRejectionTone(rejected) : 'warning'}
-            heading={t('products:planProducts.fullHeading')}
+            heading={t(
+              planFull || place.full ? 'products:planProducts.fullHeading' : 'products:planProducts.outsideHeading',
+            )}
             data-plan-place=""
           >
-            <s-paragraph>{planFull ? planUsedText(place.places, t) : t('products:planProducts.outside')}</s-paragraph>
-            <s-button slot="secondary-actions" href="/admin/settings/billing">
-              {t('products:planProducts.seePlans')}
-            </s-button>
+            <s-paragraph>
+              {planFull
+                ? planUsedText(place.places, t)
+                : t(
+                    place.full
+                      ? 'products:planProducts.outside'
+                      : place.choose
+                        ? 'products:planProducts.chooseThis'
+                        : 'products:planProducts.ownerOnly',
+                  )}
+            </s-paragraph>
+            {planFull || place.full ? (
+              <s-button slot="secondary-actions" href="/admin/settings/billing">
+                {t('products:planProducts.seePlans')}
+              </s-button>
+            ) : (
+              // A place is free: another product was taken off, or fewer were chosen than the plan includes.
+              place.choose && (
+                <s-button slot="secondary-actions" onClick={place.choose}>
+                  {t('products:planProducts.choose')}
+                </s-button>
+              )
+            )}
           </s-banner>
         </div>
       )}
