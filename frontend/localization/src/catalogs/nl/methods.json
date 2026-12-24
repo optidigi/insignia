@@ -95,6 +95,7 @@
     "notices": {
       "methodUnavailable": "Deze methode is niet meer beschikbaar.",
       "storageFailure": "Deze methoden konden niet worden opgeslagen. Houd deze pagina open en probeer het opnieuw.",
+      "unanswered": "Er kwam geen antwoord. Deze wijziging is misschien al opgeslagen. Houd deze pagina open en probeer het opnieuw.",
       "created": "Methode gemaakt.",
       "saved": "Methode opgeslagen.",
       "duplicated": "Methode gedupliceerd.",
@@ -152,7 +153,7 @@
       "setupProductPrice": "Stel per product prijzen in voor elke decoratieplek en elk decoratieformaat.",
       "translationFallback": "Laat een vertaling leeg om de standaardtekst te gebruiken.",
       "currencyReview": "De opgeslagen prijs is {{amount}}, maar de winkel gebruikt nu {{currency}}. Voer een gecontroleerde prijs in de huidige valuta in en sla deze op.",
-      "realDefaultsDescription": "Een nieuwe standaardprijs staat meteen live. Nieuwe namen en beschrijvingen gaan live wanneer je elk product publiceert. Productspecifieke prijzen blijven behouden.",
+      "realDefaultsDescription": "Een nieuwe prijs staat in je winkel zodra je opslaat. Een nieuwe naam of beschrijving gaat live wanneer je elk product publiceert.",
       "realFixedPriceDescription": "Gebruik één overgenomen standaardprijs voor productposities en formaten.",
       "realLeaveSavedData": "Gepubliceerde producten en bestellingen blijven ongewijzigd. Ingestelde concepten behouden de methode en vereisen bevestiging om deze te behouden of te verwijderen vóór publicatie.",
       "availableOnAllProducts": "Beschikbaar voor elk product. Voeg de methode toe aan decoratieplekken in de instellingen van elk product.",

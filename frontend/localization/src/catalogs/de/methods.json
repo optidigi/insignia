@@ -95,6 +95,7 @@
     "notices": {
       "methodUnavailable": "Dieses Verfahren ist nicht mehr verfügbar.",
       "storageFailure": "Diese Methoden konnten nicht gespeichert werden. Lassen Sie diese Seite geöffnet und versuchen Sie es erneut.",
+      "unanswered": "Es kam keine Antwort. Diese Änderung ist vielleicht schon gespeichert. Lassen Sie diese Seite geöffnet und versuchen Sie es erneut.",
       "created": "Verfahren erstellt.",
       "saved": "Verfahren gespeichert.",
       "duplicated": "Verfahren dupliziert.",
@@ -152,7 +153,7 @@
       "setupProductPrice": "Legen Sie die Preise für jedes Produkt nach Position und Veredelungsgröße fest.",
       "translationFallback": "Lassen Sie eine Übersetzung leer, um den Standardtext zu verwenden.",
       "currencyReview": "Der gespeicherte Preis ist {{amount}}, aber der Shop verwendet jetzt {{currency}}. Prüfen Sie den Preis und speichern Sie ihn in der aktuellen Währung.",
-      "realDefaultsDescription": "Ein neuer Standardpreis ist sofort live. Neue Namen und Beschreibungen gehen live, wenn Sie das jeweilige Produkt veröffentlichen. Produktspezifische Preise bleiben erhalten.",
+      "realDefaultsDescription": "Ein neuer Preis ist in Ihrem Shop, sobald Sie speichern. Ein neuer Name oder eine neue Beschreibung geht live, wenn Sie das jeweilige Produkt veröffentlichen.",
       "realFixedPriceDescription": "Verwenden Sie einen geerbten Standardpreis für Produktpositionen und Größen.",
       "realLeaveSavedData": "Veröffentlichte Produkte und Bestellungen bleiben unverändert. Konfigurierte Entwürfe behalten die Methode und erfordern vor der Veröffentlichung eine Bestätigung zum Beibehalten oder Entfernen.",
       "availableOnAllProducts": "Für alle Produkte verfügbar. Fügen Sie das Verfahren in der Einrichtung des jeweiligen Produkts zu Veredelungspositionen hinzu.",

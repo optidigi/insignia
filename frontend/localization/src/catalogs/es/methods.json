@@ -100,6 +100,7 @@
     "notices": {
       "methodUnavailable": "Esta técnica ya no está disponible.",
       "storageFailure": "No se han podido guardar estos métodos. Mantén esta página abierta e inténtalo de nuevo.",
+      "unanswered": "No ha llegado ninguna respuesta. Puede que este cambio ya esté guardado. Mantén esta página abierta e inténtalo de nuevo.",
       "created": "Técnica creada.",
       "saved": "Técnica guardada.",
       "duplicated": "Técnica duplicada.",
@@ -162,7 +163,7 @@
       "needsSetupCount_many": "{{formattedCount}} requieren configuración",
       "translationFallback": "Deja una traducción vacía para usar el texto predeterminado.",
       "currencyReview": "El precio guardado es {{amount}}, pero la tienda ahora usa {{currency}}. Introduce y guarda un precio revisado en la moneda actual.",
-      "realDefaultsDescription": "Un nuevo precio predeterminado se aplica de inmediato en la tienda. Los nuevos nombres y descripciones se aplican al publicar cada producto. Los precios propios del producto se conservan.",
+      "realDefaultsDescription": "Un precio nuevo está en tu tienda en cuanto guardas. Un nombre o una descripción nuevos se aplican al publicar cada producto.",
       "realFixedPriceDescription": "Usa un precio predeterminado heredado para las ubicaciones y los tamaños del producto.",
       "realLeaveSavedData": "Los productos publicados y los pedidos no cambian. Los borradores configurados conservan el método y requieren confirmar si se mantiene o se elimina antes de publicar.",
       "availableOnAllProducts": "Disponible en todos los productos. Añádela a las zonas en la configuración de cada producto.",

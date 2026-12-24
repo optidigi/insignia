@@ -100,6 +100,7 @@
     "notices": {
       "methodUnavailable": "Cette technique n’est plus disponible.",
       "storageFailure": "Ces méthodes n’ont pas pu être enregistrées. Gardez cette page ouverte et réessayez.",
+      "unanswered": "Aucune réponse reçue. Ce changement est peut-être déjà enregistré. Gardez cette page ouverte et réessayez.",
       "created": "Technique créée.",
       "saved": "Technique enregistrée.",
       "duplicated": "Technique dupliquée.",
@@ -162,7 +163,7 @@
       "setupProductPrice": "Définissez les prix de chaque produit selon l’emplacement et la taille du visuel.",
       "translationFallback": "Laissez une traduction vide pour utiliser le texte par défaut.",
       "currencyReview": "Le prix enregistré est {{amount}}, mais la boutique utilise maintenant {{currency}}. Saisissez et enregistrez un prix vérifié dans la devise actuelle.",
-      "realDefaultsDescription": "Un nouveau prix par défaut est en ligne immédiatement. Les nouveaux noms et descriptions sont en ligne quand vous publiez chaque produit. Les prix propres au produit sont conservés.",
+      "realDefaultsDescription": "Un nouveau prix est dans votre boutique dès que vous enregistrez. Un nouveau nom ou une nouvelle description est en ligne quand vous publiez chaque produit.",
       "realFixedPriceDescription": "Utilisez un prix par défaut hérité pour les emplacements et les tailles du produit.",
       "realLeaveSavedData": "Les produits publiés et les commandes restent inchangés. Les brouillons configurés conservent la méthode et nécessitent une confirmation pour la conserver ou la supprimer avant publication.",
       "availableOnAllProducts": "Disponible pour tous les produits. Ajoutez-la aux emplacements dans la configuration de chaque produit.",

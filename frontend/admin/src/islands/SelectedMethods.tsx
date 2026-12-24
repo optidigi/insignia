@@ -27,7 +27,7 @@ import {
 } from '../methods/method-workflow-state.mts';
 import { priceProblemText } from '../methods/price-problem.ts';
 import { useAdminLocale } from '../shared/admin-i18n.js';
-import { isShopifyBusy } from '../shared/admin-request.ts';
+import { isShopifyBusy, isUnansweredRequest } from '../shared/admin-request.ts';
 import { localizedDecimalText } from '../shared/decimal-input.mts';
 import { withEmbeddedContext } from '../shared/embedded-context.ts';
 import { leavePage } from '../shared/leave-page.ts';
@@ -40,6 +40,8 @@ export type LivePrices = { changed: number; own: number };
 type MethodNotice =
   | { kind: 'method-unavailable' }
   | { kind: 'storage-failure' }
+  /** The save may be stored. */
+  | { kind: 'unanswered' }
   | { kind: 'busy' }
   | { kind: 'saved'; created: boolean }
   | { kind: 'duplicated' }
@@ -48,6 +50,7 @@ type MethodNotice =
 function formatMethodNotice(notice: MethodNotice, t: ReturnType<typeof useAdminLocale>['t'], locale: string): string {
   if (notice.kind === 'method-unavailable') return t('methods:workflow.notices.methodUnavailable');
   if (notice.kind === 'storage-failure') return t('methods:workflow.notices.storageFailure');
+  if (notice.kind === 'unanswered') return t('methods:workflow.notices.unanswered');
   if (notice.kind === 'busy') return t('admin-shell:errors.shopifyBusy');
   if (notice.kind === 'saved')
     return t(notice.created ? 'methods:workflow.notices.created' : 'methods:workflow.notices.saved');
@@ -317,7 +320,7 @@ export default function SelectedMethods({
       return await persist(next);
     } catch (error) {
       const throttled = isShopifyBusy(error);
-      setNotice({ kind: throttled ? 'busy' : 'storage-failure' });
+      setNotice({ kind: throttled ? 'busy' : isUnansweredRequest(error) ? 'unanswered' : 'storage-failure' });
       return throttled ? 'busy' : 'failed';
     } finally {
       writing.current = false;
@@ -326,7 +329,7 @@ export default function SelectedMethods({
     }
   }
   useEffect(() => {
-    if (!notice || notice.kind === 'storage-failure' || notice.kind === 'busy') return;
+    if (!notice || ['storage-failure', 'unanswered', 'busy'].includes(notice.kind)) return;
     const timer = setTimeout(() => setNotice(null), 5000);
     return () => clearTimeout(timer);
   }, [notice]);
@@ -578,7 +581,7 @@ export default function SelectedMethods({
                 <div role="status">
                   <s-banner
                     tone={
-                      notice.kind === 'storage-failure' || notice.kind === 'busy'
+                      ['storage-failure', 'unanswered', 'busy'].includes(notice.kind)
                         ? 'critical'
                         : notice.kind === 'method-unavailable'
                           ? 'info'

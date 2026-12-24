@@ -1801,6 +1801,7 @@ export interface AdminMessageTable {
   'methods:workflow.notices.methodUnavailable': object;
   'methods:workflow.notices.saved': object;
   'methods:workflow.notices.storageFailure': object;
+  'methods:workflow.notices.unanswered': object;
   'methods:workflow.pricing.fixed': object;
   'methods:workflow.pricing.perPlacement': object;
   'methods:workflow.pricing.productSpecific': object;

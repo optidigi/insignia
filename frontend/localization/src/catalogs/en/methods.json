@@ -95,6 +95,7 @@
     "notices": {
       "methodUnavailable": "This method is no longer available.",
       "storageFailure": "These methods could not be saved. Keep this page open and try again.",
+      "unanswered": "There was no answer, so this change may already be saved. Keep this page open and try again.",
       "created": "Method created.",
       "saved": "Method saved.",
       "duplicated": "Method duplicated.",
@@ -152,7 +153,7 @@
       "setupProductPrice": "Set prices for each product by placement and decoration size.",
       "translationFallback": "Leave a translation blank to use the default text.",
       "currencyReview": "The saved price is {{amount}}, but the shop now uses {{currency}}. Enter and save a reviewed price in the current currency.",
-      "realDefaultsDescription": "A new default price is live right away. New names and descriptions go live when you publish each product. Product-specific prices stay unchanged.",
+      "realDefaultsDescription": "A new price is in your shop as soon as you save. A new name or description goes live when you publish each product.",
       "realFixedPriceDescription": "Use one inherited default price for product placements and sizes.",
       "realLeaveSavedData": "Published products and orders stay unchanged. Configured drafts retain the method and require keep/remove review before publication.",
       "availableOnAllProducts": "Available on every product. Add it to placements in each product's setup.",
