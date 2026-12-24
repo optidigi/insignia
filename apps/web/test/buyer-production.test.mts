@@ -2532,4 +2532,18 @@ test('#1332: the Designer and the price check ask for the same included products
   assert.equal(await opens(), 'opens');
   assert.equal(await price(), undefined);
   assert.equal(asked.length, 6);
+
+  // The plan's number counts without a plan called insignia-pro too, and also as the older m5.one-product.
+  subscription = { handle: 'three', active: true };
+  for (const limited of [plan('three', 3), { ...plan('three'), features: ['m5.one-product'] }]) {
+    input.entitlementPolicy = { ...input.entitlementPolicy, plans: [limited] };
+    productIds = ['222'];
+    assert.equal(await opens(), 'ENTITLEMENT_DENIED');
+    productIds = ['111'];
+    assert.equal(await opens(), 'opens');
+  }
+  // Only plans without a number, and no insignia-pro: opening the Designer asks Shopify nothing about the plan.
+  input.entitlementPolicy = { ...input.entitlementPolicy, plans: [plan('three')] };
+  subscription = null;
+  assert.equal(await opens(), 'opens');
 });

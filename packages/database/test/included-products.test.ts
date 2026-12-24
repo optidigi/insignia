@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { type Kysely, sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { type Database, withTransaction } from '../src/client/database.js';
@@ -254,17 +255,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     const two = take(scope, 2, '73').finally(() => {
       settled = true;
     });
-    // PostgreSQL itself says that the second connection waits for the first.
-    await expect
-      .poll(
-        async () =>
-          (
-            await sql<{ waiting: number }>`SELECT count(*)::int AS waiting FROM pg_stat_activity
-              WHERE datname=current_database() AND cardinality(pg_blocking_pids(pid))>0`.execute(database)
-          ).rows[0]?.waiting,
-        { timeout: 5000 },
-      )
-      .toBe(1);
+    await othersWait(1);
     expect(settled).toBe(false);
     release();
     await one;
@@ -279,11 +270,104 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     }
   });
 
-  test('two first reads of a new plan store one choice', async () => {
+  /** Until PostgreSQL itself says that this many connections wait for another one. */
+  const othersWait = (count: number) =>
+    expect
+      .poll(
+        async () =>
+          (
+            await sql<{ waiting: number }>`SELECT count(*)::int AS waiting FROM pg_stat_activity
+              WHERE datname=current_database() AND cardinality(pg_blocking_pids(pid))>0`.execute(database)
+          ).rows[0]?.waiting,
+        { timeout: 3000 },
+      )
+      .toBe(count);
+  /** Runs `work` in a transaction that has the shop's lock, and keeps it open until `waiting` others wait for it. */
+  async function whileLocked(
+    scope: Scope,
+    waiting: number,
+    others: () => Promise<unknown>[],
+    work: (tx: Parameters<Parameters<typeof core.transactions.run>[0]>[0]) => Promise<void> = async () => {},
+  ) {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let begun = () => {};
+    const working = new Promise<void>((resolve) => {
+      begun = resolve;
+    });
+    const holder = core.transactions.run(async (tx) => {
+      await core.tenants.lockActiveAuthorizationScope(tx, scope);
+      await work(tx);
+      begun();
+      await held;
+    });
+    await Promise.race([working, holder]);
+    const started = others();
+    try {
+      await othersWait(waiting);
+    } finally {
+      release();
+      await Promise.allSettled([holder, ...started]);
+    }
+    await holder;
+    return Promise.all(started);
+  }
+
+  test('two first reads at the same moment store one choice', async () => {
     const scope = await shop();
     await publish(scope, numbers(30));
-    const answers = await Promise.all(Array.from({ length: 6 }, () => included(scope, 3)));
-    for (const answer of answers) expect(answer).toEqual(answers[0]);
+    // Both see that a choice is due and wait for the shop's lock. The best seller changes between the two, so a choice
+    // made before the lock would differ.
+    const [one, two] = await whileLocked(scope, 2, () => [
+      included(scope, 3),
+      othersWait(1).then(async () => {
+        await sell(scope, { product: '1030' });
+        return included(scope, 3);
+      }),
+    ]);
+    expect(one).toEqual(['1030', '1001', '1002']);
+    expect(two).toEqual(one);
+    expect(await included(scope, 3)).toEqual(one);
+  });
+
+  test('a first read during a publish keeps the place that the publish took', async () => {
+    const scope = await shop();
+    await publish(scope, ['75', '76']);
+    const [read] = await whileLocked(
+      scope,
+      1,
+      () => [included(scope, 3)],
+      async (tx) => {
+        expect(await core.includedProducts.take(tx, scope, 3, '77')).toBe('included');
+      },
+    );
+    expect(read).toEqual(['75', '76', '77']);
+    expect(await take(scope, 3, '78')).toBe('full');
+  });
+
+  test('a choice from before a reinstall does not count', async () => {
+    const reinstalled = async (scope: Scope) => {
+      await sql`INSERT INTO installation_generations(shop_id,generation) VALUES(${scope.shopId},2)`.execute(database);
+      await sql`UPDATE shops SET current_generation=2 WHERE shop_id=${scope.shopId}`.execute(database);
+      return { ...scope, installationGeneration: '2' };
+    };
+    const nothing = { productIds: [], deletedIds: [], chosen: false };
+    // Stored by an image from before this migration: only free_product_id.
+    const older = await shop();
+    await olderImageChooses(older, '96');
+    expect(await included(older, 1)).toEqual(['96']);
+    expect(await core.includedProducts.read(await reinstalled(older), 1)).toEqual(nothing);
+    // Stored here: included_products. For more than one place it is the only column.
+    const scope = await shop();
+    await choose(scope, 3, ['97', '98', '99']);
+    const next = await reinstalled(scope);
+    expect(await core.includedProducts.read(next, 3)).toEqual(nothing);
+    // A choice in the new installation removes the earlier ones.
+    expect(await take(next, 1, '98')).toBe('included');
+    expect(await core.includedProducts.read(next, 3)).toEqual(nothing);
+    expect(await included(next, 1)).toEqual(['98']);
   });
 
   test('an older image beside this one, or after a rollback, sells the same one product', async () => {
@@ -306,6 +390,43 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     await publish(before, ['91', '92']);
     await olderImageChooses(before, '92');
     expect(await included(before, 1)).toEqual(['92']);
+  });
+
+  test('the migration rolls back only without choices for other numbers, keeps the Free product, and applies again', async () => {
+    const scope = await shop();
+    await choose(scope, 1, ['85']);
+    await choose(scope, 3, ['85', '86']);
+    const [up, down] = (
+      await readFile(new URL('../migrations/20261224000100_included_products.sql', import.meta.url), 'utf8')
+    ).split('-- migrate:down');
+    const rollback = new Error('rollback');
+    await expect(
+      database.transaction().execute(async (tx) => {
+        await sql`SAVEPOINT refused`.execute(tx);
+        await expect(sql.raw(down ?? '').execute(tx)).rejects.toThrow(
+          'Retain included product selections during rollback',
+        );
+        await sql`ROLLBACK TO SAVEPOINT refused`.execute(tx);
+        await sql`UPDATE merchant_preferences SET included_products=CASE WHEN included_products ? '1'
+          THEN jsonb_build_object('1',included_products->'1') ELSE '{}'::jsonb END`.execute(tx);
+        await sql.raw(down ?? '').execute(tx);
+        const row = async () =>
+          (
+            await sql<
+              Record<string, unknown>
+            >`SELECT * FROM merchant_preferences WHERE shop_id=${scope.shopId}`.execute(tx)
+          ).rows[0];
+        expect(await row()).toMatchObject({ free_product_id: '85', free_product_generation: '1' });
+        expect(await row()).not.toHaveProperty('included_products');
+        await sql.raw(up ?? '').execute(tx);
+        expect(await row()).toMatchObject({
+          free_product_id: '85',
+          included_products: {},
+          included_products_generation: null,
+        });
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
   });
 
   test('an ended installation includes nothing', async () => {
