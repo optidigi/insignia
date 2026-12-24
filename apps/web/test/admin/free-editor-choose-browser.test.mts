@@ -101,6 +101,33 @@ test('Free: a published product shows the notice while a product marked deleted 
   assert.equal(await dialog(f.page).getByText('still has customization on', { exact: false }).count(), 0);
 });
 
+test('Free: what another tab saved does not replace the product behind the open question', {
+  timeout: 45000,
+}, async (t) => {
+  const { f } = await openPublished(t, () => freePlan({ freeProductId: '945', freeProductDeleted: true }));
+  await chooseButton(f.page).click();
+  await dialog(f.page).getByRole('button', { name: 'Use this product', exact: true }).waitFor();
+  const newer = structuredClone(draft);
+  const placement = newer.selectedSetup?.product.views[0]?.placements[0];
+  assert.ok(placement);
+  placement.name = 'Other tab';
+  await f.page.route('**/api/admin/products/111/config', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ json: { ...selectedConfigView(newer, '2', true, 'ACTIVE', setup) } })
+      : route.fallback(),
+  );
+  const look = () => f.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const warning = f.page.locator('s-banner').filter({ hasText: 'This draft was saved elsewhere' });
+  const name = f.page.getByRole('textbox', { name: /^Placement name/, includeHidden: true });
+  await look();
+  await warning.waitFor();
+  assert.notEqual(await name.inputValue(), 'Other tab');
+  await dialog(f.page).getByRole('button', { name: 'Cancel', exact: true }).click();
+  await look();
+  await warning.waitFor({ state: 'detached' });
+  assert.equal(await name.inputValue(), 'Other tab');
+});
+
 // Staging (insignia-s3-edit-1222, 23 December): after another product was chosen, this editor only said "Published".
 test('Free: a published product shows the notice while a live product holds Free, and can take Free back', {
   timeout: 30000,
