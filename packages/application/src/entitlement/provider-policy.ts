@@ -139,7 +139,15 @@ export function validEntitlementPolicy(config: EntitlementPolicyConfig): boolean
 export function projectEntitlement(
   snapshot: ProviderSubscriptionSnapshot | null,
   config: EntitlementPolicyConfig,
-  context: { appId: string; shopId: string; tenantShopId: string; installationGeneration: string; now: Date },
+  context: {
+    appId: string;
+    shopId: string;
+    tenantShopId: string;
+    installationGeneration: string;
+    now: Date;
+    /** #1305: a shopper check may accept an older answer than the policy's maxAgeMs; the paid period still counts. */
+    maxAgeMs?: number;
+  },
 ): EntitlementProjection {
   if (!validEntitlementPolicy(config)) throw new Error('Invalid entitlement policy configuration');
   if (
@@ -156,7 +164,7 @@ export function projectEntitlement(
       ? 'missing'
       : Number.isFinite(age) &&
           age >= 0 &&
-          age <= config.maxAgeMs &&
+          age <= (context.maxAgeMs ?? config.maxAgeMs) &&
           snapshot.schemaVersion === 'm4-active-subscription-v1' &&
           // Partner API snapshots stay on 2026-07 while Admin requests use 2026-10 (spec §6.10).
           snapshot.sourceApiVersion === '2026-07' &&

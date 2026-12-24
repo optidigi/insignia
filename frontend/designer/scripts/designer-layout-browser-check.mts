@@ -177,3 +177,53 @@ test('the artwork thumbnail stays inside its box, whatever the shape of the imag
     await page.close();
   }
 });
+
+test('Review shows an ordered colour on its printed side, and each ordered colour can be pressed (#1297)', async () => {
+  for (const [query, width] of [
+    ['', 1280],
+    ['palette=named', 320],
+  ] as const) {
+    const page = await open(query, { width, height: 640 });
+    page.setDefaultTimeout(10_000);
+    try {
+      const picture = page.locator('.preview-panel').getByRole('img', { name: /Fixture product/ });
+      const alt = async () => (await picture.getAttribute('aria-label')) ?? picture.getAttribute('alt');
+      const order = async (color: string, quantity: string) => {
+        await toQuantities(page);
+        await page.locator(`#quantity-${color}-small`).fill(quantity);
+        await page.locator('.steps button').nth(0).click();
+      };
+      const names = page.locator('.review-option-name');
+      const buttons = page.locator('.review-items button');
+      await order('white', '4');
+      if (width < 780) {
+        await page.locator('.mobile-color-trigger').click();
+        await page.locator('.color-option').nth(1).click();
+      } else await page.locator('.color-section .swatches button').nth(1).click();
+      if (width < 780) await page.locator('.view-select select').selectOption('back');
+      else await page.locator('.view-tabs button').nth(1).click();
+      assert.match(String(await alt()), /Midnight navy.*Back/);
+      await page.locator('.steps button').nth(2).click();
+      await page.locator('.app[data-step="2"]').waitFor();
+      assert.match(String(await alt()), /Warm white.*Front/);
+      assert.deepEqual([await names.count(), await buttons.count()], [1, 0], 'one ordered colour is plain text');
+
+      await page.locator('.steps button').nth(0).click();
+      await order('navy', '2');
+      await page.locator('.steps button').nth(2).click();
+      const total = await page.locator('.panel-footer').innerText();
+      const pressed = () => buttons.evaluateAll((all) => all.map((button) => button.getAttribute('aria-pressed')));
+      assert.deepEqual(await pressed(), ['false', 'true']);
+      await buttons.first().focus();
+      await page.keyboard.press('Enter');
+      await page.locator('.review-items li:first-child [aria-pressed="true"]:focus').waitFor();
+      assert.deepEqual(await pressed(), ['true', 'false']);
+      assert.match(String(await alt()), /Warm white/);
+      assert.equal(await page.locator('.panel-footer').innerText(), total);
+      const box = await buttons.first().boundingBox();
+      assert.ok(box && box.height >= (width < 780 ? 44 : 36) && box.x + box.width <= width, JSON.stringify(box));
+    } finally {
+      await page.close();
+    }
+  }
+});

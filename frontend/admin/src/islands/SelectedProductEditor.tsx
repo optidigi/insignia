@@ -205,6 +205,7 @@ export interface ProductEditorAdapter {
   saveIssues?(product: PlacementProduct): PlacementPublicationIssue[];
   publication: PlacementPublicationState | null;
   settled?: PlacementProduct;
+  editor?: { current: ProductEditorHandle | null };
   revision(): number;
   /** A write whose outcome is unknown. */
   pending(): boolean;
@@ -244,6 +245,15 @@ export interface ProductEditorAdapter {
     editedCells: { sizeId: string; methodId: string }[],
   ): void;
   priceEdited?(placementId: string, sizeId: string, methodId: string, amount: string): void;
+}
+
+/** `unsaved`: something here is unsaved or open. `later`: only for the moment, as during a drag or a write. */
+export type NotReplaceable = 'unsaved' | 'later';
+/** Lets the host replace the shown draft with a newer one that another tab saved. */
+export interface ProductEditorHandle {
+  /** Null when nothing here would be lost. */
+  notReplaceable(): NotReplaceable | null;
+  replace(product: PlacementProduct): void;
 }
 
 type PlacementOutlineItem = Extract<OutlineItem, { kind: 'placement' }>;
@@ -302,8 +312,10 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     changeDraft({ type: 'adopted', confirmed: snapshot(settled) });
     shownPositions.current.clear();
   }
+  /** The settled draft that `replace` already showed: a later edit must stay. */
+  const replacedWith = useRef<PlacementProduct | null>(null);
   useEffect(() => {
-    if (!adapter.settled) return;
+    if (!adapter.settled || adapter.settled === replacedWith.current) return;
     if (!writeBusyRef.current && !adapter.pending()) {
       adoptSettled(adapter.settled);
       return;
@@ -855,6 +867,20 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   );
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
+  /** A pointer is down, so something may be dragged; the draft hears of it on release. */
+  const pressed = useRef(false);
+  useEffect(() => {
+    const track = (event: Event) => {
+      // A press also takes the focus from a field; only the window's own blur ends a drag without a release.
+      if (event.type === 'blur' && event.target !== window) return;
+      pressed.current = event.type === 'pointerdown';
+    };
+    const types = ['pointerdown', 'pointerup', 'pointercancel', 'blur'];
+    for (const type of types) window.addEventListener(type, track, true);
+    return () => {
+      for (const type of types) window.removeEventListener(type, track, true);
+    };
+  }, []);
   const outlineSearch = outlineQuery.trim().toLocaleLowerCase(formatLocale);
   const returnTo = productsReturnPath(new URLSearchParams(location.search).get('returnTo'));
   const movementNeedsReview = !!(
@@ -880,6 +906,11 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       ...(adapter.publicationIssues?.(candidate) ?? []),
     ];
   }
+  const placementCount = (value: number) =>
+    translateUi('editor:placementWorkflowPreview.placementCount', {
+      count: value,
+      formattedCount: new Intl.NumberFormat(formatLocale).format(value),
+    });
   const issues = publicationIssues(product);
   const issuesInOutline = outlineIssues(product, issues, adapter.liveViewIds);
   /** Part of the row's own text, so it is read out with its name. The icon only marks what no longer works. */
@@ -1854,6 +1885,47 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     return reason ? placementIssueProblem(reason, translateUi) : undefined;
   };
   const previewSize = placement?.sizes.find((size) => size.id === previewSizeId) ?? placement?.sizes[0];
+  /** Selects this view and placement of a product that replaces the shown one, or the first when they are gone. */
+  function selectIn(next: PlacementProduct, wantedView: string, wantedPlacement: string | null) {
+    const nextView = next.views.find((item) => item.id === wantedView) ?? next.views[0];
+    setViewId(nextView?.id ?? '');
+    setSelectedId(
+      wantedPlacement === null || nextView?.placements.some((item) => item.id === wantedPlacement)
+        ? wantedPlacement
+        : (nextView?.placements[0]?.id ?? null),
+    );
+    if (nextView) setExpandedViews((current) => (current.includes(nextView.id) ? current : [...current, nextView.id]));
+  }
+  if (adapter.editor)
+    adapter.editor.current = {
+      notReplaceable: () => {
+        if (writeBusyRef.current || pressed.current) return 'later';
+        const { current, saved } = latestDraft();
+        return dirty ||
+          !placementDraftEqual(current, saved) ||
+          addingView ||
+          removingSetup ||
+          dialog.kind !== 'closed' ||
+          !['idle', 'size-preview'].includes(workspaceMode.kind) ||
+          main.current?.querySelector('[data-unapplied-choice]')
+          ? 'unsaved'
+          : null;
+      },
+      replace: (next) => {
+        replacedWith.current = next;
+        endUndoStep();
+        // As after a reload: Undo must not bring back the version that the other tab replaced.
+        changeDraft({ type: 'saved', saved: snapshot(next) });
+        changeDraft({ type: 'discarded' });
+        invalidatePhotoPickerContext();
+        shownPositions.current.clear();
+        setErrors({});
+        setNotice(null);
+        const shown = next.views.find((item) => item.id === viewId);
+        if (!shown || (selectedId !== null && !shown.placements.some((item) => item.id === selectedId)))
+          selectIn(next, viewId, selectedId);
+      },
+    };
   function restoreHistory(direction: 'undo' | 'redo') {
     if (adapter.readOnly || movementEditing || calibrationEditing || writeBusyRef.current || locked()) return;
     endUndoStep();
@@ -1881,14 +1953,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           ? selection.appearanceKey
           : (restoredGroups[0]?.key ?? null),
     );
-    const nextView = restored.product.views.find((item) => item.id === selection.viewId) ?? restored.product.views[0];
-    setViewId(nextView?.id ?? '');
-    setSelectedId(
-      selection.selectedId === null || nextView?.placements.some((item) => item.id === selection.selectedId)
-        ? selection.selectedId
-        : (nextView?.placements[0]?.id ?? null),
-    );
-    if (nextView) setExpandedViews((current) => (current.includes(nextView.id) ? current : [...current, nextView.id]));
+    selectIn(restored.product, selection.viewId, selection.selectedId);
     dispatchWorkspace({ type: 'mode-canceled' });
     setErrors({});
     setInteractionRevision((current) => current + 1);
@@ -2267,10 +2332,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                     count: product.views.length,
                     formattedCount: new Intl.NumberFormat(formatLocale).format(product.views.length),
                   }),
-                  placements: translateUi('editor:placementWorkflowPreview.placementCount', {
-                    count,
-                    formattedCount: new Intl.NumberFormat(formatLocale).format(count),
-                  }),
+                  placements: placementCount(count),
                 })}
               </span>
               {hiddenInShopify && (
@@ -2377,10 +2439,10 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                         text={item.name || translateUi('editor:placementWorkflowPreview.unnamedView')}
                       />
                       <span class="placement-count">
-                        {translateUi('editor:placementWorkflowPreview.placementCount', {
-                          count: item.placements.length,
-                          formattedCount: new Intl.NumberFormat(formatLocale).format(item.placements.length),
-                        })}
+                        <s-text color="subdued" accessibilityVisibility="hidden">
+                          {new Intl.NumberFormat(formatLocale).format(item.placements.length)}
+                        </s-text>
+                        <s-text accessibilityVisibility="exclusive">{placementCount(item.placements.length)}</s-text>
                       </span>
                       {outlineIssueLine(item.id)}
                     </button>

@@ -24,6 +24,7 @@ import { onRequest } from '../src/middleware.ts';
 import { handleBuyerRequest } from '../src/server/buyer/http.ts';
 import { createProductionBuyerServices, type ProductionBuyerInputs } from '../src/server/buyer/production.ts';
 import { runSigningFence } from '../src/server/buyer/signing-fence.ts';
+import { createSubscriptionCache } from '../src/server/buyer/subscription-cache.ts';
 import { createQuoteAuthorityPorts } from '../src/server/quote-composition.ts';
 import { fixtureTransaction } from './admin/support/fixtures.mts';
 import { coreFixture, effectiveRevision, type MutableCore, record, required, text } from './http-fixtures.mts';
@@ -311,7 +312,8 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
         sourceApiVersion: '2026-07',
         appId: `gid://shopify/App/${appId}`,
         shopId: shopGid,
-        observedAt: now.toISOString(),
+        // #1305: the EUR store proposes, accepts and renews on an answer of 23 hours old.
+        observedAt: new Date(+now - (eur ? 23 * 3_600_000 : 0)).toISOString(),
         active: true,
         billingPeriod: 'EVERY_30_DAYS',
         cancelAtEndOfCycle: false,
@@ -2451,6 +2453,7 @@ test('#1332: the Designer and the price check ask for the same included products
     maxAgeMs: 300000,
     plans: [plan('insignia-pro'), plan('three', 3)],
   };
+  let observedAt = now;
   let subscription: { handle: string; active: boolean } | null = null;
   input.readSubscription = async () => {
     if (!subscription) throw new Error('provider unavailable');
@@ -2459,7 +2462,7 @@ test('#1332: the Designer and the price check ask for the same included products
       sourceApiVersion: '2026-07',
       appId: 'gid://shopify/App/7',
       shopId: 'gid://shopify/Shop/9',
-      observedAt: now.toISOString(),
+      observedAt: observedAt.toISOString(),
       active: subscription.active,
       billingPeriod: 'EVERY_30_DAYS',
       cancelAtEndOfCycle: false,
@@ -2542,6 +2545,22 @@ test('#1332: the Designer and the price check ask for the same included products
     productIds = ['111'];
     assert.equal(await opens(), 'opens');
   }
+  // When Shopify gives no answer, the last good one (#1305) keeps the plan's number: the same products, not all or none.
+  input.entitlementPolicy = { ...input.entitlementPolicy, plans: [plan('insignia-pro'), plan('three', 3)] };
+  const answered = input.readSubscription;
+  observedAt = new Date(+now - 23 * 3600000);
+  input.readSubscription = createSubscriptionCache(answered, input.entitlementPolicy.maxAgeMs, () => +now);
+  assert.equal(await opens(), 'opens');
+  subscription = null;
+  for (const [products, outcome] of [
+    [['111', '222'], 'opens'],
+    [['222', '333'], 'ENTITLEMENT_DENIED'],
+  ] as const) {
+    productIds = [...products];
+    assert.equal(await opens(), outcome);
+    assert.deepEqual(await price(), productIds);
+  }
+  input.readSubscription = answered;
   // Only plans without a number, and no insignia-pro: opening the Designer asks Shopify nothing about the plan.
   input.entitlementPolicy = { ...input.entitlementPolicy, plans: [plan('three')] };
   subscription = null;

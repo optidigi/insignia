@@ -125,6 +125,32 @@ test('a choice made elsewhere replaces the notice when the editor is read again'
   await notice(page).waitFor();
 });
 
+test('what another tab saved does not replace the product behind the open window', { timeout: 45000 }, async (t) => {
+  const { page } = await open(t, { places: 1, plan: 'current', editor: 'published', chosen: ['1001'] });
+  await choose(page).click();
+  await row(page, 'Synthetic selected hoodie').waitFor();
+  const newer = structuredClone(draft);
+  const placement = newer.selectedSetup?.product.views[0]?.placements[0];
+  assert.ok(placement);
+  placement.name = 'Other tab';
+  await page.route('**/api/admin/products/111/config', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ json: selectedConfigView(newer, '2', true, 'ACTIVE', setup) })
+      : route.fallback(),
+  );
+  const look = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const warning = page.locator('s-banner').filter({ hasText: 'This draft was saved elsewhere' });
+  const name = page.getByRole('textbox', { name: /^Placement name/, includeHidden: true });
+  await look();
+  await warning.waitFor();
+  assert.notEqual(await name.inputValue(), 'Other tab');
+  await page.keyboard.press('Escape');
+  await page.locator('.choose-products').waitFor({ state: 'detached' });
+  await look();
+  await warning.waitFor({ state: 'detached' });
+  assert.equal(await name.inputValue(), 'Other tab');
+});
+
 test('a full plan is said in the publish dialog, which leads to the window with this product in it', {
   timeout: 40000,
 }, async (t) => {
