@@ -95,8 +95,7 @@ const publish = (places: number | null, productId: string, reads: Partial<Includ
     gone: () => assert.fail('no Shopify read'),
     ...reads,
   });
-const reason =
-  'Every customizable product the plan includes is in use. Choose which products to keep selling, or upgrade.';
+const reason = 'Product limit reached. Upgrade your plan to publish more.';
 const refused = { allowed: false, code: 'FREE_PRODUCT_TAKEN', reason };
 
 test('#1332: a plan with a number publishes that many products; one without a number reads nothing', async () => {

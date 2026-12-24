@@ -24,6 +24,7 @@ import {
   configRejectionTone,
   publicationDetailText,
 } from '../shared/config-rejection';
+import { planUsedText } from '../shared/plan-products.ts';
 import { productNumber } from '../shared/product-number.ts';
 import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
 import { showAfterDialog } from '../shared/scroll-in-page.ts';
@@ -626,12 +627,18 @@ function SelectedProductContainer({
     activeRevision: view ? (view.config?.publication.activeRevisionId ?? null) : undefined,
     billing,
   });
-  const planFullText = t('products:planProducts.full');
   /** Whether the last read of the product says the plan is full; undefined until it is read. */
   const readsPlanFull = eligibility && (eligibility.refusalCode ?? eligibility.code) === 'FREE_PRODUCT_TAKEN';
-  /** The same refusal, known before a publish: from the editor read, or from Billing while that read judged no
-   * publishable draft. */
-  const planFullAhead = !place.included && !eligibility?.allowed && (readsPlanFull === true || place.full);
+  /** The same refusal, known before a publish: from the editor read, or from Billing after a refused publish and while
+   * that read judged no publishable draft. */
+  const planFullAhead =
+    !place.included && (readsPlanFull === true || (place.full && (planFull || !eligibility?.allowed)));
+  useEffect(() => {
+    // The refused publish knew more than this page: read both again, so the next publish review says it beforehand.
+    if (!planFull) return;
+    billing.refresh();
+    requestStatusCheck((count) => count + 1);
+  }, [planFull]);
   const lastReadsPlanFull = useRef(readsPlanFull);
   useEffect(() => {
     // The choice or the plan changed, perhaps in another tab: the Billing read behind these notices is out of date.
@@ -829,14 +836,13 @@ function SelectedProductContainer({
           ...(planFullAhead
             ? {
                 planFull: {
-                  text: planFullText,
+                  places: place.places,
                   // The plan or the choice may have changed in another tab.
                   recheck: () => {
                     billing.refresh();
                     requestStatusCheck((count) => count + 1);
                   },
                   ...(canEdit.current && place.choose ? { choose: place.choose } : {}),
-                  ...(place.ownerOnly ? { ownerOnly: true } : {}),
                 },
               }
             : {}),
@@ -1254,16 +1260,12 @@ function SelectedProductContainer({
           tabIndex={-1}
           data-refusal-notice={planFull && refusalShown ? '' : undefined}
         >
-          <s-banner tone={planFull && rejected ? configRejectionTone(rejected) : 'warning'} data-plan-place="">
-            <s-paragraph>
-              {planFull ? planFullText : t('products:planProducts.outside')}
-              {place.ownerOnly && ` ${t('products:planProducts.ownerOnly')}`}
-            </s-paragraph>
-            {canEdit.current && place.choose && (
-              <s-button slot="secondary-actions" onClick={place.choose}>
-                {t('products:planProducts.choose')}
-              </s-button>
-            )}
+          <s-banner
+            tone={planFull && rejected ? configRejectionTone(rejected) : 'warning'}
+            heading={t('products:planProducts.fullHeading')}
+            data-plan-place=""
+          >
+            <s-paragraph>{planFull ? planUsedText(place.places, t) : t('products:planProducts.outside')}</s-paragraph>
             <s-button slot="secondary-actions" href="/admin/settings/billing">
               {t('products:planProducts.seePlans')}
             </s-button>

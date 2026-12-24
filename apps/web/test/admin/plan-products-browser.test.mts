@@ -5,7 +5,7 @@ import { assertAccessible } from './support/accessibility.mts';
 import { type PlanStore, planStore } from './support/plan-store.mts';
 import { fixture } from './support/selected-browser.mts';
 
-// #1332: which products stay for sale on a plan with a limit. Built pages with real Polaris and a synthetic store.
+// #1332: which products stay available on a plan with a limit. Built pages with real Polaris and a synthetic store.
 async function open(
   t: TestContext,
   store: PlanStore,
@@ -47,23 +47,25 @@ test('before a smaller plan starts, Products says what stops and when, and the o
     timeZone: 'America/Los_Angeles',
   });
   await message(page).waitFor();
-  assert.equal(await message(page).getAttribute('heading'), 'From January 14, customers can’t buy 57 of your products');
+  assert.equal(await message(page).getAttribute('heading'), 'Product limit drops to 3 on January 14');
   await message(page)
-    .getByText('Your new plan includes 3 customizable products. We selected your best sellers. You can change them.')
+    .getByText(
+      'Your new plan includes 3 of your 60 customizable products. Choose which ones stay available or upgrade your plan.',
+    )
     .waitFor();
-  assert.equal(await message(page).locator('s-button', { hasText: 'See plans' }).count(), 1);
-  assert.equal((await badge(page, 'Club hoodie').textContent())?.trim(), 'Stays for sale');
-  assert.equal((await badge(page, 'Classic cap').textContent())?.trim(), 'For sale until January 14');
+  assert.equal(await message(page).locator('s-button', { hasText: 'Upgrade plan' }).count(), 1);
+  assert.equal((await badge(page, 'Club hoodie').textContent())?.trim(), 'Stays available');
+  assert.equal((await badge(page, 'Classic cap').textContent())?.trim(), 'Available until January 14');
   await assertAccessible(page);
 
   await openChooser(page);
-  assert.equal(await chooser(page).getAttribute('heading'), 'Which products do you want to keep selling?');
+  assert.equal(await chooser(page).getAttribute('heading'), 'Choose products to keep available');
   assert.deepEqual(await page.locator('[data-tab]').allInnerTexts(), ['All 60', 'Selected 3']);
   assert.equal(await count(page).innerText(), '3 of 3 selected');
   assert.match(await row(page, 'Club hoodie').innerText(), /148 orders/);
   // One too many: Save waits, and the count says what to do.
   await row(page, 'Classic cap').getByRole('checkbox').click();
-  assert.equal(await count(page).innerText(), '4 of 3 selected\nDeselect 1 to save.');
+  assert.equal(await count(page).innerText(), '4 of 3 selected\nLimit exceeded. Deselect 1 product.');
   await save(page).and(page.locator(':disabled, [disabled]')).waitFor();
   await assertAccessible(page);
   await row(page, 'Enamel mug').getByRole('checkbox').click();
@@ -71,11 +73,15 @@ test('before a smaller plan starts, Products says what stops and when, and the o
   await save(page).click();
   await chooser(page).waitFor({ state: 'detached' });
   assert.deepEqual(state.saves, [{ places: 3, productIds: ['1001', '1003', '1004'], version: 'none' }]);
-  // The message stays until the plan starts, but nobody selected for the owner anymore.
-  await message(page).getByText('We selected your best sellers', { exact: false }).waitFor({ state: 'detached' });
-  await message(page).getByText('Your new plan includes 3 customizable products.', { exact: true }).waitFor();
-  await badge(page, 'Classic cap').and(page.getByText('Stays for sale')).waitFor();
-  assert.equal((await badge(page, 'Enamel mug').textContent())?.trim(), 'For sale until January 14');
+  // The message stays until the plan starts.
+  await message(page)
+    .getByText(
+      'Your new plan includes 3 of your 60 customizable products. Choose which ones stay available or upgrade your plan.',
+      { exact: true },
+    )
+    .waitFor();
+  await badge(page, 'Classic cap').and(page.getByText('Stays available')).waitFor();
+  assert.equal((await badge(page, 'Enamel mug').textContent())?.trim(), 'Available until January 14');
 });
 
 test('once the plan is in force the message has no date, and saving the best sellers as they are ends it', {
@@ -83,15 +89,22 @@ test('once the plan is in force the message has no date, and saving the best sel
 }, async (t) => {
   const { page, state } = await open(t, { published: 4, places: 3, plan: 'current' });
   await message(page).waitFor();
-  assert.equal(await message(page).getAttribute('heading'), 'Customers can’t buy 1 of your products');
-  await message(page).getByText('Your plan includes 3 customizable products.', { exact: false }).waitFor();
+  assert.equal(await message(page).getAttribute('heading'), 'Product limit exceeded');
+  await message(page)
+    .getByText(
+      'Your plan includes 3 of your 4 customizable products. Choose which ones stay available or upgrade your plan.',
+      {
+        exact: false,
+      },
+    )
+    .waitFor();
   assert.equal((await badge(page, 'Club hoodie').textContent())?.trim(), 'Published');
-  assert.equal((await badge(page, 'Classic cap').textContent())?.trim(), 'Not for sale');
+  assert.equal((await badge(page, 'Classic cap').textContent())?.trim(), 'Unavailable');
   await openChooser(page);
   await save(page).click();
   await message(page).waitFor({ state: 'detached' });
   assert.deepEqual(state.saves[0]?.productIds, ['1001', '1002', '1003']);
-  assert.equal((await badge(page, 'Classic cap').textContent())?.trim(), 'Not for sale', 'the badge still says it');
+  assert.equal((await badge(page, 'Classic cap').textContent())?.trim(), 'Unavailable', 'the badge still says it');
   // The same window later, from a selected product.
   await page.getByRole('checkbox', { name: 'Select Classic cap', exact: true }).check();
   await page
@@ -102,13 +115,15 @@ test('once the plan is in force the message has no date, and saving the best sel
   assert.equal(await count(page).innerText(), '3 of 3 selected');
 });
 
-test('without a plan the message offers a plan, and nothing is for sale', { timeout: 30000 }, async (t) => {
+test('without a plan the message offers a plan, and nothing is available', { timeout: 30000 }, async (t) => {
   const { page } = await open(t, { published: 60, places: 3, plan: 'none' });
   await message(page).waitFor();
-  assert.equal(await message(page).getAttribute('heading'), 'Customers can’t buy your 60 customizable products');
-  await message(page).getByText('You have no Insignia plan. Your setup is kept.', { exact: true }).waitFor();
+  assert.equal(await message(page).getAttribute('heading'), 'No active plan');
+  await message(page)
+    .getByText('Your 60 customizable products are unavailable to customers.', { exact: true })
+    .waitFor();
   assert.deepEqual(await message(page).locator('s-button').allInnerTexts(), ['Choose a plan']);
-  assert.equal((await badge(page, 'Club hoodie').textContent())?.trim(), 'Not for sale');
+  assert.equal((await badge(page, 'Club hoodie').textContent())?.trim(), 'Unavailable');
 });
 
 test('nothing is said when every product fits, or when Shopify did not answer', { timeout: 40000 }, async (t) => {
@@ -125,7 +140,7 @@ test('nothing is said when every product fits, or when Shopify did not answer', 
   await page.waitForTimeout(500);
   assert.equal(await message(page).count(), 0);
   assert.equal((await badge(page, 'Club hoodie').textContent())?.trim(), 'Published');
-  assert.equal(await page.getByText('Not for sale', { exact: true }).count(), 0);
+  assert.equal(await page.getByText('Unavailable', { exact: true }).count(), 0);
 });
 
 test('staff read that only the store owner can choose, without a button that does nothing', {
@@ -133,11 +148,9 @@ test('staff read that only the store owner can choose, without a button that doe
 }, async (t) => {
   const { page } = await open(t, { published: 60, places: 1, plan: 'coming', staff: true });
   await message(page)
-    .getByText(
-      'Your new plan includes 1 customizable product. We selected your best seller. Only the store owner can change it.',
-    )
+    .getByText('Your new plan includes 1 of your 60 customizable products. Only the store owner can choose products.')
     .waitFor();
-  assert.deepEqual(await message(page).locator('s-button').allInnerTexts(), ['See plans']);
+  assert.deepEqual(await message(page).locator('s-button').allInnerTexts(), ['Upgrade plan']);
   await page.getByRole('checkbox', { name: 'Select Classic cap', exact: true }).check();
   await page.getByText('1 selected', { exact: true }).waitFor();
   assert.equal(await page.getByText('Choose products', { exact: true }).count(), 0);
@@ -152,7 +165,6 @@ test('Home shows the same message and opens the same window', { timeout: 30000 }
   await save(page).click();
   await chooser(page).waitFor({ state: 'detached' });
   assert.deepEqual(state.saves[0]?.productIds, ['1001', '1002']);
-  await message(page).getByText('We selected your best sellers', { exact: false }).waitFor({ state: 'detached' });
 });
 
 test('800 products: search covers all of them, 50 at a time, and keeps the selection', {
@@ -174,7 +186,7 @@ test('800 products: search covers all of them, 50 at a time, and keeps the selec
   assert.equal(await rows(page).count(), 1);
   assert.equal(await tab(page, 'all').innerText(), 'All', 'a search has no total');
   await row(page, 'Team shirt 799').getByRole('checkbox').click();
-  assert.equal(await count(page).innerText(), '26 of 25 selected\nDeselect 1 to save.');
+  assert.equal(await count(page).innerText(), '26 of 25 selected\nLimit exceeded. Deselect 1 product.');
   await search(page).fill('no such product');
   await page.getByText('No products found', { exact: false }).waitFor();
   await search(page).fill('');
@@ -203,7 +215,7 @@ test('the keyboard chooses: search, tabs, a product, Save, and back to the butto
   await opener.focus();
   await page.keyboard.press('Enter');
   await rows(page).first().waitFor();
-  const dialog = page.getByRole('dialog', { name: 'Which products do you want to keep selling?', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Choose products to keep available', exact: true });
   const focused = page.locator(':focus-within');
   await dialog.and(focused).waitFor();
   await search(page).focus();
@@ -244,14 +256,12 @@ test('a choice saved in another tab is shown, not overwritten; a failed save kee
   state.refuse = { status: 503, json: { error: 'Unavailable' } };
   await row(page, 'Club hoodie').getByRole('checkbox').click();
   await save(page).click();
-  await page.getByText('Your selection could not be saved. Try again.', { exact: true }).waitFor();
+  await page.getByText('Unable to save your selection. Try again.', { exact: true }).waitFor();
   assert.equal(await count(page).innerText(), '2 of 3 selected');
   // Another tab chose the cap and the T-shirt while this window was open.
   state.chosen = ['1004', '1005'];
   await save(page).click();
-  await page
-    .getByText('The selection was changed in the meantime. Check it and save again.', { exact: true })
-    .waitFor();
+  await page.getByText('This selection was updated elsewhere. Review it and save again.', { exact: true }).waitFor();
   assert.deepEqual(state.chosen, ['1004', '1005']);
   assert.equal(await count(page).innerText(), '2 of 3 selected');
   await tab(page, 'selected').click();
@@ -273,9 +283,7 @@ test('the plan changes while the window is open: it goes on with the new number,
     state.refuse = { status: 409, json: { error: 'Changed' } };
     await save(page).click();
     await count(page).getByText('5 of 5 selected', { exact: true }).waitFor();
-    await page
-      .getByText('The selection was changed in the meantime. Check it and save again.', { exact: true })
-      .waitFor();
+    await page.getByText('This selection was updated elsewhere. Review it and save again.', { exact: true }).waitFor();
     await row(page, 'Club hoodie').getByRole('checkbox').click();
     // Then one without a limit: there is nothing left to choose or to say.
     state.store.places = 100;

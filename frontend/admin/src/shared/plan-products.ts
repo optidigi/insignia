@@ -1,3 +1,4 @@
+import type { AdminLocaleSnapshot } from '@insignia/ui-localization/admin';
 import type { BillingView } from './billing-view.js';
 import { productNumber } from './product-number.ts';
 
@@ -55,4 +56,11 @@ export function planStartDay(startsAt: string, view: PlanProductsView | null, lo
     month: 'long',
     timeZone: view?.includedProducts?.timeZone ?? 'UTC',
   }).format(new Date(startsAt));
+}
+
+/** Under "Product limit reached": every place is used. Without the number, only what to do. */
+export function planUsedText(places: number | undefined, t: AdminLocaleSnapshot['t']): string {
+  return places === undefined
+    ? t('products:planProducts.publishMore')
+    : t('products:planProducts.used', { count: places, used: String(places) });
 }

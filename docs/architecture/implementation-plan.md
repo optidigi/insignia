@@ -605,13 +605,14 @@ Home and Products show one message while a plan leaves published products out: b
 with that day in the store's time zone, until it starts; once it is in force, until the store owner has chosen,
 and again when a chosen product was marked deleted. Without a plan the message offers a plan instead. When
 everything fits, or Shopify didn't answer, nothing is shown. In the Products list a published product says "Stays
-for sale", "For sale until" that day, or "Not for sale". These read only what Insignia stored, never
+available", "Available until" that day, or "Unavailable". These read only what Insignia stored, never
 Shopify's catalog.
 
 There is one window to choose in, for every number of products: the published products, best sellers first,
 50 at a time, with a search over all of them. It opens from the message, from a selection on Products and
-from the editor: in the notice of a published product that the current plan leaves out, in the publish dialog when
-the plan is full, and at a refused publish. From the editor that product is in the list and selected. A saved
+from the publish dialog when the plan is full; there the editor's product is in the list and selected, also when
+it isn't published yet. The editor's notices, for a product the current plan leaves out and after a refused
+publish, only offer an upgrade. A saved
 choice holds the listed products only, so one whose customization was taken off gives up its place then. Only
 the store owner can choose; other staff read that. A save names the choice the window was opened with, so one
 made meanwhile, also by a publish, is never overwritten: the window then shows that one. Taking customization off the

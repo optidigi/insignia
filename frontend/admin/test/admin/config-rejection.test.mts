@@ -367,7 +367,7 @@ test('en: each refusal and publication state has its own merchant wording, and t
     'Publishing isn’t possible for this product right now. If it keeps happening, contact support at insignia@optidigi.nl.',
   );
   assert.equal(blocked(undefined), blocked('FROM_A_NEWER_SERVER'));
-  assert.match(blocked('FREE_PRODUCT_TAKEN') ?? '', /^Your plan has no room for another customizable product\./);
+  assert.match(blocked('FREE_PRODUCT_TAKEN') ?? '', /^Product limit reached\./);
   const detail = (state: PublicationState) => publicationDetailText(config(state, { allowed: true, reason: null }), t);
   assert.match(detail('FAILED') ?? '', /^This publish didn’t go through/);
   assert.match(detail('REMOTE_READY_ACTIVATION_PENDING') ?? '', /^This publish has reached Shopify/);

@@ -4,6 +4,7 @@ import Dialog from '../methods/method-dialog.tsx';
 import { defaultNamesIn } from '../placement/placement-workflow-model.mts';
 import type { PlacementDialogState } from '../placement/placement-workflow-state.mts';
 import { useAdminLocale } from '../shared/admin-i18n.js';
+import { planUsedText } from '../shared/plan-products.ts';
 import type { ProductEditorAdapter } from './SelectedProductEditor.tsx';
 import { publicationIssueAction, publicationIssueText } from './selected-product-notices.ts';
 import type { PlacementPublicationIssue } from './selected-product-publication.ts';
@@ -145,14 +146,14 @@ export default function ProductPublishDialog({
               </s-banner>
             )}
             {planFull ? (
-              <s-banner tone="warning" data-plan-full="">
-                <s-stack gap="small-200">
-                  <s-paragraph>
-                    {planFull.text}
-                    {planFull.ownerOnly && ` ${translateUi('products:planProducts.ownerOnly')}`}
-                  </s-paragraph>
+              <s-banner tone="warning" heading={translateUi('products:planProducts.fullHeading')} data-plan-full="">
+                <s-stack gap="base">
+                  <s-paragraph>{planUsedText(planFull.places, translateUi)}</s-paragraph>
                   {/* Not the banner's action slot: that row does not wrap on a phone. */}
                   <s-stack direction="inline" gap="small-200">
+                    <s-button variant="primary" href="/admin/settings/billing">
+                      {translateUi('products:planProducts.seePlans')}
+                    </s-button>
                     {planFull.choose && (
                       <s-button
                         onClick={(event) => {
@@ -163,7 +164,6 @@ export default function ProductPublishDialog({
                         {translateUi('products:planProducts.choose')}
                       </s-button>
                     )}
-                    <s-button href="/admin/settings/billing">{translateUi('products:planProducts.seePlans')}</s-button>
                   </s-stack>
                 </s-stack>
               </s-banner>

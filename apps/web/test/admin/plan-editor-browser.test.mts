@@ -5,12 +5,12 @@ import { type PlanStore, planStore } from './support/plan-store.mts';
 import { draft, editName, fixture, selectedConfigView, setup, storedIntent } from './support/selected-browser.mts';
 
 // #1332: the editor of a product that a plan with a limit leaves out, or that finds no free place when it is published.
-const full =
-  'Your plan has no room for another customizable product. To publish this one, choose which products you want to keep selling, or get a bigger plan.';
-const outside =
-  'Your plan doesn’t include this product, so customers can’t buy it. To sell it, choose your products again or get a bigger plan.';
-const live = 'Your plan now includes this product. Customers can customize it.';
-const ready = 'Your plan now includes this product. You can publish it.';
+const reached = 'Product limit reached';
+const used = (places: number) =>
+  `${places} of ${places} customizable products used. Upgrade your plan to publish more.`;
+const outside = 'This product is unavailable to customers. Upgrade your plan to make it available.';
+const live = 'This product is now included in your plan and available to customers.';
+const ready = 'This product is now included in your plan. You can publish it.';
 
 /** Product 111 as the store's plan sees it. `knows`: the read of the product says so when the plan is full.
  * `version`: '0' for a setup that is complete in the editor and was never saved. */
@@ -55,7 +55,6 @@ async function open(
   return { f, page: f.page, state, server };
 }
 const notice = (page: Page) => page.locator('[data-plan-place]');
-const choose = (page: Page) => notice(page).getByRole('button', { name: 'Choose products', exact: true });
 const row = (page: Page, title: string) => page.locator('.choose-products__row').filter({ hasText: title });
 const count = (page: Page) => page.locator('.choose-products__count');
 const save = (page: Page) =>
@@ -75,7 +74,7 @@ async function settled(page: Page, state: { billingReads: number }) {
   await page.waitForTimeout(400);
 }
 
-test('a published product the plan leaves out says so, and the owner makes room for it', {
+test('a published product the plan leaves out says so, and Products is where the owner makes room for it', {
   timeout: 40000,
 }, async (t) => {
   const { page, state } = await open(t, {
@@ -85,16 +84,22 @@ test('a published product the plan leaves out says so, and the owner makes room 
     chosen: ['1001', '1002', '1003'],
   });
   await notice(page).getByText(outside, { exact: true }).waitFor();
-  assert.equal(await notice(page).locator('s-button', { hasText: 'See plans' }).count(), 1);
-  await choose(page).click();
-  // This product comes selected, so one of the others has to go.
-  await row(page, 'Synthetic selected hoodie').waitFor();
-  assert.equal(await count(page).innerText(), '4 of 3 selected\nDeselect 1 to save.');
+  assert.equal(await notice(page).getAttribute('heading'), reached);
+  assert.deepEqual(await notice(page).locator('s-button').allInnerTexts(), ['Upgrade plan']);
+  // The choice was made, so Products has no message anymore; selecting a product still offers the window.
+  await page.goto(new URL('/admin/products', page.url()).href);
+  await page.getByRole('checkbox', { name: 'Select Synthetic selected hoodie', exact: true }).check();
+  assert.equal(await page.locator('[data-plan-products]').count(), 0);
+  await page
+    .locator('.resource-selection-desktop')
+    .getByRole('button', { name: 'Choose products', exact: true })
+    .click();
+  await row(page, 'Synthetic selected hoodie').getByRole('checkbox').click();
+  assert.equal(await count(page).innerText(), '4 of 3 selected\nLimit exceeded. Deselect 1 product.');
   await row(page, 'Enamel mug').getByRole('checkbox').click();
   await save(page).click();
-  await focusedText(page, live);
+  await page.locator('.choose-products').waitFor({ state: 'detached' });
   assert.deepEqual(state.chosen, ['1001', '1003', '111']);
-  await notice(page).waitFor({ state: 'detached' });
 });
 
 test('a product that keeps its place shows nothing, now or when a smaller plan is coming', {
@@ -112,10 +117,12 @@ test('a product that keeps its place shows nothing, now or when a smaller plan i
   assert.equal(await notice(page).count(), 0);
 });
 
-test('staff read that only the store owner can choose', { timeout: 30000 }, async (t) => {
-  const { page } = await open(t, { places: 3, plan: 'current', editor: 'published', staff: true });
-  await notice(page).getByText(`${outside} Only the store owner can choose products.`, { exact: true }).waitFor();
-  assert.equal(await choose(page).count(), 0);
+test('staff who try to publish on a full plan can only upgrade', { timeout: 30000 }, async (t) => {
+  const { page, state } = await open(t, { places: 3, plan: 'current', editor: 'draft', staff: true });
+  await settled(page, state);
+  await openReview(page);
+  await page.locator('[data-plan-full]').getByText(used(3), { exact: true }).waitFor();
+  assert.deepEqual(await page.locator('[data-plan-full] s-button').allInnerTexts(), ['Upgrade plan']);
 });
 
 test('a choice made elsewhere replaces the notice when the editor is read again', { timeout: 30000 }, async (t) => {
@@ -132,7 +139,8 @@ test('a choice made elsewhere replaces the notice when the editor is read again'
 
 test('what another tab saved does not replace the product behind the open window', { timeout: 45000 }, async (t) => {
   const { page } = await open(t, { places: 1, plan: 'current', editor: 'published', chosen: ['1001'] });
-  await choose(page).click();
+  await openReview(page);
+  await page.locator('[data-plan-full]').getByRole('button', { name: 'Choose products', exact: true }).click();
   await row(page, 'Synthetic selected hoodie').waitFor();
   const newer = structuredClone(draft);
   const placement = newer.selectedSetup?.product.views[0]?.placements[0];
@@ -164,7 +172,12 @@ test('a full plan is said in the publish dialog, which leads to the window with 
   assert.equal(await notice(page).count(), 0, 'nothing before the merchant publishes');
   await openReview(page);
   const review = page.locator('s-modal').filter({ has: page.locator('[data-plan-full]') });
-  await review.getByText(full, { exact: true }).waitFor();
+  await review.getByText(used(3), { exact: true }).waitFor();
+  assert.equal(await page.locator('[data-plan-full]').getAttribute('heading'), reached);
+  assert.deepEqual(await page.locator('[data-plan-full] s-button').allInnerTexts(), [
+    'Upgrade plan',
+    'Choose products',
+  ]);
   assert.equal(await review.getByRole('button', { name: 'Publish', exact: true, disabled: true }).count(), 1);
   await review.getByRole('button', { name: 'Choose products', exact: true }).click();
   await row(page, 'Synthetic selected hoodie').waitFor();
@@ -183,6 +196,25 @@ test('a full plan is said in the publish dialog, which leads to the window with 
     .getByRole('button', { name: 'Publish', exact: true, disabled: false });
   await publish.waitFor();
   assert.equal(await page.locator('[data-plan-full]').count(), 0);
+});
+
+test('a published product that is left out can also be chosen when it is published again', {
+  timeout: 40000,
+}, async (t) => {
+  const { page, state } = await open(t, {
+    places: 1,
+    plan: 'current',
+    editor: 'published',
+    chosen: ['1001'],
+  });
+  await notice(page).waitFor();
+  await openReview(page);
+  await page.locator('[data-plan-full]').getByRole('button', { name: 'Choose products', exact: true }).click();
+  await row(page, 'Club hoodie').getByRole('checkbox').click();
+  await save(page).click();
+  await focusedText(page, live);
+  assert.deepEqual(state.chosen, ['111']);
+  await notice(page).waitFor({ state: 'detached' });
 });
 
 test('a new product is saved before it can be chosen for a full plan', { timeout: 40000 }, async (t) => {
@@ -204,7 +236,7 @@ test('a new product is saved before it can be chosen for a full plan', { timeout
   assert.deepEqual(state.chosen, ['111', '1001', '1002']);
 });
 
-test('a publish refused because the plan is full shows the refusal with its ways out, also when it cannot be reconciled', {
+test('a publish refused because the plan is full says so, and the next publish review offers to choose, also when it cannot be reconciled', {
   timeout: 40000,
 }, async (t) => {
   // The plan filled up after the page was read, so only the publish itself finds out.
@@ -230,11 +262,14 @@ test('a publish refused because the plan is full shows the refusal with its ways
   await openReview(page);
   const review = page.locator('s-modal').filter({ hasText: 'Publish setup' });
   await review.getByRole('button', { name: 'Publish', exact: true }).click();
-  await notice(page).getByText(full, { exact: true }).waitFor();
+  await notice(page).getByText(used(4), { exact: true }).waitFor();
+  assert.equal(await notice(page).getAttribute('heading'), reached);
+  assert.deepEqual(await notice(page).locator('s-button').allInnerTexts(), ['Upgrade plan']);
   await review.waitFor({ state: 'hidden' });
   assert.equal(await notice(page).getAttribute('tone'), 'critical');
   assert.equal(await page.getByRole('button', { name: 'Retry', exact: true }).count(), 0);
   assert.equal(await storedIntent(page), null);
-  await choose(page).click();
+  await openReview(page);
+  await page.locator('[data-plan-full]').getByRole('button', { name: 'Choose products', exact: true }).click();
   await row(page, 'Synthetic selected hoodie').waitFor();
 });

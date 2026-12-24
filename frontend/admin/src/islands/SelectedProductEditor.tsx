@@ -178,13 +178,12 @@ export interface ProductEditorAdapter {
   holdsPlace?: boolean;
   /** Every product the plan includes is in use, so publishing this one is refused. */
   planFull?: {
-    text: string;
+    /** How many products the plan includes; all are in use. Undefined while Billing isn't read. */
+    places: number | undefined;
     /** Reads the plan and the choice again. */
     recheck(): void;
     /** Opens the window for choosing products; absent when this merchant can't. */
     choose?(): void;
-    /** Only the store owner can choose. */
-    ownerOnly?: true;
   };
   /** Where this draft uses a photo that is gone from Shopify, if it does. */
   removedPhotoStep?(product: PlacementProduct): PlacementPublicationIssue | undefined;

@@ -50,9 +50,9 @@ test('the Products list marks products the plan leaves out and products shoppers
   await row('Draft polo').waitFor();
   assert.equal(await f.page.getByText('Configure product').count(), 0, 'no picker in this host, no button');
   await row('Heavyweight').locator('s-badge', { hasText: 'Published' }).waitFor();
-  await row('Draft polo').locator('s-badge[tone="warning"]', { hasText: 'Not for sale' }).waitFor();
+  await row('Draft polo').locator('s-badge[tone="warning"]', { hasText: 'Unavailable' }).waitFor();
   assert.equal(
-    await f.page.getByText('Not for sale', { exact: true }).count(),
+    await f.page.getByText('Unavailable', { exact: true }).count(),
     1,
     'only published and not the chosen product',
   );

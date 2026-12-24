@@ -55,8 +55,7 @@ export type IncludedReads = {
 
 /** The refusal of one product more than the plan includes: its own code, so the editor can offer to choose. The code's
  * name is from when only Free had a limit; admin pages know it. */
-export const PLACES_TAKEN_REASON =
-  'Every customizable product the plan includes is in use. Choose which products to keep selling, or upgrade.';
+export const PLACES_TAKEN_REASON = 'Product limit reached. Upgrade your plan to publish more.';
 
 /**
  * The publish decision for one draft of one product. A plan with a number includes that many customizable products

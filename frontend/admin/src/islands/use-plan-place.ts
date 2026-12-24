@@ -45,8 +45,8 @@ export function usePlanPlace({
   return {
     /** Opens the window; absent for staff who can't choose and while the plan isn't known. */
     choose: limit?.canChoose && places !== undefined ? () => setChoosing(true) : undefined,
-    /** The plan is known and only the store owner can choose. */
-    ownerOnly: places !== undefined && limit?.canChoose === false,
+    /** How many products the current plan includes; undefined while it isn't known or has no limit. */
+    places,
     /** The open window's own properties. */
     window:
       choosing && places !== undefined

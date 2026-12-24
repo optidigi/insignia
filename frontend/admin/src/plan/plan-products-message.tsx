@@ -12,13 +12,9 @@ export default function PlanProductsMessage({ view, onChoose }: { view: BillingV
   const plans = planPage ? { href: planPage, target: '_top' as const } : { href: '/admin/settings/billing' };
   if (message.kind === 'no-plan')
     return (
-      <s-banner
-        tone="warning"
-        data-plan-products="no-plan"
-        heading={t('products:planProducts.noPlanHeading', { count: message.published })}
-      >
+      <s-banner tone="warning" data-plan-products="no-plan" heading={t('products:planProducts.noPlanHeading')}>
         <s-stack gap="base">
-          <s-paragraph>{t('products:planProducts.noPlan')}</s-paragraph>
+          <s-paragraph>{t('products:planProducts.noPlan', { count: message.published })}</s-paragraph>
           <s-stack direction="inline">
             <s-button variant="primary" {...plans}>
               {t('home:notice.planRestriction.choosePlan')}
@@ -27,14 +23,8 @@ export default function PlanProductsMessage({ view, onChoose }: { view: BillingV
         </s-stack>
       </s-banner>
     );
-  const { startsAt, places, outside, chosen } = message.plan;
-  const canChoose = view?.includedProducts?.canChoose === true;
-  const count = { count: places };
-  const selection = chosen
-    ? canChoose
-      ? null
-      : t('products:planProducts.ownerOnly')
-    : t(canChoose ? 'products:planProducts.bestSellers' : 'products:planProducts.bestSellersStaff', count);
+  const { startsAt, places, outside } = message.plan;
+  const { published = 0, canChoose = false } = view?.includedProducts ?? {};
   return (
     <s-banner
       tone="warning"
@@ -42,16 +32,19 @@ export default function PlanProductsMessage({ view, onChoose }: { view: BillingV
       heading={
         startsAt
           ? t('products:planProducts.fromHeading', {
-              count: outside,
+              places: String(places),
               date: planStartDay(startsAt, view, formatLocale),
             })
-          : t('products:planProducts.heading', { count: outside })
+          : t('products:planProducts.heading')
       }
     >
       <s-stack gap="base">
         <s-paragraph>
-          {t(startsAt ? 'products:planProducts.newPlan' : 'products:planProducts.plan', count)}
-          {selection && ` ${selection}`}
+          {t(startsAt ? 'products:planProducts.newPlan' : 'products:planProducts.plan', {
+            count: published,
+            included: String(published - outside),
+          })}{' '}
+          {t(canChoose ? 'products:planProducts.chooseOrUpgrade' : 'products:planProducts.ownerOnly')}
         </s-paragraph>
         <s-stack direction="inline" gap="small" alignItems="center">
           {canChoose && (
