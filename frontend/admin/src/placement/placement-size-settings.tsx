@@ -1,10 +1,13 @@
 /** The sizes customers can choose at one placement. */
+import { centimetres } from '@insignia/visualizer/fit';
 import { DecimalField } from '../components/DecimalField.tsx';
 import { useAdminLocale } from '../shared/admin-i18n.js';
+import { parseDecimalNumber } from '../shared/decimal-input.mts';
 import { defaultNewSizeScale, type EditorPlacement, nextItemName } from './placement-workflow-model.mts';
 
 export default function PlacementSizeSettings({
   sizes,
+  areaMm,
   previewedSizeId,
   previewDisabled,
   fieldError,
@@ -12,13 +15,22 @@ export default function PlacementSizeSettings({
   onPreview,
 }: {
   sizes: EditorPlacement['sizes'];
+  /** The real size at these percentages of the area. Absent unless the view's own photo is measured. */
+  areaMm?: (widthPercent: number, heightPercent: number) => { width: number; height: number } | null;
   previewedSizeId?: string;
   previewDisabled: boolean;
   fieldError(path: string): string | undefined;
   onChange(sizes: EditorPlacement['sizes']): void;
   onPreview(sizeId: string): void;
 }) {
-  const { t: translateUi } = useAdminLocale();
+  const { t: translateUi, formatLocale } = useAdminLocale();
+  const realSize = (size: EditorPlacement['sizes'][number]) => {
+    const width = parseDecimalNumber(size.widthPercent);
+    const height = parseDecimalNumber(size.heightPercent ?? size.widthPercent);
+    const area = width && height && areaMm?.(width, height);
+    const text = area && centimetres(area, formatLocale);
+    return text ? translateUi('editor:placementWorkflowPreview.realSize', { size: text }) : '';
+  };
   return (
     <section class="placement-property-section">
       <div class="placement-section-label">
@@ -52,6 +64,7 @@ export default function PlacementSizeSettings({
             )}
             labelAccessibilityVisibility="exclusive"
             value={size.widthPercent}
+            description={realSize(size)}
             error={fieldError(`sizes.${size.id}.widthPercent`)}
             data-field-invalid={!!fieldError(`sizes.${size.id}.widthPercent`)}
             onValue={(value) =>
@@ -62,6 +75,7 @@ export default function PlacementSizeSettings({
             <DecimalField
               label={translateUi('editor:placementWorkflowPreview.legacyHeightScale')}
               value={size.heightPercent}
+              description={realSize(size)}
               error={fieldError(`sizes.${size.id}.heightPercent`)}
               data-field-invalid={!!fieldError(`sizes.${size.id}.heightPercent`)}
               onValue={(value) =>
@@ -92,6 +106,11 @@ export default function PlacementSizeSettings({
             disabled={sizes.length === 1}
             onClick={() => onChange(sizes.filter((entry) => entry.id !== size.id))}
           />
+          {areaMm && (
+            <div class="placement-size-real">
+              <s-text color="subdued">{realSize(size)}</s-text>
+            </div>
+          )}
         </div>
       ))}
       <s-button

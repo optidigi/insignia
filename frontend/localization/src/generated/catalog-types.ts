@@ -753,7 +753,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.allowOrdersWithoutArtworkProOnlyOn': object;
   'editor:placementWorkflowPreview.allPlacements': object;
   'editor:placementWorkflowPreview.apply': object;
-  'editor:placementWorkflowPreview.approximateDimensions': { height: string; width: string };
+  'editor:placementWorkflowPreview.approximateDimensions': { size: string };
   'editor:placementWorkflowPreview.areaScale': object;
   'editor:placementWorkflowPreview.artworkArea': object;
   'editor:placementWorkflowPreview.basedOnYourImageMeasurement': object;
@@ -865,7 +865,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.enterPointCoordinates': object;
   'editor:placementWorkflowPreview.estimatedAreaExplanation': object;
   'editor:placementWorkflowPreview.estimatedFullArtworkArea': { dimensions: string };
-  'editor:placementWorkflowPreview.estimatedSize': { height: string; width: string };
+  'editor:placementWorkflowPreview.estimatedSize': { size: string };
   'editor:placementWorkflowPreview.exitPreview': object;
   'editor:placementWorkflowPreview.exitPreviewForSize': { sizeName: string };
   'editor:placementWorkflowPreview.expandAllViews': object;
@@ -1059,6 +1059,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.realSaveFailed': object;
   'editor:placementWorkflowPreview.realSaveFailedNothingToRetry': object;
   'editor:placementWorkflowPreview.realSaveUnsettled': object;
+  'editor:placementWorkflowPreview.realSize': { size: string };
   'editor:placementWorkflowPreview.redo': object;
   'editor:placementWorkflowPreview.redrawLine': object;
   'editor:placementWorkflowPreview.redrawMovementArea': object;

@@ -1,5 +1,5 @@
 import { movementRectContainsPlacementRect, rectInImage } from '@insignia/contracts';
-import { calibratedDimensions } from '@insignia/visualizer/geometry';
+import { printAreaMm } from '@insignia/visualizer/geometry';
 import { z } from 'zod';
 import { configSchema, type ProductConfig } from './config';
 import { designerAlias, designerMethod } from './live-config';
@@ -121,22 +121,6 @@ function hasPrice(value: string): boolean {
   return /^(?:0|[1-9]\d{0,10})(?:[.,]\d{1,3})?$/.test(value.trim());
 }
 
-/** The placement's physical size, in millimetres. Unknown unless the image shown was measured. */
-function physicalMm(
-  view: z.infer<typeof viewSchema>,
-  placement: z.infer<typeof placementSchema>,
-): { width: number; height: number } | undefined {
-  const line = view.calibration;
-  const measured =
-    line &&
-    line.imageUrl === view.imageUrl &&
-    line.imageWidth === view.imageWidth &&
-    line.imageHeight === view.imageHeight
-      ? calibratedDimensions(line, placement.rect)
-      : null;
-  return measured ? { width: measured.widthCm * 10, height: measured.heightCm * 10 } : undefined;
-}
-
 /** Adapt an actual editor snapshot, already checked, into the existing customer designer's option model. */
 export function buildCustomerPreviewConfig(product: PlacementProductSnapshot): ProductConfig {
   if (!product.title.trim()) throw new Error('Empty product name');
@@ -208,7 +192,9 @@ export function buildCustomerPreviewConfig(product: PlacementProductSnapshot): P
               height: placement.movementRect.height * 100,
             }
           : undefined;
-      const area = physicalMm(view, placement);
+      const printAreas = widthFactors.map((width, index) =>
+        printAreaMm(view, placement.rect, width, heightFactors[index]),
+      );
       positions.push({
         id: designerAlias(placement.id),
         name: placement.name.trim(),
@@ -225,14 +211,7 @@ export function buildCustomerPreviewConfig(product: PlacementProductSnapshot): P
         sizeLabels: placement.sizes.map((size) => size.name.trim()),
         price: 0,
         dimensions: widthFactors,
-        ...(area
-          ? {
-              printAreasMm: widthFactors.map((width, index) => ({
-                width: (area.width * width) / 100,
-                height: (area.height * (heightFactors[index] ?? width)) / 100,
-              })),
-            }
-          : {}),
+        ...(printAreas.every((area) => area !== null) ? { printAreasMm: printAreas } : {}),
         sizePrices: widthFactors.map(() => 0),
         methodSizePrices,
         methodIds: eligibleMethodIds,

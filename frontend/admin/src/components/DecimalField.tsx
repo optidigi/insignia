@@ -19,6 +19,8 @@ type Props = Omit<TextFieldProps, 'value' | 'prefix' | 'onInput' | 'onChange' | 
   onCommit?(text: string): void;
   /** Makes it a price in this currency: a valid entry settles to exact text with the currency's decimals. */
   currency?: string;
+  /** What the value means, for screen readers. It is read with the field, not at every key. */
+  description?: string;
 };
 
 /**
@@ -27,7 +29,7 @@ type Props = Omit<TextFieldProps, 'value' | 'prefix' | 'onInput' | 'onChange' | 
  * does not forward `inputMode`, so the decimal keypad is requested on the rendered input directly.
  * Values stay dot text; only the settled text on screen uses the app language's separator.
  */
-export function DecimalField({ onValue, onCommit, currency, value, ...field }: Props) {
+export function DecimalField({ onValue, onCommit, currency, description, value, ...field }: Props) {
   const { formatLocale } = useAdminLocale();
   // While the merchant types, the field keeps their exact text; rewriting it would move the caret.
   const [typing, setTyping] = useState<string | null>(null);
@@ -38,6 +40,10 @@ export function DecimalField({ onValue, onCommit, currency, value, ...field }: P
     const input = host.current?.shadowRoot?.querySelector('input');
     if (input) input.inputMode = currency && !hasDecimals(currency) ? 'numeric' : 'decimal';
   }, [currency]);
+  useLayoutEffect(() => {
+    const input = host.current?.shadowRoot?.querySelector('input');
+    if (input) input.ariaDescription = description || null;
+  }, [description]);
   // Text that will be refused is kept exactly as typed.
   const shown = (text: string) =>
     currency ? shownPriceText(text, currency, formatLocale) : localizedDecimalText(text, formatLocale);

@@ -511,6 +511,13 @@
   gap: 8px;
   align-items: center;
 }
+/* Keeps its height while a percentage is empty or wrong, so nothing jumps while typing. */
+.placement-workflow .placement-size-real {
+  grid-column: 2 / -1;
+  min-height: 20px;
+  margin-top: -4px;
+  white-space: nowrap;
+}
 .placement-workflow .placement-size-headings {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 108px 28px 28px;
