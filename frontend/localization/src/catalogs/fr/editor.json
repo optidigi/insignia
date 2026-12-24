@@ -339,7 +339,7 @@
       "ready": "Image du produit chargée.",
       "missing-image": "Image du produit indisponible.",
       "missing-geometry": "Géométrie de l’emplacement indisponible.",
-      "image-error": "Impossible de charger l’image du produit. Vérifiez son URL et réessayez.",
+      "image-error": "Image non chargée. Modifiez l’image ou rechargez la page.",
       "preview-error": "Aperçu du canevas indisponible. Vérifiez l’image du produit et rechargez l’aperçu."
     },
     "drawFeedback": {

@@ -274,6 +274,8 @@ type Mutation = { method: string; body: string; key: string | null; authority: s
 type Scenario = {
   initialDraft?: MerchantDraft;
   absent?: boolean;
+  /** Shopify's photos of the product, instead of the shared `product_…` one. */
+  images?: ConfigView['product']['images'];
   readOnly?: boolean;
   shopifyModal?: boolean;
   deferShopifyModalDismiss?: boolean;
@@ -413,6 +415,7 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
   let storePreparingUntil = scenario.storePreparingUntil;
   function view() {
     const read = selectedConfigView(currentDraft, version, exists, state, published);
+    if (scenario.images) read.product = { ...read.product, images: scenario.images };
     return storePreparingUntil ? { ...read, storePreparingUntil } : read;
   }
   await page.route('**/*', async (route) => {

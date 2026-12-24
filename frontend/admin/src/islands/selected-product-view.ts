@@ -6,6 +6,7 @@ import {
 } from '@insignia/contracts';
 import { type GeometryV1, validateGeometry } from '@insignia/visualizer/geometry';
 import { getVariantPhotoGroups, pruneVariantPhotoAssignments } from '../placement/placement-variant-photos.mts';
+import { addViewsFromImages } from '../placement/placement-workflow-model.mts';
 import type { ConfigView } from '../shared/admin-view.ts';
 import { legacyVariantPhotos } from './legacy-variant-photos.ts';
 import type { PlacementPublicationIssue } from './selected-product-publication.ts';
@@ -71,6 +72,22 @@ export function productPhotoRemovedInShopify(view: ConfigView): boolean {
 export function isBlankSetup(draft: unknown): boolean {
   const { success, data } = MerchantDraftSchema.safeParse(draft);
   return success && !data.selectedSetup && !data.methods.length && !data.placements.length;
+}
+
+/**
+ * #1369: nothing was set up yet, so the editor starts with the first Shopify photo as its first view. It is not stored:
+ * the first real change saves it. `product_…` can be a still from a video, so only an `image_…` counts.
+ */
+export function withFirstPhoto(
+  { config }: Pick<ConfigView, 'config'>,
+  product: PlacementProduct,
+  viewId: string,
+  baseName: string,
+): PlacementProduct {
+  const photo = product.images.find((image) => image.id.startsWith('image_'));
+  return photo && !product.views.length && (!config || isBlankSetup(config.draft))
+    ? addViewsFromImages(product, [{ imageId: photo.id, id: viewId }], baseName)
+    : product;
 }
 
 /** The photos `product` still lists that are gone from the product in Shopify; none without a complete image list. */

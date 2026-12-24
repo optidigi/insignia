@@ -361,16 +361,19 @@ export function createSelectedProductClient(input: {
     current = observed(saved.view, current?.config ?? created);
     return current;
   }
-  /** A later version of the draft this editor holds, saved in another tab, with nothing of this one left to settle. */
+  /** A later version of the draft this editor holds, or the first of a product nothing was saved for, saved in another
+   * tab, with nothing of this one left to settle. */
   function isNewer(view: ConfigView) {
     const known = current?.config;
     return (
       !busy &&
       !unverified &&
-      !!known &&
-      view.config?.configId === known.configId &&
-      view.config.installationGeneration === known.installationGeneration &&
-      BigInt(view.config.draftVersion) > BigInt(known.draftVersion) &&
+      !!current &&
+      !!view.config &&
+      (!known ||
+        (view.config.configId === known.configId &&
+          view.config.installationGeneration === known.installationGeneration &&
+          BigInt(view.config.draftVersion) > BigInt(known.draftVersion))) &&
       !pending()
     );
   }

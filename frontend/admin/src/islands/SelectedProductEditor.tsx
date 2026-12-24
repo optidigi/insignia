@@ -453,6 +453,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const [expandedCanvas, setExpandedCanvas] = useState(false);
   const [outlineHidden, setOutlineHidden] = useState(false);
   const [wideEditor, setWideEditor] = useState(() => matchMedia('(min-width: 1181px)').matches);
+  const [phoneEditor, setPhoneEditor] = useState(() => matchMedia('(max-width: 800px)').matches);
   const [geometryInput, setGeometryInput] = useState<{
     viewId: string;
     placementId: string;
@@ -1259,10 +1260,18 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   }
 
   useEffect(() => {
-    const query = matchMedia('(min-width: 1181px)');
-    const update = () => setWideEditor(query.matches);
-    query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
+    const wide = matchMedia('(min-width: 1181px)');
+    const phone = matchMedia('(max-width: 800px)');
+    const update = () => {
+      setWideEditor(wide.matches);
+      setPhoneEditor(phone.matches);
+    };
+    wide.addEventListener('change', update);
+    phone.addEventListener('change', update);
+    return () => {
+      wide.removeEventListener('change', update);
+      phone.removeEventListener('change', update);
+    };
   }, []);
 
   const outlineSort = useOutlineSort({ disabled: !!outlineSearch, onReorder: reorderOutline });
@@ -2681,11 +2690,10 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                           : drawing
                             ? translateUi('editor:placementWorkflowPreview.artworkArea')
                             : (placement?.name ??
-                              translateUi(
-                                view.placements.length
-                                  ? 'editor:placementWorkflowPreview.allPlacements'
-                                  : 'editor:placementWorkflowPreview.viewSettings',
-                              ))}
+                              (view.placements.length
+                                ? translateUi('editor:placementWorkflowPreview.allPlacements')
+                                : // On a phone the view's name gets the room.
+                                  !phoneEditor && translateUi('editor:placementWorkflowPreview.viewSettings')))}
                   </span>
                 )}
               </div>
@@ -2729,9 +2737,11 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                     accessibilityLabel={translateUi('editor:placementWorkflowPreview.addPlacement')}
                     onClick={() => add(view)}
                   >
-                    <s-text fontSize="small" data-toolbar-action-label>
-                      {translateUi('editor:placementWorkflowPreview.addPlacement')}
-                    </s-text>
+                    {!phoneEditor && (
+                      <s-text fontSize="small" data-toolbar-action-label>
+                        {translateUi('editor:placementWorkflowPreview.addPlacement')}
+                      </s-text>
+                    )}
                   </s-button>
                 )}
                 {view && (placement || preview) && !movementEditing && !drawing && !calibrationEditing && (
@@ -2981,9 +2991,9 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                 {/* Without a view the settings panel, where a notice otherwise stands, is not shown. */}
                 {noticeBanner}
                 <div class="placement-start-guide">
-                  <div class={`placement-start-image${product.images.length ? '' : ' is-illustration'}`}>
+                  <div class="placement-start-image">
                     <s-image
-                      src={product.images[0]?.url ?? '/illustrations/shopify/empty-records.png'}
+                      src="/illustrations/shopify/empty-records.png"
                       alt=""
                       aspectRatio="1/1"
                       objectFit="contain"

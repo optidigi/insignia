@@ -338,7 +338,7 @@
       "ready": "Product image loaded.",
       "missing-image": "Product image unavailable.",
       "missing-geometry": "Placement geometry is unavailable.",
-      "image-error": "The product image could not be loaded. Check its image URL and try again.",
+      "image-error": "Image not loaded. Change the image or reload the page.",
       "preview-error": "Canvas preview unavailable. Check the product image and reload the preview."
     },
     "drawFeedback": {
