@@ -8,6 +8,13 @@ import { methodsFixture } from './support/selected-methods-browser.mts';
 // #1290: built admin UI against a server that does each request once per key and checks versions.
 const failed = (page: Page) =>
   page.getByText('These methods could not be saved. Keep this page open and try again.', { exact: true });
+/** After a try without an answer the page doesn't say that nothing was saved. The fixture answers 503 to the others. */
+const notSettled = (page: Page, arrives: boolean) =>
+  arrives
+    ? page.getByText('Unable to confirm that your changes were saved. Try again.', {
+        exact: true,
+      })
+    : failed(page);
 const name = (page: Page) => page.getByRole('textbox', { name: /^Method name/ });
 const saveButton = (page: Page) => page.locator('ui-save-bar button[variant="primary"]');
 const click = (page: Page, selector: string) =>
@@ -30,7 +37,7 @@ async function loseDelete(f: Awaited<ReturnType<typeof methods>>, arrives: boole
   await click(f.page, 's-menu#method-detail-actions s-button[tone="critical"]');
   const modal = f.page.locator('s-modal').filter({ hasText: 'Delete Printing?' });
   await modal.getByRole('button', { name: 'Delete method', exact: true }).click();
-  await f.pass(failed(f.page));
+  await f.pass(notSettled(f.page, arrives));
   await idle(f.page);
   await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
   await modal.waitFor({ state: 'hidden' });
@@ -43,7 +50,7 @@ for (const arrives of [true, false]) {
     f.lose(arrives);
     await name(f.page).fill('Printing A');
     await save(f.page);
-    await f.pass(failed(f.page));
+    await f.pass(notSettled(f.page, arrives));
     await idle(f.page);
     // Still offline: the edit stays and Save can be pressed again.
     await name(f.page).fill('Printing B');
@@ -60,6 +67,25 @@ for (const arrives of [true, false]) {
     assert.equal(await saveButton(f.page).isDisabled(), true);
   });
 
+  test(`after a new price ${lost}, the next price is saved`, { timeout: 45_000 }, async (t) => {
+    const f = await methods(t, `/admin/methods/${methodId}`);
+    const price = f.page.locator('.method-price-field').getByRole('textbox');
+    const stored = () => f.records()[0]?.configuration.amount;
+    const before = stored();
+    f.lose(arrives);
+    await price.fill('7.35');
+    await save(f.page);
+    await f.pass(notSettled(f.page, arrives));
+    await idle(f.page);
+    assert.equal(await failed(f.page).count(), arrives ? 0 : 1);
+    assert.equal(stored(), arrives ? '7.35' : before);
+    f.up();
+    await price.fill('8.00');
+    await save(f.page);
+    await f.page.getByText('Method saved.', { exact: true }).waitFor();
+    assert.equal(stored(), '8.00');
+  });
+
   test(`after a save ${lost}, Save stays active for the old text and Discard restores it`, {
     timeout: 45_000,
   }, async (t) => {
@@ -67,13 +93,13 @@ for (const arrives of [true, false]) {
     f.lose(arrives);
     await name(f.page).fill('Printing A');
     await save(f.page);
-    await f.pass(failed(f.page));
+    await f.pass(notSettled(f.page, arrives));
     await idle(f.page);
     await name(f.page).fill('Printing');
     assert.equal(await saveButton(f.page).isDisabled(), false);
     f.up();
     await discard(f.page);
-    await failed(f.page).waitFor({ state: 'detached' });
+    await notSettled(f.page, arrives).waitFor({ state: 'detached' });
     await idle(f.page);
     assert.deepEqual(f.names(), ['Printing']);
     assert.equal(await saveButton(f.page).isDisabled(), true);
@@ -91,7 +117,7 @@ for (const arrives of [true, false]) {
     await name(f.page).fill('Embroidery');
     await f.page.getByRole('textbox', { name: 'Price per location per item', exact: true }).fill('4.50');
     await save(f.page);
-    await f.pass(failed(f.page));
+    await f.pass(notSettled(f.page, arrives));
     await idle(f.page);
     // The Discard finishes the create, and the answer to its delete is lost: the edits stay.
     f.up();
@@ -153,7 +179,7 @@ for (const arrives of [true, false]) {
     f.lose(arrives);
     await name(f.page).fill('Printing A');
     await save(f.page);
-    await f.pass(failed(f.page));
+    await f.pass(notSettled(f.page, arrives));
     await idle(f.page);
     const sent = f.writes.length;
     await f.page.reload();

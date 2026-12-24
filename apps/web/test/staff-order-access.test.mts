@@ -220,15 +220,15 @@ test('privacy requests and the Free product stay with the owner', async () => {
   const services = adminServices({
     authenticate,
     catalog: { identity: async () => ({ product: { id: productId }, shopCurrency: 'USD' }), get: async () => product },
-    configs: { chooseFreeProduct: async () => 'selected' },
+    includedProducts: { list: async () => ({ products: [], nextCursor: null }), choose: async () => 'chosen' },
   });
   const choose = (person: Person) =>
     handleAdminRequest(
-      request(person, '/api/admin/products/7/config', { action: 'choose-free-product', expectedProductId: null }),
+      request(person, '/api/admin/included-products', { places: 1, productIds: ['7'], version: 'none' }),
       services,
-      { kind: 'config', productId },
+      { kind: 'included-products' },
     );
-  await only(['owner'], 'Free product', 200, choose);
+  await only(['owner'], 'included products', 200, choose);
   assert.equal((await (await choose('full')).json()).code, 'STORE_OWNER_REQUIRED');
 });
 

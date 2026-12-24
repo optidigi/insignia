@@ -694,7 +694,8 @@ exports[`a draft linked to a library method is published only while that method 
     "sql select",
     "sql select m5_current_publication_pointer",
     "sql select product_configs",
-    "sql select idempotency_records"
+    "sql select idempotency_records",
+    "sql select product_configs"
   ],
   "replayed": [
     "{\\"kind\\":\\"accepted\\",\\"revisionId\\":\\"<id>\\",\\"state\\":\\"ACTIVE\\"}",
@@ -768,7 +769,8 @@ exports[`a draft linked to a library method is published only while that method 
     "sql select",
     "sql select m5_current_publication_pointer",
     "sql select product_configs",
-    "sql select idempotency_records"
+    "sql select idempotency_records",
+    "sql select product_configs"
   ]
 }
 `;
@@ -1214,6 +1216,7 @@ exports[`a first publication, its replays and the next one take these steps 1`] 
     "sql select m5_current_publication_pointer",
     "sql select product_configs",
     "sql select idempotency_records",
+    "sql select product_configs",
     "spans authentication product-read shop-currency eligibility publication-prepare publication-advance activation-advance publication-advance publication-advance publication-advance publication-advance activation-advance activation-advance(status-write)"
   ],
   "replayed once active": [
@@ -1280,6 +1283,7 @@ exports[`a first publication, its replays and the next one take these steps 1`] 
     "sql select m5_current_publication_pointer",
     "sql select product_configs",
     "sql select idempotency_records",
+    "sql select product_configs",
     "spans authentication product-read shop-currency eligibility publication-prepare publication-advance activation-advance"
   ],
   "published again": [
@@ -1554,6 +1558,7 @@ exports[`a first publication, its replays and the next one take these steps 1`] 
     "sql select m5_current_publication_pointer",
     "sql select product_configs",
     "sql select idempotency_records",
+    "sql select product_configs",
     "spans authentication product-read eligibility shop-currency preview-capture preview-verify preparation command eligibility publication-prepare publication-advance activation-advance publication-advance publication-advance publication-advance publication-advance activation-advance"
   ],
   "replayed after the draft changed": [
@@ -1620,6 +1625,7 @@ exports[`a first publication, its replays and the next one take these steps 1`] 
     "sql select m5_current_publication_pointer",
     "sql select product_configs",
     "sql select idempotency_records",
+    "sql select product_configs",
     "spans authentication product-read shop-currency eligibility publication-prepare publication-advance activation-advance"
   ]
 }
@@ -1985,6 +1991,7 @@ exports[`an uninterrupted first publication takes these steps, without a measure
   "sql select m5_current_publication_pointer",
   "sql select product_configs",
   "sql select idempotency_records",
+  "sql select product_configs",
   "spans authentication product-read eligibility shop-currency preview-capture preview-verify preparation command eligibility publication-prepare publication-advance activation-advance(status-write) publication-advance publication-advance publication-advance publication-advance publication-advance activation-advance activation-advance(status-write)"
 ]
 `;

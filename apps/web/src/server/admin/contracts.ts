@@ -3,7 +3,13 @@
  * ports may trust a shop, product or staff identity from the browser body. */
 
 import type { ExpectedFunctionBuild } from '@insignia/application';
-import type { MethodConfiguration, OrderFulfillmentStatus, VersionedMethodConfiguration } from '@insignia/contracts';
+import type {
+  IncludedProductsPage,
+  MethodConfiguration,
+  OrderFulfillmentStatus,
+  VersionedMethodConfiguration,
+} from '@insignia/contracts';
+import type { LivePriceUse } from '@insignia/database';
 import type { CatalogProductIdentity, FunctionOwnership } from '@insignia/shopify';
 import type { CatalogProduct, CommandOutcome, ConfigView } from '../../shared/admin-view.js';
 import type { BillingView } from '../../shared/billing-view.js';
@@ -72,7 +78,9 @@ export interface MethodLibrary {
     expectedAuthority?: string,
     expectedCurrency?: string,
   ): Promise<MethodConfigurationOutcome>;
-
+  /** The live products a new price of this method changes at once when it is saved, and those that only have prices of
+   * their own. */
+  livePrices?(actor: AdminActor, id: string): Promise<LivePriceUse>;
   list(actor: AdminActor): Promise<{ methods: MethodTemplate[] }>;
   create(actor: AdminActor, name: string, key: string): Promise<MethodOutcome>;
   rename(actor: AdminActor, id: string, version: string, name: string, key: string): Promise<MethodOutcome>;
@@ -156,13 +164,28 @@ export interface AdminServices {
     /** One light read of the product's identity and the shop currency, for draft save and create (#713). */
     identity(actor: AdminActor, productId: string): Promise<CatalogProductIdentity>;
   };
+  /** Choosing which products a limited plan keeps for sale (#1332). Product numbers throughout. */
+  includedProducts?: {
+    list(
+      actor: AdminActor,
+      input: {
+        places: number;
+        /** The product that is being published, which found no free place. */
+        publishing: string | null;
+        /** Only these, instead of a page. */
+        ids: string[] | null;
+        query: string;
+        cursor: string | null;
+      },
+    ): Promise<IncludedProductsPage>;
+    /** `changed` stores nothing: the plan, the choice or a product isn't what the merchant saw. */
+    choose(
+      actor: AdminActor,
+      input: { places: number; productIds: string[]; version: string },
+    ): Promise<'chosen' | 'changed' | 'denied'>;
+  };
   /** Commands own M2 validation, M3 CAS/idempotency and M4 publication. */
   configs: {
-    chooseFreeProduct?(
-      actor: AdminActor,
-      productId: string,
-      expectedProductId: string | null,
-    ): Promise<'selected' | 'denied' | 'missing' | 'conflict'>;
     reconcile?(
       actor: AdminActor,
       productId: string,

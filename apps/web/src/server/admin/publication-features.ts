@@ -1,6 +1,5 @@
 import type { EntitlementProjection } from '@insignia/application';
 import type { MerchantDraft } from '@insignia/contracts';
-import type { CatalogProductIdentity } from '@insignia/shopify';
 import type { Eligibility } from '../merchant-config.ts';
 import { configStage } from './config-timing.ts';
 
@@ -45,26 +44,25 @@ export function publicationFeatures(
   };
 }
 
-/** Included products as Shopify has them: the ones it says don't exist, and the title when it was read. */
-export type IncludedHolders = { gone: string[]; title: string | null };
 /** The reads behind the decision of a plan with a limited number of products. */
 export type IncludedReads = {
   /** The product numbers a plan with this many places includes (`core.includedProducts.read`). */
   included(places: number): Promise<{ productIds: readonly string[] }>;
-  /** These products in this shop. Rejects when the read fails, which the decision treats as all still there. */
-  holders(productNumbers: readonly string[]): Promise<IncludedHolders>;
+  /** The ones of these that Shopify says don't exist. Rejects when the read fails, which the decision treats as all
+   * still there. */
+  gone(productNumbers: readonly string[]): Promise<string[]>;
 };
 
-/** Free's refusal of a second product: its own code, so the editor can offer to choose this product for Free. */
-export const FREE_PRODUCT_TAKEN_REASON =
-  'Free includes one live customizable product, and another product holds it. Choose this product for Free or upgrade.';
+/** The refusal of one product more than the plan includes: its own code, so the editor can offer to choose. The code's
+ * name is from when only Free had a limit; admin pages know it. */
+export const PLACES_TAKEN_REASON = 'Product limit reached. Upgrade your plan to publish more.';
 
 /**
  * The publish decision for one draft of one product. A plan with a number includes that many customizable products
  * (#1332): one that is included may be published, and another only while there is a free place. An included product
  * that Shopify says no longer exists holds no place (#945): the decision allows the publish and names it, and the
  * publish command takes its place under the authorization lock. The command decides again there: this answer holds no
- * place. For a plan of one product, a refusal names the product that has the place when its read gave a title.
+ * place.
  */
 export async function publicationEligibility(
   input: {
@@ -83,32 +81,21 @@ export async function publicationEligibility(
   if (productIds.length < places || productIds.some((id) => input.productId === `gid://shopify/Product/${id}`))
     return allowed;
   // A failed read is no proof of deletion, so the places stay held.
-  const { gone, title } = await input.holders(productIds).catch(() => ({ gone: [], title: null }));
+  const gone = await input.gone(productIds).catch(() => []);
   if (gone.length) return { ...allowed, goneProducts: gone };
-  return {
-    allowed: false,
-    code: 'FREE_PRODUCT_TAKEN',
-    reason: FREE_PRODUCT_TAKEN_REASON,
-    ...(title ? { freeProductTitle: title } : {}),
-  };
+  return { allowed: false, code: 'FREE_PRODUCT_TAKEN', reason: PLACES_TAKEN_REASON };
 }
 
-/** `holders` from Shopify, timed as its own editor-read span: one product with its title, more in reads of 100.
- * Only Shopify's answer of no such product makes one gone; a failed read rejects. */
-export function includedHoldersRead(
-  identity: (productId: string) => Promise<CatalogProductIdentity>,
+/** `gone` from Shopify, timed as its own editor-read span, in reads of 100. Only Shopify's answer of no such product
+ * makes one gone; a failed read rejects. */
+export function goneProductsRead(
   presence: (productNumbers: readonly string[]) => Promise<{ deleted: string[] }>,
-): IncludedReads['holders'] {
+): IncludedReads['gone'] {
   return (productNumbers) =>
     configStage('free-product-read', async () => {
-      const [only] = productNumbers;
-      if (only && productNumbers.length === 1) {
-        const { product } = await identity(`gid://shopify/Product/${only}`);
-        return product === null ? { gone: [only], title: null } : { gone: [], title: product.title?.trim() || null };
-      }
       const gone: string[] = [];
       for (let start = 0; start < productNumbers.length && !gone.length; start += 100)
         gone.push(...(await presence(productNumbers.slice(start, start + 100))).deleted);
-      return { gone, title: null };
+      return gone;
     });
 }
