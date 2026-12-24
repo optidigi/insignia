@@ -24,6 +24,8 @@ import { onRequest } from '../src/middleware.ts';
 import { handleBuyerRequest } from '../src/server/buyer/http.ts';
 import { createProductionBuyerServices, type ProductionBuyerInputs } from '../src/server/buyer/production.ts';
 import { runSigningFence } from '../src/server/buyer/signing-fence.ts';
+import { createSubscriptionCache } from '../src/server/buyer/subscription-cache.ts';
+import { createQuoteAuthorityPorts } from '../src/server/quote-composition.ts';
 import { fixtureTransaction } from './admin/support/fixtures.mts';
 import { coreFixture, effectiveRevision, type MutableCore, record, required, text } from './http-fixtures.mts';
 
@@ -2434,4 +2436,133 @@ test('an unsupported currency keeps its explanation when the Market denies a mix
     name: 'BuyerRejectedError',
     code: 'UNSUPPORTED_MARKET',
   });
+});
+
+test('#1332: the Designer and the price check ask for the same included products, on the plan Shopify answered', async () => {
+  const { input, authority } = catalogFixture();
+  const now = input.clock();
+  const plan = (planHandle: string, includedProducts?: number) => ({
+    planHandle,
+    policyId: planHandle,
+    billing: 'recurring-only' as const,
+    features: [],
+    ...(includedProducts && { includedProducts }),
+  });
+  input.entitlementPolicy = {
+    policyVersion: 'synthetic',
+    maxAgeMs: 300000,
+    plans: [plan('insignia-pro'), plan('three', 3)],
+  };
+  let observedAt = now;
+  let subscription: { handle: string; active: boolean } | null = null;
+  input.readSubscription = async () => {
+    if (!subscription) throw new Error('provider unavailable');
+    return {
+      schemaVersion: 'm4-active-subscription-v1',
+      sourceApiVersion: '2026-07',
+      appId: 'gid://shopify/App/7',
+      shopId: 'gid://shopify/Shop/9',
+      observedAt: observedAt.toISOString(),
+      active: subscription.active,
+      billingPeriod: 'EVERY_30_DAYS',
+      cancelAtEndOfCycle: false,
+      trialEndsAt: new Date(+now + 86400000).toISOString(),
+      currentBillingCycle: null,
+      pendingUpdate: null,
+      items: [
+        {
+          handle: subscription.handle,
+          price: { kind: 'flat', providerTypename: 'FlatRatePrice', active: false, currency: 'USD', amount: '9.99' },
+          discount: null,
+          usage: null,
+        },
+      ],
+    };
+  };
+  input.core.tenants.getActiveProviderScope = async () => ({
+    shopId: 'tenant',
+    installationGeneration: '1',
+    shopifyShopId: '9',
+    shopDomain: 'buyer.myshopify.com',
+  });
+  let productIds: string[] = [];
+  const asked: unknown[] = [];
+  input.core.includedProducts.read = async (scope, places) => {
+    asked.push([scope.shopId, scope.installationGeneration, places]);
+    return { productIds, deletedIds: [], chosen: false };
+  };
+  const opens = () =>
+    createProductionBuyerServices(input)
+      .config(new Request(signed()))
+      .then(
+        () => 'opens',
+        (error: { code?: string; message?: string }) => error.code ?? error.message,
+      );
+  const price = async () =>
+    (
+      await createQuoteAuthorityPorts({
+        ...input,
+        appId: 'gid://shopify/App/7',
+        ids: { quoteId: randomUUID, setId: randomUUID },
+      } as unknown as Parameters<typeof createQuoteAuthorityPorts>[0]).entitlement.getFresh({
+        ...authority,
+        shopifyShopGid: 'gid://shopify/Shop/9',
+      })
+    ).includedProductIds;
+
+  // No answer from Shopify is an error to try again, never "not included", and nothing is chosen.
+  assert.equal(await opens(), 'provider unavailable');
+  await assert.rejects(price(), /provider unavailable/);
+  // No plan: refused, and nothing is chosen either.
+  subscription = { handle: 'three', active: false };
+  assert.equal(await opens(), 'ENTITLEMENT_DENIED');
+  assert.equal(await price(), undefined);
+  assert.deepEqual(asked, []);
+  subscription = { handle: 'three', active: true };
+  for (const [products, outcome] of [
+    [['222', '333'], 'ENTITLEMENT_DENIED'],
+    [[], 'ENTITLEMENT_DENIED'],
+    [['222', '111'], 'opens'],
+  ] as const) {
+    productIds = [...products];
+    assert.equal(await opens(), outcome);
+    assert.deepEqual(await price(), productIds);
+  }
+  assert.deepEqual(asked, Array(6).fill(['tenant', '1', 3]));
+  // A bigger plan sells it again, with nothing published or chosen.
+  productIds = [];
+  subscription = { handle: 'insignia-pro', active: true };
+  assert.equal(await opens(), 'opens');
+  assert.equal(await price(), undefined);
+  assert.equal(asked.length, 6);
+
+  // The plan's number counts without a plan called insignia-pro too, and also as the older m5.one-product.
+  subscription = { handle: 'three', active: true };
+  for (const limited of [plan('three', 3), { ...plan('three'), features: ['m5.one-product'] }]) {
+    input.entitlementPolicy = { ...input.entitlementPolicy, plans: [limited] };
+    productIds = ['222'];
+    assert.equal(await opens(), 'ENTITLEMENT_DENIED');
+    productIds = ['111'];
+    assert.equal(await opens(), 'opens');
+  }
+  // When Shopify gives no answer, the last good one (#1305) keeps the plan's number: the same products, not all or none.
+  input.entitlementPolicy = { ...input.entitlementPolicy, plans: [plan('insignia-pro'), plan('three', 3)] };
+  const answered = input.readSubscription;
+  observedAt = new Date(+now - 23 * 3600000);
+  input.readSubscription = createSubscriptionCache(answered, input.entitlementPolicy.maxAgeMs, () => +now);
+  assert.equal(await opens(), 'opens');
+  subscription = null;
+  for (const [products, outcome] of [
+    [['111', '222'], 'opens'],
+    [['222', '333'], 'ENTITLEMENT_DENIED'],
+  ] as const) {
+    productIds = [...products];
+    assert.equal(await opens(), outcome);
+    assert.deepEqual(await price(), productIds);
+  }
+  input.readSubscription = answered;
+  // Only plans without a number, and no insignia-pro: opening the Designer asks Shopify nothing about the plan.
+  input.entitlementPolicy = { ...input.entitlementPolicy, plans: [plan('three')] };
+  subscription = null;
+  assert.equal(await opens(), 'opens');
 });

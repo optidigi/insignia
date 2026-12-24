@@ -8,6 +8,7 @@ import {
   type EntitlementPolicyConfig,
   type FunctionArtifactReadinessPorts,
   type KeyScope,
+  planIncludedProducts,
   projectEntitlement,
   type QuoteAuthorityPorts,
   type QuoteRenewalStore,
@@ -475,6 +476,9 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
     return inventory;
   }
 
+  const plans = input.entitlementPolicy.plans;
+  const tieredCatalog = plans.some((plan) => plan.planHandle === 'insignia-pro');
+  const limitedPlan = plans.some((plan) => planIncludedProducts(plan) !== null);
   // Visitor windows are kept for at most one hour; an unref'ed sweep removes expired ones.
   const purgeVisitors = setInterval(() => {
     void input.core.buyers.purgeVisitorAdmission(clock()).catch(() => {});
@@ -487,7 +491,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
     releaseRefresh: input.releaseRefresh,
     recordEligibilityFailure: (failure) =>
       webObservability.logger.warn('buyer_eligibility_products_failed', { eligibilityFailure: failure }),
-    ...(input.entitlementPolicy.plans.some((plan) => plan.planHandle === 'insignia-pro') && {
+    ...((tieredCatalog || limitedPlan) && {
       async presentationAccess(scope) {
         const current = await active(scope);
         const identity = {
@@ -503,12 +507,13 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
           now: clock(),
           maxAgeMs: LAST_GOOD_ANSWER_MS,
         });
-        const selected = access.features.includes('m5.one-product')
-          ? await input.core.preferences.readFreeProduct(scope.shopId, scope.installationGeneration)
-          : scope.productId;
+        const places = access.includedProducts;
         return {
-          allowed: access.qualifyingUsageDisposition === 'NOT_METERED' && selected === scope.productId,
-          allowsDeferredArtwork: access.features.includes('m5.logo-later'),
+          allowed:
+            access.qualifyingUsageDisposition === 'NOT_METERED' &&
+            (places === null ||
+              (await input.core.includedProducts.read(scope, places)).productIds.includes(scope.productId)),
+          allowsDeferredArtwork: !tieredCatalog || access.features.includes('m5.logo-later'),
         };
       },
     }),
