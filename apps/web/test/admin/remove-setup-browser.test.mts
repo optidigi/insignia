@@ -484,7 +484,7 @@ test('after stopping, the list shows the real state by itself once the take-off 
   await f.checkbox('Hoodie').check();
   finish(f.tee);
   await f.wait(1);
-  await f.row.getByText('Shopify: Active', { exact: true }).waitFor();
+  await f.row.getByText('Shopify: Draft', { exact: true }).waitFor({ state: 'detached' });
   assert.equal(await f.checkbox('Hoodie').isChecked(), true, 'the selection stays');
   assert.equal(await notice(f.page, 'warning').count(), 1, 'and so does the explanation');
   const reads = f.listReads();

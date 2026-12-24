@@ -32,6 +32,7 @@
       "orderDetailsUnverified": "Die Bestelldetails müssen in Shopify geprüft werden, bevor ein Produktionsblatt erstellt werden kann.",
       "designDetailsExpired": "Einige Details zur Gestaltung sind abgelaufen. Ein vollständiges Produktionsblatt ist nicht verfügbar.",
       "quantitiesUnverified": "Einige Mengen für die Gestaltung konnten nicht geprüft werden. Prüfen Sie die Bestellung in Shopify.",
+      "quantitiesUnread": "Diese Bestellung konnte nicht aus Shopify geladen werden. Versuchen Sie es erneut.",
       "budgetInvalid": "Seiten- und Bildlimits müssen positive ganze Zahlen sein.",
       "geometryMissing": "Geometriedaten fehlen",
       "placementDetailsMissing": "Veredelungsposition oder Veredelungsgröße fehlt",
@@ -55,6 +56,7 @@
     },
     "warnings": {
       "orderCancelled": "Zurückgestellt: Bestellung storniert",
+      "orderEdited": "Bestellung bearbeitet am {{date}}",
       "paymentReview": "Zurückgestellt: Prüfen Sie Zahlungs- und Erstattungsdaten in Shopify",
       "testOrder": "Testbestellung: Dieses Produktionsblatt dient nur zu Testzwecken",
       "testStatusUnknown": "Zurückgestellt: Status der Testbestellung unbekannt",

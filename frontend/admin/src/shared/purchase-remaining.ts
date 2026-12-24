@@ -28,6 +28,10 @@ export function orderItemCount(lines: readonly Counted[], t: AdminLocaleSnapshot
 const refundedTotal = (entries: readonly Counted[]): number =>
   entries.reduce((sum, { refundedQuantity = 0 }) => sum + refundedQuantity, 0);
 
+/** Staff edited the order and Shopify's current counts could not be read, so the stored ones are outdated: show none. */
+export const quantitiesOutdated = (purchase: Pick<PurchaseView, 'orderEditedAt'>): boolean =>
+  purchase.orderEditedAt === null;
+
 /** Whether the refunds leave no doubt about what to make: each one names the units it took off, the counts of the lines
  * and of the designs include exactly those, and Shopify calls the order partially refunded, or refunded with nothing
  * left. The status is the whole order's: while it is still `PAID` no money has moved, but a later refund still pending

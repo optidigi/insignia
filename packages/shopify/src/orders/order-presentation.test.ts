@@ -13,12 +13,19 @@ const target = {
 const order = {
   id: target.orderId,
   name: '#1001',
+  edited: false,
+  agreements: {
+    nodes: [{ __typename: 'OrderAgreement', happenedAt: '2026-10-20T10:00:00Z' }],
+    pageInfo: { hasNextPage: false },
+  },
   lineItems: {
     nodes: [
       {
         id: required(target.lines[0]).orderLineId,
         title: 'Purchased shirt',
         variantTitle: 'Blue / L',
+        quantity: 10,
+        currentQuantity: 10,
       },
     ],
     pageInfo: { hasNextPage: false },
@@ -28,7 +35,16 @@ test('retained order labels bind to exact order and purchased line identities', 
   const transport = { read: async () => ({ order }) };
   expect(await readOrderPresentation(transport, target)).toEqual({
     orderName: '#1001',
-    lines: [{ orderLineId: required(target.lines[0]).orderLineId, title: 'Purchased shirt', variantTitle: 'Blue / L' }],
+    edited: false,
+    editedAt: null,
+    lines: [
+      {
+        orderLineId: required(target.lines[0]).orderLineId,
+        title: 'Purchased shirt',
+        variantTitle: 'Blue / L',
+        currentQuantity: 10,
+      },
+    ],
   });
   await expect(
     readOrderPresentation({ read: async () => ({ order: { ...order, id: 'gid://shopify/Order/9' } }) }, target),
@@ -45,8 +61,38 @@ test('a single-variant (Default Title) line keeps its product title without a va
     lineItems: { ...order.lineItems, nodes: [{ ...order.lineItems.nodes[0], variantTitle: null }] },
   };
   expect((await readOrderPresentation({ read: async () => ({ order: single }) }, target))?.lines).toEqual([
-    { orderLineId: 'gid://shopify/LineItem/2', title: 'Purchased shirt', variantTitle: null },
+    { orderLineId: 'gid://shopify/LineItem/2', title: 'Purchased shirt', variantTitle: null, currentQuantity: 10 },
   ]);
+});
+
+test('an edited order gives its current counts and the date of its newest edit, which a refund does not move', async () => {
+  const read = async (change: Record<string, unknown>, line: Record<string, unknown> = {}) => {
+    const lineItems = { ...order.lineItems, nodes: [{ ...order.lineItems.nodes[0], ...line }] };
+    const result = await readOrderPresentation(
+      { read: async () => ({ order: { ...order, edited: true, lineItems, ...change } }) },
+      target,
+    );
+    return [result?.edited, result?.editedAt, result?.lines[0]?.currentQuantity];
+  };
+  const agreement = (type: string, happenedAt: string) => ({ __typename: type, happenedAt });
+  const agreements = (nodes: unknown[], hasNextPage = false) => ({ agreements: { nodes, pageInfo: { hasNextPage } } });
+  const edits = [
+    agreement('OrderAgreement', '2026-10-20T10:00:00Z'),
+    agreement('OrderEditAgreement', '2026-10-22T10:00:00Z'),
+    agreement('OrderEditAgreement', '2026-10-21T10:00:00Z'),
+    agreement('RefundAgreement', '2026-10-25T10:00:00Z'),
+  ];
+  const at = '2026-10-22T10:00:00.000Z';
+  expect(await read(agreements(edits), { currentQuantity: 6 })).toEqual([true, at, 6]);
+  expect(await read(agreements(edits), { currentQuantity: 0 })).toEqual([true, at, 0]);
+  // No certain date: a longer list, no edit in it, or an unreadable time.
+  expect((await read(agreements(edits, true)))[1]).toBeNull();
+  expect((await read(agreements(edits.slice(0, 1))))[1]).toBeNull();
+  expect((await read(agreements([agreement('OrderEditAgreement', 'soon')])))[1]).toBeNull();
+  // Never a count above what Shopify says was ordered, and none made up.
+  expect((await read(agreements(edits), { currentQuantity: 11 }))[2]).toBeNull();
+  expect((await read(agreements(edits), { currentQuantity: undefined }))[2]).toBeNull();
+  expect((await read({ ...agreements(edits), edited: undefined }))[0]).toBe(true);
 });
 
 test('presentation transport uses pinned read-only query and rejects revoked authorization', async () => {

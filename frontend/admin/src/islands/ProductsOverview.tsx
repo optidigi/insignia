@@ -73,8 +73,8 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     published: t('products:configuration.published'),
     unavailable: t('products:configuration.unavailable'),
   };
+  /** Only what stops or limits selling: an active product, or a status this list doesn't know, says nothing. */
   const shopifyStatusLabels = {
-    ACTIVE: t('products:shopifyStatus.active'),
     ARCHIVED: t('products:shopifyStatus.archived'),
     DRAFT: t('products:shopifyStatus.draft'),
     UNLISTED: t('products:shopifyStatus.unlisted'),
@@ -660,10 +660,6 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                 const configuration = configurationState(product);
                 const { status } = product;
                 const planState = configuration === 'published' ? planProductState(billing.view, product.id) : null;
-                const shopifyStatus =
-                  status === 'ACTIVE' || status === 'ARCHIVED' || status === 'DRAFT' || status === 'UNLISTED'
-                    ? shopifyStatusLabels[status]
-                    : t('products:shopifyStatus.unknown');
                 if (!id) return null;
                 const select = (checked: boolean) =>
                   changeSelection(
@@ -751,15 +747,13 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                           // Shoppers cannot see a Draft or Archived product, published setup or not (T3b-3).
                           <>
                             <s-text interestFor={`product-hidden-${id}`}>
-                              <s-badge tone="warning">{shopifyStatus}</s-badge>
+                              <s-badge tone="warning">{shopifyStatusLabels[status]}</s-badge>
                               <s-text accessibilityVisibility="exclusive">{` ${t('products:shopifyStatus.hidden')}`}</s-text>
                             </s-text>
                             <s-tooltip id={`product-hidden-${id}`}>{t('products:shopifyStatus.hidden')}</s-tooltip>
                           </>
                         ) : (
-                          <s-text color="subdued" data-product-active={status === 'ACTIVE' || undefined}>
-                            {shopifyStatus}
-                          </s-text>
+                          status === 'UNLISTED' && <s-text color="subdued">{shopifyStatusLabels.UNLISTED}</s-text>
                         )}
                       </div>
                     </ResourceTableCell>
