@@ -108,7 +108,7 @@ export function createPurchaseServices(input: {
     actor: AdminActor,
     purchase: PurchaseRecord,
     summaries?: Record<string, OrderSummary>,
-    options?: { deferArtworkAuthorization: true },
+    options?: { deferArtworkAuthorization?: true; note?: boolean },
   ): Promise<PurchaseView> {
     const lines = purchase.bindings.flatMap((b) => b.lines.map(({ lineIndex, ...line }) => line));
     const newest = purchase.observations[0];
@@ -127,7 +127,11 @@ export function createPurchaseServices(input: {
       presentation = { orderName: summaries[purchase.orderId]?.name ?? null, edited: false, editedAt: null, lines: [] };
     if (!summaries && actor.canReadOrders && actor.expiresAtMs > now().getTime()) {
       try {
-        const answer = await input.orderPresentation?.(actor, { orderId: purchase.orderId, lines });
+        const answer = await input.orderPresentation?.(actor, {
+          orderId: purchase.orderId,
+          lines,
+          ...(options?.note && { note: true }),
+        });
         notReturned = answer === null;
         presentation = answer ?? null;
       } catch {
@@ -322,6 +326,7 @@ export function createPurchaseServices(input: {
           orderEditedAt: quantitiesUnread ? null : (presentation?.editedAt ?? null),
         }),
       ...(quantitiesUnread && { quantitiesUnread }),
+      ...(options?.note && { orderNote: presentation?.note ?? null }),
       canUploadArtwork: actor.canUploadArtwork,
       canShareCustomerArtwork:
         actor.canUploadArtwork &&
@@ -497,10 +502,11 @@ export function createPurchaseServices(input: {
         })),
       });
     },
-    async get(actor: AdminActor, id: string) {
+    /** `note` adds the customer's order note, for a production sheet. */
+    async get(actor: AdminActor, id: string, options: { note?: boolean } = {}) {
       await currentAccess(actor);
       const purchase = await store.get(scope(actor), id);
-      const result = purchase ? await view(actor, purchase) : null;
+      const result = purchase ? await view(actor, purchase, undefined, options) : null;
       let timeZone: string | undefined;
       if (result && input.timeZone)
         try {

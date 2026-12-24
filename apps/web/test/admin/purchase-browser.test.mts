@@ -4,98 +4,15 @@ import { readGeometry } from './support/merchant-draft.mts';
 import './support/browser-state.mts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import type { TestContext } from 'node:test';
 import { test } from 'node:test';
-import { chromium, type Page } from 'playwright';
-import {
-  purchaseId as id,
-  serveShopifyScripts,
-  startAdminServer,
-  purchaseView as view,
-} from './support/purchase-route.mts';
-
-/** `env` adds server settings, such as a monthly billing policy. */
-async function fixture(t: TestContext, env: Record<string, string> = {}) {
-  const { base, stop } = await startAdminServer(env);
-  const browser = await chromium.launch();
-  let diagnostics = async () => {};
-  t.after(async () => {
-    try {
-      await diagnostics();
-    } finally {
-      await browser.close();
-      await stop();
-    }
-  });
-  const page = await browser.newPage({ reducedMotion: 'reduce' });
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  const dir = new URL('../../../../.m1-artifacts/purchase-browser/', import.meta.url);
-  await mkdir(dir, { recursive: true });
-  diagnostics = async () => {
-    const name = t.name.replace(/[^a-z0-9]+/gi, '-').slice(0, 100);
-    if (!page.isClosed()) {
-      await page.screenshot({ path: new URL(`${name}.png`, dir).pathname });
-      await writeFile(new URL(`${name}.aria.txt`, dir), await page.locator('body').ariaSnapshot());
-    }
-    assert.deepEqual(errors, [], 'Purchase route must not throw unhandled browser errors');
-  };
-  page.setDefaultTimeout(5000);
-  await page.addInitScript(() => (window.shopify = { idToken: async () => 'synthetic-purchase-actor' }));
-  await page.route('**/*', (route) => {
-    const url = new URL(route.request().url());
-    if (url.origin === base) return route.continue();
-    return route.abort('blockedbyclient');
-  });
-  for (const pattern of ['https://cdn.shopify.com/**/icons/**', 'https://cdn.shopify.com/**/experimental/**'])
-    await page.route(pattern, (route) =>
-      route.fulfill({
-        contentType: 'image/svg+xml',
-        body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"/>',
-      }),
-    );
-  await serveShopifyScripts(page);
-  return { page, base };
-}
+import type { Page } from 'playwright';
+import { exportActions, fixture, sheetPages } from './support/purchase-page.mts';
+import { purchaseId as id, purchaseView as view } from './support/purchase-route.mts';
 
 function orderBadges(page: Page) {
   return page.locator('.purchase-detail-primary .admin-record-id s-badge');
-}
-type Drawn = { text: string; x: number; y: number; width: number; size: number; bold: boolean };
-/** The text on each page of the sheets, also after a product moved up under the one before it. */
-async function sheetTexts(page: Page) {
-  await page.addInitScript(() => {
-    const canvases = new Map<HTMLCanvasElement, Drawn[]>();
-    Object.assign(window, { canvases });
-    const on = (canvas: HTMLCanvasElement) => {
-      const texts = canvases.get(canvas) ?? [];
-      canvases.set(canvas, texts);
-      return texts;
-    };
-    const { fillText, drawImage } = CanvasRenderingContext2D.prototype;
-    CanvasRenderingContext2D.prototype.fillText = function (text, x, y) {
-      const size = Number(this.font.match(/([\d.]+)px/)?.[1]);
-      const bold = this.font.startsWith('bold') || Number.parseInt(this.font, 10) >= 700;
-      on(this.canvas).push({ text, x, y, width: this.measureText(text).width, size, bold });
-      fillText.call(this, text, x, y);
-    };
-    CanvasRenderingContext2D.prototype.drawImage = function (...args: unknown[]) {
-      const [source, , from, , height, , to] = args as [unknown, ...number[]];
-      if (source instanceof HTMLCanvasElement && from !== undefined && height !== undefined && to !== undefined) {
-        const moved = on(source).filter(({ y }) => y > from && y <= from + height + 2);
-        on(this.canvas).push(...moved.map((text) => ({ ...text, y: text.y - from + to })));
-        canvases.delete(source);
-      }
-      Reflect.apply(drawImage, this, args);
-    };
-  });
-  return () =>
-    page.evaluate(() => [...(window as unknown as { canvases: Map<HTMLCanvasElement, Drawn[]> }).canvases.values()]);
-}
-
-function exportActions(page: Page) {
-  return page.locator('s-button').filter({ hasText: /^(Production sheet|Download artwork)$/ });
 }
 /** Shopify draws this button in its title bar, outside the iframe; the page only declares it. */
 function shopifyButton(page: Page) {
@@ -965,7 +882,7 @@ test('the production sheet names a product without variants and keeps several va
   // Shopify gives a product without variants no variant title.
   current.lines.push({ ...line, orderLineId: 'line4', productId: '222', title: 'Plain mug', variantTitle: null });
   current.groups.push({ ...group, index: 1, productId: '222', variants: [{ variantId: '11', quantity: 2 }] });
-  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?note=1}`, (route) => route.fulfill({ json: current }));
   await page.route('https://private.example/**', (route) =>
     route.fulfill({
       contentType: 'image/png',
@@ -975,16 +892,7 @@ test('the production sheet names a product without variants and keeps several va
       ),
     }),
   );
-  // The worksheet is a raster image, so the text is observed where it is drawn.
-  await page.addInitScript(() => {
-    const drawn: string[] = [];
-    Object.assign(window, { drawn });
-    const fillText = CanvasRenderingContext2D.prototype.fillText;
-    CanvasRenderingContext2D.prototype.fillText = function (...args) {
-      drawn.push(args[0]);
-      fillText.apply(this, args);
-    };
-  });
+  const sheets = await sheetPages(page);
   await page.goto(`${base}/admin/orders/${id}`);
   // The page action lives in Shopify's title bar; dispatch its declared command on the dialog it targets.
   await exportActions(page)
@@ -993,7 +901,7 @@ test('the production sheet names a product without variants and keeps several va
       (document.getElementById(button.commandFor) as HTMLElementTagNameMap['s-modal']).showOverlay(),
     );
   await page.getByRole('button', { name: 'Download PDF', exact: true }).waitFor();
-  const drawn = await page.evaluate(() => (window as unknown as { drawn: string[] }).drawn);
+  const drawn = (await sheets()).flat().flatMap(({ kind, text }) => (kind === 'text' ? [text] : []));
 
   assert.deepEqual(
     drawn.filter((text) => /^(Black|White)/.test(text)),
@@ -1012,7 +920,7 @@ test('an unpaid order’s notice leaves the production sheet’s facts in view',
   const current = view();
   current.firstPaidAt = null;
   current.financialStatus = 'PENDING';
-  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?note=1}`, (route) => route.fulfill({ json: current }));
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`${base}/admin/orders/${id}`);
   await exportActions(page)
@@ -1089,7 +997,7 @@ test('refunded items are marked and left out of what is still to make, on the or
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGO4IycHAALyARlzRAvLAAAAAElFTkSuQmCC',
     'base64',
   );
-  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?note=1}`, (route) => route.fulfill({ json: current }));
   await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/preview?sheet=1&place=*`, (route) =>
     route.fulfill({ json: { url: 'https://private.example/logo.png', expiresAt, aspectRatio: 2 } }),
   );
@@ -1107,15 +1015,7 @@ test('refunded items are marked and left out of what is still to make, on the or
   await page.route('https://private.example/**', (route) =>
     route.fulfill({ contentType: 'image/png', body: photo, headers: { 'Access-Control-Allow-Origin': '*' } }),
   );
-  await page.addInitScript(() => {
-    const drawn: string[] = [];
-    Object.assign(window, { drawn });
-    const fillText = CanvasRenderingContext2D.prototype.fillText;
-    CanvasRenderingContext2D.prototype.fillText = function (...args) {
-      drawn.push(args[0]);
-      fillText.apply(this, args);
-    };
-  });
+  const sheets = await sheetPages(page);
   await page.goto(`${base}/admin/orders/${id}`);
   const items = page.locator('.purchase-items');
   await items.getByText('1 refunded or removed · 2 left to make', { exact: true }).waitFor();
@@ -1139,12 +1039,14 @@ test('refunded items are marked and left out of what is still to make, on the or
   await open('Production sheet');
   const pdf = page.getByRole('button', { name: 'Download PDF', exact: true });
   await pdf.waitFor();
-  const drawn = await page.evaluate(() => (window as unknown as { drawn: string[] }).drawn);
+  const drawn = (await sheets()).flat().flatMap(({ kind, text }) => (kind === 'text' ? [text] : []));
   const row = (name: string) => drawn.slice(drawn.indexOf(name), drawn.indexOf(name) + 3);
-  assert.deepEqual(row('1. Purchased shirt'), ['1. Purchased shirt', 'items', '2']);
+  assert.deepEqual(row('1. Purchased shirt'), ['1. Purchased shirt', 'Variant', 'Quantity']);
   assert.deepEqual(row('Blue / M'), ['Blue / M', '1 refunded or removed', '2']);
   assert.deepEqual(row('Blue / L'), ['Blue / L', '2 refunded or removed', '0']);
-  assert.deepEqual(row('2. Plain mug'), ['2. Plain mug', 'items', '0']);
+  assert.deepEqual(row('Plain mug'), ['Plain mug', '2 refunded or removed', '0']);
+  const totals = drawn.flatMap((text, index) => (text === 'Total' ? [drawn[index + 1]] : []));
+  assert.deepEqual(totals, ['2', '0'], 'what is left to make of the shirt and of the mug');
   assert.equal(drawn.filter((text) => text === 'Refunded or removed: don’t make').length, 1, 'only on the mug');
   // The logo is twice as wide as high, in an area of 10 by 10 centimetres.
   assert.deepEqual(
@@ -1152,7 +1054,7 @@ test('refunded items are marked and left out of what is still to make, on the or
     ['10 × 5 cm', '10 × 5 cm'],
     'the size to print on each side of the shirt',
   );
-  const unmeasured = drawn.filter((text) => text === 'Not measured. Check the size.').length;
+  const unmeasured = drawn.filter((text) => text.startsWith('Not measured.')).length;
   assert.equal(unmeasured, 2, 'on each side of the mug only');
   await page.keyboard.press('Escape');
 
@@ -1185,7 +1087,7 @@ test('an edited order asks for a new sheet with Shopify’s counts; without them
   };
   count(6);
   Object.assign(order, { financialStatus: 'PAID', orderEditedAt: '2026-10-21T10:00:00.000Z' });
-  const sheets = await sheetTexts(page);
+  const sheets = await sheetPages(page);
   await page.goto(`${base}/admin/orders/${id}`);
   const banner = page.locator('s-banner[heading="Order edited Oct 21, 2026"]');
   await banner.getByText('Print a new production sheet.', { exact: true }).waitFor();
@@ -1304,7 +1206,7 @@ async function openExports(t: TestContext, count: number) {
   );
   for (const order of orders) {
     const path = `**/api/purchases/v1/${order.purchaseId}`;
-    await page.route(path, (r) => {
+    await page.route(`${path}{,?note=1}`, (r) => {
       if (storage.denied) return r.fulfill({ status: 403, json: { error: 'DENIED' } });
       // Every read signs new photo links.
       const photos = (productId: string) => ({
@@ -1393,16 +1295,16 @@ test('a finished production sheet stays until the window closes, past the end of
   await open('Production sheet');
   await pdf.waitFor();
   const reads = storage.logoReads;
-  assert.equal(await held(), 1, 'two short products share a page');
-  // The bytes of the page's picture.
+  assert.equal(await held(), 2, 'every product has its own page');
+  // The bytes of the page pictures.
   const picture = () =>
     page.evaluate(async () => {
-      const [blob] = (window as unknown as { pages: Map<string, Blob> }).pages.values();
-      return Array.from(new Uint8Array((await blob?.arrayBuffer()) ?? [])).join();
+      const blobs = [...(window as unknown as { pages: Map<string, Blob> }).pages.values()];
+      return Array.from(new Uint8Array(await new Blob(blobs).arrayBuffer())).join();
     });
   const first = await picture();
   await advance(30 * 60000);
-  assert.equal(pdfPages(await download('Download PDF')), 1);
+  assert.equal(pdfPages(await download('Download PDF')), 2);
   assert.equal(storage.logoReads, reads, 'no logo is read again');
   await close();
   assert.equal(await held(), 0);
@@ -1672,7 +1574,7 @@ test('the sheets of 20 made-up orders keep every name and count, with nothing of
       const names = views.map((view) => [view.id, one(sides)] as const);
       expected.texts.push(...names.map(([, name]) => plain(name)));
       const total = variants.reduce((sum, { quantity, refundedQuantity = 0 }) => sum + quantity - refundedQuantity, 0);
-      expected.texts.push(plain(title, total === 1 ? 'item' : 'items', total.toLocaleString('en'), '#'));
+      expected.texts.push(plain(title), plain('Total', total.toLocaleString('en'), '#'));
       return {
         ...group,
         index,
@@ -1694,12 +1596,12 @@ test('the sheets of 20 made-up orders keep every name and count, with nothing of
       };
     });
   }
-  const sheets = await sheetTexts(page);
+  const sheets = await sheetPages(page);
   await page.goto(`${base}/admin/orders`);
   await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().check();
   await page.getByRole('button', { name: 'Production sheets', exact: true }).press('Enter');
   await pdf.waitFor({ timeout: 80000 });
-  const pages = await sheets();
+  const pages = (await sheets()).map((drawn) => drawn.filter(({ kind }) => kind === 'text'));
   const wrong: string[] = [];
   for (const [index, drawn] of pages.entries()) {
     for (const { text, x, y, width } of drawn)
@@ -1717,7 +1619,9 @@ test('the sheets of 20 made-up orders keep every name and count, with nothing of
           wrong.push(`${index + 1}: "${a.text}" lies over "${b.text}"`);
   }
   const all = pages.flat();
-  const counts = all.filter(({ bold, size }) => bold && size === 25).map(({ text }) => text);
+  const counts = all.flatMap(({ bold, text }, index) =>
+    bold && /^[\d,]+$/.test(text) && all[index - 1]?.text !== 'Total' ? [text] : [],
+  );
   const text = plain(
     ...all.map((drawn) => (drawn.bold && /^[\d,]+$/.test(drawn.text) ? `${drawn.text}#` : drawn.text)),
   );

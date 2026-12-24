@@ -96,6 +96,45 @@ test('retained order labels tolerate provider failure while expired or missing m
   assert.equal(required(await unavailable.get(actor, id)).orderName, null);
 });
 
+test('only a production sheet gets the order note, and a note that could not be read is told apart from none', async () => {
+  const record = purchaseRecord({ ...view, bindings: [], observations: [], artworkEvents: [] });
+  const asked: unknown[] = [];
+  let note: string | null | undefined = 'For Friday\nCall first';
+  const services = createPurchaseServices({
+    core: coreFixture({ purchases: { get: async () => record } }),
+    appOrigin: 'https://insignia.example',
+    authenticate: async () => actor,
+    orderPresentation: async (_actor, target) => {
+      asked.push(target.note);
+      if (note === undefined) throw Error('Provider unavailable');
+      return { orderName: '#1001', edited: false, editedAt: null, lines: [], ...(target.note && { note }) };
+    },
+  });
+  const read = async (query = '') => {
+    const response = await handlePurchaseRequest(
+      new Request(`https://insignia.example/api/purchases/v1/${id}${query}`, {
+        headers: { Authorization: 'Bearer synthetic' },
+      }),
+      services,
+      id,
+    );
+    assert.equal(response.status, 200);
+    return PurchaseViewSchema.parse(await response.json());
+  };
+  // A page from before the note refuses an answer with a field it doesn't know.
+  assert.equal('orderNote' in (await read()), false);
+  assert.equal((await read('?note=1')).orderNote, 'For Friday\nCall first');
+  assert.deepEqual(asked, [undefined, true]);
+  for (const [answer, expected] of [
+    ['', ''],
+    [null, null],
+    [undefined, null],
+  ] as const) {
+    note = answer;
+    assert.equal((await read('?note=1')).orderNote, expected);
+  }
+});
+
 test('an order that a next read can still match says so in the detail and in the list', async () => {
   const read = async (beingMatched: boolean) => {
     const record = purchaseRecord({ purchaseId: id, beingMatched });

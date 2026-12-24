@@ -23,9 +23,6 @@
     "pdfTitle": "{{orderName}} · Produktionsblatt",
     "fileName": "produktionsblatt",
     "pageLabel": "Seite {{formattedPage}}",
-    "unit_one": "Artikel",
-    "unit_other": "Artikel",
-    "unitExact": "Artikel",
     "errors": {
       "orderDetailsUnverified": "Die Bestelldetails müssen in Shopify geprüft werden, bevor ein Produktionsblatt erstellt werden kann.",
       "designDetailsExpired": "Einige Details zur Gestaltung sind abgelaufen. Ein vollständiges Produktionsblatt ist nicht verfügbar.",
@@ -64,19 +61,24 @@
       "placementPreviewUnavailable": "Zurückgestellt: Vorschau der Veredelungsposition nicht verfügbar"
     },
     "progress": {
-      "design": "Gestaltung {{formattedDesignNumber}} von {{formattedDesignCount}} · {{detail}}",
-      "garmentQuantities": "Produktmengen werden vorbereitet",
       "designQuantities": "Gestaltung {{formattedDesignNumber}} von {{formattedDesignCount}} · Produktmengen werden vorbereitet",
       "designArtwork": "Gestaltung {{formattedDesignNumber}} von {{formattedDesignCount}} · Motiv für {{placementName}} wird geladen",
       "designGarmentPreview": "Gestaltung {{formattedDesignNumber}} von {{formattedDesignCount}} · Produktvorschau wird vorbereitet · {{viewName}}",
-      "artwork": "Motiv für {{placementName}} wird geladen",
-      "garmentPreview": "Produktvorschau wird vorbereitet · {{viewName}}",
       "page": "Gestaltung {{formattedDesignNumber}} von {{formattedDesignCount}} · Seite {{formattedPage}} wird vorbereitet",
       "readingOrder": "Aktuelle Bestelldetails werden gelesen",
       "checkingOrder": "Aktuelle Bestellung wird vor dem Download geprüft",
       "preparingPdf": "PDF-Download wird vorbereitet"
     },
     "pdf": {
+      "variant": "Variante",
+      "quantity": "Menge",
+      "total": "Gesamt",
+      "methodLabel": "Verfahren:",
+      "decorationSizeLabel": "Veredelungsgröße:",
+      "artworkSizeLabel": "Motivgröße:",
+      "orderNote": "Bestellnotiz",
+      "orderNoteFull": "Lesen Sie die vollständige Notiz in Shopify.",
+      "orderNoteUnread": "Bestellnotiz nicht geladen. Sehen Sie in Shopify nach.",
       "continuedSection": "{{section}} / Fortsetzung",
       "customizedItem": "Artikel mit Produktanpassung",
       "variantUnavailable": "Variantenname nicht verfügbar",

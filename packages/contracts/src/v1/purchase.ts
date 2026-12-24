@@ -88,6 +88,8 @@ export const OrderFulfillmentStatusSchema = z.enum([
 ]);
 export type OrderFulfillmentStatus = z.infer<typeof OrderFulfillmentStatusSchema>;
 
+/** The most of an order note that leaves the server; a sheet shows far less. */
+export const ORDER_NOTE_MAX = 5000;
 export const PurchaseViewSchema = z.strictObject({
   version: z.literal('m8-purchase-v1'),
   purchaseId: z.string().uuid(),
@@ -166,6 +168,11 @@ export const PurchaseViewSchema = z.strictObject({
   orderEditedAt: date.nullable().optional(),
   /** Shopify did not confirm what is left to make, so there is no production sheet. The order detail read only. */
   quantitiesUnread: z.literal(true).optional(),
+  /**
+   * The customer's order note, read from Shopify for a production sheet and never stored; empty when there is none, null
+   * when it could not be read. Only in an answer to `note=1`: a page from before the note refuses an unknown field.
+   */
+  orderNote: z.string().max(ORDER_NOTE_MAX).nullable().optional(),
   /** Not matched to its design yet, but the next automatic read still can; it has no lines or designs until then. */
   beingMatched: z.literal(true).optional(),
   /** The shop's IANA time zone, on the order detail read only; times show in it (UTC when absent). */

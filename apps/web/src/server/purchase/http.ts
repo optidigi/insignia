@@ -146,7 +146,8 @@ export async function handlePurchaseRequest(
         return respond(PurchaseListViewSchema.parse(list));
       }
       if (id && !action) {
-        const view = await services.get(actor, id);
+        // Pages from before the order note don't ask for it, and refuse a field they don't know.
+        const view = await services.get(actor, id, { note: url.searchParams.get('note') === '1' });
         if (!view) throw new HttpError(404, 'NOT_FOUND');
         return respond(PurchaseViewSchema.parse(view));
       }

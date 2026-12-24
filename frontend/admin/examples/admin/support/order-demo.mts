@@ -73,6 +73,7 @@ export async function createOrderDemo() {
     originalTotalMinor: '10485',
     firstPaidAt: '2026-10-20T09:43:00.000Z',
     financialStatus: 'PAID',
+    orderNote: 'Needed for Friday 30 October.',
     cancelledAt: null,
     exceptions: [],
     artworkVersion: 0,

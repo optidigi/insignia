@@ -126,9 +126,21 @@ export function productionOrderName(purchase: Pick<PurchaseView, 'orderName' | '
   return reference.name;
 }
 
-export function productionSheetIdentity(purchase: PurchaseView): string {
+/** Only a sheet asks for the order note. A server from before the note ignores `note=1`. */
+export const productionSheetOrderPath = (purchaseId: string): string =>
+  `/api/purchases/v1/${encodeURIComponent(purchaseId)}?note=1`;
+
+export function productionSheetIdentity({ orderNote: _note, ...purchase }: PurchaseView): string {
   // Signed delivery URLs rotate on reads; their durable revision IDs live in geometry.
   return JSON.stringify({ ...purchase, groups: purchase.groups.map(({ imageUrls: _urls, ...group }) => group) });
+}
+
+/** Whether a finished sheet is out of date. An order note that can't be read, now or before, never stops it. */
+export function productionSheetChanged(printed: PurchaseView, now: PurchaseView): boolean {
+  return (
+    productionSheetIdentity(printed) !== productionSheetIdentity(now) ||
+    (typeof printed.orderNote === 'string' && typeof now.orderNote === 'string' && printed.orderNote !== now.orderNote)
+  );
 }
 
 /** Design vectors are authoritative; line matching is only a completeness check, never a design join. */

@@ -283,6 +283,7 @@ function purchase(index: number): PurchaseView {
     financialStatus,
     cancelledAt: cancelled ? new Date(Date.parse(orderDate) + 120_000).toISOString() : null,
     exceptions: [],
+    orderNote: index % 3 === 0 ? 'Needed for Friday 30 October.' : '',
     artworkVersion: events.at(-1)?.version ?? (artworkState === 'ERASED' ? 2 : 0),
     artworkState,
     refunds: refund

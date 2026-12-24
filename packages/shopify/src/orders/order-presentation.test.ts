@@ -130,3 +130,38 @@ test('presentation transport uses pinned read-only query and rejects revoked aut
     message: 'Order presentation read failed',
   });
 });
+
+test('the order note is read only when asked for, keeps its line breaks and never costs the rest of the order', async () => {
+  const { createOrderPresentationTransport } = await import('./order-presentation.js');
+  const sent: unknown[] = [];
+  const read = (body: unknown, note = true) =>
+    readOrderPresentation(
+      createOrderPresentationTransport({
+        shop: 'fixture.myshopify.com',
+        accessToken: 'synthetic',
+        fetchImpl: async (_url, init) => {
+          sent.push(graphqlRequest(String(init?.body)).variables.note);
+          return new Response(JSON.stringify(body));
+        },
+      }),
+      { ...target, ...(note && { note }) },
+    );
+  const answer = (note: unknown) => ({ data: { order: { ...order, note } } });
+  expect((await read(answer('Friday\n<b>please</b>')))?.note).toBe('Friday\n<b>please</b>');
+  expect((await read(answer(null)))?.note).toBe('');
+  expect((await read(answer('')))?.note).toBe('');
+  expect((await read(answer('a'.repeat(6000))))?.note).toHaveLength(5000);
+  // Not read: another kind of value, no value, or a refusal of this one field.
+  expect((await read(answer(7)))?.note).toBeNull();
+  expect((await read({ data: { order } }))?.note).toBeNull();
+  const refused = (path: string[]) => ({ ...answer(null), errors: [{ message: 'Access denied', path }] });
+  expect(await read(refused(['order', 'note']))).toMatchObject({
+    orderName: '#1001',
+    note: null,
+    lines: [{ currentQuantity: 10 }],
+  });
+  await expect(read(refused(['order', 'name']))).rejects.toThrow('Order presentation GraphQL response invalid');
+  expect(sent.splice(0)).toEqual(Array(8).fill(true));
+  expect(await read({ data: { order } }, false)).not.toHaveProperty('note');
+  expect(sent).toEqual([false]);
+});
