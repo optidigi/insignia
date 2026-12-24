@@ -515,6 +515,8 @@ test('work done just before Close survives leaving the page at once', async () =
       await ui.getByRole('button', { name: 'Close customizer', exact: true }).click();
       await ui.getByRole('button', { name: 'Close', exact: true }).click();
       await page.locator('iframe:not([hidden])').waitFor({ state: 'detached' });
+      // Closing also takes one step back in the history; landing just after the reload starts, that step cancels it.
+      await page.waitForFunction(() => !history.state?.insigniaDesigner);
       await page.reload();
       ui = await openDesigner(page);
       await prompt(ui).waitFor();

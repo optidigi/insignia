@@ -7,7 +7,8 @@ import {
 import { type AdminLocaleSnapshot, adminMessage, createAdminTranslator } from '@insignia/ui-localization/admin';
 import { formatExactCount } from '@insignia/ui-localization/core';
 import { type GeometryV1, type PixelRect, projectScene, validateGeometry } from '@insignia/ui-visualizer/geometry';
-import { authenticatedJson } from './admin-request.js';
+import { authenticatedJson, isShopifyBusy } from './admin-request.js';
+import { artworkPlace } from './artwork-file-name.ts';
 import {
   assertProductionSheetAvailable,
   type ExportMessage,
@@ -647,7 +648,7 @@ export async function renderProductionSheet(
         try {
           const lease = PurchasePrivateUrlSchema.parse(
             await authenticatedJson(
-              `/api/purchases/v1/${encodeURIComponent(purchase.purchaseId)}/artwork/${encodeURIComponent(placement.currentAssetId ?? '')}/preview`,
+              `/api/purchases/v1/${encodeURIComponent(purchase.purchaseId)}/artwork/${encodeURIComponent(placement.currentAssetId ?? '')}/preview?sheet=1&${artworkPlace(group, placement)}`,
               { signal },
             ),
           );
@@ -658,6 +659,8 @@ export async function renderProductionSheet(
         } catch (error) {
           check();
           if ([401, 403].includes((error as { status?: number }).status ?? 0)) throw error;
+          if ((error as { status?: number }).status === 409 && !isShopifyBusy(error))
+            throw new ProductionSheetError('orderChanged', adminMessage('exports:productionSheet.errors.orderChanged'));
           throw new ProductionSheetError(
             'artworkLoadFailed',
             adminMessage('exports:productionSheet.errors.artworkLoadFailed', {

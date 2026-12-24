@@ -38,6 +38,7 @@ function fixture() {
             stepId: 'small',
           },
         ],
+        received: [],
       };
       grants.set(grant.capabilityHash, grant);
       return grant;

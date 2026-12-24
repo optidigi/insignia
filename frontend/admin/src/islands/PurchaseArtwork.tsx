@@ -22,7 +22,7 @@ import PurchaseVariants from '../components/PurchaseVariants';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson, isShopifyBusy } from '../shared/admin-request';
-import { artworkDownloadPath } from '../shared/artwork-file-name.ts';
+import { artworkDownloadPath, artworkPlace } from '../shared/artwork-file-name.ts';
 import { artworkStatus, needsReview } from '../shared/artwork-status';
 import { ordersReturnPath } from '../shared/orders-return-path';
 import { startOriginalArtworkDownload } from '../shared/original-artwork-download';
@@ -183,7 +183,7 @@ function Placement({
         await authenticatedJson(
           kind === 'download'
             ? artworkDownloadPath(purchase, placement.currentAssetId, group, placement)
-            : `${endpoint(purchase.purchaseId)}/artwork/${encodeURIComponent(placement.currentAssetId)}/preview`,
+            : `${endpoint(purchase.purchaseId)}/artwork/${encodeURIComponent(placement.currentAssetId)}/preview?${artworkPlace(group, placement)}`,
         ),
       );
       if (current !== generation.current || requestedIdentity !== latestIdentity.current) return;
@@ -193,12 +193,15 @@ function Placement({
       else if (previewOpen.current) setPreview({ ...result, identity: requestedIdentity });
     } catch (e) {
       if (current === generation.current && requestedIdentity === latestIdentity.current) {
+        // The shopper changed the artwork since this page read the order.
+        const conflict = (e as { status?: number }).status === 409 && !isShopifyBusy(e);
         dispatchAttachment({
           type: 'operation-failed',
           identity: requestedIdentity,
           request,
-          errorCode: 'accessFailed',
+          errorCode: conflict ? 'artworkChanged' : 'accessFailed',
         });
+        if (conflict) onConflict();
         deny(e);
       }
     } finally {

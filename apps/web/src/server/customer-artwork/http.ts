@@ -91,7 +91,8 @@ export async function handleCustomerArtworkRequest(
     if (!services.artwork) return json({ error: 'Artwork processing unavailable' }, 503);
     const scope = await services.links.scope(token);
     if (body.action === 'begin') {
-      if (!view.slots.length) return json({ error: 'No missing artwork' }, 409);
+      if (!view.slots.length && view.received.every((slot) => slot.taken))
+        return json({ error: 'No artwork to send' }, 409);
       if (typeof body.contentType !== 'string' || typeof body.byteLength !== 'number')
         return json({ error: 'Invalid request' }, 422);
       await services.ensureInspectionReady();

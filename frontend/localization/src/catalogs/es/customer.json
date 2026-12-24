@@ -316,7 +316,11 @@
     "title": "Subir los diseños pendientes",
     "loading": "Cargando la solicitud…",
     "unavailable": "Esta solicitud no está disponible o ha caducado. Contacta con la tienda para obtener ayuda.",
-    "notice": "Sube aquí los diseños pendientes. Para cambiar un diseño ya enviado, contacta con la tienda.",
+    "notice": "Puedes cambiar tu diseño hasta que la tienda lo descargue.",
+    "receivedTitle": "Diseño recibido",
+    "changeable": "Puedes cambiarlo hasta que la tienda lo descargue.",
+    "taken": "La tienda ya lo ha descargado. Para cambiarlo, contacta con la tienda.",
+    "change": "Cambiar diseño",
     "saved": "Tu diseño se ha enviado.",
     "continue": "Continuar subiendo",
     "retry": "Intentar de nuevo"

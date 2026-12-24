@@ -316,7 +316,11 @@
     "title": "Importer les visuels manquants",
     "loading": "Chargement de la demande…",
     "unavailable": "Cette demande est indisponible ou a expiré. Contactez la boutique pour obtenir de l’aide.",
-    "notice": "Importez ici les visuels manquants. Pour modifier un visuel déjà envoyé, contactez la boutique.",
+    "notice": "Vous pouvez modifier votre visuel jusqu’à ce que la boutique le télécharge.",
+    "receivedTitle": "Visuel reçu",
+    "changeable": "Vous pouvez le modifier jusqu’à ce que la boutique le télécharge.",
+    "taken": "La boutique l’a déjà téléchargé. Pour le modifier, contactez la boutique.",
+    "change": "Modifier le visuel",
     "saved": "Votre visuel a été envoyé.",
     "continue": "Continuer les imports",
     "retry": "Réessayer"

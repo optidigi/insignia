@@ -308,7 +308,11 @@
     "title": "Upload missing artwork",
     "loading": "Loading artwork request…",
     "unavailable": "This artwork request is unavailable or expired. Contact the store for help.",
-    "notice": "Upload missing artwork here. To change artwork already submitted, contact the store.",
+    "notice": "You can change your artwork until the store downloads it.",
+    "receivedTitle": "Artwork received",
+    "changeable": "You can change it until the store downloads it.",
+    "taken": "The store has already downloaded it. To change it, contact the store.",
+    "change": "Change artwork",
     "saved": "Your artwork has been submitted.",
     "continue": "Continue uploading",
     "retry": "Try again"
