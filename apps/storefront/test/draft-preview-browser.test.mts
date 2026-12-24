@@ -190,7 +190,6 @@ test('a draft opens in the Designer on the product page, can be tried but not or
   const address = `http://127.0.0.1:${(dtd.address() as AddressInfo).port}/svg11.dtd`;
   const logo = await readFile(new URL('../../../frontend/designer/public/trail-logo.svg', import.meta.url), 'utf8');
   await designer(tab).getByRole('button', { name: 'Add artwork', exact: true }).first().click();
-  await designer(tab).getByRole('button', { name: 'Choose artwork', exact: true }).click();
   await designer(tab)
     .locator('input[type=file]')
     .setInputFiles({

@@ -116,11 +116,17 @@ export function ResourceTableHeader({
   children,
   format = 'base',
   label,
-}: Children & { format?: Format; label?: string }) {
+  column,
+}: Children & { format?: Format; label?: string; column?: string }) {
   const selected = useContext(SelectionContext);
   const name = label ?? (typeof children === 'string' ? children : undefined);
   return (
-    <th scope="col" data-format={format} aria-label={label ?? (typeof children === 'string' ? children : undefined)}>
+    <th
+      scope="col"
+      data-format={format}
+      data-column={column}
+      aria-label={label ?? (typeof children === 'string' ? children : undefined)}
+    >
       <div class="resource-table-heading-content" inert={selected} aria-hidden={selected || undefined}>
         {typeof children === 'string' ? <s-text>{children}</s-text> : children}
       </div>

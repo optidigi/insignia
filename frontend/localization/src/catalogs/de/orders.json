@@ -92,6 +92,7 @@
       "date": "Datum",
       "total": "Gesamtbetrag",
       "payment": "Zahlungsstatus",
+      "fulfillment": "Fulfillment-Status",
       "artwork": "Motivstatus",
       "methods": "Veredelungsverfahren",
       "items": "Artikel mit Produktanpassungen"
@@ -107,6 +108,19 @@
     "pending": "Ausstehend",
     "expired": "Abgelaufen",
     "unknown": "Unbekannt"
+  },
+  "fulfillment": {
+    "fulfilled": "Ausgeführt",
+    "notRequired": "Nicht erforderlich",
+    "inProgress": "In Bearbeitung",
+    "onHold": "Angehalten",
+    "open": "Offen",
+    "partiallyFulfilled": "Teilweise ausgeführt",
+    "pendingFulfillment": "Ausführung ausstehend",
+    "requestDeclined": "Anfrage abgelehnt",
+    "restocked": "Wieder eingelagert",
+    "scheduled": "Geplant",
+    "unfulfilled": "Nicht ausgeführt"
   },
   "badges": {
     "test": "Test",

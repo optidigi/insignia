@@ -56,7 +56,7 @@ export async function createProductionPurchaseServices(
         if (!read) throw new Error('Store calendar unavailable');
         return read(actor);
       },
-      orderNames: async (actor, orderIds) => (await adminServices()?.orderNames?.(actor, orderIds)) ?? {},
+      orderSummaries: async (actor, orderIds) => (await adminServices()?.orderSummaries?.(actor, orderIds)) ?? {},
       orderPresentation: async (actor, target) => (await adminServices()?.orderPresentation?.(actor, target)) ?? null,
       storage,
       previewImages:

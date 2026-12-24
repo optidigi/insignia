@@ -95,6 +95,7 @@
       "date": "Data",
       "total": "Totale",
       "payment": "Stato del pagamento",
+      "fulfillment": "Stato di evasione",
       "artwork": "Stato della grafica",
       "methods": "Tecniche di decorazione",
       "items": "Articoli personalizzati"
@@ -110,6 +111,19 @@
     "pending": "In attesa",
     "expired": "Scaduto",
     "unknown": "Sconosciuto"
+  },
+  "fulfillment": {
+    "fulfilled": "Evaso",
+    "notRequired": "Non richiesta",
+    "inProgress": "In corso",
+    "onHold": "In sospeso",
+    "open": "Aperto",
+    "partiallyFulfilled": "Evaso parzialmente",
+    "pendingFulfillment": "Evasione in attesa",
+    "requestDeclined": "Richiesta rifiutata",
+    "restocked": "Riassortito",
+    "scheduled": "Pianificato",
+    "unfulfilled": "Inevaso"
   },
   "badges": {
     "test": "Di prova",
