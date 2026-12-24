@@ -83,6 +83,7 @@ test('Copy writes only the chosen products without a setup, and names the ones i
   assert.equal(await skipped.getAttribute('heading'), '31 products will be skipped');
   const names = skipped.locator('.placement-setup-copy__named > div');
   assert.equal(await names.first().isVisible(), false);
+  await f.page.waitForFunction(() => !!document.activeElement?.closest('[data-copy-stage]'));
   await skipped.locator('summary').press('Enter');
   await names.first().waitFor();
   assert.equal(await names.count(), 31);
@@ -103,6 +104,38 @@ test('Copy writes only the chosen products without a setup, and names the ones i
     ['300'],
     'a skipped product is not read again',
   );
+});
+
+test('the opening dialog leaves the focus on what the merchant already reached', { timeout: 30000 }, async (t) => {
+  const f = await fixture(t);
+  const picker = await pickerDouble(f.page);
+  await f.open();
+  const configured = f.view().config;
+  await f.page.route(/\/api\/admin\/products\/2\d\d\/config$/, (route) =>
+    route.fulfill({
+      json: { product: { ...product, id: gid(numberOf(route.request().url())), title: 'Cap' }, config: configured },
+    }),
+  );
+  await openCopy(f.page);
+  await picker.answer(
+    1,
+    Array.from({ length: 8 }, (_, index) => ({ id: gid(220 + index), title: 'Cap' })),
+  );
+  const dialog = f.page.locator('s-modal').filter({ has: f.page.locator('.placement-setup-copy') });
+  const summary = dialog.locator('s-banner[tone="info"] summary');
+  await summary.waitFor();
+  await f.page.waitForFunction(() => !!document.activeElement?.closest('[data-copy-stage]'));
+  const afterShow = () => dialog.evaluate((modal) => modal.dispatchEvent(new Event('aftershow')));
+  // From outside, the focus still goes to the dialog's content.
+  await f.page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await afterShow();
+  assert.equal(await f.page.evaluate(() => document.activeElement?.hasAttribute('data-copy-stage')), true);
+
+  await summary.focus();
+  await afterShow();
+  assert.equal(await summary.evaluate((element) => document.activeElement === element), true);
+  await f.page.keyboard.press('Enter');
+  await dialog.locator('s-banner[tone="info"] .placement-setup-copy__named > div').first().waitFor();
 });
 
 test('when every product is skipped nothing can be copied; an unreadable one can be read again', {
