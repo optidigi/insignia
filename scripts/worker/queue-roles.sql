@@ -82,6 +82,33 @@ DO $$ BEGIN
   GRANT SELECT, INSERT, UPDATE ON public.leftover_product_fields TO insignia_queue_consume;
  END IF;
 END $$;
+-- Schema 99: a method price that waited for a publish or take-off goes live as a new version of the product: one row in
+-- each publication table, copied from the live version. Nothing existing is rewritten but the product's own pointers.
+DO $$ BEGIN
+ IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='public.product_configs'::regclass
+   AND attname='waiting_prices' AND NOT attisdropped) THEN
+  GRANT SELECT ON public.config_revisions, public.config_revision_geometry, public.config_revision_presentation,
+    public.config_revision_preview_assets, public.merchant_preview_assets TO insignia_queue_consume;
+  GRANT INSERT(shop_id, config_id, revision_id, schema_version, published_value, content_hash, created_by_ref)
+    ON public.config_revisions TO insignia_queue_consume;
+  GRANT INSERT(shop_id, config_id, revision_id, schema_version, mode, geometry_value, content_hash)
+    ON public.config_revision_geometry TO insignia_queue_consume;
+  GRANT INSERT(shop_id, config_id, revision_id, schema_version, presentation_value, content_hash,
+    source_draft_version, source_installation_generation) ON public.config_revision_presentation TO insignia_queue_consume;
+  GRANT INSERT(shop_id, config_id, revision_id, installation_generation, product_id, image_revision_id, asset_id)
+    ON public.config_revision_preview_assets TO insignia_queue_consume;
+  GRANT INSERT(shop_id, config_id, operation_id, revision_id, installation_generation, operation_sequence,
+    expected_projection, expected_projection_digest, status, acknowledged_at, observed_at, observed_projection,
+    observed_projection_digest, activated_at) ON public.publication_operations TO insignia_queue_consume;
+  GRANT INSERT(shop_id, config_id, operation_id, phase, mode, prior_mode, last_observed, last_observed_at,
+    activation_evidence) ON public.m4_publication_progress TO insignia_queue_consume;
+  GRANT UPDATE(publication_sequence, waiting_prices) ON public.product_configs TO insignia_queue_consume;
+  GRANT UPDATE(revision_id, source_draft_version, updated_at) ON public.m5_current_publication_pointer
+    TO insignia_queue_consume;
+  -- The trigger that checks a version's photos locks them.
+  GRANT UPDATE(updated_at) ON public.merchant_preview_assets TO insignia_queue_consume;
+ END IF;
+END $$;
 -- A later qualified retention migration supplies only fixed-expiry executors.
 -- No direct payload UPDATE or unexpired/Shop-wide erasure authority is granted.
 DO $$ BEGIN

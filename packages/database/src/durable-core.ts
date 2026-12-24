@@ -49,6 +49,7 @@ import {
   type LeftoverProductFieldsRepository,
   leftoverFieldsFencedUntil,
 } from './repositories/leftover-product-fields.js';
+import { createLivePriceRepository, type LivePriceRepository } from './repositories/live-prices.js';
 import { createMerchantPreferencesRepository } from './repositories/merchant-preferences.js';
 import { createMerchantPreviewRepository } from './repositories/merchant-preview.js';
 import { createMethodCatalogRepository, type MethodTemplate } from './repositories/method-catalog.js';
@@ -122,6 +123,7 @@ type ConfigInput = {
   draftValue: unknown;
 };
 
+type Tail<T extends unknown[]> = T extends [unknown, ...infer Rest] ? Rest : never;
 export interface DurableCore {
   readonly customerArtwork: ReturnType<typeof createCustomerArtworkRepository>;
   readonly uninstallLifecycle: ReturnType<typeof createUninstallLifecycleRepository>;
@@ -175,6 +177,17 @@ export interface DurableCore {
   /** #945: products/delete receipts and the presence sweep. */
   readonly productPresence: ProductPresenceRepository;
   /** The product fields an earlier installation left in Shopify, and the fence of their removal. */
+  /** #1331: a method's saved price, live in every product that uses it. */
+  readonly livePrices: Omit<LivePriceRepository, 'save' | 'saveDrafts'> & {
+    save(
+      transaction: DurableTransaction,
+      ...input: Tail<Parameters<LivePriceRepository['save']>>
+    ): ReturnType<LivePriceRepository['save']>;
+    saveDrafts(
+      transaction: DurableTransaction,
+      ...input: Tail<Parameters<LivePriceRepository['saveDrafts']>>
+    ): ReturnType<LivePriceRepository['saveDrafts']>;
+  };
   readonly leftoverProductFields: LeftoverProductFieldsRepository & {
     /** Until when no publication of this product may be recorded; null when it may. Under the shop lock. */
     fencedUntil(transaction: DurableTransaction, shopId: string, productNumber: string): Promise<Date | null>;
@@ -515,6 +528,7 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
   const tenants = createTenantRepository(database);
   const webhooks = createShopifyWebhookRepository(database);
   const credentials = createShopCredentialRepository(database, options.credentialKeys);
+  const livePrices = createLivePriceRepository(database);
   async function availabilityRecovery(executor: DatabaseExecutor, shopId: string, configId: string) {
     // An owned hold survives reinstall/supersession; never hide it behind the new generation's pointer.
     const rows = await sql<{ operation_id: string; kind: string; installation_generation: string }>`
@@ -698,6 +712,11 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
     },
     customerPrivacy: createCustomerPrivacyRepository(database),
     productPresence: createProductPresenceRepository(database),
+    livePrices: {
+      ...livePrices,
+      save: (tx, ...input) => livePrices.save(resolve(tx), ...input),
+      saveDrafts: (tx, ...input) => livePrices.saveDrafts(resolve(tx), ...input),
+    },
     leftoverProductFields: {
       ...createLeftoverProductFieldsRepository(database),
       fencedUntil: (tx, shopId, productNumber) => leftoverFieldsFencedUntil(resolve(tx), shopId, productNumber),
