@@ -32,6 +32,7 @@
       "orderDetailsUnverified": "Controleer de bestelgegevens in Shopify voordat je een productieblad maakt.",
       "designDetailsExpired": "Sommige ontwerpgegevens zijn verlopen. Een volledig productieblad is niet beschikbaar.",
       "quantitiesUnverified": "Sommige aantallen van ontwerpen konden niet worden gecontroleerd. Controleer de bestelling in Shopify.",
+      "quantitiesUnread": "Deze bestelling kon niet uit Shopify worden geladen. Probeer het opnieuw.",
       "budgetInvalid": "Het aantal pagina's en afbeeldingen moet een positief geheel getal zijn.",
       "geometryMissing": "Positiegegevens ontbreken",
       "placementDetailsMissing": "Decoratieplek of decoratieformaat ontbreekt",
@@ -55,6 +56,7 @@
     },
     "warnings": {
       "orderCancelled": "Niet beginnen: bestelling geannuleerd",
+      "orderEdited": "Bestelling bewerkt op {{date}}",
       "paymentReview": "Niet beginnen: controleer de betaal- en terugbetalingsgegevens in Shopify",
       "testOrder": "Testbestelling: dit productieblad is alleen voor testdoeleinden",
       "testStatusUnknown": "Niet beginnen: teststatus onbekend",

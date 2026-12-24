@@ -32,6 +32,7 @@
       "orderDetailsUnverified": "Debes verificar los datos del pedido en Shopify antes de crear una hoja de producción.",
       "designDetailsExpired": "Algunos detalles del diseño han caducado. No se puede generar una hoja de producción completa.",
       "quantitiesUnverified": "No se pudieron verificar las cantidades de algunos diseños. Revisa el pedido en Shopify.",
+      "quantitiesUnread": "No se pudo cargar este pedido desde Shopify. Vuelve a intentarlo.",
       "budgetInvalid": "Los límites de páginas e imágenes de la hoja deben ser números enteros positivos.",
       "geometryMissing": "Faltan los datos de geometría",
       "placementDetailsMissing": "Faltan la zona o el tamaño del diseño",
@@ -55,6 +56,7 @@
     },
     "warnings": {
       "orderCancelled": "En espera: pedido cancelado",
+      "orderEdited": "Pedido editado el {{date}}",
       "paymentReview": "En espera: revisa los datos del pago y los reembolsos en Shopify",
       "testOrder": "Pedido de prueba: esta hoja es solo para pruebas",
       "testStatusUnknown": "En espera: se desconoce si es un pedido de prueba",

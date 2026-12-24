@@ -33,6 +33,7 @@
       "orderDetailsUnverified": "Verifica i dettagli dell'ordine in Shopify prima di creare la scheda di produzione.",
       "designDetailsExpired": "Alcuni dettagli della personalizzazione sono scaduti. Non è disponibile una scheda di produzione completa.",
       "quantitiesUnverified": "Non è stato possibile verificare alcune quantità della personalizzazione. Controlla l'ordine in Shopify.",
+      "quantitiesUnread": "Non è stato possibile caricare questo ordine da Shopify. Riprova.",
       "budgetInvalid": "I limiti di pagine e immagini per scheda devono essere numeri interi positivi.",
       "geometryMissing": "Dati geometrici mancanti",
       "placementDetailsMissing": "Posizione o dimensione di decorazione mancanti",
@@ -56,6 +57,7 @@
     },
     "warnings": {
       "orderCancelled": "NON PROCEDERE: ordine annullato",
+      "orderEdited": "Ordine modificato in data {{date}}",
       "paymentReview": "NON PROCEDERE: controlla in Shopify i pagamenti e i rimborsi",
       "testOrder": "Ordine di prova: questa scheda serve solo per i test",
       "testStatusUnknown": "NON PROCEDERE: non è noto se l'ordine sia di prova",
