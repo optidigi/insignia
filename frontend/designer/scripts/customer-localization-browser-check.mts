@@ -1059,6 +1059,8 @@ test('single-method details wrap naturally and empty artwork uses an actionable 
       assert.equal(await page.locator('.fixed-method-detail').evaluate((el) => el.scrollWidth <= el.clientWidth), true);
       await page.getByRole('button', { name: 'Remove artwork', exact: true }).click();
       await page.getByRole('button', { name: 'Add artwork', exact: true }).click();
+      // The window listens for keys once its title has the focus.
+      await page.locator('#dialog-title:focus').waitFor();
       await page.keyboard.press('Escape');
       const target = page.getByRole('button', { name: 'Add artwork for Front print', exact: true });
       const box = await target.boundingBox();
