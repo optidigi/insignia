@@ -45,15 +45,14 @@ export function publicationFeatures(
   };
 }
 
-/** The Free product as Shopify has it: null only on Shopify's authoritative answer of no such product. */
-export type FreeProductHolder = { title: string | null } | null;
-/** The reads behind the Free decision. */
-export type FreeReads = {
-  /** The product number chosen for Free, if any. */
-  freeProduct(): Promise<string | null>;
-  hasPublished(): Promise<boolean>;
-  /** The chosen product in this shop. Rejects when the read fails, which the decision treats as still held. */
-  freeProductHolder(productNumber: string): Promise<FreeProductHolder>;
+/** Included products as Shopify has them: the ones it says don't exist, and the title when it was read. */
+export type IncludedHolders = { gone: string[]; title: string | null };
+/** The reads behind the decision of a plan with a limited number of products. */
+export type IncludedReads = {
+  /** The product numbers a plan with this many places includes (`core.includedProducts.read`). */
+  included(places: number): Promise<{ productIds: readonly string[] }>;
+  /** These products in this shop. Rejects when the read fails, which the decision treats as all still there. */
+  holders(productNumbers: readonly string[]): Promise<IncludedHolders>;
 };
 
 /** Free's refusal of a second product: its own code, so the editor can offer to choose this product for Free. */
@@ -61,11 +60,11 @@ export const FREE_PRODUCT_TAKEN_REASON =
   'Free includes one live customizable product, and another product holds it. Choose this product for Free or upgrade.';
 
 /**
- * The publish decision for one draft of one product. Free (`m5.one-product`) allows one live customizable
- * product: the one chosen for Free, or, before a choice, the first product published. A chosen product that
- * Shopify says no longer exists holds no slot (#945): the decision allows the publish and names that stale
- * choice, which the publish command replaces under the authorization lock. A refusal names the product that
- * holds the slot when its read gave a title.
+ * The publish decision for one draft of one product. A plan with a number includes that many customizable products
+ * (#1332): one that is included may be published, and another only while there is a free place. An included product
+ * that Shopify says no longer exists holds no place (#945): the decision allows the publish and names it, and the
+ * publish command takes its place under the authorization lock. The command decides again there: this answer holds no
+ * place. For a plan of one product, a refusal names the product that has the place when its read gave a title.
  */
 export async function publicationEligibility(
   input: {
@@ -73,73 +72,43 @@ export async function publicationEligibility(
     rules: FeatureRules;
     draft: MerchantDraft;
     productId: string;
-  } & FreeReads,
+  } & IncludedReads,
 ): Promise<Eligibility> {
   const features = publicationFeatures(input.entitlement, input.rules, input.draft);
   if (!features.allowed) return features;
-  if (!input.entitlement.features.includes('m5.one-product')) return { allowed: true, reason: null };
-  const refused = (title: string | null): Eligibility => ({
+  const places = input.entitlement.includedProducts;
+  if (places === null) return { allowed: true, reason: null };
+  const allowed = { allowed: true, reason: null, places };
+  const { productIds } = await input.included(places);
+  if (productIds.length < places || productIds.some((id) => input.productId === `gid://shopify/Product/${id}`))
+    return allowed;
+  // A failed read is no proof of deletion, so the places stay held.
+  const { gone, title } = await input.holders(productIds).catch(() => ({ gone: [], title: null }));
+  if (gone.length) return { ...allowed, goneProducts: gone };
+  return {
     allowed: false,
     code: 'FREE_PRODUCT_TAKEN',
     reason: FREE_PRODUCT_TAKEN_REASON,
     ...(title ? { freeProductTitle: title } : {}),
-  });
-  const allowed = { allowed: true, reason: null, singleProduct: true };
-  const selected = await input.freeProduct();
-  if (selected === null) return (await input.hasPublished()) ? refused(null) : allowed;
-  if (input.productId === `gid://shopify/Product/${selected}`) return allowed;
-  // A failed read is no proof of deletion, so the slot stays held.
-  const holder = await input.freeProductHolder(selected).catch(() => ({ title: null }));
-  return holder ? refused(holder.title) : { ...allowed, staleFreeProduct: selected };
-}
-
-/**
- * The Free reads' database part, started now, before the plan is known, so it overlaps the subscription read instead
- * of following it: the chosen product, then, only without a choice, the publication read. The Shopify read of the
- * holding product stays lazy: it runs only when the decision reaches it, after the plan is confirmed Free, so a paid
- * store never spends a catalog call on it. A failed read is observed only by the decision that reaches it.
- */
-function freeReadsAhead(reads: FreeReads): FreeReads {
-  const selected = reads.freeProduct();
-  const published = selected.then((chosen) => (chosen === null ? reads.hasPublished() : null));
-  for (const read of [selected, published]) read.catch(() => undefined);
-  return {
-    freeProduct: () => selected,
-    hasPublished: async () => (await published) ?? reads.hasPublished(),
-    freeProductHolder: reads.freeProductHolder,
   };
 }
 
-/**
- * One actor's publish decisions (`readEligibility`). With `ahead`, the Free reads' database part for that product
- * starts now (`freeReadsAhead`); only the first decision, for that product, uses it, so a later decision (a publish
- * command's) reads current state. Every decision is `publicationEligibility`'s.
- */
-export function eligibilityDecisions(
-  reads: FreeReads,
-  ahead?: { productId: string },
-): (input: Omit<Parameters<typeof publicationEligibility>[0], keyof FreeReads>) => Promise<Eligibility> {
-  let early = ahead ? { productId: ahead.productId, reads: freeReadsAhead(reads) } : null;
-  return (input) => {
-    const first = early;
-    early = null;
-    return publicationEligibility({ ...input, ...(first?.productId === input.productId ? first.reads : reads) });
-  };
-}
-
-/** `freeProductHolder` from the shop's product identity read (#945), timed as its own editor-read span. Only
- * Shopify's answer of no such product is null; a failed read rejects, which the decision treats as held.
- * A product whose setup is already marked as deleted in Shopify (`markedDeleted`, database-only) is answered
- * null without the identity read; a failed mark read rejects like a failed identity read. Both stay lazy. */
-export function freeProductHolderRead(
+/** `holders` from Shopify, timed as its own editor-read span: one product with its title, more in reads of 100.
+ * Only Shopify's answer of no such product makes one gone; a failed read rejects. */
+export function includedHoldersRead(
   identity: (productId: string) => Promise<CatalogProductIdentity>,
-  markedDeleted?: (productNumber: string) => Promise<boolean>,
-): (productNumber: string) => Promise<FreeProductHolder> {
-  return async (productNumber) => {
-    if (markedDeleted && (await markedDeleted(productNumber))) return null;
-    return configStage('free-product-read', async () => {
-      const { product } = await identity(`gid://shopify/Product/${productNumber}`);
-      return product === null ? null : { title: product.title?.trim() || null };
+  presence: (productNumbers: readonly string[]) => Promise<{ deleted: string[] }>,
+): IncludedReads['holders'] {
+  return (productNumbers) =>
+    configStage('free-product-read', async () => {
+      const [only] = productNumbers;
+      if (only && productNumbers.length === 1) {
+        const { product } = await identity(`gid://shopify/Product/${only}`);
+        return product === null ? { gone: [only], title: null } : { gone: [], title: product.title?.trim() || null };
+      }
+      const gone: string[] = [];
+      for (let start = 0; start < productNumbers.length && !gone.length; start += 100)
+        gone.push(...(await presence(productNumbers.slice(start, start + 100))).deleted);
+      return { gone, title: null };
     });
-  };
 }

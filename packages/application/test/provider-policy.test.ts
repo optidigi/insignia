@@ -323,3 +323,38 @@ test('Lean V1 rejects a configured hybrid plan instead of preserving a metered c
   } as unknown as EntitlementPolicyConfig;
   expect(() => projectEntitlement(snapshot(), hybrid, context(at))).toThrow('Invalid entitlement policy configuration');
 });
+
+test('#1332: the number of products comes from the plan setting, and an older setting for Free still means one', () => {
+  const [plan] = recurring.plans;
+  if (!plan) throw new Error('plan required');
+  const project = (fields: Partial<typeof plan>, source = snapshot({ items: [flat('plan.flat-only')] })) =>
+    projectEntitlement(source, { ...recurring, plans: [{ ...plan, ...fields }] }, context(at)).includedProducts;
+  expect(project({})).toBeNull();
+  expect(project({ includedProducts: 25, name: 'Insignia Twenty-five', monthlyAmount: '19.99' })).toBe(25);
+  expect(project({ features: ['m5.one-product'] })).toBe(1);
+  expect(project({ features: ['m5.one-product'], includedProducts: 1 })).toBe(1);
+  // A price of zero is no limit.
+  expect(project({ monthlyAmount: '0.00' })).toBeNull();
+  // Without a current answer nothing is granted, so there is no number either.
+  const stale = projectEntitlement(
+    snapshot({ items: [flat('plan.flat-only')], observedAt: '2026-09-29T11:58:00.000Z' }),
+    { ...recurring, plans: [{ ...plan, includedProducts: 3 }] },
+    context(at),
+  );
+  expect(stale).toMatchObject({ includedProducts: null, qualifyingUsageDisposition: 'DENY', features: [] });
+  for (const fields of [
+    { includedProducts: 0 },
+    { includedProducts: 1.5 },
+    { includedProducts: 1001 },
+    { includedProducts: '3' },
+    { includedProducts: null },
+    // An older server would sell one product where this one sells three.
+    { includedProducts: 3, features: ['m5.one-product'] },
+    { name: '' },
+    { monthlyAmount: '49' },
+    { monthlyAmount: 49.99 },
+  ])
+    expect(() => project(fields as unknown as Partial<typeof plan>), JSON.stringify(fields)).toThrow(
+      'Invalid entitlement policy configuration',
+    );
+});

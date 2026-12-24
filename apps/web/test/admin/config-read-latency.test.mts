@@ -467,7 +467,7 @@ test('#713: a product without a configuration waits for its product read, and a 
 
 test('#945: the editor view carries only whether publishing is allowed and why, never the Free decision internals', async () => {
   const { eligibility: result } = await eligibility({
-    partner: async () => async () => ({ allowed: true, reason: null, singleProduct: true, staleFreeProduct: '999' }),
+    partner: async () => async () => ({ allowed: true, reason: null, places: 1, goneProducts: ['999'] }),
   });
   assert.deepEqual(result, { allowed: true, reason: null });
 });
