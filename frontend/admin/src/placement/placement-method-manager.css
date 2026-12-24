@@ -121,6 +121,18 @@
   padding: 12px 16px;
   border-bottom: 1px solid #e3e3e3;
 }
+.pm-manager__method-price {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+/* The text of the button lines up with the field, not its invisible edge. */
+.pm-manager__method-price > div {
+  margin-inline: -12px;
+}
 .pm-manager__size-label {
   display: grid;
   gap: 2px;

@@ -3,6 +3,8 @@ import { parsePrice } from '../methods/method-workflow-prices.mts';
 import type { EditorMethod, EditorPlacement } from './placement-workflow-model.mts';
 
 type PlacementMethodChanges = Pick<EditorPlacement, 'methodIds' | 'sizes'>;
+/** One price per size; without a size, the one price of the whole method. */
+export type PriceTarget = { methodId: string; sizeId?: string };
 type PlacementMethodManagerScreen = { kind: 'methods' } | { kind: 'prices'; methodId: string } | { kind: 'create' };
 
 export type PlacementMethodCatalog =
@@ -21,6 +23,8 @@ export interface PlacementMethodManagerState {
   draft: PlacementMethodChanges;
   editedMethodIds: string[];
   editedPriceCells: { sizeId: string; methodId: string }[];
+  /** The edited prices that follow the method again. */
+  followedPrices: PriceTarget[];
   catalog: PlacementMethodCatalog;
   screen: PlacementMethodManagerScreen;
   createName: string;
@@ -34,6 +38,7 @@ export interface PlacementMethodManagerState {
     choices: EditorMethod[];
     editedIds: string[];
     editedCells: { sizeId: string; methodId: string }[];
+    followed: PriceTarget[];
   };
 }
 
@@ -63,6 +68,7 @@ export function createPlacementMethodManagerState(
     draft: structuredClone({ methodIds: options.placement.methodIds, sizes: options.placement.sizes }),
     editedMethodIds: [],
     editedPriceCells: [],
+    followedPrices: [],
     catalog: options.catalogLoaded
       ? { kind: 'ready', attempt: 0, requestId: 0 }
       : { kind: 'loading', attempt: 0, requestId: 0 },
@@ -83,6 +89,7 @@ export type PlacementMethodManagerEvent =
   | { type: 'method-toggled'; sessionId: string; methodId: string; checked: boolean }
   | { type: 'size-price-edited'; sessionId: string; sizeId: string; methodId: string; value: string }
   | { type: 'fixed-price-edited'; sessionId: string; methodId: string; amount: string }
+  | { type: 'method-price-used'; sessionId: string; target: PriceTarget; amount: string }
   | { type: 'methods-screen-selected'; sessionId: string }
   | { type: 'prices-screen-opened'; sessionId: string; methodId: string }
   | { type: 'create-screen-opened'; sessionId: string }
@@ -98,6 +105,14 @@ function isCurrentOpenSession(state: PlacementMethodManagerState, sessionId: str
 
 function addEditedMethodId(state: PlacementMethodManagerState, methodId: string): string[] {
   return state.editedMethodIds.includes(methodId) ? state.editedMethodIds : [...state.editedMethodIds, methodId];
+}
+
+export function includesPrice(prices: readonly PriceTarget[], { methodId, sizeId }: PriceTarget): boolean {
+  return prices.some((price) => price.methodId === methodId && price.sizeId === sizeId);
+}
+
+function withoutPrice(prices: PriceTarget[], { methodId, sizeId }: PriceTarget): PriceTarget[] {
+  return prices.filter((price) => price.methodId !== methodId || price.sizeId !== sizeId);
 }
 
 function normalizedUniqueName(name: string, methods: readonly EditorMethod[]): boolean {
@@ -148,6 +163,7 @@ function applyStagedMethods(state: PlacementMethodManagerState, currency: string
       choices: state.methods.map((method) => ({ ...method })),
       editedIds: [...state.editedMethodIds],
       editedCells: state.editedPriceCells.map((cell) => ({ ...cell })),
+      followed: state.followedPrices,
     },
   };
 }
@@ -214,6 +230,7 @@ export function placementMethodManagerReducer(
         )
           ? state.editedPriceCells
           : [...state.editedPriceCells, { sizeId: event.sizeId, methodId: event.methodId }],
+        followedPrices: withoutPrice(state.followedPrices, event),
         draft: {
           ...state.draft,
           sizes: state.draft.sizes.map((size) =>
@@ -234,8 +251,20 @@ export function placementMethodManagerReducer(
           method.id === event.methodId ? { ...method, amount: event.amount } : method,
         ),
         editedMethodIds: addEditedMethodId(state, event.methodId),
+        followedPrices: withoutPrice(state.followedPrices, { methodId: event.methodId }),
         errors,
       };
+    }
+    case 'method-price-used': {
+      const { sessionId, target, amount } = event;
+      const { methodId, sizeId } = target;
+      const next = placementMethodManagerReducer(
+        state,
+        sizeId === undefined
+          ? { type: 'fixed-price-edited', sessionId, methodId, amount }
+          : { type: 'size-price-edited', sessionId, sizeId, methodId, value: amount },
+      );
+      return next === state ? state : { ...next, followedPrices: [...next.followedPrices, target] };
     }
     case 'methods-screen-selected':
       return state.creating ? state : { ...state, screen: { kind: 'methods' }, unavailableError: null };

@@ -6,7 +6,8 @@ import type {
   VersionedMethodConfiguration,
 } from '@insignia/contracts';
 import { reconcileMethodBinding } from '@insignia/domain';
-import { canonicalPriceText } from '../methods/method-workflow-prices.mts';
+import { canonicalPriceText, parsePrice } from '../methods/method-workflow-prices.mts';
+import { includesPrice, type PriceTarget } from '../placement/placement-method-manager-state.mts';
 
 export type ProductMethodBindings = Record<string, MethodDraftBinding>;
 const cellKey = (placementId: string, sizeId: string) => JSON.stringify([placementId, sizeId]);
@@ -33,6 +34,36 @@ export function currentProductMethodReviews(
   return next;
 }
 
+/** Whether the product has a price of its own here instead of the method's; also a size it chose not to offer. */
+export function hasOwnPrice(
+  binding: MethodDraftBinding | undefined,
+  placementId: string,
+  sizeId: string | undefined,
+): boolean {
+  const key = sizeId === undefined ? 'default' : cellKey(placementId, sizeId);
+  return binding?.prices[key]?.source === 'product';
+}
+
+/**
+ * The method's price, when this product can follow it. Null without a link to a method in the library, when the method
+ * has no price itself, and when its price is in another currency than the shop's.
+ */
+export function followableMethodPrice(
+  methodId: string,
+  bindings: ProductMethodBindings,
+  product: PlacementProduct,
+  catalog: readonly VersionedMethodConfiguration[],
+  currency: string,
+): string | null {
+  const binding = bindings[methodId];
+  if (binding ? binding.review?.reason === 'deleted' : product.methods.some((method) => method.id === methodId))
+    return null;
+  const record = catalog.find((entry) => entry.configuration.id === (binding?.catalogMethodId ?? methodId));
+  if (record?.configuration.pricing !== 'fixed' || record.currency !== currency) return null;
+  const { amount } = record.configuration;
+  return parsePrice(amount, currency).kind === 'valid' ? canonicalPriceText(amount, currency) : null;
+}
+
 /** Explicit import/edit actions establish provenance. Matching values or IDs alone never do. */
 export function applyMethodImport(input: {
   bindings: ProductMethodBindings;
@@ -42,6 +73,8 @@ export function applyMethodImport(input: {
   choices: EditorMethod[];
   editedIds: string[];
   editedCells: { sizeId: string; methodId: string }[];
+  /** The edited prices that follow the method again. */
+  followed: PriceTarget[];
   catalog: readonly VersionedMethodConfiguration[];
   currency: string;
 }): ProductMethodBindings {
@@ -80,7 +113,11 @@ export function applyMethodImport(input: {
       if (!binding.prices[key])
         binding.prices[key] = { source: 'catalog', value: choice?.pricing === 'fixed' ? choice.amount : '' };
     }
-    if (input.editedIds.includes(methodId) && choice?.pricing === 'fixed') {
+    if (includesPrice(input.followed, { methodId }) && choice?.pricing === 'fixed') {
+      // Also where the method isn't used now: an own price left there would come back with it.
+      for (const key of ['default', ...Object.keys(binding.prices)])
+        binding.prices[key] = { source: 'catalog', value: choice.amount };
+    } else if (input.editedIds.includes(methodId) && choice?.pricing === 'fixed') {
       binding.prices.default = { source: 'product', value: choice.amount };
       for (const view of input.product.views)
         for (const placement of view.placements) {
@@ -93,11 +130,12 @@ export function applyMethodImport(input: {
   }
   for (const edited of input.editedCells) {
     const binding = bindings[edited.methodId];
-    if (binding)
-      binding.prices[cellKey(input.placementId, edited.sizeId)] = {
-        source: 'product',
-        value: input.change.sizes.find((size) => size.id === edited.sizeId)?.prices[edited.methodId] ?? '',
-      };
+    if (!binding) continue;
+    const value = input.change.sizes.find((size) => size.id === edited.sizeId)?.prices[edited.methodId] ?? '';
+    const follows = includesPrice(input.followed, edited);
+    binding.prices[cellKey(input.placementId, edited.sizeId)] = { source: follows ? 'catalog' : 'product', value };
+    // Once every size follows, the server makes it one price again, which must not be an old one of the product.
+    if (follows) binding.prices.default = { source: 'catalog', value };
   }
   return bindings;
 }

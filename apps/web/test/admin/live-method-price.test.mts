@@ -16,6 +16,8 @@ import {
 } from '@insignia/database';
 import { createShopifyAvailabilityHoldV3Port } from '@insignia/shopify';
 import { Pool } from 'pg';
+import { importPlacementMethods } from '../../../../frontend/admin/src/islands/selected-method-choices.ts';
+import { applyMethodImport } from '../../../../frontend/admin/src/islands/selected-product-bindings.ts';
 import {
   copyPlacementSetup,
   type MethodLinks,
@@ -641,6 +643,75 @@ test('after a new method price the editor finds nothing to publish, and still fi
     const own = await s.view('602');
     assert.deepEqual(required(await s.live('602')).prices, ['9.00', '9.00']);
     assert.deepEqual(MerchantDraftSchema.parse(own.draft).selectedSetup?.product, own.publishedSetup?.product);
+  } finally {
+    await s.core.close();
+  }
+});
+
+test('a product that uses the method price again follows it: draft, live and the next publish', {
+  skip: !database,
+}, async () => {
+  const s = await shop();
+  try {
+    const id = randomUUID();
+    await s.method(id, '5.00', null);
+    for (const [index, own] of (['method', 'one-size'] as const).entries()) {
+      const productId = `70${index}`;
+      const version = index * 3 + 1;
+      const amount = index ? '7.00' : '5.00';
+      const before = setup(productId, [id], amount, small, own);
+      // As with one own price that later became a price per size.
+      if (own === 'one-size') required(before.methodBindings.print).prices.default = field('9.00', 'product');
+      await s.draft(productId, before);
+      active(await s.publish(productId));
+      assert.ok(required(await s.live(productId)).prices.includes('9.00'));
+
+      const { product, methodBindings } = required(
+        MerchantDraftSchema.parse((await s.view(productId)).draft).selectedSetup,
+      );
+      const placement = required(required(product.views[0]).placements[0]);
+      const change = structuredClone({ methodIds: placement.methodIds, sizes: placement.sizes });
+      const choices = structuredClone(product.methods);
+      if (own === 'method') required(choices[0]).amount = amount;
+      else required(change.sizes[0]).prices.print = amount;
+      const target = own === 'method' ? { methodId: 'print' } : { methodId: 'print', sizeId: 'size0' };
+      const next = importPlacementMethods(product, change.methodIds, choices, own === 'method' ? ['print'] : []);
+      Object.assign(required(required(next.views[0]).placements[0]), change);
+      const used = SelectedProductSetupSchema.parse({
+        version: 'selected-product-setup-v1',
+        product: next,
+        methodBindings: applyMethodImport({
+          bindings: methodBindings,
+          product,
+          placementId: placement.id,
+          change,
+          choices,
+          editedIds: own === 'method' ? ['print'] : [],
+          editedCells: own === 'method' ? [] : [{ methodId: 'print', sizeId: 'size0' }],
+          followed: [target],
+          catalog: [],
+          currency: 'USD',
+        }),
+      });
+      await s.draft(productId, used);
+      const inEditor = async () =>
+        MerchantDraftSchema.parse((await s.view(productId)).draft).selectedSetup?.product.methods[0];
+      const { pricing, amount: shown } = required(await inEditor());
+      assert.deepEqual({ pricing, shown }, { pricing: 'fixed', shown: amount });
+
+      // Saved, not published yet: the draft follows, the shop keeps the own price.
+      await s.method(id, '6.00', String(version));
+      assert.equal((await inEditor())?.amount, '6.00');
+      assert.ok(required(await s.live(productId)).prices.includes('9.00'));
+      active(await s.publish(productId));
+      assert.deepEqual(required(await s.live(productId)).prices, ['6.00', '6.00']);
+      await s.method(id, '6.50', String(version + 1));
+      assert.deepEqual(required(await s.live(productId)).prices, ['6.50', '6.50']);
+      assert.equal((await inEditor())?.amount, '6.50');
+      active(await s.publish(productId));
+      assert.deepEqual(required(await s.live(productId)).prices, ['6.50', '6.50']);
+      await s.method(id, '7.00', String(version + 2));
+    }
   } finally {
     await s.core.close();
   }

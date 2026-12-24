@@ -55,6 +55,7 @@ import {
   bindNewProductCells,
   canonicalBindingPrices,
   currentProductMethodReviews,
+  followableMethodPrice,
   overrideProductPrice,
   type ProductMethodBindings,
   reviewProductMethod,
@@ -970,7 +971,15 @@ function SelectedProductContainer({
             const { id, name, pricing, amount, explanation } = created.configuration;
             return { id, name, pricing, amount, explanation };
           },
-          methodsApplied(placementId, change, choices, editedIds, editedCells) {
+          methodPrice: (methodId) =>
+            followableMethodPrice(
+              methodId,
+              bindings.current,
+              currentProduct.current!,
+              records.current,
+              adapter!.currency,
+            ),
+          methodsApplied(placementId, change, choices, editedIds, editedCells, followed) {
             const next = applyMethodImport({
               bindings: bindings.current,
               product: currentProduct.current!,
@@ -979,6 +988,7 @@ function SelectedProductContainer({
               choices,
               editedIds,
               editedCells,
+              followed,
               catalog: records.current,
               currency: adapter!.currency,
             });

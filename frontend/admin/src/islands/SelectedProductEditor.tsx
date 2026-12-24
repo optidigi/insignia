@@ -27,6 +27,7 @@ import {
   PlacementMeasurementOffer,
 } from '../placement/placement-measurement.tsx';
 import PlacementMethodManager from '../placement/placement-method-manager.tsx';
+import type { PriceTarget } from '../placement/placement-method-manager-state.mts';
 import PlacementMethodSettings from '../placement/placement-method-settings.tsx';
 import { useOutlineSort } from '../placement/placement-outline-sort.mts';
 import {
@@ -110,7 +111,7 @@ import { publishIssueStep } from './publish-issue-step.ts';
 import RemoveSetupDialog from './remove-setup.tsx';
 import type { PlacementMethodCatalog } from './selected-method-choices.ts';
 import { importPlacementMethods } from './selected-method-choices.ts';
-import { canonicalBindingPrices } from './selected-product-bindings.ts';
+import { canonicalBindingPrices, hasOwnPrice } from './selected-product-bindings.ts';
 import {
   outlineProblemText,
   type PlacementIssueReason,
@@ -242,7 +243,10 @@ export interface ProductEditorAdapter {
     choices: EditorMethod[],
     editedIds: string[],
     editedCells: { sizeId: string; methodId: string }[],
+    followed: PriceTarget[],
   ): void;
+  /** The method's price that this product can follow, if there is one. */
+  methodPrice?(methodId: string): string | null;
   priceEdited?(placementId: string, sizeId: string, methodId: string, amount: string): void;
 }
 
@@ -3669,7 +3673,9 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           sessionId={methodDialog.id}
           targetRevision={methodDialog.targetRevision}
           onClose={() => dispatchDialog({ type: 'dialog-closed', id: methodDialog.id })}
-          onApply={(change, choices, editedIds, editedCells) => {
+          ownPrice={({ methodId, sizeId }) => hasOwnPrice(adapter.getBindings?.()[methodId], placement.id, sizeId)}
+          methodPrice={(methodId) => adapter.methodPrice?.(methodId) ?? null}
+          onApply={(change, choices, editedIds, editedCells, followed) => {
             if (
               writeBusyRef.current ||
               locked() ||
@@ -3686,7 +3692,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
               return;
             claimedMethodCommits.current.add(methodDialog.id);
             endUndoStep();
-            adapter.methodsApplied?.(placement.id, change, choices, editedIds, editedCells);
+            adapter.methodsApplied?.(placement.id, change, choices, editedIds, editedCells, followed);
             setProduct((current) => {
               const imported = importPlacementMethods(current, change.methodIds, choices, editedIds);
               return {
