@@ -39,11 +39,23 @@
   border-color: var(--danger);
 }
 .print-quality-note {
-  color: var(--text-warning);
+  display: grid;
   font-size: 12px;
+  gap: 8px;
+  grid-template-columns: auto minmax(0, 1fr);
   line-height: 1.5;
   margin: 8px 0 0;
   overflow-wrap: anywhere;
+}
+.print-quality-note svg,
+.print-quality-note strong {
+  color: var(--text-warning);
+}
+.print-quality-note strong {
+  font-size: 13px;
+}
+.print-quality-note p {
+  margin: 0;
 }
 .field-error {
   color: var(--danger);

@@ -10,6 +10,7 @@ import { createProductModel } from './model';
 import { resolveOptionPresentation } from './option-presentation';
 import { printSizeLabel } from './position-geometry';
 import { blurryPlacements, printQualityNotes } from './print-quality';
+import { PrintQualityNote } from './print-quality-note';
 import { type DesignerQuoteReview, reviewMoney } from './quote-review';
 
 interface ReviewPanelProps {
@@ -50,8 +51,10 @@ export function ReviewPanel({
   const { t, formatLocale, moneyLocale } = useLocale();
   const optionPresentation = resolveOptionPresentation(config.optionPresentation);
   const { rowOption } = optionPresentation;
-  const { positionFor, methodFor, printPrice, unitPrice, money, basePriceRange, moneyRange, isCombinationAvailable } =
-    createProductModel(config, moneyLocale);
+  const { positionFor, methodFor, printPrice, unitPrice, money, basePriceRange, moneyRange } = createProductModel(
+    config,
+    moneyLocale,
+  );
   function displayPrintSizeLabel(position: ProductConfig['positions'][number], sizeIndex: number): string {
     return printSizeLabel(position, sizeIndex, (dimension) =>
       t('customer:positioning.centimeters', { dimension: String(dimension) }),
@@ -72,7 +75,7 @@ export function ReviewPanel({
     }))
     .filter((row) => row.color && row.sizes.length);
   const firstPrint = prints[0];
-  const blurry = blurryPlacements(prints, artworks, positionFor, isCombinationAvailable);
+  const blurry = blurryPlacements(prints, artworks, positionFor);
   return (
     <>
       <div className="section-heading">
@@ -141,11 +144,7 @@ export function ReviewPanel({
             );
           })}
         </div>
-        {printQualityNotes(blurry, { t, formatLocale }).map((note) => (
-          <p className="print-quality-note" key={note}>
-            {note}
-          </p>
-        ))}
+        <PrintQualityNote notes={printQualityNotes(blurry, { t, formatLocale })} />
       </section>
       <section className="review-section" aria-labelledby="review-items-title">
         <div className="section-label">

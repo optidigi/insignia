@@ -43,6 +43,9 @@ const unofferedCopy = new Set([
   'customer:recovery.itemGone',
   'customer:recovery.cantEdit',
   'customer:recovery.otherSession',
+  // An older Designer that doesn't know this text drops all of the shop's own wording in that language. Offer it
+  // once the Shopify app version with it is live everywhere.
+  'customer:artwork.lowResolution',
 ]);
 const CUSTOMER_WORDING_MANIFEST = allCustomerWording.filter(({ key }) => !unofferedCopy.has(key));
 
