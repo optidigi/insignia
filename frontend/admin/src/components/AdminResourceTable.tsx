@@ -63,6 +63,8 @@ export default function AdminResourceTable({
       data-selection-active={selectionActive || undefined}
       data-pinned-primary={pinPrimaryColumn || undefined}
       data-blocks={blocks || undefined}
+      // iOS shows the pressed state of a block only when something listens for touches.
+      onTouchStart={blocks ? () => {} : undefined}
     >
       {selection && (
         <div class="resource-table-selection" aria-hidden={!selectionActive} inert={!selectionActive}>

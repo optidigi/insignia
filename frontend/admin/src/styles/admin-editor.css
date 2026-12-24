@@ -951,13 +951,11 @@ s-drop-zone:not(:defined) {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px;
-    padding: 12px 12px 12px 44px;
+    column-gap: 4px;
+    padding-block: 12px;
+    padding-inline: 44px 12px;
     border-radius: 8px;
     -webkit-tap-highlight-color: transparent;
-  }
-  [data-blocks] tbody tr:dir(rtl) {
-    padding-inline: 44px 12px;
   }
   [data-blocks] tbody tr:has(.product-resource-identity) {
     padding-inline-start: 96px;
@@ -980,6 +978,15 @@ s-drop-zone:not(:defined) {
   }
   [data-blocks][data-pinned-primary] .admin-resource-table tbody td:empty {
     display: none;
+  }
+  [data-blocks] tbody td:not(:first-child, [data-column="total"]),
+  [data-blocks] .order-label {
+    margin-block-start: 4px;
+  }
+  /* While loading, a bar takes the height of the line it stands for. */
+  [data-blocks][aria-busy="true"] tbody td,
+  [data-blocks][aria-busy="true"] :is(.order-record-name, .catalog-product-name) {
+    min-block-size: 20px;
   }
   [data-blocks] .resource-table-check {
     position: absolute;
@@ -1010,7 +1017,6 @@ s-drop-zone:not(:defined) {
   }
   [data-blocks] tr:has(.order-identity)::before {
     order: 2;
-    margin-block-start: -4px;
   }
   [data-blocks] tr:has(.order-identity)::after {
     order: 4;
@@ -1024,7 +1030,7 @@ s-drop-zone:not(:defined) {
   [data-blocks] td[data-column="items"] {
     order: 3;
   }
-  [data-blocks] tr:has(td[data-column="items"]) td[data-column="date"]::after {
+  [data-blocks]:not([aria-busy="true"]) tr:has(td[data-column="items"]) td[data-column="date"]::after {
     content: " ·";
   }
   [data-blocks] td[data-column="artwork"] {
@@ -1061,7 +1067,6 @@ s-drop-zone:not(:defined) {
     flex-flow: row wrap;
     align-items: center;
     gap: 4px;
-    margin-block-start: 4px;
   }
   [data-blocks] .product-block-methods {
     display: block;

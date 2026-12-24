@@ -53,7 +53,7 @@ export default function ProductsTableSkeleton({ toolbar = false }: { toolbar?: b
             <ResourceTableBody>
               {Array.from({ length: 5 }, (_, index) => (
                 <ResourceTableRow key={index}>
-                  <ResourceTableCell column="methods">
+                  <ResourceTableCell>
                     <div class="product-resource-identity">
                       <div class="resource-table-check">
                         <AdminSkeletonBar part="label" width="16px" height="16px" />
@@ -69,14 +69,14 @@ export default function ProductsTableSkeleton({ toolbar = false }: { toolbar?: b
                   <ResourceTableCell column="status">
                     <AdminSkeletonBar part="label" width="88px" height="16px" />
                   </ResourceTableCell>
+                  <ResourceTableCell column="methods">
+                    <AdminSkeletonBar part="label" width="120px" height="16px" />
+                  </ResourceTableCell>
                   <ResourceTableCell column="locations">
                     <SkeletonStack gap="small">
                       <AdminSkeletonBar part="label" width="104px" height="14px" />
                       <AdminSkeletonBar part="label" width="72px" height="14px" />
                     </SkeletonStack>
-                  </ResourceTableCell>
-                  <ResourceTableCell>
-                    <AdminSkeletonBar part="label" width="120px" height="16px" />
                   </ResourceTableCell>
                   <ResourceTableCell column="variants" format="numeric">
                     <AdminSkeletonBar part="label" width="24px" height="16px" />

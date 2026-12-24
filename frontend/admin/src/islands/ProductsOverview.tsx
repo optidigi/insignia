@@ -797,7 +797,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                         values={product.configurationSummary?.methods ?? null}
                         emptyLabel={t('products:summary.noneConfigured')}
                       />
-                      {!!product.configurationSummary?.methods.length && (
+                      {!!product.configurationSummary?.methods?.length && (
                         <span class="product-block-methods">{product.configurationSummary.methods.join(', ')}</span>
                       )}
                     </ResourceTableCell>

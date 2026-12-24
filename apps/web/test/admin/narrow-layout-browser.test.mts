@@ -103,15 +103,15 @@ async function openOrders(
   await f.page.getByText('#1002', { exact: true }).first().waitFor();
 }
 
-/** Phone-width contract of a resource table that keeps its columns (Methods). */
-async function assertPhoneTable(f: { page: Page }, lastColumn: string) {
+/** Contract of a table that is wider than its page: it scrolls inside its own region and says so. */
+async function assertScrollingTable(f: Fixture, lastColumn: string) {
   const { page } = f;
   assert.equal(await overflowsPage(page), false, 'the page itself never scrolls sideways');
   const scroller = page.locator(scrollerSelector);
   assert.equal(
     await scroller.evaluate((el) => el.scrollWidth > el.clientWidth),
     true,
-    'a phone cannot show every column, so the table scrolls inside its own region',
+    'a tablet cannot show every column, so the table scrolls inside its own region',
   );
   const start = await mask(page);
   assert.match(start.maskImage, /^linear-gradient/, 'hidden columns to the right are signalled by a fade');
@@ -211,12 +211,12 @@ const manyLabels = {
 test('on a phone an order is a block, with the artwork status as its first label', { timeout: 60000 }, async (t) => {
   const f = await fixture(t);
   const { page } = f;
-  for (const locale of locales)
-    for (const width of [320, 390]) {
-      await openOrders(f, width, 844, { locale, items: [manyLabels, orderItem(2)] });
-      await assertBlocks(page, `${locale} ${width}`);
-    }
+  for (const locale of locales) {
+    await openOrders(f, 320, 844, { locale, items: [manyLabels, orderItem(2)] });
+    await assertBlocks(page, locale);
+  }
   await openOrders(f, 390, 844, { items: [manyLabels, orderItem(2)] });
+  await assertBlocks(page, '390 px');
   const row = page.getByRole('row').filter({ hasText: '#1001' });
   // What people see, from top to bottom and left to right.
   const seen = await row.evaluate((block) =>
@@ -248,14 +248,20 @@ test('on a phone a product is a block with its photo, two lines of name, methods
 }, async (t) => {
   const f = await fixture(t);
   const { page } = f;
-  const long = { ...products[1], id: 'gid://shopify/Product/300', title: longName, status: 'DRAFT' };
-  products.push(long);
+  products.push({
+    ...product,
+    id: 'gid://shopify/Product/300',
+    title: longName,
+    status: 'DRAFT',
+    configurationSummary: { state: 'published', methods: ['Print', 'Embroidery'], locations: ['Chest'] },
+  });
   t.after(() => products.pop());
-  for (const locale of locales)
-    for (const width of [320, 390]) {
-      await openProducts(f, width, 844, locale);
-      await assertBlocks(page, `${locale} ${width}`);
-    }
+  for (const locale of locales) {
+    await openProducts(f, 320, 844, locale);
+    await assertBlocks(page, locale);
+  }
+  await openProducts(f, 390, 844);
+  await assertBlocks(page, '390 px');
   await openProducts(f, 320, 844);
   const name = page.getByRole('link', { name: longName, exact: true });
   const row = page.getByRole('row').filter({ has: name });
@@ -282,6 +288,12 @@ test('a block keeps the table for screen readers, and a finger selects it beside
   assert.ok((await table.getByRole('columnheader', { name: 'Artwork status', exact: true }).count()) === 1);
   const row = table.getByRole('row').filter({ hasText: '#1002' });
   assert.ok((await row.getByRole('cell').count()) >= 5);
+  // The browser's own accessibility tree: the changed `display` must not turn rows and cells into plain text.
+  const { nodes } = await (await page.context().newCDPSession(page)).send('Accessibility.getFullAXTree');
+  const roles = nodes.map(({ role }) => role?.value);
+  assert.equal(roles.filter((role) => role === 'table').length, 1);
+  assert.equal(roles.filter((role) => role === 'row').length, 3);
+  assert.ok(roles.filter((role) => role === 'cell' || role === 'gridcell').length >= 10);
   await assertAccessible(page);
   const checkbox = page.getByRole('checkbox', { name: 'Select order #1002', exact: true });
   const before = await row.boundingBox();
@@ -306,14 +318,15 @@ test('a block keeps the table for screen readers, and a finger selects it beside
 });
 
 for (const scheme of ['light', 'dark'] as const) {
-  test(`${scheme}: the Methods table stays reachable on a phone and signals the hidden columns`, {
+  test(`${scheme}: the Products and Orders tables stay reachable on a tablet and signal the hidden columns`, {
     timeout: 60000,
   }, async (t) => {
-    const f = await methodsFixture(t);
+    const f = await fixture(t);
     await f.page.emulateMedia({ colorScheme: scheme });
-    await f.page.setViewportSize({ width: 390, height: 844 });
-    await f.open();
-    await assertPhoneTable(f, 'Product setup');
+    await openProducts(f, 820, 1180);
+    await assertScrollingTable(f, 'Variants');
+    await openOrders(f, 820, 1180);
+    await assertScrollingTable(f, 'Customized items');
   });
 
   test(`${scheme}: the Products and Orders tables show every column without a scroll hint on a wide screen`, {

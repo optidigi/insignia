@@ -80,7 +80,11 @@ export default function OrdersTableSkeleton({
                   </ResourceTableCell>
                   {shown.map(({ key }) => (
                     <ResourceTableCell key={key} column={key}>
-                      <AdminSkeletonBar part="label" width={key === 'items' ? '20px' : '100px'} height="16px" />
+                      <AdminSkeletonBar
+                        part="label"
+                        width={key === 'items' ? '20px' : key === 'date' || key === 'total' ? '100px' : '84px'}
+                        height="16px"
+                      />
                     </ResourceTableCell>
                   ))}
                 </ResourceTableRow>
