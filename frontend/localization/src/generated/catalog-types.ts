@@ -1538,6 +1538,9 @@ export interface AdminMessageTable {
   'home:notice.planRestriction.description': object;
   'home:notice.planRestriction.heading': object;
   'home:notice.storePreparing': { count: number; time: string };
+  'home:notice.themeOff.action': object;
+  'home:notice.themeOff.description': object;
+  'home:notice.themeOff.heading': object;
   'home:orders.customizedProduct': object;
   'home:orders.emptyBody': object;
   'home:orders.emptyHeading': object;

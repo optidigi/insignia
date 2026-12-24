@@ -178,6 +178,11 @@
     }
   },
   "notice": {
+    "themeOff": {
+      "heading": "Personaliseerbare producten niet beschikbaar voor klanten",
+      "description": "Insignia staat uit in je gepubliceerde thema. Schakel de app in en klik daarna op Opslaan in de thema-editor.",
+      "action": "Insignia inschakelen"
+    },
     "planRestriction": {
       "choosePlan": "Kies een abonnement",
       "heading": "Controleer je abonnement",

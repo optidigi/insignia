@@ -740,7 +740,7 @@ Do not automatically implement legacy RFQ, notes, CSV, reminder automation, QC o
 
 | File-based merchant route | Capability and implementation entry |
 |---|---|
-| `/admin/home` | `MerchantHomeContainer.tsx`: complete 30-day order statistics and shared guidance checklist |
+| `/admin/home` | `MerchantHomeContainer.tsx`: complete 30-day order statistics and shared guidance checklist; one red message when a product is live, the installation's first one went live more than a day ago and Shopify surely reports both the app embed and the manual block off in the published theme (#1312). An unclear answer never shows it, and without a plan only the plan message shows |
 | `/admin/products` | Product search/pagination and entry to the independent product config; `pages/admin/products/index.astro` |
 | `/admin/products/:productId` | Redirect to its config page |
 | `/admin/products/:productId/config` | `SelectedProductContainer.tsx` + `SelectedProductEditor.tsx`: selected draft/create/save/copy, inherited Method provenance/review, prices, optionally measured production geometry, variant photos, logo-later, private media, preview and publication reconciliation |

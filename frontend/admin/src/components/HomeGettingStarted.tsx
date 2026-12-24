@@ -27,9 +27,12 @@ export default function HomeGettingStarted({
   preferredStep,
   productStep,
   testReady = false,
+  urgentElsewhere = false,
   toggleRef,
 }: {
   testReady?: boolean;
+  /** Home shows a message with the page's main button; the steps then keep plain ones. */
+  urgentElsewhere?: boolean;
   toggleRef?: RefObject<HTMLElementTagNameMap['s-button'] | null>;
   guidance: HomeGuidance;
   preferredStep?: HomeGuidanceStepId;
@@ -223,7 +226,7 @@ export default function HomeGettingStarted({
                             <div class="home-guide__action">
                               {actionContent ?? (
                                 <s-button
-                                  variant="primary"
+                                  variant={urgentElsewhere ? 'secondary' : 'primary'}
                                   href={testBlocked ? undefined : (productCopy?.href ?? step.href)}
                                   disabled={testBlocked}
                                 >
