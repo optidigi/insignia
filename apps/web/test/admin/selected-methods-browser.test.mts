@@ -130,7 +130,7 @@ test('lost selected Method create reply resumes its original exact command on re
   await f.page.getByRole('textbox', { name: 'Price per location per item', exact: true }).fill('4.50');
   await f.page.locator('ui-save-bar button[variant="primary"]').evaluate((button: HTMLButtonElement) => button.click());
   await f.page
-    .getByText('No answer came back, so your change may already be saved. Try again.', {
+    .getByText('Unable to confirm that your changes were saved. Try again.', {
       exact: true,
     })
     .waitFor();
@@ -412,12 +412,12 @@ test('an edited method price says how many products it changes at once, and noth
     {
       livePrices: { changed: 40, own: 2 },
       locale: 'en',
-      lines: [/^Saving changes this price for 40 products right away\.$/, /^2 products keep their own price\.$/],
+      lines: [/^Applies to 40 products when you save\.$/, /^2 products with their own price won’t change\.$/],
     },
     {
       livePrices: { changed: 1, own: 1 },
       locale: 'en',
-      lines: [/^Saving changes this price for 1 product right away\.$/, /^1 product keeps its own price\.$/],
+      lines: [/^Applies to 1 product when you save\.$/, /^1 product with its own price won’t change\.$/],
     },
     {
       livePrices: { changed: 1, own: 0 },

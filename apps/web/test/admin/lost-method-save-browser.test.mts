@@ -11,7 +11,7 @@ const failed = (page: Page) =>
 /** After a try without an answer the page doesn't say that nothing was saved. The fixture answers 503 to the others. */
 const notSettled = (page: Page, arrives: boolean) =>
   arrives
-    ? page.getByText('No answer came back, so your change may already be saved. Try again.', {
+    ? page.getByText('Unable to confirm that your changes were saved. Try again.', {
         exact: true,
       })
     : failed(page);
