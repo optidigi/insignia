@@ -289,6 +289,21 @@ test('on a phone a product is a block with its photo, two lines of name, methods
   await page.waitForURL(/\/admin\/products\/300/);
 });
 
+test('a product the plan leaves out says so in its block', { timeout: 60000 }, async (t) => {
+  const f = await fixture(t, { billing: { includedProducts: includes('201') } });
+  const row = f.page.getByRole('row').filter({ hasText: 'Plain tee' });
+  for (const [width, locale] of [...locales.map((locale) => [320, locale] as const), [390, 'en'] as const]) {
+    await openProducts(f, width, 844, locale);
+    const badge = row.locator('s-badge[tone="warning"]');
+    await badge.waitFor({ state: 'attached' });
+    await assertBlocks(f.page, `${locale} ${width} px`);
+    if (locale !== 'en') continue;
+    assert.equal(await row.getByText('Unavailable', { exact: true }).isVisible(), true, `${width} px`);
+    const left = f.page.locator('tbody s-badge[tone="warning"]', { hasText: 'Unavailable' });
+    assert.equal(await left.count(), 1, 'only the product the plan leaves out');
+  }
+});
+
 test('a block leaves out the columns the merchant hides, without gaps', { timeout: 40000 }, async (t) => {
   const f = await fixture(t);
   const { page } = f;
