@@ -9,7 +9,7 @@
   "scripts": {
     "build": "tsc --noEmit && vite build && node scripts/copy-theme-asset.mts",
     "dev": "vite --host 127.0.0.1",
-    "test": "node --test test/*.test.mts"
+    "test": "node --test --test-timeout=180000 --test-force-exit test/*.test.mts"
   },
   "dependencies": {
     "@insignia/contracts": "workspace:*",

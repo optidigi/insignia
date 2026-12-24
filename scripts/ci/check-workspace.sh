@@ -61,7 +61,9 @@ check_storefront() {
     local selected files
     selected=$(cd apps/storefront && node ../../scripts/ci/test-shard.mts "$SHARD" test/*.test.mts)
     mapfile -t files <<< "$selected"
-    timed "Storefront tests $SHARD" corepack pnpm --filter @insignia/storefront exec node --test "${files[@]}"
+    # A test that never ends is stopped and named after 3 minutes, not cancelled with the whole job after 25.
+    timed "Storefront tests $SHARD" corepack pnpm --filter @insignia/storefront exec \
+      node --test --test-timeout=180000 --test-force-exit "${files[@]}"
   else
     timed 'Storefront tests' corepack pnpm --filter @insignia/storefront test
   fi

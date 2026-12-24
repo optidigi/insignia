@@ -3119,15 +3119,16 @@ test('a removal that lands after the cart entry moved on never opens the native 
     await holding;
     // The storefront context changes while the update is in flight: this Designer is now stale.
     await page.locator('insignia-buyer').evaluate((buyer) => buyer.setAttribute('market-id', '78'));
-    // The navigation decision follows this event in the same task.
-    const updated = page.evaluate(
-      () =>
-        new Promise<void>((resolve) =>
+    // The navigation decision follows this event in the same task. Listen first: a missed event would never come again.
+    await page.evaluate(() => {
+      Object.assign(window, {
+        cartUpdated: new Promise<void>((resolve) =>
           window.addEventListener('insignia-cart-updated', () => resolve(), { once: true }),
         ),
-    );
+      });
+    });
     release();
-    await updated;
+    await page.evaluate(() => (window as unknown as { cartUpdated: Promise<void> }).cartUpdated);
     await page.waitForTimeout(300);
     assert.deepEqual(items(), [], 'the confirmed removal still landed');
     assert.equal(cartNavigations(), 0);
