@@ -226,6 +226,7 @@ test('a scheduled cancellation is the one billing status, never shown as an unqu
   view.timeZone = 'America/New_York';
   await page.reload();
   await badge.filter({ hasText: 'Active until Dec 13, 2026' }).waitFor();
+  delete view.timeZone;
   assert.equal(await page.getByText('Trial active', { exact: true }).count(), 0);
 
   // Without a known end date the status stays truthful and the general explanation remains.
