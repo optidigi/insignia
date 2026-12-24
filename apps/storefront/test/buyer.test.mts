@@ -512,6 +512,20 @@ test('a company sees the garment prices of its own Shopify session, or is refuse
   // A server whose checkout can't sell at company prices names no handle.
   await assert.rejects(read({ price: 54000 }, { handle: null }), { code: 'COMPANY_BUYER' });
 });
+test('the storefront reads a product with a photo and a position for each of 250 variants', async () => {
+  const variants = Array.from({ length: 250 }, (_, index) => String(1001 + index));
+  const geometry = structuredClone(shirtConfig.geometry) as GeometryV1;
+  const view = required(geometry.views[0]);
+  const [placement] = view.placements;
+  view.variantImages = variants.map((variantId) => ({ variantId, image: required(view.image) }));
+  required(placement).variantOverrides = variants.map((variantId) => ({ variantId, rect: required(placement).rect }));
+  const config = await createBuyerApi({
+    proxyBase: '/apps/insignia',
+    productId: '111',
+    fetchImpl: async () => Response.json({ ...shirtConfig, geometry }),
+  }).config();
+  assert.equal((config.geometry as GeometryV1).views[0]?.variantImages.length, 250);
+});
 test('numeric buyer variants select existing GID-specific preview images and geometry overrides', async () => {
   const { normalizeBuyerGeometry } = await import('../src/buyer.ts');
   const geometry: GeometryV1 = {

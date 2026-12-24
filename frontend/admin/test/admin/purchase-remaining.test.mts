@@ -78,6 +78,10 @@ test('a refund that names its units leaves no hold: the sheet says what is left 
   assert.equal(held(plain), false, 'the refunded unit was another item of the order');
 });
 
+test('an order Shopify calls paid has no hold, also without a saved payment date', () => {
+  assert.equal(held(order(0, { firstPaidAt: null })), false);
+});
+
 test('the hold stays while the payment or a refund leaves a doubt', () => {
   const doubts: Record<string, PurchaseView> = {
     unpaid: order(0, { financialStatus: 'PENDING', firstPaidAt: null }),
