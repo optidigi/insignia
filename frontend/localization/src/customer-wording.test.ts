@@ -241,12 +241,30 @@ describe('merchant-authored customer wording overlays', () => {
       locale: 'en',
       messages: {
         'customer:recovery.earlierSession': { message: 'From last time' },
+        'customer:artwork.printQuality': { message: 'Too small' },
+        'customer:artwork.printQualityLargerImage': { message: 'Too small, sorry' },
         'customer:steps.review': { message: 'Check it' },
       },
     });
     expect(result.status).toBe('valid');
     if (result.status !== 'valid') return;
     expect(Object.keys(result.overlay.messages)).toEqual(['customer:steps.review']);
+  });
+
+  it('keeps a shop’s own wording of the pixels under the new low resolution label', () => {
+    const { t } = createCustomerTranslator('en', {
+      wordingOverlay: validOverlay({
+        locale: 'en',
+        messages: {
+          'customer:artwork.printQuality': { message: 'Too small' },
+          'customer:artwork.printQualityPixels': { message: 'We need {{width}} by {{height}} pixels.' },
+        },
+      }),
+    });
+    expect(t('customer:artwork.lowResolution')).toBe('Low resolution');
+    expect(t('customer:artwork.printQualityPixels', { width: '394', height: '394' })).toBe(
+      'We need 394 by 394 pixels.',
+    );
   });
 
   it('rejects unknown keys, forms, markup, and placeholder mismatches while allowing ampersands', () => {
