@@ -110,6 +110,7 @@ import { publishIssueStep } from './publish-issue-step.ts';
 import RemoveSetupDialog from './remove-setup.tsx';
 import type { PlacementMethodCatalog } from './selected-method-choices.ts';
 import { importPlacementMethods } from './selected-method-choices.ts';
+import { canonicalBindingPrices } from './selected-product-bindings.ts';
 import {
   outlineProblemText,
   type PlacementIssueReason,
@@ -1434,6 +1435,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       type: 'copy-setup-opened',
       id: uid(),
       source: structuredClone(canonicalPlacementDecimals(candidate, adapter.currency)),
+      links: canonicalBindingPrices(adapter.getBindings?.() ?? {}, adapter.currency),
     });
   }
   /**
@@ -3709,6 +3711,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       {copyingSetup && dialog.kind === 'copy-setup' && (
         <PlacementSetupCopyDialog
           source={copyingSetup}
+          sourceLinks={dialog.links}
           ports={adapter.copyPorts}
           onClose={() => dispatchDialog({ type: 'dialog-closed', id: dialog.id })}
         />

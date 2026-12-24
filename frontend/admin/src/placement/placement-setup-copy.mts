@@ -1,7 +1,11 @@
 /** Pure cross-product setup snapshots shared by the selected UI hosts. No media or Shopify writes are copied. */
+import type { MethodDraftBinding } from '@insignia/contracts';
 import type { EditorMethod, EditorPlacement, PlacementProduct } from './placement-workflow-model.mts';
 
 type CopySetupIdKind = 'view' | 'placement' | 'size' | 'option' | 'value';
+
+/** Per method: whether its texts and each price follow the method in the library or are the product's own. */
+export type MethodLinks = Record<string, MethodDraftBinding>;
 
 export interface CopyPlacementSetupOptions {
   selectedViewIds: readonly string[];
@@ -9,6 +13,8 @@ export interface CopyPlacementSetupOptions {
   includePrices?: boolean;
   /** The name of the one size a placement starts with when its Methods are not copied. */
   defaultSizeName: string;
+  sourceLinks?: MethodLinks;
+  targetLinks?: MethodLinks;
   createId?: (kind: CopySetupIdKind) => string;
 }
 
@@ -38,9 +44,12 @@ export type CopyPlacementSetupResult =
   | {
       kind: 'copied';
       product: PlacementSetupCopyProduct;
+      links: MethodLinks;
       summary: CopyPlacementSetupSummary;
     }
   | { kind: 'error'; reason: CopyPlacementSetupError };
+
+const cellKey = (placementId: string, sizeId: string) => JSON.stringify([placementId, sizeId]);
 
 function defaultId(kind: CopySetupIdKind): string {
   return `${kind}-${globalThis.crypto.randomUUID()}`;
@@ -109,6 +118,31 @@ export function copyPlacementSetup(
   const effectiveMethods = new Map(targetMethods);
   for (const method of importedMethods) effectiveMethods.set(method.id, method);
 
+  const links = structuredClone(options.targetLinks ?? {});
+  for (const { id } of importedMethods) {
+    const link = options.sourceLinks?.[id];
+    if (!link) continue;
+    const copy = structuredClone(link);
+    copy.prices = copy.prices.default ? { default: copy.prices.default } : {};
+    links[id] = copy;
+  }
+  /** `copied`: the price per size that came along; an own price that didn't stays own, and empty. */
+  function linkPrice(methodId: string, from: string, to: string, own: boolean, copied = '') {
+    const link = links[methodId];
+    if (!link) return;
+    const kept = targetMethods.get(methodId);
+    const original =
+      options.sourceLinks?.[methodId]?.prices[from] ?? (own ? { source: 'product' as const, value: '' } : undefined);
+    if (kept?.pricing === 'fixed')
+      link.prices[to] = { source: link.prices.default?.source ?? 'product', value: kept.amount };
+    else if (!original) return;
+    else if (original.source === 'catalog')
+      link.prices[to] = kept ? { source: 'catalog', value: link.prices.default?.value ?? '' } : { ...original };
+    else
+      link.prices[to] =
+        effectiveMethods.get(methodId)?.pricing === 'fixed' ? { ...original } : { source: 'product', value: copied };
+  }
+
   const usedIds = new Set<string>();
   collectIds(source, usedIds);
   collectIds(target, usedIds);
@@ -171,6 +205,14 @@ export function copyPlacementSetup(
                 )
               : {};
             priceCount += Object.keys(prices).length;
+            for (const methodId of methodIds)
+              linkPrice(
+                methodId,
+                cellKey(sourcePlacement.id, sourceSize.id),
+                cellKey(placementId, sizeId),
+                sourceMethods.get(methodId)?.pricing === 'product' && Object.hasOwn(sourceSize.prices, methodId),
+                prices[methodId],
+              );
             return { ...sourceSize, id: sizeId, prices };
           })
         : [];
@@ -213,6 +255,7 @@ export function copyPlacementSetup(
       methods,
       views: copiedViews,
     },
+    links,
     summary: {
       views: copiedViews.length,
       placements: placementCount,
