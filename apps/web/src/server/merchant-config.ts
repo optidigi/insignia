@@ -1771,6 +1771,9 @@ export function createMerchantConfigService(input: {
       const existing = await core.configs.getCurrentPublication(actor.tenantShopId, data.configId);
       if (existing?.operationId === revisionId && unpreparedAbandoned(existing))
         return { kind: 'accepted', revisionId, state: 'ABANDONED_RESTORED' };
+      // It finished, and a method price saved since gave the product a newer version: the answer stays the same.
+      if (existing && existing.operationId !== revisionId && existing.requestKey === data.idempotencyKey)
+        return { kind: 'accepted', revisionId, state: 'ACTIVE' };
       if (existing && existing.operationId !== revisionId && existing.phase !== 'active')
         return { kind: 'conflict', message: 'A newer publication request exists' };
       const beforeRecovery = resendWhenSessionEnds(actor, revisionId);
@@ -1837,13 +1840,19 @@ export function createMerchantConfigService(input: {
           };
         throw error;
       }
-      return advancePublish(actor, {
+      // Undone, and a method price saved since gave the product a newer version, so it was not found above.
+      if (prepared.phase === 'abandoned') return { kind: 'accepted', revisionId, state: 'ABANDONED_RESTORED' };
+      const outcome = await advancePublish(actor, {
         configId: data.configId,
         revisionId,
         eligible: stillEligible,
         publication,
         prepared,
       });
+      // A method price saved meanwhile goes live now; when this fails, the worker does it within a minute.
+      if (outcome.kind === 'accepted' && outcome.state === 'ACTIVE')
+        await core.livePrices.settle(actor.tenantShopId, data.configId).catch(() => {});
+      return outcome;
     },
   };
   return {

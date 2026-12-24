@@ -57,6 +57,7 @@ const isConfigurationFilter = (value: string | null): value is ConfigurationFilt
 const PRODUCT_ID = /^gid:\/\/shopify\/Product\/[1-9][0-9]*$/;
 const CONFIG_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const VERSION = /^(0|[1-9][0-9]{0,18})$/;
+const METHOD_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/;
 const MAX_BODY = 256_000;
 
@@ -494,10 +495,19 @@ async function handleAuthenticatedAdminRequest(
         return adminJson(200, await readWithCurrentGrant(request, services, actor, (current) => methods.list(current)));
       }
       const item = route.kind === 'method';
+      const methodId = item && METHOD_ID.test(route.methodId) ? route.methodId.toLowerCase() : null;
+      if (methodId && request.method === 'GET' && url.searchParams.get('view') === 'live-prices') {
+        const livePrices = services.methods.livePrices;
+        return livePrices
+          ? adminJson(
+              200,
+              await readWithCurrentGrant(request, services, actor, (current) => livePrices(current, methodId)),
+            )
+          : adminJson(503, { error: 'Method catalog unavailable' });
+      }
       if ((item && !['PUT', 'DELETE'].includes(request.method)) || (!item && request.method !== 'POST'))
         return adminJson(405, { error: 'Method not allowed' });
-      if (item && !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(route.methodId))
-        return adminJson(404, { error: 'Method not found' });
+      if (item && !methodId) return adminJson(404, { error: 'Method not found' });
       if (!actor.canEdit) return adminJson(403, { error: 'Edit permission required' });
       if (!mutationOrigin(request, services.appOrigin)) return adminJson(403, { error: 'Origin denied' });
       const key = request.headers.get('Idempotency-Key') ?? '';

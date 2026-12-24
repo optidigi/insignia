@@ -101,6 +101,11 @@ function fixture(): Omit<Input, 'queue'> & {
         return 0;
       },
     },
+    livePrices: {
+      async settleDue() {
+        return 0;
+      },
+    },
     uninstallLifecycle: {
       async coverGenericCleanup() {
         return 0;
@@ -763,4 +768,28 @@ test('a cleared held-row class is a known runtime event for the real logger', ()
     lines.map((line) => [line.level, line.event, line.errorClass]),
     [[30, 'queue_job_rejection_cleared', 'PrivacyRetentionBlocked']],
   );
+});
+
+test('a method price that waited for a publish goes live in every pass, after stopped publishes are undone', async () => {
+  const input = fixture();
+  const order: string[] = [];
+  const maintenance = createWorkerReconciliation({
+    ...input,
+    publicationAbandonment: { runOnce: async () => order.push('undo') },
+    core: {
+      ...input.core,
+      livePrices: {
+        ...input.core.livePrices,
+        settleDue: async (limit) => {
+          order.push(`prices ${limit}`);
+          throw new Error('one product failed');
+        },
+      },
+    },
+  });
+  await maintenance.runOnce();
+  await maintenance.runOnce();
+  assert.deepEqual(order, ['undo', 'prices 50', 'undo', 'prices 50']);
+  assert.ok(input.errors.some((entry) => entry.metadata?.errorClass === 'WAITING_METHOD_PRICES_UNAVAILABLE'));
+  await maintenance.stop();
 });
