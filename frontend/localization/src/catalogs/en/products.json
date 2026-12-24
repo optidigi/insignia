@@ -87,15 +87,15 @@
     "product": "Product",
     "configuration": "Configuration",
     "methods": "Methods",
-    "printLocations": "Print locations",
+    "printLocations": "Placements",
     "variants": "Variants"
   },
   "summary": {
     "methods": "methods",
-    "printLocations": "print locations",
+    "printLocations": "placements",
     "noneConfigured": "None configured",
     "viewAllMethods": "View all methods",
-    "viewAllPrintLocations": "View all print locations"
+    "viewAllPrintLocations": "View all placements"
   },
   "errors": {
     "loadHeading": "Products could not be loaded",

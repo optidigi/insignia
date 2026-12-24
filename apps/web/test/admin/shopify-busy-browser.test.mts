@@ -71,7 +71,7 @@ test('Methods says Shopify is busy when saving was throttled, keeps the edit and
   });
   await f.open('/admin/methods/new');
   await f.page.getByRole('textbox', { name: /^Method name/ }).fill('Embroidery');
-  await f.page.getByRole('textbox', { name: 'Price per location per item', exact: true }).fill('4.50');
+  await f.page.getByRole('textbox', { name: 'Price per placement per item', exact: true }).fill('4.50');
   assert.equal((await saveMethod(f.page)).status(), 409);
   await passWaits(f.page.getByText(busyText, { exact: true }));
   assert.equal(throttled, 3);
@@ -112,7 +112,7 @@ test('Methods keeps its storage-failure wording for an unavailable service', { t
   });
   await f.open('/admin/methods/new');
   await f.page.getByRole('textbox', { name: /^Method name/ }).fill('Embroidery');
-  await f.page.getByRole('textbox', { name: 'Price per location per item', exact: true }).fill('4.50');
+  await f.page.getByRole('textbox', { name: 'Price per placement per item', exact: true }).fill('4.50');
   assert.equal((await saveMethod(f.page)).status(), 503);
   await passWaits(
     f.page.getByText('These methods could not be saved. Keep this page open and try again.', { exact: true }),

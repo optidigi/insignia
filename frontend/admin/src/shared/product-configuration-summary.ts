@@ -16,7 +16,7 @@ function names(value: unknown, labels: unknown, key: 'methods' | 'placements'): 
       ? label
       : key === 'methods'
         ? 'Method unavailable'
-        : 'Location unavailable';
+        : 'Placement unavailable';
   });
 }
 /** Effective revision values cannot be replaced by newer, unpublished saved edits. */

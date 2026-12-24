@@ -115,7 +115,7 @@ for (const arrives of [true, false]) {
     const f = await methods(t, '/admin/methods/new', true);
     f.lose(arrives);
     await name(f.page).fill('Embroidery');
-    await f.page.getByRole('textbox', { name: 'Price per location per item', exact: true }).fill('4.50');
+    await f.page.getByRole('textbox', { name: 'Price per placement per item', exact: true }).fill('4.50');
     await save(f.page);
     await f.pass(notSettled(f.page, arrives));
     await idle(f.page);
@@ -149,7 +149,7 @@ for (const arrives of [true, false]) {
     await leave.getByRole('button', { name: 'Discard', exact: true }).click();
     await click(other.page, 's-page s-button[slot="primary-action"]');
     await name(other.page).fill('Flock');
-    await other.page.getByRole('textbox', { name: 'Price per location per item', exact: true }).fill('4.50');
+    await other.page.getByRole('textbox', { name: 'Price per placement per item', exact: true }).fill('4.50');
     await save(other.page);
     await other.page.getByText('Method created.', { exact: true }).waitFor();
     assert.deepEqual(other.names(), ['Flock']);

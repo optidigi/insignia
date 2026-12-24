@@ -71,7 +71,7 @@ function methodSummaryCsv(
         method.pricing === 'fixed' ? 'Fixed price' : 'Product-specific prices',
         amount,
         method.pricing === 'fixed' ? priceCurrency : '',
-        method.pricing === 'fixed' ? 'Per location per item' : '',
+        method.pricing === 'fixed' ? 'Per placement per item' : '',
         'All products',
         String(scope.length),
         String(scope.filter((product) => !productReadiness(method, product).ready).length),
