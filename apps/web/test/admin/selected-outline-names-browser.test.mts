@@ -40,9 +40,7 @@ const rows = (page: Page) =>
   page.locator('.placement-view:visible, .placement-row:visible').evaluateAll((elements) =>
     elements.map((row) => {
       const box = (element: Element | null | undefined) => element?.getBoundingClientRect();
-      const [first, second, third] = Array.from(row.children).filter(
-        (child) => !child.matches('.placement-outline-issue') && child.getClientRects().length,
-      );
+      const [first, second, third] = Array.from(row.children).filter((child) => child.getClientRects().length);
       const middle = (element: Element | undefined) => {
         const rect = box(element);
         return rect ? rect.top + rect.height / 2 : Number.NaN;
@@ -61,7 +59,6 @@ const rows = (page: Page) =>
         numberFree: !third?.matches('.placement-count') || (box(third)?.right ?? 0) <= Math.min(...actions) + 1,
         cut: label.scrollWidth > label.clientWidth,
         title: label.title,
-        issue: row.querySelector('.placement-outline-issue')?.textContent ?? '',
       };
     }),
   );
@@ -87,7 +84,7 @@ test('photo, name and number share one line for every count and width', { timeou
     assert.ok(shown.length >= 22, `${shown.length} rows at ${width}`);
     for (const row of shown) {
       const where = `${row.name} at ${width}: ${JSON.stringify(row)}`;
-      assert.ok(row.oneLine && row.numberInLine && row.numberWhole && row.numberFree, where);
+      assert.ok(row.oneLine && row.numberInLine && row.numberWhole, where);
       assert.equal(row.title, row.cut ? row.name : '', where);
       if (row.name === long || row.name === unbroken) assert.ok(row.cut, where);
     }
@@ -99,6 +96,11 @@ test('photo, name and number share one line for every count and width', { timeou
       ['2', '12', '100', '0', '1'],
     );
     assert.ok(await noSideScroll(page), `sideways at ${width}`);
+    // The row's buttons take the place of the number.
+    const count = page.locator('.placement-view-heading').first().locator('.placement-count');
+    await page.locator('.placement-view').first().hover();
+    assert.equal(await count.evaluate((element) => getComputedStyle(element).opacity), '0', `hover at ${width}`);
+    await page.mouse.move(0, 0);
   }
 });
 
@@ -138,15 +140,13 @@ test('the Tab key shows the full name in the row; a click does not', { timeout: 
   assert.equal(await height(), resting);
 });
 
-test('a screen reader hears the name, the count in words and the missing step', { timeout: 45_000 }, async (t) => {
+test('a screen reader hears the name and the count in words, and the missing step at its mark', {
+  timeout: 45_000,
+}, async (t) => {
   const { page } = await outline(t, [['Front', 12]], 'de', true);
-  await page
-    .locator('#placement-outline')
-    .getByRole('button', { name: /^Front 12 Positionen \S/ })
-    .waitFor();
-  const issue = page.locator('.placement-view .placement-outline-issue');
-  assert.equal(await issue.count(), 1);
-  assert.equal(await issue.evaluate((element) => element.scrollWidth <= element.clientWidth), true);
+  const list = page.locator('#placement-outline');
+  await list.getByRole('button', { name: 'Front 12 Positionen', exact: true }).waitFor();
+  await list.getByRole('button', { name: 'Ausrichtung nicht geprüft', exact: true }).waitFor();
   assert.equal(await page.locator('.placement-count [accessibilityvisibility="hidden"]').innerText(), '12');
 });
 

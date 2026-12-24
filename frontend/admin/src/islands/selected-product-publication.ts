@@ -115,19 +115,25 @@ const brokenReasons: ReadonlySet<PlacementPublicationReason> = new Set([
   'image-unavailable',
 ]);
 
-export type OutlineIssue = { issue: PlacementPublicationIssue; broken: boolean };
+/** One line of the mark at a view or placement. */
+export type OutlineProblem = { broken: boolean } & (
+  | { kind: 'issue'; issue: PlacementPublicationIssue }
+  | { kind: 'photos'; state: 'missing' | 'check' | 'add'; count: number }
+  | { kind: 'placements'; count: number }
+);
 
 /**
- * What the outline says at each view and placement, by its ID: its first publish problem, and one that broke before a
- * step not taken yet. A view without placements already says so there, and the photo panel shows the problems of
- * appearances. Alignment is only broken where shoppers see the view: in a new or copied one it was never checked.
+ * What the outline marks at each view and placement, by its ID: all its publish problems, the broken ones first. A view
+ * without placements already says so there. A closed view also counts its placements with a problem. Alignment is only
+ * broken where shoppers see the view: in a new or copied one it was never checked.
  */
-export function outlineIssues(
+export function outlineProblems(
   product: PlacementProduct,
   issues: readonly PlacementPublicationIssue[],
-  liveViewIds?: ReadonlySet<string>,
-): ReadonlyMap<string, OutlineIssue> {
-  const found = new Map<string, OutlineIssue>();
+  { isOpen, liveViewIds }: { isOpen(viewId: string): boolean; liveViewIds?: ReadonlySet<string> | undefined },
+): ReadonlyMap<string, OutlineProblem[]> {
+  const found = new Map<string, OutlineProblem[]>();
+  const add = (id: string, problem: OutlineProblem) => found.set(id, [...(found.get(id) ?? []), problem]);
   for (const issue of issues) {
     if (issue.groupKey || issue.key.endsWith('.placements')) continue;
     const { viewId, placementId, reason } = issue;
@@ -142,7 +148,30 @@ export function outlineIssues(
               .map(({ id }) => id),
           )
         : [placementId ?? viewId ?? ''];
-    for (const id of ids) if (!found.has(id) || (broken && !found.get(id)?.broken)) found.set(id, { issue, broken });
+    for (const id of ids) add(id, { kind: 'issue', issue, broken });
   }
+  for (const view of product.views) {
+    // Each photo counts once: one that is gone has no alignment to check.
+    const photos = new Map<string, 'missing' | 'check' | 'add'>();
+    for (const { viewId, groupKey, reason } of issues) {
+      if (viewId !== view.id || !groupKey || photos.get(groupKey) === 'missing') continue;
+      photos.set(
+        groupKey,
+        reason === 'image-unavailable' ? 'missing' : reason === 'variant-alignment-review' ? 'check' : 'add',
+      );
+    }
+    for (const state of ['missing', 'check', 'add'] as const) {
+      const count = [...photos.values()].filter((value) => value === state).length;
+      if (count) add(view.id, { kind: 'photos', state, count, broken: state === 'missing' });
+    }
+    if (isOpen(view.id)) continue;
+    const placements = view.placements.filter(({ id }) => found.has(id));
+    const brokenCount = placements.filter(({ id }) => found.get(id)?.some(({ broken }) => broken)).length;
+    if (brokenCount) add(view.id, { kind: 'placements', count: brokenCount, broken: true });
+    if (placements.length > brokenCount)
+      add(view.id, { kind: 'placements', count: placements.length - brokenCount, broken: false });
+  }
+  for (const [id, problems] of found)
+    found.set(id, [...problems.filter(({ broken }) => broken), ...problems.filter(({ broken }) => !broken)]);
   return found;
 }

@@ -517,7 +517,7 @@ test("the editor's Add method creates one library method, priced on this product
   const f = await fixture(t, { shopifyModal: true, initialDraft: MerchantDraftSchema.parse(initial) });
   const library = await routeMethodLibrary(f.page, []);
   await f.open();
-  await f.page.getByRole('button', { name: 'Choose methods', exact: true }).click();
+  await f.page.locator('#placement-properties').getByRole('button', { name: 'Choose methods', exact: true }).click();
   const manager = f.page.locator('s-modal[data-method-dialog]').filter({ has: f.page.locator('.pm-manager') });
   // A truly empty library keeps its empty state, and there is no detour to the library page.
   await manager.getByText('Add a method to your library. It becomes available on every product.').waitFor();
@@ -685,7 +685,9 @@ test('equal-valued explicit Method edits become dirty metadata and undo restores
   );
 });
 
-test('the placement settings explain when an assigned method has no offered price', { timeout: 30000 }, async (t) => {
+test('the settings say in their title line when an assigned method has no offered price', {
+  timeout: 30000,
+}, async (t) => {
   const initial = structuredClone(draft);
   initial.pricingRules = [];
   const setup = required(initial.selectedSetup);
@@ -693,7 +695,7 @@ test('the placement settings explain when an assigned method has no offered pric
   setup.methodBindings = {};
   const f = await fixture(t, { initialDraft: MerchantDraftSchema.parse(initial) });
   await f.open();
-  await f.page.getByText('Add a price for at least one available method and size.', { exact: true }).waitFor();
+  await f.page.locator('.placement-heading-problem').getByText('Add a price', { exact: true }).waitFor();
   assert.equal(f.mutations.length, 0);
 });
 
