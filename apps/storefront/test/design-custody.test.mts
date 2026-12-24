@@ -510,6 +510,49 @@ test('a design is findable before its save is answered, and tab storage that is 
   }
 });
 
+test('a save that fails hides no other design and keeps the quantities the draft is based on', async () => {
+  const at = (quantity: number): DesiredGroup => ({ ...group, variants: [{ variantId: '101', quantity }] });
+  const other = '22222222-2222-4222-8222-222222222222';
+  const server = new Map<string, { id: string; version: number; value: unknown }>();
+  let fails = false;
+  const tab = memoryStorage();
+  const shared = memoryStorage();
+  const open = (storage = memoryStorage()) =>
+    createSelectedDesignCustody({
+      namespace: '/apps/insignia',
+      storage,
+      shared,
+      session: () => 'session-1',
+      api: {
+        async private<T>(path: string, body: Record<string, unknown>): Promise<T> {
+          const draft = path.split('/')[1] ?? '';
+          const saved = server.get(draft);
+          if (path.endsWith('/restore')) {
+            if (!saved) throw Object.assign(new Error('missing'), { status: 404 });
+            return { ...saved, expiresAt: '2027-01-01T00:00:00Z', compatibility: 'current', retained: null } as T;
+          }
+          if (fails) throw new Error('offline');
+          const next = { id: draft, version: Number(body.expectedVersion) + 1, value: body.group };
+          server.set(draft, next);
+          return next as T;
+        },
+      },
+    });
+  await open().save(id, at(1), undefined);
+  fails = true;
+  await assert.rejects(open().save(other, at(2), undefined));
+  assert.equal((await open().latest('11'))?.id, id, 'the saved design is still offered');
+
+  fails = false;
+  await open(tab).save(id, at(4), at(2));
+  const reopened = open(tab);
+  assert.equal((await reopened.restore(at(3)))?.cartQuantitiesChanged, true);
+  fails = true;
+  await assert.rejects(reopened.save(id, at(5), at(3)));
+  const restored = await open(tab).restore(at(3));
+  assert.equal(restored?.cartQuantitiesChanged, true, 'the cart changed since the draft was saved');
+});
+
 test('a save sent beside an unanswered one follows its version, and the next follows both', async () => {
   const versions: unknown[] = [];
   const answers: (() => void)[] = [];

@@ -271,8 +271,10 @@ export function createSelectedDesignCustody(input: {
     if (changed) sending.set(id, version);
     let replaced = false;
     try {
-      // The page may be gone before the answer. A hint to a draft the server never got leads nowhere and is dropped.
-      await remember();
+      // The page may be gone before the answer. Until then only empty hints are filled: a save that fails must not
+      // hide another design or replace the base. A hint to a draft the server never got leads nowhere and is dropped.
+      const remember = await hintsOf();
+      remember(false);
       while (changed) {
         try {
           const acknowledged = BuyerDesignResultSchema.parse(
@@ -311,36 +313,45 @@ export function createSelectedDesignCustody(input: {
       }
       // The first write may have started the session that the latest pointer needs.
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      rememberLatest();
+      remember(true);
     } finally {
       if (sending.get(id) === version) sending.delete(id);
     }
 
-    async function remember() {
+    async function hintsOf() {
       const pointer = await key(group);
       const originalPointer = original ? await key(original) : undefined;
       const base = original ? await quantities(original) : '';
       const previous = previousValue ? await key(previousValue) : undefined;
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      // Earlier contents of this draft no longer lead to it: only the current contents and the cart line do (#366).
-      const stale = new Set([...(hints.get(id) ?? []), ...(previous ? [previous] : [])]);
-      hints.set(id, new Set([pointer, ...(originalPointer ? [originalPointer] : [])]));
-      // A full or blocked tab storage costs the hints, never the save.
-      attempt(() => {
-        for (const hint of stale)
-          if (hint !== pointer && hint !== originalPointer && input.storage.getItem(hint) === id)
-            input.storage.setItem(hint, '');
-        input.storage.setItem(pointer, id);
-        if (originalPointer) input.storage.setItem(originalPointer, id);
-        input.storage.setItem(baseKey(id), base);
-      });
-      keepNames(id, group);
-      rememberLatest();
+      const pointers = [pointer, ...(originalPointer ? [originalPointer] : [])];
+      return (answered: boolean) => {
+        const earlier = [...(hints.get(id) ?? []), ...(previous ? [previous] : [])];
+        // A full or blocked tab storage costs the hints, never the save.
+        if (!answered) {
+          hints.set(id, new Set([...earlier, ...pointers]));
+          attempt(() => {
+            for (const hint of pointers) if (!input.storage.getItem(hint)) input.storage.setItem(hint, id);
+            if (!input.storage.getItem(baseKey(id))) input.storage.setItem(baseKey(id), base);
+          });
+          keepNames(id, group);
+        } else if (newest.get(id) === number) {
+          // Earlier contents of this draft no longer lead to it: only the current contents and the cart line do (#366).
+          hints.set(id, new Set(pointers));
+          attempt(() => {
+            for (const hint of earlier)
+              if (!pointers.includes(hint) && input.storage.getItem(hint) === id) input.storage.setItem(hint, '');
+            for (const hint of pointers) input.storage.setItem(hint, id);
+            input.storage.setItem(baseKey(id), base);
+          });
+        }
+        rememberLatest(answered);
+      };
     }
-    function rememberLatest() {
+    function rememberLatest(answered: boolean) {
       // A design not yet in the cart becomes the product's latest unfinished one, for this session only.
       const session = input.session?.();
-      if (!original && shared && session)
+      if (!original && shared && session && (answered || !latestId(group.productId)))
         attempt(() => shared.setItem(latestKey(group.productId), JSON.stringify({ session, id })));
     }
   }
