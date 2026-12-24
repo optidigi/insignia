@@ -115,7 +115,7 @@ One infra tracker commit moves the app and site pins together. The infra deploy 
 **Staging**, Compose project `insignia-staging`, `app-staging.insigniacustomizer.com`. The server follows `:main` automatically. Application schema 97 through `20261222000500`, queue schema 49. There are no `heartbeat` or `snapshot` containers. The [staging deployment route](../../deployment/m5-runtime/README.md#release-channels) applies pending migrations automatically unless they require manual application.
 
 - **Active:** Staging 21 `1308119007233`, sole Active of 21 since 01:21 UTC on 23 December. Profile `staging-insignia-staging-21-6dab481b` ([infra #98](https://github.com/optidigi/infra/pull/98)), theme source `6dab481b`, Functions source `34019d1b`, `maxLineFlags` 3. [Binding](../../deployment/m5-runtime/insignia-staging-21-6dab481b-release-binding.json).
-- **Rollback:** revert infra #98 first, then release Staging 20 `1307969650689` in Shopify. Its theme source is `1ad530ab`, its Functions are the same. [Binding](../../deployment/m5-runtime/insignia-staging-20-1ad530ab-release-binding.json) · [Staging 16 to 21](../history/delivery-2026-12-22.md#staging-16-to-21).
+- **Rollback:** revert infra #98 first, then release Staging 20 `1307969650689` in Shopify. Its theme source is `1ad530ab`, its Functions are the same. [Binding](https://github.com/optidigi/insignia/blob/7fe73724/deployment/m5-runtime/insignia-staging-20-1ad530ab-release-binding.json) · [Staging 16 to 21](../history/delivery-2026-12-22.md#staging-16-to-21).
 
 Long-lived staging development stores: `insignia-staging-us-review` and `insignia-staging-u8gmwyhx`. The test stores are in the [active assignment](#active-assignment).
 
