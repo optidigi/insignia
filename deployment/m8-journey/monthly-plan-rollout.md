@@ -23,7 +23,7 @@ Qualify the migrated and rebuilt release on the allocated dev store before enabl
 
 ## Downgrade and publishing
 
-The first successful Free publication command reserves its product under the current installation lock. When a published catalog already exists, the best seller stays unless the owner selects another product from Products. An owner can also select the product when Shopify reports a pending change to Free. While the paid tier remains effective, the choice has no effect on new buyer access.
+The first successful Free publication command reserves its product under the current installation lock. When a published catalog already exists, the best seller stays unless the owner selects another product from Products. An owner can also choose when Shopify reports a pending change to a smaller plan. While the paid tier remains effective, the choice has no effect on new buyer access.
 
 Once Free is effective, a product outside the selection may keep its Shopify publication and customization requirement. New customization is unavailable for it until the owner chooses that product, upgrades, or explicitly changes the product's availability in Shopify. This preserves the required-customization guard. Existing signed carts, their terms, previous orders, and retained artwork stay on their original paths. The selected product remains private to the merchant installation.
 

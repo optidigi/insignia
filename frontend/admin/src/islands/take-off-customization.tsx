@@ -3,12 +3,12 @@ import Dialog from '../methods/method-dialog.tsx';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 
 export default function TakeOffCustomizationDialog({
-  holdsFree,
+  holdsPlace,
   onClose,
   onConfirm,
 }: {
-  /** This is the Free plan's chosen product, and taking customization off doesn't change that. */
-  holdsFree: boolean;
+  /** The product has a place in a limited plan, and taking customization off doesn't change that. */
+  holdsPlace: boolean;
   onClose(): void;
   onConfirm(): void;
 }) {
@@ -30,7 +30,7 @@ export default function TakeOffCustomizationDialog({
         </s-paragraph>
         <s-paragraph>{t('editor:placementWorkflowPreview.takeOff.setupKept')}</s-paragraph>
         <s-paragraph>{t('editor:placementWorkflowPreview.takeOff.carts')}</s-paragraph>
-        {holdsFree && <s-paragraph>{t('editor:placementWorkflowPreview.takeOff.freeProduct')}</s-paragraph>}
+        {holdsPlace && <s-paragraph>{t('products:planProducts.keeps')}</s-paragraph>}
       </s-stack>
     </Dialog>
   );
