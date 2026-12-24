@@ -310,7 +310,8 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
         sourceApiVersion: '2026-07',
         appId: `gid://shopify/App/${appId}`,
         shopId: shopGid,
-        observedAt: now.toISOString(),
+        // #1305: the EUR store proposes, accepts and renews on an answer of 23 hours old.
+        observedAt: new Date(+now - (eur ? 23 * 3_600_000 : 0)).toISOString(),
         active: true,
         billingPeriod: 'EVERY_30_DAYS',
         cancelAtEndOfCycle: false,

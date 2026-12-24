@@ -185,7 +185,12 @@ test('bootstrap uses configured Partner transport and passes stored release evid
   value.core.trustedReleaseRecords = { read: async () => evidence };
   await createBuyerBootstrap(env, value.dependencies);
   const ports = required(value.getComposition());
-  const observed = await ports.readSubscription({ appId: 'gid://shopify/App/7', shopId: 'gid://shopify/Shop/11' });
+  const observed = await ports.readSubscription({
+    appId: 'gid://shopify/App/7',
+    shopId: 'gid://shopify/Shop/11',
+    tenantShopId: 'tenant',
+    installationGeneration: '1',
+  });
   assert.equal(observed.active, false);
   assert.equal(subscriptions, 1);
   const scope = { shopId: 'tenant', installationGeneration: '1', appClientId: 'synthetic-app' };
@@ -511,7 +516,12 @@ test('bootstrap reuses one Partner subscription read per shop for 60 s', async (
   };
   await createBuyerBootstrap(environment(), value.dependencies);
   const input = required(value.getComposition());
-  const target = { appId: 'gid://shopify/App/7', shopId: 'gid://shopify/Shop/11' };
+  const target = {
+    appId: 'gid://shopify/App/7',
+    shopId: 'gid://shopify/Shop/11',
+    tenantShopId: 'tenant',
+    installationGeneration: '1',
+  };
   await input.readSubscription(target);
   await input.readSubscription(target);
   assert.equal(subscriptions, 1);
@@ -530,7 +540,12 @@ test('bootstrap provider transports refuse to dispatch inside a signing fence (#
   };
   await createBuyerBootstrap(environment(), value.dependencies);
   const input = required(value.getComposition());
-  const target = { appId: 'gid://shopify/App/7', shopId: 'gid://shopify/Shop/11' };
+  const target = {
+    appId: 'gid://shopify/App/7',
+    shopId: 'gid://shopify/Shop/11',
+    tenantShopId: 'tenant',
+    installationGeneration: '1',
+  };
   await assert.rejects(runSigningFence(() => input.readSubscription(target)));
   assert.equal(requests, 0);
   // Nothing is cached from the refused read: outside the fence the same read dispatches.
