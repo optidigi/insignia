@@ -1,0 +1,107 @@
+/* Layout only. Polaris components own the look of the controls. */
+.choose-products {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.choose-products__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.choose-products__tabs {
+  display: flex;
+  gap: 4px;
+}
+.choose-products__tabs > button {
+  min-height: 28px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--p-color-text-secondary, #616161);
+  font: inherit;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.choose-products__tabs > button:hover {
+  background: var(--p-color-bg-surface-hover, #f7f7f7);
+}
+.choose-products__tabs > button[aria-selected="true"] {
+  background: var(--p-color-bg-surface-tertiary, #ebebeb);
+  color: var(--p-color-text, #303030);
+}
+.choose-products__tabs > button:focus-visible {
+  outline: 2px solid var(--p-color-border-focus, #005bd3);
+  outline-offset: 1px;
+}
+.choose-products__list {
+  /* The search, the tabs and the count stay in view while the products scroll. */
+  block-size: max(160px, min(400px, 44dvh, 100dvh - 390px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border-block: 1px solid var(--p-color-border, #e3e3e3);
+  outline: none;
+}
+.choose-products__list:focus-visible {
+  outline: 2px solid var(--p-color-border-focus, #005bd3);
+  outline-offset: 1px;
+}
+.choose-products__list > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.choose-products__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding-inline-start: 4px;
+  border-block-end: 1px solid var(--p-color-border-secondary, #ebebeb);
+  cursor: pointer;
+}
+.choose-products__orders {
+  flex: none;
+}
+.choose-products__name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 550;
+}
+.choose-products__more,
+.choose-products__center {
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+.choose-products__center {
+  min-height: 120px;
+}
+.choose-products__count {
+  display: grid;
+  min-height: 40px;
+  align-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.choose-products__count > strong {
+  font-weight: 650;
+}
+.choose-products__count > span {
+  color: var(--p-color-text-critical, #8e0b21);
+}
+@media (max-width: 480px) {
+  .choose-products__tabs > button {
+    min-height: 40px;
+  }
+}
+@media (pointer: coarse) {
+  .choose-products__tabs > button {
+    min-height: 40px;
+  }
+}

@@ -1,4 +1,5 @@
 /** Application policy for an observed, versioned subscription projection. Provider prices are not policy. */
+import { MAX_INCLUDED_PRODUCTS } from '@insignia/contracts';
 import type { ProviderTenantScopePort } from '../shopify/provider-scope.js';
 export type ProviderSubscriptionSnapshot = {
   schemaVersion: 'm4-active-subscription-v1';
@@ -83,7 +84,6 @@ export type EntitlementProjection = {
   sourceApiVersion: string | null;
 };
 
-const MAX_INCLUDED_PRODUCTS = 1000;
 /** The plan's number of customizable products; null: no limit. A policy from before `includedProducts` says one product
  * with `m5.one-product`. That feature stays on Free as long as an older server, which reads its absence as "no limit",
  * may run again. */

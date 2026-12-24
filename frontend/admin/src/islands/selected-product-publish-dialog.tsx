@@ -19,7 +19,7 @@ export default function ProductPublishDialog({
   progressing,
   wait,
   checkingWait,
-  freeTaken,
+  planFull,
   onClose,
   onConfirm,
   onReviewIssue,
@@ -42,7 +42,7 @@ export default function ProductPublishDialog({
   wait?: string;
   /** Whether there is such a wait is still being read. */
   checkingWait: boolean;
-  freeTaken: ProductEditorAdapter['freeProductTaken'];
+  planFull: ProductEditorAdapter['planFull'];
   onClose(): void;
   onConfirm(): void;
   onReviewIssue(issue: PlacementPublicationIssue): void;
@@ -78,15 +78,15 @@ export default function ProductPublishDialog({
       size={!review.issues.length ? 'small-100' : 'base'}
       onClose={() => {
         onClose();
-        // One dialog after the other: the question whether to choose this product opens once this one has closed.
-        if (choosing.current) freeTaken?.choose?.();
+        // One dialog after the other: the window for choosing products opens once this one has closed.
+        if (choosing.current) planFull?.choose?.();
       }}
       actions={
         review.issues.length ? null : (
           <s-button
             slot="primary-action"
             variant="primary"
-            disabled={busy || pending || checkingWait || !!wait || !!freeTaken}
+            disabled={busy || pending || checkingWait || !!wait || !!planFull}
             loading={busy || pending || checkingWait}
             onClick={onConfirm}
           >
@@ -144,26 +144,26 @@ export default function ProductPublishDialog({
                 })}
               </s-banner>
             )}
-            {freeTaken ? (
-              <s-banner tone="warning" data-free-taken="">
+            {planFull ? (
+              <s-banner tone="warning" data-plan-full="">
                 <s-stack gap="small-200">
-                  <s-paragraph>{freeTaken.text}</s-paragraph>
+                  <s-paragraph>
+                    {planFull.text}
+                    {planFull.ownerOnly && ` ${translateUi('products:planProducts.ownerOnly')}`}
+                  </s-paragraph>
                   {/* Not the banner's action slot: that row does not wrap on a phone. */}
                   <s-stack direction="inline" gap="small-200">
-                    {freeTaken.choose && (
+                    {planFull.choose && (
                       <s-button
-                        disabled={freeTaken.checking}
                         onClick={(event) => {
                           choosing.current = true;
                           event.currentTarget.closest('s-modal')?.hideOverlay();
                         }}
                       >
-                        {translateUi('editor:placementWorkflowPreview.configRejection.chooseFreeProduct')}
+                        {translateUi('products:planProducts.choose')}
                       </s-button>
                     )}
-                    <s-button href="/admin/settings/billing">
-                      {translateUi('products:actions.seePlansInBilling')}
-                    </s-button>
+                    <s-button href="/admin/settings/billing">{translateUi('products:planProducts.seePlans')}</s-button>
                   </s-stack>
                 </s-stack>
               </s-banner>
@@ -204,7 +204,7 @@ export default function ProductPublishDialog({
           <s-banner tone="info">{translateUi('editor:placementWorkflowPreview.realPublicationProgress')}</s-banner>
         )}
         {error && <s-banner tone={review.error === 'pending' ? 'info' : 'critical'}>{error}</s-banner>}
-        {!review.issues.length && !freeTaken && (
+        {!review.issues.length && !planFull && (
           <s-text color="subdued">
             {translateUi(
               production

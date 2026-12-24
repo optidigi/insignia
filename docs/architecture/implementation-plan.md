@@ -415,7 +415,7 @@ New public apps require expiring offline access tokens. Store each access/refres
 
 **Offline-token exception for leftover product fields (approved on 22 December 2026 by the orchestrating agent, acting as owner under the owner's grant).** The worker may also delete Insignia's own registration and policy fields that an ended installation left on a product, or that Shopify copied to a duplicate (#1303, 23 December 2026) (§5.5), and nothing else. It deletes only; it still writes no field value and changes no product status. No scope is added.
 
-Admin token verification checks algorithm/signature, audience, destination/issuer consistency, expiry and not-before. Resolve tenant from verified claims, not a body `shopId`. Apply per-use-case permissions for publishing, billing management, order artwork and downloads. Any staff member whose online grant has `read_orders` (as must the app and the installation) reads customized orders, their artwork and production sheets; with `write_products` too they add or replace artwork and create upload links. Only the account owner locks artwork, asks for a new order check, reads customer privacy requests or chooses the Free product (#1287). Don't turn an offline access token into a universal staff-permission bypass. A publish never runs on the offline token. It must start with a valid session token and a fresh online exchange; it then dispatches no new provider write or activation commit after its request's publish deadline (60 seconds after the request was accepted, bounded by that online grant; owner decision, 25 November 2026). Work that outlasts the deadline is resent as a new request with a new session and fresh online exchange ([§7.1](#71-secure-ssr-boundary)).
+Admin token verification checks algorithm/signature, audience, destination/issuer consistency, expiry and not-before. Resolve tenant from verified claims, not a body `shopId`. Apply per-use-case permissions for publishing, billing management, order artwork and downloads. Any staff member whose online grant has `read_orders` (as must the app and the installation) reads customized orders, their artwork and production sheets; with `write_products` too they add or replace artwork and create upload links. Only the account owner locks artwork, asks for a new order check, reads customer privacy requests or chooses which products a limited plan includes (#1287, #1332). Don't turn an offline access token into a universal staff-permission bypass. A publish never runs on the offline token. It must start with a valid session token and a fresh online exchange; it then dispatches no new provider write or activation commit after its request's publish deadline (60 seconds after the request was accepted, bounded by that online grant; owner decision, 25 November 2026). Work that outlasts the deadline is resent as a new request with a new session and fresh online exchange ([§7.1](#71-secure-ssr-boundary)).
 
 **Admin installation re-check (#435; refresh-ahead by owner decision, 13 December 2026, #913).** Each web process may reuse a verified online grant for one staff session for at most five minutes (and only while 30 seconds of it remain), and a shop's verified installation observation for less than 30 seconds (`ADMIN_INSTALLATION_REUSE_MS`), so an uninstall or scope change granted in Shopify applies within that time. Every reuse of an observation is also fenced against the durable installation (active, generation, external installation id, tenant); a mismatch drops the shop's cached facts and the request reads again. A read that observes another installation (generation, external id, tenant or Shopify shop) than the shop's currently cached observation (or, when none is cached, the one cached when the read began) also drops the shop's reused grants. Staff-sensitive (`fresh`) requests reuse neither a grant nor an observation. Editor recovery never reuses an observation; it may adopt a newer grant already exchanged for the same session.
 
@@ -597,21 +597,25 @@ next publish that needs it takes it over and marks that product in the same tran
 ([#945](https://github.com/Optidigi/insignia/issues/945)), and without a choice the next best seller gets
 it. A failed product read keeps the place, and the stored setup and its history are kept. Published setups
 of products marked deleted do not count as published products, so a Free store whose only
-published products were deleted publishes without choosing first. While the chosen product is
-marked deleted, the Products list asks the merchant to choose another; that notice reads only the
-stored mark, never Shopify. Publishing another
-product while the reservation is held is refused with its own reason (`FREE_PRODUCT_TAKEN`), not the
-generic plan refusal. The editor names the product holding it when Shopify returns its title, and
-offers to choose this product for Free or to see plans in Billing. When the editor already knows this,
-the publish dialog says it instead of asking to publish, with the same two ways out. While no product is
-chosen yet, the refusal says that none is chosen, and the confirmation names no
-product as stopping. Choosing asks for confirmation
-first, saying customers can't buy the holding product until it is chosen again or the plan is upgraded:
-its native purchase buttons stay hidden and checkout still needs a signature. While the current plan is Free,
-the editor of a published product that isn't the chosen product says customers can't buy it and offers the same
-choice; its confirmation names no product as stopping when none is chosen or the chosen one is marked deleted in Shopify. These texts call Free customization for one product, never one live product: a product without customization can always be bought. Only the store owner can choose, and the
-choice is a compare-and-set: a choice made meanwhile changes nothing. Taking customization off the
-chosen product keeps the choice (22 December 2026), and the confirmation says so: only the store owner chooses another. The current plan
+published products were deleted publishes without choosing first. Publishing another
+product while every place is taken is refused with its own reason (`FREE_PRODUCT_TAKEN`, a name from when only
+Free had a limit), not the generic plan refusal.
+
+Home and Products show one message while a plan leaves published products out: before a smaller plan starts,
+with that day in the store's time zone, until it starts; once it is in force, until the store owner has chosen,
+and again when a chosen product was marked deleted. Without a plan the message offers a plan instead. When
+everything fits, or Shopify didn't answer, nothing is shown. In the Products list a published product says "Stays
+for sale", "For sale until" that day, or "Not for sale". These read only what Insignia stored, never
+Shopify's catalog.
+
+There is one window to choose in, for every number of products: the published products, best sellers first,
+50 at a time, with a search over all of them. It opens from the message, from a selection on Products and
+from the editor: in the notice of a published product that the current plan leaves out, in the publish dialog when
+the plan is full, and at a refused publish. From the editor that product is in the list and selected. A saved
+choice holds the listed products only, so one whose customization was taken off gives up its place then. Only
+the store owner can choose; other staff read that. A save names the choice the window was opened with, so one
+made meanwhile, also by a publish, is never overwritten: the window then shows that one. Taking customization off the
+chosen product keeps the choice (22 December 2026), and the confirmation says so. The current plan
 controls new checkout authorization. Previously accepted signed carts, fulfilled or pending
 orders, and retained order artwork keep their original access and terms. See the
 [monthly plan rollout](../../deployment/m8-journey/monthly-plan-rollout.md).

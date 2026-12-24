@@ -70,7 +70,8 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
     },
     includedProducts: {
       read: unexpected,
-      stored: unexpected,
+      upcoming: unexpected,
+      published: unexpected,
       take: unexpected,
       choose: unexpected,
       ...overrides.includedProducts,

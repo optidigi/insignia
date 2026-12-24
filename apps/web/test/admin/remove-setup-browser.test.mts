@@ -10,6 +10,7 @@ import {
   editName,
   fixture,
   hostSave,
+  includes,
   product,
   selectedConfigView,
   storedIntent,
@@ -185,7 +186,7 @@ test('the Products list removes the setup of a product that isn’t live, and sa
   const f = await productsPage(
     t,
     { 111: draftItem('Tee', { remove: () => answer }), 222: draftItem('Hoodie') },
-    { billing: { freeProductId: '111' } },
+    { billing: { includedProducts: includes('111') } },
   );
   const passWaits = await busyWaits(f.page);
   await f.select('Tee');
@@ -201,7 +202,11 @@ test('the Products list removes the setup of a product that isn’t live, and sa
     return text;
   };
   await f.button.click();
-  for (const text of [effect, orders, 'This product stays your Free product until you choose another one.'])
+  for (const text of [
+    effect,
+    orders,
+    'This product keeps its place in your plan until the store owner chooses other products.',
+  ])
     await dialog(f.page).getByText(text, { exact: true }).waitFor();
   assert.equal(await dialog(f.page).getByText('Customization', { exact: false }).count(), 0);
   await cancel(f.page).click();
@@ -300,18 +305,22 @@ test('several products go one after another; what fails is named, kept and stays
       444: liveItem('Bag', { state: 'REMOTE_PENDING' }),
       555: draftItem('Mug'),
     },
-    { billing: { freeProductId: '333' } },
+    { billing: { includedProducts: includes('333') } },
   );
   await f.page.getByRole('checkbox', { name: 'Select all shown products on this page' }).first().check();
   const chips = f.page.locator('.resource-selection-desktop button');
-  assert.deepEqual(await chips.allInnerTexts(), ['Download summary', 'Remove setup'], 'the rest is for one product');
+  assert.deepEqual(
+    await chips.allInnerTexts(),
+    ['Choose products', 'Download summary', 'Remove setup'],
+    'the preview is for one product',
+  );
   await f.button.click();
   assert.equal(await dialog(f.page).getAttribute('heading'), 'Remove the setup of 5 products?');
   assert.deepEqual(await dialog(f.page).locator('s-list-item').allInnerTexts(), ['Tee', 'Hoodie', 'Cap', 'Bag', 'Mug']);
   for (const text of [
     '3 of these 5 products are live, so their customization is taken off first. Customers can then buy them normally, without customization. While Insignia changes a product, nobody can order it for a moment.',
     effectMany,
-    'Cap stays your Free product until you choose another one.',
+    'Cap keeps its place in your plan until the store owner chooses other products.',
   ])
     await dialog(f.page).getByText(text, { exact: true }).waitFor();
   await confirm(f.page).click();

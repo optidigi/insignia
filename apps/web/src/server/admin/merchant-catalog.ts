@@ -126,6 +126,26 @@ export function createMerchantCatalog(
       await active(actor);
       return found;
     },
+    /** These products in this order, without the ones Shopify doesn't have. */
+    async rows(actor: AdminActor, productNumbers: readonly string[]) {
+      await active(actor);
+      const reads = [];
+      for (let start = 0; start < productNumbers.length; start += 20)
+        reads.push(reader(actor).rows(productNumbers.slice(start, start + 20)));
+      const found = (await Promise.all(reads)).flat();
+      await active(actor);
+      return found;
+    },
+    /** Which of these product numbers match a search. */
+    async matching(actor: AdminActor, productNumbers: readonly string[], query: string) {
+      const found = new Set<string>();
+      for (let start = 0; start < productNumbers.length; start += 50) {
+        await active(actor);
+        for (const number of await reader(actor).matching(productNumbers.slice(start, start + 50), query))
+          found.add(number);
+      }
+      return found;
+    },
     async shopCurrency(actor: AdminActor) {
       await active(actor);
       const currency = await call(actor, () => reader(actor).shopCurrency());

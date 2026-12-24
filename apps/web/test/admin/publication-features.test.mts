@@ -5,8 +5,8 @@ import type { MerchantDraft } from '@insignia/contracts';
 import type { ConfigTimingDiagnostic } from '@insignia/observability';
 import { timeConfigRequest } from '../../src/server/admin/config-timing.ts';
 import {
+  goneProductsRead,
   type IncludedReads,
-  includedHoldersRead,
   publicationEligibility,
   publicationFeatures,
 } from '../../src/server/admin/publication-features.ts';
@@ -92,11 +92,11 @@ const publish = (places: number | null, productId: string, reads: Partial<Includ
     draft: draft(false, { mode: 'required' }) as unknown as MerchantDraft,
     productId: `gid://shopify/Product/${productId}`,
     included: () => assert.fail('no included products read'),
-    holders: () => assert.fail('no Shopify read'),
+    gone: () => assert.fail('no Shopify read'),
     ...reads,
   });
 const reason =
-  'Free includes one live customizable product, and another product holds it. Choose this product for Free or upgrade.';
+  'Every customizable product the plan includes is in use. Choose which products to keep selling, or upgrade.';
 const refused = { allowed: false, code: 'FREE_PRODUCT_TAKEN', reason };
 
 test('#1332: a plan with a number publishes that many products; one without a number reads nothing', async () => {
@@ -112,16 +112,16 @@ test('#1332: a plan with a number publishes that many products; one without a nu
     // A free place, and a product that has one: no Shopify read.
     assert.deepEqual(await publish(places, '222', { included: included(held.slice(1)) }), allowed);
     assert.deepEqual(await publish(places, '100', { included: included(held) }), allowed);
-    // Full: refused, and named when Shopify gave a title.
+    // Full: refused.
     assert.deepEqual(
       await publish(places, '222', {
         included: included(held),
-        holders: async (ids) => {
+        gone: async (ids) => {
           assert.deepEqual(ids, held);
-          return { gone: [], title: 'Team hoodie' };
+          return [];
         },
       }),
-      { ...refused, freeProductTitle: 'Team hoodie' },
+      refused,
     );
     assert.deepEqual(asked, [places, places, places]);
   }
@@ -134,56 +134,40 @@ test('a plan that is not usable is refused before its number is read', async () 
     draft: draft(false, { mode: 'required' }) as unknown as MerchantDraft,
     productId: 'gid://shopify/Product/222',
     included: () => assert.fail('no included products read'),
-    holders: () => assert.fail('no Shopify read'),
+    gone: () => assert.fail('no Shopify read'),
   });
   assert.equal(result.code, 'PLAN_FEATURE_REQUIRED');
 });
 
 test('#945: a product deleted in Shopify holds no place; a failed read is no proof', async () => {
   const included = async () => ({ productIds: ['111'] });
-  assert.deepEqual(await publish(1, '222', { included, holders: async () => ({ gone: ['111'], title: null }) }), {
+  assert.deepEqual(await publish(1, '222', { included, gone: async () => ['111'] }), {
     allowed: true,
     reason: null,
     places: 1,
     goneProducts: ['111'],
   });
-  const holders = async () => {
+  const gone = async () => {
     throw new Error('Shopify throttled');
   };
-  assert.deepEqual(await publish(1, '222', { included, holders }), refused);
+  assert.deepEqual(await publish(1, '222', { included, gone }), refused);
 });
 
-test('#945: one product is read with its title, more in one read per 100; only Shopify’s answer makes one gone', async () => {
-  const identities: string[] = [];
+test('#945: products are read in one read per 100; only Shopify’s answer makes one gone', async () => {
   const reads: number[] = [];
-  const holders = (
-    product: { id: string; title?: string } | null,
-    presence: (ids: readonly string[]) => Promise<{ deleted: string[] }> = () => assert.fail('no presence read'),
-  ) =>
-    includedHoldersRead(
-      async (id) => {
-        identities.push(id);
-        return { product, shopCurrency: 'EUR' };
-      },
-      (ids) => {
-        reads.push(ids.length);
-        return presence(ids);
-      },
-    );
-  assert.deepEqual(await holders(null)(['111']), { gone: ['111'], title: null });
-  assert.deepEqual(await holders({ id: 'gid://shopify/Product/111', title: ' Cap ' })(['111']), {
-    gone: [],
-    title: 'Cap',
-  });
-  assert.deepEqual(await holders({ id: 'gid://shopify/Product/111' })(['111']), { gone: [], title: null });
-  assert.deepEqual(identities, Array(3).fill('gid://shopify/Product/111'));
+  const gone = (deleted: () => string[]) =>
+    goneProductsRead(async (ids) => {
+      reads.push(ids.length);
+      return { deleted: deleted() };
+    });
+  assert.deepEqual(await gone(() => ['111'])(['111']), ['111']);
   const many = Array.from({ length: 250 }, (_, index) => String(1000 + index));
-  assert.deepEqual(await holders(null, async () => ({ deleted: [] }))(many), { gone: [], title: null });
-  assert.deepEqual(reads, [100, 100, 50]);
-  assert.deepEqual(await holders(null, async () => ({ deleted: ['1003'] }))(many), { gone: ['1003'], title: null });
-  assert.equal(identities.length, 3);
+  assert.deepEqual(await gone(() => [])(many), []);
+  assert.deepEqual(reads, [1, 100, 100, 50]);
+  assert.deepEqual(await gone(() => ['1003'])(many), ['1003']);
+  assert.equal(reads.length, 5);
   await assert.rejects(
-    holders(null, async () => {
+    gone(() => {
       throw new Error('ACCESS_DENIED');
     })(many),
     /ACCESS_DENIED/,
@@ -192,7 +176,7 @@ test('#945: one product is read with its title, more in one read per 100; only S
   const reported: ConfigTimingDiagnostic[] = [];
   await timeConfigRequest(
     '01234567-89ab-4cde-8123-456789abcdef',
-    () => holders(null)(['111']),
+    () => gone(() => ['111'])(['111']),
     () => ({ operation: 'read', outcome: 'success' }),
     (timing) => reported.push(timing),
   );

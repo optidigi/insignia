@@ -39,6 +39,7 @@ import {
   hasPublishedConfig,
   isConfigInEffect,
   listConfiguredProducts,
+  type PublishedProduct,
   readConfigSummaries,
 } from './repositories/config-summary.js';
 import { createCustomerArtworkRepository } from './repositories/customer-artwork.js';
@@ -50,6 +51,7 @@ import {
   type IncludedProducts,
   type IncludedProductsScope,
   takeIncludedPlace,
+  type UpcomingProducts,
 } from './repositories/included-products.js';
 import {
   createLeftoverProductFieldsRepository,
@@ -174,11 +176,8 @@ export interface DurableCore {
   /** #1332: which products a plan with a limited number of products includes. */
   readonly includedProducts: {
     read(scope: IncludedProductsScope, places: number): Promise<IncludedProducts>;
-    stored(
-      scope: IncludedProductsScope,
-      places: number,
-      transaction?: DurableTransaction,
-    ): Promise<IncludedProducts | null>;
+    upcoming(scope: IncludedProductsScope, places: number): Promise<UpcomingProducts>;
+    published(shopId: string): Promise<PublishedProduct[]>;
     /** Both under the shop's lock. */
     take(
       transaction: DurableTransaction,
@@ -192,7 +191,8 @@ export interface DurableCore {
       scope: IncludedProductsScope,
       places: number,
       productIds: readonly string[],
-    ): Promise<void>;
+      version: string,
+    ): Promise<'chosen' | 'changed'>;
   };
   readonly customerPrivacy: CustomerPrivacyRepository;
   /** #945: products/delete receipts and the presence sweep. */
@@ -717,10 +717,11 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
     },
     includedProducts: {
       read: (scope, places) => createIncludedProductsRepository(database).read(scope, places),
-      stored: (scope, places, tx) =>
-        createIncludedProductsRepository(database).stored(scope, places, tx ? resolve(tx) : database),
+      upcoming: (scope, places) => createIncludedProductsRepository(database).upcoming(scope, places),
+      published: (shopId) => createIncludedProductsRepository(database).published(shopId),
       take: (tx, scope, places, productId, gone) => takeIncludedPlace(resolve(tx), scope, places, productId, gone),
-      choose: (tx, scope, places, productIds) => chooseIncludedProducts(resolve(tx), scope, places, productIds),
+      choose: (tx, scope, places, productIds, version) =>
+        chooseIncludedProducts(resolve(tx), scope, places, productIds, version),
     },
     customerPrivacy: createCustomerPrivacyRepository(database),
     productPresence: createProductPresenceRepository(database),

@@ -174,16 +174,17 @@ export interface ProductEditorAdapter {
   live?: boolean;
   /** Reads the publication again, after something else changed it. */
   recheckPublication?(): void;
-  /** This is the Free plan's chosen product. */
-  holdsFree?: boolean;
-  /** Another product holds the Free plan, so publishing this one is refused. */
-  freeProductTaken?: {
+  /** The plan includes a limited number of products, and this is one of them. */
+  holdsPlace?: boolean;
+  /** Every product the plan includes is in use, so publishing this one is refused. */
+  planFull?: {
     text: string;
     /** Reads the plan and the choice again. */
     recheck(): void;
-    checking: boolean;
-    /** Asks the merchant to choose this product for Free; absent while the page doesn't know the current choice. */
+    /** Opens the window for choosing products; absent when this merchant can't. */
     choose?(): void;
+    /** Only the store owner can choose. */
+    ownerOnly?: true;
   };
   /** Where this draft uses a photo that is gone from Shopify, if it does. */
   removedPhotoStep?(product: PlacementProduct): PlacementPublicationIssue | undefined;
@@ -1644,7 +1645,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       revision: adapter.revision(),
       issues: [...publicationIssues(candidate), ...imageLoadIssues(candidate)],
     });
-    adapter.freeProductTaken?.recheck();
+    adapter.planFull?.recheck();
     if (adapter.checkPublicationWait) {
       setCheckingWait(true);
       void adapter.checkPublicationWait().finally(() => setCheckingWait(false));
@@ -1652,7 +1653,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   }
   async function confirmPublish() {
     if (adapter.readOnly || adapter.publicationBlocked || writeBusyRef.current || locked()) return;
-    if (adapter.publicationWait || adapter.freeProductTaken || checkingWait) return;
+    if (adapter.publicationWait || adapter.planFull || checkingWait) return;
     if (!publishReview || dialog.kind !== 'publish' || dialog.id !== publishReview.id) return;
     const imageIssues = imageLoadIssues(publishReview.product);
     if (imageIssues.length) {
@@ -3430,7 +3431,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           progressing={!!adapter.publicationProgressing}
           wait={adapter.publicationWait}
           checkingWait={checkingWait}
-          freeTaken={adapter.freeProductTaken}
+          planFull={adapter.planFull}
           onClose={() => dispatchDialog({ type: 'dialog-closed', id: publishReview.id })}
           onConfirm={confirmPublish}
           onReviewIssue={reviewPublishIssue}
@@ -3480,7 +3481,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           products={[
             { id: product.id, title: product.title, draftVersion: String(adapter.revision()), live: !!adapter.live },
           ]}
-          freeProduct={adapter.holdsFree ? product.title : undefined}
+          holdsPlace={adapter.holdsPlace ? product.title : undefined}
           onClose={() => setRemovingSetup(false)}
           onFinished={(notRemoved) => {
             if (notRemoved.length) return adapter.recheckPublication?.();

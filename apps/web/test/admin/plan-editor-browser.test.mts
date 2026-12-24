@@ -1,0 +1,190 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { Page, Route } from 'playwright';
+import { type PlanStore, planStore } from './support/plan-store.mts';
+import { draft, editName, fixture, selectedConfigView, setup, storedIntent } from './support/selected-browser.mts';
+
+// #1332: the editor of a product that a plan with a limit leaves out, or that finds no free place when it is published.
+const full =
+  'Your plan has no room for another customizable product. To publish this one, choose which products you want to keep selling, or get a bigger plan.';
+const outside =
+  'Your plan doesn’t include this product, so customers can’t buy it. To sell it, choose your products again or get a bigger plan.';
+const live = 'Your plan now includes this product. Customers can customize it.';
+const ready = 'Your plan now includes this product. You can publish it.';
+
+/** Product 111 as the store's plan sees it. `knows`: the read of the product says so when the plan is full. */
+async function open(
+  t: TestContext,
+  store: Omit<PlanStore, 'published'> & { published?: number },
+  { knows = true } = {},
+) {
+  const f = await fixture(t, { shopifyModal: true, billing: {} });
+  const state = await planStore(f.page, { published: 5, ...store });
+  const server = { publishes: 0 };
+  const included = () =>
+    state.chosen?.includes('111') ?? state.products.slice(0, store.places).some(({ id }) => id === '111');
+  await f.page.route('**/api/admin/products/111/config', (route) => {
+    const request = route.request();
+    if (request.method() !== 'GET') {
+      if (request.method() === 'POST' && request.postDataJSON()?.action === 'publish') server.publishes++;
+      return route.fallback();
+    }
+    if (!knows) return route.fallback();
+    const published = store.editor === 'published';
+    const view = selectedConfigView(
+      structuredClone(draft),
+      '1',
+      true,
+      published ? 'ACTIVE' : 'DRAFT',
+      published ? setup : null,
+    );
+    if (view.config && !included())
+      view.config.publishEligibility = {
+        allowed: false,
+        reason: 'Every product in your plan is in use.',
+        code: 'FREE_PRODUCT_TAKEN',
+      };
+    return route.fulfill({ json: view });
+  });
+  await f.open();
+  return { f, page: f.page, state, server };
+}
+const notice = (page: Page) => page.locator('[data-plan-place]');
+const choose = (page: Page) => notice(page).getByRole('button', { name: 'Choose products', exact: true });
+const row = (page: Page, title: string) => page.locator('.choose-products__row').filter({ hasText: title });
+const count = (page: Page) => page.locator('.choose-products__count');
+const save = (page: Page) =>
+  page
+    .locator('s-modal')
+    .filter({ has: page.locator('.choose-products') })
+    .getByRole('button', { name: 'Save', exact: true });
+const openReview = (page: Page) =>
+  page
+    .locator('s-button[slot="primary-action"]')
+    .filter({ hasText: /^Publish$/ })
+    .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
+const focusedText = (page: Page, text: string) =>
+  page.waitForFunction((value) => document.activeElement?.textContent?.includes(value) ?? false, text);
+async function settled(page: Page, state: { billingReads: number }) {
+  while (!state.billingReads) await page.waitForTimeout(50);
+  await page.waitForTimeout(400);
+}
+
+test('a published product the plan leaves out says so, and the owner makes room for it', {
+  timeout: 40000,
+}, async (t) => {
+  const { page, state } = await open(t, {
+    places: 3,
+    plan: 'current',
+    editor: 'published',
+    chosen: ['1001', '1002', '1003'],
+  });
+  await notice(page).getByText(outside, { exact: true }).waitFor();
+  assert.equal(await notice(page).locator('s-button', { hasText: 'See plans' }).count(), 1);
+  await choose(page).click();
+  // This product comes selected, so one of the others has to go.
+  await row(page, 'Synthetic selected hoodie').waitFor();
+  assert.equal(await count(page).innerText(), '4 of 3 selected\nDeselect 1 to save.');
+  await row(page, 'Enamel mug').click();
+  await save(page).click();
+  await focusedText(page, live);
+  assert.deepEqual(state.chosen, ['1001', '1003', '111']);
+  await notice(page).waitFor({ state: 'detached' });
+});
+
+test('a product that keeps its place shows nothing, now or when a smaller plan is coming', {
+  timeout: 40000,
+}, async (t) => {
+  const { page, state } = await open(t, { places: 1, plan: 'current', editor: 'published', chosen: ['111'] });
+  await settled(page, state);
+  assert.equal(await notice(page).count(), 0);
+  // Checkout follows the current plan until the smaller one starts.
+  Object.assign(state.store, { plan: 'coming' });
+  state.chosen = ['1001'];
+  state.billingReads = 0;
+  await page.reload();
+  await settled(page, state);
+  assert.equal(await notice(page).count(), 0);
+});
+
+test('staff read that only the store owner can choose', { timeout: 30000 }, async (t) => {
+  const { page } = await open(t, { places: 3, plan: 'current', editor: 'published', staff: true });
+  await notice(page).getByText(`${outside} Only the store owner can choose products.`, { exact: true }).waitFor();
+  assert.equal(await choose(page).count(), 0);
+});
+
+test('a choice made elsewhere replaces the notice when the editor is read again', { timeout: 30000 }, async (t) => {
+  const { page, state } = await open(t, { places: 1, plan: 'current', editor: 'published', chosen: ['1001'] });
+  await notice(page).waitFor();
+  const back = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  state.chosen = ['111'];
+  await back();
+  await notice(page).waitFor({ state: 'detached' });
+  state.chosen = ['1001'];
+  await back();
+  await notice(page).waitFor();
+});
+
+test('a full plan is said in the publish dialog, which leads to the window with this product in it', {
+  timeout: 40000,
+}, async (t) => {
+  const { page, state, server } = await open(t, { places: 3, plan: 'current', editor: 'draft' });
+  await settled(page, state);
+  assert.equal(await notice(page).count(), 0, 'nothing before the merchant publishes');
+  await openReview(page);
+  const review = page.locator('s-modal').filter({ has: page.locator('[data-plan-full]') });
+  await review.getByText(full, { exact: true }).waitFor();
+  assert.equal(await review.getByRole('button', { name: 'Publish', exact: true, disabled: true }).count(), 1);
+  await review.getByRole('button', { name: 'Choose products', exact: true }).click();
+  await row(page, 'Synthetic selected hoodie').waitFor();
+  assert.equal(await page.locator('[data-plan-full]').count(), 0, 'one window at a time');
+  assert.equal(await page.locator('[data-tab="all"]').innerText(), 'All 6');
+  await row(page, 'Canvas tote bag').click();
+  await save(page).click();
+  await focusedText(page, ready);
+  assert.deepEqual(state.chosen, ['111', '1001', '1002']);
+  assert.equal(server.publishes, 0, 'choosing publishes nothing');
+  // The same dialog now publishes.
+  await openReview(page);
+  const publish = page
+    .locator('s-modal')
+    .filter({ hasText: 'Publish setup' })
+    .getByRole('button', { name: 'Publish', exact: true, disabled: false });
+  await publish.waitFor();
+  assert.equal(await page.locator('[data-plan-full]').count(), 0);
+});
+
+test('a publish refused because the plan is full shows the refusal with its ways out, also when it cannot be reconciled', {
+  timeout: 40000,
+}, async (t) => {
+  // The plan filled up after the page was read, so only the publish itself finds out.
+  const { f, page, state } = await open(
+    t,
+    { published: 3, places: 4, plan: 'current', editor: 'draft' },
+    { knows: false },
+  );
+  await settled(page, state);
+  await f.page.route('**/api/admin/products/111/config', (route: Route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const { action } = route.request().postDataJSON();
+    if (action === 'publish')
+      return route.fulfill({
+        status: 422,
+        json: { kind: 'invalid', code: 'FREE_PRODUCT_TAKEN', noEffect: true, message: 'Full.' },
+      });
+    if (action === 'reconcile') return route.fulfill({ status: 503, json: { error: 'Unavailable' } });
+    return route.fallback();
+  });
+  state.chosen = ['1001', '1002', '1003', '1004'];
+  await editName(page, 'Refused, then chosen');
+  await openReview(page);
+  const review = page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  await review.getByRole('button', { name: 'Publish', exact: true }).click();
+  await notice(page).getByText(full, { exact: true }).waitFor();
+  await review.waitFor({ state: 'hidden' });
+  assert.equal(await notice(page).getAttribute('tone'), 'critical');
+  assert.equal(await page.getByRole('button', { name: 'Retry', exact: true }).count(), 0);
+  assert.equal(await storedIntent(page), null);
+  await choose(page).click();
+  await row(page, 'Synthetic selected hoodie').waitFor();
+});
