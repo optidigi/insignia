@@ -35,6 +35,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
   afterAll(async () => {
     await db?.destroy();
   });
+  /** A lock from the time that merchants could lock artwork. */
+  async function lockedBefore(shopId: string, purchaseId: string, version: number) {
+    await sql`INSERT INTO purchase_artwork_events(event_id,shop_id,installation_generation,purchase_id,version,kind)
+      VALUES(gen_random_uuid(),${shopId},1,${purchaseId}::uuid,${version},'LOCK')`.execute(db);
+  }
   function represented(input: PurchaseObservation) {
     input.order.lines = input.bindings.flatMap((binding) =>
       binding.lines.map((line) => ({
@@ -283,7 +288,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       await pool.end();
     }
   }
-  it('permits merchant-only append replacements, serializes CAS and freezes the exact ready attachment set', async () => {
+  it('permits merchant-only append replacements, serializes CAS and refuses a new logo on a locked order', async () => {
     const { input, fixture, now } = await bound(),
       repo = createPurchaseRepository(db),
       scope = { shopId: fixture.shopId, installationGeneration: '1', kind: 'merchant' as const };
@@ -292,9 +297,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       first = await asset(fixture.shopId, 'merchant', now),
       second = await asset(fixture.shopId, 'merchant', now);
     expect(purchase.artworkState).toBe('PENDING_ARTWORK');
-    await expect(
-      repo.lockArtwork(scope, { purchaseId: purchase.purchaseId, expectedVersion: 0 }),
-    ).rejects.toMatchObject({ code: 'NOT_READY' });
     await expect(
       repo.appendArtwork(scope, {
         purchaseId: purchase.purchaseId,
@@ -335,8 +337,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     expect(
       (await repo.getAuthorizedArtwork(scope, { purchaseId: purchase.purchaseId, assetId: second }))?.assetId,
     ).toBe(second);
-    const locked = await repo.lockArtwork(scope, { purchaseId: purchase.purchaseId, expectedVersion: 2 });
-    expect(locked.artworkState).toBe('ARTWORK_LOCKED');
+    await lockedBefore(fixture.shopId, purchase.purchaseId, 3);
+    const locked = await repo.get(scope, purchase.purchaseId);
+    expect(locked?.artworkState).toBe('ARTWORK_LOCKED');
+    expect(locked?.artworkEvents.map((event) => event.kind)).toEqual(['ATTACH', 'ATTACH', 'LOCK']);
     await expect(
       repo.appendArtwork(scope, {
         purchaseId: purchase.purchaseId,
@@ -1653,7 +1657,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       await core.close();
     }
   });
-  it('reserves one lock event at the artwork response budget and denies further attachment before effects', async () => {
+  it('denies further attachment at the artwork response budget before effects, and reads an order locked there', async () => {
     const { input, fixture, now } = await bound(),
       repo = createPurchaseRepository(db),
       scope = { shopId: fixture.shopId, installationGeneration: '1', kind: 'merchant' as const };
@@ -1680,10 +1684,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     const unchanged = await repo.get(scope, p.purchaseId);
     expect(unchanged?.artworkVersion).toBe(999);
     expect(unchanged?.artworkEvents).toHaveLength(999);
-    const locked = await repo.lockArtwork(scope, { purchaseId: p.purchaseId, expectedVersion: 999 });
-    expect(locked.artworkState).toBe('ARTWORK_LOCKED');
-    expect(locked.artworkVersion).toBe(1000);
-    expect(locked.artworkEvents).toHaveLength(1000);
+    await lockedBefore(fixture.shopId, p.purchaseId, 1000);
+    const locked = await repo.get(scope, p.purchaseId);
+    expect(locked?.artworkState).toBe('ARTWORK_LOCKED');
+    expect(locked?.artworkVersion).toBe(1000);
+    expect(locked?.artworkEvents).toHaveLength(1000);
   });
   it('returns one accepted historical group for identical designs split across reversed raw variant entries', async () => {
     const fixture = await purchaseFixture(db),
@@ -1840,7 +1845,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     expect(purchase.bindings[0]?.designPayload?.request.groups).toHaveLength(1);
     expect(purchase.bindings[0]?.lines.map((line) => line.variantId)).toEqual(['1', '2']);
   });
-  it('attaches and locks artwork through one PostgreSQL connection without acquiring a nested pool connection', async () => {
+  it('attaches artwork through one PostgreSQL connection without acquiring a nested pool connection', async () => {
     const { input, fixture, now } = await bound(),
       setup = createPurchaseRepository(db),
       purchase = requirePurchase(await setup.reconcile(input));
@@ -1862,9 +1867,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       });
       expect(attached.artworkState).toBe('READY');
       expect(attached.artworkVersion).toBe(1);
-      const locked = await repo.lockArtwork(scope, { purchaseId: purchase.purchaseId, expectedVersion: 1 });
-      expect(locked.artworkState).toBe('ARTWORK_LOCKED');
-      expect(locked.artworkVersion).toBe(2);
     } finally {
       await single.destroy();
     }
@@ -2299,8 +2301,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     expect(attached.artworkEvents[0]?.groupIndex).toBe(1);
     const complete = await repo.list(scope, { artwork: 'complete' });
     expect(complete.map((p) => p?.purchaseId)).toContain(purchase.purchaseId);
-    const locked = await repo.lockArtwork(scope, { purchaseId: purchase.purchaseId, expectedVersion: 1 });
-    expect(locked.artworkState).toBe('ARTWORK_LOCKED');
   });
   // Spec §10.4: 7 days is for unfinished work; a recorded order keeps its production detail until six
   // calendar months after collection (less a 2-day time-zone margin), never longer.
