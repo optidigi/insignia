@@ -181,8 +181,7 @@ export async function takeIncludedPlace(
     if (kept.length >= places) return 'full';
     for (const id of included.productIds) if (gone.includes(id)) await markShopifyProductDeleted(tx, scope.shopId, id);
   }
-  // The owner chose the others; when none of those is left, nobody chose this one.
-  await store(tx, scope, places, [...kept, productId], included.chosen && kept.length > 0);
+  await store(tx, scope, places, [...kept, productId], included.chosen);
   return 'included';
 }
 

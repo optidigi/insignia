@@ -373,6 +373,22 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     expect(await take(scope, 2, '81')).toBe('full');
   });
 
+  test('with one place, the owner’s choice stays a choice when that product or another one is published', async () => {
+    for (const published of ['81', '83']) {
+      const scope = await shop();
+      await publish(scope, ['81', '82']);
+      await command(scope, '81', 'optional', 'done');
+      await choose(scope, 1, ['81']);
+      expect(await take(scope, 1, published)).toBe('included');
+      await command(scope, published, 'required', 'recorded');
+      expect(await core.includedProducts.read(scope, 1)).toMatchObject({ productIds: [published], chosen: true });
+      if (published !== '81') continue;
+      // That publish stopped: the place waits for the next publish, not for the best seller.
+      await stoppedAgo(scope, published, 11);
+      expect(await included(scope, 1)).toEqual([]);
+    }
+  });
+
   test('a first publish that was undone frees its place; a chosen product that was never published keeps it', async () => {
     const scope = await shop();
     expect(await take(scope, 1, '84')).toBe('included');

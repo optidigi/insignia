@@ -606,7 +606,7 @@ Free had a limit), not the generic plan refusal.
 
 Home and Products show one message while a plan leaves published products out: before a smaller plan starts,
 with that day in the store's time zone, until it starts; once it is in force, until the store owner has chosen,
-and again when a chosen product was marked deleted. Without a plan the message offers a plan instead. When
+and again when a chosen product was marked deleted or its customization was taken off. Without a plan the message offers a plan instead. When
 everything fits, or Shopify didn't answer, nothing is shown. In the Products list a published product says "Stays
 available", "Available until" that day, or "Unavailable". These read only what Insignia stored, never
 Shopify's catalog.
@@ -618,8 +618,9 @@ it isn't published yet. The editor's notices, for a product the current plan lea
 publish, only offer an upgrade. A saved
 choice holds the listed products only, so one whose customization was taken off gives up its place then. Only
 the store owner can choose; other staff read that. A save names the choice the window was opened with, so one
-made meanwhile, also by a publish, is never overwritten: the window then shows that one. Taking customization off the
-chosen product keeps the choice (22 December 2026), and the confirmation says so. The current plan
+made meanwhile, also by a publish, is never overwritten: the window then shows that one. Taking customization off
+a product frees its place at once (24 December 2026, #1357); the stored choice stays until the next publish or
+choice. The current plan
 controls new checkout authorization. Previously accepted signed carts, fulfilled or pending
 orders, and retained order artwork keep their original access and terms. See the
 [monthly plan rollout](../../deployment/m8-journey/monthly-plan-rollout.md).

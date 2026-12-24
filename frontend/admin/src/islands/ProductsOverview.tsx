@@ -380,7 +380,6 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     dispatch({ type: 'rows-refreshed', page, request });
     if (page.products.some(isUnsettled)) return;
     setUnsettled([]);
-    readPlanAgain();
   };
   useEffect(() => {
     if (!settling) return;
@@ -401,6 +400,11 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
       clearInterval(timer);
       controller.abort();
     };
+  }, [settling]);
+  const wasSettling = useRef(false);
+  useEffect(() => {
+    if (wasSettling.current && !settling) readPlanAgain();
+    wasSettling.current = settling;
   }, [settling]);
   const selectionBar = (
     <div class="resource-selection-bar">
