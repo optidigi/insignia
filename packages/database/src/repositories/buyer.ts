@@ -683,6 +683,24 @@ export function createBuyerRepository(db: Kysely<Database>) {
       ).rows[0];
       return r ? { quote: r.quote_value, request: r.desired_request } : null;
     },
+    /** The signed lines of a set, whoever's it is: only to compare with a line the browser already holds. */
+    async getSignedLines(
+      scope: BuyerScope,
+      input: { quoteId: string; setId: string },
+    ): Promise<{ carrier: string; productId: string }[]> {
+      validScope(scope);
+      const row = (
+        await sql<{ quote_value: AcceptedQuote; member_carriers: QuoteAuthorizationSet['members'] }>`
+        SELECT q.quote_value,a.member_carriers FROM quote_authorization_sets a
+        JOIN accepted_quotes q ON q.quote_id=a.quote_id AND q.shop_id=a.shop_id AND q.installation_generation=a.installation_generation
+        WHERE a.shop_id=${scope.shopId} AND a.installation_generation=${scope.installationGeneration}::bigint
+        AND a.quote_id=${input.quoteId}::uuid AND a.set_id=${input.setId}::uuid`.execute(db)
+      ).rows[0];
+      return (row?.member_carriers ?? []).flatMap(({ carrier }, index) => {
+        const line = row?.quote_value.economics.lines[index];
+        return line ? [{ carrier, productId: line.productId }] : [];
+      });
+    },
     async getOwnedSet(
       scope: BuyerScope,
       input: { quoteId: string; setId: string; ownerBinding: string; now: Date },

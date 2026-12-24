@@ -1111,7 +1111,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.storefrontSetup': object;
   'editor:placementWorkflowPreview.storePreparingNotice': { count: number; time: string };
   'editor:placementWorkflowPreview.takeOff.action': object;
-  'editor:placementWorkflowPreview.takeOff.carts': object;
   'editor:placementWorkflowPreview.takeOff.continue': object;
   'editor:placementWorkflowPreview.takeOff.done': object;
   'editor:placementWorkflowPreview.takeOff.effect': object;

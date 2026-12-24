@@ -853,18 +853,26 @@ export class InsigniaCartRepair extends HTMLElement {
           ![...document.querySelectorAll<InsigniaBuyer>('insignia-buyer')].some((buyer) => buyer.inUse)
         )
           return location.reload();
-        if (!reason) this.renewFailed = this.removeFailed = false;
         // On a product page the entry opens that product's design, not the newest one in the cart.
         const onPage = customized.filter((line) => String(line.product_id) === this.getAttribute('page-product-id'));
         const line = [...onPage, ...customized].find(customizedLineNeedsReview) ?? onPage[0] ?? customized[0];
+        // The cart is fine as far as the page can see: what stands there needn't wait for the server.
+        if (!reason && !this.entry?.gone) {
+          this.renewFailed = this.removeFailed = false;
+          this.entry = line && { productId: String(line.product_id) };
+          this.showEntry();
+        }
         if (line) {
           const productId = String(line.product_id);
-          // Asking never mints a session, and no answer says nothing about an item.
-          const standing = reason
-            ? await import('./renewal')
-                .then(({ cartStanding }) => cartStanding(this.standingInput(productId)))
-                .catch(() => undefined)
-            : undefined;
+          // Only the server knows that customization was taken off (#1387). Asking never mints a session, and no answer
+          // says nothing about an item.
+          const input = this.standingInput(productId);
+          const standing =
+            reason || (input.session && this.onCartPage())
+              ? await import('./renewal')
+                  .then(({ cartStandingOnce }) => cartStandingOnce(input, this.lines, restored))
+                  .catch(() => undefined)
+              : undefined;
           const renewable = reason === 'expired' && !this.renewFailed && !!standing?.renewable;
           if (controller.signal.aborted || this.abort !== controller) return;
           this.renewableNow = renewable;
@@ -872,6 +880,7 @@ export class InsigniaCartRepair extends HTMLElement {
           if (reason === 'expired' && !renewable && !this.renewFailed)
             reason = cartReviewReason(customized, context, 0) ?? reason;
           const gone = standing?.gone;
+          if (gone) reason ??= 'changed';
           this.goneKeys = standing?.goneKeys ?? [];
           this.markLines();
           // A changed context the shop's Insignia does not serve (#609's UNSUPPORTED_MARKET) cannot be repaired by
@@ -898,7 +907,10 @@ export class InsigniaCartRepair extends HTMLElement {
         }
         this.entry = undefined;
         this.showEntry();
-        if (!this.entryOutdated && cart.attributes?.[LEGACY_QUOTE]) this.clearStaleQuote(cartRoot, controller.signal);
+        if (!this.entryOutdated && cart.attributes?.[LEGACY_QUOTE])
+          void import('./renewal')
+            .then(({ clearStaleQuote }) => clearStaleQuote(cartRoot, controller.signal))
+            .catch(() => {});
       })
       .catch(() => {
         // Rows drawn since then have no link: the button is the way in.
@@ -1025,27 +1037,6 @@ export class InsigniaCartRepair extends HTMLElement {
     this.notice?.remove();
     this.notice = undefined;
     this.replaceChildren();
-  }
-  /**
-   * Harmless cleanup of a leftover historical v2 cart-level quote attribute once no designed line remains.
-   * v3 writes no cart attribute (each line carries its own authorization) and checkout ignores this one;
-   * it is cleared only so stale protocol data does not linger. An unresolved Insignia operation in this tab
-   * keeps the cart untouched for its own recovery.
-   */
-  private clearStaleQuote(cartRoot: string, signal: AbortSignal) {
-    try {
-      // Same key as buyer.ts cartJournal.
-      if (sessionStorage.getItem('insignia-cart-unresolved-v2') === '1') return;
-    } catch {
-      return;
-    }
-    void fetch(`${cartRoot}cart/update.js`, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ attributes: { [LEGACY_QUOTE]: '' } }),
-      signal,
-    }).catch(() => {});
   }
   private standingInput(productId: string) {
     const proxyBase = this.getAttribute('proxy-base') ?? '/apps/insignia';

@@ -1217,8 +1217,8 @@ export function createBuyerServices(input: {
     },
     /**
      * The same question per line (#1301), so that one bad line doesn't hide the good ones. Only a line that checkout
-     * certainly refuses and this session can't renew is `gone`; whatever isn't certain is `named`. The country and
-     * currency never count: the shopper can switch back.
+     * certainly refuses and this session can't renew is `gone`, and one of a product whose customization was taken off
+     * (#1387); whatever isn't certain is `named`. The country and currency never count: the shopper can switch back.
      */
     async cartItems(scope: BuyerScope, lines: ObservedLine[]) {
       const signed = lines.map(signedLine);
@@ -1254,20 +1254,42 @@ export function createBuyerServices(input: {
       const verdicts: ('sign' | 'artwork' | 'unsure')[] = [];
       for (const group of groups)
         verdicts.push(newest ? await signable(scope, group, newest.quote.shopTimezone) : 'unsure');
-      const stateOf = async (line: ObservedLine, value: SignedLine | null, group: number | undefined) => {
+      const verdictOf = (position: number) => {
+        const group = indexes[position];
+        return group === undefined ? undefined : verdicts[group];
+      };
+      // Per line, never per set: one set can hold other products. The product comes from the set that signed exactly
+      // this line, also another session's; without that nothing is certain.
+      const signedSets = new Map<string, Awaited<ReturnType<typeof store.getSignedLines>>>();
+      const products: (string | undefined)[] = [];
+      // One read after the other: a cart of many sets must not take every database connection.
+      for (const [position, line] of lines.entries()) {
+        const value = signed[position];
+        if (!value || verdictOf(position) === 'sign' || value.record.variantId !== line.variantId) continue;
+        const { quoteId, setId } = value;
+        const known = signedSets.get(value.prefix) ?? (await store.getSignedLines(scope, { quoteId, setId }));
+        signedSets.set(value.prefix, known);
+        const own = known[value.record.index];
+        if (own && own.carrier === line.properties[LINE_ATTRIBUTE]) products[position] = own.productId;
+      }
+      const off = await input.core.configs.certainlyOff(scope.shopId, [
+        ...new Set(products.flatMap((product) => product ?? [])),
+      ]);
+      const stateOf = async (line: ObservedLine, value: SignedLine | null, position: number) => {
         // Checkout refuses a line of the previous protocol. Another unreadable one may be newer than this server.
         if (!value) return Object.hasOwn(line.properties, LEGACY_MEMBER_ATTRIBUTE) ? 'gone' : 'named';
-        const verdict = group === undefined ? undefined : verdicts[group];
+        const verdict = verdictOf(position);
         if (verdict === 'sign') return 'keep';
+        if (off.includes(products[position] ?? '')) return 'gone';
         // An own line that isn't as signed, an own older set and a product that may only be offline for a moment could
         // still be renewed. Artwork that ends before new prices would, and another session's set, can't be.
-        const lost = verdict === 'artwork' || (group === undefined && !sets.get(value.prefix));
+        const lost = verdict === 'artwork' || (verdict === undefined && !sets.get(value.prefix));
         return lost && (await refused(value)) ? 'gone' : 'named';
       };
       const items: { key: string; state: (typeof BUYER_CART_ITEM_STATES)[number]; group?: number }[] = [];
       for (const [position, line] of lines.entries()) {
         const group = indexes[position];
-        const state = await stateOf(line, signed[position] ?? null, group);
+        const state = await stateOf(line, signed[position] ?? null, position);
         items.push({ key: line.key, state, ...(group === undefined ? {} : { group }) });
       }
       const lapsed =

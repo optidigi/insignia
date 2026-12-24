@@ -1077,9 +1077,8 @@
     "takeOff": {
       "action": "Désactiver la personnalisation",
       "heading": "Désactiver la personnalisation ?",
-      "effect": "Les clients pourront ensuite acheter ce produit normalement, sans personnalisation.",
+      "effect": "Les clients pourront ensuite acheter ce produit sans personnalisation. Les articles personnalisés dans les paniers ne pourront plus être commandés. Votre configuration est conservée.",
       "setupKept": "Votre configuration est conservée : vous pouvez la publier à nouveau à tout moment.",
-      "carts": "Les articles personnalisés déjà dans un panier peuvent encore être commandés pendant deux jours au maximum. Les commandes et leurs visuels ne changent pas.",
       "progress": "Désactivation de la personnalisation en cours. Cela peut prendre une à deux minutes ; cette page se met à jour une fois l’opération terminée.",
       "done": "La personnalisation est désactivée. Les clients peuvent acheter ce produit normalement.",
       "failed": "Nous n’avons pas pu confirmer que la personnalisation a été désactivée. Réessayez.",

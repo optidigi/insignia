@@ -1173,9 +1173,8 @@
     "takeOff": {
       "action": "Desactivar la personalización",
       "heading": "¿Desactivar la personalización?",
-      "effect": "Después, los clientes podrán comprar este producto de forma normal, sin personalización.",
+      "effect": "Después, los clientes podrán comprar este producto sin personalización. Los artículos personalizados que estén en los carritos ya no se podrán pedir. Tu configuración se conserva.",
       "setupKept": "Tu configuración se conserva, así que puedes volver a publicarla cuando quieras.",
-      "carts": "Los artículos personalizados que ya están en un carrito se pueden pedir durante dos días como máximo. Los pedidos y sus diseños no cambian.",
       "progress": "Desactivando la personalización. Puede tardar uno o dos minutos; esta página se actualizará cuando termine.",
       "done": "La personalización está desactivada. Los clientes pueden comprar este producto de forma normal.",
       "failed": "No hemos podido confirmar que la personalización se haya desactivado. Inténtalo de nuevo.",

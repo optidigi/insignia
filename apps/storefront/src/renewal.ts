@@ -3,8 +3,8 @@ import { type AcceptedCart, advisoryFingerprint, cartJournal, createBuyerApi } f
 import type { BuyerSessionStorage } from './buyer-session.ts';
 import { createAjaxCartAdapter } from './cart.ts';
 import { withLabel } from './cart-label.ts';
-import { LINE, PREFIX_CHARS } from './cart-line.ts';
-import type { signedLine } from './cart-review.ts';
+import { LEGACY_QUOTE, LINE, PREFIX_CHARS } from './cart-line.ts';
+import type { CartJsLine, signedLine } from './cart-review.ts';
 
 /** Signed record index of a v3 line carrier: the first tail byte after the shared prefix
  * (layout owner packages/cart-authorization/src/line-v3.ts). Presentation-side matching only. */
@@ -107,6 +107,22 @@ export async function cartStanding(input: StandingInput) {
     renewable,
   };
 }
+let last: { cart: string; answer: ReturnType<typeof cartStanding> } | undefined;
+/**
+ * `cartStanding`, asked once while the cart stays as it is: a page reads its cart after every change a theme makes. A
+ * new session asks anew, and so does a page the browser shows `again`, as with Back from checkout: it may be old. A
+ * failed answer is forgotten, so the next time the page reads its cart it asks again.
+ */
+export function cartStandingOnce(input: StandingInput, lines: CartJsLine[], again: boolean) {
+  const cart = JSON.stringify([input.session, lines]);
+  if (!again && last?.cart === cart) return last.answer;
+  const asked = { cart, answer: cartStanding(input) };
+  last = asked;
+  asked.answer.catch(() => {
+    if (last === asked) last = undefined;
+  });
+  return asked.answer;
+}
 /** Takes only the items out that can't be ordered anymore, as the cart and the server say now. */
 export async function removeGoneItems(input: StandingInput): Promise<boolean> {
   const { cart, baseline, gone } = await readStanding(input);
@@ -171,4 +187,25 @@ export async function renewCartPrices(input: RenewalInput): Promise<boolean> {
     .catch(() => {});
   window.dispatchEvent(new CustomEvent('insignia-cart-updated'));
   return true;
+}
+/**
+ * Harmless cleanup of a leftover historical v2 cart-level quote attribute once no designed line remains.
+ * v3 writes no cart attribute (each line carries its own authorization) and checkout ignores this one;
+ * it is cleared only so stale protocol data does not linger. An unresolved Insignia operation in this tab
+ * keeps the cart untouched for its own recovery.
+ */
+export function clearStaleQuote(cartRoot: string, signal: AbortSignal) {
+  try {
+    // Same key as buyer.ts cartJournal.
+    if (sessionStorage.getItem('insignia-cart-unresolved-v2') === '1') return;
+  } catch {
+    return;
+  }
+  void fetch(`${cartRoot}cart/update.js`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ attributes: { [LEGACY_QUOTE]: '' } }),
+    signal,
+  }).catch(() => {});
 }

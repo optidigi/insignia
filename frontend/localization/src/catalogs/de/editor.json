@@ -1042,9 +1042,8 @@
     "takeOff": {
       "action": "Personalisierung ausschalten",
       "heading": "Personalisierung ausschalten?",
-      "effect": "Kunden können dieses Produkt danach ganz normal ohne Personalisierung kaufen.",
+      "effect": "Kunden können dieses Produkt danach ohne Personalisierung kaufen. Personalisierte Artikel in Warenkörben können nicht mehr bestellt werden. Ihre Einrichtung bleibt erhalten.",
       "setupKept": "Ihre Einrichtung bleibt erhalten, sodass Sie sie jederzeit wieder veröffentlichen können.",
-      "carts": "Personalisierte Artikel, die bereits in Warenkörben liegen, können noch bis zu zwei Tage lang bestellt werden. Bestellungen und ihre Motive bleiben unverändert.",
       "progress": "Die Personalisierung wird ausgeschaltet. Das kann ein bis zwei Minuten dauern; diese Seite wird aktualisiert, sobald es abgeschlossen ist.",
       "done": "Die Personalisierung ist ausgeschaltet. Kunden können dieses Produkt ganz normal kaufen.",
       "failed": "Wir konnten nicht bestätigen, dass die Personalisierung ausgeschaltet wurde. Versuchen Sie es erneut.",

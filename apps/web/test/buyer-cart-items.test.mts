@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { decodeHeaderV3, encodeHeaderV3, HEADER_V3_BYTES } from '@insignia/cart-authorization';
 import { BuyerAcceptedCartSchema, BuyerCartItemsSchema } from '@insignia/contracts';
+import { createPublicationRepository } from '../../../packages/database/dist/repositories/publication.js';
 import { fixture } from './support/buyer-fixture.mts';
 
 const skip = !process.env.DATABASE_URL;
@@ -170,4 +171,140 @@ test('an item whose product is not customizable now is named, also after its pri
   assert.deepEqual(states(await ask(f, lines)), ['mug0 named'], 'the store may be publishing it again');
   f.core.acceptedQuotes.getEffective = effective;
   assert.deepEqual(states(await ask(f, lines)), ['mug0 keep']);
+});
+
+type Stage = 'working' | 'held' | 'done';
+/**
+ * The next take-off (`optional`) or publish (`required`) of a product, as far as `stage`: still working in Shopify,
+ * final but not back on sale yet, or done. One that is undone is tested on the real steps, in the database package.
+ */
+async function command(f: Fixture, configId: string, mode: 'required' | 'optional', stage: Stage) {
+  const { shopId } = f;
+  const operationId = randomUUID();
+  const live = (
+    await f.pool.query('SELECT effective_revision_id AS id FROM product_configs WHERE config_id=$1', [configId])
+  ).rows[0].id;
+  const revision = await f.core.configs.getRevision(shopId, live);
+  assert.ok(revision);
+  const { revisionContentHash: _hash, ...content } = revision.publishedValue as Record<string, unknown>;
+  const publishedValue = { ...content, revisionId: operationId };
+  await f.repo.createRevision({
+    shopId,
+    configId,
+    revisionId: operationId,
+    schemaVersion: revision.schemaVersion,
+    publishedValue,
+  });
+  const step = (run: (repo: ReturnType<typeof createPublicationRepository>) => Promise<unknown>) =>
+    f.db.transaction().execute((tx) => run(createPublicationRepository(tx)));
+  const projection = { mode };
+  await step((repo) =>
+    repo.request({
+      shopId,
+      configId,
+      operationId,
+      revisionId: operationId,
+      installationGeneration: '1',
+      expectedProjection: projection,
+    }),
+  );
+  const state = async (kind: string, held: boolean) => {
+    const client = await f.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL session_replication_role=replica');
+      await client.query(
+        `INSERT INTO m5_activation_state(shop_id,config_id,operation_id,kind,hold,evidence_digest)
+          VALUES($1,$2,$3,$4,$5,repeat('e',64))
+          ON CONFLICT (shop_id,config_id,operation_id) DO UPDATE SET kind=EXCLUDED.kind,hold=EXCLUDED.hold`,
+        [
+          shopId,
+          configId,
+          operationId,
+          kind,
+          held ? { version: 'm5-availability-hold-v1', operationId, before: { scope: { shopId } } } : null,
+        ],
+      );
+      await client.query('COMMIT');
+    } finally {
+      client.release();
+    }
+  };
+  if (stage === 'working') return state('HELD', true);
+  await step((repo) => repo.acknowledge(shopId, configId, operationId));
+  await step((repo) => repo.observe({ shopId, configId, operationId, projection }));
+  await step((repo) => repo.activate(shopId, configId, operationId));
+  await state(stage === 'held' ? 'RESTORATION_PENDING' : 'RESTORED', stage === 'held');
+}
+async function otherSession(f: Fixture): Promise<string> {
+  const response = await f.http('sessions', {});
+  assert.equal(response.status, 200);
+  return (await response.json()).capability;
+}
+
+for (const [stage, own, others] of [
+  ['done', 'gone', 'gone'],
+  ['held', 'named', 'named'],
+  ['working', 'named', 'named'],
+] as const)
+  test(`a take-off that is ${stage} makes this session's item ${own} and another session's ${others} (#1387)`, {
+    skip,
+  }, async (t) => {
+    const f = await fixture(t, { artworkRetentionDays: 7 });
+    const lines = await added(f, 'cap');
+    const stranger = await otherSession(f);
+    assert.deepEqual(states(await ask(f, lines)), ['cap0 keep']);
+    assert.deepEqual(states(await ask(f, lines, stranger)), ['cap0 named']);
+    await command(f, f.configId, 'optional', stage);
+    assert.deepEqual(states(await ask(f, lines)), [`cap0 ${own}`]);
+    const answer = await ask(f, lines, stranger);
+    assert.deepEqual(states(answer), [`cap0 ${others}`]);
+    assert.deepEqual(answer.groups, [], "nothing is told about another session's item");
+  });
+
+test('an item is named again while its product is published again after a take-off (#1387)', { skip }, async (t) => {
+  const f = await fixture(t, { artworkRetentionDays: 7 });
+  const lines = await added(f, 'cap');
+  await command(f, f.configId, 'optional', 'done');
+  assert.deepEqual(states(await ask(f, lines)), ['cap0 gone']);
+  await command(f, f.configId, 'required', 'working');
+  assert.deepEqual(states(await ask(f, lines)), ['cap0 named']);
+});
+
+test('of one signed set only the items of the product that is off are gone (#1387)', { skip }, async (t) => {
+  const f = await fixture(t, { artworkRetentionDays: 7 });
+  const { configId, group } = await f.secondProduct();
+  const both = await added(f, 'item', { groups: [f.group, group] });
+  const key = (variantId: string) => both.find((line) => line.variantId === variantId)?.key;
+  const [cap, mug] = [key('222'), key('333')];
+  assert.ok(cap && mug);
+  const expected = (state: string) => both.map((line) => `${line.key} ${line.key === mug ? state : 'keep'}`);
+  assert.deepEqual(states(await ask(f, both)), expected('keep'));
+  await command(f, configId, 'optional', 'done');
+  assert.deepEqual(states(await ask(f, both)), expected('gone'));
+  const stranger = await otherSession(f);
+  assert.deepEqual(
+    states(await ask(f, both, stranger)),
+    both.map((line) => `${line.key} ${line.key === mug ? 'gone' : 'named'}`),
+  );
+});
+
+test('a line that is not exactly as it was signed stays named after a take-off (#1387)', { skip }, async (t) => {
+  const f = await fixture(t, { artworkRetentionDays: 7 });
+  const [line] = await added(f, 'cap');
+  assert.ok(line);
+  await command(f, f.configId, 'optional', 'done');
+  const carrier = String(line.properties._insignia_line_v3);
+  const altered = `${carrier.slice(0, -1)}${carrier.endsWith('A') ? 'B' : 'A'}`;
+  assert.deepEqual(
+    states(
+      await ask(f, [
+        { ...line, key: 'other variant', variantId: '999' },
+        { ...line, key: 'altered', properties: { _insignia_line_v3: altered } },
+        forged(line, otherSet(), 'unknown set'),
+        { ...line, key: 'unreadable', properties: { _insignia_line_v3: 'x'.repeat(300) } },
+      ]),
+    ),
+    ['other variant named', 'altered named', 'unknown set named', 'unreadable named'],
+  );
 });

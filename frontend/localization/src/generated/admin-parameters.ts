@@ -1139,7 +1139,6 @@ export const adminParameterContracts = {
   'editor:placementWorkflowPreview.storefrontSetup': {},
   'editor:placementWorkflowPreview.storePreparingNotice': { count: 'number', time: 'string' },
   'editor:placementWorkflowPreview.takeOff.action': {},
-  'editor:placementWorkflowPreview.takeOff.carts': {},
   'editor:placementWorkflowPreview.takeOff.continue': {},
   'editor:placementWorkflowPreview.takeOff.done': {},
   'editor:placementWorkflowPreview.takeOff.effect': {},

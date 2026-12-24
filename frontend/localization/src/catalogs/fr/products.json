@@ -135,7 +135,7 @@
     "effect": "Ses vues, emplacements, prix et photos importées sont supprimés. Cette action est irréversible. Le produit reste dans Shopify.",
     "effectMany": "Leurs vues, emplacements, prix et photos importées sont supprimés. Cette action est irréversible. Les produits restent dans Shopify.",
     "orders": "Les commandes déjà reçues conservent leur visuel, leur fiche de production et leurs téléchargements.",
-    "carts": "Les articles personnalisés déjà dans un panier peuvent encore être commandés pendant deux jours au maximum.",
+    "carts": "Les articles personnalisés dans les paniers ne pourront plus être commandés.",
     "progress": "Suppression de la configuration en cours.",
     "progressMany": "Suppression de la configuration {{current}} sur {{total}} : {{productName}}.",
     "takingOff": "Désactivation de la personnalisation en cours. Cela peut prendre une à deux minutes.",

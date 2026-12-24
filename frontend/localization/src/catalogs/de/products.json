@@ -125,7 +125,7 @@
     "effect": "Ansichten, Positionen, Preise und hochgeladene Fotos werden entfernt. Das lässt sich nicht rückgängig machen. Das Produkt bleibt in Shopify.",
     "effectMany": "Ansichten, Positionen, Preise und hochgeladene Fotos werden entfernt. Das lässt sich nicht rückgängig machen. Die Produkte bleiben in Shopify.",
     "orders": "Bestellungen, die Sie bereits erhalten haben, behalten ihr Motiv, ihr Produktionsblatt und ihre Downloads.",
-    "carts": "Personalisierte Artikel, die bereits in Warenkörben liegen, können noch bis zu zwei Tage lang bestellt werden.",
+    "carts": "Personalisierte Artikel in Warenkörben können nicht mehr bestellt werden.",
     "progress": "Die Einrichtung wird entfernt.",
     "progressMany": "Einrichtung {{current}} von {{total}} wird entfernt: {{productName}}.",
     "takingOff": "Die Personalisierung wird ausgeschaltet. Das kann ein bis zwei Minuten dauern.",

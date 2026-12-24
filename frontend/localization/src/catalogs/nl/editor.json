@@ -369,9 +369,8 @@
     "takeOff": {
       "action": "Personalisatie uitschakelen",
       "heading": "Personalisatie uitschakelen?",
-      "effect": "Klanten kunnen dit product daarna gewoon kopen, zonder personalisatie.",
+      "effect": "Klanten kunnen dit product daarna zonder personalisatie kopen. Gepersonaliseerde artikelen in winkelwagens kunnen niet meer worden besteld. Je configuratie blijft bewaard.",
       "setupKept": "Je configuratie blijft bewaard, dus je kunt die altijd opnieuw publiceren.",
-      "carts": "Gepersonaliseerde artikelen die al in een winkelwagen zitten, kunnen nog maximaal twee dagen worden besteld. Bestellingen en hun ontwerpen blijven zoals ze zijn.",
       "progress": "Personalisatie wordt uitgeschakeld. Dit kan een minuut of twee duren; deze pagina wordt bijgewerkt zodra het klaar is.",
       "done": "Personalisatie is uitgeschakeld. Klanten kunnen dit product gewoon kopen.",
       "failed": "We konden niet bevestigen dat de personalisatie is uitgeschakeld. Probeer het opnieuw.",
