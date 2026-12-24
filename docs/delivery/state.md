@@ -57,7 +57,7 @@ The [engineering lead decides](operating-model.md#effective-resource-scope) ever
 - [#1228](https://github.com/optidigi/insignia/issues/1228) (company prices) is on staging and waits for steps 2 and 3 above. Volume prices for companies are not built.
 - Being built, from the review of the admin and the Designer of 22 to 24 December: [#1294](https://github.com/optidigi/insignia/issues/1294), [#1301](https://github.com/optidigi/insignia/issues/1301), [#1302](https://github.com/optidigi/insignia/issues/1302), [#1319](https://github.com/optidigi/insignia/issues/1319), [#1324](https://github.com/optidigi/insignia/issues/1324) and [#1328](https://github.com/optidigi/insignia/issues/1328). New or changed screens go to the owner first. The others from that review are merged.
 - Renovate's dashboard [#728](https://github.com/optidigi/insignia/issues/728), with a three-day dependency age gate.
-- Three GitHub alerts for `css-what` stay until `svgo` and `node-html-parser` update it: it only parses our own files at build time.
+- Nine GitHub alerts (three for `css-what`, six for `domutils`) stay until `svgo` and `node-html-parser` update them: they only parse our own files at build time.
 
 All other deferred work is in the [backlog](../backlog/README.md).
 
