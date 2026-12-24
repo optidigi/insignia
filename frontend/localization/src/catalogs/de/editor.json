@@ -1044,7 +1044,7 @@
     "realReviewMethods": "Prüfen Sie gelöschte Methoden vor der Veröffentlichung.",
     "realKeepMethod": "Methode behalten",
     "realRemoveMethod": "Methode entfernen",
-    "realCapacityExceeded": "Diese Konfiguration überschreitet die unterstützten Grenzen: 16 Ansichten, 32 Veredelungspositionen, 32 Verfahren, 64 Veredelungsgrößen, 250 Varianten und 100 Bild- oder Ausrichtungsanpassungen pro Ansicht oder Veredelungsposition.",
+    "realCapacityExceeded": "Diese Konfiguration ist zu groß oder überschreitet die unterstützten Grenzen: 16 Ansichten, 32 Veredelungspositionen, 32 Verfahren, 64 Veredelungsgrößen, 250 Varianten und 250 Bild- oder Ausrichtungsanpassungen pro Ansicht oder Veredelungsposition.",
     "realReloadDraft": "Aktuellen Entwurf neu laden",
     "realDraftSaved": "Entwurf gespeichert.",
     "realPublicationFailed": "Veröffentlichung fehlgeschlagen. Prüfen Sie den gespeicherten Entwurf und den Status, bevor Sie es erneut versuchen.",

@@ -1180,7 +1180,7 @@
     "realReviewMethods": "Revisa los métodos eliminados antes de publicar.",
     "realKeepMethod": "Conservar método",
     "realRemoveMethod": "Eliminar método",
-    "realCapacityExceeded": "Esta configuración supera los límites admitidos: 16 vistas, 32 posiciones, 32 técnicas, 64 tamaños del diseño, 250 variantes y 100 ajustes de imagen o alineación por vista o posición.",
+    "realCapacityExceeded": "Esta configuración es demasiado grande o supera los límites admitidos: 16 vistas, 32 posiciones, 32 técnicas, 64 tamaños del diseño, 250 variantes y 250 ajustes de imagen o alineación por vista o posición.",
     "realReloadDraft": "Recargar el borrador actual",
     "realDraftSaved": "Borrador guardado.",
     "realPublicationFailed": "La publicación ha fallado. Revisa el borrador guardado y el estado antes de intentarlo de nuevo.",

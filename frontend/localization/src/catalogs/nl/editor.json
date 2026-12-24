@@ -371,7 +371,7 @@
     "realReviewMethods": "Controleer verwijderde methoden voordat je publiceert.",
     "realKeepMethod": "Methode behouden",
     "realRemoveMethod": "Methode verwijderen",
-    "realCapacityExceeded": "Deze configuratie overschrijdt de ondersteunde limieten: 16 aanzichten, 32 decoratieplekken, 32 methoden, 64 decoratieformaten, 250 varianten en 100 afbeeldings- of uitlijningsaanpassingen per aanzicht of decoratieplek.",
+    "realCapacityExceeded": "Deze configuratie is te groot of overschrijdt de ondersteunde limieten: 16 aanzichten, 32 decoratieplekken, 32 methoden, 64 decoratieformaten, 250 varianten en 250 afbeeldings- of uitlijningsaanpassingen per aanzicht of decoratieplek.",
     "realReloadDraft": "Huidig concept opnieuw laden",
     "realDraftSaved": "Concept opgeslagen.",
     "realPublicationFailed": "Publicatie mislukt. Controleer het opgeslagen concept en de publicatiestatus voordat je het opnieuw probeert.",

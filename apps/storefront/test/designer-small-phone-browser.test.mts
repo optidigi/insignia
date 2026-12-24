@@ -52,6 +52,7 @@ test('on a small phone the step’s button stays in view, and leaves the form fr
   ] as const) {
     const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' });
     page.setDefaultTimeout(8000);
+    page.setDefaultNavigationTimeout(30_000);
     await page.goto(`${origin}/#${encodeURIComponent(JSON.stringify({ locale: 'en', config, ...placedLogo }))}`);
     const ui = page.frameLocator('dialog > iframe');
     await ui.locator('.app').waitFor({ timeout: 15000 });

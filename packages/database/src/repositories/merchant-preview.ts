@@ -89,12 +89,7 @@ export function createMerchantPreviewRepository(pool: Pool): MerchantPreviewStor
   return {
     // A setup outlives an uninstall with its photos, so an upload of any installation of this shop counts.
     async getUploads(scope, productId, assetIds) {
-      if (
-        scope.kind !== 'merchant' ||
-        !/^[1-9][0-9]{0,19}$/.test(productId) ||
-        assetIds.length > 100 ||
-        assetIds.some((id) => !uuid(id))
-      )
+      if (scope.kind !== 'merchant' || !/^[1-9][0-9]{0,19}$/.test(productId) || assetIds.some((id) => !uuid(id)))
         fail('INVALID_INPUT');
       if (!assetIds.length) return [];
       const rows = await pool.query<Row>(

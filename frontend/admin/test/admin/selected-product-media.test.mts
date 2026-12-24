@@ -94,6 +94,24 @@ test('owned media is canonicalized while active and all private blob access is r
   assert.equal(media.photo(preview.url), undefined);
   await assert.rejects(media.hydrate([image]), /abort|context|available/i);
 });
+test('a product with more than 100 uploaded photos opens: they are asked for 100 at a time', async () => {
+  const images = Array.from({ length: 250 }, (_, index) => ({
+    ...image,
+    id: `upload_22222222-2222-4222-8222-${String(index).padStart(12, '0')}`,
+  }));
+  const asked: number[] = [];
+  const media = createSelectedProductMedia('gid://shopify/Product/111', 'a'.repeat(64), {
+    request: async (path) => {
+      const ids = new URL(path, 'https://app.example').searchParams.get('ids')?.split(',') ?? [];
+      asked.push(ids.length);
+      return { media: ids.map((id) => ({ ...descriptor, image: { ...image, id } })) };
+    },
+    fetchImpl: async () => new Response(new Blob(['image']), { headers: { 'Content-Type': 'image/png' } }),
+  });
+  assert.equal((await media.hydrate(images)).length, 250);
+  assert.deepEqual(asked, [100, 100, 50]);
+  media.dispose();
+});
 test('all JSON ownership requests use the caller denial boundary and preserve its403', async () => {
   let denied = 0;
   let fetched = 0;
