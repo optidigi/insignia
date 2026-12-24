@@ -383,7 +383,11 @@ async function handleRequest(
     if (request.method === 'POST' && route === 'cart-state') {
       const parsed = BuyerCartStateSchema.safeParse(body);
       if (!parsed.success) throw new HttpError(400, 'INVALID_REQUEST');
-      return respond(await services.cartState(scope, parsed.data.lines));
+      return respond(
+        new URL(request.url).searchParams.has('items')
+          ? await services.cartItems(scope, parsed.data.lines)
+          : await services.cartState(scope, parsed.data.lines),
+      );
     }
     throw new HttpError(404, 'NOT_FOUND');
   };

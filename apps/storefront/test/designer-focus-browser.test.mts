@@ -87,7 +87,7 @@ for (const engine of [chromium, firefox]) {
     );
     const state = await focusState(page);
     assert.equal(state.tag, 'a');
-    assert.equal(state.name, 'Skip to design controls');
+    assert.equal(state.name, 'Skip to customization controls');
     assert.equal(state.frameFocused, true);
     assert.equal(state.outline, true, 'the focused control shows a visible ring');
     await page.keyboard.press('Escape');
@@ -121,7 +121,7 @@ for (const engine of [chromium, firefox]) {
     // The keyboard still starts inside the Designer: the first Tab reaches the skip link, now visible.
     await page.keyboard.press('Tab');
     const next = await focusState(page);
-    assert.equal(next.name, 'Skip to design controls');
+    assert.equal(next.name, 'Skip to customization controls');
     assert.equal(next.outline, true);
     assert.ok((await skipTop()) > 0, 'the focused skip link is shown');
   });
@@ -154,7 +154,7 @@ for (const engine of [chromium, firefox]) {
       undefined,
       { timeout: 2000 },
     );
-    assert.equal((await focusState(page)).name, 'Skip to design controls');
+    assert.equal((await focusState(page)).name, 'Skip to customization controls');
   });
 
   for (const artwork of [false, true])
@@ -209,7 +209,9 @@ for (const engine of [chromium, firefox]) {
     // The resume prompt (§8.2): Continue has focus, and the opening focus does not take it over.
     const resume = await openProductPage(t, engine, { resume: true });
     await openWithKeyboard(resume);
-    const prompt = resume.frameLocator('dialog > iframe').getByRole('heading', { name: 'Continue your design?' });
+    const prompt = resume
+      .frameLocator('dialog > iframe')
+      .getByRole('heading', { name: 'Continue your customization?' });
     await prompt.waitFor();
     await resume.waitForFunction(
       () =>
@@ -284,7 +286,7 @@ for (const engine of [chromium, firefox]) {
     );
     await page.keyboard.type('2');
     await frame
-      .getByRole('region', { name: 'Design controls' })
+      .getByRole('region', { name: 'Customization controls' })
       .getByRole('button', { name: 'Review', exact: true })
       .focus();
     await page.keyboard.press('Enter');

@@ -10,11 +10,16 @@
       "renew_label": "Rinnova prezzi",
       "expired_message": "I tuoi prezzi di personalizzazione sono scaduti e non vengono applicati. Rinnovali prima del pagamento.",
       "context_message": "I prezzi possono essere diversi per il tuo paese o la tua valuta. Verifica i tuoi articoli personalizzati per aggiornarli.",
-      "unsupported_message": "La personalizzazione non è disponibile per il tuo paese o la tua valuta. Verifica i tuoi articoli personalizzati per rimuoverli prima del pagamento.",
+      "unsupported_message": "La personalizzazione non è disponibile per il tuo paese o la tua valuta. Torna al paese o alla valuta precedente per ordinare i tuoi articoli personalizzati.",
       "renew_failed_message": "Non è stato possibile rinnovare i prezzi. Verifica i tuoi articoli personalizzati prima del pagamento.",
       "line_label": "Personalizzato",
       "line_review_label": "Personalizzato · da verificare",
-      "line_edit_label": "Modifica personalizzazione"
+      "line_edit_label": "Modifica personalizzazione",
+      "gone_message": "Un articolo personalizzato non può più essere ordinato.",
+      "gone_message_many": "[count] articoli personalizzati non possono più essere ordinati.",
+      "remove_label": "Rimuovilo",
+      "remove_label_many": "Rimuovili",
+      "remove_failed_message": "Non è stato possibile aggiornare il carrello. Riprova."
     }
   }
 }

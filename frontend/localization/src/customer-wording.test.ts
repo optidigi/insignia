@@ -221,19 +221,32 @@ describe('merchant-authored customer wording overlays', () => {
         locale: 'en',
         messages: {
           'customer:steps.artwork': { message: 'Your logo' },
-          'customer:steps.review': { message: 'Check your design' },
+          'customer:steps.review': { message: 'Check your customization' },
         },
       }),
     });
     expect(controller.getSnapshot().t('customer:steps.artwork')).toBe('Your logo');
     await controller.setWordingOverlay(
-      validOverlay({ locale: 'en', messages: { 'customer:steps.review': { message: 'Check your design' } } }),
+      validOverlay({ locale: 'en', messages: { 'customer:steps.review': { message: 'Check your customization' } } }),
     );
     expect(controller.getSnapshot().t('customer:steps.artwork')).toBe('Artwork');
-    expect(controller.getSnapshot().t('customer:steps.review')).toBe('Check your design');
+    expect(controller.getSnapshot().t('customer:steps.review')).toBe('Check your customization');
     await controller.setWordingOverlay(validOverlay({ locale: 'en', messages: {} }));
     expect(controller.getSnapshot().t('customer:steps.review')).toBe('Review');
     expect(createCustomerTranslator('en').t('customer:steps.artwork')).toBe('Artwork');
+  });
+
+  it('leaves saved wording of a retired text out and keeps the rest', () => {
+    const result = validateCustomerWordingOverlay({
+      locale: 'en',
+      messages: {
+        'customer:recovery.earlierSession': { message: 'From last time' },
+        'customer:steps.review': { message: 'Check it' },
+      },
+    });
+    expect(result.status).toBe('valid');
+    if (result.status !== 'valid') return;
+    expect(Object.keys(result.overlay.messages)).toEqual(['customer:steps.review']);
   });
 
   it('rejects unknown keys, forms, markup, and placeholder mismatches while allowing ampersands', () => {

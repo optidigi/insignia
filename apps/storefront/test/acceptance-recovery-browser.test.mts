@@ -290,7 +290,7 @@ for (const mode of [
       ownLine.variants = [{ variantId: '101', quantity: 2 }];
       await retry.click();
       const refused = mode === 'republished-cart-line-choice-gone';
-      if (refused) await frame.locator('.toast', { hasText: "Your earlier design can't be restored" }).waitFor();
+      if (refused) await frame.locator('.toast', { hasText: 'Your earlier customization can’t be restored' }).waitFor();
       await frame.getByRole('button', { name: 'Choose quantities', exact: true }).click();
       assert.equal(
         await frame.locator('input[inputmode=numeric]:enabled').first().inputValue(),
@@ -330,7 +330,7 @@ for (const mode of [
       await retry.click();
       if (mode === 'republished-choice-gone') {
         // Never the older autosave as if it were this design.
-        await frame.locator('.toast', { hasText: "Your earlier design can't be restored" }).waitFor();
+        await frame.locator('.toast', { hasText: 'Your earlier customization can’t be restored' }).waitFor();
         assert.equal(await frame.getByRole('button', { name: 'Continue', exact: true }).count(), 0);
         assert.equal(await frame.locator('article.print-card').count(), 0);
         return;

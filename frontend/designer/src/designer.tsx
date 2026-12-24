@@ -1274,7 +1274,7 @@ function DesignerSession({
       : t('customer:steps.done')
     : t('customer:steps.addToCart');
   const failureActions = {
-    'retry-review': { label: t('common:actions.retry'), run: () => void runtime.commit(true), cart: true },
+    'retry-review': { label: t('customer:startup.retry'), run: () => void runtime.commit(true), cart: true },
     'retry-add': { label: addLabel, run: editing && !unappliedDraft ? returnToProduct : addToCart, cart: true },
     'edit-quantities': {
       label: t('customer:review.editQuantities'),
@@ -2158,6 +2158,7 @@ function DesignerSession({
                   {...(quoteStatus ? { quoteStatus } : {})}
                   productionChoices={workflow.productionChoices}
                   {...(printQuantity ? { printQuantity } : {})}
+                  updating={!!editing}
                   {...(quoteReview ? { quoteReview } : {})}
                   {...(onSelectQuoteGroup
                     ? {

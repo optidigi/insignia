@@ -1,8 +1,10 @@
-import { type AcceptedCart, advisoryFingerprint, cartJournal, createBuyerApi, type DesiredGroup } from './buyer.ts';
+import { BUYER_CART_ITEMS_QUERY, type BuyerCartItems } from '@insignia/contracts';
+import { type AcceptedCart, advisoryFingerprint, cartJournal, createBuyerApi } from './buyer.ts';
 import type { BuyerSessionStorage } from './buyer-session.ts';
 import { createAjaxCartAdapter } from './cart.ts';
 import { withLabel } from './cart-label.ts';
 import { LINE, PREFIX_CHARS } from './cart-line.ts';
+import type { signedLine } from './cart-review.ts';
 
 /** Signed record index of a v3 line carrier: the first tail byte after the shared prefix
  * (layout owner packages/cart-authorization/src/line-v3.ts). Presentation-side matching only. */
@@ -52,23 +54,64 @@ async function readRenewal(input: RenewalInput) {
   });
   const baseline = await cart.read();
   const state = baseline.customized.length
-    ? await api.private<{ groups: DesiredGroup[]; quoteId?: string; renewable?: boolean }>('cart-state', {
+    ? // An older server leaves `items` out, and may leave `renewable` out.
+      await api.private<Partial<BuyerCartItems>>(`cart-state?${BUYER_CART_ITEMS_QUERY}`, {
         lines: baseline.customized,
       })
     : undefined;
   return { api, cart, baseline, state };
 }
-/**
- * Whether this browser's session can renew the cart's set: it owns the set and only the validity lapsed.
- * Asked before Renew is offered, so a session that cannot renew it never sees the button (#340).
- */
-export async function cartRenewable(input: RenewalInput): Promise<boolean> {
-  const { state } = await readRenewal(input);
-  return state?.renewable === true && !!state.quoteId;
+type StandingInput = RenewalInput & {
+  /** Whether this browser holds a buyer session. Asking never creates one, and without one no item is its own. */
+  session: boolean;
+  /** Passed in by the theme's startup code, which holds it already: importing it here would split that code. */
+  signedLine: typeof signedLine;
+};
+async function readStanding(input: StandingInput) {
+  if (input.session) {
+    const { cart, baseline, state } = await readRenewal(input);
+    const gone = baseline.customized.filter(
+      ({ key }) => state?.items?.find((item) => item.key === key)?.state === 'gone',
+    );
+    // Renew is offered only to the session that owns the set, when only its days are over (#340).
+    return {
+      cart,
+      baseline,
+      gone,
+      renewable: state?.renewable === true && !!state.quoteId,
+    };
+  }
+  const cart = createAjaxCartAdapter({
+    root: input.cartRoot,
+    ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
+    journal: cartJournal(input.storage, input.cartRoot),
+  });
+  const baseline = await cart.read();
+  // The signed days are the shop's: over in every time zone, checkout refuses the line anywhere.
+  const over = Math.floor(Date.now() / 86400000) - 1;
+  const gone = baseline.customized.filter(({ properties }) => {
+    const signed = input.signedLine({ properties });
+    return !!signed && signed.validThroughDay < over;
+  });
+  return { cart, baseline, gone, renewable: false };
+}
+/** What the cart page can say and offer about the cart's customized items: `gone` counts those that can't be ordered. */
+export async function cartStanding(input: StandingInput) {
+  const { gone, renewable } = await readStanding(input);
+  return { gone: gone.reduce((sum, { quantity }) => sum + quantity, 0), renewable };
+}
+/** Takes only the items out that can't be ordered anymore, as the cart and the server say now. */
+export async function removeGoneItems(input: StandingInput): Promise<boolean> {
+  const { cart, baseline, gone } = await readStanding(input);
+  if (!gone.length) return true;
+  const keys = gone.map(({ key }) => key);
+  if (!(await cart.remove(keys, baseline.fingerprint))) return false;
+  window.dispatchEvent(new CustomEvent('insignia-cart-updated'));
+  return true;
 }
 export async function renewCartPrices(input: RenewalInput): Promise<boolean> {
   const { api, cart, baseline, state } = await readRenewal(input);
-  if (state?.renewable !== true || !state.quoteId) return false;
+  if (state?.renewable !== true || !state.quoteId || !state.groups) return false;
   const renewed = await api.private<AcceptedCart>(`quotes/${state.quoteId}/renew`, {
     country: input.country,
     marketId: input.marketId,

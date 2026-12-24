@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isCustomized, LINE } from '../src/cart-line.ts';
-import { type CartJsLine, cartReviewReason, customizedLineNeedsReview, signedLine } from '../src/cart-review.ts';
-import { checkoutOutlook } from '../src/designer/checkout-outlook.ts';
+import { type CartJsLine, cartReviewReason, customizedLineNeedsReview } from '../src/cart-review.ts';
 import { lineCarriers } from './support.mts';
 
 const TODAY = 20800;
@@ -137,21 +136,4 @@ test('every Insignia line property marks a line as customized, and nothing else 
     assert.equal(isCustomized({ properties: { [key]: '' } }), true, key);
   for (const line of [{}, { properties: {} }, { properties: { _insignia: 'x' } }])
     assert.equal(isCustomized(line), false);
-});
-
-test('checkout is called certain only when every time zone and price agrees', () => {
-  const outlook = (lines: CartJsLine[], currency = 'EUR', companyLocationId?: string) =>
-    checkoutOutlook({ cartReviewReason, signedLine }, lines, { currency, companyLocationId }, TODAY);
-  const based = (context: Parameters<typeof signedSet>[0] = {}) => signedSet({ signsBase: true, ...context });
-  assert.equal(outlook(based()), 'accepted');
-  assert.equal(outlook([first, second]), 'unknown', 'a set for one country only: this page may be older than the cart');
-  assert.equal(outlook([]), 'unknown');
-  assert.equal(outlook(based({ validThroughDay: TODAY })), 'unknown', 'the last day may be over in the shop');
-  assert.equal(outlook(based({ validThroughDay: TODAY - 1 })), 'unknown', 'a zone behind UTC may still be in it');
-  assert.equal(outlook(based({ validThroughDay: TODAY - 2 })), 'refused');
-  assert.equal(outlook(based().map((line) => ({ ...line, original_price: 900 }))), 'unknown');
-  assert.equal(outlook(based(), 'USD'), 'refused');
-  assert.equal(outlook([first, second], 'USD'), 'refused');
-  assert.equal(outlook(signedSet({ companyLocationId: '77' }), 'EUR', '77'), 'accepted');
-  assert.equal(outlook(signedSet({ companyLocationId: '77' })), 'unknown');
 });

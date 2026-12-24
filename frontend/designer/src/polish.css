@@ -38,6 +38,16 @@
 .print-card.has-error {
   border-color: var(--danger);
 }
+.review-leaving {
+  color: var(--text);
+  background: var(--surface-selected);
+  border: 1px solid var(--border-selected);
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 12px 0;
+  padding: 12px;
+}
 .print-quality-note {
   color: var(--text-warning);
   font-size: 12px;

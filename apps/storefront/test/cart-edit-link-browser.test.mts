@@ -51,6 +51,8 @@ type Item = {
   /** The number of the signed line, when it isn't the item's own: Shopify can split one line into two. */
   line?: number;
   lost?: boolean;
+  /** Signed ten days ago: its price is over, and so is the session of that visit. */
+  over?: boolean;
   legacy?: boolean;
 };
 const [frontTee, backTee, mug]: [Item, Item, Item] = [
@@ -65,7 +67,7 @@ const button = (page: Page) => page.getByRole('button', { name: /^(Edit|Review) 
 const lineKey = ({ variant = 222, line }: Item, index: number) =>
   `${variant}:${String(line ?? index).padStart(32, 'a')}`;
 /** A shop with a cart; the test draws the theme's rows (`draw`), and changes the cart (`change`). */
-async function shop(t: TestContext, options: { items: Item[]; path?: string; phone?: boolean; expired?: boolean }) {
+async function shop(t: TestContext, options: { items: Item[]; path?: string; phone?: boolean }) {
   const server = await createStorefrontTestServer({
     plugins: [selectedFrameAssets()],
     server: { host: '127.0.0.1', port: 0, strictPort: true, watch: null },
@@ -84,11 +86,14 @@ async function shop(t: TestContext, options: { items: Item[]; path?: string; pho
   let { items } = options;
   let held: Promise<void> | undefined;
   let failing = false;
-  const day = Math.floor(Date.now() / 86_400_000) + (options.expired ? -3 : 2);
-  const { carriers } = lineCarriers(
-    Array.from({ length: 8 }, (_, index) => ({ variantId: String(220 + index), unitMinor: '3000' })),
-    { country: 'NL', marketId: '42', validThroughDay: day },
-  );
+  const today = Math.floor(Date.now() / 86_400_000);
+  const signed = (set: number, validThroughDay: number) =>
+    lineCarriers(
+      Array.from({ length: 8 }, (_, index) => ({ variantId: String(220 + index), unitMinor: '3000' })),
+      { set, country: 'NL', marketId: '42', validThroughDay },
+    ).carriers;
+  const carriers = signed(1, today + 2);
+  const old = signed(2, today - 8);
   const cartLines = () =>
     items.map((item, index) => ({
       key: lineKey(item, index),
@@ -99,13 +104,20 @@ async function shop(t: TestContext, options: { items: Item[]; path?: string; pho
       properties: item.legacy
         ? { _insignia_member_v2: 'm' }
         : item.design
-          ? { _insignia_line_v3: carriers[item.line ?? index] }
+          ? { _insignia_line_v3: (item.over ? old : carriers)[item.line ?? index] }
           : {},
     }));
   await page.route('**/cart.js', async (route) => {
     const json = { items: cartLines(), attributes: {}, currency: 'EUR' };
     await held;
     await (failing ? route.fulfill({ status: 503, json: {} }) : route.fulfill({ json })).catch(() => {});
+  });
+  let refusing = false;
+  await page.route('**/cart/update.js', (route) => {
+    if (refusing) return route.fulfill({ status: 503, json: {} });
+    const { updates = {} } = route.request().postDataJSON() as { updates?: Record<string, number> };
+    items = items.filter((item, index) => updates[lineKey(item, index)] !== 0);
+    return route.fulfill({ json: { items: cartLines(), attributes: {}, currency: 'EUR' } });
   });
   await page.route('**/cart/change.js', (route) => route.fulfill({ json: {} }));
   await page.route('https://preview.example/**', (route) => route.fulfill(previewPhoto));
@@ -198,6 +210,11 @@ async function shop(t: TestContext, options: { items: Item[]; path?: string; pho
     fail: () => {
       failing = true;
     },
+    /** Shopify answers no cart update. */
+    refuse: (value: boolean) => {
+      refusing = value;
+    },
+    titles: () => items.map(({ title }) => title),
   };
 }
 /** Rows as Dawn and Horizon write them: an image link without text, and a title link. */
@@ -346,7 +363,7 @@ test('other pages show no button; items that need review still show their warnin
     assert.equal(await button(cart.page).count(), 0, path);
     assert.equal(await cart.page.locator('.insignia-cart-review').count(), 0, path);
   }
-  const old = await shop(t, { items: [frontTee, mug], path: '/blogs/news', expired: true });
+  const old = await shop(t, { items: [{ ...frontTee, lost: true }, mug], path: '/blogs/news' });
   await old.start('<main><h1>Page</h1></main>');
   await button(old.page).waitFor();
   assert.equal(await button(old.page).textContent(), 'Review customized items');
@@ -357,6 +374,58 @@ test('other pages show no button; items that need review still show their warnin
   await button(legacy.page).waitFor();
   assert.equal(await legacy.page.locator(EDIT).count(), 0);
 });
+
+for (const [name, over, text, label] of [
+  [
+    'one',
+    [{ ...frontTee, title: 'Old tee', over: true }],
+    'One customized item can’t be ordered anymore.',
+    'Remove it',
+  ],
+  [
+    'several',
+    [
+      { ...frontTee, title: 'Old tee', over: true },
+      { ...backTee, title: 'Old polo', over: true },
+    ],
+    '3 customized items can’t be ordered anymore.',
+    'Remove them',
+  ],
+] as [string, Item[], string, string][])
+  test(`only the cart page says that ${name} can’t be ordered anymore, and removes only that (#1301)`, async (t) => {
+    const items = [...over, { ...backTee, title: 'New tee' }, mug];
+    const elsewhere = await shop(t, { items, path: '/blogs/news' });
+    const read = elsewhere.page.waitForResponse('**/cart.js');
+    await elsewhere.start('<main><h1>Page</h1></main>');
+    await read;
+    await elsewhere.page.waitForTimeout(500);
+    assert.equal(await elsewhere.page.locator('.insignia-cart-review').count(), 0);
+
+    const cart = await shop(t, { items, phone: true });
+    const { page } = cart;
+    await cart.start(cartPage(items));
+    const notice = page.locator('.insignia-cart-review');
+    await notice.getByText(text, { exact: true }).waitFor();
+    assert.deepEqual(await notice.getByRole('button').allInnerTexts(), [label], 'one button');
+    assert.equal(
+      await notice.evaluate((element) => element.nextElementSibling?.className),
+      'cart__ctas',
+      'above the theme’s checkout controls',
+    );
+    // An update that Shopify doesn't answer removes nothing, and the same button tries again.
+    cart.refuse(true);
+    const remove = notice.getByRole('button', { name: label, exact: true });
+    await remove.click();
+    await notice.getByText('Your cart couldn’t be updated. Try again.', { exact: true }).waitFor();
+    assert.equal(cart.titles().length, items.length);
+    cart.refuse(false);
+    await page.route('**/cart', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Native cart</h1>' }));
+    const cartPageLoaded = page.waitForURL('**/cart', { waitUntil: 'load' });
+    await remove.press('Enter');
+    await page.getByRole('heading', { name: 'Native cart' }).waitFor();
+    await cartPageLoaded;
+    assert.deepEqual(cart.titles(), ['New tee', 'Mug']);
+  });
 
 test('two customizations of one product each open their own, also after the other one was chosen in the Designer', async (t) => {
   const items = [frontTee, backTee, mug];
@@ -371,7 +440,10 @@ test('two customizations of one product each open their own, also after the othe
   await links.nth(0).press('Enter');
   assert.equal(await openDesign(page), 'front');
   // The Designer can switch to the other design; the link still stands for its own item.
-  await designer(page).getByRole('region', { name: 'Designs in your cart', exact: true }).getByRole('button').click();
+  await designer(page)
+    .getByRole('region', { name: 'Customized items in your cart', exact: true })
+    .getByRole('button')
+    .click();
   await designer(page).locator('article.print-card', { hasText: 'Back' }).waitFor();
   await closeDesigner(page);
   assert.equal(await focused(links.nth(0)), true);
@@ -391,7 +463,7 @@ test('one customization in five sizes has five links that open the same one', as
   for (const row of [0, 4]) {
     await page.locator(EDIT).nth(row).click();
     assert.equal(await openDesign(page), 'back');
-    assert.equal(await designer(page).getByText('Designs in your cart').count(), 0, 'there is one design');
+    assert.equal(await designer(page).getByText('Customized items in your cart').count(), 0, 'there is one design');
     await closeDesigner(page);
   }
 });

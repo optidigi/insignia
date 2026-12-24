@@ -11,8 +11,22 @@ import { readThemePreference, resolveThemePreference } from '../../../../fronten
 import { holdBackEntry, releaseBackEntry } from './back-entry.ts';
 import { prepareLanguageWithin } from './language-wait.ts';
 
-/** Why the Designer opens only an explanation: Insignia doesn't serve this storefront context, or this buyer. */
-export type DesignerRefusal = 'unsupported-market' | 'company-buyer';
+/** Why customizing is impossible now, by the code of the failure that says so. Any other failure can be tried again. */
+const REFUSALS = {
+  UNSUPPORTED_MARKET: 'customer:recovery.unsupportedMarket',
+  COMPANY_BUYER: 'customer:recovery.companyBuyer',
+  /** The shop's plan leaves the product out (#1332), or the shop has none. */
+  ENTITLEMENT_DENIED: 'customer:recovery.notCustomizableNow',
+  /** Shopify no longer has the product, or not for sale. */
+  PRODUCT_UNAVAILABLE: 'customer:recovery.notCustomizableNow',
+  /** The product has no live customization: taken off, or being published again (#1222). */
+  NOT_FOUND: 'customer:recovery.notCustomizableNow',
+  /** The cart's item isn't this session's to change (#340). */
+  OTHER_SESSION: 'customer:recovery.otherSession',
+  ITEM_GONE: 'customer:recovery.itemGone',
+} as const;
+export const designerRefusal = (code: keyof typeof REFUSALS) =>
+  Object.assign(new Error('Customization refused'), { code });
 
 /** The Designer's language for a host page locale: the buyer's own choice first, then the page, then the browser. */
 export function designerLocale(hostLocale?: string): string {
@@ -167,21 +181,19 @@ export function createDesignerModal(input: {
       loading.hidden = true;
       loading.style.display = 'none';
     },
-    failed(reason?: DesignerRefusal) {
+    /** Shows why customizing is impossible, or another try when `error` doesn't say. */
+    failed(error?: unknown) {
       settled?.();
+      const code = String((error as { code?: unknown } | null | undefined)?.code);
+      const reason = Object.hasOwn(REFUSALS, code) ? REFUSALS[code as keyof typeof REFUSALS] : undefined;
       main.className = 'admin-preview-message';
       message.setAttribute('role', 'alert');
       if (reason) {
-        heading.textContent = t('common:summary.unavailable');
+        heading.textContent = t('customer:recovery.impossible');
         dialog.setAttribute('aria-label', heading.textContent);
       }
-      message.textContent = t(
-        reason === 'unsupported-market'
-          ? 'customer:recovery.unsupportedMarket'
-          : reason === 'company-buyer'
-            ? 'customer:recovery.companyBuyer'
-            : 'customer:startup.failure',
-      );
+      message.textContent = t(reason ?? 'customer:startup.failure');
+      close.textContent = t(reason ? 'common:actions.close' : 'customer:chrome.closeCustomizer');
       retry.hidden = !!reason || !input.onRetry;
       if (dialog.open) close.focus();
     },

@@ -10,11 +10,16 @@
       "renew_label": "Renouveler les prix",
       "expired_message": "Vos prix de personnalisation ont expiré et ne sont pas appliqués. Renouvelez-les avant de passer commande.",
       "context_message": "Les prix peuvent être différents pour votre pays ou votre devise. Vérifiez vos articles personnalisés pour les mettre à jour.",
-      "unsupported_message": "La personnalisation n’est pas disponible pour votre pays ou votre devise. Vérifiez vos articles personnalisés pour les retirer avant de passer commande.",
+      "unsupported_message": "La personnalisation n’est pas disponible pour votre pays ou votre devise. Revenez au pays ou à la devise d’avant pour commander vos articles personnalisés.",
       "renew_failed_message": "Les prix n’ont pas pu être renouvelés. Vérifiez vos articles personnalisés avant de passer commande.",
       "line_label": "Personnalisé",
       "line_review_label": "Personnalisé · à vérifier",
-      "line_edit_label": "Modifier la personnalisation"
+      "line_edit_label": "Modifier la personnalisation",
+      "gone_message": "Un article personnalisé ne peut plus être commandé.",
+      "gone_message_many": "[count] articles personnalisés ne peuvent plus être commandés.",
+      "remove_label": "Le retirer",
+      "remove_label_many": "Les retirer",
+      "remove_failed_message": "Impossible de mettre à jour le panier. Réessayez."
     }
   }
 }

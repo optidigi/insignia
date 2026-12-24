@@ -284,6 +284,36 @@ export const BuyerCartRestorationSchema = z.strictObject({
   renewable: z.boolean().optional(),
   labels: z.record(z.string().max(128), label).optional(),
 });
+/**
+ * What can happen to one cart line when the shopper adds or updates an item.
+ * keep: this session can sign it again. gone: checkout certainly refuses it and this session can't renew it.
+ * named: anything else that can't be kept, also when the server isn't sure; the shopper is told before it leaves.
+ */
+export const BUYER_CART_ITEM_STATES = ['keep', 'gone', 'named'] as const;
+/**
+ * `cart-state` per line, only for a browser that asks for it (`BUYER_CART_ITEMS_QUERY`): an older one refuses these
+ * fields, and would take the answer for some lines as the answer for all.
+ */
+export const BuyerCartItemsSchema = z.strictObject({
+  items: z
+    .array(
+      z.strictObject({
+        key: z.string().max(256),
+        state: z.enum(BUYER_CART_ITEM_STATES),
+        /** Index in `groups`; only for this session's own newest set, whatever the state. */
+        group: z.number().int().min(0).max(31).optional(),
+      }),
+    )
+    .max(32),
+  groups: z.array(BuyerDesiredGroupSchema).max(32),
+  labels: z.record(z.string().max(128), label).optional(),
+  quoteId: BuyerIdSchema.optional(),
+  /** Only the validity of the whole cart lapsed, and its artwork lasts as long as new prices would. */
+  renewable: z.boolean(),
+});
+export type BuyerCartItems = z.infer<typeof BuyerCartItemsSchema>;
+/** Asks `cart-state` for an answer per line. A server that doesn't know it answers for the whole cart, as before. */
+export const BUYER_CART_ITEMS_QUERY = 'items=1';
 export const BuyerConfirmationResultSchema = z.strictObject({
   id: BuyerIdSchema,
   status: z.enum(['APPLIED', 'REVIEW_REQUIRED']),
@@ -327,7 +357,10 @@ export function parseBuyerResponse(route: string, value: unknown): unknown {
   if (route === 'quote-proposals') return BuyerProposalSchema.parse(value);
   if (/^(?:quote-proposals\/[a-f0-9-]+\/accept|quotes\/[a-f0-9-]+\/renew)$/.test(route))
     return BuyerAcceptedCartSchema.parse(value);
-  if (route === 'cart-state') return BuyerCartRestorationSchema.parse(value);
+  if (route === 'cart-state')
+    return value !== null && typeof value === 'object' && 'items' in value
+      ? BuyerCartItemsSchema.parse(value)
+      : BuyerCartRestorationSchema.parse(value);
   if (/^cart-applications\/[a-f0-9-]+\/confirm$/.test(route)) return BuyerConfirmationResultSchema.parse(value);
   if (/^designs\/[a-f0-9-]+\/restore$/.test(route)) return BuyerDesignRestorationSchema.parse(value);
   if (/^designs\/[a-f0-9-]+$/.test(route)) return BuyerDesignResultSchema.parse(value);

@@ -2546,7 +2546,6 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_recovery_cartLineLimit': object;
   'settings:translations.fields.customer_recovery_cartRejected': object;
   'settings:translations.fields.customer_recovery_cartRejectedStock': object;
-  'settings:translations.fields.customer_recovery_cartReviewRequired': object;
   'settings:translations.fields.customer_recovery_cartUnconfirmed': object;
   'settings:translations.fields.customer_recovery_cartUndoneStock': object;
   'settings:translations.fields.customer_recovery_colorItemsRemoved': object;
@@ -2556,14 +2555,13 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_recovery_countryRequired': object;
   'settings:translations.fields.customer_recovery_dismissNotification': object;
   'settings:translations.fields.customer_recovery_draftUnavailable': object;
-  'settings:translations.fields.customer_recovery_earlierSession': object;
-  'settings:translations.fields.customer_recovery_earlierSessionExpiredHelp': object;
-  'settings:translations.fields.customer_recovery_earlierSessionHelp': object;
   'settings:translations.fields.customer_recovery_editDesign': object;
   'settings:translations.fields.customer_recovery_entitlementDenied': object;
+  'settings:translations.fields.customer_recovery_impossible': object;
+  'settings:translations.fields.customer_recovery_itemGone': object;
   'settings:translations.fields.customer_recovery_itemsRestored': object;
   'settings:translations.fields.customer_recovery_notCustomizableNow': object;
-  'settings:translations.fields.customer_recovery_notCustomizableNowCheckOut': object;
+  'settings:translations.fields.customer_recovery_otherSession': object;
   'settings:translations.fields.customer_recovery_positionInvalid': object;
   'settings:translations.fields.customer_recovery_priceUnavailable': object;
   'settings:translations.fields.customer_recovery_productUnavailable': object;
@@ -2574,7 +2572,6 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_recovery_removeAllSummary': object;
   'settings:translations.fields.customer_recovery_removedItems': object;
   'settings:translations.fields.customer_recovery_removeGroup': object;
-  'settings:translations.fields.customer_recovery_reopenFromCart': object;
   'settings:translations.fields.customer_recovery_repairHelp': object;
   'settings:translations.fields.customer_recovery_repairRequired': object;
   'settings:translations.fields.customer_recovery_replaceArtwork': object;
@@ -2586,7 +2583,6 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_recovery_undo': object;
   'settings:translations.fields.customer_recovery_unresolvedWriteHelp': object;
   'settings:translations.fields.customer_recovery_unsupportedMarket': object;
-  'settings:translations.fields.customer_recovery_unverifiedHelp': object;
   'settings:translations.fields.customer_resume_continue': object;
   'settings:translations.fields.customer_resume_help': object;
   'settings:translations.fields.customer_resume_startNew': object;
@@ -2611,6 +2607,8 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_review_fullFilename': object;
   'settings:translations.fields.customer_review_itemCount': object;
   'settings:translations.fields.customer_review_items': object;
+  'settings:translations.fields.customer_review_leavingAdd': object;
+  'settings:translations.fields.customer_review_leavingUpdate': object;
   'settings:translations.fields.customer_review_methodSize': object;
   'settings:translations.fields.customer_review_methodSizeCustom': object;
   'settings:translations.fields.customer_review_previewDisclaimer': object;
@@ -2955,7 +2953,6 @@ export interface CustomerMessageTable {
   'customer:recovery.cartLineLimit': object;
   'customer:recovery.cartRejected': object;
   'customer:recovery.cartRejectedStock': object;
-  'customer:recovery.cartReviewRequired': object;
   'customer:recovery.cartUnconfirmed': object;
   'customer:recovery.cartUndoneStock': object;
   'customer:recovery.colorItemsRemoved': { colorName: string };
@@ -2965,14 +2962,13 @@ export interface CustomerMessageTable {
   'customer:recovery.countryRequired': object;
   'customer:recovery.dismissNotification': object;
   'customer:recovery.draftUnavailable': object;
-  'customer:recovery.earlierSession': object;
-  'customer:recovery.earlierSessionExpiredHelp': object;
-  'customer:recovery.earlierSessionHelp': object;
   'customer:recovery.editDesign': object;
   'customer:recovery.entitlementDenied': object;
+  'customer:recovery.impossible': object;
+  'customer:recovery.itemGone': object;
   'customer:recovery.itemsRestored': object;
   'customer:recovery.notCustomizableNow': object;
-  'customer:recovery.notCustomizableNowCheckOut': object;
+  'customer:recovery.otherSession': object;
   'customer:recovery.positionInvalid': object;
   'customer:recovery.priceUnavailable': object;
   'customer:recovery.productUnavailable': object;
@@ -2983,7 +2979,6 @@ export interface CustomerMessageTable {
   'customer:recovery.removeAllSummary': object;
   'customer:recovery.removedItems': object;
   'customer:recovery.removeGroup': object;
-  'customer:recovery.reopenFromCart': object;
   'customer:recovery.repairHelp': object;
   'customer:recovery.repairRequired': object;
   'customer:recovery.replaceArtwork': object;
@@ -2995,7 +2990,6 @@ export interface CustomerMessageTable {
   'customer:recovery.undo': object;
   'customer:recovery.unresolvedWriteHelp': object;
   'customer:recovery.unsupportedMarket': object;
-  'customer:recovery.unverifiedHelp': object;
   'customer:resume.continue': object;
   'customer:resume.help': object;
   'customer:resume.startNew': object;
@@ -3020,6 +3014,8 @@ export interface CustomerMessageTable {
   'customer:review.fullFilename': object;
   'customer:review.itemCount': { count: number; formattedCount: string };
   'customer:review.items': object;
+  'customer:review.leavingAdd': { count: number; formattedCount: string };
+  'customer:review.leavingUpdate': { count: number; formattedCount: string };
   'customer:review.methodSize': { methodLabel: string; sizeLabel: string };
   'customer:review.methodSizeCustom': { customPosition: string; methodLabel: string; sizeLabel: string };
   'customer:review.previewDisclaimer': object;

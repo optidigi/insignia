@@ -81,20 +81,20 @@ test('every buyer error code crosses the frame bridge with its own copy and only
 
   // Transient: Retry (review) or Add to cart (commit) repeats the request.
   assert.deepEqual(await fail('prepare', { status: 409, code: 'BUSY', retryAfter: 2 }), {
-    message: 'The store is busy right now. Your design is still here. Try again in a few seconds.',
-    action: 'Retry',
+    message: 'The store is busy right now. Your customization is still here. Try again in a few seconds.',
+    action: 'Try again',
   });
   // Retry waits for Retry-After before it can repeat the request.
   assert.equal(await primary.isDisabled(), true, 'Retry is held until the stated wait passes');
   await assertRetries('prepare');
   assert.deepEqual(await fail('prepare', { status: 503, code: 'UNAVAILABLE' }), {
-    message: 'Customization is temporarily unavailable. Your design is still here. Try again later.',
-    action: 'Retry',
+    message: 'Customization is temporarily unavailable. Your customization is still here. Try again later.',
+    action: 'Try again',
   });
   await assertRetries('prepare');
   assert.deepEqual(await fail('prepare', { status: 429, code: 'RATE_LIMITED', retryAfter: 90 }), {
     message: 'Too many requests from your network. Try again in 2 minutes.',
-    action: 'Retry',
+    action: 'Try again',
   });
   assert.equal(await primary.isDisabled(), true, 'Retry is held for the 90-second wait');
   const held = await counters();
@@ -103,19 +103,19 @@ test('every buyer error code crosses the frame bridge with its own copy and only
   // The buyer config throttle sends no Retry-After.
   assert.deepEqual(await fail('prepare', { status: 429, code: 'RATE_LIMITED' }), {
     message: 'Too many requests right now. Wait a moment, then try again.',
-    action: 'Retry',
+    action: 'Try again',
   });
   assert.deepEqual(await fail('prepare', { status: 409, code: 'REVIEW_REQUIRED' }), {
     message:
       'This product changed since you opened it, for example its price or stock. Check your choices and try again.',
-    action: 'Retry',
+    action: 'Try again',
   });
   await assertRetries('prepare');
   // At Add to cart a 409 REVIEW_REQUIRED is a definite no-commit: Retry reviews again, never resends the add.
   assert.deepEqual(await fail('commit', { status: 409, code: 'REVIEW_REQUIRED' }), {
     message:
       'This product changed since you opened it, for example its price or stock. Check your choices and try again.',
-    action: 'Retry',
+    action: 'Try again',
   });
   {
     const before = await counters();
@@ -124,7 +124,7 @@ test('every buyer error code crosses the frame bridge with its own copy and only
     assert.equal((await counters()).commits, before.commits, 'the rejected Add to cart is not resent');
   }
   assert.deepEqual(await fail('commit', { status: 409, code: 'BUSY', retryAfter: 2 }), {
-    message: 'The store is busy right now. Your design is still here. Try again in a few seconds.',
+    message: 'The store is busy right now. Your customization is still here. Try again in a few seconds.',
     action: 'Add to cart',
   });
   assert.equal(await primary.isDisabled(), true, 'Add to cart is held until the stated wait passes');
@@ -149,8 +149,8 @@ test('every buyer error code crosses the frame bridge with its own copy and only
     await assertNoResend(replaceChestArtwork);
   }
   assert.deepEqual(await fail('prepare', { status: 422, code: 'POSITION_INVALID' }), {
-    message: 'Your artwork position is no longer allowed. Edit your design to continue.',
-    action: 'Edit design',
+    message: 'Your artwork position is no longer allowed. Edit your customization to continue.',
+    action: 'Edit customization',
   });
   await assertNoResend(backToDesign);
 
@@ -162,16 +162,13 @@ test('every buyer error code crosses the frame bridge with its own copy and only
     ],
     [
       { status: 422, code: 'UNSUPPORTED_MARKET' },
-      "Customization isn't available for your country or currency. We didn't change your cart. Try another country or currency if this store offers one.",
+      "Customization isn't available for your country or currency. Try another country or currency if this store offers one.",
     ],
     [
       { status: 400, code: 'COUNTRY_REQUIRED' },
       'Choose your country or region in the store, then open customization again.',
     ],
-    [
-      { status: 403, code: 'ENTITLEMENT_DENIED' },
-      "This store can't accept customizations right now. We didn't change your cart.",
-    ],
+    [{ status: 403, code: 'ENTITLEMENT_DENIED' }, "This store can't accept customizations right now."],
     // #362 follow-up: the session limit at review, before any upload ("Provide artwork later").
     [
       { status: 429, code: 'SESSION_RATE_LIMITED', retryAfter: 1500 },
@@ -204,7 +201,7 @@ test('every buyer error code crosses the frame bridge with its own copy and only
       await frame
         .locator('.panel-footer button')
         .allInnerTexts()
-        .then((texts) => texts.filter((text) => /Retry/.test(text))),
+        .then((texts) => texts.filter((text) => /Try again/.test(text))),
       [],
       'no Retry is offered',
     );
@@ -218,7 +215,7 @@ test('every buyer error code crosses the frame bridge with its own copy and only
 
   // Only whitelisted codes cross the frame, and a wait is bounded to the one-hour window.
   assert.deepEqual(await fail('commit', { status: 409, code: 'SOMETHING_ELSE' }), {
-    message: 'Your cart could not be updated. Your design is still here. Try again.',
+    message: 'Your cart could not be updated. Your customization is still here. Try again.',
     action: 'Add to cart',
   });
   assert.deepEqual(await fail('prepare', { status: 429, code: 'SESSION_RATE_LIMITED', retryAfter: 1e9 }), {

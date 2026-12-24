@@ -219,7 +219,7 @@ async function expectEventually(check: () => boolean | Promise<boolean>, message
 }
 
 const latestDraft = (page: Page) => page.evaluate((key) => localStorage.getItem(key), LATEST_KEY);
-const prompt = (ui: FrameLocator) => ui.getByRole('heading', { name: 'Continue your design?', exact: true });
+const prompt = (ui: FrameLocator) => ui.getByRole('heading', { name: 'Continue your customization?', exact: true });
 /** The opened Designer offers no draft: it is at its first step with no placement. */
 async function expectCleanStart(ui: FrameLocator, message: string) {
   await ui.getByRole('button', { name: 'Add artwork', exact: true }).first().waitFor();
@@ -272,7 +272,7 @@ for (const route of ['reload', 'navigation away and back', 'new tab'] as const)
       current = await leave(route === 'new tab' ? context.pages()[0]! : current);
       ui = await openDesigner(current);
       await prompt(ui).waitFor();
-      await ui.getByRole('button', { name: 'Start a new design', exact: true }).click();
+      await ui.getByRole('button', { name: 'Start a new customization', exact: true }).click();
       await expectCleanStart(ui, 'Start new opens a clean Designer');
       await expectEventually(async () => (await latestDraft(current)) === null, 'Start new discards the draft pointer');
       const later = await leave(current);
@@ -658,7 +658,7 @@ test('a draft whose choices are no longer offered is discarded with a notice, an
     const ui = await openDesigner(page);
     const notice = ui
       .locator('.toast')
-      .filter({ hasText: "Your earlier design can't be restored because this product's options changed." });
+      .filter({ hasText: 'Your earlier customization can’t be restored because this product’s options changed.' });
     await notice.waitFor();
     await expectCleanStart(ui, 'no prompt for a draft that cannot be restored');
     assert.equal(await page.evaluate((key) => localStorage.getItem(key), LATEST_KEY), null, 'the draft is discarded');

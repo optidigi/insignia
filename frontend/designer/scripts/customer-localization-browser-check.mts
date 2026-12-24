@@ -356,7 +356,7 @@ test('a pending cart request, failure, and retry retain design data and idempote
     await page.evaluate(() => window.__customerLocalizationTest.rejectCommit(0));
     await page.locator('.cart-submit-error').waitFor();
     const localizedError = await page.locator('.cart-submit-error').innerText();
-    assert.notEqual(localizedError, 'Your cart could not be updated. Your design is still here. Try again.');
+    assert.notEqual(localizedError, 'Your cart could not be updated. Your customization is still here. Try again.');
 
     await page.locator('.panel-footer .back-button').click();
     await page.waitForFunction(() => document.querySelector('.app')?.getAttribute('data-step') === '1');
@@ -808,13 +808,13 @@ test('review separates exact multi-design totals from per-item costs and only li
     await page.evaluate(() =>
       window.__customerLocalizationTest.resolveReview(new Date(Date.now() + 60_000).toISOString()),
     );
-    const totals = page.getByRole('region', { name: 'Design totals' });
+    const totals = page.getByRole('region', { name: 'Totals per customization' });
     await totals.waitFor();
     await page.waitForFunction(() => document.querySelector('.review-group-total')?.textContent?.trim() === '€22.13');
     assert.deepEqual(await totals.locator('.review-group-total').allTextContents(), [euro(2213), euro(5874)]);
     assert.equal(await totals.getByText('2 items', { exact: true }).count(), 1);
     assert.equal(await totals.getByText('5 items', { exact: true }).count(), 1);
-    assert.equal(await totals.getByText('Current design', { exact: true }).count(), 1);
+    assert.equal(await totals.getByText('Current customization', { exact: true }).count(), 1);
     assert.equal(await totals.getByRole('button').count(), 1);
     assert.equal(await totals.getByRole('button', { name: /Current shirt/ }).count(), 0);
     await totals.getByRole('button', { name: /Other shirt/ }).click();
@@ -1042,7 +1042,7 @@ test('a phone held sideways reads items, customization, own total and then the c
 test('pending and unavailable reviews mask stale group totals and per-item prices', async () => {
   const page = await openQuoteReview();
   try {
-    const totals = page.getByRole('region', { name: 'Design totals' });
+    const totals = page.getByRole('region', { name: 'Totals per customization' });
     await totals.waitFor();
     await page.locator('.review-pricing summary').click();
     const amounts = page.locator('.review-group-total, .review-pricing bdi');
@@ -1105,12 +1105,12 @@ test('design totals retain translated labels and fit narrow and desktop review l
       window.__customerLocalizationTest.resolveReview(new Date(Date.now() + 60_000).toISOString()),
     );
     const labels = [
-      ['en', 'Design totals', 'Current design'],
-      ['nl', 'Totalen per ontwerp', 'Huidig ontwerp'],
-      ['de', 'Summen je Design', 'Aktuelles Design'],
-      ['fr', 'Totaux par création', 'Création actuelle'],
+      ['en', 'Totals per customization', 'Current customization'],
+      ['nl', 'Totalen per personalisatie', 'Huidige personalisatie'],
+      ['de', 'Summen je Personalisierung', 'Aktuelle Personalisierung'],
+      ['fr', 'Totaux par personnalisation', 'Personnalisation actuelle'],
       ['es', 'Totales por personalización', 'Personalización actual'],
-      ['it', 'Totali per design', 'Design attuale'],
+      ['it', 'Totali per personalizzazione', 'Personalizzazione attuale'],
     ];
     for (const [language, heading, current] of labels) {
       await setLocale(page, language);

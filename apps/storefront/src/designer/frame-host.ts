@@ -130,6 +130,7 @@ export function createDesignerFrame(input: {
   frame.srcdoc = `<!doctype html><html lang="${escapeAttribute(language.lang)}" dir="${escapeAttribute(language.dir)}"><head><meta charset="utf-8"><title>${escapeAttribute(frame.title)}</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="origin"><link rel="stylesheet" href="${escapeAttribute(css.href)}"></head><body><script type="module" src="${escapeAttribute(entry.href)}"></script></body></html>`;
   const controllers = new Map<string, AbortController>();
   let committing: AbortController | undefined;
+  let pendingLine: Design | undefined;
   let pendingRepair:
     | {
         value: RepairState;
@@ -409,6 +410,8 @@ export function createDesignerFrame(input: {
             requestId: pendingRepair.request?.requestId,
           });
         pendingRepair = undefined;
+        if (pendingLine) send('insignia:designer:cart-line', { design: pendingLine });
+        pendingLine = undefined;
       }
     }
   }
@@ -444,7 +447,9 @@ export function createDesignerFrame(input: {
     /** This design's cart line changed outside the Designer: it becomes the unchanged state (#341). */
     cartLine(design: Design) {
       baseline = design;
-      send('insignia:designer:cart-line', { design });
+      // A commit under way still answers for the design it was asked for.
+      if (committing) pendingLine = design;
+      else send('insignia:designer:cart-line', { design });
     },
     /** The cart's designs changed outside the Designer. */
     cartDesigns(designs: NonNullable<typeof input.cartDesigns>) {

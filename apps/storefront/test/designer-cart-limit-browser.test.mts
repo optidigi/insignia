@@ -62,7 +62,7 @@ test('a cart over the signed-set capacity crosses the frame bridge as a cart lim
   });
   // Over 200 cart lines in total: generic copy, since 32 / 10,000 is not what the buyer exceeded.
   assert.deepEqual(await review('locale=en&server&lines'), {
-    message: 'Your cart has too many items to customize this design. Remove items from your cart to continue.',
+    message: 'Your cart has too many items to add this customization. Remove items from your cart to continue.',
     action: 'Edit quantities',
   });
 });

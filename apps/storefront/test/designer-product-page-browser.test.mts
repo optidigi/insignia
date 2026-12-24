@@ -240,12 +240,12 @@ test('Back closes the unsupported-country message', { timeout: BROWSER_TEST_TIME
   await assertPageRestored(page);
 });
 
-test('Back closes the cart repair view', { timeout: BROWSER_TEST_TIMEOUT_MS }, async (t) => {
+test('Back closes the one screen opened from the cart', { timeout: BROWSER_TEST_TIMEOUT_MS }, async (t) => {
   const { page, origin } = await fixture(t, chromium, 422);
   await page.goto(`${origin}/?cart`);
   await renderTheme(page, 'repair');
-  await open(page);
-  await designer(page).getByRole('button', { name: 'Close', exact: true }).waitFor();
+  await trigger(page).click();
+  await page.locator('dialog:modal').getByRole('button', { name: 'Close', exact: true }).waitFor();
   await step(page, -1);
   await closed(page);
   await assertPageRestored(page);
@@ -256,8 +256,7 @@ test('Back and Close both leave the explanation for a company buyer, on the prod
 }, async (t) => {
   const { page, origin } = await fixture(t, chromium);
   // The configuration names no handle, so checkout can't sell at a company's prices.
-  const reason =
-    "This product can't be customized for your company. We didn't change your cart. Contact the store to order it.";
+  const reason = "This product can't be customized for your company. Contact the store to order it.";
   await renderTheme(page, 'company-location="77"');
   for (const way of ['Back', 'Close'] as const) {
     await trigger(page).click();
@@ -270,10 +269,10 @@ test('Back and Close both leave the explanation for a company buyer, on the prod
   await page.goto(`${origin}/?cart`);
   await renderTheme(page, 'repair company-location="77"');
   for (const way of ['Back', 'Close'] as const) {
-    await open(page);
-    await designer(page).getByText(reason, { exact: true }).waitFor();
+    await trigger(page).click();
+    await page.getByText(reason, { exact: true }).waitFor();
     if (way === 'Back') await step(page, -1);
-    else await designer(page).getByRole('button', { name: 'Close', exact: true }).click();
+    else await page.locator('dialog:modal').getByRole('button', { name: 'Close', exact: true }).click();
     await closed(page);
     await assertPageRestored(page);
   }

@@ -172,7 +172,7 @@ for (const engine of [chromium, firefox]) {
     // The amount's one word also marks a sold-out size, so the message says what happened.
     assert.equal(
       await frame.locator('.cart-submit-error').innerText(),
-      "We couldn't load the price. Your design is still here. Try again.",
+      "We couldn't load the price. Your customization is still here. Try again.",
     );
     await frame.locator('.review-pricing summary').click();
     assert.equal(
@@ -180,7 +180,7 @@ for (const engine of [chromium, firefox]) {
       0,
       'failed preparation must retire every loading price placeholder',
     );
-    await frame.getByRole('button', { name: 'Retry', exact: true }).click();
+    await frame.getByRole('button', { name: 'Try again', exact: true }).click();
     await page.waitForFunction(() => Reflect.get(window, 'preparations').length === 2);
     await frame.getByRole('button', { name: 'Edit quantities', exact: true }).focus();
     await page.keyboard.press('Enter');
@@ -202,7 +202,7 @@ for (const engine of [chromium, firefox]) {
           type: 'insignia:designer:quote',
           quote: { currency: 'USD', exponent: 2, totalMinor: '9999', customizedQuantity: 99, groups: [] },
         },
-        { type: 'insignia:designer:repair', repair: { cause: 'unavailable', canRemoveAll: true } },
+        { type: 'insignia:designer:repair', repair: { cause: 'unresolved-write' } },
       ])
         frame.contentWindow?.postMessage({ ...data, requestId, channel: frame.name }, location.origin);
     });
@@ -217,7 +217,7 @@ for (const engine of [chromium, firefox]) {
     assert.equal(await frame.locator('.footer-price strong').innerText(), '$35.00');
     assert.equal(await page.evaluate(() => Reflect.get(window, 'writes').length), 0);
     await frame.locator('.review-pricing summary').click();
-    assert.equal(await frame.getByRole('region', { name: 'Design totals', exact: true }).count(), 0);
+    assert.equal(await frame.getByRole('region', { name: 'Totals per customization', exact: true }).count(), 0);
     assert.equal(await frame.getByText('Reviewed customized cart', { exact: true }).count(), 0);
     assert.equal(await frame.locator('.review-pricing summary bdi').innerText(), '$15.00');
     assert.deepEqual(await frame.locator('.review-costs dd').allTextContents(), ['$10.00', '$5.00']);

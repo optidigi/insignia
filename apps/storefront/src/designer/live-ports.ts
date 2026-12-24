@@ -1,4 +1,10 @@
-import { buyerCartCapacityExceeded, currencyExponent } from '@insignia/contracts';
+import {
+  BUYER_CART_CAPACITY,
+  BUYER_CART_ITEMS_QUERY,
+  type BuyerCartItems,
+  buyerCartCapacityExceeded,
+  currencyExponent,
+} from '@insignia/contracts';
 import type { Design } from '../../../../frontend/designer/src/model';
 import type { DesignerQuoteReview } from '../../../../frontend/designer/src/quote-review';
 import type { CartReceipt, CartRequest, DesignerPorts } from '../../../../frontend/designer/src/runtime';
@@ -9,11 +15,9 @@ import {
   advisoryFingerprint,
   type BuyerConfig,
   cartJournal,
-  cartReadRepair,
   createBuyerApi,
   type DesiredGroup,
   type QuoteProposal,
-  replaceGroup,
 } from '../buyer';
 import { readBuyerSession, sharedBuyerStorage } from '../buyer-session';
 import { type CartSnapshot, createAjaxCartAdapter } from '../cart';
@@ -27,6 +31,23 @@ import { removedProducts } from './removed-items.ts';
 import type { RepairState } from './repair-state';
 
 const ARTWORK_RESTORE_CONCURRENCY = 4;
+/** Whether the product still offers every choice of a design. */
+const offersDesign = (config: BuyerConfig, { design }: DesiredGroup) =>
+  config.ready &&
+  design.placements.every((choice) => {
+    const placement = config.placements.find(({ id }) => id === choice.placementId);
+    return (
+      !!placement?.allowedMethodIds.includes(choice.methodId) &&
+      placement.allowedStepIds.includes(choice.stepId) &&
+      (choice.artwork.kind !== 'deferred' || placement.logoLaterAllowed)
+    );
+  }) &&
+  design.options.length === config.options.length &&
+  design.options.every((choice) =>
+    config.options.some(
+      ({ id, values }) => id === choice.optionId && values.some((value) => value.id === choice.valueId),
+    ),
+  );
 /** A review row's name only when the product has a real title; the Designer words the fallback itself (#424). */
 const labelled = (label: string | undefined) => (label ? { label } : {});
 type Prepared = {
@@ -35,10 +56,20 @@ type Prepared = {
   groups: DesiredGroup[];
   baseline: CartSnapshot;
   group: DesiredGroup;
+  /** What the shopper is told leaves the cart, and whether this design's own cart line had changed meanwhile. */
+  leaving: string;
+  followed: boolean;
 };
 const signature = (request: CartRequest) =>
   JSON.stringify([request.design, request.artworks.map((artwork) => artwork.id)]);
 const bareVariantId = (id: string) => id.replace(/^gid:\/\/shopify\/ProductVariant\//, '');
+/** The product's own answer that it can't be customized for this buyer now. Anything else may pass on another try. */
+const notCustomizable = (error: unknown) =>
+  ['NOT_FOUND', 'PRODUCT_UNAVAILABLE', 'ENTITLEMENT_DENIED', 'COMPANY_BUYER'].includes(
+    String((error as { code?: unknown } | null)?.code),
+  );
+const quantityOf = ({ variants }: Pick<DesiredGroup, 'variants'>) =>
+  variants.reduce((total, { quantity }) => total + quantity, 0);
 /** Whether a chosen variant is listed but not for sale in `config`. */
 const hasSoldOutVariant = (group: DesiredGroup, config: BuyerConfig) =>
   group.variants.some((chosen) =>
@@ -46,15 +77,25 @@ const hasSoldOutVariant = (group: DesiredGroup, config: BuyerConfig) =>
       (variant) => !variant.available && bareVariantId(variant.id) === bareVariantId(chosen.variantId),
     ),
   );
+const capacityError = (cartLines = false) =>
+  Object.assign(new Error('Cart customization limit reached'), {
+    code: 'CAPACITY_EXCEEDED',
+    ...(cartLines ? { cartLines } : {}),
+  });
 /** Retained and edited groups share one signed set. The Designer names the limit for this code, as for the 422 (#335). */
 function assertCartCapacity(groups: readonly DesiredGroup[], ordinaryLineCount: number) {
   const exceeded = buyerCartCapacityExceeded(groups, ordinaryLineCount);
-  if (exceeded)
-    throw Object.assign(new Error('Cart customization limit reached'), {
-      code: 'CAPACITY_EXCEEDED',
-      ...(exceeded === 'CART_LINES' ? { cartLines: true } : {}),
-    });
+  if (exceeded) throw capacityError(exceeded === 'CART_LINES');
 }
+/** The cart and what the server said about it. No answer throws: it never counts as an item that can't stay. */
+export type CartObservation = {
+  cart: CartSnapshot;
+  /** This session's designs in the cart, to open and edit, also those that can't stay as they are. */
+  groups: DesiredGroup[];
+  labels: Record<string, string>;
+  /** Per customized line. A server from before this question has none: all its lines can stay, or it refuses. */
+  items?: BuyerCartItems['items'];
+};
 export function createLiveDesignerPorts(input: {
   source: BuyerConfig;
   productId: string;
@@ -75,11 +116,13 @@ export function createLiveDesignerPorts(input: {
   storage: Pick<Storage, 'getItem' | 'setItem'>;
   onPriceRefresh?(source: BuyerConfig, request?: CartRequest): void;
   /**
-   * Why the cart needs review. `canRemoveGroup` says this design's own cart line is still there; the host offers it
+   * Why this design can't be added as it is. `canRemoveGroup` says its own cart line is still there; the host offers it
    * only for a design opened from the cart.
    */
   onNeedsReview?(state: RepairState, request?: CartRequest): void;
   onReview?(review: DesignerQuoteReview, request?: CartRequest): void;
+  /** The quantities of the edited design's own cart line changed outside the Designer (#397). */
+  onCartLine?(observed: CartObservation): void;
   onApplied?(groups: DesiredGroup[]): void;
 }) {
   const fetchImpl = input.fetchImpl ?? fetch;
@@ -188,21 +231,45 @@ export function createLiveDesignerPorts(input: {
     if (saved) void custody.forget(id, saved.group).catch(() => {});
     else custody.forgetLatest(input.productId, id);
   }
-  async function observe(signal?: AbortSignal) {
+  async function observe(signal?: AbortSignal): Promise<CartObservation> {
     const observed = await cart.read(signal);
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    const restore = observed.customized.length
-      ? await api.private<{ groups: DesiredGroup[]; labels?: Record<string, string> }>(
-          'cart-state',
-          { lines: observed.customized },
-          signal,
-        )
-      : { groups: [] };
-    return {
-      cart: observed,
-      groups: restore.groups,
-      labels: 'labels' in restore ? (restore.labels ?? {}) : {},
+    const { customized: lines } = observed;
+    if (!lines.length) return { cart: observed, groups: [], labels: {} };
+    if (lines.length > BUYER_CART_CAPACITY.variants) throw capacityError();
+    const answer = await api
+      .private<Pick<BuyerCartItems, 'groups' | 'labels'> & Partial<Pick<BuyerCartItems, 'items'>>>(
+        `cart-state?${BUYER_CART_ITEMS_QUERY}`,
+        { lines },
+        signal,
+      )
+      .catch((error: { code?: unknown }) => {
+        // Only a server from before this question refuses a whole cart. Which items it means stays unknown.
+        throw error.code === 'REVIEW_REQUIRED' ? new Error('Cart items could not be checked') : error;
+      });
+    const { groups, labels = {}, items } = answer;
+    // An item without an answer, or that stays without its design, would leave the cart unseen.
+    const answered = (key: string) => {
+      const item = items?.find((candidate) => candidate.key === key);
+      return !!item && (item.state !== 'keep' || !!groups[item.group ?? -1]);
     };
+    if (items && !lines.every(({ key }) => answered(key))) throw new Error('Cart items could not be checked');
+    return { cart: observed, groups, labels, ...(items ? { items } : {}) };
+  }
+  /** The cart's designs with `edited` in the place of its own one (`own`), and the items that can't stay beside them. */
+  function besides({ cart: { customized }, groups, items }: CartObservation, own: number, edited?: DesiredGroup) {
+    const kept = groups.flatMap((group, index) =>
+      index === own
+        ? (edited ?? [])
+        : (items?.find((item) => item.group === index)?.state ?? 'keep') === 'keep'
+          ? [group]
+          : [],
+    );
+    const named = customized.flatMap(({ key, quantity }): [string, number][] => {
+      const item = items?.find((candidate) => candidate.key === key);
+      return item?.state === 'named' && (own < 0 || item.group !== own) ? [[key, quantity]] : [];
+    });
+    return { groups: own < 0 && edited ? [...kept, edited] : kept, named };
   }
   /** Per product, the placement names behind the groups last sent to the server. */
   const placements = new Map<string, BuyerConfig['placements']>();
@@ -210,53 +277,56 @@ export function createLiveDesignerPorts(input: {
   const garmentPrices = new Map<string, string | undefined>();
   const withLabels = (accepted: AcceptedCart, proposal: QuoteProposal | undefined) =>
     labelledBuckets(accepted.buckets, proposal, placements, input.lineLabel ?? 'Customized');
-  async function refreshGroups(groups: DesiredGroup[], signal?: AbortSignal) {
+  /**
+   * Brings designs to their products' current publication. One that can't be customized now, or a variant no longer for
+   * sale, is left out and listed in `left`, except in `required`: those fail.
+   */
+  async function refreshGroups(wanted: DesiredGroup[], required: readonly DesiredGroup[], signal?: AbortSignal) {
     const labels = new Map<string, string>();
     const configs = new Map<string, Promise<BuyerConfig>>([[source.productId, Promise.resolve(source)]]);
-    for (let offset = 0; offset < groups.length; offset += 4) {
-      await Promise.all(
-        groups.slice(offset, offset + 4).map(async (candidate, index) => {
-          let reading = configs.get(candidate.productId);
-          if (!reading) {
-            reading = api.config(signal, candidate.productId);
-            configs.set(candidate.productId, reading);
-          }
-          const config = await reading;
-          signal?.throwIfAborted();
-          if (
-            !config.ready ||
-            candidate.design.placements.some((choice) => {
-              const placement = config.placements.find((placement) => placement.id === choice.placementId);
-              return (
-                !placement ||
-                !placement.allowedMethodIds.includes(choice.methodId) ||
-                !placement.allowedStepIds.includes(choice.stepId) ||
-                (choice.artwork.kind === 'deferred' && !placement.logoLaterAllowed)
-              );
-            }) ||
-            candidate.design.options.length !== config.options.length ||
-            candidate.design.options.some(
-              (choice) =>
-                !config.options.some(
-                  (option) =>
-                    option.id === choice.optionId && option.values.some((value) => value.id === choice.valueId),
-                ),
-            )
-          )
-            throw new Error('A customized cart choice needs explicit repair');
-          groups[offset + index] = {
-            ...candidate,
-            configRevisionId: config.revisionId,
-            revisionContentHash: config.contentHash,
-          };
-          placements.set(candidate.productId, config.placements);
-          for (const variant of config.variants) garmentPrices.set(bareVariantId(variant.id), variant.baseUnitMinor);
-          const title = config.title ?? config.selectedSetup?.product.title;
-          if (title) labels.set(candidate.productId, title);
-        }),
-      );
+    const left: [string, number][] = [];
+    const refreshed: (DesiredGroup | undefined)[] = [];
+    async function refresh(candidate: DesiredGroup): Promise<DesiredGroup | undefined> {
+      let reading = configs.get(candidate.productId);
+      if (!reading) {
+        reading = api.config(signal, candidate.productId);
+        configs.set(candidate.productId, reading);
+      }
+      const needed = required.includes(candidate);
+      const config = await reading.catch((error: unknown) => {
+        if (needed || !notCustomizable(error)) throw error;
+      });
+      signal?.throwIfAborted();
+      if (!config || !offersDesign(config, candidate)) {
+        if (needed) throw new Error('A customized cart choice needs explicit repair');
+        return;
+      }
+      placements.set(candidate.productId, config.placements);
+      for (const variant of config.variants) garmentPrices.set(bareVariantId(variant.id), variant.baseUnitMinor);
+      const title = config.title ?? config.selectedSetup?.product.title;
+      if (title) labels.set(candidate.productId, title);
+      const variants = needed
+        ? candidate.variants
+        : candidate.variants.filter(({ variantId }) =>
+            config.variants.some(({ id, available }) => available && bareVariantId(id) === bareVariantId(variantId)),
+          );
+      if (!variants.length) return;
+      return {
+        ...candidate,
+        variants,
+        configRevisionId: config.revisionId,
+        revisionContentHash: config.contentHash,
+      };
     }
-    return labels;
+    for (let offset = 0; offset < wanted.length; offset += 4)
+      refreshed.push(...(await Promise.all(wanted.slice(offset, offset + 4).map(refresh))));
+    const groups = refreshed.flatMap((group, index) => {
+      const before = wanted[index];
+      const quantity = before ? quantityOf(before) - (group ? quantityOf(group) : 0) : 0;
+      if (before && quantity > 0) left.push([desiredGroupKey(before), quantity]);
+      return group ?? [];
+    });
+    return { labels, groups, left };
   }
   async function propose(
     groups: DesiredGroup[],
@@ -293,21 +363,8 @@ export function createLiveDesignerPorts(input: {
     prepareController = controller;
     const signal = AbortSignal.any([request.signal, controller.signal]);
     try {
-      const observedRead = observe(signal).catch(async (error) => {
-        signal.throwIfAborted();
-        let canRemoveAll = false;
-        try {
-          canRemoveAll = (await cart.read(signal)).customized.length > 0;
-        } catch {
-          /* Unknown cart contents. */
-        }
-        signal.throwIfAborted();
-        input.onNeedsReview?.(cartReadRepair(error, canRemoveAll), request);
-        // A refusal concerns the cart's customized lines, not this product: the Designer says so.
-        if (error && typeof error === 'object' && 'code' in error && error.code === 'REVIEW_REQUIRED')
-          Object.assign(error, { reason: 'CART_STATE' });
-        throw error;
-      });
+      const observedRead = observe(signal);
+      observedRead.catch(() => {});
       // The proposal does not wait for this read: the server re-checks the revision and re-prices
       // every group. The fresh config still gates presentation and takes precedence when it changed.
       const configRead = api.config(signal);
@@ -325,16 +382,18 @@ export function createLiveDesignerPorts(input: {
       const exponent = currencyExponent(source.shopCurrency ?? '');
       if (!source.shopCurrency || exponent === undefined) throw new Error('Shop currency unavailable');
       const previous = designs.get(request.design.id);
-      const oldIndex = previous
-        ? observed.groups.findIndex((group) => desiredGroupKey(group) === desiredGroupKey(previous))
+      // This design's own cart line, also with quantities changed there; without one it is added as a new item.
+      const own = previous
+        ? observed.groups.findIndex(
+            (candidate) => desiredGroupKey(candidate, false, false) === desiredGroupKey(previous, false, false),
+          )
         : -1;
-      const pendingGroups = replaceGroup(observed.groups, currentGroup, oldIndex < 0 ? undefined : oldIndex);
-      // This design's own cart line, even with quantities changed natively; another tab may have removed it.
-      const inCart =
-        !!previous &&
-        observed.groups.some(
-          (candidate) => desiredGroupKey(candidate, false, false) === desiredGroupKey(previous, false, false),
-        );
+      const ownLine = observed.groups[own];
+      const inCart = !!ownLine;
+      const followed =
+        !!previous && !!ownLine && desiredGroupKey(ownLine, true, false) !== desiredGroupKey(previous, true, false);
+      if (followed) input.onCartLine?.(observed);
+      const { groups: pendingGroups, named } = besides(observed, own, currentGroup);
       const pendingRows = [];
       let currentGroupId: string | undefined;
       const currentKey = desiredGroupKey(currentGroup);
@@ -359,27 +418,21 @@ export function createLiveDesignerPorts(input: {
         );
       // The current revision maps the design; an unchanged revision maps it identically after refresh.
       const group: DesiredGroup = currentGroup;
-      const needsCartReview = request.operation === 'updated' && oldIndex < 0;
-      draftSaves.set(request.design.id, { group, original: previous });
+      const original = ownLine ?? previous;
+      draftSaves.set(request.design.id, { group, original });
       reviewedId = request.design.id;
-      let quoting:
-        | Promise<{ labels: Map<string, string>; proposal: QuoteProposal; groups: DesiredGroup[] }>
-        | undefined;
-      if (!needsCartReview) {
-        const groups = [...pendingGroups];
-        // The proposal does not read the draft, so the two run concurrently. The draft only lets the buyer reopen
-        // this design later, so a failed save never blocks the quote (#337). It leaves the reopen pointer as it was:
-        // none, or an earlier save from this visit. The storefront has no logging channel to record it.
-        const saving = custody.save(request.design.id, group, previous, signal).catch(() => {});
-        const proposing = refreshGroups(groups, signal).then(async (labels) => {
-          signal.throwIfAborted();
-          assertCartCapacity(groups, observed.cart.ordinary.length);
-          const proposal = await propose(groups, observed.cart, signal);
-          return { labels, proposal, groups };
-        });
-        quoting = Promise.all([saving, proposing]).then(([, quoted]) => quoted);
-        quoting.catch(() => {});
-      }
+      // The proposal does not read the draft, so the two run concurrently. The draft only lets the buyer reopen
+      // this design later, so a failed save never blocks the quote (#337). It leaves the reopen pointer as it was:
+      // none, or an earlier save from this visit. The storefront has no logging channel to record it.
+      const saving = custody.save(request.design.id, group, original, signal).catch(() => {});
+      const proposing = refreshGroups(pendingGroups, [group], signal).then(async ({ labels, groups, left }) => {
+        signal.throwIfAborted();
+        assertCartCapacity(groups, observed.cart.ordinary.length);
+        const proposal = await propose(groups, observed.cart, signal);
+        return { labels, proposal, groups, left };
+      });
+      const quoting = Promise.all([saving, proposing]).then(([, quoted]) => quoted);
+      quoting.catch(() => {});
       const refreshed = await configRead;
       signal.throwIfAborted();
       // Stable IDs and unchanged publication permit amount refresh without replacing the editing state.
@@ -402,21 +455,8 @@ export function createLiveDesignerPorts(input: {
       buildBuyerDesigner(refreshed, { locale: input.locale, storeName: input.storeName });
       source = refreshed;
       input.onPriceRefresh?.(refreshed, request);
-      if (!quoting) {
-        input.onNeedsReview?.(
-          inCart
-            ? { cause: 'cart-changed' }
-            : {
-                cause: 'review-required',
-                canStart: true,
-                canRemoveGroup: false,
-                canRemoveAll: observed.cart.customized.length > 0,
-              },
-          request,
-        );
-        throw new Error('Design requires current-cart review');
-      }
-      const { labels, proposal, groups } = await quoting;
+      const { labels, proposal, groups, left } = await quoting;
+      const leaving = [...named, ...left];
       signal.throwIfAborted();
       if (
         proposal.currency !== source.shopCurrency ||
@@ -430,6 +470,8 @@ export function createLiveDesignerPorts(input: {
         groups,
         baseline: observed.cart,
         group,
+        leaving: JSON.stringify(leaving),
+        followed,
       });
       // A click may already be queued with a pending display ID. Keep its owned
       // edit alias until the next prepare; it grants no purchase authority.
@@ -447,6 +489,7 @@ export function createLiveDesignerPorts(input: {
           expiresAt: proposal.expiresAt,
           totalMinor: proposal.totalMinor,
           customizedQuantity: proposal.customizedQuantity,
+          leavingQuantity: leaving.reduce((total, [, quantity]) => total + quantity, 0),
           groups: proposal.groups.map((group, index) => ({
             id: group.canonicalIdentitySha256 ?? `${group.productId}-${index}`,
             editable: !!group.selection,
@@ -545,7 +588,14 @@ export function createLiveDesignerPorts(input: {
             const fresh = prepared.get(request.idempotencyKey);
             // An expired proposal for the displayed design is replaced in the same click only when the
             // fresh material hash equals the displayed one: that is the same reviewed terms (owner, 10 Nov 2026).
-            if (!displayedHash || fresh?.signature !== signature(request) || fresh.proposal.hash !== displayedHash)
+            // Nothing may leave the cart, or change in it, that this review didn't show.
+            if (
+              !displayedHash ||
+              fresh?.signature !== signature(request) ||
+              fresh.proposal.hash !== displayedHash ||
+              fresh.leaving !== review?.leaving ||
+              fresh.followed
+            )
               throw Object.assign(new Error('Review the refreshed quote before applying it'), {
                 reviewRequired: true,
                 ...presentation,
@@ -808,19 +858,23 @@ export function createLiveDesignerPorts(input: {
     | { baseline: CartSnapshot; groups: DesiredGroup[]; proposal?: QuoteProposal; accepted?: AcceptedCart; key: string }
     | undefined;
   async function prepareRemoval(target?: DesiredGroup): Promise<DesignerQuoteReview> {
-    const baseline = await cart.read();
+    const observed = target ? await observe() : undefined;
     // Removing everything stays available with no visible line: it retires an unknown earlier write (#339).
-    if (target && !baseline.customized.length) throw new Error('Customized cart changed');
+    const baseline = observed?.cart ?? (await cart.read());
+    let removed = removedProducts(baseline);
     let groups: DesiredGroup[] = [];
-    if (target) {
-      const owned = await api.private<{ groups: DesiredGroup[] }>('cart-state', { lines: baseline.customized });
-      const matches = owned.groups
-        .map((group, index) => (desiredGroupKey(group) === desiredGroupKey(target) ? index : -1))
-        .filter((index) => index >= 0);
-      if (matches.length !== 1) throw new Error('Customized cart changed');
-      groups = owned.groups.filter((_group, index) => index !== matches[0]);
+    if (target && observed) {
+      const own = observed.groups.findIndex((group) => desiredGroupKey(group) === desiredGroupKey(target));
+      if (own < 0) throw new Error('Customized cart changed');
+      const rest = besides(observed, own);
+      groups = rest.groups;
+      // What can't stay beside the rest leaves too, and is listed with it.
+      const leaving = new Set(rest.named.map(([key]) => key));
+      const customized = baseline.customized.filter(({ key }) => leaving.has(key));
+      removed = [removedDesign(target), ...removedProducts({ ...baseline, customized })];
     }
-    const labels = await refreshGroups(groups);
+    const { labels, groups: retained } = await refreshGroups(groups, groups);
+    groups = retained;
     // The cart names the currency: a product whose prices cannot be shown can still be taken out of it.
     const { currency } = baseline;
     let proposal: QuoteProposal | undefined;
@@ -842,7 +896,7 @@ export function createLiveDesignerPorts(input: {
       exponent: proposal?.exponent ?? 0,
       totalMinor: proposal?.totalMinor ?? '0',
       customizedQuantity: proposal?.customizedQuantity ?? 0,
-      removed: target ? [removedDesign(target)] : removedProducts(baseline),
+      removed,
       groups:
         proposal?.groups.map((group) => ({
           id: group.canonicalIdentitySha256 ?? group.productId,
@@ -904,7 +958,6 @@ export function createLiveDesignerPorts(input: {
   return {
     ports,
     observe,
-    readCart: cart.read,
     saveDraftNow,
     restoreArtwork,
     async restoreSaved(group: DesiredGroup, signal?: AbortSignal) {
@@ -962,24 +1015,22 @@ export function createLiveDesignerPorts(input: {
     prepareRemoval,
     confirmRemoval,
     /**
-     * The observed design one signed line belongs to: the server names it for that line alone. `null` when the line is
-     * no longer in the cart.
+     * The observed design one signed line belongs to. `null` when the line is no longer in the cart; `undefined` when
+     * the design isn't this session's to change.
      */
-    async designOf(
-      line: string,
-      { cart: { customized }, groups }: Awaited<ReturnType<typeof observe>>,
-      signal?: AbortSignal,
-    ) {
+    async designOf(line: string, { cart: { customized }, groups, items }: CartObservation, signal?: AbortSignal) {
       const lines = customized.filter(({ properties }) => properties[LINE] === line);
       if (!lines.length) return null;
+      if (items) return groups[items.find(({ key }) => key === lines[0]?.key)?.group ?? -1];
       if (groups.length === 1) return groups[0];
+      // A server from before the answer per line names the design for that line alone.
       const [own] = (await api.private<{ groups: DesiredGroup[] }>('cart-state', { lines }, signal)).groups;
       const key = own && desiredGroupKey(own, false, false);
       return groups.find((group) => desiredGroupKey(group, false, false) === key);
     },
     selectionFor: (id: string) => reviewSelections.get(id) ?? cartSelections.get(id),
     /** The observed cart's designs, to open another one than `current`. */
-    async cartDesigns({ groups, labels }: Awaited<ReturnType<typeof observe>>, current: DesiredGroup) {
+    async cartDesigns({ groups, labels }: CartObservation, current: DesiredGroup) {
       const rows = await Promise.all(
         groups.map(async (group) => ({
           id: await advisoryFingerprint(desiredGroupKey(group)),

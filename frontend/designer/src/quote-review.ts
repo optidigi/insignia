@@ -7,6 +7,8 @@ export type DesignerQuoteReview = {
   exponent: number;
   totalMinor?: string;
   customizedQuantity: number;
+  /** Items that leave the cart with this change, though they could still be ordered. */
+  leavingQuantity?: number;
   /** Host navigation identity only; never purchase authority. */
   currentGroupId?: string;
   /** What a removal takes out of the cart, named like `groups`. */

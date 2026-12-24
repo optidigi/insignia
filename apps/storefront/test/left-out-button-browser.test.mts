@@ -92,8 +92,9 @@ const turnedOff = (page: Page, count = 1) =>
     (count) => document.querySelectorAll('insignia-buyer > button[aria-disabled="true"]').length === count,
     count,
   );
-const TODAY = "Customization isn't available for this product right now.";
-const unavailableWindow = (page: Page) => page.frameLocator('dialog:modal > iframe[srcdoc]');
+const NOT_NOW = 'Customization isn’t available for this product. Try again later.';
+const TRY_AGAIN = 'Customization could not load. Please try again.';
+const designer = (page: Page) => page.frameLocator('dialog:modal > iframe[srcdoc]');
 const windowShown = (page: Page) => page.locator('dialog:modal').waitFor();
 
 const press = (page: Page, index = 0) =>
@@ -102,7 +103,7 @@ const press = (page: Page, index = 0) =>
     .nth(index)
     .evaluate((button: HTMLButtonElement) => button.click());
 const close = async (page: Page) => {
-  await unavailableWindow(page).getByRole('button', { name: 'Close', exact: true }).last().click();
+  await page.locator('dialog:modal').getByRole('button', { name: 'Close', exact: true }).click();
   await page.locator('dialog:modal').waitFor({ state: 'detached' });
 };
 
@@ -149,7 +150,7 @@ for (const engine of [chromium, firefox]) {
       await open(manual());
       await act();
       await windowShown(page);
-      await unavailableWindow(page).getByText(TODAY).waitFor();
+      await page.getByText(NOT_NOW, { exact: true }).waitFor();
       assert.deepEqual(await state(page), [OFF], 'behind the window');
       await close(page);
       assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Niet beschikbaar');
@@ -160,32 +161,33 @@ for (const engine of [chromium, firefox]) {
   });
 }
 
-test('only that answer turns the button off: another refusal, an outage or an older server leaves it as today', {
+test('only that answer turns the button off: another refusal, an outage or an older server leaves it on', {
   timeout: BROWSER_TEST_TIMEOUT_MS,
 }, async (t) => {
   const { page, answers, open } = await fixture(t);
-  const others: Record<string, Answer> = {
-    'an older server, or an uncertain refusal': denied(),
-    'an unknown reason': denied({ details: { reason: 'SOMETHING_NEW' } }),
+  const others: Record<string, Answer & { text?: string }> = {
+    'an older server, or an uncertain refusal': { ...denied(), text: NOT_NOW },
+    'an unknown reason': { ...denied({ details: { reason: 'SOMETHING_NEW' } }), text: NOT_NOW },
     'the reason on another code': {
       status: 410,
       json: { code: 'PRODUCT_UNAVAILABLE', message: '', requestId: 'r', details: { reason: 'NOT_IN_PLAN' } },
+      text: NOT_NOW,
     },
     outage: { status: 503, json: { code: 'UNAVAILABLE', message: '', requestId: 'r' } },
     'no JSON': { status: 403, body: '<html>' },
     'no connection': { abort: true },
   };
-  for (const [name, answer] of Object.entries(others)) {
+  for (const [name, { text = TRY_AGAIN, ...answer }] of Object.entries(others)) {
     answers['111'] = answer;
     await open(manual());
     await page.mouse.move(0, 0);
     await page.locator('insignia-buyer > button').click();
-    await unavailableWindow(page).getByText(TODAY).waitFor();
+    await page.getByText(text, { exact: true }).waitFor();
     assert.deepEqual(await state(page), [ON], name);
   }
 });
 
-test('after a reload, or Retry in the window, a plan that includes the product works at once', {
+test('after a reload a plan that includes the product works at once', {
   timeout: BROWSER_TEST_TIMEOUT_MS,
 }, async (t) => {
   const { page, answers, open } = await fixture(t);
@@ -200,11 +202,12 @@ test('after a reload, or Retry in the window, a plan that includes the product w
   await open(manual());
   assert.deepEqual(await state(page), [ON]);
   await press(page);
-  await unavailableWindow(page).getByText(TODAY).waitFor();
+  await page.getByText(NOT_NOW, { exact: true }).waitFor();
   assert.deepEqual(await state(page), [OFF]);
   delete answers['111'];
-  await unavailableWindow(page).getByRole('button', { name: 'Retry', exact: true }).click();
-  await unavailableWindow(page).locator('.app').waitFor();
+  await open(manual());
+  await press(page);
+  await designer(page).locator('.app').waitFor();
   assert.deepEqual(await state(page), [ON]);
 });
 
@@ -256,7 +259,7 @@ test("the product's buttons on the page follow: product page, sticky bar and car
   await page.locator('#quick insignia-buyer').evaluate((element) => element.setAttribute('product-id', '222'));
   assert.deepEqual(await state(page, '#quick insignia-buyer'), [ON]);
   await page.locator('#quick insignia-buyer > button').click();
-  await unavailableWindow(page).locator('.app').waitFor();
+  await designer(page).locator('.app').waitFor();
 });
 
 test('two quick taps on two cards open one window', { timeout: BROWSER_TEST_TIMEOUT_MS }, async (t) => {
@@ -272,7 +275,7 @@ test('two quick taps on two cards open one window', { timeout: BROWSER_TEST_TIME
   await page.locator('insignia-buyer > button').first().tap();
   await page.waitForTimeout(300);
   await page.touchscreen.tap(second.x + second.width / 2, second.y + second.height / 2);
-  await unavailableWindow(page).locator('.app').waitFor();
+  await designer(page).locator('.app').waitFor();
   await page.waitForTimeout(1500);
   assert.equal(await page.locator('dialog:modal').count(), 1);
 });

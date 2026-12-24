@@ -18,6 +18,8 @@ interface ReviewPanelProps {
   quoteReview?: DesignerQuoteReview;
   /** The items to price each print for; absent when those prices don't add up to the quote. */
   printQuantity?: number;
+  /** The design comes from the cart. */
+  updating: boolean;
   onSelectQuoteGroup?: (id: string) => void;
   config: ProductConfig;
   prints: Print[];
@@ -45,6 +47,7 @@ export function ReviewPanel({
   quoteReview,
   quoteStatus,
   printQuantity,
+  updating,
   onSelectQuoteGroup,
 }: ReviewPanelProps) {
   const { t, formatLocale, moneyLocale } = useLocale();
@@ -78,6 +81,14 @@ export function ReviewPanel({
       <div className="section-heading">
         <h2>{t('customer:steps.review')}</h2>
       </div>
+      {!!quoteReview?.leavingQuantity && (
+        <p className="review-leaving" role="status">
+          {t(
+            updating ? 'customer:review.leavingUpdate' : 'customer:review.leavingAdd',
+            itemCount(quoteReview.leavingQuantity, formatLocale),
+          )}
+        </p>
+      )}
       {config.productionOptions?.map((option) => (
         <section className="review-section" key={option.id}>
           <div className="section-label">

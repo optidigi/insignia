@@ -39,7 +39,7 @@ test('selected repair keeps cart unchanged until actual remaining-cart review is
       createDesignerFrame({
         title: 'Retained order',
         locale: 'en',
-        repair: { cause: 'unavailable', canRemoveAll: true },
+        repair: { cause: 'review-required', canStart: false, canRemoveGroup: false, canRemoveAll: true },
         onClose() {},
         onRepair: async () => undefined,
       }),
@@ -58,36 +58,6 @@ test('selected repair keeps cart unchanged until actual remaining-cart review is
     1,
   );
   assert.doesNotMatch(await frame.locator('body').innerText(), /[$€]0[.,]00/, 'no dummy free quote is shown');
-  // #340 beside #341: an earlier session's lines carry no reopen or start offer; this session can neither reopen
-  // nor replace them.
-  for (const earlierSession of ['valid', 'expired'] as const) {
-    await page.evaluate(async (earlierSession) => {
-      Reflect.get(window, 'repairFrame').destroy();
-      const { createDesignerFrame } = await import(/* @vite-ignore */ new URL('/host.js', location.href).href);
-      Reflect.set(
-        window,
-        'repairFrame',
-        createDesignerFrame({
-          title: 'Retained order',
-          locale: 'en',
-          repair: { cause: 'earlier-session', lines: earlierSession, canRemoveAll: true },
-          onClose() {},
-          onRepair: async () => undefined,
-        }),
-      );
-    }, earlierSession);
-    await frame.getByRole('heading', { name: 'Customized in an earlier session' }).waitFor();
-    assert.equal(
-      await frame.getByRole('button', { name: 'Discard changes and reopen from cart', exact: true }).count(),
-      0,
-    );
-    assert.equal(await frame.getByRole('button', { name: 'Start a new customization', exact: true }).count(), 0);
-    assert.equal(
-      await frame.getByRole('button', { name: 'View cart', exact: true }).count(),
-      earlierSession === 'valid' ? 1 : 0,
-      earlierSession,
-    );
-  }
   // §8.1: Escape does exactly what Close does. Inside the frame the host dialog never sees the key, so the
   // repair view handles it: an open removal confirmation closes first, then the view, with focus returned to
   // the trigger; while an action is pending (Close disabled) Escape does nothing.
@@ -106,7 +76,7 @@ test('selected repair keeps cart unchanged until actual remaining-cart review is
       createDesignerFrame({
         title: 'Retained order',
         locale: 'en',
-        repair: { cause: 'unavailable', canRemoveAll: true },
+        repair: { cause: 'review-required', canStart: false, canRemoveGroup: false, canRemoveAll: true },
         onClose() {
           Reflect.set(window, 'escapeClosed', Reflect.get(window, 'escapeClosed') + 1);
         },

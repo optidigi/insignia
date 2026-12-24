@@ -14,7 +14,7 @@ for (const engine of [chromium, firefox])
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     await page.goto(`${origin}/products/shirt`);
     const frame = page.frameLocator('dialog > iframe');
-    const skip = frame.getByRole('link', { name: 'Skip to design controls', exact: true });
+    const skip = frame.getByRole('link', { name: 'Skip to customization controls', exact: true });
     const state = () =>
       page.evaluate(() => {
         const document = window.document.querySelector('iframe')?.contentDocument;
