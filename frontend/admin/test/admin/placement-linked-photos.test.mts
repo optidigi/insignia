@@ -15,6 +15,7 @@ import {
   getVariantPhotoGroups,
   recheckChangedAreas,
   setVariantPhotoImage,
+  setVariantPhotoPlacementRect,
   variantPhotoCoverageIssues,
 } from '../../src/placement/placement-variant-photos.mts';
 
@@ -230,6 +231,25 @@ test('a replaced main photo is checked on the view; groups that show it have not
   assert.deepEqual(variantPhotoCoverageIssues(confirmVariantPhotoAlignments(replaced, 'front', asked)), []);
   const reasons = placementPublicationIssues(replaced, 'EUR').map(({ reason }) => reason);
   assert.ok(reasons.includes('alignment-review'), 'the view itself still blocks publishing');
+});
+
+test('a replaced main photo also asks for the check of a group with its own area on it', () => {
+  const { filled } = shop({ Colour: ['Red', 'Blue', 'White'] }, ({ Colour }) => Colour!, 'White');
+  const [red, blue] = getVariantPhotoGroups(filled).map(({ key }) => key);
+  const shared = setVariantPhotoImage(filled, 'front', [red!, blue!], null, { useShared: true });
+  const own = setVariantPhotoPlacementRect(shared, 'front', red!, 'chest', area('chest', 0.3).rect);
+  const before = confirmVariantPhotoAlignments(
+    own,
+    'front',
+    getVariantPhotoGroups(own).map(({ key }) => key),
+  );
+  const after = recheckChangedAreas(before, {
+    ...before,
+    views: [{ ...before.views[0]!, imageUrl: url('own'), needsAlignmentReview: true }],
+  });
+  const asked = (product: PlacementProduct) => variantPhotoCoverageIssues(product).map(({ groupLabel }) => groupLabel);
+  assert.deepEqual(asked(before), []);
+  assert.deepEqual(asked(after), ['Red']);
 });
 
 test('going through 250 groups groups the variants once, not once per group', () => {

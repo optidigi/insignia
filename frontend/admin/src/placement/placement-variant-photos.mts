@@ -152,7 +152,10 @@ export function confirmVariantPhotoAlignment(
 }
 
 const rectSides = ['centerX', 'centerY', 'width', 'height'] as const;
-/** A shared artwork area that was added, moved or resized is checked again on every photo without its own area. */
+/**
+ * A shared artwork area that was added, moved or resized is checked again on every photo without its own area. A new
+ * photo for the view is checked again with every own area on it; the shared areas are checked on the view itself.
+ */
 export function recheckChangedAreas(before: PlacementProduct, after: PlacementProduct): PlacementProduct {
   const setup = after.variantPhotos;
   if (!setup?.assignments.length || before.views === after.views) return after;
@@ -168,8 +171,17 @@ export function recheckChangedAreas(before: PlacementProduct, after: PlacementPr
       ];
     }),
   );
+  const newPhoto = new Set(
+    after.views.flatMap(({ id, imageUrl }) => {
+      const earlier = before.views.find((item) => item.id === id)?.imageUrl;
+      return earlier && earlier !== imageUrl ? [id] : [];
+    }),
+  );
   const asksAgain = ({ viewId, imageId, needsAlignmentReview, placementRects }: VariantPhotoAssignment) =>
-    !!imageId && !needsAlignmentReview && !!changed.get(viewId)?.some((id) => !placementRects?.[id]);
+    !needsAlignmentReview &&
+    (imageId
+      ? !!changed.get(viewId)?.some((id) => !placementRects?.[id])
+      : newPhoto.has(viewId) && Object.keys(placementRects ?? {}).length > 0);
   if (!setup.assignments.some(asksAgain)) return after;
   return {
     ...after,

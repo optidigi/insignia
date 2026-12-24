@@ -508,7 +508,9 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const [photoLoads, dispatchPhotoLoad] = useReducer(photoLoadReducer, {});
   const endedThumbnails = useRef<Parameters<typeof dispatchPhotoLoad>[0][]>([]);
   function photoLoadStatus(url: string, failed: boolean, source: 'thumbnail' | 'canvas' = 'thumbnail') {
-    if (!failed && source === 'thumbnail' && url === canvasView?.imageUrl) return;
+    // A smaller copy that loads says nothing about the full photo that failed on the canvas.
+    if (!failed && source === 'thumbnail' && url === canvasView?.imageUrl && photoLoads[url]?.status === 'failed')
+      return;
     const load = { type: failed ? ('failed' as const) : ('ready' as const), url };
     if (source === 'canvas') {
       // The full photo has the last word over a thumbnail that is still waiting here.

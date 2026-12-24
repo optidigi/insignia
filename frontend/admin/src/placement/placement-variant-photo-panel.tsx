@@ -368,7 +368,7 @@ export default function PlacementVariantPhotoPanel({
               />
               {/* s-select keeps the text its chosen option had when it was chosen, so new counts need a new element. */}
               <s-select
-                key={`${missing.length}/${groups.length}`}
+                key={`${missing.length}/${review.length}/${groups.length}`}
                 label={translateUi('editor:variantPanel.showVariantImages')}
                 labelAccessibilityVisibility="exclusive"
                 value={statusFilter}
