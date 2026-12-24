@@ -313,7 +313,11 @@
     "title": "Carica le grafiche mancanti",
     "loading": "Caricamento della richiesta…",
     "unavailable": "Questa richiesta non è disponibile o è scaduta. Contatta il negozio per assistenza.",
-    "notice": "Carica qui le grafiche mancanti. Per modificare una grafica già inviata, contatta il negozio.",
+    "notice": "Puoi modificare la tua grafica finché il negozio non la scarica.",
+    "receivedTitle": "Grafica ricevuta",
+    "changeable": "Puoi modificarla finché il negozio non la scarica.",
+    "taken": "Il negozio l’ha già scaricata. Per modificarla, contatta il negozio.",
+    "change": "Modifica grafica",
     "saved": "La tua grafica è stata inviata.",
     "continue": "Continua a caricare",
     "retry": "Riprova"

@@ -306,7 +306,11 @@
     "title": "Ontbrekend ontwerp uploaden",
     "loading": "Uploadverzoek laden…",
     "unavailable": "Dit uploadverzoek is niet beschikbaar of verlopen. Neem contact op met de winkel voor hulp.",
-    "notice": "Upload hier ontbrekende ontwerpen. Neem contact op met de winkel om een ingediend ontwerp te wijzigen.",
+    "notice": "Je kunt je ontwerp wijzigen totdat de winkel het downloadt.",
+    "receivedTitle": "Ontwerp ontvangen",
+    "changeable": "Je kunt het wijzigen totdat de winkel het downloadt.",
+    "taken": "De winkel heeft het al gedownload. Neem contact op met de winkel om het te wijzigen.",
+    "change": "Ontwerp wijzigen",
     "saved": "Je ontwerp is ingediend.",
     "continue": "Verder uploaden",
     "retry": "Opnieuw proberen"

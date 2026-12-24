@@ -57,7 +57,25 @@ export const CustomerArtworkPublicViewSchema = z.strictObject({
   currency: CurrencyCodeSchema.optional(),
   wording: MerchantCustomerWordingViewSchema.optional(),
   artworkVersion: z.number().int().nonnegative(),
+  /** Places without artwork. */
   slots: z.array(CustomerArtworkSlotSchema).max(1024),
+  /** What the shopper sent through a link. `taken`: the store has or replaced the file, so it can't be changed here. */
+  received: z
+    .array(
+      z.strictObject({
+        groupIndex: CustomerArtworkSlotSchema.shape.groupIndex,
+        placementId: CustomerArtworkSlotSchema.shape.placementId,
+        taken: z.boolean(),
+        assetId: z.uuid(),
+        preview: z.strictObject({
+          url: z.url().refine((value) => value.startsWith('https://')),
+          expiresAt: z.iso.datetime(),
+          aspectRatio: z.number().finite().positive(),
+        }),
+      }),
+    )
+    .max(1024)
+    .optional(),
   configurations: z
     .array(
       z

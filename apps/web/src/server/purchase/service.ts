@@ -4,8 +4,9 @@ import {
   ORDER_EDITED,
   orderedGroupVariants,
   orderPriceDiffers,
+  type PurchaseArtworkUse,
   purchaseArtworkDownload,
-  purchaseArtworkPreview,
+  purchaseArtworkStorePreview,
   purchaseConversions,
 } from '@insignia/application';
 import { currencyExponent } from '@insignia/cart-authorization';
@@ -88,6 +89,11 @@ export function createPurchaseServices(input: {
 }) {
   const now = input.clock ?? (() => new Date());
   const store = input.core.purchases;
+  function artworkPorts() {
+    if (!input.storage) throw new Error('UNAVAILABLE');
+    const { getAuthorizedArtwork, takeArtwork } = store;
+    return { getAuthorizedArtwork, takeArtwork, storage: input.storage, clock: now };
+  }
   async function currentAccess(actor: AdminActor) {
     try {
       if (actor.expiresAtMs <= now().getTime() || !actor.canReadOrders || !actor.canReadArtwork)
@@ -515,21 +521,21 @@ export function createPurchaseServices(input: {
       if (!asset || asset.ownerKind !== 'merchant') throw new Error('ARTWORK_UNAVAILABLE');
       return attachPurchaseArtwork({ ...authority, ownerHash: asset.ownerHash }, { ...command, purchaseId }, store);
     },
-    async download(actor: AdminActor, purchaseId: string, assetId: string, name?: string) {
-      if (!input.storage) throw new Error('UNAVAILABLE');
-      return purchaseArtworkDownload(
-        scope(actor),
-        { purchaseId, assetId, name },
-        { getAuthorizedArtwork: store.getAuthorizedArtwork, storage: input.storage, clock: now },
-      );
+    async download(
+      actor: AdminActor,
+      purchaseId: string,
+      assetId: string,
+      options: { name?: string | undefined } & PurchaseArtworkUse = {},
+    ) {
+      return purchaseArtworkDownload(scope(actor), { purchaseId, assetId, ...options }, artworkPorts());
     },
-    async preview(actor: AdminActor, purchaseId: string, assetId: string) {
-      if (!input.storage) throw new Error('UNAVAILABLE');
-      return purchaseArtworkPreview(
-        scope(actor),
-        { purchaseId, assetId },
-        { getAuthorizedArtwork: store.getAuthorizedArtwork, storage: input.storage, clock: now },
-      );
+    async preview(
+      actor: AdminActor,
+      purchaseId: string,
+      assetId: string,
+      options: { sheet: boolean } & PurchaseArtworkUse,
+    ) {
+      return purchaseArtworkStorePreview(scope(actor), { purchaseId, assetId, ...options }, artworkPorts());
     },
   };
 }

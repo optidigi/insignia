@@ -109,6 +109,7 @@ Old images keep working on newer application schemas except as listed. Migrate d
 | 99 included products | None: old images ignore the columns and read only `free_product_id`, which the new image keeps writing for a plan of one product. | Put the old images back first. Refuses once a shop has a stored choice for a plan of more than one product; the Free product is kept. |
 | 100 waiting method prices | An older web saves a method price only in the drafts, and an older worker puts no waiting price live. Before the new web returns, run `UPDATE product_configs SET waiting_prices=NULL WHERE waiting_prices IS NOT NULL`, or an older price could replace one published meanwhile. | Put the old web and worker back first. A price that still waits goes live with the product's next publish. |
 | 101 counts of edited orders | None: an older web shows an edited order as one that needs review, without a production sheet, as before. | Put the old worker and web back first. Edited orders need review again until the next version reads them after another change. |
+| 102 artwork taken by the store | None: a shopper can't change artwork while an older web runs, as before. A download through that web isn't recorded, so once the new web is back the shopper can still change that file; the order's history shows both. | Put the old web back first. Loses which files the store has taken; the next version counts all of them as taken. |
 
 ## Production artifact custody
 

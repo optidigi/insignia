@@ -230,6 +230,16 @@ export function purchaseDesigns(record: Pick<PurchaseRecord, 'bindings'>) {
     }));
   });
 }
+/** The file that the order uses for a placement, when one was added after ordering. */
+export function newestAttachment(
+  record: Pick<PurchaseRecord, 'artworkEvents'>,
+  groupIndex: number,
+  placementId: string,
+) {
+  return record.artworkEvents
+    .filter((event) => event.kind === 'ATTACH' && event.groupIndex === groupIndex && event.placementId === placementId)
+    .at(-1);
+}
 /**
  * Whether this runtime's JSON parser exposes numeric source text, which reading a webhook's 64-bit ids exactly
  * requires. Without it no order receipt can yield a hint; a purchase runner must refuse to start.
@@ -1096,6 +1106,66 @@ export function createPurchaseRepository(db: Kysely<Database>) {
         );
       });
       return (await get(scope, input.purchaseId)) ?? fail('NOT_FOUND');
+    },
+    /**
+     * Checks a file before the store gets its link, and with `take` records that the store has it now. A shopper's change
+     * waits for the same order lock, so one of the two is first.
+     * With `place`, the file must be the current one there, and only that place is taken. `history` reads any file of the
+     * order. Neither: a page from before places were sent. It may hold a file that the shopper changed since, so such a
+     * file is refused when it was changed anywhere in the order.
+     */
+    async takeArtwork(
+      scope: PurchaseScope,
+      input: {
+        purchaseId: string;
+        assetId: string;
+        place?: { groupIndex: number; placementId: string } | undefined;
+        history?: boolean | undefined;
+        take: boolean;
+      },
+    ) {
+      if (scope.kind !== 'merchant') fail('INVALID');
+      await db.transaction().execute(async (tx) => {
+        await active(tx, scope, true);
+        const order =
+          await sql`SELECT 1 FROM purchase_orders WHERE shop_id=${scope.shopId} AND purchase_id=${input.purchaseId}::uuid FOR UPDATE`.execute(
+            tx,
+          );
+        const record = order.rows.length ? await get(scope, input.purchaseId, tx) : null;
+        if (!record) return fail('NOT_FOUND');
+        const submitted = await sql<{
+          event_id: string;
+        }>`SELECT s.event_id::text FROM customer_artwork_grants g JOIN customer_artwork_submissions s USING(capability_hash) WHERE g.shop_id=${scope.shopId} AND g.installation_generation=${record.installationGeneration}::bigint AND g.purchase_id=${input.purchaseId}::uuid`.execute(
+          tx,
+        );
+        const fromShopper = new Set(submitted.rows.map((row) => row.event_id));
+        const taken: string[] = [];
+        let current = false;
+        let changed = false;
+        for (const [groupIndex, { group, ordered }] of purchaseDesigns(record).entries()) {
+          if (!ordered) continue;
+          for (const { placementId, artwork } of group.design.placements) {
+            if (input.place && (input.place.groupIndex !== groupIndex || input.place.placementId !== placementId))
+              continue;
+            const newest = newestAttachment(record, groupIndex, placementId);
+            if ((newest ? newest.assetId : artwork.kind === 'revision' && artwork.revisionId) === input.assetId) {
+              current = true;
+              if (newest) taken.push(newest.eventId);
+              continue;
+            }
+            const events = record.artworkEvents.filter(
+              (event) => event.groupIndex === groupIndex && event.placementId === placementId,
+            );
+            const last = events.map((event) => event.assetId).lastIndexOf(input.assetId);
+            if (last >= 0 && events.slice(last + 1).some((event) => fromShopper.has(event.eventId))) changed = true;
+          }
+        }
+        if (input.place ? !current : changed && !input.history) fail('CONFLICT');
+        if (input.take && taken.length)
+          await sql`UPDATE customer_artwork_submissions SET taken_at=clock_timestamp() WHERE capability_hash IN (SELECT capability_hash FROM customer_artwork_grants WHERE shop_id=${scope.shopId} AND installation_generation=${record.installationGeneration}::bigint AND purchase_id=${input.purchaseId}::uuid) AND event_id=ANY(${taken}::uuid[]) AND taken_at IS NULL`.execute(
+            tx,
+          );
+      });
     },
     async getAuthorizedArtworkExpirations(scope: PurchaseScope, requested: ReadonlyMap<string, ReadonlySet<string>>) {
       if (scope.kind !== 'merchant') fail('INVALID');

@@ -1,251 +1,286 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import { test } from 'node:test';
-import { build } from 'esbuild';
-import { chromium } from 'playwright';
-import { serverPort } from './support.mts';
+import { after, before, test } from 'node:test';
+import { type Browser, chromium } from 'playwright';
+import { capability, openPortal } from './customer-artwork-portal.mts';
+
+let browser: Browser;
+before(async () => {
+  browser = await chromium.launch({ headless: true });
+});
+after(async () => {
+  await browser?.close();
+});
+const chest = { id: 'chest', name: 'Chest' };
+const back = { id: 'back', name: 'Back' };
+const changeable = 'You can change it until the store downloads it.';
+const taken = 'The store has already downloaded it. To change it, contact the store.';
 
 test('post-order selected Designer scrubs capability, verifies upload and fills a missing slot without cart effects', async (t) => {
-  const bundled = await build({
-    stdin: {
-      contents: "import {mountCustomerArtwork} from './src/designer/customer-artwork';mountCustomerArtwork();",
-      resolveDir: new URL('..', import.meta.url).pathname,
-      sourcefile: 'portal.tsx',
-    },
-    bundle: true,
-    write: false,
-    format: 'esm',
-    platform: 'browser',
-    jsx: 'automatic',
-    jsxImportSource: 'preact',
-    loader: { '.css': 'empty' },
-    define: { 'import.meta.env.DEV': 'false', 'import.meta.env.PROD': 'true' },
-  });
-  const script = bundled.outputFiles[0];
-  assert(script);
-  const photo = 'https://images.example.test/photo.svg';
-  const product = {
-    id: '111',
-    title: 'Ordered T-shirt',
-    images: [{ id: 'photo', url: photo, width: 1000, height: 1200, alt: 'Front' }],
-    methods: [{ id: 'print', name: 'Printing', pricing: 'fixed', amount: '5.00' }],
-    views: [
-      {
-        id: 'front',
-        name: 'Front',
-        imageUrl: photo,
-        imageWidth: 1000,
-        imageHeight: 1200,
-        calibration: {
-          imageUrl: photo,
-          imageWidth: 1000,
-          imageHeight: 1200,
-          a: { x: 0.2, y: 0.5 },
-          b: { x: 0.8, y: 0.5 },
-          distanceCm: 30,
-        },
-        placements: [
-          {
-            id: 'chest',
-            name: 'Chest',
-            rect: { centerX: 0.5, centerY: 0.5, width: 0.2, height: 0.2 },
-            widthCm: '10',
-            heightCm: '12',
-            methodIds: ['print'],
-            logoLaterAllowed: false,
-            sizes: [{ id: 'small', name: 'Small', widthPercent: '100', prices: {} }],
-          },
-        ],
-      },
-    ],
-  };
-  const slot = {
-    groupIndex: 0,
-    placementId: 'chest',
-    productId: '111',
-    revisionId: 'revision',
-    methodId: 'print',
-    stepId: 'chest:small',
-  };
-  const purchaseId = '11111111-1111-4111-8111-111111111111',
-    assetId = '22222222-2222-4222-8222-222222222222',
-    capability = 'a'.repeat(64),
-    expiresAt = new Date(Date.now() + 7 * 86400000).toISOString();
-  let attached = false;
-  let attachCount = 0;
-  let previewCount = 0;
-  const actions: string[] = [];
-  const authorizations: string[] = [];
-  const server = createServer((req, res) => {
-    void (async () => {
-      const path = new URL(req.url ?? '/', 'http://fixture').pathname;
-      if (path === '/artwork-upload') {
-        res.setHeader('Content-Type', 'text/html');
-        res.end(
-          '<!doctype html><html lang="en"><head><link rel="stylesheet" href="/designer.css"></head><body><script type="module" src="/portal.js"></script></body></html>',
-        );
-        return;
-      }
-      if (path === '/portal.js') {
-        res.setHeader('Content-Type', 'text/javascript');
-        res.end(script.text);
-        return;
-      }
-      if (path === '/designer.css') {
-        res.setHeader('Content-Type', 'text/css');
-        res.end(await readFile(new URL('../dist/insignia-designer.css', import.meta.url)));
-        return;
-      }
-      if (path === '/api/customer-artwork/v1') {
-        let raw = '';
-        for await (const chunk of req) raw += String(chunk);
-        const body = JSON.parse(raw);
-        actions.push(body.action);
-        authorizations.push(String(req.headers.authorization));
-        const base = { purchaseId, expiresAt, artworkVersion: attached ? 1 : 0, slots: attached ? [] : [slot] };
-        let response: unknown;
-        if (body.action === 'view')
-          response = {
-            ...base,
-            currency: 'USD',
-            configurations: attached
-              ? []
-              : [
-                  {
-                    groupIndex: 0,
-                    productId: '111',
-                    revisionId: 'revision',
-                    slots: [slot],
-                    selectedSetup: { version: 'selected-product-setup-v1', methodBindings: {}, product },
-                    contentHash: 'a'.repeat(64),
-                    variantIds: ['101'],
-                    positions: [],
-                    geometry: {
-                      version: 'm5-geometry-v1',
-                      views: [
-                        {
-                          id: 'front',
-                          image: { revisionId: 'photo', width: 1000, height: 1200 },
-                          variantImages: [],
-                          placements: [{ id: 'chest', rect: { centerX: 0.5, centerY: 0.5, width: 0.2, height: 0.2 } }],
-                        },
-                      ],
-                      steps: [
-                        {
-                          id: 'chest:small',
-                          widthFraction: 1,
-                          heightFraction: 1,
-                          physicalMm: { width: 100, height: 120 },
-                        },
-                      ],
-                    },
-                  },
-                ],
-          };
-        else if (body.action === 'begin')
-          response = { assetId, expiresAt, upload: { url: 'https://upload.example.test/original', headers: {} } };
-        else if (body.action === 'complete') response = { state: 'QUEUED', expiresAt };
-        else if (body.action === 'status') response = { state: 'USABLE', expiresAt };
-        else if (body.action === 'preview') {
-          previewCount++;
-          response = {
-            url: `https://images.example.test/${previewCount === 1 ? 'logo' : 'renewed'}.svg`,
-            width: 100,
-            height: 100,
-            expiresAt: new Date(Date.now() + (previewCount === 1 ? 60000 : 3600000)).toISOString(),
-          };
-        } else if (body.action === 'attach') {
-          assert.equal(body.assetId, assetId);
-          assert.equal(body.placementId, 'chest');
-          assert.match(body.requestId, /^[a-f0-9-]{36}$/);
-          assert.equal(attached, false);
-          attached = true;
-          attachCount++;
-          response = { ...base, artworkVersion: 1, slots: [] };
-        } else throw new Error('Unexpected action');
-        res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify(response));
-        return;
-      }
-      res.statusCode = 404;
-      res.end();
-    })().catch((error) => {
-      res.statusCode = 500;
-      res.end(String(error));
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const browser = await chromium.launch({ headless: true });
-  t.after(async () => {
-    await browser.close();
-    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
-  });
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  await page.route('https://images.example.test/**', (route) =>
-    route.fulfill({
-      contentType: 'image/svg+xml',
-      body: '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1200"><rect width="1000" height="1200" fill="navy"/></svg>',
-    }),
-  );
+  const { order, page, errors, open, choose } = await openPortal(t, browser, [
+    { title: 'Ordered T-shirt', places: [chest] },
+  ]);
   // The first connection drops while the file is sent; the shopper does nothing about it.
   let puts = 0;
   await page.route('https://upload.example.test/**', (route) => {
     assert.equal(route.request().method(), 'PUT');
-    return ++puts === 1
-      ? route.abort('connectionreset')
-      : route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' } });
+    return ++puts === 1 ? route.abort('connectionreset') : route.fallback();
   });
   // So does the first read of the order after the file was checked.
   let dropped = false;
   await page.route('**/api/customer-artwork/v1', (route) => {
-    if (dropped || !actions.includes('preview') || route.request().postDataJSON().action !== 'view')
+    if (dropped || !order.actions.includes('preview') || route.request().postDataJSON().action !== 'view')
       return route.continue();
     dropped = true;
     return route.abort('connectionreset');
   });
   await page.clock.install();
-  await page.goto(`http://127.0.0.1:${serverPort(server)}/artwork-upload#capability=${capability}`);
-  try {
-    await page.locator('.app.admin-preview').waitFor({ timeout: 5000 });
-  } catch {
-    throw new Error(JSON.stringify({ errors, body: await page.locator('body').innerText(), actions }));
-  }
+  await open();
+  await page.getByText('You can change your artwork until the store downloads it.', { exact: true }).waitFor();
   assert.equal(new URL(page.url()).hash, '');
   await page.locator('button.artwork-choice').first().click();
-  await page.locator('input[type=file]').setInputFiles({
-    name: 'logo.svg',
-    mimeType: 'image/svg+xml',
-    buffer: Buffer.from(
-      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100"/></svg>',
-    ),
-  });
-  await page.getByRole('button', { name: 'logo.svg Change', exact: true }).waitFor();
-  assert.equal(attached, true);
-  assert.equal(attachCount, 1);
+  await choose('logo.svg');
+  await page.getByRole('heading', { name: 'Artwork received', exact: true }).waitFor();
+  await page.getByText(changeable, { exact: true }).waitFor();
+  assert.deepEqual(order.attached, ['0:chest']);
   assert.equal(dropped, true);
   assert.equal(puts, 2, 'only the dropped file is sent again');
-  assert(actions.includes('complete'));
-  assert(actions.includes('status'));
-  assert(actions.includes('preview'));
-  assert(authorizations.every((value) => value === `Bearer ${capability}`));
-  const renewed = page.waitForRequest('https://images.example.test/renewed.svg');
+  assert(order.actions.includes('complete'));
+  assert(order.actions.includes('status'));
+  assert(order.authorizations.every((value) => value === `Bearer ${capability}`));
+  const shown = page.locator('.print-overlay img');
+  assert.match((await shown.getAttribute('src')) ?? '', /logo-1\.svg/);
   await page.clock.fastForward(61000);
-  await renewed;
-  assert.equal(previewCount, 2, 'the visible expired preview renews through the owned read service');
-  assert.equal(attachCount, 1, 'preview renewal must never reattach or replace submitted artwork');
-  // The artwork-only UI keeps the chosen file available for review, but customer replacement
-  // cannot allocate a new private upload once this slot has been filled.
-  await page.locator('button.artwork-choice').first().click();
-  await page.locator('input[type=file]').setInputFiles({
-    name: 'replacement.svg',
-    mimeType: 'image/svg+xml',
-    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/>'),
-  });
-  await page.locator('.upload-error').waitFor();
-  assert.equal(actions.filter((action) => action === 'begin').length, 1);
+  await page.locator('.print-overlay img[src*="logo-2.svg"]').waitFor();
+  assert.deepEqual(order.attached, ['0:chest'], 'renewing the preview sends nothing again');
   assert.equal(await page.getByRole('button', { name: 'Add to cart', exact: true }).count(), 0);
+  // Everything is with the store: closing asks nothing.
+  await page.getByRole('button', { name: 'Close customizer', exact: true }).click();
+  await page.getByText('Your artwork has been submitted.', { exact: true }).waitFor();
+  assert.equal(await page.locator('dialog[open]').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test('the shopper changes the artwork until the store takes it, also when opening the link again', async (t) => {
+  const { order, page, errors, open, choose } = await openPortal(t, browser, [
+    { title: 'Ordered T-shirt', places: [chest] },
+  ]);
+  const change = page.getByRole('button', { name: 'Change artwork', exact: true });
+  await open();
+  await page.locator('button.artwork-choice').first().click();
+  await choose('wrong.svg');
+  await change.click();
+  await choose('right.svg');
+  await page.locator('dialog').waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Change artwork');
+  const right = order.sent.get('0:chest');
+  assert.deepEqual(order.attached, ['0:chest', '0:chest']);
+
+  await open();
+  await page.getByText(changeable, { exact: true }).waitFor();
+  assert.equal(await page.locator('.print-overlay img').count(), 1, 'the artwork is on the product');
+  // The store takes it while the shopper chooses another file.
+  await change.click();
+  order.take('0:chest');
+  const uploads = order.actions.filter((action) => action === 'begin').length;
+  await choose('late.svg');
+  await page.getByText(taken, { exact: true }).waitFor();
+  assert.equal(await page.locator('dialog[open]').count(), 0);
+  assert.equal(await change.count(), 0);
+  assert.equal(order.actions.filter((action) => action === 'begin').length, uploads, 'nothing is uploaded');
+  assert.equal(order.sent.get('0:chest'), right);
+
+  await open();
+  await page.getByText(taken, { exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Artwork received', exact: true }).waitFor();
+  assert.equal(await change.count(), 0);
+  await page.locator('.print-overlay').click();
+  assert.equal(await page.locator('dialog[open]').count(), 0, 'the artwork on the product opens nothing either');
+  assert.deepEqual(errors, []);
+});
+
+test('artwork taken while the new file is on its way stays, and a cancelled order accepts nothing', async (t) => {
+  const { order, page, errors, open, choose } = await openPortal(t, browser, [
+    { title: 'Ordered T-shirt', places: [chest] },
+  ]);
+  await open();
+  await page.locator('button.artwork-choice').first().click();
+  await choose('first.svg');
+  const change = page.getByRole('button', { name: 'Change artwork', exact: true });
+  await change.click();
+  order.before = (action) => {
+    if (action === 'attach') order.take('0:chest');
+  };
+  await choose('late.svg');
+  await page.getByText(taken, { exact: true }).waitFor();
+  assert.deepEqual(order.attached, ['0:chest']);
+
+  order.before = undefined;
+  order.sent.clear();
+  await open();
+  await page.locator('button.artwork-choice').first().click();
+  order.cancelled = true;
+  await choose('first.svg');
+  await page.getByText('This artwork request is unavailable or expired. Contact the store for help.').waitFor();
+  assert.deepEqual(order.attached, ['0:chest']);
+  assert.deepEqual(errors, []);
+});
+
+test('several places have one row each, with their own state and button', async (t) => {
+  const { order, page, errors, open, choose } = await openPortal(t, browser, [
+    { title: 'Ordered T-shirt', places: [chest, back] },
+    { title: 'Ordered cap', places: [{ id: 'cap-front', name: 'Front' }] },
+  ]);
+  await open();
+  await page.locator('button.artwork-choice').first().click();
+  await choose('chest.svg');
+  const row = (name: string) => page.locator('.received-artwork li').filter({ hasText: name });
+  await row('Ordered T-shirt · Chest').getByText(changeable, { exact: true }).waitFor();
+  await row('Ordered T-shirt · Back').getByText('Artwork needed', { exact: true }).waitFor();
+  const heading = page.getByRole('heading', { name: 'Artwork received', exact: true });
+  assert.equal(await heading.count(), 0, 'not while something is missing');
+  // The store takes one file; the other places stay open.
+  order.take('0:chest');
+  await page.getByRole('button', { name: 'Choose Ordered T-shirt · Back', exact: true }).click();
+  await choose('back.svg');
+  await page.getByRole('button', { name: 'Change Ordered T-shirt · Back', exact: true }).waitFor();
+  // Another design of the order opens with its own product.
+  await page.getByRole('button', { name: 'Choose Ordered cap · Front', exact: true }).click();
+  await page.getByRole('heading', { level: 1, name: 'Ordered cap', exact: true }).waitFor();
+  await choose('cap.svg');
+  await heading.waitFor();
+  await page.locator('#design-controls:focus').waitFor();
+  assert.deepEqual(order.attached, ['0:chest', '0:back', '1:cap-front']);
+
+  await open();
+  await heading.waitFor();
+  await row('Chest').getByText(taken, { exact: true }).waitFor();
+  assert.equal(await row('Chest').getByRole('button').count(), 0);
+  await page.getByRole('button', { name: 'Change Ordered cap · Front', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Change Ordered T-shirt · Back', exact: true }).click();
+  await choose('other-back.svg');
+  await page.locator('dialog').waitFor({ state: 'detached' });
+  assert.equal(order.attached.at(-1), '0:back');
+  assert.deepEqual(errors, []);
+});
+
+test('the page shows what the store has when no answer to a change arrives', async (t) => {
+  const { order, page, errors, open, choose } = await openPortal(t, browser, [
+    { title: 'Ordered T-shirt', places: [chest] },
+  ]);
+  const change = page.getByRole('button', { name: 'Change artwork', exact: true });
+  const files = page.locator('dialog[open]');
+  await open();
+  await page.locator('button.artwork-choice').first().click();
+  await choose('first.svg');
+  await files.waitFor({ state: 'detached' });
+  const first = order.sent.get('0:chest')?.assetId;
+
+  // The change arrives, but both answers get lost on the way back.
+  let lost: string[] = ['attach'];
+  await page.route('**/api/customer-artwork/v1', async (route) => {
+    if (!lost.includes(route.request().postDataJSON().action)) return route.continue();
+    await route.fetch();
+    return route.abort('connectionreset');
+  });
+  await change.click();
+  await choose('second.svg');
+  await files.waitFor({ state: 'detached' });
+  const second = order.sent.get('0:chest')?.assetId;
+  assert.notEqual(second, first);
+  lost = [];
+  await change.click();
+  await files.getByRole('button', { name: /first\.svg/ }).click();
+  await files.waitFor({ state: 'detached' });
+  assert.equal(order.sent.get('0:chest')?.assetId, first, 'the first file is sent again');
+
+  // Without any answer the page shows no artwork, until the order can be read.
+  await change.click();
+  lost = ['attach'];
+  order.before = (action) => {
+    if (action === 'attach') lost = ['attach', 'view'];
+  };
+  await choose('third.svg');
+  await page.getByText('This artwork request is unavailable or expired. Contact the store for help.').waitFor();
+  const third = order.sent.get('0:chest')?.assetId;
+  lost = [];
+  order.before = undefined;
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
+  await page.locator(`.print-overlay img[src*="${third}"]`).waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test('a change that the shopper cancels too late is shown', async (t) => {
+  const { order, page, errors, open, choose } = await openPortal(t, browser, [
+    { title: 'Ordered T-shirt', places: [chest] },
+  ]);
+  await open();
+  await page.locator('button.artwork-choice').first().click();
+  await choose('first.svg');
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  let sent = () => {};
+  const sending = new Promise<void>((resolve) => {
+    sent = resolve;
+  });
+  let release = () => {};
+  const answer = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/customer-artwork/v1', async (route) => {
+    if (route.request().postDataJSON().action !== 'attach') return route.continue();
+    const response = await route.fetch();
+    sent();
+    await answer;
+    return route.fulfill({ response }).catch(() => undefined);
+  });
+  await page.getByRole('button', { name: 'Change artwork', exact: true }).click();
+  await choose('second.svg');
+  await sending;
+  await page.getByRole('button', { name: 'Cancel upload', exact: true }).click();
+  release();
+  await page.locator(`.print-overlay img[src*="${order.sent.get('0:chest')?.assetId}"]`).waitFor();
+  assert.equal(order.attached.length, 2);
+  assert.deepEqual(errors, []);
+});
+
+test('choosing the artwork on screen sends it when another tab changed it meanwhile', async (t) => {
+  const { order, page, errors, open, choose } = await openPortal(t, browser, [
+    { title: 'Ordered T-shirt', places: [chest] },
+  ]);
+  await open();
+  await page.locator('button.artwork-choice').first().click();
+  await choose('first.svg');
+  const files = page.locator('dialog[open]');
+  await files.waitFor({ state: 'detached' });
+  const first = order.sent.get('0:chest')?.assetId;
+  order.sent.set('0:chest', { assetId: '22222222-2222-4222-8222-222222222222', taken: false });
+  order.version++;
+  await page.getByRole('button', { name: 'Change artwork', exact: true }).click();
+  await files.getByRole('button', { name: /first\.svg/ }).click();
+  await files.waitFor({ state: 'detached' });
+  assert.equal(order.sent.get('0:chest')?.assetId, first);
+  assert.equal(order.attached.length, 2);
+  assert.deepEqual(errors, []);
+});
+
+test('a change that lost from another tab shows the file of that tab', async (t) => {
+  const { order, page, errors, open, choose } = await openPortal(t, browser, [
+    { title: 'Ordered T-shirt', places: [chest] },
+  ]);
+  await open();
+  await page.locator('button.artwork-choice').first().click();
+  await choose('first.svg');
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  const other = '22222222-2222-4222-8222-222222222222';
+  order.before = (action) => {
+    if (action !== 'attach') return;
+    order.before = undefined;
+    order.sent.set('0:chest', { assetId: other, taken: false });
+    order.version++;
+  };
+  await page.getByRole('button', { name: 'Change artwork', exact: true }).click();
+  await choose('second.svg');
+  await page.locator(`.print-overlay img[src*="${other}"]`).waitFor();
+  assert.equal(order.sent.get('0:chest')?.assetId, other);
+  assert.equal(order.attached.length, 1, 'the refused file is not sent again');
   assert.deepEqual(errors, []);
 });

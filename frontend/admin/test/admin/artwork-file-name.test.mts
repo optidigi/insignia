@@ -26,15 +26,23 @@ test('only the artwork to produce now is downloaded under the name it has in the
     lines: [{ productId: '1', title: 'T-shirt' }],
     groups: [group],
   } as unknown as PurchaseView;
-  const name = (assetId: string, version?: number) =>
+  const query = (assetId: string, version?: number) =>
     new URL(
       artworkDownloadPath(purchase, assetId, purchase.groups[0], purchase.groups[0]?.placements[0], version),
       'https://app.example.test',
-    ).searchParams.get('name');
+    ).searchParams;
+  const name = (assetId: string, version?: number) => query(assetId, version).get('name');
   assert.equal(name(current), '1001-01-T-shirt-P1-Left chest');
   assert.equal(name(current, 2), '1001-01-T-shirt-P1-Left chest', 'the newest attached version');
   assert.equal(name(second, 1), '1001-01-T-shirt-P1-Left chest-v1');
   assert.equal(name(original), '1001-01-T-shirt-P1-Left chest-1a2b3c4d');
+  // Only the file to produce names its place; the server refuses it once the shopper changed that place.
+  const use = (assetId: string, version?: number) =>
+    ['place', 'history'].map((key) => query(assetId, version).get(key));
+  assert.deepEqual(use(current), ['0:chest', null]);
+  assert.deepEqual(use(current, 2), [null, '1']);
+  assert.deepEqual(use(original), [null, '1']);
+  assert.ok(artworkDownloadPath(purchase, original, undefined, undefined).endsWith('/download?history=1'));
 });
 
 test('one artwork on two sides is one file that names both, also when their names are long', () => {

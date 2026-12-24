@@ -35,6 +35,7 @@ function fixture() {
             stepId: 'small',
           },
         ],
+        received: [],
       };
       return saved;
     },

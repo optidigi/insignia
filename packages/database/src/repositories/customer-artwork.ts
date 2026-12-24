@@ -11,7 +11,7 @@ import type {
 import { type Kysely, sql, type Transaction } from 'kysely';
 import type { Database } from '../client/database.js';
 import { sha256CanonicalJson } from '../hash/canonical.js';
-import { createPurchaseRepository, type PurchaseRecord, purchaseDesigns } from './purchase.js';
+import { createPurchaseRepository, newestAttachment, type PurchaseRecord, purchaseDesigns } from './purchase.js';
 
 type Executor = Kysely<Database> | Transaction<Database>;
 type GrantRow = {
@@ -28,6 +28,8 @@ type GrantRow = {
 function unavailable(): never {
   throw new Error('CUSTOMER_ARTWORK_UNAVAILABLE');
 }
+/** Shoppers change nothing after this version: the store must always have versions left to replace artwork itself. */
+const LAST_CHANGE_VERSION = 500;
 function missing(record: PurchaseRecord) {
   if (
     record.artworkState === 'ARTWORK_LOCKED' ||
@@ -46,18 +48,17 @@ function missing(record: PurchaseRecord) {
     record.observations[0]?.cancelledAt
   )
     unavailable();
+  return deferredSlots(record).filter(
+    ({ groupIndex, placementId }) => !newestAttachment(record, groupIndex, placementId),
+  );
+}
+function deferredSlots(record: PurchaseRecord) {
   const slots: CustomerArtworkSlot[] = [];
   // Only ordered designs need customer artwork; signed indices stay stable.
   for (const [groupIndex, { group, ordered }] of purchaseDesigns(record).entries()) {
     if (!ordered) continue;
     for (const placement of group.design.placements) {
-      if (
-        placement.artwork.kind === 'deferred' &&
-        !record.artworkEvents.some(
-          (event) =>
-            event.kind === 'ATTACH' && event.groupIndex === groupIndex && event.placementId === placement.placementId,
-        )
-      )
+      if (placement.artwork.kind === 'deferred')
         slots.push({
           groupIndex,
           placementId: placement.placementId,
@@ -89,8 +90,15 @@ async function lockedPurchase(
   if (!record || record.installationGeneration !== scope.installationGeneration) unavailable();
   return record;
 }
-function project(row: GrantRow, record: PurchaseRecord): CustomerArtworkGrant {
+async function project(db: Executor, row: GrantRow, record: PurchaseRecord): Promise<CustomerArtworkGrant> {
   const current = missing(record);
+  const submitted = await sql<{
+    event_id: string;
+    taken_at: Date | null;
+  }>`SELECT s.event_id::text,s.taken_at FROM customer_artwork_grants g JOIN customer_artwork_submissions s USING(capability_hash) WHERE g.shop_id=${row.shop_id} AND g.installation_generation=${row.installation_generation}::bigint AND g.purchase_id=${row.purchase_id}::uuid`.execute(
+    db,
+  );
+  const takenAt = new Map(submitted.rows.map((submission) => [submission.event_id, submission.taken_at]));
   const allowed = new Set(row.slots.map((slot) => JSON.stringify([slot.groupIndex, slot.placementId])));
   return {
     shopId: row.shop_id,
@@ -102,6 +110,21 @@ function project(row: GrantRow, record: PurchaseRecord): CustomerArtworkGrant {
     expiresAt: row.expires_at.toISOString(),
     artworkVersion: record.artworkVersion,
     slots: current.filter((slot) => allowed.has(JSON.stringify([slot.groupIndex, slot.placementId]))),
+    received: deferredSlots(record).flatMap((slot) => {
+      if (!allowed.has(JSON.stringify([slot.groupIndex, slot.placementId]))) return [];
+      // The shopper only ever sees their own file, also after the store replaced it.
+      const sent = record.artworkEvents
+        .filter(
+          (event) =>
+            takenAt.has(event.eventId) &&
+            event.groupIndex === slot.groupIndex &&
+            event.placementId === slot.placementId,
+        )
+        .at(-1);
+      if (!sent?.assetId) return [];
+      const replaced = newestAttachment(record, slot.groupIndex, slot.placementId) !== sent;
+      return [{ ...slot, assetId: sent.assetId, taken: replaced || !!takenAt.get(sent.eventId) }];
+    }),
   };
 }
 /** All customer attachment decisions serialize with the same purchase lock used by merchant attachment/lock. */
@@ -132,7 +155,7 @@ export function createCustomerArtworkRepository(db: Kysely<Database>) {
     if (saved) {
       if (saved.revoked_at || saved.expires_at <= new Date() || saved.capability_hash !== input.capabilityHash)
         unavailable();
-      return project(saved, record);
+      return project(executor, saved, record);
     }
     if (!slots.length || (input.purpose === 'paid-email' && !record.firstPaidAt)) return null;
     const expiresAt = new Date(Math.min(...record.bindings.map((binding) => Date.parse(binding.payloadExpiresAt))));
@@ -143,7 +166,7 @@ export function createCustomerArtworkRepository(db: Kysely<Database>) {
       )
     ).rows[0];
     if (!row) unavailable();
-    return project(row, record);
+    return project(executor, row, record);
   }
   return {
     async epoch() {
@@ -165,7 +188,7 @@ export function createCustomerArtworkRepository(db: Kysely<Database>) {
         );
         // Revocation serializes on the purchase lock; discard any pre-lock authority observation.
         if (!(await grant(tx, hash))) return null;
-        return project(row, record);
+        return project(tx, row, record);
       });
     },
     async attach(hash: string, input: CustomerArtworkAttach) {
@@ -189,11 +212,13 @@ export function createCustomerArtworkRepository(db: Kysely<Database>) {
         ).rows[0];
         if (replay) {
           if (replay.request_digest !== requestDigest) unavailable();
-          return project(row, record);
+          return project(tx, row, record);
         }
         if (record.artworkVersion !== input.expectedVersion || record.artworkVersion >= 999) unavailable();
+        const { slots, received } = await project(tx, row, record);
+        const changeable = record.artworkVersion < LAST_CHANGE_VERSION ? received.filter((slot) => !slot.taken) : [];
         if (
-          !project(row, record).slots.some(
+          ![...slots, ...changeable].some(
             (slot) => slot.groupIndex === input.groupIndex && slot.placementId === input.placementId,
           )
         )
@@ -211,11 +236,11 @@ export function createCustomerArtworkRepository(db: Kysely<Database>) {
         await sql`INSERT INTO purchase_artwork_events(event_id,shop_id,installation_generation,purchase_id,version,kind,group_index,placement_id,asset_id,expires_at) VALUES(${eventId}::uuid,${row.shop_id},${row.installation_generation}::bigint,${row.purchase_id}::uuid,${record.artworkVersion + 1},'ATTACH',${input.groupIndex},${input.placementId},${input.assetId}::uuid,${asset.expires_at})`.execute(
           tx,
         );
-        await sql`INSERT INTO customer_artwork_submissions(capability_hash,request_id,request_digest,event_id) VALUES(${hash},${input.requestId}::uuid,${requestDigest},${eventId}::uuid)`.execute(
+        await sql`INSERT INTO customer_artwork_submissions(capability_hash,request_id,request_digest,event_id,taken_at) VALUES(${hash},${input.requestId}::uuid,${requestDigest},${eventId}::uuid,NULL)`.execute(
           tx,
         );
         record = (await createPurchaseRepository(tx).get(scope, row.purchase_id)) ?? unavailable();
-        return project(row, record);
+        return project(tx, row, record);
       });
     },
     async revoke(scope: PurchaseMerchant, purchaseId: string) {
