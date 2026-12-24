@@ -198,6 +198,8 @@ test('a drag in progress is left alone, and then counts as unsaved', { timeout: 
   const y = box.y + box.height / 2 + (0.315 - 0.5) * image;
   const position = e.page.locator('s-text-field[name="area-centerX"]').getByRole('textbox');
   const before = await position.inputValue();
+  // The press takes the focus from this field.
+  await name(e.page).focus();
   await e.page.mouse.move(x, y);
   await e.page.mouse.down();
   await e.page.mouse.move(x + 40, y + 20, { steps: 4 });

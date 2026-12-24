@@ -547,11 +547,14 @@ function SelectedProductContainer({
   }, [view, initial, settled]);
   const storedCurrency = view?.config ? MerchantDraftSchema.parse(view.config.draft).shopCurrency : currency.current;
   const currencyReview = !!initial && !!view?.config && storedCurrency !== currency.current && !adopted;
+  /** The Free product question is open. */
+  const freeAsking = useRef(false);
   /** Why the shown draft must stay when another tab saved a newer one; null when nothing here would be lost. */
   const notReplaceable = useRef<() => NotReplaceable | null>(() => 'later');
   notReplaceable.current = () => {
     if (remote === 'pending') return 'later';
-    if (takeOff === 'asking' || storedCurrency !== currency.current || !editor.current) return 'unsaved';
+    if (takeOff === 'asking' || (freeAsking.current && document.getElementById(free.modalId))) return 'unsaved';
+    if (storedCurrency !== currency.current || !editor.current) return 'unsaved';
     return editor.current.notReplaceable();
   };
   const usedMethods = new Set(
@@ -1320,7 +1323,16 @@ function SelectedProductContainer({
         </div>
       )}
       {(freeProductTaken || freeTakenAhead || free.notChosen) && free.known && canEdit.current && (
-        <s-modal id={free.modalId} heading={t('editor:placementWorkflowPreview.configRejection.chooseFreeProduct')}>
+        <s-modal
+          id={free.modalId}
+          heading={t('editor:placementWorkflowPreview.configRejection.chooseFreeProduct')}
+          onShow={() => {
+            freeAsking.current = true;
+          }}
+          onHide={() => {
+            freeAsking.current = false;
+          }}
+        >
           <s-stack gap="small-200">
             {/* A free slot or one held by a deleted product stops no live product, so nothing is said to stop. */}
             {(freeProductTitle || free.liveHolder) && (

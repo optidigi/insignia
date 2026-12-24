@@ -870,6 +870,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const pressed = useRef(false);
   useEffect(() => {
     const track = (event: Event) => {
+      // A press also takes the focus from a field; only the window's own blur ends a drag without a release.
+      if (event.type === 'blur' && event.target !== window) return;
       pressed.current = event.type === 'pointerdown';
     };
     const types = ['pointerdown', 'pointerup', 'pointercancel', 'blur'];
