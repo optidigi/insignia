@@ -39,6 +39,7 @@ test('the printed size stands beside every kind of size choice and is said once 
   const open = async (options: object, run: (ui: FrameLocator, page: Page) => Promise<void>) => {
     const page = await browser.newPage({ viewport: { width: 320, height: 700 } });
     page.setDefaultTimeout(5000);
+    page.setDefaultNavigationTimeout(30_000);
     await page.goto(`${origin}/#${encodeURIComponent(JSON.stringify({ locale: 'en', ...options }))}`);
     const ui = page.frameLocator('dialog > iframe');
     await ui.locator('.app').waitFor({ timeout: 10000 });

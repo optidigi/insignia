@@ -400,6 +400,7 @@
       "customer_quantities_searchOptions": "Search options",
       "customer_quantities_unavailableForSelection": "Unavailable for selection",
       "customer_quantities_notOffered": "Not offered",
+      "customer_quantities_soldOut": "Sold out",
       "customer_quantities_noMatchingOptions": "No matching options",
       "customer_quantities_addOption": "Add option",
       "customer_quantities_noOptionsAvailable": "No options available",

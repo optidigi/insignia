@@ -58,13 +58,18 @@ export function createSelectedProductMedia(
   const files = new Map<string, Blob>();
   /** The current preview descriptors of the uploads in `ids` that are still there; the server leaves out a gone one. */
   async function describe(ids: readonly string[]) {
-    const result = responseSchema.parse(await json(`${endpoint}?ids=${encodeURIComponent(ids.join(','))}`));
-    if (
-      new Set(result.media.map((entry) => entry.image.id)).size !== result.media.length ||
-      result.media.some((entry) => !ids.includes(entry.image.id))
-    )
-      throw new Error('Preview media ownership changed');
-    return result.media;
+    const media: Descriptor[] = [];
+    for (let offset = 0; offset < ids.length; offset += 100) {
+      const batch = ids.slice(offset, offset + 100);
+      const result = responseSchema.parse(await json(`${endpoint}?ids=${encodeURIComponent(batch.join(','))}`));
+      if (
+        new Set(result.media.map((entry) => entry.image.id)).size !== result.media.length ||
+        result.media.some((entry) => !batch.includes(entry.image.id))
+      )
+        throw new Error('Preview media ownership changed');
+      media.push(...result.media);
+    }
+    return media;
   }
   /**
    * Fetch one preview. `expiresAt` is the presigned URL's lifetime on the server's clock, so the browser clock is no
@@ -138,7 +143,6 @@ export function createSelectedProductMedia(
     active();
     const ids = [...new Set(images.filter((image) => image.id.startsWith('upload_')).map((image) => image.id))];
     if (!ids.length) return [];
-    if (ids.length > 100) throw new Error('Preview media library exceeds supported size');
     return prepareAll(await describe(ids));
   }
   async function upload(prepared: EditorProductImage) {

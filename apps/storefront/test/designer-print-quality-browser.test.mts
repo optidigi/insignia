@@ -52,6 +52,7 @@ for (const engine of [chromium, firefox])
     const { browser, origin } = await openShop(t, engine, html, await designerScripts());
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5000);
+    page.setDefaultNavigationTimeout(30_000);
     await page.goto(origin);
     const ui = page.frameLocator('dialog > iframe');
     await ui.locator('.app').waitFor({ timeout: 10000 });

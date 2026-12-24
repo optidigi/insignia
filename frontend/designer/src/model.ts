@@ -69,6 +69,8 @@ export interface VariantMatrixCell {
   columnId: string;
   variantId: string;
   available: boolean;
+  /** Unavailable because its stock is gone. Left out when the reason is another one or unknown. */
+  soldOut?: boolean | undefined;
 }
 
 interface SelectedVariant {

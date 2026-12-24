@@ -3446,19 +3446,19 @@ for (const width of [390, 1280])
     );
   });
 
-test('two designs of one product are told apart by their garments and follow the cart when reopened', async () => {
+test('two designs of one product are told apart by their placement and garments and follow the cart when reopened', async () => {
   await withRetainedBuyer(
     async ({ page, host, trigger, editCart }) => {
       const rows = host
         .getByRole('region', { name: 'Customized items in your cart', exact: true })
         .getByRole('listitem');
       const other = rows.getByRole('button');
-      assert.match(await other.innerText(), /^Synthetic shirt\s+Blue \/ L\s+2 items\s+Edit$/);
+      assert.match(await other.innerText(), /^Synthetic shirt\s+Front · Blue \/ L\s+2 items\s+Edit$/);
       await other.click();
       await other.filter({ hasText: 'Blue / M' }).waitFor();
       assert.equal(await host.getByRole('dialog', { name: 'Discard changes?', exact: true }).count(), 0);
       assert.match(await host.locator('.footer-price').innerText(), /^2 items/);
-      assert.match(await other.innerText(), /^Synthetic shirt\s+Blue \/ M\s+3 items\s+Edit$/);
+      assert.match(await other.innerText(), /^Synthetic shirt\s+Front · Blue \/ M\s+3 items\s+Edit$/);
 
       await host.getByRole('button', { name: 'Close customizer', exact: true }).click();
       await page.locator('iframe:not([hidden])').waitFor({ state: 'detached' });

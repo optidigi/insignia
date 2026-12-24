@@ -44,6 +44,8 @@ function fixture(options: {
   saveStatus?: number;
   /** The owned groups the server reads from the cart's customized lines. */
   cartGroups?: DesiredGroup[];
+  /** The server's configuration of another product. */
+  otherConfig?: BuyerConfig;
 }) {
   const log: string[] = [];
   const aborted: string[] = [];
@@ -108,6 +110,8 @@ function fixture(options: {
           sessionId: '11111111-1111-4111-8111-111111111111',
           expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
         });
+      if (name === 'config' && options.otherConfig && !requestUrl(url).includes('productId=111'))
+        return Response.json(options.otherConfig);
       if (name === 'config')
         return options.config instanceof Response
           ? options.config.clone()
@@ -137,7 +141,21 @@ function fixture(options: {
         proposedGroups = JSON.parse(String(init.body)).groups;
         // Like the server's, the hash changes with the publication.
         const hash = proposedGroups[0]?.configRevisionId === 'republished' ? 'c'.repeat(64) : undefined;
-        return Response.json(proposal(`11111111-1111-4111-8111-${String(++proposals).padStart(12, '0')}`, hash));
+        const quoted = proposal(`11111111-1111-4111-8111-${String(++proposals).padStart(12, '0')}`, hash);
+        const [amounts] = quoted.groups;
+        return Response.json(
+          options.cartGroups
+            ? {
+                ...quoted,
+                groups: proposedGroups.map((selection, index) => ({
+                  ...amounts,
+                  productId: selection.productId,
+                  canonicalIdentitySha256: `${index}`.repeat(64),
+                  selection,
+                })),
+              }
+            : quoted,
+        );
       }
       if (name === 'accept')
         return Response.json({
@@ -448,4 +466,77 @@ test('the design totals name no garment for a product without variants (#1167), 
       [detail],
     );
   }
+});
+
+test('a product that is in the cart more than once also names its placements, in the review and the cart list', async () => {
+  const placement = (id: string, label: string) => ({ ...shirtConfig.placements[0]!, id, label });
+  const options = (value: string) => [{ name: 'Color', value }];
+  const config: BuyerConfig = {
+    ...shirtConfig,
+    placements: ['front', 'back', 'left', 'right'].map((id) => placement(id, id[0]!.toUpperCase() + id.slice(1))),
+    variants: [{ ...shirtConfig.variants[0]!, label: 'Ice', selectedOptions: options('Ice') }],
+  };
+  const group = (placements: string[], productId = '111', variantId = '101'): DesiredGroup => ({
+    productId,
+    configRevisionId: config.revisionId,
+    revisionContentHash: config.contentHash,
+    design: {
+      placements: placements.map((placementId, index) => ({
+        placementId,
+        methodId: 'print',
+        stepId: 'small',
+        artwork: { kind: 'deferred' as const, intentId: `${productId}-${placementId}-${index}` },
+      })),
+      options: [],
+    },
+    variants: [{ variantId, quantity: 2 }],
+  });
+  const mug: BuyerConfig = {
+    ...config,
+    productId: '333',
+    title: 'Mug',
+    placements: [placement('front', ' Handle ')],
+    variants: [{ ...shirtConfig.variants[0]!, id: '301' }],
+  };
+  const details = async (cartGroups: DesiredGroup[], source = config, current = source) => {
+    const app = fixture({ source, config: current, cartGroups, otherConfig: mug });
+    app.items.push({
+      key: 'line',
+      variant_id: 101,
+      quantity: 2,
+      properties: { _insignia_line_v3: v3Carrier('101', 2) },
+    });
+    const [list] = [await app.live.cartDesigns({ ...(await app.live.observe()) }, group(['front']))];
+    await app.live.ports.review!.prepare(app.request);
+    return {
+      list: list.groups.map(({ detail }) => detail),
+      review: app.reviews.at(-1)?.groups.map(({ detail }) => detail),
+    };
+  };
+  // The last row of a review is the open design, on the front.
+  assert.deepEqual(await details([group(['back'])]), { list: ['Ice'], review: ['Back · Ice', 'Front · Ice'] });
+  assert.deepEqual(
+    await details([group(['back', 'front']), group(['right', 'left', 'back', 'front'])]),
+    {
+      list: ['Front, Back · Ice', 'Front, Back, Left +1 · Ice'],
+      review: ['Front, Back · Ice', 'Front, Back, Left +1 · Ice', 'Front · Ice'],
+    },
+    "in the product's own order, and a long list stays short",
+  );
+  // Without variants there is only the placement to name.
+  assert.deepEqual(await details([group(['front'])], shirtConfig), {
+    list: [undefined],
+    review: ['Front', 'Front'],
+  });
+  // Another product: nothing when it is there once.
+  assert.deepEqual((await details([group(['front'], '333', '301')])).review, [undefined, 'Ice']);
+  assert.deepEqual((await details([group(['front'], '333', '301'), group(['front'], '333', '301')])).review, [
+    'Handle',
+    'Handle',
+    'Ice',
+  ]);
+  // A renamed placement has its new name and a removed one none, never its ID.
+  const renamed = { ...config, placements: [placement('front', 'Chest'), placement('back', 'Back')] };
+  assert.deepEqual((await details([group(['back'])], config, renamed)).review, ['Back · Ice', 'Chest · Ice']);
+  assert.deepEqual((await details([group(['gone']), group(['gone', 'back'])])).list, ['Ice', 'Back · Ice']);
 });

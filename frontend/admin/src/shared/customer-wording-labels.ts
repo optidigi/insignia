@@ -167,6 +167,7 @@ export const customerWordingLabels = {
   'customer:quantities.unavailableForSelection':
     'settings:translations.fields.customer_quantities_unavailableForSelection',
   'customer:quantities.notOffered': 'settings:translations.fields.customer_quantities_notOffered',
+  'customer:quantities.soldOut': 'settings:translations.fields.customer_quantities_soldOut',
   'customer:quantities.noMatchingOptions': 'settings:translations.fields.customer_quantities_noMatchingOptions',
   'customer:quantities.addOption': 'settings:translations.fields.customer_quantities_addOption',
   'customer:quantities.noOptionsAvailable': 'settings:translations.fields.customer_quantities_noOptionsAvailable',

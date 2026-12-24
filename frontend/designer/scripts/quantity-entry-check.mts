@@ -126,6 +126,10 @@ test('stock changes and arbitrary labels do not turn absent sparse cells into ch
   assert.equal(quantityLayout(unavailable).kind, 'compact');
   assert.equal(quantityLayout(unavailable).cells.length, 3);
   assert.ok(quantityLayout(unavailable).cells.every((cell) => !cell.available));
+  assert.ok(
+    quantityLayout(unavailable).cells.every((cell) => !cell.soldOut),
+    'no reason given: not sold out',
+  );
   const single = { ...config, variantMatrix: [config.variantMatrix![0]] };
   assert.equal(quantityLayout(single).kind, 'single');
   assert.equal(quantityLayout(single).cells.length, 1);

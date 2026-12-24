@@ -2550,6 +2550,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_quantities_removeUnavailableToContinue': object;
   'settings:translations.fields.customer_quantities_searchOptions': object;
   'settings:translations.fields.customer_quantities_selectionName': object;
+  'settings:translations.fields.customer_quantities_soldOut': object;
   'settings:translations.fields.customer_quantities_unavailableForSelection': object;
   'settings:translations.fields.customer_quantities_unavailableSelection': object;
   'settings:translations.fields.customer_quantities_unavailableSelections': object;
@@ -2958,6 +2959,7 @@ export interface CustomerMessageTable {
   'customer:quantities.removeUnavailableToContinue': object;
   'customer:quantities.searchOptions': object;
   'customer:quantities.selectionName': { rowName: string; sizeLabel: string };
+  'customer:quantities.soldOut': object;
   'customer:quantities.unavailableForSelection': object;
   'customer:quantities.unavailableSelection': object;
   'customer:quantities.unavailableSelections': object;

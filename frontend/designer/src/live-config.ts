@@ -29,6 +29,7 @@ export type PublishedDesignerSource = {
     id: string;
     label: string;
     available: boolean;
+    soldOut?: boolean;
     selectedOptions?: { name: string; value: string; swatch?: { color: string } }[];
     baseUnitMinor?: string;
   }[];

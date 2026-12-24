@@ -201,6 +201,7 @@ export const customerParameterContracts = {
   'customer:quantities.removeUnavailableToContinue': {},
   'customer:quantities.searchOptions': {},
   'customer:quantities.selectionName': { rowName: 'string', sizeLabel: 'string' },
+  'customer:quantities.soldOut': {},
   'customer:quantities.unavailableForSelection': {},
   'customer:quantities.unavailableSelection': {},
   'customer:quantities.unavailableSelections': {},
