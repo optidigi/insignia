@@ -17,7 +17,10 @@ import {
 import { createShopifyAvailabilityHoldV3Port } from '@insignia/shopify';
 import { Pool } from 'pg';
 import { importPlacementMethods } from '../../../../frontend/admin/src/islands/selected-method-choices.ts';
-import { applyMethodImport } from '../../../../frontend/admin/src/islands/selected-product-bindings.ts';
+import {
+  applyMethodImport,
+  bindNewProductCells,
+} from '../../../../frontend/admin/src/islands/selected-product-bindings.ts';
 import {
   copyPlacementSetup,
   type MethodLinks,
@@ -712,6 +715,81 @@ test('a product that uses the method price again follows it: draft, live and the
       assert.deepEqual(required(await s.live(productId)).prices, ['6.50', '6.50']);
       await s.method(id, '7.00', String(version + 2));
     }
+  } finally {
+    await s.core.close();
+  }
+});
+
+test('an old own size price does not come back where a method with one price is turned on again', {
+  skip: !database,
+}, async () => {
+  const s = await shop();
+  try {
+    const id = randomUUID();
+    await s.method(id, '3.50', null);
+    // Two placements with an own price each, as after a price per size.
+    const start = setup('801', [id], '3.50', { views: 1, placements: 2, sizes: 1, methods: 1 });
+    Object.assign(required(start.product.methods[0]), { pricing: 'product', amount: '' });
+    const own = field('8.00', 'product');
+    required(start.methodBindings.print).prices = {
+      default: field('3.50'),
+      '["place0_0","size0"]': own,
+      '["place0_1","size0"]': own,
+    };
+    const [a, b] = required(start.product.views[0]).placements;
+    assert.ok(a && b);
+    for (const placement of [a, b]) required(placement.sizes[0]).prices = { print: '8.00' };
+    b.methodIds = [];
+    await s.draft('801', start);
+    const saved = async () => required(MerchantDraftSchema.parse((await s.view('801')).draft).selectedSetup);
+    /** As the editor does it: every change of the product goes through `bindNewProductCells`. */
+    const edit = async (product: SelectedProductSetup['product'], bindings: SelectedProductSetup['methodBindings']) => {
+      const next = bindNewProductCells(product, bindings);
+      await s.draft(
+        '801',
+        SelectedProductSetupSchema.parse({
+          version: 'selected-product-setup-v1',
+          product: next.product,
+          methodBindings: next.bindings,
+        }),
+      );
+    };
+
+    const before = await saved();
+    const used = structuredClone(before.product);
+    const place = required(required(used.views[0]).placements[0]);
+    required(place.sizes[0]).prices.print = '3.50';
+    const target = { methodId: 'print', sizeId: 'size0' };
+    await edit(
+      used,
+      applyMethodImport({
+        bindings: before.methodBindings,
+        product: before.product,
+        placementId: a.id,
+        change: { methodIds: place.methodIds, sizes: place.sizes },
+        choices: before.product.methods,
+        editedIds: [],
+        editedCells: [target],
+        followed: [target],
+        catalog: [],
+        currency: 'USD',
+      }),
+    );
+    const one = await saved();
+    assert.equal(one.product.methods[0]?.pricing, 'fixed');
+    assert.equal(one.product.methods[0]?.amount, '3.50', 'the window shows one price');
+
+    const on = structuredClone(one.product);
+    required(required(on.views[0]).placements[1]).methodIds = ['print'];
+    await edit(on, one.methodBindings);
+    const after = await saved();
+    assert.equal(after.product.methods[0]?.pricing, 'fixed');
+    assert.equal(after.product.methods[0]?.amount, '3.50');
+    active(await s.publish('801'));
+    assert.deepEqual(required(await s.live('801')).prices, ['3.50', '3.50']);
+    await s.method(id, '4.00', '1');
+    assert.deepEqual(required(await s.live('801')).prices, ['4.00', '4.00']);
+    assert.equal((await saved()).product.methods[0]?.amount, '4.00');
   } finally {
     await s.core.close();
   }

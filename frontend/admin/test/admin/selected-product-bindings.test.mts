@@ -7,6 +7,7 @@ import {
 } from '@insignia/contracts';
 import {
   applyMethodImport,
+  bindNewProductCells,
   currentProductMethodReviews,
   followableMethodPrice,
   overrideProductPrice,
@@ -127,6 +128,53 @@ test('using the method price for the whole method leaves no own price behind, al
     '["chest","small"]': follows,
     '["back","small"]': follows,
   });
+});
+
+test('only an own price that one shown price hides is dropped', () => {
+  const placed = (pricing: 'fixed' | 'product') =>
+    placementProductSchema.parse({
+      ...product,
+      methods: [{ id: methodId, name: 'Print', pricing, amount: pricing === 'fixed' ? '3.50' : '' }],
+      views: [
+        {
+          id: 'front',
+          name: 'Front',
+          imageUrl: 'https://cdn.shopify.com/front.jpg',
+          imageWidth: 100,
+          imageHeight: 100,
+          placements: [
+            {
+              id: 'chest',
+              name: 'Chest',
+              rect: { centerX: 0.5, centerY: 0.5, width: 0.2, height: 0.2 },
+              widthCm: '10',
+              heightCm: '10',
+              methodIds: [methodId],
+              logoLaterAllowed: false,
+              customPlacementAllowed: false,
+              sizes: [{ id: 'small', name: 'Small', widthPercent: '100', prices: { [methodId]: '8.00' } }],
+            },
+          ],
+        },
+      ],
+    });
+  const cell = '["chest","small"]';
+  const own = { source: 'product' as const, value: '8.00' };
+  const bindings = (source: 'catalog' | 'product') => ({
+    [methodId]: { ...linked(), prices: { default: { source, value: '3.50' }, [cell]: own } },
+  });
+  const inherited = bindings('catalog');
+  const shownOnce = bindNewProductCells(placed('fixed'), inherited);
+  assert.deepEqual(shownOnce.bindings[methodId]?.prices[cell], { source: 'catalog', value: '3.50' });
+  assert.deepEqual(inherited[methodId]?.prices[cell], own, 'Undo keeps the state before');
+  // A price per size is shown, and one own price for the whole method already decides alone.
+  for (const [pricing, source] of [
+    ['product', 'catalog'],
+    ['fixed', 'product'],
+  ] as const) {
+    const before = bindings(source);
+    assert.equal(bindNewProductCells(placed(pricing), before).bindings, before);
+  }
 });
 
 test('library methods need no assignment review; only a deletion asks keep/remove before save', () => {

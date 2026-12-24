@@ -138,6 +138,38 @@ test('with a price per size, only the size with its own price has the button', {
   });
 });
 
+for (const way of ['the list', 'the window'])
+  test(`turning a method on in ${way} takes the one price that is shown, not an old own price`, {
+    timeout: 45000,
+  }, async (t) => {
+    const value = structuredClone(draft);
+    const setup = required(value.selectedSetup);
+    required(required(setup.product.views[0]).placements[0]).methodIds = [];
+    const old = { default: follows, [key('small')]: own('8.00') };
+    Object.assign(required(setup.methodBindings[methodId]), { prices: old });
+    const f = await fixture(t, { initialDraft: value });
+    const { page } = f;
+    await f.open();
+    const printing = page.locator('.placement-method').getByRole('checkbox', { name: 'Printing', exact: true });
+    if (way === 'the list') await printing.click();
+    else {
+      await page.getByRole('button', { name: 'Manage methods', exact: true }).click();
+      await page.locator('.pm-manager').getByRole('checkbox', { name: 'Printing', exact: true }).click();
+      await close(page, 'Done');
+    }
+    await openPrice(page);
+    assert.equal(await price(page).inputValue(), '3.50');
+    assert.equal(await rows(page).count(), 0);
+    await close(page, 'Cancel');
+    const undo = page.getByRole('button', { name: 'Undo', exact: true });
+    await undo.click();
+    assert.equal(await printing.isChecked(), false);
+    await page.waitForFunction(() => window.saveBarEvents.at(-1)?.[0] === 'hide');
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    const saved = await save(f);
+    assert.deepEqual(saved.methodBindings[methodId]?.prices, { default: follows, [key('small')]: follows });
+  });
+
 for (const [name, method] of [
   ['is in another currency', { currency: 'EUR' }],
   ['does not exist', { configuration: { pricing: 'product', amount: '' } }],

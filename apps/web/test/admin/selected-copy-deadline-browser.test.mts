@@ -460,6 +460,32 @@ test('Change products works while the chosen product is still being read', { tim
   assert.equal(f.mutations.length, 0);
 });
 
+test('the end of reading leaves the focus on a button the merchant already reached', { timeout: 30000 }, async (t) => {
+  const f = await fixture(t);
+  const picker = await pickerDouble(f.page);
+  await f.open();
+  const held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  await f.page.route(/\/api\/admin\/products\/222\/config$/, async (route) => {
+    await held.promise;
+    await route.fulfill({ json: { product: { ...product, id: gid(222) }, config: null } }).catch(() => {});
+  });
+  await openCopy(f.page);
+  await picker.answer(1, [{ id: gid(222), title: 'Held target' }]);
+  const dialog = f.page.locator('s-modal').filter({ has: f.page.locator('.placement-setup-copy') });
+  const change = dialog.locator('s-button', { hasText: 'Change products' });
+  await change.getByRole('button').focus();
+  // Past the opening animation, so that only the end of reading can move it.
+  await f.page.waitForTimeout(600);
+  await change.getByRole('button').focus();
+  held.resolve();
+  await dialog.getByText('To · 1 product', { exact: true }).waitFor();
+  await f.page.evaluate(
+    () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+  );
+  assert.equal(await change.evaluate((element) => document.activeElement === element), true);
+});
+
 test('the copy dialog and its notices fit a phone in every language', { timeout: 30000 }, async (t) => {
   const f = await fixture(t);
   const picker = await pickerDouble(f.page);

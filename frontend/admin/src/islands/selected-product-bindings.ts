@@ -227,7 +227,10 @@ export function reviewProductMethod(
   };
 }
 
-/** New copied price entries are explicit snapshots; new empty cells may inherit a known method default. */
+/**
+ * Every edit of the product comes through here. New copied price entries are explicit snapshots; new empty cells may
+ * inherit a known method default.
+ */
 export function bindNewProductCells(product: PlacementProduct, bindings: ProductMethodBindings) {
   let nextProduct = product;
   let nextBindings = bindings;
@@ -240,10 +243,13 @@ export function bindNewProductCells(product: PlacementProduct, bindings: Product
         if (!method) continue;
         for (const size of placement.sizes) {
           const key = cellKey(placement.id, size.id);
-          if (original.prices[key]) continue;
+          const current = original.prices[key];
+          const fallback = original.prices.default;
+          // Left from a price per size while the method was off here. The editor shows the one price, so that one counts.
+          const hidden = method.pricing === 'fixed' && fallback?.source === 'catalog' && current?.source === 'product';
+          if (current && !hidden) continue;
           if (nextBindings === bindings) nextBindings = structuredClone(bindings);
           const owns = Object.hasOwn(size.prices, methodId);
-          const fallback = original.prices.default;
           const value =
             method.pricing === 'fixed' ? method.amount : owns ? size.prices[methodId]! : (fallback?.value ?? '');
           const source = method.pricing === 'fixed' ? (fallback?.source ?? 'product') : owns ? 'product' : 'catalog';
