@@ -5,7 +5,7 @@ import {
   VersionedMethodConfigurationSchema,
 } from '@insignia/contracts';
 import { z } from 'zod';
-import { authenticatedJson, isShopifyBusy, sendKeyed } from '../shared/admin-request.ts';
+import { authenticatedJson, isShopifyBusy, isUnansweredRequest, sendKeyed } from '../shared/admin-request.ts';
 
 export interface MethodJournalStorage {
   getItem(key: string): string | null;
@@ -71,6 +71,7 @@ export function createMethodCatalogTransport(input: {
     for (const operation of journal.operations) {
       const { method, body } = operation.command;
       let result: unknown;
+      let unanswered: unknown;
       try {
         result = await sendKeyed(
           () =>
@@ -83,6 +84,9 @@ export function createMethodCatalogTransport(input: {
                 'X-Insignia-Method-Currency': input.currency,
               },
               body: JSON.stringify(body),
+            }).catch((error: unknown) => {
+              if (isUnansweredRequest(error)) unanswered = error;
+              throw error;
             }),
           input.wait,
         );
@@ -91,6 +95,8 @@ export function createMethodCatalogTransport(input: {
         // A BUSY 409 had no effect: keep the journal so the same command is retried.
         if (!isShopifyBusy(error) && [401, 403, 409, 422].includes(Number(status)))
           input.storage.removeItem(storageKey);
+        // One try got no answer, so it may be stored, whatever the server said to the other.
+        else if (unanswered) throw unanswered;
         throw error;
       }
       if (method === 'DELETE') {

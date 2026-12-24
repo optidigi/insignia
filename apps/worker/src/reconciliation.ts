@@ -129,6 +129,8 @@ export function createWorkerReconciliation(input: {
       errorClass: 'PUBLICATION_ABANDONMENT_UNAVAILABLE',
       run: () => input.publicationAbandonment?.runOnce(),
     },
+    // #1331: after the pass above, which can end what a method price waits for. Database only.
+    { errorClass: 'WAITING_METHOD_PRICES_UNAVAILABLE', run: () => input.core.livePrices?.settleDue(50) },
   ]);
   // Slow Shopify reads share a purchase pass, but each tick can still run private-data maintenance.
   const purchases = pass([

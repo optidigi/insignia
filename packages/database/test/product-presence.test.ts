@@ -458,9 +458,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('product presence in Shopify',
         expect(privileges.rows.map((item) => item.column)).toEqual([
           'effective_operation_id',
           'effective_revision_id',
+          'publication_sequence',
           'shopify_checked_at',
           'shopify_deleted_at',
           'updated_at',
+          'waiting_prices',
         ]);
         expect(await worker.productPresence.processDeleteInbox(receipt.id)).toBe('marked');
         const [batch] = (await worker.productPresence.selectDue()).filter((item) => item.shopId === target.shopId);

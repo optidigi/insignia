@@ -32,7 +32,6 @@ Found on [22 and 23 December](../history/delivery-2026-12-22.md#test-rounds) and
 
 - The order page shows line totals and "Original order total", but not the discount or shipping between them.
 - A cut checkout label ends in "+2", which nobody explains.
-- Nothing shows whether **Check order updates** succeeded. Web needs a grant on `watermark` and `last_error_class` of `purchase_reconciliation_cursors` for it.
 - Staff who change a price in a draft order can get the checkout message meant for shoppers.
 - One cart property over 4,096 characters makes [order reading](../../packages/shopify/src/orders/read-order.ts) fail for that order. Only a shopper who tampers with the cart can cause it.
 

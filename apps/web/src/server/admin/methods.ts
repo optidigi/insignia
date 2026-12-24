@@ -1,13 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { executeCommand } from '@insignia/application';
-import { type MethodConfiguration, MethodConfigurationSchema } from '@insignia/contracts';
+import {
+  type MethodConfiguration,
+  MethodConfigurationSchema,
+  parsePriceMinor,
+  type VersionedMethodConfiguration,
+} from '@insignia/contracts';
 import {
   type ActiveAuthorizationScope,
   type DurableCore,
   type DurableTransaction,
   sha256CanonicalJson,
 } from '@insignia/database';
-import { reconcileSelectedMethodDrafts } from '../selected-method-reconciliation.ts';
+import { prepareSelectedMethodDrafts, reconcileSelectedMethodDrafts } from '../selected-method-reconciliation.ts';
 import type { AdminActor, MethodConfigurationOutcome, MethodLibrary, MethodOutcome } from './contracts.js';
 
 export class MethodAuthorizationError extends Error {}
@@ -133,6 +138,30 @@ export function createMethodLibrary(
       if (expectedCurrency !== undefined && currency !== expectedCurrency)
         throw new MethodCurrencyConflictError('Shop currency changed. Review the Method price before saving.');
       if (value.pricing === 'fixed' && currency === undefined) throw new Error('Current Method currency unavailable');
+      const shopId = actor.tenantShopId;
+      const saved = async (tx: DurableTransaction) =>
+        (await core.methodCatalog.listConfigurations(tx, shopId)).find((entry) => entry.configuration.id === value.id);
+      const price = { methodId: value.id, amount: value.amount, currency: currency ?? '', by: actor.staffId };
+      // Only a price that changes in this save goes live: a new name alone never moves an older price.
+      const newPrice = (before: VersionedMethodConfiguration | undefined) =>
+        value.pricing === 'fixed' &&
+        before !== undefined &&
+        (before.configuration.pricing !== 'fixed' ||
+          before.currency !== currency ||
+          parsePriceMinor(before.configuration.amount, currency ?? '') !==
+            parsePriceMinor(value.amount, currency ?? ''));
+      const next = { configuration: value, ...(currency ? { currency } : {}) };
+      const drafts =
+        expectedVersion === null
+          ? null
+          : await prepareSelectedMethodDrafts(core, shopId, {
+              ...next,
+              version: (BigInt(expectedVersion) + 1n).toString(),
+            });
+      const live =
+        drafts && newPrice(await core.transactions.run(saved))
+          ? await core.livePrices.prepare(shopId, price, drafts)
+          : new Map();
       return core.transactions.run(async (tx) => {
         const scope = await authorized(actor, tx);
         if (expectedAuthority !== undefined && authority(scope) !== expectedAuthority)
@@ -154,21 +183,18 @@ export function createMethodLibrary(
             }),
           },
           async () => {
-            const method = await core.methodCatalog.saveConfiguration(
-              tx,
-              actor.tenantShopId,
-              value,
-              expectedVersion,
-              currency,
-            );
+            const before = await saved(tx);
+            const method = await core.methodCatalog.saveConfiguration(tx, shopId, value, expectedVersion, currency);
             if (method)
               await reconcileSelectedMethodDrafts({
                 core,
                 transaction: tx,
-                shopId: actor.tenantShopId,
+                shopId,
                 methodId: value.id,
                 current: method,
+                ...(drafts ? { configIds: await core.livePrices.saveDrafts(tx, shopId, value.id, drafts) } : {}),
               });
+            if (method && newPrice(before)) await core.livePrices.save(tx, shopId, price, live);
             return JSON.stringify(
               method
                 ? {
@@ -188,6 +214,11 @@ export function createMethodLibrary(
         );
         return method ? { kind: receipt.kind, method } : conflict();
       });
+    },
+    async livePrices(actor, id) {
+      const currency = await options.currency?.(actor);
+      await core.transactions.run((tx) => authorized(actor, tx));
+      return currency ? core.livePrices.use(actor.tenantShopId, id, currency) : { changed: 0, own: 0 };
     },
     list: (actor) =>
       core.transactions.run(async (tx) => {

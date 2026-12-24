@@ -27,7 +27,7 @@ import {
 } from '../methods/method-workflow-state.mts';
 import { priceProblemText } from '../methods/price-problem.ts';
 import { useAdminLocale } from '../shared/admin-i18n.js';
-import { isShopifyBusy } from '../shared/admin-request.ts';
+import { isShopifyBusy, isUnansweredRequest } from '../shared/admin-request.ts';
 import { localizedDecimalText } from '../shared/decimal-input.mts';
 import { withEmbeddedContext } from '../shared/embedded-context.ts';
 import { leavePage } from '../shared/leave-page.ts';
@@ -35,9 +35,13 @@ import { scrollInPage } from '../shared/scroll-in-page.ts';
 
 const indexPath = '/admin/methods';
 const saveBarId = 'method-draft-save-bar';
+/** Live products that a new price of the method changes on Save, and those with only prices of their own. */
+export type LivePrices = { changed: number; own: number };
 type MethodNotice =
   | { kind: 'method-unavailable' }
   | { kind: 'storage-failure' }
+  /** The save may be stored. */
+  | { kind: 'unanswered' }
   | { kind: 'busy' }
   | { kind: 'saved'; created: boolean }
   | { kind: 'duplicated' }
@@ -46,6 +50,7 @@ type MethodNotice =
 function formatMethodNotice(notice: MethodNotice, t: ReturnType<typeof useAdminLocale>['t'], locale: string): string {
   if (notice.kind === 'method-unavailable') return t('methods:workflow.notices.methodUnavailable');
   if (notice.kind === 'storage-failure') return t('methods:workflow.notices.storageFailure');
+  if (notice.kind === 'unanswered') return t('methods:workflow.notices.unanswered');
   if (notice.kind === 'busy') return t('admin-shell:errors.shopifyBusy');
   if (notice.kind === 'saved')
     return t(notice.created ? 'methods:workflow.notices.created' : 'methods:workflow.notices.saved');
@@ -61,6 +66,7 @@ export default function SelectedMethods({
   initial,
   products,
   persist,
+  livePrices,
   hasUnfinished,
   translationsEnabled = false,
   currency,
@@ -76,6 +82,7 @@ export default function SelectedMethods({
   persist(next: MethodConfiguration[]): Promise<MethodConfiguration[]>;
   /** An earlier save may be stored although it failed here; the next one, or Discard, settles it. */
   hasUnfinished?(): boolean;
+  livePrices?(methodId: string): Promise<LivePrices>;
   translationsEnabled?: boolean;
   currency: string;
   methodCurrencies?: Record<string, string>;
@@ -135,6 +142,30 @@ export default function SelectedMethods({
   const priceCurrencyReviewed = priceReviewSessions.includes(workflow.editorSessionId);
   const dirty =
     methodWorkflowDirty(workflow) || (currencyMismatch && priceCurrencyReviewed) || (unfinished && !!editor);
+  const newPrice =
+    !!current &&
+    editor?.pricing === 'fixed' &&
+    !methodErrors(editor, currency).amount &&
+    (current.pricing !== 'fixed' ||
+      canonicalPriceText(editor.amount, currency) !== canonicalPriceText(current.amount, currency));
+  const [affected, setAffected] = useState<LivePrices | null>(null);
+  useEffect(() => {
+    setAffected(null);
+    if (!newPrice || !current || !livePrices) return;
+    let shown = true;
+    // Without an answer there is no line; saving works the same.
+    livePrices(current.id).then(
+      (value) => shown && setAffected(value),
+      () => {},
+    );
+    return () => {
+      shown = false;
+    };
+  }, [newPrice, current?.id]);
+  const formatCount = (count: number) => ({
+    count,
+    formattedCount: new Intl.NumberFormat(formatLocale).format(count),
+  });
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   const claimedDialogCommits = useRef(new Set<string>());
@@ -289,7 +320,7 @@ export default function SelectedMethods({
       return await persist(next);
     } catch (error) {
       const throttled = isShopifyBusy(error);
-      setNotice({ kind: throttled ? 'busy' : 'storage-failure' });
+      setNotice({ kind: throttled ? 'busy' : isUnansweredRequest(error) ? 'unanswered' : 'storage-failure' });
       return throttled ? 'busy' : 'failed';
     } finally {
       writing.current = false;
@@ -298,7 +329,7 @@ export default function SelectedMethods({
     }
   }
   useEffect(() => {
-    if (!notice || notice.kind === 'storage-failure' || notice.kind === 'busy') return;
+    if (!notice || ['storage-failure', 'unanswered', 'busy'].includes(notice.kind)) return;
     const timer = setTimeout(() => setNotice(null), 5000);
     return () => clearTimeout(timer);
   }, [notice]);
@@ -550,7 +581,7 @@ export default function SelectedMethods({
                 <div role="status">
                   <s-banner
                     tone={
-                      notice.kind === 'storage-failure' || notice.kind === 'busy'
+                      ['storage-failure', 'unanswered', 'busy'].includes(notice.kind)
                         ? 'critical'
                         : notice.kind === 'method-unavailable'
                           ? 'info'
@@ -757,6 +788,20 @@ export default function SelectedMethods({
                               });
                             }}
                           />
+                          {newPrice && affected && affected.changed > 0 && (
+                            <s-box paddingBlockStart="small-200">
+                              <s-paragraph>
+                                <s-text type="strong">
+                                  {t('methods:workflow.fields.livePrices', formatCount(affected.changed))}
+                                </s-text>
+                              </s-paragraph>
+                              {affected.own > 0 && (
+                                <s-paragraph color="subdued">
+                                  {t('methods:workflow.fields.ownPrices', formatCount(affected.own))}
+                                </s-paragraph>
+                              )}
+                            </s-box>
+                          )}
                         </div>
                       ) : (
                         <s-paragraph color="subdued">
