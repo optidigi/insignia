@@ -361,6 +361,19 @@ export function createSelectedProductClient(input: {
     current = observed(saved.view, current?.config ?? created);
     return current;
   }
+  /** A later version of the draft this editor holds, saved in another tab, with nothing of this one left to settle. */
+  function isNewer(view: ConfigView) {
+    const known = current?.config;
+    return (
+      !busy &&
+      !unverified &&
+      !!known &&
+      view.config?.configId === known.configId &&
+      view.config.installationGeneration === known.installationGeneration &&
+      BigInt(view.config.draftVersion) > BigInt(known.draftVersion) &&
+      !pending()
+    );
+  }
   async function verifyAuthority() {
     const observed = MerchantPreferencesViewSchema.parse(await request('/api/admin/preferences'));
     if (scope && (observed.shop !== scope.shop || observed.authority !== scope.authority)) {
@@ -878,6 +891,14 @@ export function createSelectedProductClient(input: {
         return false;
       current = view;
       settlePublication(view);
+      return true;
+    },
+    isNewer,
+    /** Goes on from such a version, for an editor that shows it and has nothing unsaved. */
+    adoptNewer: (view: ConfigView) => {
+      assertCurrent();
+      if (!isNewer(view)) return false;
+      current = view;
       return true;
     },
     adoptCurrency: (currency: string) => {

@@ -2827,3 +2827,36 @@ test('#1283: edit permission lost on the repeated send keeps the unsettled save'
   assert.equal(events.denied, 0);
   assert.equal(client.hasUnsettledSave(), true);
 });
+
+test('#1284: only a later version of the same configuration, with nothing pending, can replace the held draft', async () => {
+  const f = fixture();
+  const server = scriptedSession({ save: ['network', 'network'] });
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    newKey: () => key,
+    wait: async () => undefined,
+    request: async (path, init) =>
+      init || path.endsWith('preferences') ? server.request(path, init) : configView('9'),
+  });
+  await client.load();
+  const other = (change: object) => {
+    const view = configView('10');
+    Object.assign(view.config, change);
+    return view;
+  };
+  for (const refused of [
+    configView('9'),
+    configView('8'),
+    other({ configId: 'another' }),
+    other({ installationGeneration: '7' }),
+    { ...configView('10'), config: null },
+  ])
+    assert.equal(client.adoptNewer(refused), false);
+  assert.equal(client.view()?.config?.draftVersion, '9');
+  assert.equal(client.adoptNewer(configView('10')), true, 'compared as numbers, not as text');
+  assert.equal(client.view()?.config?.draftVersion, '10');
+  await assert.rejects(client.save(setup));
+  assert.equal(client.hasUnsettledSave(), true);
+  assert.equal(client.adoptNewer(configView('11')), false, 'an unsettled save is never replaced');
+});
