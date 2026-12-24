@@ -100,7 +100,7 @@
     "notices": {
       "methodUnavailable": "Esta técnica ya no está disponible.",
       "storageFailure": "No se han podido guardar estos métodos. Mantén esta página abierta e inténtalo de nuevo.",
-      "unanswered": "No ha llegado ninguna respuesta. Puede que este cambio ya esté guardado. Mantén esta página abierta e inténtalo de nuevo.",
+      "unanswered": "No llegó ninguna respuesta, así que puede que tu cambio ya esté guardado. Inténtalo de nuevo.",
       "created": "Técnica creada.",
       "saved": "Técnica guardada.",
       "duplicated": "Técnica duplicada.",

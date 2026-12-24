@@ -95,7 +95,7 @@
     "notices": {
       "methodUnavailable": "Dieses Verfahren ist nicht mehr verfügbar.",
       "storageFailure": "Diese Methoden konnten nicht gespeichert werden. Lassen Sie diese Seite geöffnet und versuchen Sie es erneut.",
-      "unanswered": "Es kam keine Antwort. Diese Änderung ist vielleicht schon gespeichert. Lassen Sie diese Seite geöffnet und versuchen Sie es erneut.",
+      "unanswered": "Es kam keine Antwort, Ihre Änderung ist also vielleicht schon gespeichert. Versuchen Sie es erneut.",
       "created": "Verfahren erstellt.",
       "saved": "Verfahren gespeichert.",
       "duplicated": "Verfahren dupliziert.",

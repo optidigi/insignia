@@ -95,7 +95,7 @@
     "notices": {
       "methodUnavailable": "Deze methode is niet meer beschikbaar.",
       "storageFailure": "Deze methoden konden niet worden opgeslagen. Houd deze pagina open en probeer het opnieuw.",
-      "unanswered": "Er kwam geen antwoord. Deze wijziging is misschien al opgeslagen. Houd deze pagina open en probeer het opnieuw.",
+      "unanswered": "Er kwam geen antwoord, dus je wijziging is misschien al opgeslagen. Probeer het opnieuw.",
       "created": "Methode gemaakt.",
       "saved": "Methode opgeslagen.",
       "duplicated": "Methode gedupliceerd.",

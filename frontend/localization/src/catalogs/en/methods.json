@@ -95,7 +95,7 @@
     "notices": {
       "methodUnavailable": "This method is no longer available.",
       "storageFailure": "These methods could not be saved. Keep this page open and try again.",
-      "unanswered": "There was no answer, so this change may already be saved. Keep this page open and try again.",
+      "unanswered": "No answer came back, so your change may already be saved. Try again.",
       "created": "Method created.",
       "saved": "Method saved.",
       "duplicated": "Method duplicated.",

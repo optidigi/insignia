@@ -130,7 +130,7 @@ test('lost selected Method create reply resumes its original exact command on re
   await f.page.getByRole('textbox', { name: 'Price per location per item', exact: true }).fill('4.50');
   await f.page.locator('ui-save-bar button[variant="primary"]').evaluate((button: HTMLButtonElement) => button.click());
   await f.page
-    .getByText('There was no answer, so this change may already be saved. Keep this page open and try again.', {
+    .getByText('No answer came back, so your change may already be saved. Try again.', {
       exact: true,
     })
     .waitFor();

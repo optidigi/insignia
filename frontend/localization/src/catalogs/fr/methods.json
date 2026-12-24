@@ -100,7 +100,7 @@
     "notices": {
       "methodUnavailable": "Cette technique n’est plus disponible.",
       "storageFailure": "Ces méthodes n’ont pas pu être enregistrées. Gardez cette page ouverte et réessayez.",
-      "unanswered": "Aucune réponse reçue. Ce changement est peut-être déjà enregistré. Gardez cette page ouverte et réessayez.",
+      "unanswered": "Aucune réponse n’est arrivée. Votre changement est peut-être déjà enregistré. Réessayez.",
       "created": "Technique créée.",
       "saved": "Technique enregistrée.",
       "duplicated": "Technique dupliquée.",
