@@ -86,7 +86,8 @@ export function resolveVariantPhotoView(
     (item) => item.groupKey === groupKey && item.viewId === viewId,
   );
   const image = assignment?.imageId ? product.images.find((item) => item.id === assignment.imageId) : undefined;
-  const shared = !!group && assignment?.useShared === true;
+  // Without a choice of its own a group shows the view's photo. A chosen photo that is gone leaves its choice behind.
+  const shared = !!group && (!assignment || assignment.useShared === true);
   const imageUrl = image?.url ?? (shared ? source.imageUrl : '');
   let alignmentValid = true;
   const view: EditorView = {
@@ -116,7 +117,7 @@ export function resolveVariantPhotoView(
     ...(group ? { group } : {}),
     needsAlignmentReview:
       (comparable && !!assignment?.needsAlignmentReview) ||
-      (shared && !!source.needsAlignmentReview) ||
+      (!!assignment?.useShared && !!source.needsAlignmentReview) ||
       !alignmentValid,
     alignmentValid,
   };

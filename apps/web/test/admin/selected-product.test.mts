@@ -207,7 +207,12 @@ test('active photo grouping projects exact image and rectangle overrides while s
 
 test('publication requires every active appearance image and alignment, including transformed movement bounds', () => {
   const value = groupedSetup();
-  value.product.variantPhotos!.assignments.pop();
+  const blue = value.product.variantPhotos!.assignments.pop()!;
+  const main = selectedProductDraft(value, previous);
+  assert.deepEqual(selectedPublicationProblems(main), [], 'without a photo of its own Blue shows the main photo');
+  assert.deepEqual((main.geometry as GeometryV1).views[0]!.variantImages, []);
+  delete blue.imageId;
+  value.product.variantPhotos!.assignments.push(blue);
   assert.match(
     selectedPublicationProblems(selectedProductDraft(value, previous))
       .map(({ message }) => message)
@@ -257,7 +262,8 @@ test('an appearance is checked only where its photo or area differs from the vie
 
 test('each publication problem carries a stable code and the names it mentions, so the admin can say it in any language', () => {
   const value = groupedSetup();
-  value.product.variantPhotos!.assignments.pop();
+  // Its own photo was chosen and is gone.
+  delete value.product.variantPhotos!.assignments[1]!.imageId;
   const problems = selectedPublicationProblems(selectedProductDraft(value, previous));
   const missing = problems.find((problem) => problem.code === 'variant-image-required');
   assert.ok(missing, JSON.stringify(problems));
@@ -506,7 +512,7 @@ function shirt(colors: number, sizes: number, views = 1, photosPer: 'colour' | '
   };
   return value;
 }
-test('14 colours in 8 sizes with a photo per colour can be saved, and so can 250 variants with one each, but not 251', () => {
+test('14 colours in 8 sizes and 18 in 6 with a photo per colour can be saved, and so can 250 variants with one each, but not 251', () => {
   const entries = (value: ReturnType<typeof shirt>) => {
     const draft = selectedProductDraft(value, previous);
     assert.deepEqual(selectedPublicationProblems(draft), []);
@@ -514,6 +520,7 @@ test('14 colours in 8 sizes with a photo per colour can be saved, and so can 250
     return [view?.variantImages.length, view?.placements[0]?.variantOverrides?.length];
   };
   assert.deepEqual(entries(shirt(14, 8)), [112, 112]);
+  assert.deepEqual(entries(shirt(18, 6)), [108, 108]);
   assert.deepEqual(entries(shirt(25, 10, 2)), [250, 250]);
   assert.deepEqual(entries(shirt(25, 10, 1, 'variant')), [250, 250]);
   assert.throws(() => selectedProductDraft(shirt(251, 1), previous), { code: 'SETUP_CAPACITY_EXCEEDED' });

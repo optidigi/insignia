@@ -9,6 +9,7 @@ import {
 import { useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import { AdminNotFound } from '../components/AdminNotFound';
 import { previewInStore } from '../placement/placement-customer-preview.mts';
+import { linkedPhotosOf, withLinkedPhotos } from '../placement/placement-linked-photos.mts';
 import ChooseProductsDialog from '../plan/choose-products-dialog';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n';
 import { useAdminPageReady } from '../shared/admin-page-ready';
@@ -375,7 +376,12 @@ function SelectedProductContainer({
     const product = selectedProductFromConfig(value);
     const opened = withoutGoneUploads(product, await target.hydrate(product.images));
     const name = t('editor:placementWorkflowPreview.defaultNames.view');
-    return { ...opened, product: withFirstPhoto(value, opened.product, firstViewId.current, name) };
+    const first = withFirstPhoto(value, opened.product, firstViewId.current, name);
+    const linked = linkedPhotosOf(value.product.variants, first.images);
+    return {
+      ...opened,
+      product: first === opened.product ? first : withLinkedPhotos(first, firstViewId.current, linked),
+    };
   }
   async function hydrate(value: ConfigView, target: Media = media.current!) {
     const opened = await openPhotos(value, target);
@@ -807,6 +813,10 @@ function SelectedProductContainer({
     (!!view?.config &&
       (isMerchantPublicationOperatorBlocked(view.config.publication.state) ||
         isMerchantPublicationContinuing(view.config.publication.state)));
+  const linkedPhotos = useMemo(
+    () => linkedPhotosOf(view?.product.variants ?? [], currentProduct.current?.images ?? []),
+    [view],
+  );
   const adapter: ProductEditorAdapter | null =
     initial && view && copyPorts
       ? {
@@ -888,6 +898,7 @@ function SelectedProductContainer({
             }
           },
           getBindings: () => bindings.current,
+          linkedPhotos,
           savedByRefusedPublish: () => publishSaved.current,
           restoreBindings: updateBindings,
           productChanging: (_previous, next) => {

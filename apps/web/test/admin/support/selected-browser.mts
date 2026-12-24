@@ -421,7 +421,8 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
     if (url.href === polarisUrl) return route.fulfill({ body: polaris, contentType: 'text/javascript' });
-    if (url.href === imageUrl)
+    // Also its smaller copies (?width=).
+    if (`${url.origin}${url.pathname}` === imageUrl)
       return route.fulfill({ body: photo, contentType: 'image/jpeg', headers: { 'Access-Control-Allow-Origin': '*' } });
     if (url.href === 'https://cdn.shopify.com/shopifycloud/app-bridge.js')
       return route.fulfill({ body: '', contentType: 'text/javascript' });
@@ -667,7 +668,8 @@ async function browserFixture(t: TestContext) {
   return { source: polaris, server, browser: context };
 }
 async function routePolaris(target: Page | import('playwright').BrowserContext, source: Buffer) {
-  await target.route(imageUrl, (route) =>
+  // Also its smaller copies (?width=).
+  await target.route(`${imageUrl}*`, (route) =>
     route.fulfill({ body: photo, contentType: 'image/jpeg', headers: { 'Access-Control-Allow-Origin': '*' } }),
   );
   await target.route('**/api/admin/preferences', (route) => route.fulfill({ json: preferences }));

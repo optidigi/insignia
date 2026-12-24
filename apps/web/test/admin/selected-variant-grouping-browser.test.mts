@@ -49,7 +49,7 @@ async function openGroupedByColour(
     ],
   };
   const f = await fixture(t, { initialDraft: MerchantDraftSchema.parse(initialDraft) });
-  await f.page.route(redImage.url, red.image ?? showRedImage);
+  await f.page.route(`${redImage.url}*`, red.image ?? showRedImage);
   await f.page.route('**/api/admin/products/111/config', (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     const view = f.view();
@@ -87,7 +87,7 @@ async function openGroupedByColour(
     f,
     panel,
     photos,
-    edit: () => panel.getByRole('button', { name: 'Edit image grouping', exact: true }).click(),
+    edit: () => panel.getByRole('button', { name: /^Group/ }).click(),
     varyBy: panel.getByRole('combobox', { name: 'Photos vary by' }),
     alsoVariesBy: panel.getByRole('combobox', { name: 'Also varies by' }),
     apply: panel.getByRole('button', { name: 'Apply grouping', exact: true }),
@@ -167,6 +167,7 @@ test('"Use and next" assigns an image and moves to the next group without one; "
   await varyBy.selectOption({ label: 'Size' });
   await apply.click();
   const groupKey = (size: string) => JSON.stringify([['size', size]]);
+  await panel.getByRole('button', { name: 'Preview M', exact: true }).click();
   await panel.getByRole('button', { name: 'Choose image for M', exact: true }).click();
 
   const dialog = (size: string) => f.page.locator(`s-modal[heading="Choose Front image for ${size}"]`);
@@ -194,7 +195,7 @@ test('a colour image that does not load holds publishing until a retry loads it'
       await answer(route);
     },
   });
-  const row = panel.locator('[data-photo-group-key]').filter({ hasText: 'Red' });
+  const row = panel.locator('[data-photo-group-key*="Red"]');
   const retry = row.getByRole('button', { name: 'Retry Red image', exact: true });
   const publish = f.page.locator('s-button[slot="primary-action"]').filter({ hasText: /^Publish$/ });
   /** What the publish review says about the image. */

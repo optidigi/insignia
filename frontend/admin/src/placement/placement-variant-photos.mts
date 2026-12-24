@@ -94,6 +94,8 @@ function updateAssignment(
   const current = setup.assignments.find((item) => item.groupKey === groupKey && item.viewId === viewId) ?? {
     groupKey,
     viewId,
+    // A group without a choice shows the view's photo, also with an area of its own.
+    useShared: true,
   };
   const assignment = change(current);
   return {
@@ -142,6 +144,55 @@ export function confirmVariantPhotoAlignment(
   const resolved = resolveVariantPhotoView(product, viewId, groupKey);
   if (resolved.status !== 'ready' || !resolved.alignmentValid) throw new VariantPhotoError('areas-outside-image');
   return updateAssignment(product, viewId, groupKey, (assignment) => ({ ...assignment, needsAlignmentReview: false }));
+}
+
+const rectSides = ['centerX', 'centerY', 'width', 'height'] as const;
+/** A shared artwork area that was added, moved or resized is checked again on every photo without its own area. */
+export function recheckChangedAreas(before: PlacementProduct, after: PlacementProduct): PlacementProduct {
+  const setup = after.variantPhotos;
+  if (!setup?.assignments.length || before.views === after.views) return after;
+  const changed = new Map(
+    after.views.map((view) => {
+      const earlier = before.views.find((item) => item.id === view.id)?.placements;
+      return [
+        view.id,
+        view.placements.flatMap(({ id, rect }) => {
+          const old = earlier?.find((item) => item.id === id)?.rect;
+          return old && rectSides.every((side) => old[side] === rect[side]) ? [] : [id];
+        }),
+      ];
+    }),
+  );
+  const asksAgain = ({ viewId, imageId, needsAlignmentReview, placementRects }: VariantPhotoAssignment) =>
+    !!imageId && !needsAlignmentReview && !!changed.get(viewId)?.some((id) => !placementRects?.[id]);
+  if (!setup.assignments.some(asksAgain)) return after;
+  return {
+    ...after,
+    variantPhotos: {
+      ...setup,
+      assignments: setup.assignments.map((item) => (asksAgain(item) ? { ...item, needsAlignmentReview: true } : item)),
+    },
+  };
+}
+
+/** Confirms several photos in one change, so one undo takes all of them back. */
+export function confirmVariantPhotoAlignments(
+  product: PlacementProduct,
+  viewId: string,
+  groupKeys: readonly string[],
+): PlacementProduct {
+  const setup = product.variantPhotos;
+  if (!setup) return product;
+  const keys = new Set(groupKeys);
+  for (const key of keys) {
+    const resolved = resolveVariantPhotoView(product, viewId, key);
+    if (resolved.status !== 'ready' || !resolved.alignmentValid) throw new VariantPhotoError('areas-outside-image');
+  }
+  // One pass over the choices: a product can have hundreds of photos to confirm.
+  const assignments = setup.assignments.map((item) =>
+    item.viewId === viewId && keys.has(item.groupKey) ? { ...item, needsAlignmentReview: false } : item,
+  );
+  return { ...product, variantPhotos: { ...setup, assignments } };
 }
 
 export function setVariantPhotoPlacementRect(
@@ -199,8 +250,9 @@ export function setVariantPhotoGrouping(product: PlacementProduct, optionIds: re
   for (const group of newGroups) {
     const sources = oldGroups.filter((old) => old.variantIds.some((id) => group.variantIds.includes(id)));
     for (const view of product.views) {
+      // What the merchant chose the last time the photos were grouped this way.
+      const cached = setup.assignments.find((item) => item.groupKey === group.key && item.viewId === view.id);
       if (!oldGroups.length) {
-        const cached = setup.assignments.find((item) => item.groupKey === group.key && item.viewId === view.id);
         if (cached) assignments.push(cached);
         continue;
       }
@@ -224,8 +276,10 @@ export function setVariantPhotoGrouping(product: PlacementProduct, optionIds: re
                 placementRects: first.placementRects,
               }),
         )
-      )
+      ) {
+        if (cached) assignments.push({ ...cached, needsAlignmentReview: true });
         continue;
+      }
       assignments.push({ ...first, groupKey: group.key, needsAlignmentReview: true });
     }
   }
@@ -270,22 +324,22 @@ export function variantPhotoCoverageIssues(product: PlacementProduct): VariantPh
 }
 
 export type VariantPhotoGroupingImpact = {
-  missingImageAssignments: number;
+  /** Groups that lose a chosen photo and show the shared one. */
+  sharedImageAssignments: number;
   alignmentReviewAssignments: number;
 };
 
-/** Count existing photo assignments affected by changing the product-wide appearance grouping. */
+/** Count the photo assignments affected by changing the product-wide appearance grouping into `regrouped`. */
 export function getVariantPhotoGroupingImpact(
   product: PlacementProduct,
-  optionIds: readonly string[],
+  regrouped: PlacementProduct,
 ): VariantPhotoGroupingImpact {
-  const unchanged = { missingImageAssignments: 0, alignmentReviewAssignments: 0 };
-  const regrouped = setVariantPhotoGrouping(product, optionIds);
+  const unchanged = { sharedImageAssignments: 0, alignmentReviewAssignments: 0 };
   if (regrouped === product) return unchanged;
 
   const currentGroups = getVariantPhotoGroups(product);
   const nextGroups = getVariantPhotoGroups(regrouped);
-  let missingImageAssignments = 0;
+  let sharedImageAssignments = 0;
   let alignmentReviewAssignments = 0;
 
   for (const nextGroup of nextGroups) {
@@ -297,15 +351,15 @@ export function getVariantPhotoGroupingImpact(
       if (resolved.status === 'ready' && resolved.needsAlignmentReview) {
         alignmentReviewAssignments += 1;
       } else if (
-        resolved.status === 'missing' &&
-        sourceGroups.some((group) => resolveVariantPhotoView(product, view.id, group.key).status === 'ready')
+        resolved.imageSource === 'shared' &&
+        sourceGroups.some((group) => resolveVariantPhotoView(product, view.id, group.key).imageSource === 'assigned')
       ) {
-        missingImageAssignments += 1;
+        sharedImageAssignments += 1;
       }
     }
   }
 
-  return { missingImageAssignments, alignmentReviewAssignments };
+  return { sharedImageAssignments, alignmentReviewAssignments };
 }
 
 /** Call at the editor mutation boundary after removing views, placements or media. */
