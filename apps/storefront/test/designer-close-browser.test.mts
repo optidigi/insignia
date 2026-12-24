@@ -97,7 +97,7 @@ for (const engine of [chromium, firefox])
     const page = await openDesignerPage(t, engine);
     const frame = page.frameLocator('dialog > iframe');
     await frame.locator('.app').waitFor({ timeout: 10000 });
-    const closeQuestion = frame.getByRole('heading', { name: 'Close customization?', exact: true });
+    const closeQuestion = frame.getByRole('heading', { name: 'Close without adding to cart?', exact: true });
     const uploadQuestion = frame.getByRole('heading', { name: 'Cancel this upload?', exact: true });
     // The Designer finishes each step on a later frame: it takes entry focus when it opens, a question
     // moves focus to its safe button, and closing a question or a nested dialog returns focus to where the
@@ -118,10 +118,7 @@ for (const engine of [chromium, firefox])
     await page.keyboard.press('Escape');
     await closeQuestion.waitFor();
     await frame
-      .getByText(
-        'Your design stays available while this page is open. A saved draft may also be available when you return. Closing won’t change your cart.',
-        { exact: true },
-      )
+      .getByText('Your customization stays in this browser for up to 7 days.', { exact: true })
       .waitFor({ timeout: 2000 });
     await questionFocused();
     await page.keyboard.press('Escape');
@@ -223,7 +220,7 @@ for (const engine of [chromium, firefox])
     await page.locator('dialog').first().dispatchEvent('cancel');
     await closeQuestion.waitFor({ timeout: 2000 });
     await questionFocused();
-    await frame.getByRole('button', { name: 'Close customization', exact: true }).focus();
+    await frame.getByRole('button', { name: 'Close', exact: true }).focus();
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => Reflect.get(window, 'designerClosed') === 1);
     assert.deepEqual(await hostState(), { open: false, closed: 1, aborted: true });
@@ -282,7 +279,7 @@ for (const engine of [chromium, firefox])
     const page = await openDesignerPage(t, engine);
     const frame = page.frameLocator('dialog > iframe');
     await frame.locator('.app').waitFor({ timeout: 10000 });
-    const closeQuestion = frame.getByRole('heading', { name: 'Close customization?', exact: true });
+    const closeQuestion = frame.getByRole('heading', { name: 'Close without adding to cart?', exact: true });
     const routes = [
       ['Escape', () => focusHostDialog(page).then(() => page.keyboard.press('Escape'))],
       ['outer cancel', () => page.locator('dialog').first().dispatchEvent('cancel')],
@@ -307,7 +304,7 @@ for (const engine of [chromium, firefox])
     const page = await openDesignerPage(t, engine);
     const frame = page.frameLocator('dialog > iframe');
     await frame.locator('.app').waitFor({ timeout: 10000 });
-    const closeQuestion = frame.getByRole('heading', { name: 'Close customization?', exact: true });
+    const closeQuestion = frame.getByRole('heading', { name: 'Close without adding to cart?', exact: true });
     // The frame handles the close request (and acknowledges it) two thirds into the deadline.
     await page.evaluate(
       (delay) => {

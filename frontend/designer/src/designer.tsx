@@ -2393,7 +2393,7 @@ function DesignerSession({
                   {modalKind === 'confirm-upload-cancel'
                     ? t('customer:artwork.cancelTitle')
                     : modalKind === 'confirm-close'
-                      ? t('customer:close.title')
+                      ? t(editing ? 'customer:close.titleFromCart' : 'customer:close.title')
                       : modalKind === 'resume-draft'
                         ? t('customer:resume.title')
                         : modalKind === 'artwork'
@@ -2423,7 +2423,7 @@ function DesignerSession({
             </div>
             {modalKind === 'confirm-close' && (
               <DialogDecision
-                help={t('customer:close.help')}
+                help={t(editing ? 'customer:close.helpFromCart' : 'customer:close.help')}
                 leave={t('customer:close.leave')}
                 onLeave={returnToProduct}
                 keep={t('customer:close.keepEditing')}

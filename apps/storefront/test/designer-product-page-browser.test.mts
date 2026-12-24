@@ -123,19 +123,19 @@ for (const engine of [chromium, firefox]) {
       .catch(() => {});
     await openQuantities(page);
     await designer(page).locator('input[inputmode=numeric]:enabled').first().fill('4');
-    const question = designer(page).getByRole('heading', { name: 'Close customization?', exact: true });
+    const question = designer(page).getByRole('heading', { name: 'Close without adding to cart?', exact: true });
     for (let attempt = 0; attempt < 2; attempt++) {
       await step(page, -1);
       await question.waitFor();
       // Another Back closes the question again, as Escape does; the design stays.
       if (attempt) await step(page, -1);
-      else await designer(page).getByRole('button', { name: 'Keep editing', exact: true }).click();
+      else await designer(page).getByRole('button', { name: 'Keep customizing', exact: true }).click();
       await question.waitFor({ state: 'detached' });
       assert.equal(await designer(page).locator('input[inputmode=numeric]:enabled').first().inputValue(), '4');
     }
     await step(page, -1);
     await question.waitFor();
-    await designer(page).getByRole('button', { name: 'Close customization', exact: true }).click();
+    await designer(page).getByRole('button', { name: 'Close', exact: true }).click();
     await closed(page);
     await assertPageRestored(page);
   });

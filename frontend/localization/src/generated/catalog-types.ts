@@ -2445,9 +2445,11 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_chrome_unavailable': object;
   'settings:translations.fields.customer_chrome_viewCart': object;
   'settings:translations.fields.customer_close_help': object;
+  'settings:translations.fields.customer_close_helpFromCart': object;
   'settings:translations.fields.customer_close_keepEditing': object;
   'settings:translations.fields.customer_close_leave': object;
   'settings:translations.fields.customer_close_title': object;
+  'settings:translations.fields.customer_close_titleFromCart': object;
   'settings:translations.fields.customer_files_fullFilename': object;
   'settings:translations.fields.customer_files_unnamedArtwork': object;
   'settings:translations.fields.customer_host_cancel': object;
@@ -2851,9 +2853,11 @@ export interface CustomerMessageTable {
   'customer:chrome.unavailable': object;
   'customer:chrome.viewCart': object;
   'customer:close.help': object;
+  'customer:close.helpFromCart': object;
   'customer:close.keepEditing': object;
   'customer:close.leave': object;
   'customer:close.title': object;
+  'customer:close.titleFromCart': object;
   'customer:files.fullFilename': object;
   'customer:files.unnamedArtwork': object;
   'customer:host.cancel': object;
