@@ -92,7 +92,7 @@ export async function renderProductionSheet(
     });
   }
   const generatedAt = new Date().toISOString();
-  const warnings = productionOrderWarnings(purchase);
+  const warnings = productionOrderWarnings(purchase, false, localization.formatLocale);
   const geometries = new Map<number, GeometryV1>();
   for (const group of purchase.groups) {
     try {

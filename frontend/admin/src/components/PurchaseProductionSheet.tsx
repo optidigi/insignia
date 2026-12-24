@@ -19,7 +19,7 @@ import {
   productionSheetIdentity,
 } from '../shared/production-sheet';
 import type { ProductionSheetResult } from '../shared/production-sheet-render';
-import { hasRefunded, remainingTotal } from '../shared/purchase-remaining.ts';
+import { hasRefunded, quantitiesOutdated, remainingTotal } from '../shared/purchase-remaining.ts';
 import AdminSkeleton from './AdminSkeleton';
 import ProductionSheetPreview from './ProductionSheetPreview';
 
@@ -250,12 +250,14 @@ export default function PurchaseProductionSheet({
               <s-heading fontSize="large">{orderContext}</s-heading>
             </div>
             <dl class="production-sheet-facts">
-              <div>
-                <dt>{localization.t('exports:productionSheet.itemsLabel')}</dt>
-                <dd>
-                  <s-text>{itemSummary}</s-text>
-                </dd>
-              </div>
+              {!quantitiesOutdated(source) && (
+                <div>
+                  <dt>{localization.t('exports:productionSheet.itemsLabel')}</dt>
+                  <dd>
+                    <s-text>{itemSummary}</s-text>
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt>{localization.t('exports:productionSheet.designsLabel')}</dt>
                 <dd>

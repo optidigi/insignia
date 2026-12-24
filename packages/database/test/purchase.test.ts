@@ -2243,6 +2243,63 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       await reread(clean, { order: { updatedAt: '2026-10-15T10:00:00.000Z', observedAt: '2026-10-15T10:01:00.000Z' } }),
     ).toEqual({ kind: 'not_customized' });
   });
+  it('an edited order keeps its recorded lines and stores what each one counts now', async () => {
+    const { input, fixture } = await bound(),
+      repo = createPurchaseRepository(db),
+      scope = { shopId: fixture.shopId, installationGeneration: '1', kind: 'merchant' as const };
+    // One design without artwork that holds every ordered unit.
+    const design = {
+      group: {
+        productId: fixture.productId,
+        configRevisionId: fixture.revisionId,
+        variants: input.order.lines.map(({ variantId, quantity }) => ({ variantId: variantId!, quantity })),
+        design: { placements: [{ placementId: 'front', artwork: { kind: 'deferred', intentId: 'front' } }] },
+      },
+    };
+    input.bindings = input.bindings.map((binding) => ({
+      ...binding,
+      designPayload: { ...(binding.designPayload as Record<string, unknown>), request: { groups: [design] } },
+    }));
+    const original = requirePurchase(await repo.reconcile(input));
+    const edit = async (minute: number, current: number, change: Partial<PurchaseObservation['order']> = {}) => {
+      const at = `2026-10-14T10:${String(minute).padStart(2, '0')}:00.000Z`;
+      return requirePurchase(
+        await repo.reconcile({
+          ...input,
+          firstPaidAt: null,
+          order: {
+            ...input.order,
+            edited: true,
+            updatedAt: at,
+            observedAt: at,
+            lines: input.order.lines.map((line) => ({ ...line, currentQuantity: current })),
+            ...change,
+          },
+        }),
+      );
+    };
+    const counts = (current: number) => Object.fromEntries(input.order.lines.map(({ lineId }) => [lineId, current]));
+    const removed = await edit(1, 0);
+    expect(removed.observations[0]).toMatchObject({ exception: 'ORDER_EDITED', currentQuantities: counts(0) });
+    expect(removed.bindings).toEqual(original.bindings);
+    // Nothing is left to make, so the list asks for no artwork; it does once a unit is back.
+    const listed = async (artwork: 'needed' | 'complete') =>
+      (await repo.list(scope, { artwork })).some((row) => row?.purchaseId === original.purchaseId);
+    expect([await listed('needed'), await listed('complete')]).toEqual([false, true]);
+    const again = await edit(2, 1);
+    expect(again.observations[0]).toMatchObject({ exception: 'ORDER_EDITED', currentQuantities: counts(1) });
+    expect([await listed('needed'), await listed('complete')]).toEqual([true, false]);
+    const lost = await edit(3, 1, { lines: input.order.lines.slice(1) });
+    expect(lost.observations[0]?.exception).toBe('UNSUPPORTED_ORDER_EDIT');
+    expect(lost.observations[0]).not.toHaveProperty('currentQuantities');
+
+    const { input: late } = await bound();
+    const first = requirePurchase(
+      await repo.reconcile({ ...late, firstPaidAt: null, order: { ...late.order, edited: true } }),
+    );
+    expect(first.observations[0]?.exception).toBe('UNSUPPORTED_ORDER_EDIT');
+    expect(first.bindings).toEqual([]);
+  });
   it('a subset order needs artwork only for ordered designs and keeps signed design indices', async () => {
     const { input, fixture, now } = await bound(),
       repo = createPurchaseRepository(db),

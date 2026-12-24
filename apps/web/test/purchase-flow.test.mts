@@ -481,14 +481,23 @@ test('merchant HTTP rejects forged tenant/body/origin and foreign asset; verifie
   assert.equal(required(required(listed.groups[0]).placements[0]).currentAssetId, assetId);
   assert.equal((await f.http(`${result.purchaseId}/artwork`, { ...command, expectedVersion: 2 })).status, 409);
   assert.equal((await f.http(`${result.purchaseId}/artwork/${randomUUID()}/download`)).status, 410);
-  const before = (await f.http(result.purchaseId).then((r) => r.json())).lines;
+  const recorded = required(await f.core.purchases.get(scope, result.purchaseId)).bindings;
   f.order.edited = true;
   f.order.updatedAt = new Date(+f.now() + 8000).toISOString();
   f.order.observedAt = new Date(+f.now() + 9000).toISOString();
   await reconcilePurchase({ shopId: f.shopId, installationGeneration: '1', orderId: f.order.orderId }, f.ports);
-  const edited = await f.http(result.purchaseId).then((r) => r.json());
-  assert.ok(edited.exceptions.includes('UNSUPPORTED_ORDER_EDIT'));
-  assert.deepEqual(edited.lines, before);
+  // Staff edited it, every line is still there: the recorded purchase stays, without an order to review.
+  const edited = required(await f.core.purchases.get(scope, result.purchaseId));
+  assert.equal(edited.observations[0]?.exception, 'ORDER_EDITED');
+  assert.deepEqual(edited.bindings, recorded);
+  assert.deepEqual((await f.http(result.purchaseId).then((r) => r.json())).exceptions, []);
+  f.order.lines = f.order.lines.map((line) => ({ ...line, variantId: 'gid://shopify/ProductVariant/999' }));
+  f.order.updatedAt = new Date(+f.now() + 10000).toISOString();
+  f.order.observedAt = new Date(+f.now() + 11000).toISOString();
+  await reconcilePurchase({ shopId: f.shopId, installationGeneration: '1', orderId: f.order.orderId }, f.ports);
+  const changed = await f.http(result.purchaseId).then((r) => r.json());
+  assert.deepEqual(changed.exceptions, ['UNSUPPORTED_ORDER_EDIT']);
+  assert.deepEqual(required(await f.core.purchases.get(scope, result.purchaseId)).bindings, recorded);
 });
 
 test('HTTP projection never restores original artwork when an expired replacement is masked before cleanup', {

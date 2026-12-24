@@ -14,7 +14,8 @@ const line = z.strictObject({
   variantTitle: z.string().min(1).max(512).nullable().optional(),
   productId: id,
   variantId: id,
-  quantity: z.number().int().positive(),
+  /** As ordered. Of an edited order (`orderEditedAt`) what Shopify counts now, so 0 when it was removed. */
+  quantity: z.number().int().nonnegative(),
   /** How many of `quantity` refunds or removals took off the order again; absent for none. */
   refundedQuantity: z.number().int().positive().optional(),
   unitPriceMinor: minor,
@@ -42,7 +43,7 @@ export const PurchaseGroupSchema = z.strictObject({
     .array(
       z.strictObject({
         variantId: id,
-        quantity: z.number().int().positive(),
+        quantity: z.number().int().nonnegative(),
         refundedQuantity: z.number().int().positive().optional(),
       }),
     )
@@ -160,6 +161,13 @@ export const PurchaseViewSchema = z.strictObject({
   priceDiffers: z.literal(true).optional(),
   /** The design was already deleted when the order was matched to it, so this order never had one. */
   recordedWithoutDesign: z.literal(true).optional(),
+  /**
+   * When staff last edited the order in Shopify; its quantities are then Shopify's current ones. null when it was edited
+   * but those could not be read: the quantities are then outdated and not to be shown.
+   */
+  orderEditedAt: date.nullable().optional(),
+  /** Shopify did not confirm what is left to make, so there is no production sheet. The order detail read only. */
+  quantitiesUnread: z.literal(true).optional(),
   /** Not matched to its design yet, but the next automatic read still can; it has no lines or designs until then. */
   beingMatched: z.literal(true).optional(),
   /** The shop's IANA time zone, on the order detail read only; times show in it (UTC when absent). */

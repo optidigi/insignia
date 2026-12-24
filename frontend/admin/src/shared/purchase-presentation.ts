@@ -44,6 +44,10 @@ export function artworkDeletionWarning(expiresAt: string, now: number): 'warning
   if (!(left > 0) || left > 30 * DAY_MS) return null;
   return left <= 7 * DAY_MS ? 'critical' : 'warning';
 }
+/** The day staff edited the order, in the shop's time zone (UTC when unknown). */
+export function formatOrderEditedDate(locale: string, value: string, timeZone: string | undefined): string {
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: timeZone ?? 'UTC' }).format(new Date(value));
+}
 /**
  * An order-related time in the shop's time zone, labelled with that zone (e.g. "16 Nov 2026, 16:46 EST").
  * Without a known shop zone it falls back to UTC, labelled by `utcLabel`. The Orders list and the order

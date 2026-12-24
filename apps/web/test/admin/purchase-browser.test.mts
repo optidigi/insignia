@@ -1166,6 +1166,68 @@ test('refunded items are marked and left out of what is still to make, on the or
   assert.ok(!archive.includes('PENDING'));
 });
 
+test('an edited order asks for a new sheet with Shopify’s counts; without them it shows no number and makes no sheet', {
+  timeout: 30000,
+}, async (t) => {
+  const { page, base, orders } = await openExports(t, 1);
+  const order = required(orders[0]);
+  const count = (quantity: number) => {
+    order.lines = order.lines.map((line) => ({ ...line, quantity }));
+    for (const group of order.groups) group.variants = group.variants.map((variant) => ({ ...variant, quantity }));
+  };
+  count(6);
+  Object.assign(order, { financialStatus: 'PAID', orderEditedAt: '2026-10-21T10:00:00.000Z' });
+  await page.addInitScript(() => {
+    const drawn: string[] = [];
+    Object.assign(window, { drawn });
+    const fillText = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (...args) {
+      drawn.push(args[0]);
+      fillText.apply(this, args);
+    };
+  });
+  await page.goto(`${base}/admin/orders/${id}`);
+  const banner = page.locator('s-banner[heading="Order edited Oct 21, 2026"]');
+  await banner.getByText('Print a new production sheet.', { exact: true }).waitFor();
+  assert.equal(await page.locator('s-banner[heading="Order needs review"]').count(), 0);
+  await page.getByText(/× 6/).first().waitFor();
+
+  const sheet = page.locator('s-modal[heading="Production sheet"]');
+  const open = () =>
+    exportActions(page)
+      .filter({ hasText: 'Production sheet' })
+      .evaluate((button: HTMLElementTagNameMap['s-button']) =>
+        (document.getElementById(button.commandFor) as HTMLElementTagNameMap['s-modal']).showOverlay(),
+      );
+  await open();
+  await sheet.getByRole('button', { name: 'Download PDF', exact: true }).waitFor();
+  const drawn = await page.evaluate(() => (window as unknown as { drawn: string[] }).drawn);
+  const pages = drawn.filter((text) => /Page \d/.test(text)).length;
+  assert.ok(pages >= order.groups.length);
+  assert.equal(drawn.filter((text) => text === 'Order edited Oct 21, 2026').length, pages, 'on every page');
+  await page.keyboard.press('Escape');
+
+  count(10);
+  Object.assign(order, { orderEditedAt: null, quantitiesUnread: true });
+  await page.reload();
+  const unread = page.locator('s-banner[heading="Couldn’t read this order from Shopify"]');
+  await unread.getByRole('button', { name: 'Try again', exact: true }).waitFor();
+  assert.doesNotMatch(await page.locator('s-page').innerText(), /× ?10|\b\d+ items/);
+  await open();
+  await sheet.getByText('Couldn’t read this order from Shopify. Try again.', { exact: true }).waitFor();
+  assert.equal(await sheet.getByRole('button', { name: 'Download PDF', exact: true }).count(), 0);
+  assert.doesNotMatch(await sheet.innerText(), /\b\d+ items/);
+  await page.keyboard.press('Escape');
+
+  count(5);
+  order.orderEditedAt = '2026-10-23T10:00:00.000Z';
+  delete order.quantitiesUnread;
+  await unread.getByRole('button', { name: 'Try again', exact: true }).click();
+  await page.locator('s-banner[heading="Order edited Oct 23, 2026"]').waitFor();
+  assert.equal(await unread.count(), 0);
+  await page.getByText(/× 5/).first().waitFor();
+});
+
 /** Every page of the sheet's PDF is one picture. */
 const pdfPages = (pdf: Buffer) => pdf.toString('latin1').match(/\/Subtype \/Image/g)?.length;
 /** Orders ready to export, over storage whose links end as in production: logos after five minutes, photos after one. */

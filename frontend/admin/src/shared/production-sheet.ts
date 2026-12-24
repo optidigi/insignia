@@ -1,5 +1,6 @@
 import type { PurchaseGroup, PurchaseView } from '@insignia/contracts';
 import { type AdminMessage, adminMessage, createAdminTranslator } from '@insignia/ui-localization/admin';
+import { formatOrderEditedDate } from './purchase-presentation.ts';
 import { nothingToMake, refundsSettled } from './purchase-remaining.ts';
 
 const english = createAdminTranslator('en');
@@ -15,6 +16,7 @@ export type ProductionSheetErrorCode =
   | 'orderDetailsUnverified'
   | 'designDetailsExpired'
   | 'quantitiesUnverified'
+  | 'quantitiesUnread'
   | 'budgetInvalid'
   | 'geometryMissing'
   | 'placementDetailsMissing'
@@ -120,6 +122,12 @@ export function assertProductionSheetAvailable(purchase: PurchaseView, now = Dat
       'orderDetailsUnverified',
       adminMessage('exports:productionSheet.errors.orderDetailsUnverified'),
     );
+  if (purchase.quantitiesUnread)
+    throw new ProductionSheetError(
+      'quantitiesUnread',
+      adminMessage('exports:productionSheet.errors.quantitiesUnread'),
+      { retryable: true },
+    );
   if (purchase.groups.some((group) => Date.parse(group.payloadExpiresAt) <= now))
     throw new ProductionSheetError(
       'designDetailsExpired',
@@ -160,6 +168,7 @@ export function productionArtworkAvailable(
 
 type ProductionWarningCode =
   | 'orderCancelled'
+  | 'orderEdited'
   | 'paymentReview'
   | 'testOrder'
   | 'testStatusUnknown'
@@ -176,11 +185,34 @@ export interface ProductionWarning {
 
 /** Warnings carry stable reason codes; presentation never inspects translated English. A sheet says per design what
  * is left to make; an `archive` holds every design's files without counts, so there a design with nothing left keeps
- * the payment warning. */
-export function productionOrderWarnings(purchase: PurchaseView, archive = false): ProductionWarning[] {
-  const refundsClear =
-    refundsSettled(purchase) && !(archive && purchase.groups.some((group) => nothingToMake(group.variants)));
+ * the payment warning. An edited order's counts are Shopify's own, so its refunds are not compared with them; but once
+ * money went back its status no longer shows whether more is due, so only `PAID` clears it. */
+export function productionOrderWarnings(
+  purchase: PurchaseView,
+  archive = false,
+  formatLocale = 'en',
+): ProductionWarning[] {
+  const removedInArchive = archive && purchase.groups.some((group) => nothingToMake(group.variants));
+  const paid = purchase.orderEditedAt
+    ? purchase.financialStatus === 'PAID' &&
+      purchase.refunds.every((refund) => refund.amountMinor === '0') &&
+      !removedInArchive
+    : purchase.refunds.length > 0
+      ? !!purchase.firstPaidAt && refundsSettled(purchase) && !removedInArchive
+      : purchase.financialStatus === 'PAID';
   return [
+    ...(purchase.orderEditedAt
+      ? [
+          {
+            code: 'orderEdited',
+            tone: 'informational',
+            message: adminMessage('exports:productionSheet.warnings.orderEdited', {
+              date: formatOrderEditedDate(formatLocale, purchase.orderEditedAt, purchase.timeZone),
+            }),
+            archiveMessage: null,
+          } satisfies ProductionWarning,
+        ]
+      : []),
     ...(purchase.cancelledAt
       ? [
           {
@@ -191,7 +223,7 @@ export function productionOrderWarnings(purchase: PurchaseView, archive = false)
           } satisfies ProductionWarning,
         ]
       : []),
-    ...(!(purchase.refunds.length > 0 ? purchase.firstPaidAt && refundsClear : purchase.financialStatus === 'PAID')
+    ...(!paid
       ? [
           {
             code: 'paymentReview',

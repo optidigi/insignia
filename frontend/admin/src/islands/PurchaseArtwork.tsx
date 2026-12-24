@@ -27,8 +27,8 @@ import { artworkStatus, needsReview } from '../shared/artwork-status';
 import { ordersReturnPath } from '../shared/orders-return-path';
 import { startOriginalArtworkDownload } from '../shared/original-artwork-download';
 import { paymentStatusLabel } from '../shared/payment-status-label.ts';
-import { artworkDeletionWarning, formatShopDateTime } from '../shared/purchase-presentation.ts';
-import { nothingToMake } from '../shared/purchase-remaining.ts';
+import { artworkDeletionWarning, formatOrderEditedDate, formatShopDateTime } from '../shared/purchase-presentation.ts';
+import { nothingToMake, quantitiesOutdated } from '../shared/purchase-remaining.ts';
 import { localizedPurchaseMoney } from '../shared/purchase-view';
 import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
 import { scrollInPage } from '../shared/scroll-in-page.ts';
@@ -790,6 +790,23 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                   <s-paragraph>{t('orders:purchaseArtwork.warnings.orderReviewBody')}</s-paragraph>
                 </s-banner>
               )}
+              {purchase.orderEditedAt && !purchase.cancelledAt && !artworkUnavailable && (
+                <s-banner
+                  tone="info"
+                  heading={t('orders:purchaseArtwork.warnings.orderEditedHeading', {
+                    date: formatOrderEditedDate(formatLocale, purchase.orderEditedAt, shopTimeZone),
+                  })}
+                >
+                  <s-paragraph>{t('orders:purchaseArtwork.warnings.orderEditedBody')}</s-paragraph>
+                </s-banner>
+              )}
+              {quantitiesOutdated(purchase) && !artworkUnavailable && (
+                <s-banner tone="warning" heading={t('orders:purchaseArtwork.warnings.orderUnreadHeading')}>
+                  <s-button slot="secondary-actions" disabled={busy} onClick={() => void load()}>
+                    {t('orders:purchaseArtwork.actions.tryAgain')}
+                  </s-button>
+                </s-banner>
+              )}
               {purchase.priceDiffers && (
                 <s-banner tone="warning">{t('orders:purchaseArtwork.warnings.priceDiffers')}</s-banner>
               )}
@@ -916,7 +933,11 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                                             })
                                           : title}
                                       </s-heading>
-                                      <PurchaseVariants group={group} lines={purchase.lines} />
+                                      <PurchaseVariants
+                                        group={group}
+                                        lines={purchase.lines}
+                                        outdated={quantitiesOutdated(purchase)}
+                                      />
                                       {nothingToMake(group.variants) && (
                                         <s-stack direction="inline">
                                           <s-badge tone="warning">{t('orders:items.nothingToMake')}</s-badge>

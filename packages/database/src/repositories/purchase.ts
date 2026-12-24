@@ -2,8 +2,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   ACCEPTED_SHOPIFY_API_VERSIONS,
   type AcceptedQuote,
+  currentQuantities,
   type HistoricalPurchaseOffer,
   isOrdinaryOrder,
+  ORDER_EDITED,
   orderCarriesBinding,
   orderedGroups,
   type PurchaseBinding,
@@ -137,6 +139,8 @@ export type PurchaseRecord = {
     financialStatus: string;
     cancelledAt: string | null;
     exception: string | null;
+    /** What each recorded line counts now, by order line ID; only on `ORDER_EDITED`. */
+    currentQuantities?: Record<string, number>;
   }[];
   firstPaidAt: string | null;
   refunds: PurchaseObservation['order']['refunds'];
@@ -430,7 +434,8 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       financial_status: string;
       cancelled_at: Date | null;
       exception: string | null;
-    }>`SELECT ${options?.latestObservationOnly ? sql`DISTINCT ON (o.purchase_id)` : sql``} o.purchase_id::text,source_updated_at,observed_at,financial_status,cancelled_at,exception FROM purchase_observations o WHERE o.purchase_id=ANY(${purchaseIds}::uuid[]) ORDER BY o.purchase_id,source_updated_at DESC,observed_at DESC,observation_id DESC`.execute(
+      current_quantities: Record<string, number> | null;
+    }>`SELECT ${options?.latestObservationOnly ? sql`DISTINCT ON (o.purchase_id)` : sql``} o.purchase_id::text,source_updated_at,observed_at,financial_status,cancelled_at,exception,current_quantities FROM purchase_observations o WHERE o.purchase_id=ANY(${purchaseIds}::uuid[]) ORDER BY o.purchase_id,source_updated_at DESC,observed_at DESC,observation_id DESC`.execute(
       executor,
     );
     const paid = await sql<{
@@ -475,6 +480,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
           financialStatus: o.financial_status,
           cancelledAt: o.cancelled_at?.toISOString() ?? null,
           exception: o.exception && RETIRED_PAYMENT_EXCEPTIONS.includes(o.exception) ? null : o.exception,
+          ...(o.current_quantities && { currentQuantities: o.current_quantities }),
         })),
         firstPaidAt: paidById.get(id)?.toISOString() ?? null,
         refunds: (refundsById.get(id) ?? []).map((r) => ({
@@ -708,7 +714,8 @@ export function createPurchaseRepository(db: Kysely<Database>) {
               )
             ).rows
           : [];
-        if (!existing.length) {
+        // The recorded lines are the order as it was bought, so an edited order gets none.
+        if (!existing.length && !order.edited) {
           for (const binding of input.bindings) {
             const quote = (
               await sql<{
@@ -757,25 +764,23 @@ export function createPurchaseRepository(db: Kysely<Database>) {
             );
           }
         }
-        const { exception, firstPaidAt } = purchaseOutcome(
-          input,
-          previous
-            ? {
-                installationGeneration: originalGeneration,
-                currency: previous.currency,
-                originalTotalMinor: previous.original_total_minor,
-                isTest: previous.is_test,
-                authorizationSetIds: existing.map((binding) => binding.set_id),
-                lines: lines.map((line) => ({
-                  orderLineId: line.line_id,
-                  lineIndex: line.line_index,
-                  variantId: line.variant_id,
-                  quantity: line.quantity,
-                  unitPriceMinor: line.unit_price_minor,
-                })),
-              }
-            : null,
-        );
+        const recorded = previous
+          ? {
+              installationGeneration: originalGeneration,
+              currency: previous.currency,
+              originalTotalMinor: previous.original_total_minor,
+              isTest: previous.is_test,
+              authorizationSetIds: existing.map((binding) => binding.set_id),
+              lines: lines.map((line) => ({
+                orderLineId: line.line_id,
+                lineIndex: line.line_index,
+                variantId: line.variant_id,
+                quantity: line.quantity,
+                unitPriceMinor: line.unit_price_minor,
+              })),
+            }
+          : null;
+        const { exception, firstPaidAt } = purchaseOutcome(input, recorded);
         // Already read as PAID with nothing else wrong, yet no paid time saved: that was before this status decided.
         // Saving a time now would email the customer about missing artwork long after the payment.
         const paidBefore =
@@ -786,13 +791,15 @@ export function createPurchaseRepository(db: Kysely<Database>) {
               tx,
             )
           ).rows.length > 0;
+        const quantities =
+          exception === ORDER_EDITED ? JSON.stringify(currentQuantities(order, recorded?.lines ?? [])) : null;
         const { observedAt: _observedAt, ...source } = order;
         const digest = sha256CanonicalJson({
           ...source,
           lines: source.lines.map(({ attributes: _attributes, ...line }) => line),
           exception,
         });
-        await sql`INSERT INTO purchase_observations VALUES(${randomUUID()}::uuid,${order.shopId},${originalGeneration}::bigint,${purchaseId}::uuid,${new Date(order.updatedAt)},${new Date(order.observedAt)},${digest},${order.financialStatus},${order.cancelledAt ? new Date(order.cancelledAt) : null},${exception}) ON CONFLICT(purchase_id,digest) DO NOTHING`.execute(
+        await sql`INSERT INTO purchase_observations VALUES(${randomUUID()}::uuid,${order.shopId},${originalGeneration}::bigint,${purchaseId}::uuid,${new Date(order.updatedAt)},${new Date(order.observedAt)},${digest},${order.financialStatus},${order.cancelledAt ? new Date(order.cancelledAt) : null},${exception},${quantities}::jsonb) ON CONFLICT(purchase_id,digest) DO NOTHING`.execute(
           tx,
         );
         if (firstPaidAt && !paidBefore)
