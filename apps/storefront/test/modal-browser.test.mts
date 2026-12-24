@@ -165,6 +165,10 @@ test('a failed start offers another try first, and loading again fills the windo
   const retry = screen.getByRole('button', { name: 'Try again', exact: true });
   assert.equal(await retry.getAttribute('class'), 'primary-button');
   assert.equal(await retry.evaluate((element) => element.matches(':focus')), true);
+  // A slow answer that names the product after the message.
+  await page.evaluate(() => window.modal.setTitle('Classic Tee'));
+  await screen.getByRole('heading', { name: 'Customization couldn’t load', exact: true }).waitFor({ timeout: 1000 });
+  assert.equal(await screen.getAttribute('aria-label'), 'Customization couldn’t load');
   await page.keyboard.press('Enter');
   await page.getByRole('status').waitFor();
   assert.equal(await screen.count(), 1);
@@ -174,7 +178,7 @@ test('a failed start offers another try first, and loading again fills the windo
 declare global {
   interface Window {
     openModal(locale?: string, onRetry?: () => void): void;
-    modal: { destroy(): void; failed(error?: unknown): void };
+    modal: { destroy(): void; failed(error?: unknown): void; setTitle(title: string): void };
     cancelled?: boolean;
   }
 }

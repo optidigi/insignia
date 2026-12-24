@@ -66,7 +66,8 @@ export function createDesignerModal(input: {
   let cancel = input.onCancel;
   let settled: (() => void) | undefined;
   const dialog = document.createElement('dialog');
-  dialog.setAttribute('aria-label', input.title ?? t('customer:startup.loading'));
+  let name = input.title ?? t('customer:startup.loading');
+  dialog.setAttribute('aria-label', name);
   dialog.style.cssText =
     'position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:0;background:Canvas;color:CanvasText;overflow:hidden;';
   const loading = document.createElement('div');
@@ -87,7 +88,7 @@ export function createDesignerModal(input: {
   const header = document.createElement('header');
   header.className = 'designer-loading-header';
   const heading = document.createElement('h1');
-  heading.textContent = input.title ?? t('customer:startup.loading');
+  heading.textContent = name;
   header.append(heading);
   const message = document.createElement('p');
   message.setAttribute('role', 'status');
@@ -174,6 +175,9 @@ export function createDesignerModal(input: {
       settled = handler;
     },
     setTitle(title: string) {
+      name = title;
+      // The box keeps its own title when the product's answer comes later.
+      if (header.hidden) return;
       heading.textContent = title;
       dialog.setAttribute('aria-label', title);
     },
@@ -183,6 +187,7 @@ export function createDesignerModal(input: {
       settled?.();
       loading.hidden = true;
       loading.style.display = 'none';
+      dialog.setAttribute('aria-label', name);
       dialog.style.background = 'Canvas';
     },
     /** Shows why customizing is impossible, or another try when `error` doesn't say. */
