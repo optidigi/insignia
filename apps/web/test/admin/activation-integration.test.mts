@@ -447,8 +447,9 @@ for (const ending of [
         const view = async () => required((await configs.read(actor, `gid://shopify/Product/${productId}`)).config);
         const effective = () => core.acceptedQuotes.getEffective(shopId, productId);
         const policy = () => String(cells.get('policy').value).split(':')[2];
-        const freeProduct = () => core.preferences.readFreeProduct(shopId, '1');
-        await core.transactions.run((tx) => core.preferences.chooseFreeProduct(tx, shopId, '1', productId));
+        const scope = { shopId, installationGeneration: '1' };
+        const included = async () => (await core.includedProducts.read(scope, 1)).productIds;
+        await core.transactions.run((tx) => core.includedProducts.take(tx, scope, 1, productId));
         assert.equal(policy(), 'required');
         assert.ok(await effective());
         // A newer draft is saved, the plan ended and the shop's currency changed: none of them holds a take-off back.
@@ -549,7 +550,7 @@ for (const ending of [
         assert.equal(off.publication.takingOff, undefined);
         assert.equal(off.draftVersion, '2');
         assert.equal(required(MerchantDraftSchema.parse(off.draft).labels?.placements).front, 'Newer name');
-        assert.equal(await freeProduct(), productId, 'Only the store owner chooses another free product');
+        assert.deepEqual(await included(), [], 'Its place is free as soon as the take-off is done');
         assert.equal(await effective(), null);
         assert.equal(await core.configs.hasPublished(shopId), false);
         assert.deepEqual(await core.configs.getValidatedPublishedRevision(shopId, revisionId), original);

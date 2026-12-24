@@ -194,6 +194,13 @@ function ensureBrowser() {
   startup ??= startBrowser();
   return startup;
 }
+/** A plan that includes these products only (#1332). */
+const includes = (...productIds: string[]): BillingView['includedProducts'] => ({
+  published: productIds.length + 1,
+  canChoose: true,
+  current: { places: productIds.length, productIds, outside: 1, chosen: true, deleted: false },
+  next: null,
+});
 async function startBrowser() {
   polaris = await readFile(
     new URL('../../../../../frontend/admin/examples/fixtures/polaris-2.0.snapshot', import.meta.url),
@@ -267,19 +274,19 @@ type Mutation = { method: string; body: string; key: string | null; authority: s
 type Scenario = {
   initialDraft?: MerchantDraft;
   absent?: boolean;
+  /** Shopify's photos of the product, instead of the shared `product_…` one. */
+  images?: ConfigView['product']['images'];
   readOnly?: boolean;
   shopifyModal?: boolean;
   deferShopifyModalDismiss?: boolean;
+  /** The first save arrives, but neither its answer nor that of its automatic repeat does. */
   loseSaveReply?: boolean;
   holdSave?: boolean;
   publicationPending?: boolean;
   /** Serve the page with monthly billing on and answer `/api/admin/billing` with these plan features. */
-  billing?: Pick<BillingView, 'productionTools' | 'logoLater'> &
-    Pick<Partial<BillingView>, 'freeProductId' | 'freeProductDeleted'>;
+  billing?: Pick<BillingView, 'productionTools' | 'logoLater' | 'includedProducts'>;
   /** The editor read names a new store's Function wait (spec §6.2). */
   storePreparingUntil?: string;
-  /** The current Free choice each Billing read answers, when it changes during the test. */
-  freeProductId?: () => string | null;
 };
 async function fixture(t: TestContext, scenario: Scenario = {}) {
   await ensureBrowser();
@@ -399,7 +406,7 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
   let published: SelectedProductSetup | null = null;
   const mutations: Mutation[] = [];
   const reconciliations: Mutation[] = [];
-  let lost = false;
+  let lost = 0;
   let releaseSave: (() => void) | undefined;
   let announceSave: (() => void) | undefined;
   const saveReceived = new Promise<void>((resolve) => {
@@ -408,6 +415,7 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
   let storePreparingUntil = scenario.storePreparingUntil;
   function view() {
     const read = selectedConfigView(currentDraft, version, exists, state, published);
+    if (scenario.images) read.product = { ...read.product, images: scenario.images };
     return storePreparingUntil ? { ...read, storePreparingUntil } : read;
   }
   await page.route('**/*', async (route) => {
@@ -436,11 +444,7 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
     if (url.pathname === '/api/admin/methods') return route.fulfill({ json: catalog });
     if (url.pathname === '/api/admin/billing' && scenario.billing)
       return route.fulfill({
-        json: {
-          ...billingView,
-          ...scenario.billing,
-          ...(scenario.freeProductId ? { freeProductId: scenario.freeProductId() } : {}),
-        },
+        json: { ...billingView, ...scenario.billing },
       });
     if (url.pathname !== '/api/admin/products/111/config')
       return route.fulfill({ status: 404, json: { error: 'No synthetic endpoint' } });
@@ -506,8 +510,8 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
         });
       currentDraft = next;
       version = '2';
-      if (scenario.loseSaveReply && !lost) {
-        lost = true;
+      if (scenario.loseSaveReply && lost < 2) {
+        lost++;
         return route.abort('failed');
       }
       return route.fulfill({ json: { kind: 'saved', draftVersion: version } });
@@ -610,6 +614,10 @@ function assertRetiredBeforeNavigation(events: [string, string][], saveBarId: st
   );
   assert.equal(events.filter(([kind]) => kind === 'leave-prompt').length, 0, `No leave prompt: ${trace}`);
 }
+/** The banner of a save that got no answer, also not when it was sent again; the merchant goes on editing. */
+const unsettledText =
+  'Your changes couldn’t be saved. They’re still on this page. Check your connection, then save again.';
+const unsettledSave = (page: Page) => page.locator('s-banner').filter({ hasText: unsettledText });
 async function storedIntent(page: Page) {
   return page.evaluate(() =>
     sessionStorage.getItem(
@@ -703,6 +711,43 @@ async function routeMethodLibrary(page: Page, initial: VersionedMethodConfigurat
   return { posts, methods: () => methods };
 }
 
+type PickedProduct = { id: string; title: string; images?: { originalSrc: string }[] };
+type PickerDouble = {
+  pickerCalls: { options: Record<string, unknown>; scrims: number; dialogs: number }[];
+  answerPicker(selection?: PickedProduct[] | 'fails'): void;
+};
+
+/**
+ * A test double for App Bridge's resource picker: it shows nothing, records each call with what was still open then,
+ * and waits for `answer`. Install it before the page opens.
+ */
+async function pickerDouble(page: Page) {
+  await page.addInitScript(() => {
+    const host = window as unknown as PickerDouble & { shopify: { resourcePicker?: unknown } };
+    host.pickerCalls = [];
+    host.shopify.resourcePicker = (options: Record<string, unknown>) => {
+      host.pickerCalls.push({
+        options,
+        scrims: document.querySelectorAll('[data-shopify-host-modal-scrim]').length,
+        dialogs: [...document.querySelectorAll('s-modal')].filter((modal) => modal.checkVisibility()).length,
+      });
+      return new Promise((resolve, reject) => {
+        host.answerPicker = (selection) =>
+          selection === 'fails' ? reject(new Error('Synthetic picker failure')) : resolve(selection);
+      });
+    };
+  });
+  const calls = () => page.evaluate(() => (window as unknown as PickerDouble).pickerCalls);
+  return {
+    calls,
+    /** Answers the nth time the picker was opened: undefined cancels. */
+    async answer(nth: number, selection?: PickedProduct[] | 'fails') {
+      await page.waitForFunction((count) => (window as unknown as PickerDouble).pickerCalls.length === count, nth);
+      await page.evaluate((value) => (window as unknown as PickerDouble).answerPicker(value), selection);
+    },
+  };
+}
+
 export {
   artifacts,
   assertRetiredBeforeNavigation,
@@ -714,7 +759,9 @@ export {
   fixture,
   hostSave,
   imageUrl,
+  includes,
   methodId,
+  pickerDouble,
   polarisUrl,
   preferences,
   product,
@@ -723,5 +770,6 @@ export {
   selectedConfigView,
   setup,
   storedIntent,
+  unsettledSave,
   watchLeavePrompts,
 };

@@ -19,6 +19,7 @@ import {
   resolvePrintCenter,
 } from './position-geometry';
 import { priceFormatter } from './price-format';
+import { printedSizeText } from './printed-size';
 import './inline-positioning.css';
 
 interface SharedProps {
@@ -455,7 +456,7 @@ export function InlinePositionControls({
   onUndo,
   priceForSize,
 }: InlinePositionControlsProps) {
-  const { t, moneyLocale } = useLocale();
+  const { t, formatLocale, moneyLocale } = useLocale();
   const hintId = useId();
   const area = position.movementArea;
   const {
@@ -473,6 +474,7 @@ export function InlinePositionControls({
     area && imageReady && constraintsReady && !constraintMessage && artwork.width > 0 && artwork.height > 0,
   );
   const [announcement, setAnnouncement] = useState<PositioningAnnouncement | null>(null);
+  const printedSize = selectedSizeIsValid ? printedSizeText(position, print.size, artwork, { t, formatLocale }) : '';
   const [sizeNotice, setSizeNotice] = useState<PositioningAnnouncement | null>(null);
 
   function sizeLabel(sizeIndex: number): string {
@@ -550,7 +552,10 @@ export function InlinePositionControls({
       aria-describedby={hintId}
     >
       <fieldset className="inline-position-controls__sizes width-options" disabled={!canEdit || !validSizes.length}>
-        <legend>{t('customer:positioning.decorationSize')}</legend>
+        <legend>
+          {t('customer:positioning.decorationSize')}
+          {printedSize && validSizes.length <= 6 && <span className="printed-size">{printedSize}</span>}
+        </legend>
         {constraintMessage && validSizes.length > 0 && (
           <p className="inline-position-controls__message" role="status">
             {constraintMessage}
@@ -570,6 +575,7 @@ export function InlinePositionControls({
                 </option>
               ))}
             </select>
+            {printedSize && <span className="printed-size-note">{printedSize}</span>}
           </label>
         ) : validSizes.length > 0 ? (
           <fieldset

@@ -1,4 +1,5 @@
 /** Application policy for an observed, versioned subscription projection. Provider prices are not policy. */
+import { MAX_INCLUDED_PRODUCTS } from '@insignia/contracts';
 import type { ProviderTenantScopePort } from '../shopify/provider-scope.js';
 export type ProviderSubscriptionSnapshot = {
   schemaVersion: 'm4-active-subscription-v1';
@@ -53,6 +54,11 @@ export type PlanFeaturePolicy = {
   planHandle: string;
   policyId: string;
   features: readonly string[];
+  /** How many customizable products the plan includes (#1332). Left out: no limit. */
+  includedProducts?: number;
+  /** What Billing calls the plan, and its monthly price in USD, such as "49.99". */
+  name?: string;
+  monthlyAmount?: string;
 };
 export type EntitlementPolicyConfig = {
   policyVersion: string;
@@ -65,6 +71,8 @@ export type EntitlementProjection = {
   recognizedPolicyId: string | null;
   trial: boolean;
   features: string[];
+  /** How many customizable products a recognized plan includes; null: no limit. It grants nothing by itself. */
+  includedProducts: number | null;
   includedUsage: number | null;
   observedUsageQuantity: string | null;
   billableUsageAllowed: boolean;
@@ -75,6 +83,13 @@ export type EntitlementProjection = {
   observedAt: string | null;
   sourceApiVersion: string | null;
 };
+
+/** The plan's number of customizable products; null: no limit. A policy from before `includedProducts` says one product
+ * with `m5.one-product`. That feature stays on Free as long as an older server, which reads its absence as "no limit",
+ * may run again. */
+export function planIncludedProducts(plan: Pick<PlanFeaturePolicy, 'features' | 'includedProducts'>): number | null {
+  return plan.includedProducts ?? (plan.features.includes('m5.one-product') ? 1 : null);
+}
 
 export function validEntitlementPolicy(config: EntitlementPolicyConfig): boolean {
   if (
@@ -100,6 +115,20 @@ export function validEntitlementPolicy(config: EntitlementPolicyConfig): boolean
     // A plan applies to every shop subscribed to its handle; the read is already bound to the requesting shop.
     if (plan.billing !== 'recurring-only' || 'usageHandle' in plan || 'includedUsage' in plan || 'shopId' in plan)
       return false;
+    if (
+      plan.includedProducts !== undefined &&
+      (!Number.isSafeInteger(plan.includedProducts) ||
+        plan.includedProducts < 1 ||
+        plan.includedProducts > MAX_INCLUDED_PRODUCTS ||
+        (plan.features.includes('m5.one-product') && plan.includedProducts !== 1))
+    )
+      return false;
+    if (plan.name !== undefined && (typeof plan.name !== 'string' || !/^\S.{0,59}$/.test(plan.name))) return false;
+    if (
+      plan.monthlyAmount !== undefined &&
+      (typeof plan.monthlyAmount !== 'string' || !/^(?:0|[1-9][0-9]{0,5})\.[0-9]{2}$/.test(plan.monthlyAmount))
+    )
+      return false;
     if (handles.has(plan.planHandle) || ids.has(plan.policyId)) return false;
     handles.add(plan.planHandle);
     ids.add(plan.policyId);
@@ -110,7 +139,15 @@ export function validEntitlementPolicy(config: EntitlementPolicyConfig): boolean
 export function projectEntitlement(
   snapshot: ProviderSubscriptionSnapshot | null,
   config: EntitlementPolicyConfig,
-  context: { appId: string; shopId: string; tenantShopId: string; installationGeneration: string; now: Date },
+  context: {
+    appId: string;
+    shopId: string;
+    tenantShopId: string;
+    installationGeneration: string;
+    now: Date;
+    /** #1305: a shopper check may accept an older answer than the policy's maxAgeMs; the paid period still counts. */
+    maxAgeMs?: number;
+  },
 ): EntitlementProjection {
   if (!validEntitlementPolicy(config)) throw new Error('Invalid entitlement policy configuration');
   if (
@@ -127,7 +164,7 @@ export function projectEntitlement(
       ? 'missing'
       : Number.isFinite(age) &&
           age >= 0 &&
-          age <= config.maxAgeMs &&
+          age <= (context.maxAgeMs ?? config.maxAgeMs) &&
           snapshot.schemaVersion === 'm4-active-subscription-v1' &&
           // Partner API snapshots stay on 2026-07 while Admin requests use 2026-10 (spec §6.10).
           snapshot.sourceApiVersion === '2026-07' &&
@@ -144,6 +181,7 @@ export function projectEntitlement(
     recognizedPolicyId: null,
     trial: false,
     features: [],
+    includedProducts: null,
     includedUsage: null,
     observedUsageQuantity: null,
     billableUsageAllowed: false,
@@ -195,6 +233,7 @@ export function projectEntitlement(
     recognizedPolicyId: plan.policyId,
     trial,
     features: [...plan.features],
+    includedProducts: planIncludedProducts(plan),
     includedUsage: null,
     observedUsageQuantity: null,
     billableUsageAllowed: false,

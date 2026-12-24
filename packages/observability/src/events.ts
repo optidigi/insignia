@@ -41,6 +41,9 @@ export const RUNTIME_EVENTS = [
    * answer (the storefront treats them as unknown). Names the error class, own-code site and the two counts only;
    * never the shop or product ids. When every product fails the request fails instead (buyer_request_failed). */
   'buyer_eligibility_products_failed',
+  /** Warn (#1305): Shopify gave no answer about a shop's subscription, so a shopper check used the last good one. Names
+   * the internal shop id and installation generation only. */
+  'buyer_last_subscription_used',
   'customer_artwork_notification',
   'worker_started',
   'worker_stopped',
@@ -88,9 +91,12 @@ export const RUNTIME_EVENTS = [
   /** Info (#945): the presence sweep marked setups whose Shopify product was deleted; names the internal shop id,
    * installation generation and how many were marked only. */
   'product_presence',
-  /** Info: fields an earlier installation left were removed from products; names the internal shop id, installation
-   * generation and how many products only. */
+  /** Info: fields an earlier installation left, or Shopify copied to a duplicate, were removed from products; names the
+   * internal shop id, installation generation and how many products only. */
   'leftover_product_fields',
+  /** Warn: products with finished Insignia fields but no record of a publication, left alone because the fields are too
+   * new for a duplicate: a restored database, or Shopify dates a duplicate's fields later than expected. Same details. */
+  'unrecorded_product_fields',
   /** Warn: a publish could not be prepared (Functions, release verification or signing); names the step only. */
   'publication_preparation_stopped',
   /** A new store's checkout Functions on the way to blockOnFailure (spec §6.2); names the stage only. */

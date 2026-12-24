@@ -98,6 +98,7 @@ export const ADMIN_FAILURE_ROUTES = [
   'readiness',
   'billing',
   'setup-status',
+  'included-products',
   'methods',
   'method',
   'signing',

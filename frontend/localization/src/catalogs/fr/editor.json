@@ -339,7 +339,7 @@
       "ready": "Image du produit chargée.",
       "missing-image": "Image du produit indisponible.",
       "missing-geometry": "Géométrie de l’emplacement indisponible.",
-      "image-error": "Impossible de charger l’image du produit. Vérifiez son URL et réessayez.",
+      "image-error": "Image non chargée. Modifiez l’image ou rechargez la page.",
       "preview-error": "Aperçu du canevas indisponible. Vérifiez l’image du produit et rechargez l’aperçu."
     },
     "drawFeedback": {
@@ -575,14 +575,9 @@
     "unavailableMethod_many": "Technique indisponible {{number}}"
   },
   "placementSetupCopyDialog": {
-    "someProductsCanTReceiveThisSetup": "Certains produits ne peuvent pas recevoir cette configuration",
-    "remove": "Supprimer",
     "loadingProducts": "Chargement des produits",
     "productsCouldNotBeLoaded": "Impossible de charger les produits",
     "tryAgain": "Réessayer",
-    "previousProducts": "Produits précédents",
-    "nextProducts": "Produits suivants",
-    "existingSetupsAreProtected": "Les configurations existantes sont préservées.",
     "previousCopyResults": "Résultats de copie précédents",
     "chooseAtLeastOneDestinationProduct": "Choisissez au moins un produit de destination.",
     "theSourceSetupCouldNotBeVerifiedReopenThisCopyTaskToTryAgain": "Impossible de vérifier la configuration source. Rouvrez cette tâche de copie pour réessayer.",
@@ -602,37 +597,17 @@
       "checkSourceSetup": "Vérifier la configuration source",
       "addViewFirst": "Ajouter d’abord une vue"
     },
-    "search": {
-      "destinationProducts": "Rechercher des produits de destination",
-      "productsPlaceholder": "Rechercher des produits"
-    },
     "selection": {
-      "targetProducts": "Produits de destination",
-      "removeFromSelection": "Retirer {{productName}} de la sélection",
-      "showAll": "Tout afficher",
-      "destinationCount_one": "Vers · {{formattedCount}} produit sélectionné",
-      "destinationCount_other": "Vers · {{formattedCount}} produits sélectionnés",
-      "showSelected_one": "Afficher la sélection ({{formattedCount}})",
-      "showSelected_other": "Afficher la sélection ({{formattedCount}})",
-      "destinationCount_many": "Vers · {{formattedCount}} produits sélectionnés",
-      "showSelected_many": "Afficher la sélection ({{formattedCount}})"
+      "chooseProducts": "Choisir des produits",
+      "changeProducts": "Modifier les produits",
+      "pickerFailed": "Impossible d’ouvrir la liste de produits de Shopify. Réessayez ou rechargez la page."
     },
     "status": {
       "copied": "Copié",
       "failed": "Échec",
       "blocked": "Bloqué",
       "alreadyConfigured": "Déjà configuré",
-      "unavailable": "Indisponible",
-      "setupExists": "Configuration existante",
-      "couldNotVerify": "Impossible de vérifier"
-    },
-    "empty": {
-      "noMatchesFound": "Aucun résultat",
-      "noProductsSelected": "Aucun produit sélectionné",
-      "noOtherProducts": "Aucun autre produit",
-      "tryAnotherSearch": "Essayez une autre recherche.",
-      "showAllProducts": "Affichez tous les produits pour choisir les destinations.",
-      "addProductFirst": "Ajoutez d’abord un produit à votre catalogue."
+      "unavailable": "Indisponible"
     },
     "counts": {
       "product_one": "{{formattedCount}} produit",
@@ -644,26 +619,21 @@
       "placement_one": "{{formattedCount}} emplacement",
       "placement_other": "{{formattedCount}} emplacements",
       "sourceSummary": "{{viewSummary}} · {{placementSummary}}",
-      "pagination": "{{start}}–{{end}} sur {{total}}",
       "product_many": "{{formattedCount}} produits",
       "setup_many": "{{formattedCount}} configurations",
       "view_many": "{{formattedCount}} vues",
       "placement_many": "{{formattedCount}} emplacements"
     },
     "source": {
-      "unavailableProduct": "Produit indisponible",
       "reportTitle": "Depuis · {{sourceTitle}}"
     },
     "results": {
       "copiedTo_one": "Configuration copiée vers {{formattedCount}} produit.",
       "copiedTo_other": "Configuration copiée vers {{formattedCount}} produits.",
       "copiedMessage": "Brouillon copié. Choisissez les images de destination et vérifiez l’alignement.",
-      "sameProduct": "Le produit source est également sélectionné comme destination.",
-      "productUnavailable": "Le produit n’est pas disponible dans ce catalogue.",
+      "sameProduct": "Vous copiez à partir de ce produit.",
       "targetAlreadyConfigured": "Une configuration existe déjà pour ce produit.",
       "targetStateCouldNotBeChecked": "Impossible de vérifier la configuration enregistrée.",
-      "noTargetsCopied": "Aucune destination n’a été copiée, car une autre destination sélectionnée nécessite votre attention.",
-      "retryAfterReview": "Non copié. Réessayez pour ce produit après avoir vérifié les autres résultats.",
       "draftStorageFailed": "Le navigateur n’a pas pu enregistrer ce brouillon. La destination n’a pas changé.",
       "unexpectedCopyFailure": "Impossible de copier le brouillon. Vérifiez le stockage du navigateur et réessayez.",
       "copiedTo_many": "Configuration copiée vers {{formattedCount}} produits."
@@ -671,7 +641,6 @@
     "errors": {
       "invalidSourceValues": "Corrigez les valeurs invalides de cette configuration avant de la copier.",
       "sourceNeedsView": "Ajoutez au moins une vue avant de copier cette configuration.",
-      "reviewTargetList": "Vérifiez la liste des destinations. Aucun brouillon n’a été copié.",
       "copyFailureFallback": "Impossible de copier la configuration.",
       "copyReason_sameProduct": "Le produit source est également sélectionné comme destination.",
       "copyReason_targetHasViews": "Une configuration existe déjà pour ce produit.",
@@ -684,11 +653,20 @@
       "copyReason_idCollision": "Impossible de créer des identifiants de configuration uniques pour la copie."
     },
     "actions": {
-      "back": "Retour",
       "copyTo_one": "Copier vers {{formattedCount}} produit",
       "copyTo_other": "Copier vers {{formattedCount}} produits",
       "reviewCopiedSetup": "Vérifier la configuration de {{productName}}",
       "copyTo_many": "Copier vers {{formattedCount}} produits"
+    },
+    "skipped": {
+      "heading_one": "{{formattedCount}} produit sera ignoré",
+      "heading_other": "{{formattedCount}} produits seront ignorés",
+      "unchecked_one": "{{formattedCount}} produit n’a pas pu être vérifié et ne recevra pas de copie",
+      "unchecked_other": "{{formattedCount}} produits n’ont pas pu être vérifiés et ne recevront pas de copie",
+      "show": "Afficher les produits",
+      "nothingToCopyTo": "Aucun des produits choisis ne peut recevoir de copie.",
+      "heading_many": "{{formattedCount}} produits seront ignorés",
+      "unchecked_many": "{{formattedCount}} produits n’ont pas pu être vérifiés et ne recevront pas de copie"
     }
   },
   "placementSetupCopyReview": {
@@ -794,7 +772,6 @@
     "addSize": "Ajouter une taille",
     "decorationMethods": "Techniques de personnalisation",
     "noDecorationMethodsSelectedChooseAMethodFromYourLibraryToOfferThisPlacement": "Aucune technique de personnalisation sélectionnée. Choisissez-en une dans votre bibliothèque pour proposer cet emplacement.",
-    "chooseAMethodBeforeOfferingThisPlacement": "Choisissez une technique avant de proposer cet emplacement.",
     "customerOptions": "Options client",
     "allowOrdersWithoutArtwork": "Autoriser les commandes sans visuel",
     "removePlacement": "Supprimer l’emplacement",
@@ -821,7 +798,7 @@
     "moreActionsFor": "Autres actions pour {{itemName}}",
     "actionsForItem": "Actions pour {{itemName}}",
     "reorderNamedItem": "Réorganiser {{itemName}}",
-    "estimatedSize": "Taille estimée ≈ {{width}} × {{height}} cm",
+    "estimatedSize": "Taille estimée ≈ {{size}} cm",
     "imageMeasured": "Image mesurée",
     "measurementExplanation": "Vous avez indiqué que la distance entre A et B sur l’image {{imageName}} est de {{distance}} cm.",
     "selectedImage": "sélectionnée",
@@ -857,6 +834,28 @@
       "reviewPlacement": "Vérifier l’emplacement",
       "reviewView": "Vérifier la vue",
       "reviewSetup": "Vérifier la configuration"
+    },
+    "outlineProblems": {
+      "imageMissing": "Image manquante",
+      "methodDeleted": "Technique supprimée",
+      "methodUnavailable": "Technique indisponible",
+      "movementAreaDoesNotFit": "Zone de déplacement inadaptée",
+      "alignmentNotChecked": "Alignement non vérifié",
+      "photosMissing_one": "{{formattedCount}} photo manquante",
+      "photosMissing_many": "{{formattedCount}} photos manquantes",
+      "photosMissing_other": "{{formattedCount}} photos manquantes",
+      "photosToCheck_one": "Vérifier {{formattedCount}} photo",
+      "photosToCheck_many": "Vérifier {{formattedCount}} photos",
+      "photosToCheck_other": "Vérifier {{formattedCount}} photos",
+      "photosToAdd_one": "Ajouter {{formattedCount}} photo",
+      "photosToAdd_many": "Ajouter {{formattedCount}} photos",
+      "photosToAdd_other": "Ajouter {{formattedCount}} photos",
+      "placementsBroken_one": "Problème dans {{formattedCount}} emplacement",
+      "placementsBroken_many": "Problème dans {{formattedCount}} emplacements",
+      "placementsBroken_other": "Problème dans {{formattedCount}} emplacements",
+      "placementsToFinish_one": "Terminer {{formattedCount}} emplacement",
+      "placementsToFinish_many": "Terminer {{formattedCount}} emplacements",
+      "placementsToFinish_other": "Terminer {{formattedCount}} emplacements"
     },
     "unnamedView": "Vue sans nom",
     "unnamedPlacement": "Emplacement sans nom",
@@ -937,7 +936,8 @@
     "viewAccessibilityName": "Vue {{viewName}}",
     "collapseView": "Réduire {{viewName}}",
     "expandView": "Développer {{viewName}}",
-    "approximateDimensions": "≈ {{width}} × {{height}} cm",
+    "approximateDimensions": "≈ {{size}} cm",
+    "realSize": "{{size}} cm",
     "estimatedFullArtworkArea": "Zone totale estimée du visuel {{dimensions}}",
     "showAllPlacementsInView": "Afficher tous les emplacements de {{viewName}}",
     "sampleArtwork": "Visuel d’exemple",
@@ -1070,6 +1070,7 @@
     "realPublishNoCompanyBuyers": "Les clients qui achètent pour une entreprise (Shopify B2B) ne peuvent pas encore le personnaliser ni l’acheter.",
     "realReplacePublishedQuestion": "Remplacer la configuration en ligne par celle-ci ? Une fois en ligne, les clients pourront personnaliser ce produit avec la nouvelle configuration. Les modifications suivantes resteront dans un brouillon jusqu’à leur publication.",
     "realSaveFailed": "Vos modifications n’ont pas pu être confirmées. Réessayez la demande initiale avant d’enregistrer d’autres modifications.",
+    "realSaveUnsettled": "Vos modifications n’ont pas pu être enregistrées. Elles sont toujours sur cette page. Vérifiez votre connexion, puis enregistrez à nouveau.",
     "realSaveFailedNothingToRetry": "Vos modifications n’ont pas pu être confirmées et il n’y a rien à réessayer. Recharger le brouillon actuel affiche la version enregistrée et supprime les modifications non enregistrées de cette page.",
     "realDraftConflict": "Ce brouillon a été enregistré ailleurs, par exemple dans un autre onglet. Vos modifications sur cette page ne sont pas enregistrées. Recharger le brouillon actuel affiche la version enregistrée et supprime vos modifications.",
     "realPublished": "Publié",
@@ -1097,10 +1098,8 @@
     "takeOff": {
       "action": "Désactiver la personnalisation",
       "heading": "Désactiver la personnalisation ?",
-      "effect": "Les clients pourront ensuite acheter ce produit normalement, sans personnalisation.",
+      "effect": "Les clients pourront ensuite acheter ce produit sans personnalisation. Les articles personnalisés dans les paniers ne pourront plus être commandés. Votre configuration est conservée.",
       "setupKept": "Votre configuration est conservée : vous pouvez la publier à nouveau à tout moment.",
-      "carts": "Les articles personnalisés déjà dans un panier peuvent encore être commandés pendant deux jours au maximum. Les commandes et leurs visuels ne changent pas.",
-      "freeProduct": "Ce produit reste votre produit Free jusqu’à ce que vous en choisissiez un autre.",
       "progress": "Désactivation de la personnalisation en cours. Cela peut prendre une à deux minutes ; cette page se met à jour une fois l’opération terminée.",
       "done": "La personnalisation est désactivée. Les clients peuvent acheter ce produit normalement.",
       "failed": "Nous n’avons pas pu confirmer que la personnalisation a été désactivée. Réessayez.",
@@ -1134,16 +1133,6 @@
       "giftCard": "Shopify ne permet pas de personnaliser les cartes-cadeaux : ce produit ne peut donc être ni configuré ni publié.",
       "planFeatureRequired": "Votre forfait Insignia n’inclut pas tout ce qu’utilise cette configuration. Vérifiez votre forfait dans Facturation, puis publiez à nouveau.",
       "logoLaterPlanRequired": "Les commandes sans visuel nécessitent Insignia Pro. Désactivez « Autoriser les commandes sans visuel » pour ce produit ou passez à Insignia Pro dans Facturation, puis publiez à nouveau.",
-      "freeProductTaken": "Free permet la personnalisation d’un seul produit, actuellement « {{productName}} ». Pour publier ce produit, choisissez-le pour Free ou passez à un forfait supérieur dans Facturation.",
-      "freeProductTakenUnnamed": "Free permet la personnalisation d’un seul produit, actuellement un autre produit. Pour publier ce produit, choisissez-le pour Free ou passez à un forfait supérieur dans Facturation.",
-      "freeProductNoneChosen": "Free permet la personnalisation d’un seul produit, que vous n’avez pas encore choisi. Pour publier ce produit, choisissez-le pour Free ou passez à un forfait supérieur dans Facturation.",
-      "chooseFreeProduct": "Choisir ce produit pour Free",
-      "chooseFreeProductConsequence": "Si la personnalisation de « {{productName}} » est toujours activée, les clients ne pourront pas l’acheter tant que vous ne l’aurez pas choisi à nouveau pour Free ou que vous ne serez pas passé à un forfait supérieur.",
-      "chooseFreeProductConsequenceUnnamed": "Si la personnalisation du produit Free actuel est toujours activée, les clients ne pourront pas l’acheter tant que vous ne l’aurez pas choisi à nouveau ou que vous ne serez pas passé à un forfait supérieur.",
-      "freeProductChanged": "Un autre produit a été choisi pour Free entre-temps, donc rien n’a été modifié. Vérifiez le choix actuel, puis réessayez.",
-      "freeProductChosen": "Ce produit est désormais votre produit Free. Vous pouvez le publier.",
-      "freeProductNotChosen": "Ce produit n’est pas votre produit Free, donc les clients ne peuvent pas l’acheter. Pour le vendre, choisissez-le pour Free ou passez à un forfait supérieur.",
-      "freeProductChosenLive": "Ce produit est désormais votre produit Free. Les clients peuvent le personnaliser.",
       "publicationUnavailable": "La publication n’est pas disponible pour cette boutique pour le moment, donc rien n’a été publié. Réessayez dans quelques minutes. Si le problème persiste, contactez le support.",
       "storePreparing": "Votre boutique est encore en cours de préparation pour la personnalisation, donc rien n’a été publié. Cela prend jusqu’à 30 minutes. Publiez ensuite à nouveau.",
       "storePreparingAt_one": "Votre boutique est encore en cours de préparation pour la personnalisation, donc rien n’a été publié. Vous pourrez publier à nouveau à partir de {{time}}.",

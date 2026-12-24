@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import vectors from '../../../packages/cart-authorization/fixtures/cart-line-v3.json' with { type: 'json' };
+import { type FunctionInput, wire } from '../../../scripts/functions/runtime.mts';
 import { createAjaxCartAdapter } from '../src/cart.ts';
 import { cartLabel, withLabel } from '../src/cart-label.ts';
 import { type AjaxItem, fetchBody, jsonRecord, record, requestUrl, required, text } from './support.mts';
@@ -108,7 +109,7 @@ test('Ajax v3 line carriers satisfy actual production Functions at any quantity;
       const extension = join(root, `extensions/insignia-cart-${target}`);
       async function invoke(value: unknown) {
         const path = join(directory, `${target}.json`);
-        await writeFile(path, JSON.stringify(value));
+        await writeFile(path, JSON.stringify(wire(target, value as FunctionInput)));
         const run = spawnSync(
           required(runner),
           [
@@ -172,10 +173,12 @@ test('Ajax v3 line carriers satisfy actual production Functions at any quantity;
       assert(Array.isArray(removedLines));
       removedLines.pop();
       assert.equal((await invoke(removed)).length, target === 'transform' ? 1 : 0);
+      // A line that lost its design is a plain product: the other line keeps its price, and checkout is refused.
+      const plain = edit((lines) => {
+        required(lines[0]).line = null;
+      });
+      assert.equal((await invoke(plain)).length, 1);
       for (const changed of [
-        edit((lines) => {
-          required(lines[0]).line = null;
-        }),
         edit((lines) => {
           const value = text(record(required(lines[0]).line).value);
           required(lines[0]).line = { value: `${value.slice(0, -2)}${value.endsWith('AA') ? 'BA' : 'AA'}` };

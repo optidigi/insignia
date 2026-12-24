@@ -21,6 +21,13 @@
   gap: 24px;
   align-items: start;
 }
+.method-notice {
+  outline: none;
+}
+.method-notice.is-detail {
+  max-width: 1120px;
+  margin-inline: auto;
+}
 .method-main-column {
   display: grid;
   gap: 20px;
@@ -85,17 +92,6 @@
   width: 36px;
 }
 
-.method-editor-notice {
-  display: block;
-  position: fixed;
-  z-index: 4;
-  inset-block-end: 8px;
-  inset-inline-start: 50%;
-  transform: translateX(-50%);
-  width: calc(100% - 32px);
-  max-width: 520px;
-}
-
 /* Keep the offscreen action-heading label inside the horizontally scrolling table. */
 .method-workflow .admin-resource-table {
   position: relative;
@@ -130,13 +126,6 @@
 }
 .method-index-mobile-details {
   display: none;
-}
-.method-index-assignment {
-  display: inline;
-  margin-inline-start: 4px;
-}
-.method-index-assignment::before {
-  content: "· ";
 }
 @media (max-width: 560px) {
   .method-index-table .admin-resource-table {
@@ -179,14 +168,6 @@
     min-inline-size: 0;
     margin: 0;
     overflow-wrap: anywhere;
-  }
-  .method-index-assignment {
-    display: block;
-    margin-inline-start: 0;
-    margin-block-start: 2px;
-  }
-  .method-index-assignment::before {
-    content: none;
   }
 }
 @media (max-width: 480px) {

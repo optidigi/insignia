@@ -35,6 +35,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
   afterAll(async () => {
     await db?.destroy();
   });
+  /** A lock from the time that merchants could lock artwork. */
+  async function lockedBefore(shopId: string, purchaseId: string, version: number) {
+    await sql`INSERT INTO purchase_artwork_events(event_id,shop_id,installation_generation,purchase_id,version,kind)
+      VALUES(gen_random_uuid(),${shopId},1,${purchaseId}::uuid,${version},'LOCK')`.execute(db);
+  }
   function represented(input: PurchaseObservation) {
     input.order.lines = input.bindings.flatMap((binding) =>
       binding.lines.map((line) => ({
@@ -283,7 +288,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       await pool.end();
     }
   }
-  it('permits merchant-only append replacements, serializes CAS and freezes the exact ready attachment set', async () => {
+  it('permits merchant-only append replacements, serializes CAS and refuses a new logo on a locked order', async () => {
     const { input, fixture, now } = await bound(),
       repo = createPurchaseRepository(db),
       scope = { shopId: fixture.shopId, installationGeneration: '1', kind: 'merchant' as const };
@@ -292,9 +297,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       first = await asset(fixture.shopId, 'merchant', now),
       second = await asset(fixture.shopId, 'merchant', now);
     expect(purchase.artworkState).toBe('PENDING_ARTWORK');
-    await expect(
-      repo.lockArtwork(scope, { purchaseId: purchase.purchaseId, expectedVersion: 0 }),
-    ).rejects.toMatchObject({ code: 'NOT_READY' });
     await expect(
       repo.appendArtwork(scope, {
         purchaseId: purchase.purchaseId,
@@ -335,8 +337,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     expect(
       (await repo.getAuthorizedArtwork(scope, { purchaseId: purchase.purchaseId, assetId: second }))?.assetId,
     ).toBe(second);
-    const locked = await repo.lockArtwork(scope, { purchaseId: purchase.purchaseId, expectedVersion: 2 });
-    expect(locked.artworkState).toBe('ARTWORK_LOCKED');
+    await lockedBefore(fixture.shopId, purchase.purchaseId, 3);
+    const locked = await repo.get(scope, purchase.purchaseId);
+    expect(locked?.artworkState).toBe('ARTWORK_LOCKED');
+    expect(locked?.artworkEvents.map((event) => event.kind)).toEqual(['ATTACH', 'ATTACH', 'LOCK']);
     await expect(
       repo.appendArtwork(scope, {
         purchaseId: purchase.purchaseId,
@@ -1379,7 +1383,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       });
 
     // The same exceptions on an order that carries Insignia markers are recorded for review.
-    for (const exception of ['UNSUPPORTED_ORDER_EDIT', 'INVALID_PAYMENT_TIME']) {
+    for (const exception of ['UNSUPPORTED_ORDER_EDIT', 'ORDER_LINE_MISMATCH']) {
       const order = await ordinaryOrder(undefined, marker);
       const recorded = requirePurchase(await repo.reconcile({ order, bindings: [], exception, firstPaidAt: null }));
       expect(recorded.observations[0]?.exception, exception).toBe(exception);
@@ -1653,7 +1657,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       await core.close();
     }
   });
-  it('reserves one lock event at the artwork response budget and denies further attachment before effects', async () => {
+  it('denies further attachment at the artwork response budget before effects, and reads an order locked there', async () => {
     const { input, fixture, now } = await bound(),
       repo = createPurchaseRepository(db),
       scope = { shopId: fixture.shopId, installationGeneration: '1', kind: 'merchant' as const };
@@ -1680,10 +1684,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     const unchanged = await repo.get(scope, p.purchaseId);
     expect(unchanged?.artworkVersion).toBe(999);
     expect(unchanged?.artworkEvents).toHaveLength(999);
-    const locked = await repo.lockArtwork(scope, { purchaseId: p.purchaseId, expectedVersion: 999 });
-    expect(locked.artworkState).toBe('ARTWORK_LOCKED');
-    expect(locked.artworkVersion).toBe(1000);
-    expect(locked.artworkEvents).toHaveLength(1000);
+    await lockedBefore(fixture.shopId, p.purchaseId, 1000);
+    const locked = await repo.get(scope, p.purchaseId);
+    expect(locked?.artworkState).toBe('ARTWORK_LOCKED');
+    expect(locked?.artworkVersion).toBe(1000);
+    expect(locked?.artworkEvents).toHaveLength(1000);
   });
   it('returns one accepted historical group for identical designs split across reversed raw variant entries', async () => {
     const fixture = await purchaseFixture(db),
@@ -1840,7 +1845,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     expect(purchase.bindings[0]?.designPayload?.request.groups).toHaveLength(1);
     expect(purchase.bindings[0]?.lines.map((line) => line.variantId)).toEqual(['1', '2']);
   });
-  it('attaches and locks artwork through one PostgreSQL connection without acquiring a nested pool connection', async () => {
+  it('attaches artwork through one PostgreSQL connection without acquiring a nested pool connection', async () => {
     const { input, fixture, now } = await bound(),
       setup = createPurchaseRepository(db),
       purchase = requirePurchase(await setup.reconcile(input));
@@ -1862,9 +1867,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       });
       expect(attached.artworkState).toBe('READY');
       expect(attached.artworkVersion).toBe(1);
-      const locked = await repo.lockArtwork(scope, { purchaseId: purchase.purchaseId, expectedVersion: 1 });
-      expect(locked.artworkState).toBe('ARTWORK_LOCKED');
-      expect(locked.artworkVersion).toBe(2);
     } finally {
       await single.destroy();
     }
@@ -2010,8 +2012,81 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     expect(await listed()).toEqual([0, 1]);
     await observe(3, null, 'UNSUPPORTED_ORDER_EDIT');
     expect(await listed()).toEqual([1, 0]);
+    await observe(4, null, 'INVALID_PAYMENT_TIME');
+    expect(await listed(), 'an older payment verdict is no review').toEqual([0, 1]);
   });
-  it('keeps an earlier installation’s binding when a reinstall re-reads the order, but still flags edits, lost markers, payment errors and unbound orders (#818)', async () => {
+  /** One bound order whose customer still owes the logo, read once a day from 14 October on. */
+  async function awaitingLogo() {
+    const { input } = await bound(),
+      repo = createPurchaseRepository(db);
+    let day = 14;
+    const read = async (financialStatus: string, firstPaidAt: string | null, exception: string | null = null) => {
+      const at = `2026-10-${day++}T10:00:00.000Z`;
+      const purchase = requirePurchase(
+        await repo.reconcile({
+          ...input,
+          exception,
+          firstPaidAt,
+          order: { ...input.order, financialStatus, updatedAt: at, observedAt: at },
+        }),
+      );
+      const emails =
+        await sql`SELECT 1 FROM customer_artwork_notifications WHERE purchase_id=${purchase.purchaseId}::uuid`.execute(
+          db,
+        );
+      return {
+        exception: purchase.observations[0]?.exception,
+        firstPaidAt: purchase.firstPaidAt,
+        emails: emails.rows.length,
+      };
+    };
+    return read;
+  }
+  it('plans one missing-logo email when an order is first read as paid, however often it is read again', async () => {
+    const paidAt = '2026-10-13T10:00:00.000Z';
+    const later = '2026-10-16T10:00:00.000Z';
+    const once = { exception: null, firstPaidAt: paidAt, emails: 1 };
+    const none = { firstPaidAt: null, emails: 0 };
+    const atOnce = await awaitingLogo();
+    expect(await atOnce('PAID', paidAt)).toEqual(once);
+    expect(await atOnce('PAID', later)).toEqual(once);
+    expect(await atOnce('REFUNDED', null)).toEqual(once);
+
+    // An odd payment on an order not paid yet, as once stored, takes nothing from its later payment.
+    const byParts = await awaitingLogo();
+    expect(await byParts('PARTIALLY_PAID', null, 'INVALID_PAYMENT_TIME')).toEqual({ exception: null, ...none });
+    expect(await byParts('PAID', paidAt)).toEqual(once);
+    expect(await byParts('PAID', later)).toEqual(once);
+
+    // Nor does a read of the paid order that could not verify it.
+    const refused = await awaitingLogo();
+    const code = 'CHECKOUT_ENFORCEMENT_UNVERIFIED';
+    expect(await refused('PAID', paidAt, code)).toEqual({ exception: code, ...none });
+    expect(await refused('PAID', paidAt)).toEqual(once);
+    expect(await refused('PAID', later)).toEqual(once);
+  });
+  it('opens an order flagged for its payments before without a review, and never emails its customer late', async () => {
+    const clean = { exception: null, firstPaidAt: null, emails: 0 };
+    for (const stored of [
+      // A free order without payments had no paid time and no verdict either.
+      null,
+      'PAYMENT_TIME_UNAVAILABLE',
+      'PAYMENT_SEQUENCE_AMBIGUOUS',
+      'INVALID_PAYMENT_FACT',
+      'INVALID_PAYMENT_TIME',
+      'PAYMENT_HISTORY_INCOMPLETE',
+      'PAYMENT_FACT_UNVERIFIED',
+      'INVALID_PROVIDER_MONEY',
+    ]) {
+      const read = await awaitingLogo();
+      expect(await read('PAID', null, stored), `${stored}`).toEqual(clean);
+      expect(await read('PAID', '2026-10-13T10:00:00.000Z'), `${stored}, changed in Shopify`).toEqual(clean);
+      expect(await read('PAID', '2026-10-13T10:00:00.000Z'), `${stored}, changed again`).toEqual(clean);
+    }
+    const read = await awaitingLogo();
+    expect(await read('PAID', null, 'INVALID_PROVIDER_TIME')).toEqual({ ...clean, exception: 'INVALID_PROVIDER_TIME' });
+  });
+  it('keeps an earlier installation’s binding when a reinstall re-reads the order, but still flags edits, lost markers and unbound orders (#818)', async () => {
     const { input, fixture } = await bound(),
       repo = createPurchaseRepository(db);
     // Generation 1 was active when these orders were created and bound them.
@@ -2019,12 +2094,13 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       db,
     );
     const number = input.order.orderId.split('/').at(-1);
-    const orders = ['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((prefix) => ({
+    const orders = ['1', '2', '3', '4', '5', '6', '7', '8'].map((prefix) => ({
       ...input,
       order: { ...input.order, orderId: `gid://shopify/Order/${prefix}${number}` },
     }));
-    const [clean, payment, edited, stripped, refunded, erased, unbound, sameGeneration, otherCode] = orders as [
-      PurchaseObservation,
+    // Not paid yet when generation 1 last read them.
+    for (const { order } of orders) order.financialStatus = 'PENDING';
+    const [clean, edited, stripped, refunded, erased, unbound, sameGeneration, otherCode] = orders as [
       PurchaseObservation,
       PurchaseObservation,
       PurchaseObservation,
@@ -2035,7 +2111,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       PurchaseObservation,
     ];
     const original = new Map<string, Awaited<ReturnType<typeof requirePurchase>>>();
-    for (const observation of [clean, payment, edited, stripped, refunded, erased, sameGeneration, otherCode])
+    for (const observation of [clean, edited, stripped, refunded, erased, sameGeneration, otherCode])
       original.set(observation.order.orderId, requirePurchase(await repo.reconcile(observation)));
     for (const purchase of original.values()) {
       expect(purchase.bindings).toHaveLength(1);
@@ -2048,7 +2124,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         ...sameGeneration,
         bindings: [],
         exception: 'CHECKOUT_ENFORCEMENT_UNVERIFIED',
-        paymentException: null,
         firstPaidAt: '2026-10-13T10:00:00.000Z',
         order: {
           ...sameGeneration.order,
@@ -2070,7 +2145,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         ...observation,
         bindings: [],
         exception: 'CHECKOUT_ENFORCEMENT_UNVERIFIED',
-        paymentException: null,
         firstPaidAt: null,
         ...change,
         order: {
@@ -2107,10 +2181,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     });
     expect(origin.observations[0]?.exception).toBe('CHECKOUT_ORIGIN_UNVERIFIED');
     expect(origin.firstPaidAt).toBeNull();
-
-    const unpaid = await kept(payment, { paymentException: 'PAYMENT_TIME_UNAVAILABLE' });
-    expect(unpaid.observations[0]?.exception).toBe('PAYMENT_TIME_UNAVAILABLE');
-    expect(unpaid.firstPaidAt).toBeNull();
 
     const changed = await kept(edited, {
       order: {
@@ -2175,6 +2245,74 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       await reread(clean, { order: { updatedAt: '2026-10-15T10:00:00.000Z', observedAt: '2026-10-15T10:01:00.000Z' } }),
     ).toEqual({ kind: 'not_customized' });
   });
+  it('an edited order keeps its recorded lines and stores what each one counts now', async () => {
+    const { input, fixture } = await bound(),
+      repo = createPurchaseRepository(db),
+      scope = { shopId: fixture.shopId, installationGeneration: '1', kind: 'merchant' as const };
+    // One design without artwork that holds every ordered unit.
+    const design = {
+      group: {
+        productId: fixture.productId,
+        configRevisionId: fixture.revisionId,
+        variants: input.order.lines.map(({ variantId, quantity }) => ({ variantId: variantId!, quantity })),
+        design: { placements: [{ placementId: 'front', artwork: { kind: 'deferred', intentId: 'front' } }] },
+      },
+    };
+    input.bindings = input.bindings.map((binding) => ({
+      ...binding,
+      designPayload: { ...(binding.designPayload as Record<string, unknown>), request: { groups: [design] } },
+    }));
+    const original = requirePurchase(await repo.reconcile(input));
+    const edit = async (minute: number, current: number, change: Partial<PurchaseObservation['order']> = {}) => {
+      const at = `2026-10-14T10:${String(minute).padStart(2, '0')}:00.000Z`;
+      return requirePurchase(
+        await repo.reconcile({
+          ...input,
+          firstPaidAt: null,
+          order: {
+            ...input.order,
+            edited: true,
+            updatedAt: at,
+            observedAt: at,
+            lines: input.order.lines.map((line) => ({ ...line, currentQuantity: current })),
+            ...change,
+          },
+        }),
+      );
+    };
+    const counts = (current: number) => Object.fromEntries(input.order.lines.map(({ lineId }) => [lineId, current]));
+    const removed = await edit(1, 0);
+    expect(removed.observations[0]).toMatchObject({ exception: 'ORDER_EDITED', currentQuantities: counts(0) });
+    expect(removed.bindings).toEqual(original.bindings);
+    // Nothing is left to make, so the list asks for no artwork; it does once a unit is back.
+    const listed = async (artwork: 'needed' | 'complete') =>
+      (await repo.list(scope, { artwork })).some((row) => row?.purchaseId === original.purchaseId);
+    expect([await listed('needed'), await listed('complete')]).toEqual([false, true]);
+    const again = await edit(2, 1);
+    expect(again.observations[0]).toMatchObject({ exception: 'ORDER_EDITED', currentQuantities: counts(1) });
+    expect([await listed('needed'), await listed('complete')]).toEqual([true, false]);
+    // The migration can be rolled back and applied again while such reads are stored.
+    const [up = '', down = ''] = (
+      await readFile(new URL('../migrations/20261224000300_edited_order_quantities.sql', import.meta.url), 'utf8')
+    ).split('-- migrate:down');
+    const undo = new Error('undo');
+    await expect(
+      db.transaction().execute(async (tx) => {
+        for (const statements of [down, up]) await sql.raw(statements).execute(tx);
+        throw undo;
+      }),
+    ).rejects.toBe(undo);
+    const lost = await edit(3, 1, { lines: input.order.lines.slice(1) });
+    expect(lost.observations[0]?.exception).toBe('UNSUPPORTED_ORDER_EDIT');
+    expect(lost.observations[0]).not.toHaveProperty('currentQuantities');
+
+    const { input: late } = await bound();
+    const first = requirePurchase(
+      await repo.reconcile({ ...late, firstPaidAt: null, order: { ...late.order, edited: true } }),
+    );
+    expect(first.observations[0]?.exception).toBe('UNSUPPORTED_ORDER_EDIT');
+    expect(first.bindings).toEqual([]);
+  });
   it('a subset order needs artwork only for ordered designs and keeps signed design indices', async () => {
     const { input, fixture, now } = await bound(),
       repo = createPurchaseRepository(db),
@@ -2231,8 +2369,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     expect(attached.artworkEvents[0]?.groupIndex).toBe(1);
     const complete = await repo.list(scope, { artwork: 'complete' });
     expect(complete.map((p) => p?.purchaseId)).toContain(purchase.purchaseId);
-    const locked = await repo.lockArtwork(scope, { purchaseId: purchase.purchaseId, expectedVersion: 1 });
-    expect(locked.artworkState).toBe('ARTWORK_LOCKED');
   });
   // Spec §10.4: 7 days is for unfinished work; a recorded order keeps its production detail until six
   // calendar months after collection (less a 2-day time-zone margin), never longer.
@@ -2665,8 +2801,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       ...toRecord,
       'select purchase_bindings',
       'select purchase_lines',
+      'select purchase_observations',
       'insert purchase_observations',
-      'insert purchase_paid_facts',
       'select purchase_refund_facts',
       'commit',
       ...READ_BACK,
@@ -2714,7 +2850,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       'rollback',
     ]);
   });
-  it('ranks the recorded exception: changed merchandise, then lost markers, then verification, then payment', async () => {
+  it('ranks the recorded exception: changed merchandise, then lost markers, then verification', async () => {
     const { input } = await bound(),
       repo = createPurchaseRepository(db);
     const first = requirePurchase(await repo.reconcile(input));
@@ -2727,12 +2863,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       ['unchanged', {}, null],
       ['unchanged, without a binding this time', { bindings: [] }, null],
       ['verification refused', { bindings: [], exception: 'REFUSED' }, 'REFUSED'],
-      [
-        'verification and payment refused',
-        { bindings: [], exception: 'REFUSED', paymentException: 'UNPAID' },
-        'REFUSED',
-      ],
-      ['payment refused', { paymentException: 'UNPAID' }, 'UNPAID'],
       ['total changed', { exception: 'REFUSED', order: { totalPriceMinor: '1' } }, 'UNSUPPORTED_ORDER_EDIT'],
       ['currency changed', { order: { currency: 'USD' } }, 'UNSUPPORTED_ORDER_EDIT'],
       ['markers lost', { bindings: [], order: { lines: unmarked } }, 'CUSTOMIZATION_MARKERS_MISSING'],

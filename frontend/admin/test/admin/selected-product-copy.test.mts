@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MerchantDraftSchema, placementProductSchema } from '@insignia/contracts';
+import { MerchantDraftSchema, type MethodDraftBinding, placementProductSchema } from '@insignia/contracts';
 import { createDemoPlacementSetupCopyPorts } from '../../examples/admin/support/placement-setup-copy-demo.mts';
 import { createSelectedProductCopyPorts } from '../../src/islands/selected-product-copy.ts';
 import { copyPlacementSetup } from '../../src/placement/placement-setup-copy.mts';
@@ -66,7 +66,54 @@ const authority = {
   guidance: { dismissed: false, completedSteps: [] },
   overlays: { en: { locale: 'en', messages: {} } },
 };
-function fixture(loseReply = false) {
+const field = (value: string, source: 'catalog' | 'product' = 'catalog') => ({ source, value });
+const libraryId = 'cc756ade-f50a-4f5c-94b7-fd320a7a75e6';
+const link = (prices: MethodDraftBinding['prices']): MethodDraftBinding => ({
+  catalogMethodId: libraryId,
+  observedVersion: '1',
+  name: field('Printing'),
+  explanation: field(''),
+  translations: { nl: { name: field('Eigen naam', 'product') } },
+  prices,
+  review: null,
+});
+/** One size follows the method's €5, the other has its own €8. */
+const links = {
+  print: link({
+    default: field('5.00'),
+    '["chest","small"]': field('5.00'),
+    '["chest","large"]': field('8.00', 'product'),
+  }),
+};
+const twoPrices = structuredClone(source);
+twoPrices.views[0]!.placements[0]!.sizes = [
+  { id: 'small', name: 'Small', widthPercent: '50', prices: { print: '5.00' } },
+  { id: 'large', name: 'Large', widthPercent: '100', prices: { print: '8.00' } },
+];
+type CatalogMethod = { pricing: 'fixed' | 'product'; amount: string; currency: string };
+const library = (method: Partial<CatalogMethod> | null = {}) => ({
+  currency: 'USD',
+  methods: method
+    ? [
+        {
+          version: '1',
+          currency: method.currency ?? 'USD',
+          configuration: {
+            id: libraryId,
+            name: 'Printing',
+            explanation: '',
+            pricing: method.pricing ?? 'fixed',
+            amount: method.amount ?? '5.00',
+            assignment: 'manual',
+            productIds: [],
+            tags: [],
+            tagMatch: 'any',
+          },
+        },
+      ]
+    : [],
+});
+function fixture(loseReply = false, methods: object = library()) {
   const memory = new Map<string, string>();
   const storage = {
     getItem: (key: string) => memory.get(key) ?? null,
@@ -83,20 +130,7 @@ function fixture(loseReply = false) {
   const writes: { key: string | null; body: string }[] = [];
   const request = async (path: string, init?: RequestInit): Promise<unknown> => {
     if (path === '/api/admin/preferences') return authority;
-    if (path.startsWith('/api/admin/products?'))
-      return {
-        products: [
-          {
-            id: targetId,
-            title: 'Target',
-            status: 'ACTIVE',
-            imageUrl: null,
-            variants: [],
-            configurationSummary: { state: 'not_configured', methods: [], locations: [] },
-          },
-        ],
-        nextCursor: null,
-      };
+    if (path === '/api/admin/methods?view=catalog') return methods;
     if (!init?.method)
       return {
         product: { id: targetId, title: 'Target', status: 'ACTIVE', imageUrl: null, images: [], variants: [] },
@@ -141,38 +175,144 @@ function prepare(target: ReturnType<typeof placementProductSchema.parse>) {
   if (copied.kind !== 'copied') throw new Error('Copy should prepare an empty target');
   return copied.product;
 }
-test('real copy saves an independent product-owned snapshot with new identities and required alignment review', async () => {
+test('real copy saves a snapshot with the links of its source, new identities and required alignment review', async () => {
   const f = fixture(),
     ports = createSelectedProductCopyPorts(f);
-  await ports.loadCatalog(new AbortController().signal);
+  await ports.load(new AbortController().signal);
   const [{ product: target } = { product: null }] = await ports.hydrate([targetId], new AbortController().signal);
   assert.ok(target);
   assert.equal(ports.inspect(target).readiness, 'ready');
-  const copied = prepare(target);
-  await ports.save(copied, intent);
+  const copied = copyPlacementSetup(source, target, {
+    selectedViewIds: ['front'],
+    includePrices: true,
+    defaultSizeName: 'Standard',
+    sourceLinks: { print: link({ default: field(''), '["chest","small"]': field('4.00', 'product') }) },
+  });
+  assert.ok(copied.kind === 'copied');
+  await ports.save(copied.product, intent, copied.links);
   const payload = JSON.parse(f.writes[0]?.body ?? '{}').draft.selectedSetup;
-  assert.deepEqual(
-    payload.methodBindings,
-    {},
-    'copy does not infer catalogue inheritance from matching method ids or prices',
-  );
+  const { id: placementId, sizes } = payload.product.views[0].placements[0];
+  assert.deepEqual(payload.methodBindings, {
+    print: link({ default: field(''), [JSON.stringify([placementId, sizes[0].id])]: field('4.00', 'product') }),
+  });
   assert.notEqual(payload.product.views[0].id, 'front');
   assert.equal(payload.product.views[0].imageUrl, '');
   assert.equal(payload.product.views[0].needsAlignmentReview, true);
   assert.equal(payload.product.views[0].placements[0].sizes[0].prices.print, '4.00');
   assert.equal(ports.inspect(target).readiness, 'configured');
-  await assert.rejects(() => ports.save(copied, intent), /already configured/);
+  await assert.rejects(() => ports.save(copied.product, intent, {}), /already configured/);
   assert.equal(f.writes.length, 1);
 });
+/** The copy's price links by size name. */
+function linked(result: ReturnType<typeof copyPlacementSetup>) {
+  assert.ok(result.kind === 'copied');
+  assert.ok(result.links.print);
+  const { prices, ...texts } = result.links.print;
+  const placement = result.product.views[0]!.placements[0]!;
+  const bySize = placement.sizes.map((size) => [size.name, prices[JSON.stringify([placement.id, size.id])]]);
+  assert.equal(Object.keys(prices).length, placement.sizes.length + (prices.default ? 1 : 0), 'no old keys');
+  return { texts, default: prices.default, ...Object.fromEntries(bySize) };
+}
+const copyOptions = { selectedViewIds: ['front'], includePrices: true, defaultSizeName: 'Standard' };
+const emptyTarget = base.selectedSetup!.product;
+
+test('an own price of €8 stays €8 in the copy, under the new placement and size ids', () => {
+  const { prices: _, ...texts } = links.print;
+  assert.deepEqual(linked(copyPlacementSetup(twoPrices, emptyTarget, { ...copyOptions, sourceLinks: links })), {
+    texts,
+    default: field('5.00'),
+    Small: field('5.00'),
+    Large: field('8.00', 'product'),
+  });
+  assert.deepEqual(links.print.prices['["chest","large"]'], field('8.00', 'product'), 'the source keeps its links');
+});
+
+test('without the prices per size an own price stays own and empty, and a followed one keeps following', () => {
+  const copied = copyPlacementSetup(twoPrices, emptyTarget, {
+    ...copyOptions,
+    includePrices: false,
+    sourceLinks: links,
+  });
+  const { Small, Large } = linked(copied);
+  assert.deepEqual([Small, Large], [field('5.00'), field('', 'product')]);
+});
+
+test('one own price for the whole method stays own', () => {
+  const fixed = structuredClone(twoPrices);
+  Object.assign(fixed.methods[0]!, { pricing: 'fixed', amount: '9.00' });
+  const own = field('9.00', 'product');
+  const sourceLinks = { print: link({ default: own, '["chest","small"]': own, '["chest","large"]': own }) };
+  const copied = linked(copyPlacementSetup(fixed, emptyTarget, { ...copyOptions, includePrices: false, sourceLinks }));
+  assert.deepEqual([copied.default, copied.Small, copied.Large], [own, own, own]);
+});
+
+test('a method the target already has keeps its link and gets only the new sizes', () => {
+  const kept = { ...links.print, name: field('Target name', 'product') };
+  for (const { method, price, sizes } of [
+    {
+      method: { pricing: 'fixed' as const, amount: '7.00' },
+      price: field('7.00', 'product'),
+      sizes: [field('7.00', 'product'), field('7.00', 'product')],
+    },
+    {
+      method: { pricing: 'product' as const, amount: '' },
+      price: field('5.00'),
+      sizes: [field('5.00'), field('8.00', 'product')],
+    },
+  ]) {
+    const target = { ...emptyTarget, methods: [{ id: 'print', name: 'Target name', ...method }] };
+    const copied = linked(
+      copyPlacementSetup(twoPrices, target, {
+        ...copyOptions,
+        sourceLinks: links,
+        targetLinks: { print: { ...kept, prices: { default: price } } },
+      }),
+    );
+    assert.deepEqual(copied.texts.name, field('Target name', 'product'));
+    assert.deepEqual([copied.default, copied.Small, copied.Large], [price, ...sizes]);
+  }
+  // Without a link of its own the target's method stays the product's own.
+  const target = { ...emptyTarget, methods: [{ id: 'print', name: 'Own', pricing: 'fixed' as const, amount: '7.00' }] };
+  const copied = copyPlacementSetup(twoPrices, target, { ...copyOptions, sourceLinks: links });
+  assert.ok(copied.kind === 'copied');
+  assert.deepEqual(copied.links, {});
+});
+
+test('a deleted method is copied without its link, and a price in another currency becomes the copy’s own', async () => {
+  for (const [methods, expected] of [
+    [library(null), {}],
+    [library({ currency: 'EUR' }), { print: ['product', 'product', 'product'] }],
+    // A method without a price of its own has none in another currency either.
+    [library({ currency: 'EUR', pricing: 'product', amount: '' }), { print: ['catalog', 'catalog', 'product'] }],
+  ] as const) {
+    const f = fixture(false, methods);
+    const ports = createSelectedProductCopyPorts(f);
+    await ports.load(new AbortController().signal);
+    const [snapshot] = await ports.hydrate([targetId], new AbortController().signal);
+    assert.ok(snapshot?.product);
+    const copied = copyPlacementSetup(twoPrices, snapshot.product, { ...copyOptions, sourceLinks: links });
+    assert.ok(copied.kind === 'copied');
+    await ports.save(copied.product, intent, copied.links);
+    const saved: Record<string, MethodDraftBinding> = JSON.parse(f.writes[0]!.body).draft.selectedSetup.methodBindings;
+    assert.deepEqual(
+      Object.fromEntries(
+        Object.entries(saved).map(([id, { prices }]) => [id, Object.values(prices).map(({ source }) => source)]),
+      ),
+      expected,
+    );
+  }
+});
+
 test('a partial copy retry settles only its original exact saved intent, not freshly regenerated ids', async () => {
   const f = fixture(true),
     ports = createSelectedProductCopyPorts(f);
-  await ports.loadCatalog(new AbortController().signal);
+  await ports.load(new AbortController().signal);
   const [{ product: target } = { product: null }] = await ports.hydrate([targetId], new AbortController().signal);
   if (!target) throw new Error('Target expected');
-  await assert.rejects(() => ports.save(prepare(target), intent), /lost/);
+  // Without links, as a copy from before #1399 still waits.
+  await assert.rejects(() => ports.save(prepare(target), intent, {}), /lost/);
   const reloaded = createSelectedProductCopyPorts(f);
-  await reloaded.loadCatalog(new AbortController().signal);
+  await reloaded.load(new AbortController().signal);
   const [{ product: observedTarget } = { product: null }] = await reloaded.hydrate(
     [targetId],
     new AbortController().signal,
@@ -180,16 +320,34 @@ test('a partial copy retry settles only its original exact saved intent, not fre
   if (!observedTarget) throw new Error('Target expected after reload');
   assert.equal(reloaded.inspect(observedTarget).readiness, 'ready');
   await assert.rejects(
-    () => reloaded.save(prepare({ ...observedTarget, views: [] }), { ...intent, includePrices: false }),
+    () => reloaded.save(prepare({ ...observedTarget, views: [] }), { ...intent, includePrices: false }, {}),
     /original copy intent/,
   );
-  await reloaded.save(prepare({ ...observedTarget, views: [] }), intent);
+  await reloaded.save(prepare({ ...observedTarget, views: [] }), intent, links);
   assert.deepEqual(
     f.writes[1],
     f.writes[0],
     'a retry uses original CAS/key/snapshot despite regenerated local copy ids',
   );
   assert.equal(reloaded.inspect(observedTarget).readiness, 'configured');
+});
+
+test('the time limit for reading a product does not cut off the copy saved after it', async () => {
+  const f = fixture();
+  const reading = new AbortController();
+  const ports = createSelectedProductCopyPorts({
+    ...f,
+    request: async (path, init) => {
+      init?.signal?.throwIfAborted();
+      return f.request(path, init);
+    },
+  });
+  await ports.load(new AbortController().signal);
+  const [{ product: target } = { product: null }] = await ports.hydrate([targetId], reading.signal);
+  assert.ok(target);
+  reading.abort();
+  await ports.save(prepare(target), intent, {});
+  assert.equal(f.writes.length, 1);
 });
 
 test('independent copied methods do not share mutable translated descriptions with the source', () => {
@@ -236,35 +394,21 @@ test('independent copy preserves retained production definitions and labels usin
   assert.equal(retained.productionChoices.labels.options.thread, 'Thread colour');
 });
 
-test('catalog discovery uses existing summaries without loading product snapshots', async () => {
+test('opening reads no product, and a product chosen twice is read once', async () => {
   const f = fixture();
-  let details = 0;
+  const reads: string[] = [];
   const ports = createSelectedProductCopyPorts({
     ...f,
     request: async (path, init) => {
-      if (path.startsWith('/api/admin/products?'))
-        return {
-          products: Array.from({ length: 20 }, (_, index) => ({
-            id: `gid://shopify/Product/${111 + index}`,
-            title: `Product ${index}`,
-            status: 'ACTIVE',
-            imageUrl: null,
-            variants: [],
-            configurationSummary: { state: 'not_configured', methods: [], locations: [] },
-          })),
-          nextCursor: null,
-        };
-      if (path !== '/api/admin/preferences') details++;
+      reads.push(path);
       return f.request(path, init);
     },
   });
-  const discovery = await ports.loadCatalog(new AbortController().signal);
-  assert.equal(discovery.length, 20);
-  assert.equal(details, 0);
-  assert.equal('views' in discovery[0]!, false);
+  await ports.load(new AbortController().signal);
+  assert.deepEqual(reads, ['/api/admin/preferences']);
   const snapshots = await ports.hydrate([targetId, targetId], new AbortController().signal);
   assert.equal(snapshots.length, 1);
-  assert.equal(details, 1);
+  assert.equal(reads.length, 2);
   assert.equal(f.writes.length, 0);
 });
 
@@ -277,36 +421,12 @@ test('unavailable selected snapshots stay explicit and cancellation cannot admit
       return f.request(path, init);
     },
   });
-  await ports.loadCatalog(new AbortController().signal);
+  await ports.load(new AbortController().signal);
   assert.deepEqual(await ports.hydrate([targetId], new AbortController().signal), [{ id: targetId, product: null }]);
   const controller = new AbortController();
   controller.abort();
   await assert.rejects(ports.hydrate([targetId], controller.signal));
   assert.equal(f.writes.length, 0);
-});
-
-test('discovery rejects duplicate products and looping cursors', async () => {
-  for (const duplicate of [true, false]) {
-    const f = fixture();
-    const ports = createSelectedProductCopyPorts({
-      ...f,
-      request: async (path, init) => {
-        if (path.startsWith('/api/admin/products?'))
-          return {
-            products: duplicate
-              ? [{ id: targetId, title: 'Target', status: 'ACTIVE', imageUrl: null, variants: [] }]
-              : [],
-            nextCursor: 'same',
-          };
-        return f.request(path, init);
-      },
-    });
-    await assert.rejects(
-      ports.loadCatalog(new AbortController().signal),
-      duplicate ? /Duplicate catalog/ : /cursor did not advance/,
-    );
-    assert.equal(f.writes.length, 0);
-  }
 });
 
 test('hydration retains concurrency four and does not admit a cancelled late response', async () => {
@@ -325,7 +445,7 @@ test('hydration retains concurrency four and does not admit a cancelled late res
       return f.request(path, init);
     },
   });
-  await ports.loadCatalog(new AbortController().signal);
+  await ports.load(new AbortController().signal);
   await ports.hydrate(
     Array.from({ length: 8 }, (_, i) => `gid://shopify/Product/${111 + i}`),
     new AbortController().signal,
@@ -348,42 +468,11 @@ test('fresh authority loss refuses saving a reviewed target without replacing wr
       return f.request(path, init);
     },
   });
-  await ports.loadCatalog(new AbortController().signal);
+  await ports.load(new AbortController().signal);
   const [snapshot] = await ports.hydrate([targetId], new AbortController().signal);
   assert.ok(snapshot?.product);
   changed = true;
-  await assert.rejects(ports.save(prepare(snapshot.product), intent), /authority changed/);
-  assert.equal(f.writes.length, 0);
-});
-
-test('a draft summary stays provisional until its empty snapshot establishes target eligibility', async () => {
-  const f = fixture();
-  const ports = createSelectedProductCopyPorts({
-    ...f,
-    request: async (path, init) => {
-      const value = await f.request(path, init);
-      if (path.startsWith('/api/admin/products?'))
-        return {
-          products: [
-            {
-              id: targetId,
-              title: 'Empty draft',
-              status: 'ACTIVE',
-              imageUrl: null,
-              variants: [],
-              configurationSummary: { state: 'draft', methods: [], locations: [] },
-            },
-          ],
-          nextCursor: null,
-        };
-      return value;
-    },
-  });
-  const [discovery] = await ports.loadCatalog(new AbortController().signal);
-  assert.equal(discovery?.configured, null);
-  const [snapshot] = await ports.hydrate([targetId], new AbortController().signal);
-  assert.ok(snapshot?.product);
-  assert.equal(ports.inspect(snapshot.product).readiness, 'ready');
+  await assert.rejects(ports.save(prepare(snapshot.product), intent, {}), /authority changed/);
   assert.equal(f.writes.length, 0);
 });
 
@@ -408,17 +497,17 @@ test('a removed setup that was published before can be copied to, one still in e
         return view;
       },
     });
-    await ports.loadCatalog(new AbortController().signal);
+    await ports.load(new AbortController().signal);
     const [snapshot] = await ports.hydrate([targetId], new AbortController().signal);
     assert.ok(snapshot?.product);
     assert.equal(ports.inspect(snapshot.product).readiness, ready ? 'ready' : 'configured');
-    if (ready) await ports.save(prepare(snapshot.product), intent);
-    else await assert.rejects(ports.save(prepare(snapshot.product), intent), /already configured/);
+    if (ready) await ports.save(prepare(snapshot.product), intent, {});
+    else await assert.rejects(ports.save(prepare(snapshot.product), intent, {}), /already configured/);
     assert.equal(f.writes.length, ready ? 1 : 0);
   }
 });
 
-test('demo discovery, hydration and inspection use saved or example state exactly once', async (t) => {
+test('demo hydration and inspection use saved or example state exactly once', async (t) => {
   const memory = new Map<string, string>([['insignia-placement-example', 'copy-ready']]);
   const storage = {
     getItem: (key: string) => memory.get(key) ?? null,
@@ -439,15 +528,21 @@ test('demo discovery, hydration and inspection use saved or example state exactl
   const original = { ...source, id };
   t.mock.method(globalThis, 'fetch', async () => Response.json([original]));
   const ports = createDemoPlacementSetupCopyPorts();
-  assert.equal((await ports.loadCatalog(new AbortController().signal))[0]?.configured, false);
+  const readiness = async () => {
+    await ports.load(new AbortController().signal);
+    const [snapshot] = await ports.hydrate([id], new AbortController().signal);
+    assert.ok(snapshot?.product);
+    return ports.inspect(snapshot.product).readiness;
+  };
+  assert.equal(await readiness(), 'ready');
   const saved = { ...original, views: original.views.map((view) => ({ ...view, id: 'saved-front' })) };
-  await ports.save(saved, intent);
-  assert.equal((await ports.loadCatalog(new AbortController().signal))[0]?.configured, true);
+  await ports.save(saved, intent, {});
+  assert.equal(await readiness(), 'configured');
   const [snapshot] = await ports.hydrate([id], new AbortController().signal);
   assert.equal(snapshot?.product?.views[0]?.id, 'saved-front');
   memory.set('insignia-placement-example', 'many-methods');
   const many = createDemoPlacementSetupCopyPorts();
-  await many.loadCatalog(new AbortController().signal);
+  await many.load(new AbortController().signal);
   const [expanded] = await many.hydrate([id], new AbortController().signal);
   assert.ok(expanded?.product);
   assert.ok(expanded.product.methods.length > original.methods.length);
@@ -482,7 +577,7 @@ test('cancelled hydration drains dispatched siblings and cannot replace a later 
       return f.request(path, init);
     },
   });
-  await ports.loadCatalog(new AbortController().signal);
+  await ports.load(new AbortController().signal);
   const controller = new AbortController();
   let settled = false;
   const pending = ports.hydrate([targetId, source.id], controller.signal).finally(() => {

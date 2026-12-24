@@ -1,10 +1,17 @@
+import { setImmediate } from 'node:timers/promises';
 import {
   MerchantDraftSchema,
   type MethodDraftBinding,
   type SelectedProductSetup,
   type VersionedMethodConfiguration,
 } from '@insignia/contracts';
-import { type DurableCore, type DurableTransaction, sha256CanonicalJson } from '@insignia/database';
+import {
+  type ConfigRecord,
+  type DurableCore,
+  type DurableTransaction,
+  type PreparedDrafts,
+  sha256CanonicalJson,
+} from '@insignia/database';
 import { reconcileMethodBinding } from '@insignia/domain';
 import { selectedProductDraft } from './selected-product.ts';
 
@@ -80,9 +87,36 @@ export function reconcileSelectedMethodSetup(
       pricing,
       amount,
     };
-    for (const { size, field } of cells) if (field) size.prices[localId] = field.value;
+    // With one price of the product's own, a size added later still says "catalog", but no catalog price applies to it.
+    const own = pricing === 'fixed' && explicitDefault !== null;
+    for (const { size, field } of cells)
+      if (field && !(own && field.source === 'catalog')) size.prices[localId] = field.value;
   }
   return { ...source, product, methodBindings: bindings };
+}
+
+/** What a saved method makes of every draft that uses it: the slow part, done before the shop's lock is taken. */
+export async function prepareSelectedMethodDrafts(
+  core: DurableCore,
+  shopId: string,
+  method: VersionedMethodConfiguration,
+): Promise<PreparedDrafts> {
+  const methodId = method.configuration.id;
+  const prepared = new Map<string, PreparedDrafts extends ReadonlyMap<string, infer Draft> ? Draft : never>();
+  for (const record of await core.transactions.run((tx) => core.configs.listSelectedForMethod(tx, shopId, methodId))) {
+    await setImmediate();
+    const draft = MerchantDraftSchema.parse(record.draftValue);
+    if (!draft.selectedSetup) continue;
+    const setup = reconcileSelectedMethodSetup(draft.selectedSetup, methodId, method, draft.shopCurrency);
+    const same = JSON.stringify(setup) === JSON.stringify(draft.selectedSetup);
+    prepared.set(record.configId, {
+      fromVersion: record.draftVersion,
+      draftVersion: same ? record.draftVersion : (BigInt(record.draftVersion) + 1n).toString(),
+      setup,
+      json: same ? null : JSON.stringify(selectedProductDraft(setup, draft)),
+    });
+  }
+  return prepared;
 }
 
 /** Caller already holds the current tenant authorization lock; each affected draft is CAS-updated. */
@@ -92,8 +126,17 @@ export async function reconcileSelectedMethodDrafts(input: {
   shopId: string;
   methodId: string;
   current: VersionedMethodConfiguration | null;
+  /** Only these products; without it every product that uses the method. */
+  configIds?: readonly string[];
 }) {
-  const records = await input.core.configs.listSelectedForMethod(input.transaction, input.shopId, input.methodId, true);
+  const { core, transaction, shopId } = input;
+  const records: ConfigRecord[] = [];
+  if (!input.configIds)
+    records.push(...(await core.configs.listSelectedForMethod(transaction, shopId, input.methodId, true)));
+  for (const configId of input.configIds ?? []) {
+    const record = await core.configs.getConfigForUpdate(transaction, shopId, configId);
+    if (record) records.push(record);
+  }
   for (const record of records) {
     const draft = MerchantDraftSchema.parse(record.draftValue);
     if (!draft.selectedSetup) continue;

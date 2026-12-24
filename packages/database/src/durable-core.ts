@@ -36,19 +36,36 @@ import {
 } from './repositories/config.js';
 import {
   type ConfigSummaryRecord,
+  certainlyOff,
+  firstPublishedAt,
   hasPublishedConfig,
   isConfigInEffect,
   listConfiguredProducts,
+  type PublishedProduct,
   readConfigSummaries,
 } from './repositories/config-summary.js';
+import {
+  availabilityRecovery,
+  type CurrentPublication,
+  currentPublication,
+} from './repositories/current-publication.js';
 import { createCustomerArtworkRepository } from './repositories/customer-artwork.js';
 import { type CustomerPrivacyRepository, createCustomerPrivacyRepository } from './repositories/customer-privacy.js';
 import { PgOutboxRepository } from './repositories/delivery/pg-outbox-repository.js';
+import {
+  chooseIncludedProducts,
+  createIncludedProductsRepository,
+  type IncludedProducts,
+  type IncludedProductsScope,
+  takeIncludedPlace,
+  type UpcomingProducts,
+} from './repositories/included-products.js';
 import {
   createLeftoverProductFieldsRepository,
   type LeftoverProductFieldsRepository,
   leftoverFieldsFencedUntil,
 } from './repositories/leftover-product-fields.js';
+import { createLivePriceRepository, type LivePriceRepository } from './repositories/live-prices.js';
 import { createMerchantPreferencesRepository } from './repositories/merchant-preferences.js';
 import { createMerchantPreviewRepository } from './repositories/merchant-preview.js';
 import { createMethodCatalogRepository, type MethodTemplate } from './repositories/method-catalog.js';
@@ -60,7 +77,6 @@ import {
 } from './repositories/product-presence.js';
 import { createProductionActivation, type ProductionActivationOptions } from './repositories/production-activation.js';
 import { PgProductionPublication, type ProductionPublicationRemote } from './repositories/production-publication.js';
-import { UNPREPARED_PUBLICATION_LAPSE } from './repositories/publication.js';
 import {
   createPublicationAbandonment,
   type PublicationAbandonmentOptions,
@@ -122,6 +138,7 @@ type ConfigInput = {
   draftValue: unknown;
 };
 
+type Tail<T extends unknown[]> = T extends [unknown, ...infer Rest] ? Rest : never;
 export interface DurableCore {
   readonly customerArtwork: ReturnType<typeof createCustomerArtworkRepository>;
   readonly uninstallLifecycle: ReturnType<typeof createUninstallLifecycleRepository>;
@@ -147,13 +164,6 @@ export interface DurableCore {
     delete(transaction: DurableTransaction, shopId: string, id: string, version: string): Promise<boolean>;
   };
   readonly preferences: {
-    readFreeProduct(shopId: string, generation: string, transaction?: DurableTransaction): Promise<string | null>;
-    chooseFreeProduct(
-      transaction: DurableTransaction,
-      shopId: string,
-      generation: string,
-      productId: string,
-    ): Promise<void>;
     readWording(
       transaction: DurableTransaction,
       scope: { shopId: string; installationGeneration: string },
@@ -171,9 +181,42 @@ export interface DurableCore {
       command: import('@insignia/contracts').MerchantPreferencesCommand,
     ): ReturnType<ReturnType<typeof createMerchantPreferencesRepository>['save']>;
   };
+  /** #1332: which products a plan with a limited number of products includes. */
+  readonly includedProducts: {
+    read(scope: IncludedProductsScope, places: number): Promise<IncludedProducts>;
+    upcoming(scope: IncludedProductsScope, places: number): Promise<UpcomingProducts>;
+    endChoices(scope: IncludedProductsScope, places: number | null, before: string): Promise<void>;
+    published(shopId: string): Promise<PublishedProduct[]>;
+    /** Both under the shop's lock. */
+    take(
+      transaction: DurableTransaction,
+      scope: IncludedProductsScope,
+      places: number,
+      productId: string,
+      gone?: readonly string[],
+    ): Promise<'included' | 'full'>;
+    choose(
+      transaction: DurableTransaction,
+      scope: IncludedProductsScope,
+      places: number,
+      productIds: readonly string[],
+      version: string,
+    ): Promise<'chosen' | 'changed'>;
+  };
   readonly customerPrivacy: CustomerPrivacyRepository;
   /** #945: products/delete receipts and the presence sweep. */
   readonly productPresence: ProductPresenceRepository;
+  /** #1331: a method's saved price, live in every product that uses it. */
+  readonly livePrices: Omit<LivePriceRepository, 'save' | 'saveDrafts'> & {
+    save(
+      transaction: DurableTransaction,
+      ...input: Tail<Parameters<LivePriceRepository['save']>>
+    ): ReturnType<LivePriceRepository['save']>;
+    saveDrafts(
+      transaction: DurableTransaction,
+      ...input: Tail<Parameters<LivePriceRepository['saveDrafts']>>
+    ): ReturnType<LivePriceRepository['saveDrafts']>;
+  };
   /** The product fields an earlier installation left in Shopify, and the fence of their removal. */
   readonly leftoverProductFields: LeftoverProductFieldsRepository & {
     /** Until when no publication of this product may be recorded; null when it may. Under the shop lock. */
@@ -233,8 +276,12 @@ export interface DurableCore {
       input: { state?: 'draft' | 'published'; after: string | null; limit: number },
     ): Promise<string[]>;
     hasPublished(shopId: string): Promise<boolean>;
+    /** When this installation first had a customizable product live (ISO 8601); publishing again never moves it. */
+    firstPublishedAt(shopId: string): Promise<string | null>;
     /** Whether the product's publication is in effect in this installation, so its setup can't be removed. */
     inEffect(shopId: string, configId: string, transaction?: DurableTransaction): Promise<boolean>;
+    /** Those of these product numbers whose customization is certainly off: nothing of them is published or on hold. */
+    certainlyOff(shopId: string, productNumbers: readonly string[]): Promise<string[]>;
     /** #945, database-only: the shop's setup for this product number is marked as deleted in Shopify. */
     isShopifyDeleted(shopId: string, productNumber: string): Promise<boolean>;
     /** #945: marks the shop's setup for this product number as deleted in Shopify; draft and history stay. */
@@ -295,28 +342,7 @@ export interface DurableCore {
       shopId: string,
       revisionId: string,
     ): Promise<{ draftVersion: string; installationGeneration: string } | null>;
-    getCurrentPublication(
-      shopId: string,
-      configId: string,
-    ): Promise<{
-      operationId: string;
-      revisionId: string;
-      phase: string;
-      sourceDraftVersion: string | null;
-      requestKey: string | null;
-      mode: 'required' | 'optional';
-      priorMode: 'required' | 'optional' | null;
-      status: string;
-      activationKind: string | null;
-      reconciliationKind?: string | null;
-      /** The activation row still carries an availability hold (#466: support copy only then). */
-      holdPresent?: boolean;
-      /** The pointer's request never prepared an operation and is older than
-       * UNPREPARED_PUBLICATION_LAPSE, by the database clock (never for a historical operation). */
-      unpreparedLapsed?: boolean;
-      /** The pointer's request recorded no step for QUIET_PUBLICATION, by the database clock. */
-      quiet?: boolean;
-    } | null>;
+    getCurrentPublication(shopId: string, configId: string): Promise<CurrentPublication | null>;
     /** #466: the config's newest operation (current generation) when its hold was claimed or
      * restored as abandoned. A derived input; the next publication's sequence ends it. */
     getPublicationAbandonment(
@@ -493,11 +519,6 @@ export interface DurableCore {
   close(): Promise<void>;
 }
 
-/** #1161: a publish request starts steps for at most one minute (web's PUBLICATION_REQUEST_DEADLINE_MS) and records
- * each one, so a publish without a new step for that long has almost certainly stopped. A last slow step can still be
- * running; continuing is safe then too, because activation steps take turns (createProductionActivation). */
-const QUIET_PUBLICATION = '1 minute';
-
 /** The caller supplies a dedicated pool; no raw database or executor escapes. */
 export function createDurableCore(pool: Pool, options: { credentialKeys?: CredentialKeyRing } = {}): DurableCore {
   const database = createDatabase(pool);
@@ -515,129 +536,7 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
   const tenants = createTenantRepository(database);
   const webhooks = createShopifyWebhookRepository(database);
   const credentials = createShopCredentialRepository(database, options.credentialKeys);
-  async function availabilityRecovery(executor: DatabaseExecutor, shopId: string, configId: string) {
-    // An owned hold survives reinstall/supersession; never hide it behind the new generation's pointer.
-    const rows = await sql<{ operation_id: string; kind: string; installation_generation: string }>`
-          SELECT state.operation_id, state.kind, operation.installation_generation::text
-          FROM m5_activation_state state JOIN publication_operations operation USING (shop_id, config_id, operation_id)
-          WHERE state.shop_id=${shopId} AND state.config_id=${configId}
-            AND state.hold IS NOT NULL AND state.kind NOT IN ('RESTORED','RESOLVED','ABANDON_RESTORED') LIMIT 1`.execute(
-      executor,
-    );
-    const row = rows.rows[0];
-    return row
-      ? { operationId: row.operation_id, kind: row.kind, installationGeneration: row.installation_generation }
-      : null;
-  }
-  async function currentPublication(executor: DatabaseExecutor, shopId: string, configId: string) {
-    const pointer = await sql<{
-      revision_id: string;
-      source_draft_version: string;
-      idempotency_key: string;
-      mode: 'required' | 'optional';
-      operation_id: string | null;
-      phase: string | null;
-      prior_mode: 'required' | 'optional' | null;
-      status: string | null;
-      activation_kind: string | null;
-      reconciliation_kind: string | null;
-      hold_present: boolean | null;
-      unprepared_lapsed: boolean;
-      quiet: boolean;
-    }>`SELECT pointer.revision_id, pointer.source_draft_version::text,
-        operation.operation_id IS NULL
-          AND clock_timestamp() - pointer.updated_at >= ${UNPREPARED_PUBLICATION_LAPSE}::interval AS unprepared_lapsed,
-        clock_timestamp() - greatest(pointer.updated_at, progress.updated_at, activation.updated_at)
-          >= ${QUIET_PUBLICATION}::interval AS quiet,
-        pointer.idempotency_key, geometry.mode, operation.operation_id,
-        progress.phase, progress.prior_mode, operation.status, activation.kind AS activation_kind,
-        activation.hold IS NOT NULL AS hold_present,
-        CASE WHEN progress.last_observed->'adminReconciliation'->>'version'='m5-admin-reconciliation-v1'
-          THEN progress.last_observed->'adminReconciliation'->>'kind' END AS reconciliation_kind
-      FROM m5_current_publication_pointer pointer
-      JOIN shops shop ON shop.shop_id=pointer.shop_id
-        AND shop.current_generation=pointer.installation_generation
-      JOIN config_revision_geometry geometry
-        ON geometry.shop_id=pointer.shop_id AND geometry.config_id=pointer.config_id
-        AND geometry.revision_id=pointer.revision_id
-      LEFT JOIN publication_operations operation
-        ON operation.shop_id=pointer.shop_id AND operation.config_id=pointer.config_id
-        AND operation.operation_id=pointer.revision_id AND operation.revision_id=pointer.revision_id
-      LEFT JOIN m4_publication_progress progress
-        ON progress.shop_id=operation.shop_id AND progress.config_id=operation.config_id
-        AND progress.operation_id=operation.operation_id
-      LEFT JOIN m5_activation_state activation
-        ON activation.shop_id=operation.shop_id AND activation.config_id=operation.config_id
-        AND activation.operation_id=operation.operation_id
-      WHERE pointer.shop_id=${shopId} AND pointer.config_id=${configId}`.execute(executor);
-    const selected = pointer.rows[0];
-    if (selected) {
-      if (selected.operation_id && !selected.phase) throw new Error('Publication progress missing');
-      return {
-        operationId: selected.revision_id,
-        revisionId: selected.revision_id,
-        phase: selected.phase ?? 'intent',
-        sourceDraftVersion: selected.source_draft_version,
-        requestKey: selected.idempotency_key,
-        mode: selected.mode,
-        priorMode: selected.prior_mode,
-        status: selected.status ?? 'intent',
-        activationKind: selected.activation_kind,
-        reconciliationKind: selected.reconciliation_kind,
-        holdPresent: selected.hold_present === true,
-        unpreparedLapsed: selected.unprepared_lapsed === true,
-        quiet: selected.quiet,
-      };
-    }
-    const historical = await sql<{
-      operation_id: string;
-      revision_id: string;
-      phase: string;
-      mode: 'required' | 'optional';
-      prior_mode: 'required' | 'optional' | null;
-      status: string;
-      activation_kind: string | null;
-      reconciliation_kind: string | null;
-      source_draft_version: string | null;
-      hold_present: boolean | null;
-    }>`SELECT operation.operation_id, operation.revision_id,
-        progress.phase, progress.mode, progress.prior_mode, operation.status, activation.kind AS activation_kind,
-        activation.hold IS NOT NULL AS hold_present,
-        CASE WHEN progress.last_observed->'adminReconciliation'->>'version'='m5-admin-reconciliation-v1'
-          THEN progress.last_observed->'adminReconciliation'->>'kind' END AS reconciliation_kind,
-        presentation.source_draft_version::text
-      FROM publication_operations operation
-      JOIN m4_publication_progress progress
-        ON progress.shop_id=operation.shop_id AND progress.config_id=operation.config_id
-        AND progress.operation_id=operation.operation_id
-      LEFT JOIN config_revision_presentation presentation
-        ON presentation.shop_id=operation.shop_id AND presentation.config_id=operation.config_id
-        AND presentation.revision_id=operation.revision_id
-      LEFT JOIN m5_activation_state activation
-        ON activation.shop_id=operation.shop_id AND activation.config_id=operation.config_id
-        AND activation.operation_id=operation.operation_id
-      WHERE operation.shop_id=${shopId} AND operation.config_id=${configId}
-        AND operation.installation_generation=(
-          SELECT current_generation FROM shops WHERE shop_id=${shopId})
-      AND (operation.availability_resolved_at IS NULL OR operation.status='activated')
-      ORDER BY operation.operation_sequence DESC LIMIT 1`.execute(executor);
-    const row = historical.rows[0];
-    return row
-      ? {
-          operationId: row.operation_id,
-          revisionId: row.revision_id,
-          phase: row.phase,
-          sourceDraftVersion: row.source_draft_version,
-          requestKey: null,
-          mode: row.mode,
-          priorMode: row.prior_mode,
-          status: row.status,
-          activationKind: row.activation_kind,
-          reconciliationKind: row.reconciliation_kind,
-          holdPresent: row.hold_present === true,
-        }
-      : null;
-  }
+  const livePrices = createLivePriceRepository(database);
   async function publicationAbandonment(executor: DatabaseExecutor, shopId: string, configId: string) {
     const rows = await sql<{
       operation_id: string;
@@ -687,17 +586,28 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
       delete: (tx, shopId, id, version) => createMethodCatalogRepository(resolve(tx)).delete(shopId, id, version),
     },
     preferences: {
-      readFreeProduct: (shopId, generation, tx) =>
-        createMerchantPreferencesRepository(tx ? resolve(tx) : database).readFreeProduct(shopId, generation),
-      chooseFreeProduct: (tx, shopId, generation, productId) =>
-        createMerchantPreferencesRepository(resolve(tx)).chooseFreeProduct(shopId, generation, productId),
       readWording: (tx, scope) => createMerchantPreferencesRepository(resolve(tx)).readWording(scope),
       read: (tx, shopId, shop, authority) =>
         createMerchantPreferencesRepository(resolve(tx)).read(shopId, shop, authority),
       save: (tx, shopId, shop, command) => createMerchantPreferencesRepository(resolve(tx)).save(shopId, shop, command),
     },
+    includedProducts: {
+      read: (scope, places) => createIncludedProductsRepository(database).read(scope, places),
+      upcoming: (scope, places) => createIncludedProductsRepository(database).upcoming(scope, places),
+      endChoices: (scope, places, before) =>
+        createIncludedProductsRepository(database).endChoices(scope, places, before),
+      published: (shopId) => createIncludedProductsRepository(database).published(shopId),
+      take: (tx, scope, places, productId, gone) => takeIncludedPlace(resolve(tx), scope, places, productId, gone),
+      choose: (tx, scope, places, productIds, version) =>
+        chooseIncludedProducts(resolve(tx), scope, places, productIds, version),
+    },
     customerPrivacy: createCustomerPrivacyRepository(database),
     productPresence: createProductPresenceRepository(database),
+    livePrices: {
+      ...livePrices,
+      save: (tx, ...input) => livePrices.save(resolve(tx), ...input),
+      saveDrafts: (tx, ...input) => livePrices.saveDrafts(resolve(tx), ...input),
+    },
     leftoverProductFields: {
       ...createLeftoverProductFieldsRepository(database),
       fencedUntil: (tx, shopId, productNumber) => leftoverFieldsFencedUntil(resolve(tx), shopId, productNumber),
@@ -784,8 +694,10 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
       summaries: (shopId, productIds) => readConfigSummaries(database, shopId, productIds),
       listProducts: (shopId, input) => listConfiguredProducts(database, shopId, input),
       hasPublished: (shopId) => hasPublishedConfig(database, shopId),
+      firstPublishedAt: (shopId) => firstPublishedAt(database, shopId),
       inEffect: async (shopId, configId, handle) =>
         isConfigInEffect(handle ? resolve(handle) : database, shopId, configId),
+      certainlyOff: (shopId, productNumbers) => certainlyOff(database, shopId, productNumbers),
       isShopifyDeleted: (shopId, productNumber) => isShopifyProductDeleted(database, shopId, productNumber),
       markShopifyDeleted: async (handle, shopId, productNumber) =>
         markShopifyProductDeleted(resolve(handle), shopId, productNumber),

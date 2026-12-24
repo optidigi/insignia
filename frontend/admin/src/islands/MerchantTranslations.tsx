@@ -37,7 +37,15 @@ const unofferedCopy = new Set([
   'customer:host.startNew',
   'customer:recovery.companyBuyer',
   'customer:recovery.notCustomizableNow',
-  'customer:recovery.notCustomizableNowCheckOut',
+  'customer:recovery.impossible',
+  'customer:recovery.impossibleMarket',
+  'customer:recovery.impossibleCompany',
+  'customer:recovery.itemGone',
+  'customer:recovery.cantEdit',
+  'customer:recovery.otherSession',
+  // An older Designer that doesn't know this text drops all of the shop's own wording in that language. Offer it
+  // once the Shopify app version with it is live everywhere.
+  'customer:artwork.lowResolution',
 ]);
 const CUSTOMER_WORDING_MANIFEST = allCustomerWording.filter(({ key }) => !unofferedCopy.has(key));
 

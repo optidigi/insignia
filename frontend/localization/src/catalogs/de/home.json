@@ -38,7 +38,7 @@
   },
   "permissions": {
     "products": "Ihr Konto hat keinen Zugriff auf die Produkteinrichtung.",
-    "orders": "Für Bestellungen und Motive benötigen Sie das Konto der Shop-Inhaber:innen und Zugriff auf Bestellungen.",
+    "orders": "Für Bestellungen und Motive benötigen Sie Zugriff auf Bestellungen in Shopify.",
     "review": "App-Berechtigungen prüfen"
   },
   "welcome": {
@@ -138,7 +138,6 @@
       "addDescription": "Erstellen Sie ein Produkt in Shopify und wählen Sie dann aus, wo die Kundschaft Motive hinzufügen kann.",
       "finishTitle": "Produkteinrichtung abschließen",
       "finishDescription": "Legen Sie Motivbereiche, Veredelungsoptionen und Preise fest und veröffentlichen Sie die Konfiguration.",
-      "configure": "Produkt konfigurieren",
       "continue": "Einrichtung fortsetzen",
       "view": "Produkte ansehen"
     },
@@ -179,6 +178,11 @@
     }
   },
   "notice": {
+    "themeOff": {
+      "heading": "Personalisierbare Produkte für die Kundschaft nicht verfügbar",
+      "description": "Insignia ist in Ihrem veröffentlichten Theme deaktiviert. Aktivieren Sie die App und klicken Sie dann im Theme-Editor auf „Speichern“.",
+      "action": "Insignia aktivieren"
+    },
     "planRestriction": {
       "choosePlan": "Tarif auswählen",
       "heading": "Tarif prüfen",
@@ -188,7 +192,7 @@
     "planEnding": {
       "headingDate": "Ihr Tarif endet am {{date}}",
       "heading": "Ihr Tarif wird nicht verlängert",
-      "description": "Wenn er endet, kann die Kundschaft Ihre veröffentlichten Produkte nicht mehr kaufen, und Sie können keine Produkte veröffentlichen. Wählen Sie erneut einen Tarif aus, um weiter zu verkaufen."
+      "description": "Danach sind Ihre personalisierbaren Produkte für die Kundschaft nicht verfügbar."
     },
     "storePreparing_one": "Ihr Shop wird noch für Produktanpassungen eingerichtet: Shopify braucht etwas Zeit, um Insignia in Warenkorb und Checkout zu starten. Sie können ab {{time}} Produkte veröffentlichen.",
     "storePreparing_other": "Ihr Shop wird noch für Produktanpassungen eingerichtet: Shopify braucht etwas Zeit, um Insignia in Warenkorb und Checkout zu starten. Sie können ab {{time}} Produkte veröffentlichen."

@@ -5,6 +5,7 @@ import {
   PurchaseViewSchema,
 } from '@insignia/contracts';
 import { formatExactCount } from '@insignia/ui-localization/core';
+import type { GeometryV1 } from '@insignia/ui-visualizer/geometry';
 import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
 import AdminDisclosure from '../components/AdminDisclosure';
 import AdminSkeleton from '../components/AdminSkeleton';
@@ -12,6 +13,7 @@ import ArtworkArchiveDownload from '../components/ArtworkArchiveDownload';
 import ArtworkStatusBadge from '../components/ArtworkStatusBadge';
 import CustomerArtworkShareLink from '../components/CustomerArtworkShareLink';
 import OriginalArtworkDownload from '../components/OriginalArtworkDownload';
+import PaymentStatusBadge from '../components/PaymentStatusBadge';
 import PrivatePreviewImage from '../components/PrivatePreviewImage';
 import PurchaseArtworkHistory from '../components/PurchaseArtworkHistory';
 import PurchaseDesignPreview from '../components/PurchaseDesignPreview';
@@ -22,13 +24,14 @@ import PurchaseVariants from '../components/PurchaseVariants';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson, isShopifyBusy } from '../shared/admin-request';
-import { artworkDownloadPath } from '../shared/artwork-file-name.ts';
+import { artworkDownloadPath, artworkPlace } from '../shared/artwork-file-name.ts';
 import { artworkStatus, needsReview } from '../shared/artwork-status';
 import { ordersReturnPath } from '../shared/orders-return-path';
 import { startOriginalArtworkDownload } from '../shared/original-artwork-download';
-import { paymentStatusLabel } from '../shared/payment-status-label.ts';
-import { artworkDeletionWarning, formatShopDateTime } from '../shared/purchase-presentation.ts';
-import { nothingToMake } from '../shared/purchase-remaining.ts';
+import { lowResolutionPixels, productionSheetIdentity } from '../shared/production-sheet';
+import { artworkDeletionWarning, formatOrderEditedDate, formatShopDateTime } from '../shared/purchase-presentation.ts';
+import { nothingToMake, quantitiesOutdated } from '../shared/purchase-remaining.ts';
+import { artworkRemoved, keepKnownNames } from '../shared/purchase-update.ts';
 import { localizedPurchaseMoney } from '../shared/purchase-view';
 import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
 import { scrollInPage } from '../shared/scroll-in-page.ts';
@@ -36,9 +39,10 @@ import { attachmentReducer, initialAttachmentState } from './purchase-attachment
 import '../styles/purchase-artwork.css';
 import ArtworkUpload from './ArtworkUpload';
 
-/** The worker looks for due order checks every 30 seconds. */
-const CHECK_POLL_MS = 5_000;
-const CHECK_WAIT_MS = 3 * 60_000;
+/** How often an open, visible order page looks for news. */
+const NEWS_MS = 60_000;
+/** One lost read says nothing; after this many in a row the page says that it is behind. */
+const FAILED_READS = 3;
 const endpoint = (id: string) => `/api/purchases/v1/${encodeURIComponent(id)}`;
 function Placement({
   purchase,
@@ -47,6 +51,9 @@ function Placement({
   changed,
   deny,
   disabled,
+  holdNews,
+  latestVersion,
+  onConflict,
   onJumpTarget,
   timeZone,
 }: {
@@ -57,6 +64,12 @@ function Placement({
   changed: (view: PurchaseView) => void;
   deny: (error: unknown) => void;
   disabled: boolean;
+  /** Keeps newer reads off the screen until the returned function is called. */
+  holdNews: () => () => void;
+  /** The order's newest known artwork version, unless this placement itself was changed. */
+  latestVersion: () => number;
+  /** The artwork was changed elsewhere since the last read. */
+  onConflict: () => void;
   onJumpTarget?: (target: (() => void) | null) => void;
 }) {
   const { t, formatLocale } = useAdminLocale();
@@ -89,9 +102,9 @@ function Placement({
   const generation = useRef(0);
   // A render may observe erasure before passive effects run. Bind every URL to
   // the exact current selection and reject responses from an earlier selection.
+  // Artwork added to another placement leaves a file chosen here alone.
   const identity = JSON.stringify([
     purchase.purchaseId,
-    purchase.artworkVersion,
     purchase.canUploadArtwork,
     placement.currentAssetId,
     placement.currentExpiresAt,
@@ -100,6 +113,7 @@ function Placement({
   ]);
   const selected = flow.identity === identity ? flow.selected : null;
   const replacing = flow.identity === identity && flow.replacing;
+  useEffect(() => (replacing ? holdNews() : undefined), [replacing]);
   const errorCode = flow.identity === identity ? flow.errorCode : null;
   const message = (() => {
     switch (errorCode) {
@@ -138,7 +152,6 @@ function Placement({
     };
   }, [
     purchase.purchaseId,
-    purchase.artworkVersion,
     purchase.canUploadArtwork,
     placement.currentAssetId,
     placement.currentExpiresAt,
@@ -171,7 +184,7 @@ function Placement({
         await authenticatedJson(
           kind === 'download'
             ? artworkDownloadPath(purchase, placement.currentAssetId, group, placement)
-            : `${endpoint(purchase.purchaseId)}/artwork/${encodeURIComponent(placement.currentAssetId)}/preview`,
+            : `${endpoint(purchase.purchaseId)}/artwork/${encodeURIComponent(placement.currentAssetId)}/preview?${artworkPlace(group, placement)}`,
         ),
       );
       if (current !== generation.current || requestedIdentity !== latestIdentity.current) return;
@@ -181,12 +194,15 @@ function Placement({
       else if (previewOpen.current) setPreview({ ...result, identity: requestedIdentity });
     } catch (e) {
       if (current === generation.current && requestedIdentity === latestIdentity.current) {
+        // The shopper changed the artwork since this page read the order.
+        const conflict = (e as { status?: number }).status === 409 && !isShopifyBusy(e);
         dispatchAttachment({
           type: 'operation-failed',
           identity: requestedIdentity,
           request,
-          errorCode: 'accessFailed',
+          errorCode: conflict ? 'artworkChanged' : 'accessFailed',
         });
+        if (conflict) onConflict();
         deny(e);
       }
     } finally {
@@ -204,11 +220,11 @@ function Placement({
     dispatchAttachment({ type: 'operation-started', identity, request, operation: 'attach' });
     try {
       const result = PurchaseViewSchema.parse(
-        await authenticatedJson(`${endpoint(purchase.purchaseId)}/artwork`, {
+        await authenticatedJson(`${endpoint(purchase.purchaseId)}/artwork?pixels=1`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            expectedVersion: purchase.artworkVersion,
+            expectedVersion: latestVersion(),
             groupIndex: group.index,
             placementId: placement.id,
             assetId: selected,
@@ -218,13 +234,14 @@ function Placement({
       if (current === generation.current) changed(result);
     } catch (e) {
       if (current === generation.current) {
+        const conflict = (e as { status?: number }).status === 409 && !isShopifyBusy(e);
         dispatchAttachment({
           type: 'operation-failed',
           identity: requestedIdentity,
           request,
-          errorCode:
-            (e as { status?: number }).status === 409 && !isShopifyBusy(e) ? 'artworkChanged' : 'attachmentFailed',
+          errorCode: conflict ? 'artworkChanged' : 'attachmentFailed',
         });
+        if (conflict) onConflict();
         deny(e);
       }
     } finally {
@@ -238,9 +255,12 @@ function Placement({
     t('orders:purchaseArtwork.placement.fallback', {
       formattedNumber: new Intl.NumberFormat(formatLocale).format(group.placements.indexOf(placement) + 1),
     });
+  const step = (group.geometry as GeometryV1 | null)?.steps?.find(({ id }) => id === placement.stepId);
+  const low = assetUsable && lowResolutionPixels(step, placement.pixels, { t, formatLocale });
   const canAttach =
     purchase.canUploadArtwork === true &&
     purchase.lines.length > 0 &&
+    !nothingToMake(group.variants) &&
     purchase.artworkState !== 'ARTWORK_LOCKED' &&
     !purchase.artworkEvents.some((event) => event.kind === 'LOCK') &&
     Date.parse(group.payloadExpiresAt) > Date.now();
@@ -278,12 +298,14 @@ function Placement({
                         : t('orders:purchaseArtwork.placement.status.needed')}
                   </s-badge>
                 )}
+                {low && <s-badge tone="caution">{t('orders:purchaseArtwork.placement.lowResolution')}</s-badge>}
               </s-stack>
               <s-text color="subdued">
                 {group.presentation?.labels.methods?.[placement.methodId] ?? t('orders:summary.methodUnavailable')} ·{' '}
                 {group.presentation?.labels.steps?.[placement.stepId] ??
                   t('orders:purchaseArtwork.placement.sizeUnavailable')}
               </s-text>
+              {low && <s-text color="subdued">{low}</s-text>}
             </s-stack>
             <div class="purchase-placement-actions">
               {assetUsable && !retentionExpired && (
@@ -422,14 +444,6 @@ function Placement({
 
 function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnTo?: string }) {
   const { t, formatLocale } = useAdminLocale();
-  const actionsId = useId();
-  const lockId = useId();
-  const [commandPhase, setCommandPhase] = useState<'lock' | 'reconcile' | null>(null);
-  const commandRequest = useRef<symbol | null>(null);
-  const [commandNotice, setCommandNotice] = useState<
-    'locked' | 'requested' | 'refreshed' | 'changed' | 'failed' | null
-  >(null);
-  const [needsRefresh, setNeedsRefresh] = useState(false);
   const missingTargets = useRef(new Map<string, () => void>());
   const lastMissing = useRef<string | null>(null);
   const [read, dispatchRead] = useReducer(
@@ -438,7 +452,6 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
     initialRemoteReadState<PurchaseView>,
   );
   const purchase = read.value;
-  const [shopTimeZone, setShopTimeZone] = useState<string | undefined>(undefined);
   const message = (() => {
     switch (read.phase) {
       case 'denied':
@@ -448,13 +461,12 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
       case 'failed':
         return t(purchase ? 'orders:purchaseArtwork.read.refreshFailed' : 'orders:purchaseArtwork.read.loadFailed');
       default:
-        return commandNotice ? t(`orders:purchaseArtwork.commands.${commandNotice}`) : '';
+        return '';
     }
   })();
-  // Shop time zone from the detail read; a command result keeps the last known zone.
   const recordDate = (value: string) =>
-    formatShopDateTime(formatLocale, value, shopTimeZone, (date) => t('orders:artworkHistory.dateUtc', { date }));
-  const busy = read.phase === 'loading' || commandPhase !== null;
+    formatShopDateTime(formatLocale, value, purchase?.timeZone, (date) => t('orders:artworkHistory.dateUtc', { date }));
+  const busy = read.phase === 'loading';
   const [now, setNow] = useState(Date.now);
   const retentionDeadlines =
     purchase?.groups.flatMap((group) => [
@@ -475,9 +487,29 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
   const notFound = read.phase === 'missing';
   const current = useRef(0);
   const activeRead = useRef<AbortController | null>(null);
-  function acceptArtworkChange(result: PurchaseView) {
+  const silentRead = useRef<AbortController | null>(null);
+  const page = useRef<HTMLElementTagNameMap['s-page']>(null);
+  const shown = useRef(read);
+  shown.current = read;
+  /** What is open on the page: windows, and uploads by their own mark. */
+  const open = useRef(new Set<Element | symbol>());
+  /** News that waits until everything is closed. */
+  const waiting = useRef<PurchaseView | null>(null);
+  const failedReads = useRef(0);
+  function stopReading() {
     activeRead.current?.abort();
-    dispatchRead({ type: 'observation-replaced', request: ++current.current, value: result });
+    activeRead.current = null;
+  }
+  function readFailed(request: number, status: number | undefined) {
+    if (status === 401 || status === 403 || status === 404) waiting.current = null;
+    dispatchRead({ type: 'read-started', request });
+    dispatchRead({ type: 'read-failed', request, status, message: '' });
+  }
+  function acceptArtworkChange(result: PurchaseView) {
+    stopReading();
+    const value = keepKnownNames(result, waiting.current ?? shown.current.value);
+    waiting.current = null;
+    dispatchRead({ type: 'observation-replaced', request: ++current.current, value });
   }
   function deny(error: unknown): boolean {
     const status =
@@ -485,7 +517,8 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
         ? error.status
         : undefined;
     if (status === 401 || status === 403) {
-      activeRead.current?.abort();
+      stopReading();
+      waiting.current = null;
       dispatchRead({
         type: 'access-revoked',
         request: ++current.current,
@@ -496,89 +529,126 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
     }
     return false;
   }
-  /** Whether this read is the one now shown. `keepNotice` leaves the caller to replace the shown notice. */
-  async function load(clear = false, keepNotice = false): Promise<boolean> {
-    if (!keepNotice) setCommandNotice(null);
-    activeRead.current?.abort();
+  function somethingOpen() {
+    for (const item of open.current) if (item instanceof Element && !item.isConnected) open.current.delete(item);
+    return open.current.size > 0;
+  }
+  function showWaiting() {
+    const value = waiting.current;
+    if (!value || somethingOpen()) return;
+    waiting.current = null;
+    dispatchRead({ type: 'observation-replaced', request: ++current.current, value });
+  }
+  function holdNews() {
+    const mark = Symbol('upload');
+    open.current.add(mark);
+    return () => {
+      open.current.delete(mark);
+      showWaiting();
+    };
+  }
+  /** What to show after a read. An open window or upload keeps what it shows until it closes; a deletion never waits. */
+  function settle(result: PurchaseView): PurchaseView {
+    const before = shown.current.value;
+    const next = keepKnownNames(result, waiting.current ?? before);
+    failedReads.current = 0;
+    waiting.current = null;
+    if (!before) return next;
+    // The first answer can come from a server from before the pixels; they alone are then news too.
+    const measured = (order: PurchaseView) =>
+      order.groups.some((group) => group.placements.some((item) => item.pixels));
+    if (productionSheetIdentity(next) === productionSheetIdentity(before) && (measured(before) || !measured(next)))
+      return before;
+    if (!somethingOpen() || artworkRemoved(before, next)) return next;
+    waiting.current = next;
+    return before;
+  }
+  /** `silent` reads change nothing on the screen unless the order changed, access ended or the page stays behind. */
+  async function load({ clear = false, silent = false } = {}) {
+    stopReading();
     const controller = new AbortController();
     activeRead.current = controller;
+    silentRead.current = silent ? controller : null;
     const generation = ++current.current;
-    dispatchRead({ type: 'read-started', request: generation, clear });
+    if (!silent) dispatchRead({ type: 'read-started', request: generation, clear });
     try {
       const value = PurchaseViewSchema.parse(
-        await authenticatedJson(endpoint(purchaseId), { signal: controller.signal }),
+        await authenticatedJson(`${endpoint(purchaseId)}?pixels=1`, { signal: controller.signal }),
       );
       if (value.purchaseId !== purchaseId) throw new Error('Purchase identity changed');
-      if (generation === current.current && !controller.signal.aborted) {
-        if (value.timeZone) setShopTimeZone(value.timeZone);
-        setNeedsRefresh(false);
-        dispatchRead({ type: 'read-succeeded', request: generation, value });
-        return true;
-      }
+      if (generation !== current.current || controller.signal.aborted) return;
+      const next = settle(value);
+      if (!silent) dispatchRead({ type: 'read-succeeded', request: generation, value: next });
+      else if (next !== shown.current.value || shown.current.phase !== 'ready')
+        dispatchRead({ type: 'observation-replaced', request: generation, value: next });
     } catch (error) {
-      if (generation !== current.current || controller.signal.aborted) return false;
+      if (generation !== current.current || controller.signal.aborted) return;
       const status =
         error && typeof error === 'object' && 'status' in error && typeof error.status === 'number'
           ? error.status
           : undefined;
-      dispatchRead({ type: 'read-failed', request: generation, status, message: '' });
+      if (!silent || [401, 403, 404].includes(status ?? 0) || ++failedReads.current >= FAILED_READS)
+        readFailed(generation, status);
+    } finally {
+      if (activeRead.current === controller) activeRead.current = null;
     }
-    return false;
   }
   useEffect(() => {
     lastMissing.current = null;
-    commandRequest.current = null;
-    setCommandPhase(null);
-    setNeedsRefresh(false);
-    void load(true);
+    waiting.current = null;
+    failedReads.current = 0;
+    void load({ clear: true });
     return () => {
       current.current++;
-      commandRequest.current = null;
-      activeRead.current?.abort();
+      waiting.current = null;
+      stopReading();
     };
   }, [purchaseId]);
-  // Waits for a requested update check, then reads the order again. The wait also ends after a failed check or at the
-  // time limit, and the web cannot tell these apart: the notice after it must not say that the check succeeded.
+  // The page's windows say when they open and close; their events don't bubble, so they are caught on the way down.
   useEffect(() => {
-    if (commandNotice !== 'requested') return;
-    const controller = new AbortController();
-    const giveUpAt = Date.now() + CHECK_WAIT_MS;
-    let timer: ReturnType<typeof setTimeout>;
-    let asking = false;
-    // A hidden tab does not ask; it asks once when it is shown again.
-    const poll = async () => {
-      if (asking || document.hidden) return;
-      asking = true;
-      clearTimeout(timer);
-      let pending = true;
-      try {
-        const answer = await authenticatedJson<{ pending: boolean }>(`${endpoint(purchaseId)}/reconcile`, {
-          signal: controller.signal,
-        });
-        pending = answer.pending;
-      } catch (error) {
-        if (controller.signal.aborted) return;
-        if (deny(error)) return;
-      }
-      if (controller.signal.aborted) return;
-      if (!pending || Date.now() >= giveUpAt) {
-        // The notice stays mounted during the read, so that a screen reader hears its new text.
-        const read = await load(false, true);
-        if (!controller.signal.aborted) setCommandNotice(read ? 'refreshed' : null);
-        return;
-      }
-      asking = false;
-      timer = setTimeout(() => void poll(), CHECK_POLL_MS);
+    const element = page.current;
+    if (!element) return;
+    const isWindow = (event: Event): event is Event & { target: Element } =>
+      event.target instanceof Element && event.target.localName === 's-modal';
+    const opened = (event: Event) => {
+      if (isWindow(event)) open.current.add(event.target);
     };
-    const shown = () => void poll();
-    timer = setTimeout(shown, CHECK_POLL_MS);
-    document.addEventListener('visibilitychange', shown);
+    const closed = (event: Event) => {
+      if (isWindow(event) && open.current.delete(event.target)) showWaiting();
+    };
+    element.addEventListener('show', opened, true);
+    element.addEventListener('hide', closed, true);
     return () => {
-      controller.abort();
-      document.removeEventListener('visibilitychange', shown);
-      clearTimeout(timer);
+      element.removeEventListener('show', opened, true);
+      element.removeEventListener('hide', closed, true);
     };
-  }, [commandNotice, purchaseId]);
+  }, []);
+  // Looks for news every minute, and at once when the merchant comes back. A hidden tab asks for nothing.
+  const ended = denied || notFound;
+  useEffect(() => {
+    if (ended) return;
+    let timer: ReturnType<typeof setTimeout>;
+    let stopped = false;
+    const look = async () => {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      if (!activeRead.current) await load({ silent: true });
+      clearTimeout(timer);
+      if (!stopped && !document.hidden) timer = setTimeout(() => void look(), NEWS_MS);
+    };
+    const visibility = () => {
+      if (!document.hidden) return void look();
+      clearTimeout(timer);
+      if (activeRead.current && activeRead.current === silentRead.current) stopReading();
+    };
+    timer = setTimeout(() => void look(), NEWS_MS);
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', visibility);
+    };
+  }, [purchaseId, ended]);
   const missingArtwork =
     purchase &&
     purchase.lines.length > 0 &&
@@ -618,6 +688,8 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
     lastMissing.current = target;
     jump();
   }
+  // An order edit that only removes items is a refund record of nothing in Shopify.
+  const moneyRefunds = purchase?.refunds.filter((refund) => refund.amountMinor !== '0') ?? [];
   const shownArtworkStatus = purchase ? artworkStatus(purchase, Math.max(now, Date.now())) : null;
   // Erased design detail cannot produce sheets or originals, so those actions are not offered.
   const artworkUnavailable = shownArtworkStatus === 'unavailable';
@@ -628,61 +700,15 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
     artworkUnavailable &&
     (purchase.groups.length === 0 || purchase.artworkState === 'ERASED');
   const shopifyOrderId = purchase?.orderId.match(/^gid:\/\/shopify\/Order\/([1-9][0-9]*)$/)?.[1];
-  const canLock =
-    !!purchase &&
-    purchase.canUploadArtwork === true &&
-    !needsRefresh &&
-    purchase.artworkState === 'READY' &&
-    !purchase.artworkEvents.some((event) => event.kind === 'LOCK') &&
-    purchase.lines.length > 0 &&
-    purchase.groups.length > 0 &&
-    purchase.groups.every((group) => Date.parse(group.payloadExpiresAt) > Date.now()) &&
-    artworkStatus(purchase, Date.now()) === 'complete';
-  async function command(kind: 'lock' | 'reconcile') {
-    if (
-      !purchase ||
-      busy ||
-      commandRequest.current ||
-      needsRefresh ||
-      purchase.canUploadArtwork !== true ||
-      (kind === 'lock' && !canLock)
-    )
-      return;
-    const token = Symbol(kind),
-      generation = current.current,
-      expectedPurchase = purchase.purchaseId;
-    commandRequest.current = token;
-    setCommandPhase(kind);
-    setCommandNotice(null);
-    try {
-      const result = PurchaseViewSchema.parse(
-        await authenticatedJson(`${endpoint(expectedPurchase)}/${kind}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(kind === 'lock' ? { expectedVersion: purchase.artworkVersion } : {}),
-        }),
-      );
-      if (generation !== current.current || commandRequest.current !== token) return;
-      if (result.purchaseId !== expectedPurchase) throw new Error('Purchase identity changed');
-      acceptArtworkChange(result);
-      setNeedsRefresh(false);
-      setCommandNotice(kind === 'lock' ? 'locked' : 'requested');
-    } catch (error) {
-      if (generation === current.current && commandRequest.current === token) {
-        setNeedsRefresh(true);
-        setCommandNotice(
-          error && typeof error === 'object' && 'status' in error && error.status === 409 && !isShopifyBusy(error)
-            ? 'changed'
-            : 'failed',
-        );
-        deny(error);
-      }
-    } finally {
-      if (commandRequest.current === token) {
-        commandRequest.current = null;
-        setCommandPhase(null);
-      }
-    }
+  /** Lets a chosen file be attached after artwork was added to another placement meanwhile. */
+  function latestVersion(group: PurchaseGroup, placement: PurchaseGroup['placements'][number]) {
+    const now = waiting.current?.groups
+      .find((item) => item.index === group.index)
+      ?.placements.find((item) => item.id === placement.id);
+    const version = purchase?.artworkVersion ?? 0;
+    return waiting.current && now?.currentAssetId === placement.currentAssetId
+      ? waiting.current.artworkVersion
+      : version;
   }
 
   // The page title is the order, under an Orders breadcrumb. Until the order is read there is no name,
@@ -693,7 +719,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
     : null;
 
   return (
-    <s-page inlineSize="base" heading={orderTitle ?? t('orders:pageTitle')}>
+    <s-page ref={page} inlineSize="base" heading={orderTitle ?? t('orders:pageTitle')}>
       {orderTitle && (
         <s-link slot="breadcrumb-actions" href={ordersReturnPath(returnTo ?? null)}>
           {t('orders:pageTitle')}
@@ -717,14 +743,14 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
               />
             </>
           )}
-          {purchase && (
+          {shopifyOrderId && (
             <s-button
               slot="secondary-actions"
               variant="secondary"
-              commandFor={actionsId}
-              accessibilityLabel={t('orders:purchaseArtwork.actions.orderActions')}
+              href={`shopify://admin/orders/${shopifyOrderId}`}
+              target="_top"
             >
-              {t('orders:purchaseArtwork.actions.more')}
+              {t('orders:purchaseArtwork.actions.viewInShopify')}
             </s-button>
           )}
         </>
@@ -743,7 +769,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
           <div role="status" aria-live="polite">
             <s-paragraph>{message}</s-paragraph>
           </div>
-          {!denied && !notFound && !busy && commandNotice !== 'requested' && commandNotice !== 'refreshed' && (
+          {!denied && !notFound && (
             <s-button slot="secondary-actions" onClick={() => void load()}>
               {t('orders:purchaseArtwork.actions.tryAgain')}
             </s-button>
@@ -767,14 +793,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                 <s-stack gap="small">
                   <s-stack direction="inline" gap="small" alignItems="center">
                     <s-heading fontSize="large-200">{orderTitle}</s-heading>
-                    <s-badge
-                      icon={
-                        ['PAID', 'REFUNDED', 'VOIDED'].includes(purchase.financialStatus) ? 'enabled' : 'incomplete'
-                      }
-                      tone={purchase.financialStatus === 'PENDING' ? 'caution' : 'neutral'}
-                    >
-                      {paymentStatusLabel(purchase.financialStatus, t)}
-                    </s-badge>
+                    <PaymentStatusBadge status={purchase.financialStatus} />
                     {shownArtworkStatus && !nothingToMake(purchase.lines) && (
                       <ArtworkStatusBadge status={shownArtworkStatus} />
                     )}
@@ -796,6 +815,23 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                   <s-paragraph>{t('orders:purchaseArtwork.warnings.orderReviewBody')}</s-paragraph>
                 </s-banner>
               )}
+              {purchase.orderEditedAt && !purchase.cancelledAt && !artworkUnavailable && (
+                <s-banner
+                  tone="info"
+                  heading={t('orders:purchaseArtwork.warnings.orderEditedHeading', {
+                    date: formatOrderEditedDate(formatLocale, purchase.orderEditedAt, purchase.timeZone),
+                  })}
+                >
+                  <s-paragraph>{t('orders:purchaseArtwork.warnings.orderEditedBody')}</s-paragraph>
+                </s-banner>
+              )}
+              {quantitiesOutdated(purchase) && !artworkUnavailable && (
+                <s-banner tone="warning" heading={t('orders:purchaseArtwork.warnings.orderUnreadHeading')}>
+                  <s-button slot="secondary-actions" disabled={busy} onClick={() => void load()}>
+                    {t('orders:purchaseArtwork.actions.tryAgain')}
+                  </s-button>
+                </s-banner>
+              )}
               {purchase.priceDiffers && (
                 <s-banner tone="warning">{t('orders:purchaseArtwork.warnings.priceDiffers')}</s-banner>
               )}
@@ -811,44 +847,9 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                 <CustomerArtworkShareLink
                   key={`${purchase.purchaseId}:${purchase.artworkVersion}`}
                   purchase={purchase}
-                  disabled={busy || needsRefresh}
+                  disabled={busy}
                   deny={deny}
                 />
-                <s-menu id={actionsId} accessibilityLabel={t('orders:purchaseArtwork.actions.orderActions')}>
-                  {shopifyOrderId && (
-                    <s-button href={`shopify://admin/orders/${shopifyOrderId}`} target="_top">
-                      {t('orders:purchaseArtwork.actions.viewInShopify')}
-                    </s-button>
-                  )}
-                  <s-button disabled={busy || denied} onClick={() => void load()}>
-                    {t('orders:purchaseArtwork.commands.refresh')}
-                  </s-button>
-                  <s-button
-                    disabled={busy || denied || needsRefresh || purchase.canUploadArtwork !== true}
-                    onClick={() => void command('reconcile')}
-                  >
-                    {t('orders:purchaseArtwork.commands.reconcile')}
-                  </s-button>
-                  <s-button disabled={busy || denied || !canLock} commandFor={lockId}>
-                    {t('orders:purchaseArtwork.commands.lock')}
-                  </s-button>
-                </s-menu>
-                <s-modal id={lockId} heading={t('orders:purchaseArtwork.commands.lockHeading')}>
-                  <s-paragraph>{t('orders:purchaseArtwork.commands.lockBody')}</s-paragraph>
-                  <s-button slot="secondary-actions" commandFor={lockId} command="--hide">
-                    {t('common:actions.cancel')}
-                  </s-button>
-                  <s-button
-                    slot="primary-action"
-                    variant="primary"
-                    disabled={busy || !canLock}
-                    commandFor={lockId}
-                    command="--hide"
-                    onClick={() => void command('lock')}
-                  >
-                    {t('orders:purchaseArtwork.commands.lock')}
-                  </s-button>
-                </s-modal>
                 {(purchase.lines.length === 0 || purchase.groups.length === 0) && !designErased ? (
                   <s-section>
                     <s-paragraph>
@@ -922,7 +923,11 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                                             })
                                           : title}
                                       </s-heading>
-                                      <PurchaseVariants group={group} lines={purchase.lines} />
+                                      <PurchaseVariants
+                                        group={group}
+                                        lines={purchase.lines}
+                                        outdated={quantitiesOutdated(purchase)}
+                                      />
                                       {nothingToMake(group.variants) && (
                                         <s-stack direction="inline">
                                           <s-badge tone="warning">{t('orders:items.nothingToMake')}</s-badge>
@@ -953,12 +958,15 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                                 <Placement
                                   key={placement.id}
                                   purchase={purchase}
-                                  timeZone={shopTimeZone}
+                                  timeZone={purchase.timeZone}
                                   group={group}
                                   placement={placement}
                                   changed={acceptArtworkChange}
                                   deny={deny}
-                                  disabled={busy || denied || needsRefresh}
+                                  disabled={busy || denied}
+                                  holdNews={holdNews}
+                                  latestVersion={() => latestVersion(group, placement)}
+                                  onConflict={() => void load({ silent: true })}
                                   onJumpTarget={
                                     missingArtwork.includes(`${group.index}:${placement.id}`)
                                       ? (target) => {
@@ -978,13 +986,13 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                   </>
                 )}
               </s-stack>
-              <PurchaseArtworkHistory purchase={purchase} timeZone={shopTimeZone} deny={deny} />
+              <PurchaseArtworkHistory purchase={purchase} timeZone={purchase.timeZone} deny={deny} />
             </s-stack>
           </div>
           <div slot="aside" class="purchase-detail-support">
             <s-section heading={t('orders:purchaseArtwork.payment.heading')}>
               <s-badge slot="graphic" icon="receipt" size="large" />
-              <s-badge slot="supplemental">{paymentStatusLabel(purchase.financialStatus, t)}</s-badge>
+              <PaymentStatusBadge status={purchase.financialStatus} slot="supplemental" />
               <s-box padding="base">
                 <div class="admin-record-id">
                   <s-stack gap="base">
@@ -1012,12 +1020,12 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                         </s-text>
                       </s-stack>
                     </s-grid>
-                    {purchase.refunds.length > 0 && (
+                    {moneyRefunds.length > 0 && (
                       <>
                         <s-divider />
                         <s-heading>{t('orders:purchaseArtwork.payment.refundRecords')}</s-heading>
                         <s-paragraph color="subdued">{t('orders:purchaseArtwork.payment.settlementNote')}</s-paragraph>
-                        {purchase.refunds.map((refund) => (
+                        {moneyRefunds.map((refund) => (
                           <s-stack gap="small" key={refund.refundId}>
                             <s-grid gridTemplateColumns="minmax(0, 1fr) minmax(0, 1.5fr)" gap="base">
                               <s-text data-date-time={refund.occurredAt}>{recordDate(refund.occurredAt)}</s-text>
@@ -1030,27 +1038,29 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                                 )}
                               </s-text>
                             </s-grid>
-                            <AdminDisclosure label={t('orders:purchaseArtwork.payment.refundDetails')}>
-                              <s-stack gap="small">
-                                {refund.lines.map((line) => (
-                                  <s-text key={line.lineId}>
-                                    {t('orders:purchaseArtwork.payment.refundLine', {
-                                      itemName:
-                                        purchase.lines.find((item) => item.orderLineId === line.lineId)?.title ??
-                                        t('orders:purchaseArtwork.payment.purchasedItem'),
-                                      formattedQuantity: formatExactCount(BigInt(line.quantity), formatLocale)
-                                        .formatted,
-                                      amount: localizedPurchaseMoney(
-                                        line.amountMinor,
-                                        purchase.exponent,
-                                        refund.currency,
-                                        formatLocale,
-                                      ),
-                                    })}
-                                  </s-text>
-                                ))}
-                              </s-stack>
-                            </AdminDisclosure>
+                            {refund.lines.length > 0 && (
+                              <AdminDisclosure label={t('orders:purchaseArtwork.payment.refundDetails')}>
+                                <s-stack gap="small">
+                                  {refund.lines.map((line) => (
+                                    <s-text key={line.lineId}>
+                                      {t('orders:purchaseArtwork.payment.refundLine', {
+                                        itemName:
+                                          purchase.lines.find((item) => item.orderLineId === line.lineId)?.title ??
+                                          t('orders:purchaseArtwork.payment.purchasedItem'),
+                                        formattedQuantity: formatExactCount(BigInt(line.quantity), formatLocale)
+                                          .formatted,
+                                        amount: localizedPurchaseMoney(
+                                          line.amountMinor,
+                                          purchase.exponent,
+                                          refund.currency,
+                                          formatLocale,
+                                        ),
+                                      })}
+                                    </s-text>
+                                  ))}
+                                </s-stack>
+                              </AdminDisclosure>
+                            )}
                           </s-stack>
                         ))}
                       </>

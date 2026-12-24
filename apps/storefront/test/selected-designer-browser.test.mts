@@ -55,8 +55,8 @@ for (const engine of [chromium, firefox]) {
     );
     // Real srcdoc host Escape uses the same reducer decision as the visible X.
     await frame.getByRole('button', { name: 'Close customizer', exact: true }).click();
-    await frame.getByRole('heading', { name: 'Close customization?', exact: true }).waitFor();
-    await frame.getByRole('button', { name: 'Keep editing', exact: true }).click();
+    await frame.getByRole('heading', { name: 'Close without adding to cart?', exact: true }).waitFor();
+    await frame.getByRole('button', { name: 'Keep customizing', exact: true }).click();
     await frame.locator('#artwork-chest').click();
     await frame
       .locator('input[type=file]')
@@ -75,8 +75,8 @@ for (const engine of [chromium, firefox]) {
     await page.waitForFunction(() => Reflect.get(window, 'uploadSignal')?.aborted === true);
     assert.match(await frame.locator('.app').innerText(), /Logo.png/);
     await page.locator('dialog').dispatchEvent('cancel');
-    await frame.getByRole('heading', { name: 'Close customization?', exact: true }).waitFor();
-    await frame.getByRole('button', { name: 'Close customization', exact: true }).click();
+    await frame.getByRole('heading', { name: 'Close without adding to cart?', exact: true }).waitFor();
+    await frame.getByRole('button', { name: 'Close', exact: true }).click();
     await page.waitForFunction(() => Reflect.get(window, 'designerClosed') === 1);
     await page.evaluate(() => {
       Reflect.set(window, 'designerClosed', 0);
@@ -148,19 +148,12 @@ for (const engine of [chromium, firefox]) {
       'footer actions retain their full-grid span',
     );
     await quantity.fill('2');
-    await page.evaluate(() =>
-      Reflect.get(window, 'liveFrame').repair({
-        cause: 'review-required',
-        canStart: true,
-        canRemoveGroup: false,
-        canRemoveAll: true,
-      }),
-    );
+    await page.evaluate(() => Reflect.get(window, 'liveFrame').repair({ signal: new AbortController().signal }));
     await frame.getByRole('heading', { name: 'Your customization needs review' }).waitFor();
     assert.equal(await quantity.inputValue(), '2');
     assert.equal(await frame.getByLabel('Packaging', { exact: true }).inputValue(), 'gift');
     assert.equal(await page.evaluate(() => Reflect.get(window, 'writes').length), 0);
-    await page.evaluate(() => Reflect.get(window, 'liveFrame').repair());
+    await page.evaluate(() => Reflect.get(window, 'liveFrame').repaired());
 
     await frame.getByRole('button', { name: 'Review', exact: true }).last().click();
     await page.waitForFunction(() => Reflect.get(window, 'releaseQuote') !== null);
@@ -172,7 +165,7 @@ for (const engine of [chromium, firefox]) {
     // The amount's one word also marks a sold-out size, so the message says what happened.
     assert.equal(
       await frame.locator('.cart-submit-error').innerText(),
-      "We couldn't load the price. Your design is still here. Try again.",
+      "We couldn't load the price. Your customization is still here. Try again.",
     );
     await frame.locator('.review-pricing summary').click();
     assert.equal(
@@ -180,7 +173,7 @@ for (const engine of [chromium, firefox]) {
       0,
       'failed preparation must retire every loading price placeholder',
     );
-    await frame.getByRole('button', { name: 'Retry', exact: true }).click();
+    await frame.getByRole('button', { name: 'Try again', exact: true }).click();
     await page.waitForFunction(() => Reflect.get(window, 'preparations').length === 2);
     await frame.getByRole('button', { name: 'Edit quantities', exact: true }).focus();
     await page.keyboard.press('Enter');
@@ -190,7 +183,7 @@ for (const engine of [chromium, firefox]) {
     assert.equal(await quantity.inputValue(), '2');
     await frame.getByRole('button', { name: 'Review', exact: true }).last().click();
     await frame.getByRole('button', { name: 'Close customizer', exact: true }).click();
-    await frame.getByRole('button', { name: 'Close customization', exact: true }).click();
+    await frame.getByRole('button', { name: 'Close', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('iframe')?.hidden === true);
     await page.evaluate(() => Reflect.get(window, 'liveFrame').open());
     await page.waitForFunction(() => Reflect.get(window, 'preparations').length === 3);
@@ -202,7 +195,7 @@ for (const engine of [chromium, firefox]) {
           type: 'insignia:designer:quote',
           quote: { currency: 'USD', exponent: 2, totalMinor: '9999', customizedQuantity: 99, groups: [] },
         },
-        { type: 'insignia:designer:repair', repair: { cause: 'unavailable', canRemoveAll: true } },
+        { type: 'insignia:designer:repair', repair: true },
       ])
         frame.contentWindow?.postMessage({ ...data, requestId, channel: frame.name }, location.origin);
     });
@@ -217,7 +210,7 @@ for (const engine of [chromium, firefox]) {
     assert.equal(await frame.locator('.footer-price strong').innerText(), '$35.00');
     assert.equal(await page.evaluate(() => Reflect.get(window, 'writes').length), 0);
     await frame.locator('.review-pricing summary').click();
-    assert.equal(await frame.getByRole('region', { name: 'Design totals', exact: true }).count(), 0);
+    assert.equal(await frame.getByRole('region', { name: 'Totals per customization', exact: true }).count(), 0);
     assert.equal(await frame.getByText('Reviewed customized cart', { exact: true }).count(), 0);
     assert.equal(await frame.locator('.review-pricing summary bdi').innerText(), '$15.00');
     assert.deepEqual(await frame.locator('.review-costs dd').allTextContents(), ['$10.00', '$5.00']);
@@ -334,7 +327,7 @@ test('frame handoff consumes only the completion matching its verified Shopify r
   const html = `<!doctype html><body><script type="module">
 import {createDesignerFrame} from '/host.js';
 window.protocolClosed=0;window.protocolApplied=0;
-const frame=createDesignerFrame({ports:{artwork:{upload:async()=>{throw Error('unused')}},cart:{commit:async(request)=>{if(window.protocolRepairMode){const owner=new AbortController();frame.repair({cause:'unavailable',canRemoveAll:true},{...request,signal:owner.signal});if(window.protocolRepairMode==='retired')owner.abort();}return{kind:'applied',requestId:request.requestId,designId:request.design.id,operation:request.operation,authority:'shopify'};}}},onClose(){window.protocolClosed++},onAppliedClose(){window.protocolApplied++}});
+const frame=createDesignerFrame({ports:{artwork:{upload:async()=>{throw Error('unused')}},cart:{commit:async(request)=>{if(window.protocolRepairMode){const owner=new AbortController();frame.repair({...request,signal:owner.signal});if(window.protocolRepairMode==='retired')owner.abort();}return{kind:'applied',requestId:request.requestId,designId:request.design.id,operation:request.operation,authority:'shopify'};}}},onClose(){window.protocolClosed++},onAppliedClose(){window.protocolApplied++}});
 frame.frame.id='protocol-frame';frame.frame.srcdoc='<!doctype html><body>Protocol fixture</body>';
 </script></body>`;
   const { browser, origin } = await openShop(t, chromium, html, { '/host.js': host });

@@ -1,31 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fixture, product } from './support/selected-browser.mts';
+import { fixture, includes, product } from './support/selected-browser.mts';
 
 // Built Products list with real Polaris (pre-resubmission testing, T2-3, T3b-3 and T4-6).
-const free = {
-  status: 'active',
-  observedAt: '2026-12-20T10:00:00.000Z',
-  trialEndsAt: null,
-  currentCycle: null,
-  scheduledCancellation: false,
-  pendingChange: false,
-  newActionsAllowed: true,
-  plan: { name: 'Insignia Free', monthlyAmount: '0.00' },
-  freeProductId: '300',
-  freeProductDeleted: false,
-  standardPrice: null,
-  recurringPrice: null,
-  developmentTerms: false,
-  managementUrl: null,
-};
 const published = { state: 'published', methods: ['Embroidery', 'Screen printing'], locations: ['Left chest'] };
 
-test('the Products list marks the Free product and products shoppers cannot see in Shopify, and fits a phone', {
+test('the Products list marks products the plan leaves out and products shoppers cannot see in Shopify, and fits a phone', {
   timeout: 40000,
 }, async (t) => {
-  const f = await fixture(t, { billing: {} });
-  await f.page.route('**/api/admin/billing', (route) => route.fulfill({ json: free }));
+  const f = await fixture(t, { billing: { includedProducts: includes('300') } });
   await f.page.route('**/api/admin/products?*', (route) =>
     route.fulfill({
       json: {
@@ -57,6 +40,20 @@ test('the Products list marks the Free product and products shoppers cannot see 
             isGiftCard: true,
             configurationSummary: { state: 'draft', methods: [], locations: [] },
           },
+          {
+            ...product,
+            id: 'gid://shopify/Product/304',
+            title: 'Secret mug',
+            status: 'UNLISTED',
+            configurationSummary: { state: 'draft', methods: [], locations: [] },
+          },
+          {
+            ...product,
+            id: 'gid://shopify/Product/305',
+            title: 'Future bag',
+            status: 'A_STATUS_SHOPIFY_ADDS_LATER',
+            configurationSummary: { state: 'draft', methods: [], locations: [] },
+          },
         ],
         nextCursor: null,
       },
@@ -66,10 +63,13 @@ test('the Products list marks the Free product and products shoppers cannot see 
   const row = (title: string) => f.page.locator('#admin-route-content tbody tr').filter({ hasText: title });
   await row('Draft polo').waitFor();
   assert.equal(await f.page.getByText('Configure product').count(), 0, 'no picker in this host, no button');
-  await row('Heavyweight').locator('s-badge', { hasText: 'Free product' }).waitFor();
-  await row('Draft polo').locator('s-badge[tone="warning"]', { hasText: 'Not for sale on Free' }).waitFor();
-  assert.equal(await f.page.getByText('Not for sale on Free').count(), 1, 'only published and not the chosen product');
-  assert.equal(await f.page.locator('s-badge', { hasText: 'Free product' }).count(), 1, 'only the chosen product');
+  await row('Heavyweight').locator('s-badge', { hasText: 'Published' }).waitFor();
+  await row('Draft polo').locator('s-badge[tone="warning"]', { hasText: 'Unavailable' }).waitFor();
+  assert.equal(
+    await f.page.getByText('Unavailable', { exact: true }).count(),
+    1,
+    'only published and not the chosen product',
+  );
   for (const [title, status] of [
     ['Draft polo', 'Shopify: Draft'],
     ['Old cap', 'Shopify: Archived'],
@@ -92,6 +92,12 @@ test('the Products list marks the Free product and products shoppers cannot see 
     0,
     'an active product is not warned',
   );
+  // Customers can still buy an unlisted product with a direct link: grey text, no warning. An active product and a
+  // status this list doesn't know say nothing (#1355).
+  await row('Secret mug').locator('s-text[color="subdued"]', { hasText: 'Shopify: Unlisted' }).waitFor();
+  assert.equal(await row('Secret mug').locator('s-badge[tone="warning"]').count(), 0);
+  for (const title of ['Heavyweight', 'Future bag'])
+    assert.doesNotMatch(await row(title).innerText(), /Shopify/, `${title}: no Shopify status`);
   for (const width of [390, 320]) {
     await f.page.setViewportSize({ width, height: 900 });
     assert.ok(
@@ -125,7 +131,9 @@ test('the Products list opens the picked product, also from its empty state', {
 }, async (t) => {
   const f = await fixture(t, { billing: {} });
   let newActionsAllowed = true;
-  await f.page.route('**/api/admin/billing', (route) => route.fulfill({ json: { ...free, newActionsAllowed } }));
+  await f.page.route('**/api/admin/billing', (route) =>
+    route.fulfill({ json: { status: 'active', newActionsAllowed } }),
+  );
   let products = [{ ...product, id: 'gid://shopify/Product/300', title: 'Plain tee' }];
   await f.page.addInitScript(() => {
     const host = window as unknown as {
@@ -216,7 +224,8 @@ test('the Products list opens the picked product, also from its empty state', {
   await f.page.goto(`${f.base}/admin/products?locale=en`);
   await configure.waitFor();
   assert.equal(await configure.count(), 1);
-  assert.equal(await empty.getByRole('button', { name: 'Configure product' }).count(), 1);
+  // Polaris draws the button itself a moment after the element is there. A second one would refuse this wait.
+  await empty.getByRole('button', { name: 'Configure product' }).waitFor();
   await empty.getByRole('button', { name: 'Configure product' }).click();
   await answer([{ id: 'gid://shopify/Product/111' }]);
   await f.page.waitForURL((url) => url.pathname === '/admin/products/111/config');

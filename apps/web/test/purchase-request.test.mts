@@ -17,6 +17,7 @@ const actor = {
   expiresAtMs: Date.now() + 60000,
   canRead: true,
   canEdit: true,
+  isAccountOwner: true,
   canReadOrders: true,
   canReadArtwork: true,
   canUploadArtwork: true,
@@ -41,76 +42,30 @@ const view: PurchaseView = {
   groups: [],
   artworkEvents: [],
 };
-test('merchant reconciliation calls only existing worker schedule, without provider reads or fact writes', async () => {
-  const calls: {
-    scope: Parameters<ReturnType<typeof coreFixture>['purchases']['requestReconciliation']>[0];
-    purchaseId: string;
-  }[] = [];
-  const services = createPurchaseServices({
-    core: coreFixture({
-      purchases: {
-        requestReconciliation: async (scope, purchaseId) => {
-          calls.push({ scope, purchaseId });
+test('a page from before the release that still asks to lock or check an order gets a plain 404', async () => {
+  // Every service of this fixture throws, so nothing is read or written.
+  const services = purchaseHttpFixture({ appOrigin: 'https://insignia.example', authenticate: async () => actor });
+  for (const [route, method, body] of [
+    ['lock', 'POST', { expectedVersion: 0 }],
+    ['reconcile', 'POST', {}],
+    ['reconcile', 'GET', undefined],
+  ] as const) {
+    const response = await handlePurchaseRequest(
+      new Request(`https://insignia.example/api/purchases/v1/${id}/${route}`, {
+        method,
+        headers: {
+          Authorization: 'Bearer synthetic',
+          Origin: 'https://insignia.example',
+          'Content-Type': 'application/json',
         },
-        get: () => {
-          throw Error('No synchronous read for scheduling');
-        },
-        getOffer: () => {
-          throw Error('No worker history authority');
-        },
-        reconcile: () => {
-          throw Error('No web economic writes');
-        },
-      },
-    }),
-    appOrigin: 'https://insignia.example',
-    authenticate: async () => actor,
-  });
-  await services.reconcile(actor, id);
-  assert.deepEqual(calls, [
-    { scope: { shopId: 'tenant', installationGeneration: '2', kind: 'merchant' }, purchaseId: id },
-  ]);
-});
-test('authenticated known-purchase request responds202 with unchanged view; denied origins/permissions do not schedule', async () => {
-  let calls = 0;
-  const services = purchaseHttpFixture({
-    appOrigin: 'https://insignia.example',
-    authenticate: async () => actor,
-    reconcile: async () => {
-      calls++;
-    },
-    get: async () => view,
-  });
-  const request = (origin = 'https://insignia.example', body = {}) =>
-    new Request(`https://insignia.example/api/purchases/v1/${id}/reconcile`, {
-      method: 'POST',
-      headers: { Authorization: 'Bearer synthetic', Origin: origin, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-  const response = await handlePurchaseRequest(request(), services, `${id}/reconcile`);
-  assert.equal(response.status, 202);
-  assert.deepEqual(await response.json(), view);
-  assert.equal(calls, 1);
-  assert.equal(
-    (await handlePurchaseRequest(request('https://foreign.example'), services, `${id}/reconcile`)).status,
-    403,
-  );
-  assert.equal(
-    (await handlePurchaseRequest(request(undefined, { force: true }), services, `${id}/reconcile`)).status,
-    400,
-  );
-  services.authenticate = async () => ({ ...actor, canUploadArtwork: false });
-  assert.equal((await handlePurchaseRequest(request(), services, `${id}/reconcile`)).status, 403);
-  assert.equal(calls, 1);
-  services.reconciliationPending = async () => true;
-  const progress = await handlePurchaseRequest(
-    new Request(`https://insignia.example/api/purchases/v1/${id}/reconcile`, {
-      headers: { Authorization: 'Bearer synthetic' },
-    }),
-    services,
-    `${id}/reconcile`,
-  );
-  assert.deepEqual([progress.status, await progress.json()], [200, { pending: true }]);
+        ...(body && { body: JSON.stringify(body) }),
+      }),
+      services,
+      `${id}/${route}`,
+    );
+    assert.equal(response.status, 404, `${method} ${route}`);
+    assert.equal((await response.json()).code, 'NOT_FOUND');
+  }
 });
 
 test('retained order labels tolerate provider failure while expired or missing merchant access denies history', async () => {
@@ -122,7 +77,7 @@ test('retained order labels tolerate provider failure while expired or missing m
     authenticate: async () => actor,
     orderPresentation: async () => {
       calls++;
-      return { orderName: '#1001', lines: [] };
+      return { orderName: '#1001', edited: false, editedAt: null, lines: [] };
     },
   });
   assert.equal(required(await services.get(actor, id)).orderName, '#1001');
@@ -139,6 +94,45 @@ test('retained order labels tolerate provider failure while expired or missing m
   });
   assert.equal(required(await unavailable.get(actor, id)).purchaseId, id);
   assert.equal(required(await unavailable.get(actor, id)).orderName, null);
+});
+
+test('only a production sheet gets the order note, and a note that could not be read is told apart from none', async () => {
+  const record = purchaseRecord({ ...view, bindings: [], observations: [], artworkEvents: [] });
+  const asked: unknown[] = [];
+  let note: string | null | undefined = 'For Friday\nCall first';
+  const services = createPurchaseServices({
+    core: coreFixture({ purchases: { get: async () => record } }),
+    appOrigin: 'https://insignia.example',
+    authenticate: async () => actor,
+    orderPresentation: async (_actor, target) => {
+      asked.push(target.note);
+      if (note === undefined) throw Error('Provider unavailable');
+      return { orderName: '#1001', edited: false, editedAt: null, lines: [], ...(target.note && { note }) };
+    },
+  });
+  const read = async (query = '') => {
+    const response = await handlePurchaseRequest(
+      new Request(`https://insignia.example/api/purchases/v1/${id}${query}`, {
+        headers: { Authorization: 'Bearer synthetic' },
+      }),
+      services,
+      id,
+    );
+    assert.equal(response.status, 200);
+    return PurchaseViewSchema.parse(await response.json());
+  };
+  // A page from before the note refuses an answer with a field it doesn't know.
+  assert.equal('orderNote' in (await read()), false);
+  assert.equal((await read('?note=1')).orderNote, 'For Friday\nCall first');
+  assert.deepEqual(asked, [undefined, true]);
+  for (const [answer, expected] of [
+    ['', ''],
+    [null, null],
+    [undefined, null],
+  ] as const) {
+    note = answer;
+    assert.equal((await read('?note=1')).orderNote, expected);
+  }
 });
 
 test('an order that a next read can still match says so in the detail and in the list', async () => {
@@ -187,10 +181,11 @@ test('purchase listing batches optional order names once and never performs per-
     core: coreFixture({ purchases: { listPage: async () => ({ purchases: [record, record], nextCursor: id }) } }),
     appOrigin: 'https://insignia.example',
     authenticate: async () => actor,
-    orderNames: async (_actor, ids) => {
+    orderSummaries: async (_actor, ids) => {
       batches++;
       assert.deepEqual(ids, [record.orderId, record.orderId]);
-      return { [record.orderId]: '#1001' };
+      const currentTotal = { minor: '250', currency: batches === 1 ? record.currency : 'XYZ' };
+      return { [record.orderId]: { name: '#1001', fulfillmentStatus: 'PARTIALLY_FULFILLED' as const, currentTotal } };
     },
     orderPresentation: async () => {
       throw Error('No per-row lookup');
@@ -200,9 +195,32 @@ test('purchase listing batches optional order names once and never performs per-
   assert.equal(result.nextCursor, id);
   assert.equal(batches, 1);
   assert.deepEqual(
-    result.items.map((item) => item.orderName),
-    ['#1001', '#1001'],
+    result.items.map((item) => [item.orderName, item.fulfillmentStatus]),
+    [
+      ['#1001', 'PARTIALLY_FULFILLED'],
+      ['#1001', 'PARTIALLY_FULFILLED'],
+    ],
   );
+  // Shopify's total after an order edit, only in the currency the order was recorded in.
+  const totals = (list: typeof result) => list.items.map((item) => [item.originalTotalMinor, item.currentTotalMinor]);
+  assert.deepEqual(totals(result), [
+    ['100', '250'],
+    ['100', '250'],
+  ]);
+  assert.deepEqual(totals(await services.list(actor, { limit: 10, before: null }))[0], ['100', undefined]);
+  // Shopify busy or no answer (#1306): the same list, without names, shipping statuses and current totals.
+  const busy = createPurchaseServices({
+    core: coreFixture({ purchases: { listPage: async () => ({ purchases: [record], nextCursor: null }) } }),
+    appOrigin: 'https://insignia.example',
+    authenticate: async () => actor,
+    orderSummaries: async () => {
+      throw Error('Shopify is busy');
+    },
+  });
+  const [item] = (await busy.list(actor, { limit: 10, before: null })).items;
+  assert.equal(required(item).orderName, null);
+  assert.equal('fulfillmentStatus' in required(item), false);
+  assert.equal('currentTotalMinor' in required(item), false);
 });
 
 test('expiry or installation/grant loss during optional label reads cannot return private purchase data', async () => {
@@ -225,7 +243,7 @@ test('expiry or installation/grant loss during optional label reads cannot retur
         assertCurrentAccess: async () => {
           if (!active) throw Error('Current installation is inactive');
         },
-        orderNames: loseAccess,
+        orderSummaries: loseAccess,
         orderPresentation: loseAccess,
       });
       const response = await handlePurchaseRequest(
@@ -248,7 +266,7 @@ test('empty retained order list does not query Shopify for labels', async () => 
     core: coreFixture({ purchases: { listPage: async () => ({ purchases: [], nextCursor: null }) } }),
     appOrigin: 'https://insignia.example',
     authenticate: async () => actor,
-    orderNames: async () => {
+    orderSummaries: async () => {
       calls++;
       return {};
     },
@@ -332,7 +350,7 @@ test('search reconciles one bounded label batch and refuses to claim complete re
     }),
     appOrigin: 'https://insignia.example',
     authenticate: async () => actor,
-    orderNames: async () => ({ [record.orderId]: '#1001' }),
+    orderSummaries: async () => ({ [record.orderId]: { name: '#1001' } }),
   });
   assert.equal((await services.list(actor, { limit: 10, before: null, q: '#1001' })).items.length, 1);
   assert.equal(pages, 1);
@@ -342,7 +360,7 @@ test('search reconciles one bounded label batch and refuses to claim complete re
     }),
     appOrigin: 'https://insignia.example',
     authenticate: async () => actor,
-    orderNames: async () => ({ [record.orderId]: '#1001' }),
+    orderSummaries: async () => ({ [record.orderId]: { name: '#1001' } }),
   });
   await assert.rejects(() => incomplete.list(actor, { limit: 10, before: null, q: '#1001' }), /SEARCH_INCOMPLETE/);
 });
@@ -361,7 +379,7 @@ test('needs-review follows the newest observation: an earlier exception a later 
       core: coreFixture({ purchases: { listPage: async () => ({ purchases: [record], nextCursor: null }) } }),
       appOrigin: 'https://insignia.example',
       authenticate: async () => actor,
-      orderNames: async () => ({}),
+      orderSummaries: async () => ({}),
       orderPresentation: async () => {
         throw Error('No per-row lookup');
       },

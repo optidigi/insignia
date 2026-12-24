@@ -22,7 +22,8 @@ Two records follow one publish. Both belong to the same operation, and each has 
 | Activation steps | Decides the hold, the activation and the restore | [`application/publication/activation.ts`](../../packages/application/src/publication/activation.ts), stored by [`repositories/activation.ts`](../../packages/database/src/repositories/activation.ts) |
 | Product status in Shopify | Reads and the status-only write | [`availability-hold-v3.ts`](../../packages/shopify/src/availability-hold-v3.ts) |
 | **Worker** | Every 30 seconds: restores or flags publishes that stopped. Never continues one | [`abandonment.ts`](../../packages/application/src/publication/abandonment.ts) decides, [`publication-abandonment.ts`](../../packages/database/src/repositories/publication-abandonment.ts) acts |
-| Worker, after a reinstall | Removes the product fields the earlier installation left ([below](#after-a-reinstall)) | [`leftover-product-fields.ts`](../../apps/worker/src/leftover-product-fields.ts), its place and fence in [`repositories/leftover-product-fields.ts`](../../packages/database/src/repositories/leftover-product-fields.ts) |
+| Worker, after a reinstall or a duplicate | Removes the product fields the earlier installation left ([below](#after-a-reinstall)) or Shopify copied ([below](#a-duplicated-product)) | [`leftover-product-fields.ts`](../../apps/worker/src/leftover-product-fields.ts), its place and fence in [`repositories/leftover-product-fields.ts`](../../packages/database/src/repositories/leftover-product-fields.ts) |
+| Worker, every 30 seconds | Puts [method prices](#a-new-method-price) live that waited for a publish or take-off | [`live-prices.ts`](../../packages/database/src/repositories/live-prices.ts) `settleDue` |
 | **Operator command** | `inspect`, `restore`, `resolve` | [`operator-hold.ts`](../../packages/application/src/publication/operator-hold.ts) decides, [`publication-hold-operator.ts`](../../packages/database/src/repositories/publication-hold-operator.ts) and [`availability-recovery.ts`](../../packages/database/src/repositories/availability-recovery.ts) act |
 | **SQL triggers** | Refuse every transition not listed here and keep the audit. They never move a state themselves | [`20261114000100_publication_abandonment.sql`](../../packages/database/migrations/20261114000100_publication_abandonment.sql) holds the current versions |
 
@@ -127,6 +128,7 @@ The worker acts only when `INSIGNIA_PUBLICATION_ABANDONMENT` is `flag` (flags) o
 `resolve` does not touch Insignia's fields. The stopped publish ends in phase `operator-hold`, or stays `conflict` if it was. The next publish never looks at that row. Its `prepare` reads the product's `registration` and `policy` again:
 
 - Still the values of the live publish, or with none live both absent or left by an earlier installation: it goes ahead. This is so when only the shop-wide `public_config` conflicted.
+- A finished pair on a product that was never published: a [duplicate](#a-duplicated-product). It goes ahead.
 - Half-written, or changed by someone else: it is refused with `PUBLICATION_ANCHOR_CONFLICT` before anything is written to Shopify, and the editor asks the merchant to contact support. That lasts until support corrects the fields.
 
 ## Taking customization off
@@ -136,13 +138,13 @@ The editor's **Take off customization** (action `take-off`) publishes the live v
 - **Content.** The live version's, not the draft's ([`take-off-customization.ts`](../../apps/web/src/server/take-off-customization.ts)). The saved draft stays, for publishing again. No plan, currency, method or preview check applies, so a merchant whose plan ended can still sell the product plain. The store must be prepared, as for any publish.
 - **Refused** with 409 when nothing is live, customization is off already, or another publish or hold is open.
 - **Afterwards** the product counts as not published: the editor shows the draft, and Designer and new offers are closed. On Free it stays the chosen product: only the store owner chooses another.
-- **Carts and orders.** `optional` accepts plain and signed lines, so signed lines already in a cart stay valid to the end of their own days. They cannot be renewed, and a design that is not in a cart yet cannot be ordered. Accepted offers and orders keep their own immutable version.
+- **Carts and orders.** Off means off ([#1387](https://github.com/optidigi/insignia/issues/1387)): with `optional` live, checkout refuses customized items of the product, also while their price is valid, and accepts plain ones. The cart page says that they can't be ordered anymore and offers to remove them ([cart items that can't stay](implementation-plan.md#cart-items-that-cant-stay)). A design that is not in a cart yet cannot be ordered. When the product is published again, items still in a cart can be ordered until their own last day. Accepted offers and orders keep their own immutable version.
 - **Undone.** After `ABANDON_RESTORED` the previous publish is live again: the product is back as it was, its fields still say required, and shoppers can customize and order it. `publication_is_live` in the database decides this for Designer, new offers, renewals and the Products list. It accepts a later request only when that was abandoned, which happens only before any product field was written. The editor says that customers can still customize it only when that version is live, in the shop's currency, and the product may be published now (the plan, for example). After an operator's `resolve` the product needs a new publish.
 - **Meanwhile** nobody can order the product, plain or customized: from the hold until it finishes, or until the worker undoes it (10 quiet minutes at phase `prepared`).
 
 ### Removing a live product's setup
 
-**Remove setup** on a live product is two existing requests from the merchant's page, `take-off` and then `remove` ([`product-setup-removal.ts`](../../frontend/admin/src/islands/product-setup-removal.ts)); the server has no combined action. The page sends `remove` only after it reads that customization is no longer in effect and no publish is open. `remove` names the draft version the merchant saw; the server compares it under the config's lock and answers 409 `SETUP_CHANGED` for another one. Several products go one after another, and one that fails doesn't stop the others.
+**Remove setup** on a live product is two existing requests from the merchant's page, `take-off` and then `remove` ([`product-setup-removal.ts`](../../frontend/admin/src/islands/product-setup-removal.ts)); the server has no combined action. The page sends `remove` only after it reads that customization is no longer in effect and no publish is open. `remove` names the draft version the merchant saw; the server compares it under the config's lock and answers 409 `SETUP_CHANGED` for another one. Several products go one after another, and one that fails doesn't stop the others. The take-off is the ordinary one, so the same rule holds for customized items in carts.
 
 | What happens | What the product is then |
 | --- | --- |
@@ -154,27 +156,64 @@ The editor's **Take off customization** (action `take-off`) publishes the live v
 | The merchant stops or leaves the page | The setup is kept. A take-off already sent normally finishes on the server, but can stop halfway like any publish: the product can then stay unavailable until someone continues it ([known gaps](#known-gaps)) |
 | Someone saved the setup after the merchant opened the page | Not touched. When that shows only after the take-off: sold plain, with the newer setup as a draft |
 
+## A new method price
+
+Saving a method with another price changes that price in the shop at once, for every live product that inherits it ([`live-prices.ts`](../../packages/database/src/repositories/live-prices.ts)). Shopify's fields hold no price, so nothing is sent to Shopify and no product goes off sale.
+
+- **A price version.** Each product gets a copy of its live version with only the amounts of existing, inherited price rules changed, and a publication of its own that is `activated` from the start. It carries over what the live publication wrote and read back. The current request keeps its idempotency key, so sending it again still answers that it is published.
+- **Which products.** The live version decides, not the draft. Prices of the product's own, and versions in another currency than the shop has now, stay as they are. Other changes in the draft stay a draft. A save that changes only a name or description, or switches to product-specific prices, changes nothing in the shop.
+- **All or nothing.** All versions commit in the save's own transaction. They are read, checked and hashed before the shop's lock; under it, only what changed since is done again. Tested to 100 large or 500 small products; 500 large ones can be too slow for one request.
+- **Not a publish.** The version keeps the `created_at` of the version it comes from: the [included products](../../packages/database/src/repositories/included-products.ts) of a plan read that date as the moment of publishing.
+- **Carts.** Accepted prices stay valid to the end of their own days. A shopper with the older version open reviews the new price first.
+- **While a product is published, taken off or on hold** it gets no version. The price waits in `product_configs.waiting_prices` and goes live when that ends: by the request that ends it, or by the worker's next pass (every 30 seconds) when the worker or support ended it, or when a request that never started lapsed. When nothing is live then, it is dropped; the draft has the price for the next publish.
+
 ## After a reinstall
 
 Shopify keeps the product fields through an uninstall. The Functions refuse a field of another installation, so such a product could not be bought, not even plain, until it was published again. The worker removes both fields instead: a product without them is an ordinary product under every shop config, and its next publish starts from nothing.
 
-One row per reinstalled shop (`leftover_product_fields`) holds the place in the shop's products. The first pass comes 10 minutes after the worker starts, because a web process from before the fence could still be finishing a publish after a deploy. Each pass takes one page (50 products) of up to 5 shops:
+One row per shop (`leftover_product_fields`) holds the place in the shop's products. A shop gets it with its reinstall or its first publish. The first pass comes 10 minutes after the worker starts, because a web process from before the fence could still be finishing a publish after a deploy. Each pass takes one page (50 products) of up to 5 shops:
 
-1. Read the page. A product is left over only when **every** field it has names an ended installation of this shop. Anything else (the current installation, an unknown value) is not touched.
+1. Read the page. A product is left over only when **every** field it has names an ended installation of this shop. Anything else (the current installation, an unknown value) is not touched, except a [duplicate](#a-duplicated-product).
 2. Fence those products in one transaction under the shop lock, leaving out any with an open publish or hold. Until the fence ends, web does not record a publish of them and answers `STORE_PREPARING` with the time.
-3. Read again, remove both fields in one request, read back, lift the fence, and store the next page.
+3. Read again, remove both fields in one request, read back, lift the fence, and store the next page. The last page stays the shop's place and is read again every 5 minutes. Shops whose products were not all read yet go before these checks.
 
 | Stops or fails | What follows |
 | --- | --- |
 | Before the removal is sent | The fence is lifted, or ends by itself after 2 minutes. The page is read again |
 | The answer is lost | Shopify's delete has no compare-and-set, so the fence stays for its 2 minutes: longer than a late request can take. Then the page is read again; a removal that did arrive reads as clean |
 | Shopify throttles or fails, or less than half of the shop's Admin API budget is left before a removal | The shop rests 5 minutes; the place is kept. Other shops go on |
+| Shopify no longer accepts the stored cursor | The shop starts over at its first product after that rest |
 | A product had an open publish or hold | The products are read once more after an hour, then after 2, 4, 8 and 16 hours and from then on daily, until none is left out |
 | A worker stalls until after its fence ended | It can lift only its own fence, not the one another worker set since |
 | The shop uninstalls | A database trigger removes the row at once, also with the switch off. The next installation needs no fence of it: its first publish waits at least 30 minutes for its new Functions |
 | The shop reinstalls again | It starts over for every ended installation. A pass of the older one can no longer fence anything |
 
 A product deleted in Shopify is not in the list, so nothing happens for it. `INSIGNIA_LEFTOVER_PRODUCT_FIELDS=off` turns this off ([runbook](../../deployment/m5-runtime/README.md#worker-switches-and-triage)).
+
+## A duplicated product
+
+Shopify's **Duplicate** copies Insignia's product fields too. They hold no product number, so checkout would ask for customization on the copy, which has no setup. A copy is an ordinary product: the setup is not copied, and Insignia removes the fields.
+
+**The worker** takes a product for a copy only when all of this holds, when it reads the page and again under the fence:
+
+- Both fields are there and are what one finished publish of the current installation leaves: `ready`, and `required` or `optional`, with the same number.
+- Neither field was written later than 10 seconds after Shopify created the product (`updatedAt` of the fields, `createdAt` of the product). A publish of the product itself always writes `registration` again, and someone has to set the product up first.
+- Insignia has no record of a publish of this product, by any installation. One that was abandoned before any product field was written does not count.
+
+The second rule needs none of our records. So a product whose publish is missing from the database, as after [restoring an older one](../../deployment/m5-runtime/database-restore/README.md), is not taken for a copy and still has to be customized.
+
+| Product | What the worker does |
+| --- | --- |
+| A copy, a second copy, or a copy of a copy | Removes its fields |
+| The original: live, taken off, being published, stopped or on hold | Nothing |
+| A copy the merchant is publishing right now | Nothing while the publish is open: it writes the product's own fields |
+| A copy made halfway a publish of its original | Nothing: its fields are half-written, so buying and publishing it stay refused until support corrects them |
+
+New products come last in the list, so reading its last page again finds a new copy. That normally takes at most about 6 minutes. It takes longer in the first 10 minutes after the worker starts, while the shop's products are still being read for the first time, when Shopify throttles or fails, with more than about 50 shops to read, or while the products of five or more other shops are being read.
+
+That Shopify dates a copy's fields when it makes the copy was not checked in a store. If it dates them later, the copy keeps its fields and the worker logs `unrecorded_product_fields`.
+
+**A publish** of a copy does not wait for the worker. `prepare` treats a finished pair on a product without a recorded publish like fields an earlier installation left: a first publish, which takes the hold and replaces the values by compare-and-set. It doesn't look at the dates, because it never leaves the product without fields.
 
 ## When web stops
 

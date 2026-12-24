@@ -7,22 +7,25 @@ const target = {
   lines: [
     {
       orderLineId: 'gid://shopify/LineItem/2',
-      productId: 'gid://shopify/Product/3',
-      variantId: 'gid://shopify/ProductVariant/4',
     },
   ],
 };
 const order = {
   id: target.orderId,
   name: '#1001',
+  edited: false,
+  agreements: {
+    nodes: [{ __typename: 'OrderAgreement', happenedAt: '2026-10-20T10:00:00Z' }],
+    pageInfo: { hasNextPage: false },
+  },
   lineItems: {
     nodes: [
       {
         id: required(target.lines[0]).orderLineId,
         title: 'Purchased shirt',
         variantTitle: 'Blue / L',
-        product: { id: required(target.lines[0]).productId },
-        variant: { id: required(target.lines[0]).variantId },
+        quantity: 10,
+        currentQuantity: 10,
       },
     ],
     pageInfo: { hasNextPage: false },
@@ -32,13 +35,22 @@ test('retained order labels bind to exact order and purchased line identities', 
   const transport = { read: async () => ({ order }) };
   expect(await readOrderPresentation(transport, target)).toEqual({
     orderName: '#1001',
-    lines: [{ orderLineId: required(target.lines[0]).orderLineId, title: 'Purchased shirt', variantTitle: 'Blue / L' }],
+    edited: false,
+    editedAt: null,
+    lines: [
+      {
+        orderLineId: required(target.lines[0]).orderLineId,
+        title: 'Purchased shirt',
+        variantTitle: 'Blue / L',
+        currentQuantity: 10,
+      },
+    ],
   });
   await expect(
     readOrderPresentation({ read: async () => ({ order: { ...order, id: 'gid://shopify/Order/9' } }) }, target),
   ).rejects.toThrow();
   const foreign = structuredClone(order);
-  required(foreign.lineItems.nodes[0]).variant.id = 'gid://shopify/ProductVariant/9';
+  required(foreign.lineItems.nodes[0]).id = 'gid://shopify/LineItem/9';
   expect((await readOrderPresentation({ read: async () => ({ order: foreign }) }, target))?.lines).toEqual([]);
 });
 
@@ -49,31 +61,38 @@ test('a single-variant (Default Title) line keeps its product title without a va
     lineItems: { ...order.lineItems, nodes: [{ ...order.lineItems.nodes[0], variantTitle: null }] },
   };
   expect((await readOrderPresentation({ read: async () => ({ order: single }) }, target))?.lines).toEqual([
-    { orderLineId: 'gid://shopify/LineItem/2', title: 'Purchased shirt', variantTitle: null },
+    { orderLineId: 'gid://shopify/LineItem/2', title: 'Purchased shirt', variantTitle: null, currentQuantity: 10 },
   ]);
 });
 
-test.each([
-  ['3', '4'],
-  ['3', 'gid://shopify/ProductVariant/4'],
-  ['gid://shopify/Product/3', '4'],
-])('purchased numeric identities %s / %s bind to the same Shopify GIDs', async (productId, variantId) => {
-  const purchased = { ...target, lines: [{ ...required(target.lines[0]), productId, variantId }] };
-  expect((await readOrderPresentation({ read: async () => ({ order }) }, purchased))?.lines).toEqual([
-    { orderLineId: 'gid://shopify/LineItem/2', title: 'Purchased shirt', variantTitle: 'Blue / L' },
-  ]);
-});
-
-test.each([
-  ['03', '4'],
-  ['3', '04'],
-  ['gid://shopify/Shop/3', '4'],
-  ['3', 'gid://shopify/Product/4'],
-  ['3?foreign=1', '4'],
-  ['3', '9'],
-])('malformed or foreign identities %s / %s cannot borrow purchased labels', async (productId, variantId) => {
-  const purchased = { ...target, lines: [{ ...required(target.lines[0]), productId, variantId }] };
-  expect((await readOrderPresentation({ read: async () => ({ order }) }, purchased))?.lines).toEqual([]);
+test('an edited order gives its current counts and the date of its newest edit, which a refund does not move', async () => {
+  const read = async (change: Record<string, unknown>, line: Record<string, unknown> = {}) => {
+    const lineItems = { ...order.lineItems, nodes: [{ ...order.lineItems.nodes[0], ...line }] };
+    const result = await readOrderPresentation(
+      { read: async () => ({ order: { ...order, edited: true, lineItems, ...change } }) },
+      target,
+    );
+    return [result?.edited, result?.editedAt, result?.lines[0]?.currentQuantity];
+  };
+  const agreement = (type: string, happenedAt: string) => ({ __typename: type, happenedAt });
+  const agreements = (nodes: unknown[], hasNextPage = false) => ({ agreements: { nodes, pageInfo: { hasNextPage } } });
+  const edits = [
+    agreement('OrderAgreement', '2026-10-20T10:00:00Z'),
+    agreement('OrderEditAgreement', '2026-10-22T10:00:00Z'),
+    agreement('OrderEditAgreement', '2026-10-21T10:00:00Z'),
+    agreement('RefundAgreement', '2026-10-25T10:00:00Z'),
+  ];
+  const at = '2026-10-22T10:00:00.000Z';
+  expect(await read(agreements(edits), { currentQuantity: 6 })).toEqual([true, at, 6]);
+  expect(await read(agreements(edits), { currentQuantity: 0 })).toEqual([true, at, 0]);
+  // No certain date: a longer list, no edit in it, or an unreadable time.
+  expect((await read(agreements(edits, true)))[1]).toBeNull();
+  expect((await read(agreements(edits.slice(0, 1))))[1]).toBeNull();
+  expect((await read(agreements([agreement('OrderEditAgreement', 'soon')])))[1]).toBeNull();
+  // Never a count above what Shopify says was ordered, and none made up.
+  expect((await read(agreements(edits), { currentQuantity: 11 }))[2]).toBeNull();
+  expect((await read(agreements(edits), { currentQuantity: undefined }))[2]).toBeNull();
+  expect((await read({ ...agreements(edits), edited: undefined }))[0]).toBe(true);
 });
 
 test('presentation transport uses pinned read-only query and rejects revoked authorization', async () => {
@@ -89,7 +108,10 @@ test('presentation transport uses pinned read-only query and rejects revoked aut
     },
   });
   expect((await readOrderPresentation(transport, target))?.orderName).toBe('#1001');
-  expect(graphqlRequest(String(request?.body)).query).not.toMatch(/mutation|customer|email|shippingAddress/);
+  const { query } = graphqlRequest(String(request?.body));
+  expect(query).not.toMatch(/mutation|customer|email|shippingAddress/);
+  // Staff with order access only may not read products; asking for them could cost every name.
+  expect(query).not.toMatch(/product|variant \{/);
   const denied = createOrderPresentationTransport({
     shop: 'fixture.myshopify.com',
     accessToken: 'synthetic',
@@ -107,4 +129,39 @@ test('presentation transport uses pinned read-only query and rejects revoked aut
     status: 401,
     message: 'Order presentation read failed',
   });
+});
+
+test('the order note is read only when asked for, keeps its line breaks and never costs the rest of the order', async () => {
+  const { createOrderPresentationTransport } = await import('./order-presentation.js');
+  const sent: unknown[] = [];
+  const read = (body: unknown, note = true) =>
+    readOrderPresentation(
+      createOrderPresentationTransport({
+        shop: 'fixture.myshopify.com',
+        accessToken: 'synthetic',
+        fetchImpl: async (_url, init) => {
+          sent.push(graphqlRequest(String(init?.body)).variables.note);
+          return new Response(JSON.stringify(body));
+        },
+      }),
+      { ...target, ...(note && { note }) },
+    );
+  const answer = (note: unknown) => ({ data: { order: { ...order, note } } });
+  expect((await read(answer('Friday\n<b>please</b>')))?.note).toBe('Friday\n<b>please</b>');
+  expect((await read(answer(null)))?.note).toBe('');
+  expect((await read(answer('')))?.note).toBe('');
+  expect((await read(answer('a'.repeat(6000))))?.note).toHaveLength(5000);
+  // Not read: another kind of value, no value, or a refusal of this one field.
+  expect((await read(answer(7)))?.note).toBeNull();
+  expect((await read({ data: { order } }))?.note).toBeNull();
+  const refused = (path: string[]) => ({ ...answer(null), errors: [{ message: 'Access denied', path }] });
+  expect(await read(refused(['order', 'note']))).toMatchObject({
+    orderName: '#1001',
+    note: null,
+    lines: [{ currentQuantity: 10 }],
+  });
+  await expect(read(refused(['order', 'name']))).rejects.toThrow('Order presentation GraphQL response invalid');
+  expect(sent.splice(0)).toEqual(Array(8).fill(true));
+  expect(await read({ data: { order } }, false)).not.toHaveProperty('note');
+  expect(sent).toEqual([false]);
 });

@@ -1,20 +1,55 @@
 import type { PurchaseGroup, PurchaseView } from '@insignia/contracts';
-import { type AdminMessage, adminMessage, createAdminTranslator } from '@insignia/ui-localization/admin';
-import { nothingToMake, refundsSettled } from './purchase-remaining.ts';
+import {
+  type AdminLocaleSnapshot,
+  type AdminMessage,
+  adminMessage,
+  createAdminTranslator,
+} from '@insignia/ui-localization/admin';
+import { formatMoney } from '@insignia/ui-localization/money';
+import { centimetres, fitSize, lowResolution } from '@insignia/visualizer/fit';
+import { formatOrderEditedDate } from './purchase-presentation.ts';
+import { amountRefunded, nothingToMake, refundsSettled } from './purchase-remaining.ts';
 
 const english = createAdminTranslator('en');
 
 export type ExportMessage = Extract<AdminMessage, { key: `exports:${string}` }>;
 
-/** Display-only: configured physical sizes read as whole millimetres; stored and print geometry keep full precision. */
-export function formatProductionMillimetres(value: number, locale: string): string {
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value);
+/**
+ * The size to print: the artwork fitted into the print area, in centimetres to the millimetre, as in the editor. Stored
+ * and print geometry keep full precision. Null where the merchant didn't measure the photo.
+ */
+export function productionArtworkSize(
+  step: { physicalMm?: { width: number; height: number } } | undefined,
+  artworkRatio: number | undefined,
+  { t, formatLocale }: Pick<AdminLocaleSnapshot, 't' | 'formatLocale'>,
+): string | null {
+  if (!step?.physicalMm || !artworkRatio) return null;
+  const size = centimetres(fitSize(step.physicalMm, artworkRatio), formatLocale);
+  return size && t('exports:productionSheet.pdf.artworkSize', { size });
+}
+
+/** The pixels of an image that is clearly too small for its printed size, and those for a sharp print; else null. */
+export function lowResolutionPixels(
+  step: { physicalMm?: { width: number; height: number } } | undefined,
+  pixels: PurchaseGroup['placements'][number]['pixels'],
+  { t, formatLocale }: Pick<AdminLocaleSnapshot, 't' | 'formatLocale'>,
+): string | null {
+  const needed = lowResolution(pixels, step?.physicalMm);
+  if (!pixels || !needed) return null;
+  const number = new Intl.NumberFormat(formatLocale);
+  return t('orders:purchaseArtwork.placement.lowResolutionPixels', {
+    width: number.format(pixels.width),
+    height: number.format(pixels.height),
+    neededWidth: number.format(needed.width),
+    neededHeight: number.format(needed.height),
+  });
 }
 
 export type ProductionSheetErrorCode =
   | 'orderDetailsUnverified'
   | 'designDetailsExpired'
   | 'quantitiesUnverified'
+  | 'quantitiesUnread'
   | 'budgetInvalid'
   | 'geometryMissing'
   | 'placementDetailsMissing'
@@ -39,7 +74,6 @@ export type ProductionSheetErrorCode =
   | 'selectionRange'
   | 'batchFull'
   | 'orderExceedsBatch'
-  | 'batchExpiredDuringPreparation'
   | 'noReadyOrders'
   | 'orderChangedSupplied'
   | 'orderChangedGenerated';
@@ -109,9 +143,28 @@ export function productionOrderName(purchase: Pick<PurchaseView, 'orderName' | '
   return reference.name;
 }
 
-export function productionSheetIdentity(purchase: PurchaseView): string {
-  // Signed delivery URLs rotate on reads; their durable revision IDs live in geometry.
-  return JSON.stringify({ ...purchase, groups: purchase.groups.map(({ imageUrls: _urls, ...group }) => group) });
+/** Only a sheet asks for the order note. A server from before the note or the pixels ignores that part. */
+export const productionSheetOrderPath = (purchaseId: string): string =>
+  `/api/purchases/v1/${encodeURIComponent(purchaseId)}?note=1&pixels=1`;
+
+export function productionSheetIdentity({ orderNote: _note, ...purchase }: PurchaseView): string {
+  // Signed delivery URLs rotate on reads; their durable revision IDs live in geometry. The pixels belong to
+  // `currentAssetId`, and a server from before them leaves them out.
+  return JSON.stringify({
+    ...purchase,
+    groups: purchase.groups.map(({ imageUrls: _urls, ...group }) => ({
+      ...group,
+      placements: group.placements.map(({ pixels: _pixels, ...placement }) => placement),
+    })),
+  });
+}
+
+/** Whether a finished sheet is out of date. An order note that can't be read, now or before, never stops it. */
+export function productionSheetChanged(printed: PurchaseView, now: PurchaseView): boolean {
+  return (
+    productionSheetIdentity(printed) !== productionSheetIdentity(now) ||
+    (typeof printed.orderNote === 'string' && typeof now.orderNote === 'string' && printed.orderNote !== now.orderNote)
+  );
 }
 
 /** Design vectors are authoritative; line matching is only a completeness check, never a design join. */
@@ -120,6 +173,12 @@ export function assertProductionSheetAvailable(purchase: PurchaseView, now = Dat
     throw new ProductionSheetError(
       'orderDetailsUnverified',
       adminMessage('exports:productionSheet.errors.orderDetailsUnverified'),
+    );
+  if (purchase.quantitiesUnread)
+    throw new ProductionSheetError(
+      'quantitiesUnread',
+      adminMessage('exports:productionSheet.errors.quantitiesUnread'),
+      { retryable: true },
     );
   if (purchase.groups.some((group) => Date.parse(group.payloadExpiresAt) <= now))
     throw new ProductionSheetError(
@@ -161,6 +220,8 @@ export function productionArtworkAvailable(
 
 type ProductionWarningCode =
   | 'orderCancelled'
+  | 'orderEdited'
+  | 'amountRefunded'
   | 'paymentReview'
   | 'testOrder'
   | 'testStatusUnknown'
@@ -177,11 +238,37 @@ export interface ProductionWarning {
 
 /** Warnings carry stable reason codes; presentation never inspects translated English. A sheet says per design what
  * is left to make; an `archive` holds every design's files without counts, so there a design with nothing left keeps
- * the payment warning. */
-export function productionOrderWarnings(purchase: PurchaseView, archive = false): ProductionWarning[] {
-  const refundsClear =
-    refundsSettled(purchase) && !(archive && purchase.groups.some((group) => nothingToMake(group.variants)));
-  return [
+ * the payment warning. An edited order's counts are Shopify's own, so its refunds are not compared with them; but once
+ * money went back its status no longer shows whether more is due, so only `PAID` clears it. */
+export function productionOrderWarnings(
+  purchase: PurchaseView,
+  archive = false,
+  formatLocale = 'en',
+): ProductionWarning[] {
+  const removedInArchive = archive && purchase.groups.some((group) => nothingToMake(group.variants));
+  const paid =
+    // `null`: edited, but its counts couldn't be read, so an archive can't tell whether a design was removed.
+    purchase.orderEditedAt !== undefined
+      ? purchase.orderEditedAt !== null &&
+        purchase.financialStatus === 'PAID' &&
+        purchase.refunds.every((refund) => refund.amountMinor === '0') &&
+        !removedInArchive
+      : purchase.refunds.length > 0
+        ? !!purchase.firstPaidAt && refundsSettled(purchase) && !removedInArchive
+        : purchase.financialStatus === 'PAID';
+  const warnings: ProductionWarning[] = [
+    ...(purchase.orderEditedAt
+      ? [
+          {
+            code: 'orderEdited',
+            tone: 'informational',
+            message: adminMessage('exports:productionSheet.warnings.orderEdited', {
+              date: formatOrderEditedDate(formatLocale, purchase.orderEditedAt, purchase.timeZone),
+            }),
+            archiveMessage: null,
+          } satisfies ProductionWarning,
+        ]
+      : []),
     ...(purchase.cancelledAt
       ? [
           {
@@ -192,7 +279,7 @@ export function productionOrderWarnings(purchase: PurchaseView, archive = false)
           } satisfies ProductionWarning,
         ]
       : []),
-    ...(!purchase.firstPaidAt || !(purchase.refunds.length > 0 ? refundsClear : purchase.financialStatus === 'PAID')
+    ...(!paid
       ? [
           {
             code: 'paymentReview',
@@ -245,5 +332,34 @@ export function productionOrderWarnings(purchase: PurchaseView, archive = false)
           } satisfies ProductionWarning,
         ]
       : []),
+  ];
+  const refunded = amountRefunded(purchase.refunds);
+  if (refunded && !warnings.some(({ tone }) => tone === 'caution'))
+    warnings.push({
+      code: 'amountRefunded',
+      tone: 'informational',
+      message: adminMessage('exports:productionSheet.warnings.amountRefunded', {
+        amount: formatMoney(refunded.minor, {
+          currency: refunded.currency,
+          exponent: purchase.exponent,
+          locale: formatLocale,
+        }),
+      }),
+      archiveMessage: null,
+    });
+  return warnings;
+}
+
+/** A placement can't be drawn: hold the order. The refunded amount is only named when nothing holds it. */
+export function holdForPlacements(warnings: ProductionWarning[]): ProductionWarning[] {
+  if (warnings.some(({ code }) => code === 'placementPreviewUnavailable')) return warnings;
+  return [
+    ...warnings.filter(({ code }) => code !== 'amountRefunded'),
+    {
+      code: 'placementPreviewUnavailable',
+      tone: 'caution',
+      message: adminMessage('exports:productionSheet.warnings.placementPreviewUnavailable'),
+      archiveMessage: adminMessage('exports:artworkArchive.warnings.placementPreviewUnavailable'),
+    },
   ];
 }

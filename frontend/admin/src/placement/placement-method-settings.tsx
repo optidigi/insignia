@@ -1,10 +1,10 @@
 /** The decoration methods offered at one placement, with their prices. */
 import type { EditorMethod } from '@insignia/contracts';
 import { DecimalField } from '../components/DecimalField.tsx';
-import { formatPrice, parsePrice, priceIn } from '../methods/method-workflow-prices.mts';
+import { formatPrice, parsePrice } from '../methods/method-workflow-prices.mts';
 import { priceProblemText } from '../methods/price-problem.ts';
 import { useAdminLocale } from '../shared/admin-i18n.js';
-import { type EditorPlacement, type PlacementProduct, placementSetupIssue } from './placement-workflow-model.mts';
+import type { EditorPlacement, PlacementProduct } from './placement-workflow-model.mts';
 
 type MethodSettings = Pick<EditorPlacement, 'methodIds' | 'sizes'>;
 
@@ -242,14 +242,6 @@ export default function PlacementMethodSettings({
       )}
       {!!methods.length && (
         <s-text color="subdued">{translateUi('editor:placementWorkflowPreview.pricesInStoreCurrency')}</s-text>
-      )}
-      {placementSetupIssue(product, placement, priceIn(currency)) === 'price-required' && (
-        <s-text color="subdued">{translateUi('editor:placementValidation.errors.priceRequired')}</s-text>
-      )}
-      {!!methods.length && !placement.methodIds.length && (
-        <s-text color="subdued">
-          {translateUi('editor:placementWorkflowPreview.chooseAMethodBeforeOfferingThisPlacement')}
-        </s-text>
       )}
     </section>
   );

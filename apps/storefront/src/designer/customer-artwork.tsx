@@ -7,7 +7,9 @@ import { resolveCustomerHostLocale } from '../../../../frontend/designer/src/cus
 import { readCustomerLanguagePreference } from '../../../../frontend/designer/src/customer-language-preference';
 import { Designer } from '../../../../frontend/designer/src/index';
 import { designerAlias } from '../../../../frontend/designer/src/live-config';
-import type { DesignerPorts } from '../../../../frontend/designer/src/runtime';
+import type { Artwork } from '../../../../frontend/designer/src/model';
+import type { SentArtworkPlace } from '../../../../frontend/designer/src/received-artwork';
+import type { DesignerPorts, UploadRequest } from '../../../../frontend/designer/src/runtime';
 import { createArtworkUpload } from '../../../web/src/islands/artwork-upload';
 
 async function request<T>(capability: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
@@ -32,19 +34,36 @@ async function request<T>(capability: string, body: Record<string, unknown>, sig
   }
   return (await response.json()) as T;
 }
+/** The server's answer; undefined when none came. */
+const statusOf = (error: unknown) => (error as { status?: number }).status;
 /** Sent once more when no answer came. Only for requests that may arrive twice. */
-async function requestTwice(capability: string, body: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+async function requestTwice(capability: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
   try {
     return await request(capability, body, signal);
   } catch (error) {
-    if (signal.aborted || (error && typeof error === 'object' && 'status' in error)) throw error;
+    if (signal?.aborted || (error && typeof error === 'object' && 'status' in error)) throw error;
     return request(capability, body, signal);
   }
 }
+type Configuration = CustomerArtworkPublicViewDto['configurations'][number];
+type Place = Pick<CustomerArtworkPublicViewDto['slots'][number], 'groupIndex' | 'placementId'>;
+const samePlace = (a: Place) => (b: Place) => a.groupIndex === b.groupIndex && a.placementId === b.placementId;
+/** The places of one design that the shopper sends artwork for, in the product's own order. */
+const designPlaces = (configuration: Configuration) =>
+  ((configuration.readProduct ?? configuration.selectedSetup?.product)?.views ?? [])
+    .flatMap((view) => view.placements)
+    .filter((placement) => configuration.slots.some((slot) => slot.placementId === placement.id))
+    .map(({ id, name }) => ({ groupIndex: configuration.groupIndex, placementId: id, name }));
+const received = (view: CustomerArtworkPublicViewDto, place: Place) => view.received?.find(samePlace(place));
+/** The store has no artwork for this place yet, or has not taken what the shopper sent. */
+const accepts = (view: CustomerArtworkPublicViewDto, place: Place) =>
+  view.slots.some(samePlace(place)) || received(view, place)?.taken === false;
 function CustomerArtwork({ capability }: { capability: string }) {
   const locale = resolveCustomerHostLocale(undefined, navigator.languages);
   const [language, setLanguage] = useState(readCustomerLanguagePreference());
   const [view, setView] = useState<CustomerArtworkPublicViewDto>();
+  const shown = useRef(view);
+  shown.current = view;
   const overlay = view?.wording?.overlays[language ?? locale] ?? null;
   const { t } = useMemo(
     () => createCustomerTranslator(language ?? locale, { wordingOverlay: overlay }),
@@ -52,7 +71,23 @@ function CustomerArtwork({ capability }: { capability: string }) {
   );
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(true);
+  /** The design on screen, and the position whose artwork window it opens with. */
+  const [design, setDesign] = useState<{ groupIndex?: number | undefined; opens?: string; round: number }>({
+    round: 0,
+  });
   const reading = useRef<AbortController | undefined>(undefined);
+  /** Starts the Designer again from what the store has. */
+  function show(next: CustomerArtworkPublicViewDto, groupIndex?: number) {
+    setView(next);
+    setDesign(({ round }) => ({
+      groupIndex:
+        groupIndex ??
+        next.configurations.find((configuration) =>
+          next.slots.some((slot) => slot.groupIndex === configuration.groupIndex),
+        )?.groupIndex,
+      round: round + 1,
+    }));
+  }
   async function load() {
     reading.current?.abort();
     const controller = new AbortController();
@@ -63,7 +98,7 @@ function CustomerArtwork({ capability }: { capability: string }) {
         await request(capability, { action: 'view' }, controller.signal),
       );
       if (controller.signal.aborted) return;
-      setView(next);
+      show(next);
     } catch {
       if (!controller.signal.aborted) setFailed(true);
     }
@@ -72,51 +107,108 @@ function CustomerArtwork({ capability }: { capability: string }) {
     void load();
     return () => reading.current?.abort();
   }, []);
-  const configuration = view?.configurations[0];
+  const configuration =
+    view?.configurations.find((entry) => entry.groupIndex === design.groupIndex) ?? view?.configurations[0];
   const mapped = useMemo(
     () => (configuration ? buildCustomerArtworkConfig(configuration, view?.currency ?? 'EUR') : undefined),
     [configuration, view?.currency],
   );
   const ports = useMemo<DesignerPorts>(() => {
-    async function missingSlot(uploadRequest: import('../../../../frontend/designer/src/runtime').UploadRequest) {
-      if (!configuration) throw new Error('No missing artwork');
-      const placement = ((configuration.readProduct ?? configuration.selectedSetup?.product)?.views ?? [])
-        .flatMap((view) => view.placements)
-        .find((placement) => designerAlias(placement.id) === uploadRequest.target);
-      const slot = configuration.slots.find((slot) => slot.placementId === placement?.id);
-      const current = CustomerArtworkPublicViewSchema.parse(
-        await requestTwice(capability, { action: 'view' }, uploadRequest.signal),
-      );
-      if (
-        !slot ||
-        !current.slots.some(
-          (candidate) => candidate.groupIndex === slot.groupIndex && candidate.placementId === slot.placementId,
-        )
-      )
-        throw new Error('Artwork already submitted');
-      return { slot, current };
+    /** Where this file goes. When the store took the artwork meanwhile, the page shows that instead. */
+    async function openPlace(uploadRequest: UploadRequest) {
+      const place =
+        configuration &&
+        designPlaces(configuration).find((place) => designerAlias(place.placementId) === uploadRequest.target);
+      if (!place) throw new Error('No place for this artwork');
+      let current: CustomerArtworkPublicViewDto;
+      try {
+        current = CustomerArtworkPublicViewSchema.parse(
+          await requestTwice(capability, { action: 'view' }, uploadRequest.signal),
+        );
+      } catch (error) {
+        // The link ended: the order was cancelled, locked or erased, or the store withdrew it.
+        if ([404, 409, 410].includes(statusOf(error) ?? 0)) setFailed(true);
+        throw error;
+      }
+      if (!accepts(current, place)) {
+        if (!uploadRequest.signal.aborted) show(current, place.groupIndex);
+        throw new Error('The store has this artwork already');
+      }
+      return { place, current };
     }
-    async function apply(
-      artwork: import('../../../../frontend/designer/src/model').Artwork,
-      uploadRequest: import('../../../../frontend/designer/src/runtime').UploadRequest,
-    ) {
-      const { slot, current } = await missingSlot(uploadRequest);
+    async function apply(artwork: Artwork, uploadRequest: UploadRequest) {
+      const {
+        place: { groupIndex, placementId },
+        current,
+      } = await openPlace(uploadRequest);
+      const place = { groupIndex, placementId };
       const attach = {
         action: 'attach',
-        groupIndex: slot.groupIndex,
-        placementId: slot.placementId,
+        ...place,
         assetId: artwork.id,
         expectedVersion: current.artworkVersion,
         requestId: crypto.randomUUID(),
       };
-      // Same bounded command identity only; never retry a different attachment after ambiguous transport.
-      const result = await requestTwice(capability, attach, uploadRequest.signal);
-      CustomerArtworkPublicViewSchema.pick({
-        purchaseId: true,
-        expiresAt: true,
-        artworkVersion: true,
-        slots: true,
-      }).parse(result);
+      let next: Pick<CustomerArtworkPublicViewDto, 'artworkVersion' | 'slots'> = current;
+      if (received(current, place)?.assetId !== artwork.id) {
+        uploadRequest.signal.throwIfAborted();
+        let failure: unknown;
+        try {
+          // Same bounded command identity only; never retry a different attachment after ambiguous transport.
+          // Cancelling can't call back what was sent, so this always waits for the outcome.
+          next = CustomerArtworkPublicViewSchema.pick({
+            purchaseId: true,
+            expiresAt: true,
+            artworkVersion: true,
+            slots: true,
+          }).parse(await requestTwice(capability, attach));
+        } catch (error) {
+          failure = error;
+        }
+        if (failure || uploadRequest.signal.aborted) {
+          // It may have arrived without an answer, and a refusal may mean that the store just took the artwork.
+          let after: CustomerArtworkPublicViewDto;
+          try {
+            after = CustomerArtworkPublicViewSchema.parse(await requestTwice(capability, { action: 'view' }));
+          } catch (error) {
+            // Nobody knows which artwork the store has now, so the page shows none until it can be read.
+            setFailed(true);
+            throw error;
+          }
+          const arrived = received(after, place)?.assetId === artwork.id;
+          const open = accepts(after, place);
+          // Another tab may have sent a file too. An answer that comes after a newer change says nothing any more.
+          const differs = received(after, place)?.assetId !== received(shown.current ?? after, place)?.assetId;
+          const late = after.artworkVersion < (shown.current?.artworkVersion ?? 0);
+          if (!late && (!open || (differs && (!arrived || uploadRequest.signal.aborted)))) {
+            setView(after);
+            setDesign(({ groupIndex, round }) => ({ groupIndex, round: round + 1 }));
+          }
+          if (!arrived || !open || uploadRequest.signal.aborted) throw failure ?? uploadRequest.signal.reason;
+          next = after;
+        }
+      }
+      setView(
+        (view) =>
+          view && {
+            ...view,
+            artworkVersion: next.artworkVersion,
+            slots: next.slots,
+            received: [
+              ...(view.received ?? []).filter((entry) => !samePlace(place)(entry)),
+              {
+                ...place,
+                taken: false,
+                assetId: artwork.id,
+                preview: {
+                  url: artwork.url,
+                  expiresAt: artwork.previewExpiresAt ?? '',
+                  aspectRatio: artwork.width / artwork.height,
+                },
+              },
+            ],
+          },
+      );
       return artwork;
     }
     const uploader = createArtworkUpload({
@@ -134,8 +226,18 @@ function CustomerArtwork({ capability }: { capability: string }) {
     return {
       artwork: {
         apply,
+        // Another tab may have changed what this page shows as chosen.
+        alwaysApply: true,
         async renew(artwork, uploadRequest) {
-          if (!artwork.assetExpiresAt) throw Object.assign(new Error('Artwork unavailable'), { status: 410 });
+          if (!artwork.assetExpiresAt) {
+            // Sent on an earlier visit, maybe through another link of this order.
+            const current = CustomerArtworkPublicViewSchema.parse(
+              await request(capability, { action: 'view' }, uploadRequest.signal),
+            );
+            const preview = current.received?.find((entry) => entry.assetId === artwork.id)?.preview;
+            if (!preview) throw Object.assign(new Error('Artwork unavailable'), { status: 410 });
+            return { ...artwork, url: preview.url, previewExpiresAt: preview.expiresAt };
+          }
           const preview = await uploader.renew(
             {
               assetId: artwork.id,
@@ -154,7 +256,7 @@ function CustomerArtwork({ capability }: { capability: string }) {
           };
         },
         async upload(file, uploadRequest) {
-          await missingSlot(uploadRequest);
+          await openPlace(uploadRequest);
           const preview = await uploader.upload(
             file,
             (state) => uploadRequest.onProgress?.(state === 'processing' ? 'processing' : 'uploading'),
@@ -199,6 +301,21 @@ function CustomerArtwork({ capability }: { capability: string }) {
         <p role="status">{t('customer:postOrder.loading')}</p>
       </main>
     );
+  const places: SentArtworkPlace[] = view.configurations.flatMap((entry) =>
+    designPlaces(entry).map((place) => {
+      const sent = received(view, place);
+      const product = entry.readProduct ?? entry.selectedSetup?.product;
+      return {
+        key: `${place.groupIndex}:${place.placementId}`,
+        name: view.configurations.length > 1 && product ? `${product.title} · ${place.name}` : place.name,
+        positionId: entry === configuration ? designerAlias(place.placementId) : undefined,
+        url: sent?.preview.url,
+        state: !sent ? 'missing' : sent.taken ? 'taken' : 'received',
+      };
+    }),
+  );
+  const complete = places.every((place) => place.state !== 'missing');
+  const sent = !!view.received?.length;
   if (!mapped || !configuration)
     return (
       <main className="app">
@@ -208,9 +325,13 @@ function CustomerArtwork({ capability }: { capability: string }) {
         </section>
       </main>
     );
+  const sentArtwork = (positionId: string) =>
+    view.received?.find(
+      (entry) => entry.groupIndex === configuration.groupIndex && designerAlias(entry.placementId) === positionId,
+    );
   return (
     <Designer
-      key={`${configuration.groupIndex}:${view.artworkVersion}`}
+      key={design.round}
       config={mapped}
       ports={ports}
       isOpen={open}
@@ -220,10 +341,41 @@ function CustomerArtwork({ capability }: { capability: string }) {
       initialPrints={mapped.positions.map((position) => {
         const method = position.methodIds[0];
         if (!method) throw new Error('Missing artwork method');
-        return { id: position.id, method, size: 0, artworkId: null };
+        return { id: position.id, method, size: 0, artworkId: sentArtwork(position.id)?.assetId ?? null };
       })}
-      previewContextLabel={t('customer:postOrder.title')}
-      previewNotice={t('customer:postOrder.notice')}
+      initialArtworks={mapped.positions.flatMap((position) => {
+        const sent = sentArtwork(position.id);
+        return sent
+          ? [
+              {
+                id: sent.assetId,
+                name: '',
+                url: sent.preview.url,
+                width: sent.preview.aspectRatio * 1000,
+                height: 1000,
+                previewExpiresAt: sent.preview.expiresAt,
+              },
+            ]
+          : [];
+      })}
+      receivedArtwork={
+        sent
+          ? {
+              places,
+              onOpenDesign: ({ key }) => {
+                const [groupIndex, ...placementId] = key.split(':');
+                setDesign(({ round }) => ({
+                  groupIndex: Number(groupIndex),
+                  opens: designerAlias(placementId.join(':')),
+                  round: round + 1,
+                }));
+              },
+            }
+          : undefined
+      }
+      openArtworkFor={design.opens}
+      previewContextLabel={t(complete ? 'customer:artwork.yourArtwork' : 'customer:postOrder.title')}
+      {...(!sent && { previewNotice: t('customer:postOrder.notice') })}
       onOpenChange={(value) => {
         setOpen(value);
         if (!value) void load();
@@ -231,17 +383,21 @@ function CustomerArtwork({ capability }: { capability: string }) {
       renderClosed={({ onResume }) => (
         <main className="app">
           <section className="review-section">
-            <h1>{t('customer:postOrder.title')}</h1>
-            <button
-              type="button"
-              className="primary-button"
-              onClick={() => {
-                setOpen(true);
-                onResume();
-              }}
-            >
-              {t('customer:postOrder.continue')}
-            </button>
+            <h1>{t(complete ? 'customer:artwork.yourArtwork' : 'customer:postOrder.title')}</h1>
+            {complete ? (
+              <p>{t('customer:postOrder.saved')}</p>
+            ) : (
+              <button
+                type="button"
+                className="primary-button"
+                onClick={() => {
+                  setOpen(true);
+                  onResume();
+                }}
+              >
+                {t('customer:postOrder.continue')}
+              </button>
+            )}
           </section>
         </main>
       )}

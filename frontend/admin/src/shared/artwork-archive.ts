@@ -1,9 +1,9 @@
 import { type PurchaseView, PurchaseViewSchema } from '@insignia/contracts';
 import { type AdminLocaleSnapshot, adminMessage, createAdminTranslator } from '@insignia/ui-localization/admin';
 import { strToU8, Zip, ZipPassThrough } from 'fflate';
-import { authenticatedJson } from './admin-request.js';
+import { authenticatedJson, isShopifyBusy } from './admin-request.js';
 import { type ArtworkArchiveEntryReasonCode, ArtworkArchiveError } from './artwork-archive-error.js';
-import { artworkFileNames, designProductName, fileNamePart } from './artwork-file-name.ts';
+import { artworkFileNames, artworkPlace, designProductName, fileNamePart } from './artwork-file-name.ts';
 import { readChunks, whileMoving } from './file-transfer.ts';
 import { paymentStatusLabel } from './payment-status-label.ts';
 import {
@@ -187,12 +187,7 @@ export async function prepareArtworkArchive(
             Date.parse(placement.currentExpiresAt ?? ''),
           );
           const existing = used.get(key);
-          if (existing) {
-            expiresAt = Math.min(expiresAt, placementDeadline);
-            entry.file = existing;
-            continue;
-          }
-          if (files.size >= maxFiles) {
+          if (!existing && files.size >= maxFiles) {
             entry.reasonCode = 'fileLimitReached';
             entry.reason = adminMessage('exports:artworkArchive.entries.fileLimitReached');
             continue;
@@ -216,16 +211,18 @@ export async function prepareArtworkArchive(
           try {
             const access = PurchaseOriginalDownloadSchema.parse(
               await authenticatedJson(
-                `/api/purchases/v1/${encodeURIComponent(id)}/artwork/${encodeURIComponent(placement.currentAssetId ?? '')}/download?metadata=1`,
+                `/api/purchases/v1/${encodeURIComponent(id)}/artwork/${encodeURIComponent(placement.currentAssetId ?? '')}/download?metadata=1&${artworkPlace(group, placement)}`,
                 { signal },
               ),
             );
-            const deadline = Math.min(
-              Date.parse(access.expiresAt),
-              Date.parse(group.payloadExpiresAt),
-              Date.parse(placement.currentExpiresAt ?? ''),
-            );
-            requireLive(deadline, signal);
+            // The link's end matters only until the file is here.
+            requireLive(Math.min(Date.parse(access.expiresAt), placementDeadline), signal);
+            // One file in several places is stored once, but each place is asked for: the shopper may have changed one.
+            if (existing) {
+              expiresAt = Math.min(expiresAt, placementDeadline);
+              entry.file = existing;
+              continue;
+            }
             if (bytes + access.byteLength > maxBytes)
               throw new ArtworkArchiveError(
                 'archiveSizeLimit',
@@ -234,7 +231,7 @@ export async function prepareArtworkArchive(
             const original = await whileMoving(signal, (moving, moved) =>
               readOriginal(access.url, access.byteLength, moving, moved),
             );
-            requireLive(deadline, signal);
+            requireLive(placementDeadline, signal);
             const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', original)), (byte) =>
               byte.toString(16).padStart(2, '0'),
             ).join('');
@@ -250,11 +247,13 @@ export async function prepareArtworkArchive(
             used.set(key, path);
             entry.file = path;
             bytes += original.byteLength;
-            expiresAt = Math.min(expiresAt, deadline);
+            expiresAt = Math.min(expiresAt, placementDeadline);
           } catch (error) {
             signal.throwIfAborted();
             const status = error instanceof Error && 'status' in error ? Number(error.status) : undefined;
             if (status === 401 || status === 403) throw error;
+            if (status === 409 && !isShopifyBusy(error))
+              throw new ArtworkArchiveError('orderChanged', adminMessage('exports:artworkArchive.errors.orderChanged'));
             if (status === 410) {
               entry.reasonCode = 'originalUnavailable';
               entry.reason = adminMessage('exports:artworkArchive.entries.originalUnavailable');

@@ -20,12 +20,15 @@ describe('acceptQuote', () => {
     const tenant = await ports.tenant.getActive('shop', '1');
     if (!tenant) throw new Error('fixture tenant unavailable');
     const entitlement = await ports.entitlement.getFresh(tenant);
-    vi.mocked(ports.entitlement.getFresh).mockResolvedValue({ ...entitlement, freeProductId: 'product' });
+    vi.mocked(ports.entitlement.getFresh).mockResolvedValue({ ...entitlement, includedProductIds: ['product'] });
     const original = await acceptQuote(request, ports);
     vi.mocked(ports.store.findCompleted).mockImplementation(async ({ idempotencyKey }) =>
       idempotencyKey === request.idempotencyKey ? original : null,
     );
-    vi.mocked(ports.entitlement.getFresh).mockResolvedValue({ ...entitlement, freeProductId: 'different-product' });
+    vi.mocked(ports.entitlement.getFresh).mockResolvedValue({
+      ...entitlement,
+      includedProductIds: ['different-product'],
+    });
     const replay = await acceptQuote(request, ports);
     expect(replay.quote).toEqual(original.quote);
     await expect(acceptQuote({ ...request, idempotencyKey: 'tier-changed-key' }, ports)).rejects.toMatchObject({

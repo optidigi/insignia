@@ -309,7 +309,7 @@ test('a failed older save is not retried once a newer save has started', async (
   );
 });
 
-test('Start a new design drops the save waiting for a 429 pause, so nothing is sent when it ends', async () => {
+test('Start a new customization drops the save waiting for a 429 pause, so nothing is sent when it ends', async () => {
   const { changed, saves, live } = fixture({ refusals: [{ retryAfter: 90 }] });
   changed(design(1));
   await advance(3_000);
@@ -339,7 +339,7 @@ test('a 429 that is not clearly transient (no code, no Retry-After) stops autosa
   assert.equal(saves.length, 1);
 });
 
-test('Start a new design cancels the pending save of the design it discards', async () => {
+test('Start a new customization cancels the pending save of the design it discards', async () => {
   const { changed, saves, live } = fixture();
   changed(design(1));
   await advance(1_000);
@@ -399,7 +399,7 @@ test('a failed autosave is retried once after the spacing, then waits for the ne
   assert.deepEqual(saves.at(-1)?.group.variants, [{ variantId: '101', quantity: 2 }]);
 });
 
-test('Start a new design during a save fences it: its late answer sets no reopen pointer and nothing is retried', async () => {
+test('Start a new customization during a save fences it: its late answer sets no reopen pointer and nothing is retried', async () => {
   for (const statuses of [[], [503]]) {
     const first = gate();
     const { changed, saves, shared, live } = fixture({ hold: first.opened, statuses });
@@ -439,3 +439,27 @@ test('a design that replaces another during its failing save is the only one sav
   );
   assert.equal(JSON.parse(shared.data.get(LATEST) ?? 'null')?.id, replacement);
 });
+
+for (const [name, pause] of [
+  ['before its own autosave is due', 0],
+  ['while its autosave waits for that answer', 11_000],
+] as const)
+  test(`a change made during a running save is sent at Close, ${name}`, async () => {
+    const first = gate();
+    const { changed, saves, live } = fixture({ hold: first.opened });
+    changed(design(1));
+    await advance(2_200);
+    changed(design(2));
+    await advance(pause);
+    assert.equal(saves.length, 1, 'the first save is not answered yet');
+    live.saveDraftNow();
+    await settle();
+    assert.deepEqual(
+      saves.map((save) => [save.expectedVersion, save.group.variants]),
+      [
+        [0, [{ variantId: '101', quantity: 1 }]],
+        [1, [{ variantId: '101', quantity: 2 }]],
+      ],
+    );
+    first.open();
+  });

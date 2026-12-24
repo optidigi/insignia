@@ -8,7 +8,9 @@ import {
 } from '@insignia/contracts';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import { AdminNotFound } from '../components/AdminNotFound';
+import { productSaveBarId } from '../components/AdminSaveBar.tsx';
 import { previewInStore } from '../placement/placement-customer-preview.mts';
+import ChooseProductsDialog from '../plan/choose-products-dialog';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson, isShopifyBusy, isUnansweredRequest } from '../shared/admin-request';
@@ -21,9 +23,10 @@ import {
   configRejectionNeedsReload,
   configRejectionText,
   configRejectionTone,
-  freeProductTakenText,
   publicationDetailText,
 } from '../shared/config-rejection';
+import { leavePage } from '../shared/leave-page.ts';
+import { planUsedText } from '../shared/plan-products.ts';
 import { productNumber } from '../shared/product-number.ts';
 import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
 import { showAfterDialog } from '../shared/scroll-in-page.ts';
@@ -40,7 +43,13 @@ import {
   isMerchantPublicationStopped,
   publicationNotice,
 } from './publication-state';
-import { PlacementEditor, type ProductEditorAdapter, type ProductPublicationResult } from './SelectedProductEditor';
+import {
+  type NotReplaceable,
+  PlacementEditor,
+  type ProductEditorAdapter,
+  type ProductEditorHandle,
+  type ProductPublicationResult,
+} from './SelectedProductEditor';
 import {
   applyMethodImport,
   bindNewProductCells,
@@ -67,15 +76,18 @@ import {
   removedPhotoIssues,
   selectedProductFromConfig,
   UnsupportedHistoricalPricingError,
+  withFirstPhoto,
   withoutGoneUploads,
 } from './selected-product-view';
 import TakeOffCustomizationDialog from './take-off-customization';
-import { useFreeProductChoice } from './use-free-product-choice';
+import { usePlanPlace } from './use-plan-place';
 
 /** `rejected`: the server refused the write and nothing is pending, so the merchant fixes the edit and saves anew. */
 type Remote =
   | 'idle'
   | 'pending'
+  /** This page's own save may or may not have arrived; editing goes on and the next save or publish settles it. */
+  | 'unsettled'
   | 'failed'
   | 'conflict'
   /** `continued`: the refusal of a stopped publish this tab sent again (#1161), not of this tab's own edit. */
@@ -111,6 +123,8 @@ function SelectedProductContainer({
   const failed = productRead.phase !== 'loading' && productRead.phase !== 'ready';
   const [historicalReview, setHistoricalReview] = useState<'pricing' | 'appearance' | null>(null);
   const [remote, setRemote] = useState<Remote>('idle');
+  /** The last save changed nothing because Shopify was busy; Save simply works again. */
+  const [saveBusy, setSaveBusy] = useState(false);
   /** The banner that explains a refused save or publish; the merchant may be looking at the canvas, far below it. */
   const refusalNotice = useRef<HTMLDivElement>(null);
   const [followUntil, setFollowUntil] = useState(0);
@@ -160,6 +174,8 @@ function SelectedProductContainer({
   const currentProduct = useRef<PlacementProduct | null>(null);
   /** The publish problems of the views and appearances whose uploaded photo is gone, by key. */
   const goneUploads = useRef<ReadonlySet<string>>(new Set());
+  /** One for the page: a new one at each read would make an untouched page look changed. */
+  const firstViewId = useRef(crypto.randomUUID());
   const records = useRef<VersionedMethodConfiguration[]>([]);
   const currency = useRef<string | null>(null);
   /** The catalogue's write authority, sent with an editor-created library method. */
@@ -168,6 +184,9 @@ function SelectedProductContainer({
   const selectionScope = useRef('');
   const requestVersion = useRef(0);
   const activity = useRef(0);
+  const editor = useRef<ProductEditorHandle | null>(null);
+  /** The merchant chose to reload without the changes on this page. */
+  const reloading = useRef(false);
   const copyPorts = useMemo(() => {
     try {
       return typeof window === 'undefined'
@@ -211,10 +230,16 @@ function SelectedProductContainer({
         )
           return;
         const publishing = owned.hasPendingPublication();
-        if (!owned.adoptObservation(fresh)) {
-          // An unconfirmed create or save may itself have made this version: only Retry can tell.
-          if (!owned.hasPending() || owned.hasPendingPublication()) setRemote('conflict');
-          return;
+        const newer = !owned.adoptObservation(fresh);
+        if (newer) {
+          const refused = await showNewer(owned, fresh).catch(() => 'unsaved' as const);
+          if (version !== requestVersion.current || owned.isBusy() || owned.isUnverified() || refused === 'later')
+            return;
+          if (refused) {
+            // An unconfirmed create or save may itself have made this version: only Retry can tell.
+            if (!owned.hasPending() || owned.hasPendingPublication()) setRemote('conflict');
+            return;
+          }
         }
         if (publishing && !owned.hasPending()) {
           // The followed publication settled: adopt the server's confirmed draft, as a direct answer would.
@@ -238,7 +263,8 @@ function SelectedProductContainer({
                 previous.rejection.code === 'PUBLICATION_ANCHOR_CONFLICT',
               );
               if (continued) return continued === previous.continued ? previous : { ...previous, continued };
-            } else if (previous !== 'pending') return previous;
+            } else if (newer) return 'idle';
+            else if (previous !== 'pending') return previous;
             return observed?.state === 'FAILED' ? 'failed' : 'idle';
           });
       } catch {
@@ -280,6 +306,12 @@ function SelectedProductContainer({
       document.removeEventListener('visibilitychange', visible);
     };
   }, [productId, following, statusCheck]);
+  /** An earlier save is settled while a newer one is still to come: what it stored, as the editor keeps it. */
+  function observeEarlier(value: ConfigView) {
+    setView(value);
+    const { product, methodBindings } = MerchantDraftSchema.parse(value.config?.draft).selectedSetup!;
+    return { product: media.current!.display(product), bindings: methodBindings };
+  }
   /** Publication/readiness metadata can advance without replacing the local authoring draft or CAS base. */
   function showPublication(fresh: ConfigView) {
     setView((previous) =>
@@ -343,9 +375,14 @@ function SelectedProductContainer({
     bindings.current = next;
     renderMetadata((value) => value + 1);
   }
-  async function hydrate(value: ConfigView, target: Media = media.current!) {
+  async function openPhotos(value: ConfigView, target: Media) {
     const product = selectedProductFromConfig(value);
     const opened = withoutGoneUploads(product, await target.hydrate(product.images));
+    const name = t('editor:placementWorkflowPreview.defaultNames.view');
+    return { ...opened, product: withFirstPhoto(value, opened.product, firstViewId.current, name) };
+  }
+  async function hydrate(value: ConfigView, target: Media = media.current!) {
+    const opened = await openPhotos(value, target);
     // A save of the setup without them must not take the notice away before other photos are chosen.
     if (opened.gone.size) goneUploads.current = opened.gone;
     return target.display(opened.product);
@@ -363,12 +400,45 @@ function SelectedProductContainer({
     renderMetadata((count) => count + 1);
     return product;
   }
+  /** Shows the newer draft another tab saved, unless something here is unsaved or open. Resolves with what refused it. */
+  async function showNewer(owned: Client, fresh: ConfigView): Promise<NotReplaceable | null> {
+    const refused = owned.isNewer(fresh) ? notReplaceable.current() : 'unsaved';
+    if (refused) return refused;
+    const started = activity.current;
+    const draft = MerchantDraftSchema.parse(fresh.config!.draft);
+    // Read again with it: a Method added in the other tab is not a deleted one.
+    const catalogue = MethodCatalogViewSchema.parse(await authorizedRequest('/api/admin/methods?view=catalog'));
+    if (
+      catalogue.authority !== methodAuthority.current ||
+      [catalogue.currency, fresh.config!.currentShopCurrency ?? catalogue.currency, draft.shopCurrency].some(
+        (value) => value !== currency.current,
+      )
+    )
+      return 'unsaved';
+    const target = media.current!;
+    const opened = await openPhotos(fresh, target);
+    const product = target.display(opened.product);
+    // The merchant may have started something meanwhile. From here to the end nothing else can run.
+    const now = notReplaceable.current();
+    if (now) return now;
+    if (started !== activity.current || !owned.adoptNewer(fresh)) return 'later';
+    goneUploads.current = opened.gone;
+    records.current = catalogue.methods;
+    bindings.current = currentProductMethodReviews(draft.selectedSetup?.methodBindings ?? {}, catalogue.methods);
+    currentProduct.current = product;
+    editor.current!.replace(product);
+    setView(fresh);
+    setSettled(product);
+    setSaveBusy(false);
+    return null;
+  }
   async function load() {
     const version = ++requestVersion.current;
     activity.current++;
     client.current?.dispose();
     observeProduct({ type: 'read-started', request: version });
     setHistoricalReview(null);
+    setSaveBusy(false);
     setContinued('no');
     setTakeOff('idle');
     goneUploads.current = new Set();
@@ -394,12 +464,20 @@ function SelectedProductContainer({
           return value;
         },
       });
-      const value = await ownedClient.load().catch((error: unknown) => {
+      let value = await ownedClient.load().catch((error: unknown) => {
         // Only the product read says the shop does not have this product; a later 404 is an ordinary failure.
         if (error && typeof error === 'object' && 'status' in error && error.status === 404)
           observeProduct({ type: 'read-failed', request: version, status: 404, message: '' });
         throw error;
       });
+      let interrupted: Remote | null = null;
+      if (observed.current?.canEdit && ownedClient.hasPending() && !ownedClient.hasPendingPublication())
+        // A save this tab left without an answer is finished before the product shows, never by a later click.
+        try {
+          value = await ownedClient.retry();
+        } catch (error) {
+          interrupted = failedRemote(ownedClient, error, isDraftConflict(error) ? 'conflict' : 'failed');
+        }
       if (version !== requestVersion.current) return;
       const prefs = observed.current;
       if (!prefs) throw new Error('Product authority unavailable');
@@ -448,7 +526,7 @@ function SelectedProductContainer({
       setInitial(product);
       setSettled(undefined);
       setAdopted(false);
-      setRemote(ownedClient.hasPending() ? 'pending' : 'idle');
+      setRemote(interrupted ?? (ownedClient.hasPending() ? 'pending' : 'idle'));
       observeProduct({ type: 'read-succeeded', request: version, value: true });
       if (!value.config?.publication.activeRevisionId) void checkPublicationWait();
     } catch (error) {
@@ -479,6 +557,14 @@ function SelectedProductContainer({
   }, [view, initial, settled]);
   const storedCurrency = view?.config ? MerchantDraftSchema.parse(view.config.draft).shopCurrency : currency.current;
   const currencyReview = !!initial && !!view?.config && storedCurrency !== currency.current && !adopted;
+  /** Why the shown draft must stay when another tab saved a newer one; null when nothing here would be lost. */
+  const notReplaceable = useRef<() => NotReplaceable | null>(() => 'later');
+  notReplaceable.current = () => {
+    if (remote === 'pending') return 'later';
+    if (takeOff === 'asking' || place.window) return 'unsaved';
+    if (storedCurrency !== currency.current || !editor.current) return 'unsaved';
+    return editor.current.notReplaceable();
+  };
   const usedMethods = new Set(
     currentProduct.current?.views.flatMap((entry) => entry.placements.flatMap((placement) => placement.methodIds)) ??
       [],
@@ -539,65 +625,52 @@ function SelectedProductContainer({
   /** The existing review states stay in the write-state banner; a state with its own notice does not. */
   const reviewInBanner = publicationNeedsReview && !notice;
   const eligibility = view?.config?.publishEligibility;
-  /** Free's one live product is held by another product: the refused publish (422), or the publish the saved view
-   * made ineligible (adapter.publish turns that into the same rejection). It has its own banner, with its ways out. */
-  const freeProductTaken = !reviewInBanner && rejected?.code === 'FREE_PRODUCT_TAKEN';
+  /** Every product the plan includes is in use: the refused publish (422), or the publish the saved view made
+   * ineligible (adapter.publish turns that into the same rejection). It has its own banner, with its ways out. */
+  const planFull = !reviewInBanner && rejected?.code === 'FREE_PRODUCT_TAKEN';
   /** The refusal a banner is explaining: a review state in the write-state banner says something else instead. */
   const refusalShown = reviewInBanner ? null : rejected;
   const detail = view?.config ? publicationDetailText(view.config, t) : null;
-  const freeProductTitle = eligibility?.code === 'FREE_PRODUCT_TAKEN' ? eligibility.freeProductTitle : undefined;
-  const free = useFreeProductChoice({
+  const place = usePlanPlace({
     productId,
-    activeRevision: view ? (view.config?.publication.activeRevisionId ?? null) : undefined,
+    activeRevision:
+      view && !(takingOff && state !== 'ABANDONED_RESTORED')
+        ? (view.config?.publication.activeRevisionId ?? null)
+        : undefined,
     billing,
-    refused: freeProductTaken,
-    onSettled: (chosen) => {
-      if (chosen) setRemote('idle');
-      // Chosen from the publish dialog, which has closed: the refusal's banner says why it didn't work. The notice of a
-      // published product says so itself.
-      else if (freeTakenAhead && !free.notChosen)
-        setRemote({ kind: 'rejected', rejection: { code: 'FREE_PRODUCT_TAKEN', reason: '', path: null } });
-      requestStatusCheck((count) => count + 1);
-    },
   });
-  /** Free is also refused while no product is chosen yet and others are published: then nobody holds it. */
-  const freeRefusalText =
-    free.noneChosen && !freeProductTitle
-      ? t('editor:placementWorkflowPreview.configRejection.freeProductNoneChosen')
-      : freeProductTakenText(t, freeProductTitle);
-  /** The same refusal, known before a publish: from the editor read, or from Billing while that read judged no
-   * publishable draft. */
-  const freeTakenAhead =
-    !free.holdsFree &&
-    !eligibility?.allowed &&
-    ((eligibility?.refusalCode ?? eligibility?.code) === 'FREE_PRODUCT_TAKEN' || free.heldByOther);
-  /** Whether the last read of the product says another one holds Free; undefined until it is read. */
-  const readsFreeTaken = eligibility && (eligibility.refusalCode ?? eligibility.code) === 'FREE_PRODUCT_TAKEN';
-  const lastReadsFreeTaken = useRef(readsFreeTaken);
+  /** Whether the last read of the product says the plan is full; undefined until it is read. */
+  const readsPlanFull = eligibility && (eligibility.refusalCode ?? eligibility.code) === 'FREE_PRODUCT_TAKEN';
+  /** The same refusal, known before a publish: from the editor read, or from Billing after a refused publish and while
+   * that read judged no publishable draft. */
+  const planFullAhead =
+    !place.included && (readsPlanFull === true || (place.full && (planFull || !eligibility?.allowed)));
   useEffect(() => {
-    // The choice or the plan changed, perhaps in another tab: the Billing read behind the Free notices is out of date.
-    if (lastReadsFreeTaken.current !== undefined && readsFreeTaken !== undefined) billing.refresh();
-    lastReadsFreeTaken.current = readsFreeTaken;
-  }, [readsFreeTaken]);
+    // The refused publish knew more than this page: read both again, so the next publish review says it beforehand.
+    if (!planFull) return;
+    billing.refresh();
+    requestStatusCheck((count) => count + 1);
+  }, [planFull]);
+  const lastReadsPlanFull = useRef(readsPlanFull);
   useEffect(() => {
-    // A choice in another tab that the product read can't show: the holder was deleted in Shopify, or another refusal
-    // hides the Free one.
-    if (!free.notChosen) return;
+    // The choice or the plan changed, perhaps in another tab: the Billing read behind these notices is out of date.
+    if (lastReadsPlanFull.current !== undefined && readsPlanFull !== undefined) billing.refresh();
+    // A place came free, so the refusal is over.
+    if (lastReadsPlanFull.current && readsPlanFull === false && planFull) setRemote('idle');
+    lastReadsPlanFull.current = readsPlanFull;
+  }, [readsPlanFull]);
+  useEffect(() => {
+    // A choice in another tab that the product read can't show: another refusal hides it.
+    if (!place.leftOut) return;
     const visible = () => {
       if (document.visibilityState === 'visible') billing.refresh();
     };
     document.addEventListener('visibilitychange', visible);
     return () => document.removeEventListener('visibilitychange', visible);
-  }, [free.notChosen]);
+  }, [place.leftOut]);
   /** The live version may lack the saved draft, so there is something to publish. */
   const newerChanges =
     state !== 'ACTIVE' || view?.config?.publication.sourceDraftVersion !== view?.config?.draftVersion;
-  const freeNotice = useRef<HTMLDivElement>(null);
-  const freeChoiceRefused = free.choice === 'changed' || free.choice === 'owner' || free.choice === 'failed';
-  useEffect(() => {
-    // Chosen from the publish dialog, far below: the notice says why it didn't work.
-    if (free.notChosen && freeChoiceRefused) return showAfterDialog(() => freeNotice.current);
-  }, [free.choice]);
   useEffect(() => {
     // A refused write changes nothing on the canvas, so show its explanation where the merchant is: bring the banner
     // into view, then move focus to it. Focus is best effort: it waits two frames for an in-page review to close, but a
@@ -643,10 +716,7 @@ function SelectedProductContainer({
       setFollowUntil(0);
       // As for a save: someone else's draft won, so say that instead of leaving the outcome unknown. A refused
       // publish is no such conflict: the draft was saved.
-      const conflict =
-        error instanceof SelectedProductReviewChanged
-          ? error.draftReplaced
-          : !publishing && !owned.reachedPublication() && isDraftConflict(error);
+      const conflict = !publishing && !owned.reachedPublication() && isDraftConflict(error);
       setRemote(failedRemote(owned, error, conflict ? 'conflict' : 'failed'));
     }
   }
@@ -693,7 +763,7 @@ function SelectedProductContainer({
     if (!owned || takeOff === 'sending') return;
     setTakeOff('sending');
     setContinued('no');
-    free.reset();
+    place.reset();
     setRemote('idle');
     let rejection: ConfigRejection | null = null;
     try {
@@ -714,10 +784,15 @@ function SelectedProductContainer({
   function isDraftConflict(error: unknown): boolean {
     return !!error && typeof error === 'object' && 'status' in error && error.status === 409 && !isShopifyBusy(error);
   }
+  /** Shopify was too busy for a write, which had no effect and can simply be sent again. */
+  function changedNothing(owned: Client, error: unknown): boolean {
+    return isShopifyBusy(error) && !owned.hasPending() && !owned.isUnverified();
+  }
   /** A write that is still unresolved stays pending; a server rejection is final; anything else is `otherwise`. */
   function failedRemote(owned: Client, error: unknown, otherwise: 'failed' | 'conflict'): Remote {
     const rejection = configRejectionFrom(error);
-    if (owned.hasPending() && rejection?.code !== 'PUBLICATION_ANCHOR_CONFLICT') return 'pending';
+    if (owned.hasPending() && rejection?.code !== 'PUBLICATION_ANCHOR_CONFLICT')
+      return owned.hasUnsettledSave() ? 'unsettled' : 'pending';
     return rejection ? { kind: 'rejected', rejection } : otherwise;
   }
   /** A failed check says nothing: the server still refuses a publish that is too early. */
@@ -740,6 +815,7 @@ function SelectedProductContainer({
     initial && view && copyPorts
       ? {
           kind: 'production',
+          editor,
           currency: adopted ? currency.current! : storedCurrency!,
           selectionScope: selectionScope.current,
           publication,
@@ -764,29 +840,23 @@ function SelectedProductContainer({
             !!view.config &&
             (!!view.config.publication.inEffect || !isBlankSetup(view.config.draft)),
           live: !!view.config?.publication.inEffect,
+          leaving: () => reloading.current,
           recheckPublication: () => {
             setRemovalEnded(true);
             // The server may show only some reads later that it is taking customization off.
             setFollowUntil(Date.now() + PUBLICATION_FOLLOW_MS);
             requestStatusCheck((count) => count + 1);
           },
-          holdsFree: free.holdsFree,
-          ...(freeTakenAhead
+          ...(planFullAhead
             ? {
-                freeProductTaken: {
-                  text: freeRefusalText,
+                planFull: {
+                  places: place.places,
                   // The plan or the choice may have changed in another tab.
                   recheck: () => {
                     billing.refresh();
                     requestStatusCheck((count) => count + 1);
                   },
-                  checking: free.refreshing,
-                  ...(free.known
-                    ? {
-                        choose: () =>
-                          document.querySelector<HTMLElementTagNameMap['s-modal']>(`#${free.modalId}`)?.showOverlay(),
-                      }
-                    : {}),
+                  ...(canEdit.current && place.choose ? { choose: place.choose } : {}),
                 },
               }
             : {}),
@@ -808,6 +878,20 @@ function SelectedProductContainer({
             return value;
           },
           pending: () => client.current?.hasPending() ?? false,
+          // While it is being settled the client is busy, and the banner still stands.
+          unsettledSave: () => remote === 'unsettled' || !!client.current?.hasUnsettledSave(),
+          async abandonSave() {
+            const owned = client.current!;
+            activity.current++;
+            try {
+              await owned.abandonSave(observe);
+              setRemote('idle');
+              return currentProduct.current!;
+            } catch (error) {
+              if (client.current === owned) setRemote(failedRemote(owned, error, 'failed'));
+              throw error;
+            }
+          },
           getBindings: () => bindings.current,
           savedByRefusedPublish: () => publishSaved.current,
           restoreBindings: updateBindings,
@@ -918,43 +1002,57 @@ function SelectedProductContainer({
                     options,
                   }),
               }),
-          async save(product) {
+          async save(product, settledEarlier) {
             const owned = client.current!;
             activity.current++;
+            setSaveBusy(false);
             setContinued((previous) => (previous === 'sent' ? 'no' : previous));
             setTakeOff((previous) => (previous === 'sent' ? 'idle' : previous));
             try {
-              const value = await owned.save({
-                version: 'selected-product-setup-v1',
-                product: media.current!.canonical(product),
-                methodBindings: canonicalBindingPrices(bindings.current, adapter!.currency),
-              });
+              const value = await owned.save(
+                {
+                  version: 'selected-product-setup-v1',
+                  product: media.current!.canonical(product),
+                  methodBindings: canonicalBindingPrices(bindings.current, adapter!.currency),
+                },
+                (view) => settledEarlier?.(observeEarlier(view)),
+              );
               const confirmed = await observe(value);
               setRemote('idle');
               return confirmed;
             } catch (error) {
               // Only the server's CAS answer (or the client's own changed-draft check) means another save won.
-              if (client.current === owned)
+              if (client.current === owned && changedNothing(owned, error)) {
+                setRemote('idle');
+                setSaveBusy(true);
+              } else if (client.current === owned)
                 setRemote(failedRemote(owned, error, isDraftConflict(error) ? 'conflict' : 'failed'));
               throw error;
             }
           },
-          async publish(product): Promise<ProductPublicationResult> {
+          async publish(product, _revision, settledEarlier): Promise<ProductPublicationResult> {
             const owned = client.current!;
-            free.reset();
+            place.reset();
+            setSaveBusy(false);
             setContinued('no');
             setTakeOff('idle');
             // Left by a stopped removal: only this publish's own missing answer is followed, without Retry meanwhile.
             setFollowUntil(0);
-            const savedBefore = owned.view()?.config?.draftVersion;
+            let savedBefore = owned.view()?.config?.draftVersion;
             publishSaved.current = null;
             activity.current++;
             try {
-              const value = await owned.publish({
-                version: 'selected-product-setup-v1',
-                product: media.current!.canonical(product),
-                methodBindings: canonicalBindingPrices(bindings.current, adapter!.currency),
-              });
+              const value = await owned.publish(
+                {
+                  version: 'selected-product-setup-v1',
+                  product: media.current!.canonical(product),
+                  methodBindings: canonicalBindingPrices(bindings.current, adapter!.currency),
+                },
+                (view) => {
+                  savedBefore = view.config?.draftVersion;
+                  settledEarlier?.(observeEarlier(view));
+                },
+              );
               const confirmed = await observe(value);
               if (
                 value.config &&
@@ -1019,16 +1117,23 @@ function SelectedProductContainer({
               const saved = owned.view();
               if (
                 client.current === owned &&
-                configRejectionFrom(error) &&
+                (configRejectionFrom(error) || isShopifyBusy(error)) &&
                 !owned.hasPending() &&
                 saved?.config &&
                 saved.config.draftVersion !== savedBefore
               )
                 // The draft save committed before the publish request was refused: the editor adopts the saved draft.
                 publishSaved.current = await observe(saved).catch(() => null);
-              if (client.current === owned) {
-                const failure = failedRemote(owned, error, 'failed');
+              if (client.current === owned && changedNothing(owned, error)) {
+                // The publish dialog says it, and its Publish button sends a new request.
+                setRemote('idle');
+              } else if (client.current === owned) {
+                const conflict = !owned.reachedPublication() && isDraftConflict(error);
+                const failure = failedRemote(owned, error, conflict ? 'conflict' : 'failed');
                 setRemote(failure);
+                if (failure === 'conflict')
+                  return { status: 'conflict', currentRevision: Number(owned.view()?.config?.draftVersion) };
+                if (failure === 'unsettled') return { status: 'retry-required' };
                 if (
                   failure === 'pending' &&
                   error &&
@@ -1070,6 +1175,38 @@ function SelectedProductContainer({
   );
   if (loadFailure && !historicalReview) return loadFailure;
   if (!view || (!loadFailure && !(initial && adapter))) return null;
+  const draftNotice =
+    remote === 'unsettled'
+      ? 'editor:placementWorkflowPreview.realSaveUnsettled'
+      : view.config && (reviewInBanner || (remote === 'failed' && !view.config.publishEligibility.allowed))
+        ? 'editor:placementWorkflowPreview.realPublicationBlocked'
+        : view.config?.publication.state === 'FAILED' && !client.current?.hasPending()
+          ? 'editor:placementWorkflowPreview.realPublicationFailed'
+          : publicationProgressing
+            ? 'editor:placementWorkflowPreview.realPublicationProgress'
+            : remote === 'conflict'
+              ? 'editor:placementWorkflowPreview.realDraftConflict'
+              : // #965: the same test as the Retry button below. With nothing pending (a refused or
+                // no-effect write, or a save whose read-back failed) there is no request to retry; the
+                // banner offers the reload instead, and the outcome is not claimed either way.
+                client.current?.hasPending()
+                ? 'editor:placementWorkflowPreview.realSaveFailed'
+                : 'editor:placementWorkflowPreview.realSaveFailedNothingToRetry';
+  /** The text says that the changes on this page are lost, and so does the button; then nothing asks again. */
+  const reloadDiscards =
+    !!rejected ||
+    draftNotice === 'editor:placementWorkflowPreview.realDraftConflict' ||
+    draftNotice === 'editor:placementWorkflowPreview.realSaveFailedNothingToRetry';
+  function reloadDraft() {
+    if (!reloadDiscards) return location.reload();
+    void leavePage({
+      href: `${location.pathname}${location.search}`,
+      saveBarId: productSaveBarId,
+      disarm: () => {
+        reloading.current = true;
+      },
+    });
+  }
   return (
     // The host's notices and the editor share one viewport-high column (placement-workflow-preview.css).
     <div class="product-editor-host">
@@ -1154,128 +1291,88 @@ function SelectedProductContainer({
           {storePreparingNoticeText(storePreparing, t, formatLocale, 'editor')}
         </s-banner>
       )}
-      {free.chosen && (
-        <div ref={free.chosenNotice} tabIndex={-1}>
+      {place.outcome !== 'none' && (
+        <div ref={place.outcomeNotice} tabIndex={-1}>
           <s-banner tone="success">
             {t(
-              free.choice === 'chosen-live' && !newerChanges
-                ? 'editor:placementWorkflowPreview.configRejection.freeProductChosenLive'
-                : 'editor:placementWorkflowPreview.configRejection.freeProductChosen',
+              place.outcome === 'live' && !newerChanges ? 'products:planProducts.live' : 'products:planProducts.ready',
             )}
           </s-banner>
         </div>
       )}
-      {free.notChosen && (
-        <div ref={freeNotice} tabIndex={-1}>
-          <s-banner tone="info">
-            <s-stack gap="small-200">
-              <s-paragraph>{t('editor:placementWorkflowPreview.configRejection.freeProductNotChosen')}</s-paragraph>
-              {free.choice === 'changed' && (
-                <s-paragraph>{t('editor:placementWorkflowPreview.configRejection.freeProductChanged')}</s-paragraph>
-              )}
-              {free.choice === 'owner' && <s-paragraph>{t('products:freeProduct.ownerRequired')}</s-paragraph>}
-              {free.choice === 'failed' && <s-paragraph>{t('products:freeProduct.failed')}</s-paragraph>}
-            </s-stack>
-            {canEdit.current && (
-              <s-button slot="secondary-actions" disabled={free.refreshing} commandFor={free.modalId} command="--show">
-                {t('editor:placementWorkflowPreview.configRejection.chooseFreeProduct')}
-              </s-button>
+      {(planFull || place.leftOut) && (
+        <div
+          ref={planFull ? refusalNotice : undefined}
+          tabIndex={-1}
+          data-refusal-notice={planFull && refusalShown ? '' : undefined}
+        >
+          <s-banner
+            tone={planFull && rejected ? configRejectionTone(rejected) : 'warning'}
+            heading={t(
+              planFull || place.full ? 'products:planProducts.fullHeading' : 'products:planProducts.outsideHeading',
             )}
-          </s-banner>
-        </div>
-      )}
-      {freeProductTaken && rejected && (
-        <div ref={refusalNotice} tabIndex={-1} data-refusal-notice={refusalShown ? '' : undefined}>
-          <s-banner tone={configRejectionTone(rejected)}>
-            <s-stack gap="small-200">
-              <s-paragraph>{freeRefusalText}</s-paragraph>
-              {free.choice === 'changed' && (
-                <s-paragraph>{t('editor:placementWorkflowPreview.configRejection.freeProductChanged')}</s-paragraph>
-              )}
-              {free.choice === 'owner' && <s-paragraph>{t('products:freeProduct.ownerRequired')}</s-paragraph>}
-              {free.choice === 'failed' && <s-paragraph>{t('products:freeProduct.failed')}</s-paragraph>}
-            </s-stack>
-            {free.known && canEdit.current && (
-              <s-button slot="secondary-actions" disabled={free.refreshing} commandFor={free.modalId} command="--show">
-                {t('editor:placementWorkflowPreview.configRejection.chooseFreeProduct')}
-              </s-button>
-            )}
-            <s-button slot="secondary-actions" href="/admin/settings/billing">
-              {t('products:actions.seePlansInBilling')}
-            </s-button>
-          </s-banner>
-        </div>
-      )}
-      {(freeProductTaken || freeTakenAhead || free.notChosen) && free.known && canEdit.current && (
-        <s-modal id={free.modalId} heading={t('editor:placementWorkflowPreview.configRejection.chooseFreeProduct')}>
-          <s-stack gap="small-200">
-            {/* A free slot or one held by a deleted product stops no live product, so nothing is said to stop. */}
-            {(freeProductTitle || free.liveHolder) && (
-              <s-paragraph>
-                {freeProductTitle
-                  ? t('editor:placementWorkflowPreview.configRejection.chooseFreeProductConsequence', {
-                      productName: freeProductTitle,
-                    })
-                  : t('editor:placementWorkflowPreview.configRejection.chooseFreeProductConsequenceUnnamed')}
-              </s-paragraph>
-            )}
-            <s-paragraph>{t('products:freeProduct.explanation')}</s-paragraph>
-          </s-stack>
-          <s-button slot="secondary-actions" commandFor={free.modalId} command="--hide">
-            {t('common:actions.cancel')}
-          </s-button>
-          <s-button
-            slot="primary-action"
-            variant="primary"
-            loading={free.choice === 'saving'}
-            disabled={free.refreshing}
-            onClick={() => void free.choose()}
+            data-plan-place=""
           >
-            {t('products:freeProduct.confirm')}
-          </s-button>
-        </s-modal>
+            <s-paragraph>
+              {planFull
+                ? planUsedText(place.places, t)
+                : t(
+                    place.full
+                      ? 'products:planProducts.outside'
+                      : place.choose
+                        ? 'products:planProducts.chooseThis'
+                        : 'products:planProducts.ownerOnly',
+                  )}
+            </s-paragraph>
+            {planFull || place.full ? (
+              <s-button slot="secondary-actions" href="/admin/settings/billing">
+                {t('products:planProducts.seePlans')}
+              </s-button>
+            ) : (
+              // A place is free: another product was taken off, or fewer were chosen than the plan includes.
+              place.choose && (
+                <s-button slot="secondary-actions" onClick={place.choose}>
+                  {t('products:planProducts.choose')}
+                </s-button>
+              )
+            )}
+          </s-banner>
+        </div>
       )}
-      {(remote !== 'idle' || reviewInBanner) && !freeProductTaken && (
+      {place.window && (
+        <ChooseProductsDialog
+          {...place.window}
+          onSaved={(productIds) => {
+            if (place.chosen(productIds) && planFull) setRemote('idle');
+            requestStatusCheck((count) => count + 1);
+          }}
+        />
+      )}
+      {(remote !== 'idle' || reviewInBanner) && !planFull && (
         <div ref={refusalNotice} tabIndex={-1} data-refusal-notice={refusalShown ? '' : undefined}>
           <s-banner
             tone={
               publicationProgressing && !reviewInBanner
                 ? 'info'
-                : remote === 'pending'
+                : remote === 'pending' || remote === 'unsettled'
                   ? 'warning'
                   : rejected && !reviewInBanner
                     ? configRejectionTone(rejected)
                     : 'critical'
             }
           >
-            {rejected && !reviewInBanner
-              ? configRejectionText(rejected, t, formatLocale)
-              : t(
-                  view.config && (reviewInBanner || (remote === 'failed' && !view.config.publishEligibility.allowed))
-                    ? 'editor:placementWorkflowPreview.realPublicationBlocked'
-                    : view.config?.publication.state === 'FAILED' && !client.current?.hasPending()
-                      ? 'editor:placementWorkflowPreview.realPublicationFailed'
-                      : publicationProgressing
-                        ? 'editor:placementWorkflowPreview.realPublicationProgress'
-                        : remote === 'conflict'
-                          ? 'editor:placementWorkflowPreview.realDraftConflict'
-                          : // #965: the same test as the Retry button below. With nothing pending (a refused or
-                            // no-effect write, or a save whose read-back failed) there is no request to retry; the
-                            // banner offers the reload instead, and the outcome is not claimed either way.
-                            client.current?.hasPending()
-                            ? 'editor:placementWorkflowPreview.realSaveFailed'
-                            : 'editor:placementWorkflowPreview.realSaveFailedNothingToRetry',
-                )}
+            {rejected && !reviewInBanner ? configRejectionText(rejected, t, formatLocale) : t(draftNotice)}
             {!rejected && detail && <s-paragraph>{detail}</s-paragraph>}
             {client.current?.hasPending() &&
+              remote !== 'unsettled' &&
               !publicationProgressing &&
               rejected?.code !== 'PUBLICATION_ANCHOR_CONFLICT' && (
                 <s-button onClick={() => void retry()}>{t('common:actions.retry')}</s-button>
               )}
             {!client.current?.hasPending() && (!rejected || configRejectionNeedsReload(rejected)) && (
-              <s-button onClick={() => location.reload()}>
+              <s-button onClick={reloadDraft}>
                 {t(
-                  rejected
+                  reloadDiscards
                     ? 'editor:placementWorkflowPreview.configRejection.reloadAndDiscard'
                     : 'editor:placementWorkflowPreview.realReloadDraft',
                 )}
@@ -1284,10 +1381,10 @@ function SelectedProductContainer({
           </s-banner>
         </div>
       )}
+      {saveBusy && <s-banner tone="critical">{t('admin-shell:errors.shopifyBusy')}</s-banner>}
       {initial && adapter ? <PlacementEditor initial={initial} adapter={adapter} /> : loadFailure}
       {takeOff === 'asking' && (
         <TakeOffCustomizationDialog
-          holdsFree={free.holdsFree}
           onClose={() => setTakeOff((previous) => (previous === 'asking' ? 'idle' : previous))}
           onConfirm={() => void takeOffCustomization()}
         />

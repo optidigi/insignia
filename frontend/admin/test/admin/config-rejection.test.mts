@@ -14,7 +14,6 @@ import {
   configRejectionNeedsReload,
   configRejectionText,
   configRejectionTone,
-  freeProductTakenText,
   publicationDetailText,
   publishBlockedText,
 } from '../../src/shared/config-rejection.ts';
@@ -234,56 +233,14 @@ test('an interrupted store setup asks the merchant to publish again, not to cont
   assert.equal(configRejectionNeedsReload(interrupted), false);
 });
 
-test("Free's one-product refusal says another product holds Free, names it when known, and is not the plan refusal", () => {
-  const { t } = createAdminTranslator('en');
-  assert.equal(
-    configRejectionText({ code: 'FREE_PRODUCT_TAKEN', reason: 'The server reason', path: null }, t),
-    'Free covers customization for one product, and that is now another product. To publish this product, choose it for Free or upgrade in Billing.',
-  );
-  assert.equal(
-    freeProductTakenText(t, 'Team hoodie'),
-    'Free covers customization for one product, and that is now “Team hoodie”. To publish this product, choose it for Free or upgrade in Billing.',
-  );
-  // Each language quotes the product name its own way.
-  const quoted = { en: '“X”', nl: '“X”', de: '„X“', fr: '«\u00a0X\u00a0»', es: '«X»', it: '«X»' } as const;
+test('a full plan says how to make room, and is not the general plan refusal, in every language', () => {
   for (const language of languages) {
-    const translated = createAdminTranslator(language).t;
-    assert.ok(freeProductTakenText(translated, 'X').includes(quoted[language]), language);
-    assert.ok(
-      translated('editor:placementWorkflowPreview.configRejection.chooseFreeProductConsequence', {
-        productName: 'X',
-      }).includes(quoted[language]),
-      language,
-    );
-  }
-  for (const language of languages) {
-    const translated = createAdminTranslator(language).t;
-    const plan = configRejectionText({ code: 'PLAN_FEATURE_REQUIRED', reason: '', path: null }, translated);
-    const unnamed = configRejectionText({ code: 'FREE_PRODUCT_TAKEN', reason: '', path: null }, translated);
-    const named = freeProductTakenText(translated, 'Team <hoodie> & cap');
-    assert.notEqual(unnamed, plan, language);
-    assert.match(unnamed, /Free/, language);
-    assert.ok(named.includes('Team <hoodie> & cap'), `${language}: the title is shown as written: ${named}`);
-    assert.doesNotMatch(named + unnamed, /\{\{|\}\}/, language);
-    assert.equal(freeProductTakenText(translated), unnamed, language);
-  }
-});
-
-test('a published product that is not the Free product is told why and what choosing it does, in every language', () => {
-  const key = 'editor:placementWorkflowPreview.configRejection';
-  const { t } = createAdminTranslator('en');
-  assert.equal(
-    t(`${key}.freeProductNotChosen`),
-    'This product isn’t your Free product, so customers can’t buy it. To sell it, choose it for Free or upgrade your plan.',
-  );
-  assert.equal(t(`${key}.freeProductChosenLive`), 'This product is now your Free product. Customers can customize it.');
-  for (const language of languages) {
-    const translated = createAdminTranslator(language).t;
-    for (const message of ['freeProductNotChosen', 'freeProductChosenLive'] as const) {
-      const text = translated(`${key}.${message}`);
-      assert.match(text, /Free/, `${language} ${message}`);
-      if (language !== 'en') assert.notEqual(text, t(`${key}.${message}`), `${language} ${message} is translated`);
-    }
+    const { t } = createAdminTranslator(language);
+    const say = (code: 'FREE_PRODUCT_TAKEN' | 'PLAN_FEATURE_REQUIRED') =>
+      configRejectionText({ code, reason: 'The server reason', path: null }, t);
+    assert.notEqual(say('FREE_PRODUCT_TAKEN'), say('PLAN_FEATURE_REQUIRED'), language);
+    assert.equal(say('FREE_PRODUCT_TAKEN'), publishBlockedText('FREE_PRODUCT_TAKEN', t), language);
+    assert.doesNotMatch(say('FREE_PRODUCT_TAKEN'), /\{\{|Free/, `${language}: it holds for every plan with a limit`);
   }
 });
 
@@ -410,10 +367,7 @@ test('en: each refusal and publication state has its own merchant wording, and t
     'Publishing isn’t possible for this product right now. If it keeps happening, contact support at insignia@optidigi.nl.',
   );
   assert.equal(blocked(undefined), blocked('FROM_A_NEWER_SERVER'));
-  assert.match(
-    publishBlockedText('FREE_PRODUCT_TAKEN', t, 'Team hoodie'),
-    /^Free covers customization for one product, and that is now “Team hoodie”\./,
-  );
+  assert.match(blocked('FREE_PRODUCT_TAKEN') ?? '', /^Product limit reached\./);
   const detail = (state: PublicationState) => publicationDetailText(config(state, { allowed: true, reason: null }), t);
   assert.match(detail('FAILED') ?? '', /^This publish didn’t go through/);
   assert.match(detail('REMOTE_READY_ACTIVATION_PENDING') ?? '', /^This publish has reached Shopify/);

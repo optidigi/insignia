@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { required } from '../../test/fixture-assertions.js';
 import { signedOrderFixture } from '../../test/signed-order-fixture.js';
-import type { VerifiedOrder } from './model.js';
-import { firstFullyPaid, PAYMENT_BEFORE_ORDER_TOLERANCE_MS, reconcilePurchase } from './reconcile.js';
+import type { PurchaseObservation, VerifiedOrder } from './model.js';
+import { firstPaidTime, reconcilePurchase } from './reconcile.js';
 
 function fixture() {
   const { order, offer } = signedOrderFixture();
@@ -237,125 +237,85 @@ describe('verified purchase reconciliation', () => {
     await reconcilePurchase({ shopId: 'shop', installationGeneration: '1', orderId: order.orderId }, ports);
     expect(ports.store.reconcile).toHaveBeenCalledWith(expect.objectContaining({ exception: expected, bindings: [] }));
   });
-  it('does not infer payment from paid webhook/status and ignores authorizations and refunds', () => {
-    const { order } = fixture();
-    order.transactions = [
-      {
-        transactionId: 'auth',
-        kind: 'AUTHORIZATION',
-        status: 'SUCCESS',
-        occurredAt: order.createdAt,
-        amountMinor: '9100',
-        currency: 'EUR',
-      },
-      {
-        transactionId: 'pending',
-        kind: 'SALE',
-        status: 'PENDING',
-        occurredAt: null,
-        amountMinor: '9100',
-        currency: 'EUR',
-      },
-    ];
-    expect(firstFullyPaid(order)).toBeNull();
+  const sale = (occurredAt: string | null, change: Partial<VerifiedOrder['transactions'][number]> = {}) => ({
+    transactionId: `sale-${occurredAt}`,
+    kind: 'SALE',
+    status: 'SUCCESS',
+    occurredAt,
+    amountMinor: '4550',
+    currency: 'EUR',
+    ...change,
   });
-  it('finds the actual final settlement time from unordered partial captures and retains it after refunds', () => {
-    const { order } = fixture();
-    order.transactions = [
-      {
-        transactionId: 'capture2',
-        kind: 'CAPTURE',
-        status: 'SUCCESS',
-        occurredAt: '2026-10-22T10:00:00.000Z',
-        amountMinor: '5100',
-        currency: 'EUR',
-      },
-      {
-        transactionId: 'refund',
-        kind: 'REFUND',
-        status: 'SUCCESS',
-        occurredAt: '2026-10-23T10:00:00.000Z',
-        amountMinor: '9100',
-        currency: 'EUR',
-      },
-      {
-        transactionId: 'capture1',
-        kind: 'CAPTURE',
-        status: 'SUCCESS',
-        occurredAt: '2026-10-21T10:00:00.000Z',
-        amountMinor: '4000',
-        currency: 'EUR',
-      },
-    ];
-    expect(firstFullyPaid(order)).toBe('2026-10-22T10:00:00.000Z');
+  it.each([
+    ['PAID', '2026-10-22T10:00:00.000Z'],
+    ['AUTHORIZED', null],
+    ['PENDING', null],
+    ['PARTIALLY_PAID', null],
+    ['EXPIRED', null],
+    ['VOIDED', null],
+    ['PARTIALLY_REFUNDED', null],
+    ['REFUNDED', null],
+    ['UNKNOWN', null],
+    ['A_NEW_STATUS', null],
+  ])('takes only Shopify’s PAID as paid: %s', async (financialStatus, expected) => {
+    const { order, ports } = fixture();
+    order.financialStatus = financialStatus;
+    order.transactions = [sale('2026-10-22T10:00:00.000Z', { amountMinor: '9100' })];
+    await reconcilePurchase({ shopId: 'shop', installationGeneration: '1', orderId: order.orderId }, ports);
+    expect(ports.store.reconcile).toHaveBeenCalledWith(
+      expect.objectContaining({ exception: null, bindings: [expect.anything()], firstPaidAt: expected }),
+    );
   });
-  it('counts a checkout payment processed just before the order was created from the order creation time', () => {
-    const { order } = fixture();
-    const created = Date.parse(order.createdAt);
-    const sale = (offsetMs: number, kind = 'SALE', id = 'sale') => ({
-      transactionId: id,
-      kind,
-      status: 'SUCCESS',
-      occurredAt: new Date(created + offsetMs).toISOString(),
-      amountMinor: '9100',
-      currency: 'EUR',
-    });
-    // Shopify stamps the checkout payment before it creates the order (insignia-review-eu #1001).
-    for (const offset of [-1000, -5 * 60 * 1000, -PAYMENT_BEFORE_ORDER_TOLERANCE_MS]) {
-      order.transactions = [sale(offset)];
-      expect(firstFullyPaid(order)).toBe(order.createdAt);
-    }
-    // At or after creation the actual processing time is kept.
-    order.transactions = [sale(0)];
-    expect(firstFullyPaid(order)).toBe(new Date(created).toISOString());
-    order.transactions = [sale(2000)];
-    expect(firstFullyPaid(order)).toBe(new Date(created + 2000).toISOString());
-    // Beyond the tolerance, or after the observation, the transaction is not this order's payment.
-    order.transactions = [sale(-PAYMENT_BEFORE_ORDER_TOLERANCE_MS - 1)];
-    expect(() => firstFullyPaid(order)).toThrow('INVALID_PAYMENT_TIME');
-    order.transactions = [{ ...sale(0), occurredAt: '2027-01-01T00:00:00.001Z' }];
-    expect(() => firstFullyPaid(order)).toThrow('INVALID_PAYMENT_TIME');
-    // A refund can never precede its order.
-    order.transactions = [sale(-1000), sale(-500, 'REFUND', 'refund')];
-    expect(() => firstFullyPaid(order)).toThrow('INVALID_PAYMENT_TIME');
-    // A later refund keeps the clamped first-paid time.
-    order.transactions = [sale(-1000), sale(60_000, 'REFUND', 'refund')];
-    expect(firstFullyPaid(order)).toBe(order.createdAt);
+  // The fixture's order is created on 20 October at 10:00.
+  it.each<[string, VerifiedOrder['transactions'], string]>([
+    ['one payment', [sale('2026-10-21T10:00:00.000Z')], '2026-10-21T10:00:00.000Z'],
+    [
+      'two payments, as a card and a gift card',
+      [sale('2026-10-20T10:00:02.000Z'), sale('2026-10-20T10:00:01.000Z')],
+      '2026-10-20T10:00:02.000Z',
+    ],
+    [
+      'five payments, in any order',
+      ['23', '21', '25', '22', '24'].map((day) =>
+        sale(`2026-10-${day}T10:00:00.000Z`, { kind: 'CAPTURE', amountMinor: '1' }),
+      ),
+      '2026-10-25T10:00:00.000Z',
+    ],
+    [
+      'a payment and a refund at the same time',
+      [sale('2026-10-21T10:00:00.000Z'), sale('2026-10-21T10:00:00.000Z', { kind: 'REFUND' })],
+      '2026-10-21T10:00:00.000Z',
+    ],
+    [
+      'later transactions that paid nothing',
+      [
+        sale('2026-10-21T10:00:00.000Z'),
+        sale('2026-10-22T10:00:00.000Z', { kind: 'REFUND' }),
+        sale('2026-10-22T10:00:00.000Z', { kind: 'AUTHORIZATION' }),
+        sale('2026-10-22T10:00:00.000Z', { status: 'FAILURE' }),
+      ],
+      '2026-10-21T10:00:00.000Z',
+    ],
+    ['no payment', [], '2026-10-20T10:00:00.000Z'],
+    ['a payment without a time', [sale(null)], '2026-10-20T10:00:00.000Z'],
+    ['an unreadable time', [sale('soon')], '2026-10-20T10:00:00.000Z'],
+    ['a payment two hours before the order', [sale('2026-10-20T08:00:00.000Z')], '2026-10-20T10:00:00.000Z'],
+    ['a payment after the read', [sale('2099-01-01T00:00:00.000Z')], 'observedAt'],
+  ])('dates a PAID order, never flags it: %s', async (_label, transactions, expected) => {
+    const { order, ports } = fixture();
+    order.transactions = transactions;
+    await reconcilePurchase({ shopId: 'shop', installationGeneration: '1', orderId: order.orderId }, ports);
+    const observation = ports.store.reconcile.mock.calls[0]?.[0] as PurchaseObservation;
+    expect(observation).toMatchObject({ exception: null, bindings: [expect.anything()] });
+    expect(Date.parse(observation.firstPaidAt ?? '')).toBe(
+      Date.parse(expected === 'observedAt' ? order.observedAt : expected),
+    );
   });
-  it('does not infer missing successful payment timestamps', () => {
+  it('never throws on an order whose own dates cannot be read', () => {
     const { order } = fixture();
-    order.transactions = [{ ...required(order.transactions[0]), occurredAt: null }];
-    expect(() => firstFullyPaid(order)).toThrow('PAYMENT_TIME_UNAVAILABLE');
-  });
-  it('does not invent a fully-paid event when partial payment was refunded before the balance settled', () => {
-    const { order } = fixture();
-    order.transactions = [
-      {
-        transactionId: 'capture1',
-        kind: 'CAPTURE',
-        status: 'SUCCESS',
-        occurredAt: '2026-10-21T10:00:00.000Z',
-        amountMinor: '4000',
-        currency: 'EUR',
-      },
-      {
-        transactionId: 'refund1',
-        kind: 'REFUND',
-        status: 'SUCCESS',
-        occurredAt: '2026-10-22T10:00:00.000Z',
-        amountMinor: '4000',
-        currency: 'EUR',
-      },
-      {
-        transactionId: 'capture2',
-        kind: 'CAPTURE',
-        status: 'SUCCESS',
-        occurredAt: '2026-10-23T10:00:00.000Z',
-        amountMinor: '5100',
-        currency: 'EUR',
-      },
-    ];
-    expect(firstFullyPaid(order)).toBeNull();
+    order.transactions = [sale('2026-10-21T10:00:00.000Z')];
+    expect(firstPaidTime({ ...order, createdAt: 'unknown' })).toBe('unknown');
+    expect(firstPaidTime({ ...order, observedAt: 'unknown' })).toBe(order.createdAt);
   });
   it('refuses incomplete or wrong-tenant independently fetched facts before durable mutation', async () => {
     const { order, ports } = fixture();
@@ -457,7 +417,7 @@ describe('verified purchase reconciliation', () => {
       expect.objectContaining({ exception: 'CHECKOUT_ENFORCEMENT_UNVERIFIED', bindings: [] }),
     );
   });
-  it('reports a payment error separately from a prior-installation admission refusal, still without admitting the offer (#818)', async () => {
+  it('reports the payment beside a prior-installation admission refusal, still without admitting the offer (#818)', async () => {
     const { order, ports, offer } = fixture();
     order.installationGeneration = '2';
     order.country = null;
@@ -481,9 +441,8 @@ describe('verified purchase reconciliation', () => {
     expect(ports.store.reconcile).toHaveBeenCalledWith(
       expect.objectContaining({
         exception: 'CHECKOUT_ENFORCEMENT_UNVERIFIED',
-        paymentException: 'PAYMENT_TIME_UNAVAILABLE',
         bindings: [],
-        firstPaidAt: null,
+        firstPaidAt: order.createdAt,
       }),
     );
   });
@@ -538,7 +497,7 @@ describe('verified purchase reconciliation', () => {
       expect.objectContaining({ exception: 'INVALID_AUTHORIZATION_SIGNATURE', bindings: [] }),
     );
   });
-  it('retains verified refund observations on an unsupported edited order without inventing a new binding', async () => {
+  it('verifies an edited order in full and saves no payment time for it', async () => {
     const { order, ports } = fixture();
     order.edited = true;
     order.refunds = [
@@ -552,20 +511,19 @@ describe('verified purchase reconciliation', () => {
     ];
     await reconcilePurchase({ shopId: 'shop', installationGeneration: '1', orderId: order.orderId }, ports);
     expect(ports.store.reconcile).toHaveBeenCalledWith(
-      expect.objectContaining({ exception: 'UNSUPPORTED_ORDER_EDIT', bindings: [], firstPaidAt: null, order }),
-    );
-  });
-  it('records payment-time uncertainty without discarding a verified immutable purchase binding', async () => {
-    const { order, ports } = fixture();
-    order.transactions = [{ ...required(order.transactions[0]), occurredAt: null }];
-    await reconcilePurchase({ shopId: 'shop', installationGeneration: '1', orderId: order.orderId }, ports);
-    expect(ports.store.reconcile).toHaveBeenCalledWith(
       expect.objectContaining({
         exception: null,
-        paymentException: 'PAYMENT_TIME_UNAVAILABLE',
+        bindings: [expect.objectContaining({ quoteId: expect.any(String) })],
         firstPaidAt: null,
-        bindings: [expect.objectContaining({ quoteId: '11111111-1111-4111-8111-111111111111' })],
+        order,
       }),
+    );
+    order.lines = order.lines.map((line, index) =>
+      index ? line : { ...line, variantId: 'gid://shopify/ProductVariant/999' },
+    );
+    await reconcilePurchase({ shopId: 'shop', installationGeneration: '1', orderId: order.orderId }, ports);
+    expect(ports.store.reconcile).toHaveBeenLastCalledWith(
+      expect.objectContaining({ exception: 'ORDER_LINE_MISMATCH', bindings: [] }),
     );
   });
   it('does not rebind a refunded line using its current remaining quantity', async () => {
@@ -582,35 +540,5 @@ describe('verified purchase reconciliation', () => {
         ],
       }),
     );
-  });
-  it('does not use arbitrary transaction-ID order to decide simultaneous capture/refund payment', () => {
-    const { order } = fixture();
-    order.transactions = [
-      {
-        transactionId: 'capture1',
-        kind: 'CAPTURE',
-        status: 'SUCCESS',
-        occurredAt: '2026-10-21T10:00:00.000Z',
-        amountMinor: '4000',
-        currency: 'EUR',
-      },
-      {
-        transactionId: 'a-capture2',
-        kind: 'CAPTURE',
-        status: 'SUCCESS',
-        occurredAt: '2026-10-22T10:00:00.000Z',
-        amountMinor: '5100',
-        currency: 'EUR',
-      },
-      {
-        transactionId: 'z-refund',
-        kind: 'REFUND',
-        status: 'SUCCESS',
-        occurredAt: '2026-10-22T10:00:00.000Z',
-        amountMinor: '4000',
-        currency: 'EUR',
-      },
-    ];
-    expect(() => firstFullyPaid(order)).toThrow('PAYMENT_SEQUENCE_AMBIGUOUS');
   });
 });

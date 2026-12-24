@@ -6,6 +6,8 @@ import {
   type MethodDraftBinding,
   minimumRectSize,
 } from '@insignia/contracts';
+import { centimetres } from '@insignia/visualizer/fit';
+import { printAreaMm } from '@insignia/visualizer/geometry';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
 import AdminMenuButton from '../components/AdminMenuButton.tsx';
 import AdminResourceName from '../components/AdminResourceName.tsx';
@@ -15,11 +17,7 @@ import CustomerPreviewFix from '../components/CustomerPreviewFix.tsx';
 import { DecimalField } from '../components/DecimalField.tsx';
 import Dialog from '../methods/method-dialog.tsx';
 import { priceIn } from '../methods/method-workflow-prices.mts';
-import {
-  approximatePlacementDimensions,
-  calibrationMatchesImage,
-  placementCalibrationSchema,
-} from '../placement/placement-calibration.mts';
+import { calibrationMatchesImage, placementCalibrationSchema } from '../placement/placement-calibration.mts';
 import { placementColor } from '../placement/placement-canvas-tools.mts';
 import type { CustomerPreviewFailure, CustomerPreviewOptions } from '../placement/placement-customer-preview.mts';
 import { placementDraftEqual, usePlacementDraft } from '../placement/placement-draft.mts';
@@ -112,26 +110,30 @@ import { publishIssueStep } from './publish-issue-step.ts';
 import RemoveSetupDialog from './remove-setup.tsx';
 import type { PlacementMethodCatalog } from './selected-method-choices.ts';
 import { importPlacementMethods } from './selected-method-choices.ts';
+import { canonicalBindingPrices } from './selected-product-bindings.ts';
 import {
+  outlineProblemText,
   type PlacementIssueReason,
   type PlacementNotice,
   placementIssueProblem,
   placementNoticeText,
-  publicationIssueAction,
 } from './selected-product-notices.ts';
 import {
-  outlineIssues,
+  outlineProblems,
   type PlacementPublicationIssue,
   type PlacementPublicationState,
   type PlacementPublishResult,
   placementPublicationIssues,
 } from './selected-product-publication.ts';
 import ProductPublishDialog from './selected-product-publish-dialog.tsx';
+import { sameAsPublished } from './selected-product-view.ts';
 
 /** Typed decimal text as a number; NaN keeps schema checks failing for text the shared parser rejects. */
 const decimalOrNaN = (text: string): number => parseDecimalNumber(text) ?? Number.NaN;
 type MethodBindings = Record<string, MethodDraftBinding>;
 type EditorSnapshot = { product: PlacementProduct; bindings: MethodBindings };
+/** Hears what an earlier save, whose answer never came, turned out to have stored. */
+type SettledEarlier = (stored: EditorSnapshot) => void;
 export type ProductPublicationResult =
   | PlacementPublishResult
   | { status: 'pending' }
@@ -170,17 +172,17 @@ export interface ProductEditorAdapter {
   removable?: boolean;
   /** Its customization is in effect in the store, so removing the setup takes that off first. */
   live?: boolean;
+  /** The merchant already chose to leave the changes on this page. */
+  leaving?(): boolean;
   /** Reads the publication again, after something else changed it. */
   recheckPublication?(): void;
-  /** This is the Free plan's chosen product. */
-  holdsFree?: boolean;
-  /** Another product holds the Free plan, so publishing this one is refused. */
-  freeProductTaken?: {
-    text: string;
+  /** Every product the plan includes is in use, so publishing this one is refused. */
+  planFull?: {
+    /** How many products the plan includes; all are in use. Undefined while Billing isn't read. */
+    places: number | undefined;
     /** Reads the plan and the choice again. */
     recheck(): void;
-    checking: boolean;
-    /** Asks the merchant to choose this product for Free; absent while the page doesn't know the current choice. */
+    /** Opens the window for choosing products; absent when this merchant can't. */
     choose?(): void;
   };
   /** Where this draft uses a photo that is gone from Shopify, if it does. */
@@ -202,15 +204,25 @@ export interface ProductEditorAdapter {
   saveIssues?(product: PlacementProduct): PlacementPublicationIssue[];
   publication: PlacementPublicationState | null;
   settled?: PlacementProduct;
+  editor?: { current: ProductEditorHandle | null };
   revision(): number;
+  /** A write whose outcome is unknown. */
   pending(): boolean;
+  /** That write is this page's own save: the merchant goes on editing, and the next save or publish settles it. */
+  unsettledSave?(): boolean;
+  /** Makes sure that save can no longer arrive; resolves with the stored draft, for Discard. */
+  abandonSave?(): Promise<PlacementProduct>;
   getBindings?(): MethodBindings;
   /** The draft this publish's own save stored before the publish was refused; null when it stored none. */
   savedByRefusedPublish?(): PlacementProduct | null;
   restoreBindings?(bindings: MethodBindings): void;
   // biome-ignore lint/suspicious/noConfusingVoidType: implementations may resolve with nothing; `undefined` would reject them at the type level.
-  save(product: PlacementProduct): Promise<PlacementProduct | void>;
-  publish(product: PlacementProduct, expectedRevision: number): Promise<ProductPublicationResult>;
+  save(product: PlacementProduct, settledEarlier?: SettledEarlier): Promise<PlacementProduct | void>;
+  publish(
+    product: PlacementProduct,
+    expectedRevision: number,
+    settledEarlier?: SettledEarlier,
+  ): Promise<ProductPublicationResult>;
   loadMethods(signal: AbortSignal): Promise<PlacementMethodCatalog>;
   /** "Add method" creates a library method, available on every product. Retries reuse `id` and `key`. */
   createMethod(input: { id: string; key: string; name: string }): Promise<EditorMethod>;
@@ -232,6 +244,15 @@ export interface ProductEditorAdapter {
     editedCells: { sizeId: string; methodId: string }[],
   ): void;
   priceEdited?(placementId: string, sizeId: string, methodId: string, amount: string): void;
+}
+
+/** `unsaved`: something here is unsaved or open. `later`: only for the moment, as during a drag or a write. */
+export type NotReplaceable = 'unsaved' | 'later';
+/** Lets the host replace the shown draft with a newer one that another tab saved. */
+export interface ProductEditorHandle {
+  /** Null when nothing here would be lost. */
+  notReplaceable(): NotReplaceable | null;
+  replace(product: PlacementProduct): void;
 }
 
 type PlacementOutlineItem = Extract<OutlineItem, { kind: 'placement' }>;
@@ -282,12 +303,18 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     snapshot(initial),
   );
   const { product } = draft.current;
+  /** An earlier save turned out as stored: comparison and Discard go by it, and the newer edits stay. */
+  const settledEarlier: SettledEarlier = (stored) => changeDraft({ type: 'saved', saved: stored });
+  /** Nothing can change while a write may still be publishing, or belongs to an earlier page. */
+  const locked = () => adapter.pending() && !adapter.unsettledSave?.();
   function adoptSettled(settled: PlacementProduct) {
     changeDraft({ type: 'adopted', confirmed: snapshot(settled) });
     shownPositions.current.clear();
   }
+  /** The settled draft that `replace` already showed: a later edit must stay. */
+  const replacedWith = useRef<PlacementProduct | null>(null);
   useEffect(() => {
-    if (!adapter.settled) return;
+    if (!adapter.settled || adapter.settled === replacedWith.current) return;
     if (!writeBusyRef.current && !adapter.pending()) {
       adoptSettled(adapter.settled);
       return;
@@ -321,7 +348,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   }
   /** Product edits are refused while read-only or while a save or publication is in flight. */
   function editsRefused() {
-    return !!adapter.readOnly || writeBusyRef.current || adapter.pending();
+    return !!adapter.readOnly || writeBusyRef.current || locked();
   }
   /** Returns false when the change was refused or changed nothing. */
   function setProduct(
@@ -430,6 +457,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const [expandedCanvas, setExpandedCanvas] = useState(false);
   const [outlineHidden, setOutlineHidden] = useState(false);
   const [wideEditor, setWideEditor] = useState(() => matchMedia('(min-width: 1181px)').matches);
+  const [phoneEditor, setPhoneEditor] = useState(() => matchMedia('(max-width: 800px)').matches);
   const [geometryInput, setGeometryInput] = useState<{
     viewId: string;
     placementId: string;
@@ -818,12 +846,13 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   }
   const removal = removing ? locateOutlineItem(product, removing) : null;
   const copySourceData = copySource ? locateOutlineItem(product, copySource) : null;
-  const dirty = !placementDraftEqual(draft.current, draft.saved) || geometryInput !== null || movementEditing;
+  const dirty =
+    !placementDraftEqual(draft.current, draft.saved) ||
+    geometryInput !== null ||
+    movementEditing ||
+    !!adapter.unsettledSave?.();
   const publishedCurrent =
-    !!publication?.published &&
-    !adapter.pending() &&
-    placementDraftEqual(product, publication.published) &&
-    !geometryInput;
+    !!publication?.published && !adapter.pending() && sameAsPublished(product, publication.published) && !geometryInput;
   const setupStatus = translateUi(
     publication?.published || adapter.hasPublished
       ? publishedCurrent
@@ -835,6 +864,20 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   );
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
+  /** A pointer is down, so something may be dragged; the draft hears of it on release. */
+  const pressed = useRef(false);
+  useEffect(() => {
+    const track = (event: Event) => {
+      // A press also takes the focus from a field; only the window's own blur ends a drag without a release.
+      if (event.type === 'blur' && event.target !== window) return;
+      pressed.current = event.type === 'pointerdown';
+    };
+    const types = ['pointerdown', 'pointerup', 'pointercancel', 'blur'];
+    for (const type of types) window.addEventListener(type, track, true);
+    return () => {
+      for (const type of types) window.removeEventListener(type, track, true);
+    };
+  }, []);
   const outlineSearch = outlineQuery.trim().toLocaleLowerCase(formatLocale);
   const returnTo = productsReturnPath(new URLSearchParams(location.search).get('returnTo'));
   const movementNeedsReview = !!(
@@ -860,20 +903,58 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       ...(adapter.publicationIssues?.(candidate) ?? []),
     ];
   }
+  const placementCount = (value: number) =>
+    translateUi('editor:placementWorkflowPreview.placementCount', {
+      count: value,
+      formattedCount: new Intl.NumberFormat(formatLocale).format(value),
+    });
   const issues = publicationIssues(product);
-  const issuesInOutline = outlineIssues(product, issues, adapter.liveViewIds);
-  /** Part of the row's own text, so it is read out with its name. The icon only marks what no longer works. */
-  function outlineIssueLine(id: string) {
-    const found = issuesInOutline.get(id);
+  const problemsInOutline = outlineProblems(product, issues, {
+    isOpen: (id) => !!outlineSearch || expandedViews.includes(id),
+    liveViewIds: adapter.liveViewIds,
+  });
+  /** The words of a row's mark, each once, and whether something in it broke. */
+  function outlineProblem(id: string | undefined) {
+    const problems = id ? problemsInOutline.get(id) : undefined;
     return (
-      found && (
-        <span class={`placement-outline-issue${found.broken ? ' is-broken' : ''}`}>
-          {found.broken && <s-icon type="alert-circle" size="small" tone="warning" />}
-          {publicationIssueAction(found.issue, translateUi)}
-        </span>
-      )
+      problems && {
+        broken: problems.some(({ broken }) => broken),
+        texts: [...new Set(problems.map((problem) => outlineProblemText(problem, translateUi, formatLocale)))],
+      }
     );
   }
+  const problemIcon = (broken: boolean) => (
+    <s-icon type="alert-circle" {...(broken ? { tone: 'critical' } : { color: 'subdued' })} />
+  );
+  /** One mark at the end of the row, whose place stays free without a problem. Pressing it does what the row does. */
+  function outlineMark(id: string, open: () => void) {
+    const problem = outlineProblem(id);
+    if (!problem) return null;
+    const wordsId = `placement-outline-problem-${encodeURIComponent(id)}`;
+    return (
+      <div class="placement-outline-mark" data-broken={problem.broken}>
+        <s-clickable
+          accessibilityLabel={problem.texts.join(', ')}
+          interestFor={wordsId}
+          borderRadius="base"
+          onClick={(event) => {
+            // The mark of a closed view goes when the view opens; the focus stays in the row.
+            const row = event.currentTarget.closest('.placement-outline-mark')?.previousElementSibling;
+            if (row instanceof HTMLElement) row.focus({ preventScroll: true });
+            open();
+          }}
+        >
+          <div class="placement-outline-mark-icon">{problemIcon(problem.broken)}</div>
+        </s-clickable>
+        <s-tooltip id={wordsId}>
+          {problem.texts.map((text) => (
+            <s-paragraph key={text}>{text}</s-paragraph>
+          ))}
+        </s-tooltip>
+      </div>
+    );
+  }
+  const selectedProblem = outlineProblem(placement?.id ?? view?.id);
   const nameFocusRevision = useRef(0);
   function focusName(editField = true) {
     const revision = ++nameFocusRevision.current;
@@ -1213,10 +1294,18 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   }
 
   useEffect(() => {
-    const query = matchMedia('(min-width: 1181px)');
-    const update = () => setWideEditor(query.matches);
-    query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
+    const wide = matchMedia('(min-width: 1181px)');
+    const phone = matchMedia('(max-width: 800px)');
+    const update = () => {
+      setWideEditor(wide.matches);
+      setPhoneEditor(phone.matches);
+    };
+    wide.addEventListener('change', update);
+    phone.addEventListener('change', update);
+    return () => {
+      wide.removeEventListener('change', update);
+      phone.removeEventListener('change', update);
+    };
   }, []);
 
   const outlineSort = useOutlineSort({ disabled: !!outlineSearch, onReorder: reorderOutline });
@@ -1225,7 +1314,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     document.documentElement.dataset.adminContentReady = 'true';
     document.dispatchEvent(new Event('insignia:admin-ready'));
     const unload = (event: BeforeUnloadEvent) => {
-      if (dirtyRef.current) event.preventDefault();
+      if (dirtyRef.current && !adapter.leaving?.()) event.preventDefault();
     };
     const navigate = (event: MouseEvent) => {
       if (
@@ -1333,7 +1422,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     );
   }
   function openSetupCopy() {
-    if (adapter.setupCopyAllowed === false) return;
+    if (adapter.setupCopyAllowed === false || copyingSetup) return;
     const candidate = prepareSelectionChange();
     if (!candidate) return;
     const blocking = draftSaveProblems(candidate, adapter.currency);
@@ -1348,6 +1437,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       type: 'copy-setup-opened',
       id: uid(),
       source: structuredClone(canonicalPlacementDecimals(candidate, adapter.currency)),
+      links: canonicalBindingPrices(adapter.getBindings?.() ?? {}, adapter.currency),
     });
   }
   /**
@@ -1534,15 +1624,15 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       changeArtworkRect(input.placementId, { ...displayedRect, [input.key]: fraction }, input.viewId);
     setGeometryInput((current) => (current && positionField(current) === positionField(input) ? null : current));
   }
-  async function saveDraft(allowMethodDialog = false): Promise<boolean> {
-    if (writeBusyRef.current || adapter.pending() || adapter.readOnly) return false;
+  async function saveDraft(fromPublishDialog = false): Promise<boolean> {
+    if (writeBusyRef.current || locked() || adapter.readOnly) return false;
     if (movementEditing) {
       setNotice({ kind: 'message', reason: 'movement-edit-before-save' });
       return false;
     }
     if (
       addingView ||
-      (dialog.kind !== 'closed' && !(allowMethodDialog && dialog.kind === 'method-manager')) ||
+      (dialog.kind !== 'closed' && !(fromPublishDialog && dialog.kind === 'publish')) ||
       calibrationEditing
     )
       return false;
@@ -1588,7 +1678,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     writeBusyRef.current = true;
     setWriteBusy(true);
     try {
-      const confirmed = await adapter.save(candidate);
+      const confirmed = await adapter.save(candidate, settledEarlier);
       if (confirmed) candidate = confirmed;
     } catch (error) {
       // In production the host's banner explains every failed save (unconfirmed, conflict or rejection); one message.
@@ -1607,14 +1697,12 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   function save() {
     saveDraft();
   }
+  /** Only a product with a stored setup can be chosen for the plan, so a new one is saved first. */
+  async function chooseForPlan() {
+    if (adapter.revision() > 0 || (await saveDraft(true))) adapter.planFull?.choose?.();
+  }
   function openPublishReview() {
-    if (
-      !product.views.length ||
-      adapter.readOnly ||
-      adapter.publicationBlocked ||
-      writeBusyRef.current ||
-      adapter.pending()
-    )
+    if (!product.views.length || adapter.readOnly || adapter.publicationBlocked || writeBusyRef.current || locked())
       return;
     if (movementEditing) {
       setNotice({ kind: 'message', reason: 'movement-edit-before-publish' });
@@ -1631,28 +1719,30 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       revision: adapter.revision(),
       issues: [...publicationIssues(candidate), ...imageLoadIssues(candidate)],
     });
-    adapter.freeProductTaken?.recheck();
+    adapter.planFull?.recheck();
     if (adapter.checkPublicationWait) {
       setCheckingWait(true);
       void adapter.checkPublicationWait().finally(() => setCheckingWait(false));
     }
   }
   async function confirmPublish() {
-    if (adapter.readOnly || adapter.publicationBlocked || writeBusyRef.current || adapter.pending()) return;
-    if (adapter.publicationWait || adapter.freeProductTaken || checkingWait) return;
+    if (adapter.readOnly || adapter.publicationBlocked || writeBusyRef.current || locked()) return;
+    if (adapter.publicationWait || adapter.planFull || checkingWait) return;
     if (!publishReview || dialog.kind !== 'publish' || dialog.id !== publishReview.id) return;
     const imageIssues = imageLoadIssues(publishReview.product);
     if (imageIssues.length) {
       dispatchDialog({ type: 'publish-issues-updated', id: publishReview.id, issues: imageIssues });
       return;
     }
+    // An earlier try's error goes away.
+    dispatchDialog({ type: 'publish-issues-updated', id: publishReview.id, issues: [] });
     writeBusyRef.current = true;
     setWriteBusy(true);
     let result: ProductPublicationResult;
     let shopifyBusy = false;
     let refused = false;
     try {
-      result = await adapter.publish(publishReview.product, publishReview.revision);
+      result = await adapter.publish(publishReview.product, publishReview.revision, settledEarlier);
     } catch (error) {
       const rejection = configRejectionFrom(error);
       if (rejection) {
@@ -1676,13 +1766,14 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     // A refused publish can follow a committed draft save. The draft that save stored (only this write's, never an
     // observation that merely arrived meanwhile) becomes the editor's draft, as a successful save's would.
     const confirmed =
-      (refused || result.status === 'rejected') && !adapter.pending()
+      (refused || shopifyBusy || result.status === 'rejected') && !adapter.pending()
         ? (adapter.savedByRefusedPublish?.() ?? null)
         : null;
     if (refused) {
       if (confirmed) adoptSettled(confirmed);
       return;
     }
+    if (shopifyBusy && confirmed) adoptSettled(confirmed);
     if (result.status === 'changed') {
       adoptSettled(result.product);
       dispatchDialog({ type: 'dialog-closed', id: publishReview.id });
@@ -1790,8 +1881,23 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       }
     });
   }
-  function discard() {
-    if (writeBusyRef.current || adapter.pending()) return;
+  async function discard() {
+    if (writeBusyRef.current || locked()) return;
+    if (adapter.unsettledSave?.()) {
+      writeBusyRef.current = true;
+      setWriteBusy(true);
+      try {
+        const stored = await adapter.abandonSave?.();
+        if (stored) adoptSettled(stored);
+      } catch {
+        // The edits stay, and the host's banner says that the save is still unsettled.
+        if (dialog.kind === 'discard') dispatchDialog({ type: 'dialog-closed', id: dialog.id });
+        return;
+      } finally {
+        writeBusyRef.current = false;
+        setWriteBusy(false);
+      }
+    }
     cancelCalibration();
     cancelMovementAreaEdit();
     changeDraft({ type: 'discarded' });
@@ -1822,8 +1928,49 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     return reason ? placementIssueProblem(reason, translateUi) : undefined;
   };
   const previewSize = placement?.sizes.find((size) => size.id === previewSizeId) ?? placement?.sizes[0];
+  /** Selects this view and placement of a product that replaces the shown one, or the first when they are gone. */
+  function selectIn(next: PlacementProduct, wantedView: string, wantedPlacement: string | null) {
+    const nextView = next.views.find((item) => item.id === wantedView) ?? next.views[0];
+    setViewId(nextView?.id ?? '');
+    setSelectedId(
+      wantedPlacement === null || nextView?.placements.some((item) => item.id === wantedPlacement)
+        ? wantedPlacement
+        : (nextView?.placements[0]?.id ?? null),
+    );
+    if (nextView) setExpandedViews((current) => (current.includes(nextView.id) ? current : [...current, nextView.id]));
+  }
+  if (adapter.editor)
+    adapter.editor.current = {
+      notReplaceable: () => {
+        if (writeBusyRef.current || pressed.current) return 'later';
+        const { current, saved } = latestDraft();
+        return dirty ||
+          !placementDraftEqual(current, saved) ||
+          addingView ||
+          removingSetup ||
+          dialog.kind !== 'closed' ||
+          !['idle', 'size-preview'].includes(workspaceMode.kind) ||
+          main.current?.querySelector('[data-unapplied-choice]')
+          ? 'unsaved'
+          : null;
+      },
+      replace: (next) => {
+        replacedWith.current = next;
+        endUndoStep();
+        // As after a reload: Undo must not bring back the version that the other tab replaced.
+        changeDraft({ type: 'saved', saved: snapshot(next) });
+        changeDraft({ type: 'discarded' });
+        invalidatePhotoPickerContext();
+        shownPositions.current.clear();
+        setErrors({});
+        setNotice(null);
+        const shown = next.views.find((item) => item.id === viewId);
+        if (!shown || (selectedId !== null && !shown.placements.some((item) => item.id === selectedId)))
+          selectIn(next, viewId, selectedId);
+      },
+    };
   function restoreHistory(direction: 'undo' | 'redo') {
-    if (adapter.readOnly || movementEditing || calibrationEditing || writeBusyRef.current || adapter.pending()) return;
+    if (adapter.readOnly || movementEditing || calibrationEditing || writeBusyRef.current || locked()) return;
     endUndoStep();
     if (geometryInput) {
       if (direction === 'redo') return;
@@ -1849,14 +1996,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           ? selection.appearanceKey
           : (restoredGroups[0]?.key ?? null),
     );
-    const nextView = restored.product.views.find((item) => item.id === selection.viewId) ?? restored.product.views[0];
-    setViewId(nextView?.id ?? '');
-    setSelectedId(
-      selection.selectedId === null || nextView?.placements.some((item) => item.id === selection.selectedId)
-        ? selection.selectedId
-        : (nextView?.placements[0]?.id ?? null),
-    );
-    if (nextView) setExpandedViews((current) => (current.includes(nextView.id) ? current : [...current, nextView.id]));
+    selectIn(restored.product, selection.viewId, selection.selectedId);
     dispatchWorkspace({ type: 'mode-canceled' });
     setErrors({});
     setInteractionRevision((current) => current + 1);
@@ -1952,7 +2092,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       onPointerCancelCapture={() => queueMicrotask(endUndoStep)}
     >
       {/* Dialogs stay outside this inert region: a modal must not have an inert ancestor. */}
-      <div class="placement-workflow-content" inert={writeBusy || adapter.pending() || adapter.readOnly}>
+      <div class="placement-workflow-content" inert={writeBusy || locked() || adapter.readOnly}>
         <span
           class={`placement-announcement ${panel === 'settings' ? 'is-inactive' : ''}`}
           role="status"
@@ -1971,8 +2111,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           <AdminSaveBar
             dirty={dirty}
             saving={dirty && writeBusy && dialog.kind !== 'publish'}
-            canSave={dirty && !writeBusy && !adapter.pending() && !adapter.readOnly}
-            canDiscard={!writeBusy && !adapter.pending()}
+            canSave={dirty && !writeBusy && !locked() && !adapter.readOnly}
+            canDiscard={!writeBusy && !locked()}
             onSave={save}
             onDiscard={discard}
             manageNavigation={false}
@@ -1991,7 +2131,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
               !!adapter.readOnly ||
               !!adapter.publicationBlocked ||
               writeBusy ||
-              adapter.pending()
+              locked()
             }
             onClick={openPublishReview}
           >
@@ -2044,7 +2184,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             )}
             <s-button
               tone="critical"
-              disabled={!dirty || !!adapter.readOnly || writeBusy || adapter.pending()}
+              disabled={!dirty || !!adapter.readOnly || writeBusy || locked()}
               onClick={() => dispatchDialog({ type: 'discard-requested', id: uid() })}
             >
               {translateUi('editor:placementWorkflowPreview.discardChanges')}
@@ -2079,7 +2219,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
               data-preview-keep-visible
               data-editor-save-draft
               variant="secondary"
-              disabled={!dirty || !!adapter.readOnly || writeBusy || adapter.pending()}
+              disabled={!dirty || !!adapter.readOnly || writeBusy || locked()}
               onClick={save}
             >
               {translateUi('editor:placementWorkflowPreview.saveDraft')}
@@ -2107,9 +2247,9 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                 <s-stack direction="inline" gap="small" key={review.methodId}>
                   <s-text>{review.name}</s-text>
                   <s-button
-                    disabled={!!adapter.readOnly || writeBusy || adapter.pending()}
+                    disabled={!!adapter.readOnly || writeBusy || locked()}
                     onClick={() => {
-                      if (adapter.readOnly || writeBusyRef.current || adapter.pending()) return;
+                      if (adapter.readOnly || writeBusyRef.current || locked()) return;
                       const next = adapter.reviewMethod?.(latestDraft().current.product, review.methodId, 'keep');
                       if (next) setProduct(next);
                     }}
@@ -2117,9 +2257,9 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                     {translateUi('editor:placementWorkflowPreview.realKeepMethod')}
                   </s-button>
                   <s-button
-                    disabled={!!adapter.readOnly || writeBusy || adapter.pending()}
+                    disabled={!!adapter.readOnly || writeBusy || locked()}
                     onClick={() => {
-                      if (adapter.readOnly || writeBusyRef.current || adapter.pending()) return;
+                      if (adapter.readOnly || writeBusyRef.current || locked()) return;
                       const next = adapter.reviewMethod?.(latestDraft().current.product, review.methodId, 'remove');
                       if (next) setProduct(next);
                     }}
@@ -2235,10 +2375,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                     count: product.views.length,
                     formattedCount: new Intl.NumberFormat(formatLocale).format(product.views.length),
                   }),
-                  placements: translateUi('editor:placementWorkflowPreview.placementCount', {
-                    count,
-                    formattedCount: new Intl.NumberFormat(formatLocale).format(count),
-                  }),
+                  placements: placementCount(count),
                 })}
               </span>
               {hiddenInShopify && (
@@ -2345,13 +2482,13 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                         text={item.name || translateUi('editor:placementWorkflowPreview.unnamedView')}
                       />
                       <span class="placement-count">
-                        {translateUi('editor:placementWorkflowPreview.placementCount', {
-                          count: item.placements.length,
-                          formattedCount: new Intl.NumberFormat(formatLocale).format(item.placements.length),
-                        })}
+                        <s-text color="subdued" accessibilityVisibility="hidden">
+                          {new Intl.NumberFormat(formatLocale).format(item.placements.length)}
+                        </s-text>
+                        <s-text accessibilityVisibility="exclusive">{placementCount(item.placements.length)}</s-text>
                       </span>
-                      {outlineIssueLine(item.id)}
                     </button>
+                    {outlineMark(item.id, () => select(item, null, true))}
                     {outlineActions(
                       { kind: 'view', id: item.id },
                       item.name || translateUi('editor:placementWorkflowPreview.unnamedView'),
@@ -2367,19 +2504,10 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                     hidden={!outlineSearch && !expandedViews.includes(item.id)}
                   >
                     {areas.map((area) => {
-                      const measured = measuredPhoto(item);
-                      const rowSize = measured ? approximatePlacementDimensions(measured, area.rect) : null;
+                      const areaMm = measuredPhoto(item) && printAreaMm(item, area.rect, 100);
+                      const rowSize = areaMm && centimetres(areaMm, formatLocale);
                       const sizeLabel = rowSize
-                        ? translateUi('editor:placementWorkflowPreview.approximateDimensions', {
-                            width: new Intl.NumberFormat(formatLocale, {
-                              minimumFractionDigits: 1,
-                              maximumFractionDigits: 1,
-                            }).format(rowSize.widthCm),
-                            height: new Intl.NumberFormat(formatLocale, {
-                              minimumFractionDigits: 1,
-                              maximumFractionDigits: 1,
-                            }).format(rowSize.heightCm),
-                          })
+                        ? translateUi('editor:placementWorkflowPreview.approximateDimensions', { size: rowSize })
                         : '';
                       return (
                         <fieldset
@@ -2434,8 +2562,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                                 {sizeLabel}
                               </span>
                             )}
-                            {outlineIssueLine(area.id)}
                           </button>
+                          {outlineMark(area.id, () => select(item, area.id, true))}
                           {outlineActions(
                             { kind: 'placement', id: area.id, viewId: item.id },
                             area.name || translateUi('editor:placementWorkflowPreview.unnamedPlacement'),
@@ -2507,7 +2635,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                             ? 'editor:placementWorkflowPreview.showViewsAndPlacements'
                             : 'editor:placementWorkflowPreview.hideViewsAndPlacements',
                         )}
-                        disabled={!view || writeBusy || adapter.pending()}
+                        disabled={!view || writeBusy || locked()}
                         onClick={() => setOutlineHidden((hidden) => !hidden)}
                       />
                     )}
@@ -2520,7 +2648,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                         movementEditing ||
                         calibrationEditing ||
                         writeBusy ||
-                        adapter.pending() ||
+                        locked() ||
                         (!geometryInput && !draft.past.length)
                       }
                       onClick={() => restoreHistory('undo')}
@@ -2534,7 +2662,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                         movementEditing ||
                         calibrationEditing ||
                         writeBusy ||
-                        adapter.pending() ||
+                        locked() ||
                         !!geometryInput ||
                         !draft.future.length
                       }
@@ -2597,11 +2725,10 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                           : drawing
                             ? translateUi('editor:placementWorkflowPreview.artworkArea')
                             : (placement?.name ??
-                              translateUi(
-                                view.placements.length
-                                  ? 'editor:placementWorkflowPreview.allPlacements'
-                                  : 'editor:placementWorkflowPreview.viewSettings',
-                              ))}
+                              (view.placements.length
+                                ? translateUi('editor:placementWorkflowPreview.allPlacements')
+                                : // On a phone the view's name gets the room.
+                                  !phoneEditor && translateUi('editor:placementWorkflowPreview.viewSettings')))}
                   </span>
                 )}
               </div>
@@ -2645,9 +2772,11 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                     accessibilityLabel={translateUi('editor:placementWorkflowPreview.addPlacement')}
                     onClick={() => add(view)}
                   >
-                    <s-text fontSize="small" data-toolbar-action-label>
-                      {translateUi('editor:placementWorkflowPreview.addPlacement')}
-                    </s-text>
+                    {!phoneEditor && (
+                      <s-text fontSize="small" data-toolbar-action-label>
+                        {translateUi('editor:placementWorkflowPreview.addPlacement')}
+                      </s-text>
+                    )}
                   </s-button>
                 )}
                 {view && (placement || preview) && !movementEditing && !drawing && !calibrationEditing && (
@@ -2897,9 +3026,9 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                 {/* Without a view the settings panel, where a notice otherwise stands, is not shown. */}
                 {noticeBanner}
                 <div class="placement-start-guide">
-                  <div class={`placement-start-image${product.images.length ? '' : ' is-illustration'}`}>
+                  <div class="placement-start-image">
                     <s-image
-                      src={product.images[0]?.url ?? '/illustrations/shopify/empty-records.png'}
+                      src="/illustrations/shopify/empty-records.png"
                       alt=""
                       aspectRatio="1/1"
                       objectFit="contain"
@@ -2950,6 +3079,12 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                       }
                     />
                   </button>
+                  {selectedProblem && (
+                    <div class="placement-heading-problem">
+                      {problemIcon(selectedProblem.broken)}
+                      <AdminTruncatedLabel text={selectedProblem.texts[0] ?? ''} />
+                    </div>
+                  )}
                   <AdminMenuButton
                     data-inspector-actions
                     icon="menu-horizontal"
@@ -3243,6 +3378,11 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                 </section>
                 <PlacementSizeSettings
                   sizes={placement.sizes}
+                  areaMm={
+                    view && measuredPhoto(view)
+                      ? (width, height) => printAreaMm(view, placement.rect, width, height)
+                      : undefined
+                  }
                   previewedSizeId={preview ? previewSize?.id : undefined}
                   previewDisabled={movementEditing || drawing || calibrationEditing}
                   fieldError={fieldError}
@@ -3395,11 +3535,16 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           published={!!publication?.published}
           hiddenInShopify={hiddenInShopify}
           busy={writeBusy}
-          pending={adapter.pending()}
+          pending={locked()}
           progressing={!!adapter.publicationProgressing}
           wait={adapter.publicationWait}
           checkingWait={checkingWait}
-          freeTaken={adapter.freeProductTaken}
+          planFull={
+            adapter.planFull && {
+              ...adapter.planFull,
+              ...(adapter.planFull.choose && { choose: () => void chooseForPlan() }),
+            }
+          }
           onClose={() => dispatchDialog({ type: 'dialog-closed', id: publishReview.id })}
           onConfirm={confirmPublish}
           onReviewIssue={reviewPublishIssue}
@@ -3449,7 +3594,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           products={[
             { id: product.id, title: product.title, draftVersion: String(adapter.revision()), live: !!adapter.live },
           ]}
-          freeProduct={adapter.holdsFree ? product.title : undefined}
           onClose={() => setRemovingSetup(false)}
           onFinished={(notRemoved) => {
             if (notRemoved.length) return adapter.recheckPublication?.();
@@ -3528,7 +3672,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           onApply={(change, choices, editedIds, editedCells) => {
             if (
               writeBusyRef.current ||
-              adapter.pending() ||
+              locked() ||
               dialog.kind !== 'method-manager' ||
               dialog.id !== methodDialog.id ||
               !placementDialogTargetMatches(
@@ -3569,6 +3713,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       {copyingSetup && dialog.kind === 'copy-setup' && (
         <PlacementSetupCopyDialog
           source={copyingSetup}
+          sourceLinks={dialog.links}
           ports={adapter.copyPorts}
           onClose={() => dispatchDialog({ type: 'dialog-closed', id: dialog.id })}
         />

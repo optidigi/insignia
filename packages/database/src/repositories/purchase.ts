@@ -2,8 +2,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   ACCEPTED_SHOPIFY_API_VERSIONS,
   type AcceptedQuote,
+  currentQuantities,
   type HistoricalPurchaseOffer,
   isOrdinaryOrder,
+  ORDER_EDITED,
   orderCarriesBinding,
   orderedGroups,
   type PurchaseBinding,
@@ -23,7 +25,7 @@ import { sha256CanonicalJson } from '../hash/canonical.js';
 import { isWholeQuoteV2 } from './accepted-quote.js';
 import { orderDataReadable } from './order-data.js';
 import { createPurchaseCursorRepository } from './purchase-cursors.js';
-import { beingMatched, createPurchaseListRepository } from './purchase-list.js';
+import { beingMatched, createPurchaseListRepository, RETIRED_PAYMENT_EXCEPTIONS } from './purchase-list.js';
 import { canonicalWebhookId, parseWebhookBody, WEBHOOK_ID_SOURCE_UNAVAILABLE } from './webhook-id.js';
 
 export type PurchaseReconciliationHint = {
@@ -76,7 +78,7 @@ export async function purchaseReceiptOutlastsQueueJob(executor: Kysely<Database>
 }
 export type PurchaseScope = { shopId: string; installationGeneration: string; kind: 'merchant' };
 export class PurchaseStateError extends Error {
-  constructor(public readonly code: 'NOT_FOUND' | 'CONFLICT' | 'INVALID' | 'LOCKED' | 'EXPIRED' | 'NOT_READY') {
+  constructor(public readonly code: 'NOT_FOUND' | 'CONFLICT' | 'INVALID' | 'LOCKED' | 'EXPIRED') {
     super(code);
   }
 }
@@ -137,6 +139,8 @@ export type PurchaseRecord = {
     financialStatus: string;
     cancelledAt: string | null;
     exception: string | null;
+    /** What each recorded line counts now, by order line ID; only on `ORDER_EDITED`. */
+    currentQuantities?: Record<string, number>;
   }[];
   firstPaidAt: string | null;
   refunds: PurchaseObservation['order']['refunds'];
@@ -225,6 +229,16 @@ export function purchaseDesigns(record: Pick<PurchaseRecord, 'bindings'>) {
       ordered: ordered[position] ?? true,
     }));
   });
+}
+/** The file that the order uses for a placement, when one was added after ordering. */
+export function newestAttachment(
+  record: Pick<PurchaseRecord, 'artworkEvents'>,
+  groupIndex: number,
+  placementId: string,
+) {
+  return record.artworkEvents
+    .filter((event) => event.kind === 'ATTACH' && event.groupIndex === groupIndex && event.placementId === placementId)
+    .at(-1);
 }
 /**
  * Whether this runtime's JSON parser exposes numeric source text, which reading a webhook's 64-bit ids exactly
@@ -430,7 +444,8 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       financial_status: string;
       cancelled_at: Date | null;
       exception: string | null;
-    }>`SELECT ${options?.latestObservationOnly ? sql`DISTINCT ON (o.purchase_id)` : sql``} o.purchase_id::text,source_updated_at,observed_at,financial_status,cancelled_at,exception FROM purchase_observations o WHERE o.purchase_id=ANY(${purchaseIds}::uuid[]) ORDER BY o.purchase_id,source_updated_at DESC,observed_at DESC,observation_id DESC`.execute(
+      current_quantities: Record<string, number> | null;
+    }>`SELECT ${options?.latestObservationOnly ? sql`DISTINCT ON (o.purchase_id)` : sql``} o.purchase_id::text,source_updated_at,observed_at,financial_status,cancelled_at,exception,current_quantities FROM purchase_observations o WHERE o.purchase_id=ANY(${purchaseIds}::uuid[]) ORDER BY o.purchase_id,source_updated_at DESC,observed_at DESC,observation_id DESC`.execute(
       executor,
     );
     const paid = await sql<{
@@ -474,7 +489,8 @@ export function createPurchaseRepository(db: Kysely<Database>) {
           observedAt: o.observed_at.toISOString(),
           financialStatus: o.financial_status,
           cancelledAt: o.cancelled_at?.toISOString() ?? null,
-          exception: o.exception,
+          exception: o.exception && RETIRED_PAYMENT_EXCEPTIONS.includes(o.exception) ? null : o.exception,
+          ...(o.current_quantities && { currentQuantities: o.current_quantities }),
         })),
         firstPaidAt: paidById.get(id)?.toISOString() ?? null,
         refunds: (refundsById.get(id) ?? []).map((r) => ({
@@ -566,31 +582,6 @@ export function createPurchaseRepository(db: Kysely<Database>) {
   }
   return {
     ...createPurchaseCursorRepository(db),
-    /** Merchant requests advance only the existing current-installation schedule.
-     * Worker claims, windows and economic facts remain untouched. */
-    async requestReconciliation(scope: PurchaseScope, purchaseId: string): Promise<void> {
-      if (scope.kind !== 'merchant') fail('INVALID');
-      await db.transaction().execute(async (tx) => {
-        await active(tx, scope, true);
-        const result = await sql`UPDATE purchase_reconciliation_cursors p
-          SET next_attempt_at=LEAST(p.next_attempt_at,clock_timestamp())
-          WHERE p.shop_id=${scope.shopId} AND p.installation_generation=${scope.installationGeneration}::bigint
-          AND EXISTS(SELECT 1 FROM purchase_orders o WHERE o.shop_id=p.shop_id AND o.purchase_id=${purchaseId}::uuid)
-          RETURNING p.shop_id`.execute(tx);
-        if (!result.rows.length) fail('NOT_FOUND');
-      });
-    },
-    /**
-     * Whether the installation's order read is due or running. `false` does not mean that it succeeded: a failed read also
-     * plans the next one ahead.
-     */
-    async reconciliationPending(scope: PurchaseScope): Promise<boolean> {
-      await active(db, scope);
-      const result = await sql`SELECT 1 FROM purchase_reconciliation_cursors
-        WHERE shop_id=${scope.shopId} AND installation_generation=${scope.installationGeneration}::bigint
-        AND next_attempt_at<=clock_timestamp()`.execute(db);
-      return result.rows.length > 0;
-    },
     /**
      * Whether a new installation certainly has not finished its first order read. A finished or failed read plans the
      * next one 5 minutes ahead, so an earlier time, or none, means that there was no such read yet. Only the first 10
@@ -708,7 +699,8 @@ export function createPurchaseRepository(db: Kysely<Database>) {
               )
             ).rows
           : [];
-        if (!existing.length) {
+        // The recorded lines are the order as it was bought, so an edited order gets none.
+        if (!existing.length && !order.edited) {
           for (const binding of input.bindings) {
             const quote = (
               await sql<{
@@ -757,35 +749,45 @@ export function createPurchaseRepository(db: Kysely<Database>) {
             );
           }
         }
-        const { exception, firstPaidAt } = purchaseOutcome(
-          input,
-          previous
-            ? {
-                installationGeneration: originalGeneration,
-                currency: previous.currency,
-                originalTotalMinor: previous.original_total_minor,
-                isTest: previous.is_test,
-                authorizationSetIds: existing.map((binding) => binding.set_id),
-                lines: lines.map((line) => ({
-                  orderLineId: line.line_id,
-                  lineIndex: line.line_index,
-                  variantId: line.variant_id,
-                  quantity: line.quantity,
-                  unitPriceMinor: line.unit_price_minor,
-                })),
-              }
-            : null,
-        );
+        const recorded = previous
+          ? {
+              installationGeneration: originalGeneration,
+              currency: previous.currency,
+              originalTotalMinor: previous.original_total_minor,
+              isTest: previous.is_test,
+              authorizationSetIds: existing.map((binding) => binding.set_id),
+              lines: lines.map((line) => ({
+                orderLineId: line.line_id,
+                lineIndex: line.line_index,
+                variantId: line.variant_id,
+                quantity: line.quantity,
+                unitPriceMinor: line.unit_price_minor,
+              })),
+            }
+          : null;
+        const { exception, firstPaidAt } = purchaseOutcome(input, recorded);
+        // Already read as PAID with nothing else wrong, yet no paid time saved: that was before this status decided.
+        // Saving a time now would email the customer about missing artwork long after the payment.
+        const paidBefore =
+          previous &&
+          firstPaidAt &&
+          (
+            await sql`SELECT 1 FROM purchase_observations WHERE purchase_id=${purchaseId}::uuid AND financial_status='PAID' AND (exception IS NULL OR exception=ANY(${RETIRED_PAYMENT_EXCEPTIONS}::text[])) LIMIT 1`.execute(
+              tx,
+            )
+          ).rows.length > 0;
+        const quantities =
+          exception === ORDER_EDITED ? JSON.stringify(currentQuantities(order, recorded?.lines ?? [])) : null;
         const { observedAt: _observedAt, ...source } = order;
         const digest = sha256CanonicalJson({
           ...source,
           lines: source.lines.map(({ attributes: _attributes, ...line }) => line),
           exception,
         });
-        await sql`INSERT INTO purchase_observations VALUES(${randomUUID()}::uuid,${order.shopId},${originalGeneration}::bigint,${purchaseId}::uuid,${new Date(order.updatedAt)},${new Date(order.observedAt)},${digest},${order.financialStatus},${order.cancelledAt ? new Date(order.cancelledAt) : null},${exception}) ON CONFLICT(purchase_id,digest) DO NOTHING`.execute(
+        await sql`INSERT INTO purchase_observations VALUES(${randomUUID()}::uuid,${order.shopId},${originalGeneration}::bigint,${purchaseId}::uuid,${new Date(order.updatedAt)},${new Date(order.observedAt)},${digest},${order.financialStatus},${order.cancelledAt ? new Date(order.cancelledAt) : null},${exception},${quantities}::jsonb) ON CONFLICT(purchase_id,digest) DO NOTHING`.execute(
           tx,
         );
-        if (firstPaidAt)
+        if (firstPaidAt && !paidBefore)
           await sql`INSERT INTO purchase_paid_facts(purchase_id,shop_id,installation_generation,occurred_at) VALUES(${purchaseId}::uuid,${order.shopId},${originalGeneration}::bigint,${new Date(firstPaidAt)}) ON CONFLICT DO NOTHING`.execute(
             tx,
           );
@@ -1061,7 +1063,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       },
     ) {
       if (!Number.isInteger(input.expectedVersion) || input.expectedVersion < 0) fail('INVALID');
-      // Keep a final slot for LOCK within the bounded merchant response contract.
+      // The merchant response holds at most 1,000 events. The last one was kept for a lock, which old orders can have.
       if (input.expectedVersion >= 999) fail('CONFLICT');
       if (
         scope.kind !== 'merchant' ||
@@ -1105,52 +1107,65 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       });
       return (await get(scope, input.purchaseId)) ?? fail('NOT_FOUND');
     },
-    async lockArtwork(scope: PurchaseScope, input: { purchaseId: string; expectedVersion: number }) {
-      if (!Number.isInteger(input.expectedVersion) || input.expectedVersion < 0 || input.expectedVersion > 1000)
-        fail('INVALID');
+    /**
+     * Checks a file before the store gets its link, and with `take` records that the store has it now. A shopper's change
+     * waits for the same order lock, so one of the two is first.
+     * With `place`, the file must be the current one there, and only that place is taken. `history` reads any file of the
+     * order. Neither: a page from before places were sent. It may hold a file that the shopper changed since, so such a
+     * file is refused when it was changed anywhere in the order.
+     */
+    async takeArtwork(
+      scope: PurchaseScope,
+      input: {
+        purchaseId: string;
+        assetId: string;
+        place?: { groupIndex: number; placementId: string } | undefined;
+        history?: boolean | undefined;
+        take: boolean;
+      },
+    ) {
       if (scope.kind !== 'merchant') fail('INVALID');
       await db.transaction().execute(async (tx) => {
         await active(tx, scope, true);
-        const order = (
-          await sql<{
-            installation_generation: string;
-          }>`SELECT installation_generation::text FROM purchase_orders WHERE shop_id=${scope.shopId} AND purchase_id=${input.purchaseId}::uuid FOR UPDATE`.execute(
+        const order =
+          await sql`SELECT 1 FROM purchase_orders WHERE shop_id=${scope.shopId} AND purchase_id=${input.purchaseId}::uuid FOR UPDATE`.execute(
             tx,
-          )
-        ).rows[0];
-        if (!order) return fail('NOT_FOUND');
-        const record = await get(scope, input.purchaseId, tx);
+          );
+        const record = order.rows.length ? await get(scope, input.purchaseId, tx) : null;
         if (!record) return fail('NOT_FOUND');
-        if (record.artworkVersion !== input.expectedVersion) fail('CONFLICT');
-        if (record.artworkState === 'ARTWORK_LOCKED') return;
-        if (record.artworkVersion >= 1000) fail('CONFLICT');
-        if (record.artworkState !== 'READY') fail('NOT_READY');
-        const assets = purchaseDesigns(record).flatMap(({ group, ordered }, index) =>
-          !ordered
-            ? []
-            : group.design.placements.map(
-                (p) =>
-                  record.artworkEvents
-                    .filter((e) => e.kind === 'ATTACH' && e.groupIndex === index && e.placementId === p.placementId)
-                    .at(-1)?.assetId ?? (p.artwork.kind === 'revision' ? p.artwork.revisionId : null),
-              ),
-        );
-        for (const assetId of assets) {
-          if (!assetId) fail('NOT_READY');
-          if (
-            !(
-              await sql`SELECT 1 FROM artwork_assets WHERE asset_id=${assetId}::uuid AND shop_id=${scope.shopId} AND state='USABLE' AND expires_at>clock_timestamp() FOR SHARE`.execute(
-                tx,
-              )
-            ).rows.length
-          )
-            fail('NOT_READY');
-        }
-        await sql`INSERT INTO purchase_artwork_events(event_id,shop_id,installation_generation,purchase_id,version,kind) VALUES(${randomUUID()}::uuid,${scope.shopId},${order.installation_generation}::bigint,${input.purchaseId}::uuid,${input.expectedVersion + 1},'LOCK')`.execute(
+        const submitted = await sql<{
+          event_id: string;
+        }>`SELECT s.event_id::text FROM customer_artwork_grants g JOIN customer_artwork_submissions s USING(capability_hash) WHERE g.shop_id=${scope.shopId} AND g.installation_generation=${record.installationGeneration}::bigint AND g.purchase_id=${input.purchaseId}::uuid`.execute(
           tx,
         );
+        const fromShopper = new Set(submitted.rows.map((row) => row.event_id));
+        const taken: string[] = [];
+        let current = false;
+        let changed = false;
+        for (const [groupIndex, { group, ordered }] of purchaseDesigns(record).entries()) {
+          if (!ordered) continue;
+          for (const { placementId, artwork } of group.design.placements) {
+            if (input.place && (input.place.groupIndex !== groupIndex || input.place.placementId !== placementId))
+              continue;
+            const newest = newestAttachment(record, groupIndex, placementId);
+            if ((newest ? newest.assetId : artwork.kind === 'revision' && artwork.revisionId) === input.assetId) {
+              current = true;
+              if (newest) taken.push(newest.eventId);
+              continue;
+            }
+            const events = record.artworkEvents.filter(
+              (event) => event.groupIndex === groupIndex && event.placementId === placementId,
+            );
+            const last = events.map((event) => event.assetId).lastIndexOf(input.assetId);
+            if (last >= 0 && events.slice(last + 1).some((event) => fromShopper.has(event.eventId))) changed = true;
+          }
+        }
+        if (input.place ? !current : changed && !input.history) fail('CONFLICT');
+        if (input.take && taken.length)
+          await sql`UPDATE customer_artwork_submissions SET taken_at=clock_timestamp() WHERE capability_hash IN (SELECT capability_hash FROM customer_artwork_grants WHERE shop_id=${scope.shopId} AND installation_generation=${record.installationGeneration}::bigint AND purchase_id=${input.purchaseId}::uuid) AND event_id=ANY(${taken}::uuid[]) AND taken_at IS NULL`.execute(
+            tx,
+          );
       });
-      return (await get(scope, input.purchaseId)) ?? fail('NOT_FOUND');
     },
     async getAuthorizedArtworkExpirations(scope: PurchaseScope, requested: ReadonlyMap<string, ReadonlySet<string>>) {
       if (scope.kind !== 'merchant') fail('INVALID');

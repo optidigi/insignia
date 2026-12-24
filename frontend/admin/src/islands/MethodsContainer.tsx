@@ -16,6 +16,7 @@ const productSchema = z.object({
   methodSetup: methodProductSchema.shape.setup,
 });
 const productPage = z.object({ products: z.array(productSchema), nextCursor: z.string().nullable() });
+const livePricesSchema = z.object({ changed: z.number(), own: z.number() });
 type Ready = {
   kind: 'ready';
   canEdit: boolean;
@@ -23,8 +24,13 @@ type Ready = {
   products: MethodProduct[];
   currency: string;
   methodCurrencies: Record<string, string>;
-  persist(next: MethodConfiguration[]): Promise<void>;
+  persist(next: MethodConfiguration[]): Promise<MethodConfiguration[]>;
+  hasUnfinished(): boolean;
 };
+
+/** The session or the edit permission is gone. */
+const accessLost = (error: unknown) =>
+  !!error && typeof error === 'object' && 'status' in error && [401, 403].includes(Number(error.status));
 
 /** Real data/persistence boundary; the selected presentation and reducer are unchanged. */
 function MethodsContainer() {
@@ -67,7 +73,11 @@ function MethodsContainer() {
         currency: catalog.currency,
         storage: sessionStore(),
       });
-      if (catalog.canEdit) await transport.resume();
+      if (catalog.canEdit)
+        // An earlier save that still can't be finished waits for the next one; the page loads without it.
+        await transport.resume().catch((error: unknown) => {
+          if (accessLost(error)) throw error;
+        });
       // A dispatched write keeps its journal/receipt custody. Route retirement cancels only reads.
       if (!current()) return;
       catalog = MethodCatalogViewSchema.parse(await read('/api/admin/methods?view=catalog'));
@@ -125,27 +135,24 @@ function MethodsContainer() {
             if (!canEdit || version !== requestVersion.current)
               throw Object.assign(new Error('Current edit permission required'), { status: 403 });
             await transport.persist(next);
-            if (version !== requestVersion.current) return;
+            const stored = transport.currentRecords().map((item) => methodConfigurationForPicker(item.configuration));
+            if (version !== requestVersion.current) return stored;
             const methodCurrencies = Object.fromEntries(
               transport
                 .currentRecords()
                 .flatMap((method) => (method.currency ? [[method.configuration.id, method.currency]] : [])),
             );
             setState((state) => (state.kind === 'ready' ? { ...state, methodCurrencies } : state));
+            return stored;
           } catch (error) {
-            if (
-              current() &&
-              error &&
-              typeof error === 'object' &&
-              'status' in error &&
-              [401, 403].includes(Number(error.status))
-            ) {
+            if (current() && accessLost(error)) {
               requestVersion.current++;
               setState({ kind: 'failed' });
             }
             throw error;
           }
         },
+        hasUnfinished: () => transport.hasUnfinished(),
       });
     } catch (error) {
       // Shopify throttling had no effect; anything else keeps the general failure wording.
@@ -160,6 +167,10 @@ function MethodsContainer() {
         initial={state.methods}
         products={state.products}
         persist={state.persist}
+        livePrices={async (id) =>
+          livePricesSchema.parse(await authenticatedJson(`/api/admin/methods/${id}?view=live-prices`))
+        }
+        hasUnfinished={state.hasUnfinished}
         translationsEnabled
         currency={state.currency}
         methodCurrencies={state.methodCurrencies}

@@ -38,7 +38,7 @@
   },
   "permissions": {
     "products": "Je account heeft geen toegang tot de productconfiguratie.",
-    "orders": "Voor bestellingen en ontwerpen heb je het account van de winkeleigenaar en toegang tot bestellingen nodig.",
+    "orders": "Voor bestellingen en ontwerpen heb je toegang tot bestellingen in Shopify nodig.",
     "review": "App-machtigingen controleren"
   },
   "welcome": {
@@ -138,7 +138,6 @@
       "addDescription": "Maak een product in Shopify en kies daarna waar klanten een ontwerp kunnen toevoegen.",
       "finishTitle": "Productconfiguratie afronden",
       "finishDescription": "Stel de decoratieplekken, decoratieopties en prijzen in en publiceer de configuratie.",
-      "configure": "Product configureren",
       "continue": "Verder met instellen",
       "view": "Producten bekijken"
     },
@@ -179,6 +178,11 @@
     }
   },
   "notice": {
+    "themeOff": {
+      "heading": "Personaliseerbare producten niet beschikbaar voor klanten",
+      "description": "Insignia staat uit in je gepubliceerde thema. Schakel de app in en klik daarna op Opslaan in de thema-editor.",
+      "action": "Insignia inschakelen"
+    },
     "planRestriction": {
       "choosePlan": "Kies een abonnement",
       "heading": "Controleer je abonnement",
@@ -188,7 +192,7 @@
     "planEnding": {
       "headingDate": "Je abonnement eindigt op {{date}}",
       "heading": "Je abonnement wordt niet verlengd",
-      "description": "Als het eindigt, kunnen klanten je gepubliceerde producten niet meer kopen en kun jij geen producten publiceren. Kies opnieuw een abonnement om te blijven verkopen."
+      "description": "Daarna zijn je personaliseerbare producten niet beschikbaar voor klanten."
     },
     "storePreparing_one": "Je winkel wordt nog klaargemaakt voor personalisatie: Shopify heeft even tijd nodig om Insignia in je winkelwagen en checkout te starten. Je kunt vanaf {{time}} producten publiceren.",
     "storePreparing_other": "Je winkel wordt nog klaargemaakt voor personalisatie: Shopify heeft even tijd nodig om Insignia in je winkelwagen en checkout te starten. Je kunt vanaf {{time}} producten publiceren."

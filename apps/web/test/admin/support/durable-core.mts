@@ -8,6 +8,7 @@ type Overrides = {
   uninstallPrivacy?: Partial<DurableCore['uninstallPrivacy']>;
   methodCatalog?: Partial<DurableCore['methodCatalog']>;
   preferences?: Partial<DurableCore['preferences']>;
+  includedProducts?: Partial<DurableCore['includedProducts']>;
   customerPrivacy?: Partial<DurableCore['customerPrivacy']>;
   customerArtwork?: Partial<DurableCore['customerArtwork']>;
   usageLedger?: Partial<DurableCore['usageLedger']>;
@@ -19,6 +20,7 @@ type Overrides = {
   signingKeys?: Partial<DurableCore['signingKeys']>;
   productionPublications?: Partial<DurableCore['productionPublications']>;
   productionActivations?: Partial<DurableCore['productionActivations']>;
+  livePrices?: Partial<DurableCore['livePrices']>;
   leftoverProductFields?: Partial<DurableCore['leftoverProductFields']>;
   acceptedQuotes?: Partial<DurableCore['acceptedQuotes']>;
   transactions?: Partial<DurableCore['transactions']>;
@@ -65,9 +67,16 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       read: unexpected,
       readWording: unexpected,
       save: unexpected,
-      readFreeProduct: unexpected,
-      chooseFreeProduct: unexpected,
       ...overrides.preferences,
+    },
+    includedProducts: {
+      read: unexpected,
+      upcoming: unexpected,
+      endChoices: unexpected,
+      published: unexpected,
+      take: unexpected,
+      choose: unexpected,
+      ...overrides.includedProducts,
     },
     customerArtwork: {
       issue: unexpected,
@@ -107,8 +116,6 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       rememberOrderNames: unexpected,
       missingOrderNames: unexpected,
       statistics: unexpected,
-      requestReconciliation: unexpected,
-      reconciliationPending: unexpected,
       firstOrderReadPending: async () => false,
       reconcile: unexpected,
       getPurchaseReconciliationHint: unexpected,
@@ -121,8 +128,8 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       getAuthorizedArtworkExpirations: unexpected,
       getOffer: unexpected,
       appendArtwork: unexpected,
-      lockArtwork: unexpected,
       getAuthorizedArtwork: unexpected,
+      takeArtwork: unexpected,
       cleanupDue: unexpected,
       releaseEndedFiles: unexpected,
       claimPurchaseDiscovery: unexpected,
@@ -152,6 +159,7 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       getLatestOwnedQuote: unexpected,
       getOwnedRequest: unexpected,
       getOwnedSet: unexpected,
+      getSignedLines: unexpected,
       getApplication: unexpected,
       createApplication: unexpected,
       confirmApplication: unexpected,
@@ -193,11 +201,22 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
     },
     publicationAbandonment: { create: unexpected },
     productPresence: { processDeleteInbox: unexpected, selectDue: unexpected, apply: unexpected },
+    livePrices: {
+      use: unexpected,
+      prepare: async () => new Map(),
+      saveDrafts: async () => [],
+      save: async () => ({ changed: 0, own: 0 }),
+      settle: async () => {},
+      settleDue: unexpected,
+      ...overrides.livePrices,
+    },
     leftoverProductFields: {
       selectDue: unexpected,
       fence: unexpected,
       release: unexpected,
       advance: unexpected,
+      unpublished: unexpected,
+      restart: unexpected,
       // No product's old fields are being removed unless a test says so.
       fencedUntil: async () => null,
       ...overrides.leftoverProductFields,
@@ -231,7 +250,9 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       summaries: unexpected,
       listProducts: unexpected,
       hasPublished: unexpected,
+      firstPublishedAt: unexpected,
       inEffect: unexpected,
+      certainlyOff: unexpected,
       listSelectedForMethod: async () => [],
       createConfig: unexpected,
       getConfig: unexpected,

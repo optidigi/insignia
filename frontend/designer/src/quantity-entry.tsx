@@ -89,6 +89,8 @@ export function QuantityEntry({
   );
   const longList = layout.kind === 'list' && config.sizes.length > 12;
   const unnamed = config.colors[0]?.nameSource === 'default-variant';
+  /** A one-option product: its only row already has that option's name. */
+  const generic = config.colors[0]?.nameSource === 'generic-selection';
   const columnOptionLabel = config.optionPresentation?.columnOption.label ?? t('customer:options.genericLabel');
 
   function rowName(row: ProductConfig['colors'][number] | undefined): string {
@@ -312,10 +314,10 @@ export function QuantityEntry({
         <>
           {longList && (
             <label className="quantity-search">
-              {columnOptionLabel}
+              {generic ? t('customer:quantities.searchOptions') : columnOptionLabel}
               <input
                 type="search"
-                placeholder={t('customer:quantities.searchOptions')}
+                placeholder={generic ? undefined : t('customer:quantities.searchOptions')}
                 value={search}
                 onInput={(event) => setSearch(event.currentTarget.value)}
               />
@@ -357,7 +359,7 @@ export function QuantityEntry({
                     </button>
                   )}
                 </div>
-                <span className="quantity-axis-label">{columnOptionLabel}</span>
+                {!generic && <span className="quantity-axis-label">{columnOptionLabel}</span>}
                 <div className={layout.kind === 'list' ? 'quantity-choice-list' : 'quantity-grid'}>
                   {visibleSizes.map((size) => {
                     const cell = cells.get(`${row.id}:${size.id}`);

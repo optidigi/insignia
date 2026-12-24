@@ -10,8 +10,10 @@ export { createDurableCore, type DurableCore, type DurableTransaction } from './
 export { canonicalJson, revisionContentHash, sha256CanonicalJson } from './hash/canonical.js';
 export { type BuyerProposal, type BuyerRepository, type BuyerScope, BuyerStateError } from './repositories/buyer.js';
 export { CONFIG_DRAFT_STORAGE_VERSION, type ConfigRecord, type RevisionRecord } from './repositories/config.js';
+export { type CurrentPublication, publicationSettled } from './repositories/current-publication.js';
 export type { CustomerPrivacyProcessing, CustomerPrivacyRepository } from './repositories/customer-privacy.js';
 export type { LeftoverFieldsPage, LeftoverProductFieldsRepository } from './repositories/leftover-product-fields.js';
+export type { LivePriceUse, PreparedDrafts } from './repositories/live-prices.js';
 export { createMerchantPreviewRepository } from './repositories/merchant-preview.js';
 export type {
   ProductDeleteOutcome,

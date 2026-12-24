@@ -1,5 +1,10 @@
 import { CommandDigestConflictError } from '@insignia/application';
-import { currencyExponent, MethodConfigurationSchema, parsePriceMinor } from '@insignia/contracts';
+import {
+  currencyExponent,
+  MAX_INCLUDED_PRODUCTS,
+  MethodConfigurationSchema,
+  parsePriceMinor,
+} from '@insignia/contracts';
 import {
   type AdminFailureDiagnostic,
   type ConfigTimingDiagnostic,
@@ -42,6 +47,7 @@ export type AdminRoute =
   | { kind: 'readiness' }
   | { kind: 'billing' }
   | { kind: 'setup-status' }
+  | { kind: 'included-products' }
   | { kind: 'methods' }
   | { kind: 'method'; methodId: string }
   | { kind: 'signing' };
@@ -51,6 +57,7 @@ const isConfigurationFilter = (value: string | null): value is ConfigurationFilt
 const PRODUCT_ID = /^gid:\/\/shopify\/Product\/[1-9][0-9]*$/;
 const CONFIG_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const VERSION = /^(0|[1-9][0-9]{0,18})$/;
+const METHOD_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/;
 const MAX_BODY = 256_000;
 
@@ -100,7 +107,8 @@ function authenticationBusy(error: unknown): boolean {
   );
 }
 /** BUSY only when nothing can have happened: authentication (before any effect) or a read.
- * A failed mutation may already have had an effect and keeps its ambiguous 503. */
+ * A failed mutation may already have had an effect and keeps its ambiguous 503. This is a promise to the admin pages:
+ * they send a request answered BUSY again by themselves and forget its idempotency key (admin-request.ts). */
 export function busyWithoutEffect(request: Request, error: unknown): boolean {
   return authenticationBusy(error) || (request.method === 'GET' && shopifyBusy(error));
 }
@@ -175,6 +183,9 @@ export function mutationOrigin(
   if (!allowed) recordOriginDenial(request, record);
   return allowed;
 }
+
+const validPlaces = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_INCLUDED_PRODUCTS;
 
 async function bodyObject(request: Request): Promise<Record<string, unknown> | null> {
   if (!request.headers.get('Content-Type')?.toLowerCase().startsWith('application/json')) return null;
@@ -316,7 +327,8 @@ export async function readWithCurrentGrant<T>(
   if (!refreshed) throw new AdminOnlineIdentityError('ONLINE_EXCHANGE_REFRESH_REQUIRED');
   if (
     !validActor(refreshed, Date.now()) ||
-    !refreshed.canRead ||
+    (actor.canRead && !refreshed.canRead) ||
+    (actor.canReadOrders && !refreshed.canReadOrders) ||
     refreshed.shop !== actor.shop ||
     refreshed.shopId !== actor.shopId ||
     refreshed.tenantShopId !== actor.tenantShopId ||
@@ -363,6 +375,7 @@ const FAILURE_ROUTES = {
   readiness: 'readiness',
   billing: 'billing',
   'setup-status': 'setup-status',
+  'included-products': 'included-products',
   methods: 'methods',
   method: 'method',
   signing: 'signing',
@@ -456,7 +469,7 @@ async function handleAuthenticatedAdminRequest(
   // Signing (owner key setup and status) is staff-sensitive: it always uses a fresh online exchange.
   // Viewing billing is not: it reads the subscription with the app's Partner credential and needs
   // only read permission, like the catalog. Billing management happens in Shopify's own billing
-  // page, and choosing the Free product re-authenticates fresh below. A fresh exchange here also
+  // page, and choosing the plan's products re-authenticates fresh below. A fresh exchange here also
   // revoked the online token every concurrent read of the same screen was using (#480, #482).
   // Decision (Dec 2026, owner-delegated, #781): this narrows #451, which listed the billing route
   // as staff-sensitive; the billing view takes the reused grant within the 5-minute reuse cap.
@@ -482,10 +495,19 @@ async function handleAuthenticatedAdminRequest(
         return adminJson(200, await readWithCurrentGrant(request, services, actor, (current) => methods.list(current)));
       }
       const item = route.kind === 'method';
+      const methodId = item && METHOD_ID.test(route.methodId) ? route.methodId.toLowerCase() : null;
+      if (methodId && request.method === 'GET' && url.searchParams.get('view') === 'live-prices') {
+        const livePrices = services.methods.livePrices;
+        return livePrices
+          ? adminJson(
+              200,
+              await readWithCurrentGrant(request, services, actor, (current) => livePrices(current, methodId)),
+            )
+          : adminJson(503, { error: 'Method catalog unavailable' });
+      }
       if ((item && !['PUT', 'DELETE'].includes(request.method)) || (!item && request.method !== 'POST'))
         return adminJson(405, { error: 'Method not allowed' });
-      if (item && !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(route.methodId))
-        return adminJson(404, { error: 'Method not found' });
+      if (item && !methodId) return adminJson(404, { error: 'Method not found' });
       if (!actor.canEdit) return adminJson(403, { error: 'Edit permission required' });
       if (!mutationOrigin(request, services.appOrigin)) return adminJson(403, { error: 'Origin denied' });
       const key = request.headers.get('Idempotency-Key') ?? '';
@@ -559,6 +581,58 @@ async function handleAuthenticatedAdminRequest(
       if (!body || Object.keys(body).length !== 1 || body.action !== 'prepare')
         return adminJson(422, { error: 'Invalid command' });
       return adminJson(200, await services.setupStatus(actor, true));
+    }
+    if (route.kind === 'included-products') {
+      if (request.method !== 'GET' && request.method !== 'POST') return adminJson(405, { error: 'Method not allowed' });
+      const included = services.includedProducts;
+      if (!included) return adminJson(503, { error: 'Included products unavailable' });
+      const ownerRequired = () =>
+        adminJson(403, { error: 'Store owner access required', code: 'STORE_OWNER_REQUIRED' });
+      if (!actor.isAccountOwner || !actor.canEdit) return ownerRequired();
+      if (request.method === 'GET') {
+        const input = {
+          places: Number(url.searchParams.get('places')),
+          publishing: url.searchParams.get('publishing'),
+          ids: url.searchParams.get('ids')?.split(',') ?? null,
+          query: (url.searchParams.get('q') ?? '').trim(),
+          cursor: url.searchParams.get('cursor'),
+        };
+        const numbers = [input.publishing, input.cursor, ...(input.ids ?? [])].filter((value) => value !== null);
+        if (
+          !validPlaces(input.places) ||
+          input.query.length > 100 ||
+          (input.ids && input.ids.length > 50) ||
+          !numbers.every((value) => PRODUCT_NUMBER.test(value))
+        )
+          return adminJson(422, { error: 'Invalid search' });
+        return adminJson(
+          200,
+          await readWithCurrentGrant(request, services, actor, (current) => included.list(current, input)),
+        );
+      }
+      if (!mutationOrigin(request, services.appOrigin)) return adminJson(403, { error: 'Origin denied' });
+      const body = await bodyObject(request);
+      const { places, productIds, version } = body ?? {};
+      if (
+        !body ||
+        Object.keys(body).length !== 3 ||
+        !validPlaces(places) ||
+        typeof version !== 'string' ||
+        version.length > 64 ||
+        !Array.isArray(productIds) ||
+        !productIds.length ||
+        productIds.length > places ||
+        !productIds.every((id): id is string => typeof id === 'string' && PRODUCT_NUMBER.test(id)) ||
+        new Set(productIds).size !== productIds.length
+      )
+        return adminJson(422, { error: 'Invalid choice' });
+      const fresh = await authenticateAdmin(request, services, failureRoute, { fresh: true });
+      if (fresh instanceof Response) return fresh;
+      if (fresh.tenantShopId !== actor.tenantShopId || fresh.staffId !== actor.staffId || !fresh.isAccountOwner)
+        return ownerRequired();
+      const result = await included.choose(fresh, { places, productIds, version });
+      if (result === 'denied') return adminJson(403, { error: 'Current plan and store owner access required' });
+      return result === 'chosen' ? adminJson(200, { chosen: true }) : adminJson(409, { error: 'The choice changed' });
     }
     if (route.kind === 'signing') {
       if (!services.signingOwner) return adminJson(503, { error: 'Signing setup unavailable' });
@@ -663,23 +737,6 @@ async function handleAuthenticatedAdminRequest(
       return result === 'changed'
         ? adminJson(409, { error: 'The setup changed', code: SETUP_CHANGED })
         : adminJson(409, { error: 'Customization is live or still being published' });
-    }
-    if (request.method === 'POST' && body.action === 'choose-free-product') {
-      if (
-        Object.keys(body).length !== 2 ||
-        (body.expectedProductId !== null &&
-          (typeof body.expectedProductId !== 'string' || !/^[1-9][0-9]{0,19}$/.test(body.expectedProductId)))
-      )
-        return adminJson(422, { error: 'Invalid Free product choice' });
-      const fresh = await authenticateAdmin(request, services, failureRoute, { fresh: true });
-      if (fresh instanceof Response) return fresh;
-      if (fresh.tenantShopId !== actor.tenantShopId || fresh.staffId !== actor.staffId || !fresh.canReadOrders)
-        return adminJson(403, { error: 'Store owner access required', code: 'STORE_OWNER_REQUIRED' });
-      const result = await services.configs.chooseFreeProduct?.(fresh, route.productId, body.expectedProductId);
-      if (result === 'selected') return adminJson(200, { selected: true });
-      if (result === 'missing') return adminJson(404, { error: 'Save the product setup before selecting it' });
-      if (result === 'conflict') return adminJson(409, { error: 'Free product changed. Reload and try again.' });
-      return adminJson(403, { error: 'Current Free plan and store owner access required' });
     }
     if (request.method === 'POST' && body.action === 'reconcile') {
       const authority = request.headers.get('X-Insignia-Setup-Authority') ?? '';

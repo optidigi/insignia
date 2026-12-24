@@ -55,7 +55,8 @@ button:disabled {
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
-select:focus-visible {
+select:focus-visible,
+#dialog-title:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 3px;
 }

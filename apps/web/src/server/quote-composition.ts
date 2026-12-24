@@ -28,6 +28,7 @@ import {
   readShopContext,
   resolveVariantContext,
 } from '@insignia/shopify';
+import { LAST_GOOD_ANSWER_MS, type SubscriptionTarget } from './buyer/subscription-cache.ts';
 
 function numericShopifyId(value: string): string {
   if (!/^[1-9][0-9]*$/.test(value) || BigInt(value) > (1n << 64n) - 1n)
@@ -63,7 +64,7 @@ export function createQuoteAuthorityPorts(input: {
   core: DurableCore;
   appId: string;
   entitlementPolicy: EntitlementPolicyConfig;
-  readSubscription: (target: { appId: string; shopId: string }) => Promise<ActiveSubscriptionSnapshot>;
+  readSubscription: (target: SubscriptionTarget) => Promise<ActiveSubscriptionSnapshot>;
   credentials: AdminCredentialSource;
   catalogTransport: AdminGraphqlReadTransport;
   storeConversions: QuoteAuthorityPorts['catalog']['resolveStoreConversions'];
@@ -120,30 +121,25 @@ export function createQuoteAuthorityPorts(input: {
     },
     entitlement: {
       async getFresh(tenant) {
-        const raw = await input.readSubscription({ appId: input.appId, shopId: tenant.shopifyShopGid });
-        const bound = await bindProviderSubscription(
-          raw,
-          {
-            appId: input.appId,
-            shopId: tenant.shopifyShopGid,
-            tenantShopId: tenant.shopId,
-            installationGeneration: tenant.installationGeneration,
-          },
-          input.core.tenants,
-        );
-        const entitlement = projectEntitlement(bound, input.entitlementPolicy, {
+        const identity = {
           appId: input.appId,
           shopId: tenant.shopifyShopGid,
           tenantShopId: tenant.shopId,
           installationGeneration: tenant.installationGeneration,
+        };
+        const raw = await input.readSubscription(identity);
+        const bound = await bindProviderSubscription(raw, identity, input.core.tenants);
+        const entitlement = projectEntitlement(bound, input.entitlementPolicy, {
+          ...identity,
           now: clock(),
+          maxAgeMs: LAST_GOOD_ANSWER_MS,
         });
-        const singleProduct = entitlement.features.includes('m5.one-product');
+        const places = entitlement.includedProducts;
         const tieredCatalog = input.entitlementPolicy.plans.some((plan) => plan.planHandle === 'insignia-pro');
         return {
           ...entitlement,
-          ...(singleProduct && {
-            freeProductId: await input.core.preferences.readFreeProduct(tenant.shopId, tenant.installationGeneration),
+          ...(places !== null && {
+            includedProductIds: (await input.core.includedProducts.read(tenant, places)).productIds,
           }),
           ...(tieredCatalog && { allowsDeferredArtwork: entitlement.features.includes('m5.logo-later') }),
         };

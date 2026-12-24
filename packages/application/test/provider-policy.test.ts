@@ -275,6 +275,20 @@ test('scheduled cancellation retains current access until its actual provider bo
   expect(projectEntitlement(null, recurring, context(at))).toMatchObject({ freshness: 'missing', features: [] });
 });
 
+test('a caller may accept an older answer, within its own limit and the paid period only', () => {
+  const older = (now: string, overrides = {}) =>
+    projectEntitlement(snapshot(overrides), recurring, { ...context(new Date(now)), maxAgeMs: 86_400_000 });
+  const observed = Date.parse(snapshot().observedAt);
+  const limit = new Date(observed + 86_400_000).toISOString();
+  expect(older(limit)).toMatchObject({ freshness: 'fresh', recognizedPolicyId: 'flat-only' });
+  expect(older(new Date(observed + 86_400_001).toISOString())).toMatchObject({ freshness: 'stale', features: [] });
+  const ended = { currentBillingCycle: { startTime: '2026-09-01T00:00:00.000Z', endTime: '2026-09-29T18:00:00.000Z' } };
+  expect(older('2026-09-29T17:59:59Z', ended).recognizedPolicyId).toBe('flat-only');
+  expect(older('2026-09-29T18:00:00Z', ended).recognizedPolicyId).toBeNull();
+  expect(older(limit, { active: false }).features).toEqual([]);
+  expect(older(limit, { installationGeneration: '8' }).features).toEqual([]);
+});
+
 test('another shop needs its own bound read of the plan and reauthorization requires a fresh bound read', () => {
   const other = { ...context(at), shopId: 'gid://shopify/Shop/999', tenantShopId: 'tenant-2' };
   // This shop's read never grants another shop anything.
@@ -308,4 +322,39 @@ test('Lean V1 rejects a configured hybrid plan instead of preserving a metered c
     ],
   } as unknown as EntitlementPolicyConfig;
   expect(() => projectEntitlement(snapshot(), hybrid, context(at))).toThrow('Invalid entitlement policy configuration');
+});
+
+test('#1332: the number of products comes from the plan setting, and an older setting for Free still means one', () => {
+  const [plan] = recurring.plans;
+  if (!plan) throw new Error('plan required');
+  const project = (fields: Partial<typeof plan>, source = snapshot({ items: [flat('plan.flat-only')] })) =>
+    projectEntitlement(source, { ...recurring, plans: [{ ...plan, ...fields }] }, context(at)).includedProducts;
+  expect(project({})).toBeNull();
+  expect(project({ includedProducts: 25, name: 'Insignia Twenty-five', monthlyAmount: '19.99' })).toBe(25);
+  expect(project({ features: ['m5.one-product'] })).toBe(1);
+  expect(project({ features: ['m5.one-product'], includedProducts: 1 })).toBe(1);
+  // A price of zero is no limit.
+  expect(project({ monthlyAmount: '0.00' })).toBeNull();
+  // Without a current answer nothing is granted, so there is no number either.
+  const stale = projectEntitlement(
+    snapshot({ items: [flat('plan.flat-only')], observedAt: '2026-09-29T11:58:00.000Z' }),
+    { ...recurring, plans: [{ ...plan, includedProducts: 3 }] },
+    context(at),
+  );
+  expect(stale).toMatchObject({ includedProducts: null, qualifyingUsageDisposition: 'DENY', features: [] });
+  for (const fields of [
+    { includedProducts: 0 },
+    { includedProducts: 1.5 },
+    { includedProducts: 1001 },
+    { includedProducts: '3' },
+    { includedProducts: null },
+    // An older server would sell one product where this one sells three.
+    { includedProducts: 3, features: ['m5.one-product'] },
+    { name: '' },
+    { monthlyAmount: '49' },
+    { monthlyAmount: 49.99 },
+  ])
+    expect(() => project(fields as unknown as Partial<typeof plan>), JSON.stringify(fields)).toThrow(
+      'Invalid entitlement policy configuration',
+    );
 });

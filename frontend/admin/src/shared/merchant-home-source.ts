@@ -176,6 +176,8 @@ export function homeSetupFromTheme(input: ThemeSetupStatus, hasPublishedProduct:
 
 const SetupStatusSchema = z.strictObject({
   hasPublishedProduct: z.boolean(),
+  /** While a product is published: when this installation's first one went live. */
+  firstPublishedAt: z.iso.datetime().optional(),
   /** While a new store's checkout Functions are in their wait (spec §6.2): when a publish can succeed. */
   storePreparingUntil: z.iso.datetime().optional(),
 });
@@ -184,6 +186,11 @@ const SetupStatusSchema = z.strictObject({
 export function homeSetupStatusFromResponse(input: unknown): z.infer<typeof SetupStatusSchema> {
   return SetupStatusSchema.parse(input);
 }
+
+const FIRST_DAY_MS = 24 * 60 * 60 * 1000;
+/** On the day its first product goes live, a store is still being set up. */
+export const firstDayOver = (firstPublishedAt: string | undefined, now = Date.now()) =>
+  firstPublishedAt !== undefined && now - Date.parse(firstPublishedAt) > FIRST_DAY_MS;
 
 /** Getting-started steps the store itself proves done; an unknown observation never counts. The test step is
  * done once the store has recorded a customized order, test orders included (owner, 18 November 2026). */

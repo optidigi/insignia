@@ -356,7 +356,7 @@ test('a pending cart request, failure, and retry retain design data and idempote
     await page.evaluate(() => window.__customerLocalizationTest.rejectCommit(0));
     await page.locator('.cart-submit-error').waitFor();
     const localizedError = await page.locator('.cart-submit-error').innerText();
-    assert.notEqual(localizedError, 'Your cart could not be updated. Your design is still here. Try again.');
+    assert.notEqual(localizedError, 'Your cart could not be updated. Your customization is still here. Try again.');
 
     await page.locator('.panel-footer .back-button').click();
     await page.waitForFunction(() => document.querySelector('.app')?.getAttribute('data-step') === '1');
@@ -687,12 +687,10 @@ test('the actual mobile artwork toolbar keeps view names readable beside the pre
       await control.waitFor();
       assert.ok(await control.getAttribute('aria-label'), 'icon-only control keeps its translated accessible name');
       assert.equal(await control.locator('span').isVisible(), false);
-      const select = page.locator('.view-select select');
-      assert.equal(await select.isVisible(), true);
-      assert.deepEqual(await select.locator('option').allTextContents(), ['Front', 'Back', 'Sleeve']);
-      assert.equal(await page.locator('.view-tabs').isVisible(), false);
-      await select.selectOption('back');
-      assert.equal(await select.inputValue(), 'back');
+      const views = page.locator('.view-tabs button');
+      assert.deepEqual(await views.allTextContents(), ['Front', 'Back', 'Sleeve']);
+      await views.nth(1).click();
+      assert.equal(await views.nth(1).getAttribute('aria-pressed'), 'true');
     }
   } finally {
     await page.close();
@@ -810,13 +808,13 @@ test('review separates exact multi-design totals from per-item costs and only li
     await page.evaluate(() =>
       window.__customerLocalizationTest.resolveReview(new Date(Date.now() + 60_000).toISOString()),
     );
-    const totals = page.getByRole('region', { name: 'Design totals' });
+    const totals = page.getByRole('region', { name: 'Totals per customization' });
     await totals.waitFor();
     await page.waitForFunction(() => document.querySelector('.review-group-total')?.textContent?.trim() === '€22.13');
     assert.deepEqual(await totals.locator('.review-group-total').allTextContents(), [euro(2213), euro(5874)]);
     assert.equal(await totals.getByText('2 items', { exact: true }).count(), 1);
     assert.equal(await totals.getByText('5 items', { exact: true }).count(), 1);
-    assert.equal(await totals.getByText('Current design', { exact: true }).count(), 1);
+    assert.equal(await totals.getByText('Current customization', { exact: true }).count(), 1);
     assert.equal(await totals.getByRole('button').count(), 1);
     assert.equal(await totals.getByRole('button', { name: /Current shirt/ }).count(), 0);
     await totals.getByRole('button', { name: /Other shirt/ }).click();
@@ -881,6 +879,125 @@ test('a design identical to one already in the cart shows the total of both, and
   }
 });
 
+async function openPricedReview(
+  prints: number[],
+  quantity: number,
+  options: { currency?: string; locale?: string } = {},
+) {
+  const { currency = 'EUR', locale = 'en' } = options;
+  const page = await browser.newPage({ viewport: { width: 320, height: 844 } });
+  const query = new URLSearchParams({ 'quote-review': '', currency });
+  // The fixture's own print costs 200.
+  prints.forEach((price, index) => {
+    query.append('print', `${index % 2 ? 'Rückseite' : 'Linke Brustseite außen'}|${price}`);
+  });
+  await page.goto(`${origin}/scripts/fixtures/customer-localization.html?${query}`);
+  await page.waitForFunction(() => Boolean(window.__customerLocalizationTest));
+  await page.evaluate((value) => window.__customerLocalizationTest.setLocale(value), locale);
+  await page.locator(`.app[lang="${locale}"]`).waitFor();
+  await page.locator('.steps button').nth(1).click();
+  await page.locator('#quantity-white-small').fill(String(quantity));
+  await page.locator('.steps button').nth(2).click();
+  await page.waitForFunction(() => window.__customerLocalizationTest.reviewRequests() > 0);
+  const unit = prints.reduce((sum, price) => sum + price, 200);
+  const show = async ({ off = 0, items = quantity } = {}) => {
+    const total = String((1000 + unit) * items + off);
+    const review: Omit<DesignerQuoteReview, 'intentId'> = {
+      currency,
+      exponent: currency === 'JPY' ? 0 : 2,
+      totalMinor: total,
+      customizedQuantity: items,
+      currentGroupId: 'open',
+      groups: [{ id: 'open', quantity: items, totalMinor: total, baseTotalMinor: String(1000 * items) }],
+    };
+    await page.evaluate((value) => {
+      window.__customerLocalizationTest.setQuoteReview(value);
+      window.__customerLocalizationTest.resolveReview(new Date(Date.now() + 60_000).toISOString());
+    }, review);
+    const shown = new Intl.NumberFormat(locale, { style: 'currency', currency });
+    const amount = shown.format(Number(total) / 10 ** review.exponent);
+    await page.locator('.footer-price strong').filter({ hasText: amount }).waitFor();
+  };
+  const costs = () =>
+    page
+      .locator('.review-artwork')
+      .evaluateAll((all) =>
+        all.map((row) => [...row.querySelectorAll('bdi')].map((cost) => cost.textContent?.replaceAll('\u00a0', ' '))),
+      );
+  return { page, show, costs };
+}
+
+test('review shows what each print costs for all items, in the currency of the quote', async () => {
+  for (const [prints, quantity, options, expected] of [
+    [[], 1, {}, [['€2.00']]],
+    [[700], 1, {}, [['€2.00'], ['€7.00']]],
+    [[0], 25, {}, [['€50.00', '25 × €2.00'], ['Included']]],
+    [
+      [0, 1234567, 99, 500, 700],
+      25,
+      { locale: 'de' },
+      [
+        ['50,00 €', '25 × 2,00 €'],
+        ['Inbegriffen'],
+        ['308.641,75 €', '25 × 12.345,67 €'],
+        ['24,75 €', '25 × 0,99 €'],
+        ['125,00 €', '25 × 5,00 €'],
+        ['175,00 €', '25 × 7,00 €'],
+      ],
+    ],
+    [
+      [1250],
+      25,
+      { currency: 'USD' },
+      [
+        ['$50.00', '25 × $2.00'],
+        ['$312.50', '25 × $12.50'],
+      ],
+    ],
+    [
+      [850],
+      25,
+      { currency: 'JPY' },
+      [
+        ['¥5,000', '25 × ¥200'],
+        ['¥21,250', '25 × ¥850'],
+      ],
+    ],
+  ] as [number[], number, { currency?: string; locale?: string }, string[][]][]) {
+    const { page, show, costs } = await openPricedReview(prints, quantity, options);
+    try {
+      await show();
+      assert.deepEqual(await costs(), expected);
+      const cut = await page
+        .locator('.review-artwork-head, .review-artwork-head > *')
+        .evaluateAll((all) => all.filter((part) => part.scrollWidth > part.clientWidth + 1 && part.clientWidth).length);
+      assert.equal(cut, 0, `${JSON.stringify(options)}: nothing is cut off at 320 px`);
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+test('review shows no price per print when the server charges another amount or for more items', async () => {
+  const { page, show, costs } = await openPricedReview([700], 2);
+  try {
+    await show();
+    assert.deepEqual(await costs(), [
+      ['€4.00', '2 × €2.00'],
+      ['€14.00', '2 × €7.00'],
+    ]);
+    for (const off of [1, -1]) {
+      await show({ off });
+      assert.deepEqual(await costs(), [[], []]);
+    }
+    // The same design already in the cart: the server sends one amount for the items together.
+    await show({ items: 5 });
+    assert.deepEqual(await costs(), [[], []]);
+  } finally {
+    await page.close();
+  }
+});
+
 test('a phone held sideways reads items, customization, own total and then the cart total, without growing', async () => {
   const page = await openQuoteReview();
   try {
@@ -925,7 +1042,7 @@ test('a phone held sideways reads items, customization, own total and then the c
 test('pending and unavailable reviews mask stale group totals and per-item prices', async () => {
   const page = await openQuoteReview();
   try {
-    const totals = page.getByRole('region', { name: 'Design totals' });
+    const totals = page.getByRole('region', { name: 'Totals per customization' });
     await totals.waitFor();
     await page.locator('.review-pricing summary').click();
     const amounts = page.locator('.review-group-total, .review-pricing bdi');
@@ -988,12 +1105,12 @@ test('design totals retain translated labels and fit narrow and desktop review l
       window.__customerLocalizationTest.resolveReview(new Date(Date.now() + 60_000).toISOString()),
     );
     const labels = [
-      ['en', 'Design totals', 'Current design'],
-      ['nl', 'Totalen per ontwerp', 'Huidig ontwerp'],
-      ['de', 'Summen je Design', 'Aktuelles Design'],
-      ['fr', 'Totaux par création', 'Création actuelle'],
+      ['en', 'Totals per customization', 'Current customization'],
+      ['nl', 'Totalen per personalisatie', 'Huidige personalisatie'],
+      ['de', 'Summen je Personalisierung', 'Aktuelle Personalisierung'],
+      ['fr', 'Totaux par personnalisation', 'Personnalisation actuelle'],
       ['es', 'Totales por personalización', 'Personalización actual'],
-      ['it', 'Totali per design', 'Design attuale'],
+      ['it', 'Totali per personalizzazione', 'Personalizzazione attuale'],
     ];
     for (const [language, heading, current] of labels) {
       await setLocale(page, language);
@@ -1059,6 +1176,9 @@ test('single-method details wrap naturally and empty artwork uses an actionable 
       assert.equal(await page.locator('.fixed-method-detail').evaluate((el) => el.scrollWidth <= el.clientWidth), true);
       await page.getByRole('button', { name: 'Remove artwork', exact: true }).click();
       await page.getByRole('button', { name: 'Add artwork', exact: true }).click();
+      // The window listens for keys once its title has the focus.
+      await page.locator('#dialog-title:focus').waitFor();
+      await page.keyboard.press('Escape');
       const target = page.getByRole('button', { name: 'Add artwork for Front print', exact: true });
       const box = await target.boundingBox();
       assert.equal(box?.width, 44);

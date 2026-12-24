@@ -7,7 +7,7 @@
     "previewRenewed": "Anteprima della grafica aggiornata.",
     "downloadPrepared": "Download privato pronto. Usa “Scarica il file originale verificato”.",
     "expired": "La grafica è scaduta. Caricala di nuovo.",
-    "inspectionRejected": "La grafica non ha superato il controllo. Scegli un'immagine statica in un formato supportato.",
+    "inspectionRejected": "Non possiamo usare questo file. Salvalo come PNG e riprova.",
     "processingTimeout": "La grafica è ancora in elaborazione. Prova a controllarla di nuovo.",
     "uploadFailed": "Non è stato possibile completare il caricamento della grafica. Riprova.",
     "resumeFailed": "La grafica caricata non è disponibile. Riprova più tardi.",

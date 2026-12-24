@@ -38,7 +38,7 @@
   },
   "permissions": {
     "products": "Your account doesn’t have access to product setup.",
-    "orders": "Orders and artwork require the store owner’s account and order access.",
+    "orders": "Orders and artwork require access to orders in Shopify.",
     "review": "Review app permissions"
   },
   "welcome": {
@@ -138,7 +138,6 @@
       "addDescription": "Create a product in Shopify, then choose where customers can add artwork.",
       "finishTitle": "Finish product setup",
       "finishDescription": "Set artwork areas, decoration options and prices, then publish.",
-      "configure": "Configure product",
       "continue": "Continue setup",
       "view": "View products"
     },
@@ -179,6 +178,11 @@
     }
   },
   "notice": {
+    "themeOff": {
+      "heading": "Customizable products unavailable to customers",
+      "description": "Insignia is off in your live theme. Turn it on, then click Save in the theme editor.",
+      "action": "Turn on Insignia"
+    },
     "planRestriction": {
       "choosePlan": "Choose a plan",
       "heading": "Review your plan",
@@ -188,7 +192,7 @@
     "planEnding": {
       "headingDate": "Your plan ends on {{date}}",
       "heading": "Your plan won’t renew",
-      "description": "When it ends, customers can’t buy your published products and you can’t publish products. Choose a plan again to keep selling them."
+      "description": "After that, your customizable products are unavailable to customers."
     },
     "storePreparing_one": "Your store is still being set up for product customization: Shopify needs some time to start Insignia in your cart and checkout. You can publish products from {{time}}.",
     "storePreparing_other": "Your store is still being set up for product customization: Shopify needs some time to start Insignia in your cart and checkout. You can publish products from {{time}}."

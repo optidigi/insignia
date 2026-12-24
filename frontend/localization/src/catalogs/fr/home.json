@@ -38,7 +38,7 @@
   },
   "permissions": {
     "products": "Votre compte ne permet pas d’accéder à la configuration des produits.",
-    "orders": "L’accès aux commandes et aux visuels nécessite le compte du propriétaire de la boutique ainsi que l’autorisation d’accéder aux commandes.",
+    "orders": "L’accès aux commandes et aux visuels nécessite l’autorisation d’accéder aux commandes dans Shopify.",
     "review": "Vérifier les autorisations de l’application"
   },
   "welcome": {
@@ -139,7 +139,6 @@
       "addDescription": "Créez un produit dans Shopify, puis choisissez où vos clients pourront ajouter un visuel.",
       "finishTitle": "Terminer la configuration du produit",
       "finishDescription": "Configurez les zones de personnalisation, les options et les prix, puis publiez le produit.",
-      "configure": "Configurer le produit",
       "continue": "Continuer la configuration",
       "view": "Afficher les produits"
     },
@@ -180,6 +179,11 @@
     }
   },
   "notice": {
+    "themeOff": {
+      "heading": "Produits personnalisables non disponibles pour les clients",
+      "description": "Insignia est désactivée dans votre thème publié. Activez l’application, puis cliquez sur Enregistrer dans l’éditeur de thème.",
+      "action": "Activer Insignia"
+    },
     "planRestriction": {
       "choosePlan": "Choisir un forfait",
       "heading": "Vérifiez votre forfait",
@@ -189,7 +193,7 @@
     "planEnding": {
       "headingDate": "Votre forfait se termine le {{date}}",
       "heading": "Votre forfait ne sera pas renouvelé",
-      "description": "Ensuite, les clients ne pourront plus acheter vos produits publiés et vous ne pourrez plus publier de produits. Choisissez à nouveau un forfait pour continuer à vendre."
+      "description": "Ensuite, vos produits personnalisables ne seront plus disponibles pour les clients."
     },
     "storePreparing_one": "Votre boutique est encore en cours de préparation pour la personnalisation : Shopify a besoin d’un peu de temps pour démarrer Insignia dans le panier et le paiement. Vous pourrez publier des produits à partir de {{time}}.",
     "storePreparing_many": "Votre boutique est encore en cours de préparation pour la personnalisation. Vous pourrez publier des produits à partir de {{time}}.",

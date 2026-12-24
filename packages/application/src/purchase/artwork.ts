@@ -41,15 +41,6 @@ export async function attachPurchaseArtwork<T>(
     throw new Error('INVALID_ARTWORK_COMMAND');
   return store.appendArtwork(scope, { ...input, ownerHash: scope.ownerHash });
 }
-export async function lockPurchaseArtwork<T>(
-  scope: PurchaseMerchant,
-  input: { purchaseId: string; expectedVersion: number },
-  store: { lockArtwork(scope: PurchaseMerchant, input: { purchaseId: string; expectedVersion: number }): Promise<T> },
-): Promise<T> {
-  merchant(scope);
-  versioned(input);
-  return store.lockArtwork(scope, input);
-}
 export type PurchaseArtworkAccessPorts = {
   getAuthorizedArtwork(
     scope: PurchaseMerchant,
@@ -57,6 +48,18 @@ export type PurchaseArtworkAccessPorts = {
   ): Promise<ArtworkRecord | null>;
   storage: Pick<ArtworkStorage, 'presignRead'>;
   clock?: () => Date;
+};
+/** What the store wants a file for: the place it is for, or a look in the history. Older pages say neither. */
+export type PurchaseArtworkUse = {
+  place?: { groupIndex: number; placementId: string } | undefined;
+  history?: boolean | undefined;
+};
+export type PurchaseArtworkTakingPorts = PurchaseArtworkAccessPorts & {
+  /** Refuses a file that was changed since. `take` ends the shopper's chance to change it, before its link is given out. */
+  takeArtwork(
+    scope: PurchaseMerchant,
+    input: { purchaseId: string; assetId: string; take: boolean } & PurchaseArtworkUse,
+  ): Promise<void>;
 };
 async function purchasedAsset(
   scope: PurchaseMerchant,
@@ -87,14 +90,21 @@ const DOWNLOAD_NAME = /^[^\p{C}\p{Zl}\p{Zp}/\\:*?"<>|.][^\p{C}\p{Zl}\p{Zp}/\\:*?
 export async function purchaseArtworkDownload(
   scope: PurchaseMerchant,
   /** `name`: the file's name without its extension, as the orders page words it. An unusable one is ignored. */
-  input: { purchaseId: string; assetId: string; name?: string },
-  ports: PurchaseArtworkAccessPorts,
+  input: { purchaseId: string; assetId: string; name?: string | undefined } & PurchaseArtworkUse,
+  ports: PurchaseArtworkTakingPorts,
 ) {
   const { asset, manifest, expiresAt } = await purchasedAsset(
     scope,
     { purchaseId: input.purchaseId, assetId: input.assetId },
     ports,
   );
+  await ports.takeArtwork(scope, {
+    purchaseId: input.purchaseId,
+    assetId: input.assetId,
+    place: input.place,
+    history: input.history,
+    take: true,
+  });
   const name = input.name && DOWNLOAD_NAME.test(input.name) ? input.name : `artwork-${asset.assetId}`;
   const extension = manifest.mimeType === 'image/svg+xml' ? 'svg' : manifest.mimeType === 'image/png' ? 'png' : 'jpg';
   return {
@@ -108,6 +118,19 @@ export async function purchaseArtworkDownload(
     byteLength: manifest.byteLength,
     contentType: manifest.mimeType,
   };
+}
+/** A preview for the store. Making a production sheet with it (`sheet`) takes the file, as a download does. */
+export async function purchaseArtworkStorePreview(
+  scope: PurchaseMerchant,
+  input: { purchaseId: string; assetId: string; sheet: boolean } & PurchaseArtworkUse,
+  ports: PurchaseArtworkTakingPorts,
+) {
+  const { purchaseId, assetId, sheet, ...use } = input;
+  const file = { purchaseId, assetId };
+  await purchasedAsset(scope, file, ports);
+  // A page from before places were sent doesn't say whether this is for a sheet, so it counts as one.
+  await ports.takeArtwork(scope, { ...file, ...use, take: sheet || (!use.place && !use.history) });
+  return purchaseArtworkPreview(scope, file, ports);
 }
 /** Browser previews use the verified raster derivative; private SVG originals are download-only. */
 export async function purchaseArtworkPreview(

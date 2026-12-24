@@ -111,11 +111,39 @@ const RELEASED_FUNCTION_BUILDS: Record<string, Pick<typeof CURRENT_FUNCTION_BUIL
       wasmSha256: '89df9ffa827a79a183ec8ac43921a6638e0bbe4c489eaef336b8bc14e595ab5b',
     },
   },
+  aa356e16eaf871fa94bbf539a9838a3dc6dda9c2: {
+    transform: {
+      inputQuerySha256: 'b2839750c8c3c5eb324abe77b89a276aea0f96d852e09d2b8e6be5d79f1e3520',
+      wasmSha256: 'eeae0ad1ca4929b8a19ce651f5799c1f330ce1bbd4992f6b7843a9edd9fe8b44',
+    },
+    validation: {
+      inputQuerySha256: '4b2b302de40ce9f5168eeed3dec4eff75f485148124925f38d51f62750c77ed5',
+      wasmSha256: '3de5a3e6046d78837193bb0739579551baa62aed911dd108359fc9e6608ebb9c',
+    },
+  },
+  '3c41ce4142d5ffd24acaaedb76a3ee6395d66e4d': {
+    transform: {
+      inputQuerySha256: 'b2839750c8c3c5eb324abe77b89a276aea0f96d852e09d2b8e6be5d79f1e3520',
+      wasmSha256: 'eeae0ad1ca4929b8a19ce651f5799c1f330ce1bbd4992f6b7843a9edd9fe8b44',
+    },
+    validation: {
+      inputQuerySha256: '4b2b302de40ce9f5168eeed3dec4eff75f485148124925f38d51f62750c77ed5',
+      wasmSha256: '4d04e8e565df16365c66cf564834be2c72207768705720c03017ee90d8f85497',
+    },
+  },
 };
 
 test('no profile signs header flags that its Function build refuses', () => {
   // Header flags 1 and then 3 (docs/architecture/CART-LINE-V3.md) came after these builds.
-  const reads: Record<string, number> = { '75db1b4c': 0, '353d1b8e': 0, '4d16bfb6': 0, ec2dcfc3: 1, '34019d1b': 3 };
+  const reads: Record<string, number> = {
+    '75db1b4c': 0,
+    '353d1b8e': 0,
+    '4d16bfb6': 0,
+    ec2dcfc3: 1,
+    '34019d1b': 3,
+    aa356e16: 3,
+    '3c41ce41': 3,
+  };
   for (const { name, functionsSourceCommit, maxLineFlags } of RUNTIME_RELEASE_PROFILES) {
     const highest = reads[functionsSourceCommit.slice(0, 8)];
     assert.ok(highest !== undefined, `${name}: add what its Function build reads`);

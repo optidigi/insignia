@@ -65,8 +65,7 @@
       "limit": "La limite de {{formattedCount}} techniques est atteinte. Supprimez une technique avant d’en créer une autre.",
       "more_one": "Et {{formattedCount}} technique supplémentaire.",
       "more_many": "Et {{formattedCount}} techniques supplémentaires.",
-      "more_other": "Et {{formattedCount}} techniques supplémentaires.",
-      "allProductsAvailable": "Disponible pour tous les produits"
+      "more_other": "Et {{formattedCount}} techniques supplémentaires."
     },
     "setup": {
       "notUsed": "Pas encore utilisée"
@@ -100,6 +99,7 @@
     "notices": {
       "methodUnavailable": "Cette technique n’est plus disponible.",
       "storageFailure": "Ces méthodes n’ont pas pu être enregistrées. Gardez cette page ouverte et réessayez.",
+      "unanswered": "Impossible de confirmer l’enregistrement de vos modifications. Réessayez.",
       "created": "Technique créée.",
       "saved": "Technique enregistrée.",
       "duplicated": "Technique dupliquée.",
@@ -117,6 +117,12 @@
       "pricing": "Tarification",
       "productAvailability": "Disponibilité du produit",
       "pricePerLocation": "Prix par emplacement et par article",
+      "livePrices_one": "S’applique à {{formattedCount}} produit lors de l’enregistrement.",
+      "livePrices_many": "S’applique à {{formattedCount}} produits lors de l’enregistrement.",
+      "livePrices_other": "S’applique à {{formattedCount}} produits lors de l’enregistrement.",
+      "ownPrices_one": "{{formattedCount}} produit avec son propre prix ne change pas.",
+      "ownPrices_many": "{{formattedCount}} produits avec leur propre prix ne changent pas.",
+      "ownPrices_other": "{{formattedCount}} produits avec leur propre prix ne changent pas.",
       "priceHelp": "Prix par emplacement et par article. Saisissez 0 pour proposer la personnalisation gratuitement. Les prix sont dans la devise de votre boutique. Les clients qui paient dans une autre devise les voient convertis au taux de Shopify.",
       "productSetup": "Configuration du produit",
       "translationLanguage": "Langue de traduction",
@@ -156,7 +162,7 @@
       "setupProductPrice": "Définissez les prix de chaque produit selon l’emplacement et la taille du visuel.",
       "translationFallback": "Laissez une traduction vide pour utiliser le texte par défaut.",
       "currencyReview": "Le prix enregistré est {{amount}}, mais la boutique utilise maintenant {{currency}}. Saisissez et enregistrez un prix vérifié dans la devise actuelle.",
-      "realDefaultsDescription": "Les changements de prix par défaut mettent à jour les brouillons hérités. Les prix propres au produit sont conservés ; publiez chaque produit séparément.",
+      "realDefaultsDescription": "Les modifications de prix s’appliquent immédiatement. Les modifications de nom et de description s’appliquent lorsque vous publiez chaque produit.",
       "realFixedPriceDescription": "Utilisez un prix par défaut hérité pour les emplacements et les tailles du produit.",
       "realLeaveSavedData": "Les produits publiés et les commandes restent inchangés. Les brouillons configurés conservent la méthode et nécessitent une confirmation pour la conserver ou la supprimer avant publication.",
       "availableOnAllProducts": "Disponible pour tous les produits. Ajoutez-la aux emplacements dans la configuration de chaque produit.",

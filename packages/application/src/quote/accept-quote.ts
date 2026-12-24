@@ -61,8 +61,8 @@ export type QuoteEntitlement = {
   recognizedPolicyId: string | null;
   policyVersion: string;
   trial: boolean;
-  /** undefined means the plan does not have a single-product limit. */
-  freeProductId?: string | null;
+  /** The products a plan with a limited number includes; undefined means the plan has no limit. */
+  includedProductIds?: readonly string[];
   allowsDeferredArtwork?: boolean;
   qualifyingUsageDisposition: 'REQUIRES_EVENT_TIME' | 'WAIVE_TRIAL' | 'NOT_METERED' | 'DENY';
 };
@@ -317,6 +317,9 @@ PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI
 SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR
 TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW`.split(/\s+/),
 );
+
+/** A price is valid on the shop's day of signing and this many days after it. */
+export const QUOTE_VALID_DAYS_AFTER = 2;
 
 /** Civil day ordinal is independent of server timezone and elapsed 24-hour periods. */
 export function localDay(instant: Date, timezone: string): { date: string; ordinal: number } {
@@ -729,8 +732,9 @@ async function prepareValidatedQuote(
   ]);
   const entitlement = settledValue(entitlementResult);
   requireEntitlement(entitlement);
-  if (entitlement.freeProductId !== undefined && products.some((id) => id !== entitlement.freeProductId))
-    throw new BuyerRejectedError('ENTITLEMENT_DENIED', 'Free plan product selection required');
+  const included = entitlement.includedProductIds;
+  if (included && products.some((id) => !included.includes(id)))
+    throw new BuyerRejectedError('ENTITLEMENT_DENIED', 'The plan does not include this product');
   if (
     entitlement.allowsDeferredArtwork === false &&
     artworkChoices(groups).some((choice) => choice.kind === 'deferred')
@@ -810,7 +814,7 @@ async function prepareValidatedQuote(
     request,
     shop.timezone,
     choices,
-    day.ordinal + 2,
+    day.ordinal + QUOTE_VALID_DAYS_AFTER,
     ports.clock,
   );
   const quote: AcceptedQuote = {
@@ -823,7 +827,7 @@ async function prepareValidatedQuote(
     acceptedAt: acceptedInstant.toISOString(),
     acceptedDate: day.date,
     acceptedDay: day.ordinal,
-    validThroughDay: day.ordinal + 2,
+    validThroughDay: day.ordinal + QUOTE_VALID_DAYS_AFTER,
     country: request.country,
     marketId,
     ...companyContext(request),

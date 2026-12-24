@@ -4,6 +4,7 @@ import AdminActionChip from '../components/AdminActionChip';
 import AdminIndexToolbar, { AdminFilterChip } from '../components/AdminIndexToolbar';
 import AdminResourceName from '../components/AdminResourceName';
 import AdminResourceTable, {
+  clearedSelectionControl,
   ResourceTableBody,
   ResourceTableCell,
   ResourceTableHead,
@@ -14,6 +15,7 @@ import AdminValueSummary from '../components/AdminValueSummary';
 import ArtworkArchiveDownload from '../components/ArtworkArchiveDownload';
 import ArtworkStatusBadge from '../components/ArtworkStatusBadge';
 import BatchProductionSheets from '../components/BatchProductionSheets';
+import FulfillmentStatusBadge from '../components/FulfillmentStatusBadge';
 import OrdersDateFilter, { type OrderDateRange } from '../components/OrdersDateFilter';
 import OrdersDisplayOptions, {
   type OrderColumn,
@@ -21,6 +23,7 @@ import OrdersDisplayOptions, {
   orderColumns,
 } from '../components/OrdersDisplayOptions';
 import OrdersTableSkeleton from '../components/OrdersTableSkeleton';
+import PaymentStatusBadge from '../components/PaymentStatusBadge';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson } from '../shared/admin-request';
@@ -32,7 +35,6 @@ import {
   parseArtworkFilter,
 } from '../shared/artwork-status';
 import { isOrderCursorStack, orderCursorTrail, orderDetailHref } from '../shared/orders-return-path';
-import { paymentStatusLabel } from '../shared/payment-status-label.ts';
 import { formatShopDateTime, PurchaseListViewSchema } from '../shared/purchase-presentation.ts';
 import { nothingToMake, orderItemCount } from '../shared/purchase-remaining.ts';
 import { localizedPurchaseMoney } from '../shared/purchase-view.js';
@@ -310,7 +312,9 @@ function OrdersOverview({
   useLayoutEffect(() => {
     if (restoreSelectionFocus.current) {
       // Focus the visible header control after the selection layer changes.
-      const target = selectionActive ? mobileSelectionControl.current : selectionControl.current;
+      const target = selectionActive
+        ? mobileSelectionControl.current
+        : clearedSelectionControl(selectionControl.current);
       target?.focus({ preventScroll: true });
       restoreSelectionFocus.current = false;
     }
@@ -590,6 +594,7 @@ function OrdersOverview({
               <>
                 <AdminResourceTable
                   pinPrimaryColumn
+                  blocks
                   label={t('orders:pageTitle')}
                   selection={selectionBar}
                   selectionActive={selectionActive}
@@ -626,6 +631,7 @@ function OrdersOverview({
                     {visibleColumns.map((key) => (
                       <ResourceTableHeader
                         key={key}
+                        column={key}
                         format={key === 'total' ? 'currency' : key === 'items' ? 'numeric' : 'base'}
                       >
                         {orderLabels[key]}
@@ -638,28 +644,33 @@ function OrdersOverview({
                         key={item.purchaseId}
                         clickDelegate={`order-${item.purchaseId}`}
                         selected={selectedIds.includes(item.purchaseId)}
+                        onSelect={() => {
+                          if (!busy && status === 'ready')
+                            dispatch({
+                              type: 'row-selection-changed',
+                              id: item.purchaseId,
+                              checked: !selectedIds.includes(item.purchaseId),
+                            });
+                        }}
                       >
                         <ResourceTableCell>
                           <div class="admin-record-id">
-                            <s-grid
-                              gridTemplateColumns="20px minmax(0, 1fr)"
-                              minInlineSize="100px"
-                              gap="small"
-                              alignItems="center"
-                            >
-                              <s-checkbox
-                                id={`select-order-${item.purchaseId}`}
-                                accessibilityLabel={t('orders:actions.selectOrder', {
-                                  orderLabel: orderReference(item.orderName, item.orderId, t),
-                                })}
-                                checked={selectedIds.includes(item.purchaseId)}
-                                disabled={busy || status !== 'ready'}
-                                onChange={(event) => {
-                                  const checked = event.currentTarget.checked;
-                                  dispatch({ type: 'row-selection-changed', id: item.purchaseId, checked });
-                                }}
-                              />
-                              <s-stack direction="inline" gap="small" alignItems="center">
+                            <div class="order-identity">
+                              <div class="resource-table-check">
+                                <s-checkbox
+                                  id={`select-order-${item.purchaseId}`}
+                                  accessibilityLabel={t('orders:actions.selectOrder', {
+                                    orderLabel: orderReference(item.orderName, item.orderId, t),
+                                  })}
+                                  checked={selectedIds.includes(item.purchaseId)}
+                                  disabled={busy || status !== 'ready'}
+                                  onChange={(event) => {
+                                    const checked = event.currentTarget.checked;
+                                    dispatch({ type: 'row-selection-changed', id: item.purchaseId, checked });
+                                  }}
+                                />
+                              </div>
+                              <div class="order-identity-facts">
                                 <AdminResourceName text={orderReference(item.orderName, item.orderId, t)}>
                                   {({ textRef, interestFor, tooltip }) => (
                                     <>
@@ -678,15 +689,25 @@ function OrdersOverview({
                                     </>
                                   )}
                                 </AdminResourceName>
-                                {item.isTest === true && <s-badge>{t('orders:badges.test')}</s-badge>}
-                                {item.cancelledAt && <s-badge>{t('orders:badges.cancelled')}</s-badge>}
-                                {needsReview(item) && (
-                                  <s-badge tone="warning" data-order-review>
-                                    {t('orders:badges.needsReview')}
-                                  </s-badge>
+                                {item.isTest === true && (
+                                  <div class="order-label">
+                                    <s-badge>{t('orders:badges.test')}</s-badge>
+                                  </div>
                                 )}
-                              </s-stack>
-                            </s-grid>
+                                {item.cancelledAt && (
+                                  <div class="order-label">
+                                    <s-badge>{t('orders:badges.cancelled')}</s-badge>
+                                  </div>
+                                )}
+                                {needsReview(item) && (
+                                  <div class="order-label">
+                                    <s-badge tone="warning" data-order-review>
+                                      {t('orders:badges.needsReview')}
+                                    </s-badge>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
                           </div>
                         </ResourceTableCell>
                         {visibleColumns.map((key) => {
@@ -711,22 +732,24 @@ function OrdersOverview({
                           if (key === 'total')
                             return (
                               <ResourceTableCell column={key} key={key} format="currency">
-                                {localizedPurchaseMoney(item.originalTotalMinor, item.exponent, item.currency, locale)}
+                                {localizedPurchaseMoney(
+                                  item.currentTotalMinor ?? item.originalTotalMinor,
+                                  item.exponent,
+                                  item.currency,
+                                  locale,
+                                )}
                               </ResourceTableCell>
                             );
                           if (key === 'payment')
                             return (
                               <ResourceTableCell column={key} key={key}>
-                                <s-badge
-                                  icon={
-                                    ['PAID', 'REFUNDED', 'VOIDED'].includes(item.financialStatus)
-                                      ? 'enabled'
-                                      : 'incomplete'
-                                  }
-                                  tone={item.financialStatus === 'PENDING' ? 'caution' : 'neutral'}
-                                >
-                                  {paymentStatusLabel(item.financialStatus, t)}
-                                </s-badge>
+                                <PaymentStatusBadge status={item.financialStatus} />
+                              </ResourceTableCell>
+                            );
+                          if (key === 'fulfillment')
+                            return (
+                              <ResourceTableCell column={key} key={key}>
+                                {item.fulfillmentStatus && <FulfillmentStatusBadge status={item.fulfillmentStatus} />}
                               </ResourceTableCell>
                             );
                           if (key === 'artwork')

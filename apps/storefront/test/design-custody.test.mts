@@ -275,6 +275,11 @@ function draftServer(owner: { session: string }) {
   };
 }
 const LATEST = 'insignia:selected-design-latest:v1:/apps/insignia:11';
+/** Hashing takes real time: waits until this many requests were sent, then a moment for one too many. */
+async function requests(sent: unknown[], count: number) {
+  for (let turn = 0; sent.length < count && turn < 200; turn++) await new Promise((resolve) => setTimeout(resolve, 20));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+}
 
 test('the latest unfinished new design is kept per product and buyer session in shared storage (#347)', async () => {
   const tab = memoryStorage();
@@ -473,6 +478,126 @@ test('an autosave of what the server already holds writes nothing, not even a dr
   // A changed design is unfinished again.
   await custody.save(id, { ...group, variants: [] }, undefined, undefined, { onlyChanges: true });
   assert.equal(JSON.parse(shared.data.get(LATEST) ?? 'null').id, id);
+});
+
+test('a design is findable before its save is answered, and tab storage that is full never stops the save', async () => {
+  for (const full of [false, true]) {
+    const shared = memoryStorage();
+    const sent: string[] = [];
+    const custody = createSelectedDesignCustody({
+      namespace: '/apps/insignia',
+      storage: full
+        ? {
+            getItem: () => null,
+            setItem() {
+              throw new DOMException('full', 'QuotaExceededError');
+            },
+          }
+        : memoryStorage(),
+      shared,
+      session: () => 'session-1',
+      api: {
+        private(path) {
+          sent.push(path);
+          return new Promise(() => {});
+        },
+      },
+    });
+    void custody.save(id, group, undefined);
+    await requests(sent, 1);
+    assert.deepEqual(sent, [`designs/${id}`], full ? 'full' : 'room');
+    assert.equal(custody.hasLatest('11'), true);
+  }
+});
+
+test('a save that fails hides no other design and keeps the quantities the draft is based on', async () => {
+  const at = (quantity: number): DesiredGroup => ({ ...group, variants: [{ variantId: '101', quantity }] });
+  const other = '22222222-2222-4222-8222-222222222222';
+  const third = '33333333-3333-4333-8333-333333333333';
+  const server = new Map<string, { id: string; version: number; value: unknown }>();
+  let fails = false;
+  let answers = true;
+  const tab = memoryStorage();
+  const shared = memoryStorage();
+  const open = (storage = memoryStorage()) =>
+    createSelectedDesignCustody({
+      namespace: '/apps/insignia',
+      storage,
+      shared,
+      session: () => 'session-1',
+      api: {
+        async private<T>(path: string, body: Record<string, unknown>): Promise<T> {
+          const draft = path.split('/')[1] ?? '';
+          const saved = server.get(draft);
+          if (path.endsWith('/restore')) {
+            if (!saved) throw Object.assign(new Error('missing'), { status: 404 });
+            return { ...saved, expiresAt: '2027-01-01T00:00:00Z', compatibility: 'current', retained: null } as T;
+          }
+          if (fails) throw new Error('offline');
+          const next = { id: draft, version: Number(body.expectedVersion) + 1, value: body.group };
+          server.set(draft, next);
+          return answers ? (next as T) : new Promise<T>(() => {});
+        },
+      },
+    });
+  await open().save(id, at(1), undefined);
+  fails = true;
+  await assert.rejects(open().save(other, at(2), undefined));
+  assert.equal((await open().latest('11'))?.id, id, 'the saved design is still offered');
+
+  // A cart line's first save failed. After a reload the next draft must be findable, also before its answer.
+  const line = memoryStorage();
+  await assert.rejects(open(line).save(other, at(2), at(1)));
+  const reloaded = open(line);
+  assert.equal(await reloaded.restore(at(1)), null);
+  fails = false;
+  answers = false;
+  void reloaded.save(third, at(2), at(1));
+  while (!server.has(third)) await new Promise((resolve) => setTimeout(resolve, 5));
+  answers = true;
+  assert.equal((await open(line).restore(at(1)))?.id, third, 'the draft the server has is found');
+
+  await open(tab).save(id, at(4), at(2));
+  const reopened = open(tab);
+  assert.equal((await reopened.restore(at(3)))?.cartQuantitiesChanged, true);
+  fails = true;
+  await assert.rejects(reopened.save(id, at(5), at(3)));
+  const restored = await open(tab).restore(at(3));
+  assert.equal(restored?.cartQuantitiesChanged, true, 'the cart changed since the draft was saved');
+});
+
+test('a save sent beside an unanswered one follows its version, and the next follows both', async () => {
+  const versions: unknown[] = [];
+  const answers: (() => void)[] = [];
+  const custody = createSelectedDesignCustody({
+    namespace: '/apps/insignia',
+    storage: memoryStorage(),
+    api: {
+      private<T>(_path: string, body: Record<string, unknown>) {
+        versions.push(body.expectedVersion);
+        const value = { id, version: Number(body.expectedVersion) + 1, value: body.group } as T;
+        return new Promise<T>((resolve) => void answers.push(() => resolve(value)));
+      },
+    },
+  });
+  const at = (quantity: number): DesiredGroup => ({ ...group, variants: [{ variantId: '101', quantity }] });
+  const first = custody.save(id, at(1), undefined);
+  await requests(versions, 1);
+  const second = custody.save(id, at(2), undefined);
+  const third = custody.save(id, at(3), undefined);
+  await requests(versions, 1);
+  assert.deepEqual(versions, [0], 'saves wait for each other');
+  custody.flush();
+  await requests(versions, 2);
+  assert.deepEqual(versions, [0, 1], 'only the newest is sent');
+  // The answers may arrive the other way round.
+  answers[1]?.();
+  await third;
+  answers[0]?.();
+  await Promise.all([first, second]);
+  void custody.save(id, at(4), undefined);
+  await requests(versions, 3);
+  assert.deepEqual(versions, [0, 1, 2]);
 });
 
 test('a queued save cancelled before it is sent leaves the next save at the acknowledged version (#366)', async () => {

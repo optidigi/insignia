@@ -152,6 +152,7 @@ export function buildPublishedDesigner(
             maximumHeight: placement.rect.height * step.heightFraction * 100,
           };
         }),
+        sizeIds: placement.sizes.map((size) => stepIdentity(placement.id, size.id)),
         dimensions: measured ? printAreasMm.map((area) => area.width / 10) : widths,
         ...(measured ? { printAreasMm } : {}),
         sizeLabels: placement.sizes.map((size) => size.name),
@@ -354,49 +355,68 @@ export function buildPublishedDesigner(
     };
   }
   function restore(group: BuyerDesiredGroup, designId: string): Design {
-    if (
-      group.productId !== source.productId ||
-      group.design.options.length !== source.options.length ||
-      new Set(group.design.options.map((option) => option.optionId)).size !== group.design.options.length
-    )
-      throw new Error('Unsupported restored production options');
-    const restoredOptions = group.design.options.map((choice) => {
-      const option = source.options.find((option) => option.id === choice.optionId);
-      if (!option || !option.values.some((value) => value.id === choice.valueId))
-        throw new Error('A saved production choice is no longer available');
-      return { optionId: designerAlias(choice.optionId), valueId: designerAlias(choice.valueId) };
-    });
-    const prints = group.design.placements.map((selection) => {
+    const { design, complete } = fit(group, designId);
+    if (!complete) throw new Error('A saved choice is no longer available');
+    return design;
+  }
+  /** What the product still offers of a saved design. `complete`: that is all of it. */
+  function fit(group: BuyerDesiredGroup, designId: string): { design: Design; complete: boolean } {
+    if (group.productId !== source.productId) throw new Error('A design of another product');
+    const restoredOptions = group.design.options.flatMap((choice) =>
+      source.options.some(
+        ({ id, values }) => id === choice.optionId && values.some((value) => value.id === choice.valueId),
+      )
+        ? [{ optionId: designerAlias(choice.optionId), valueId: designerAlias(choice.valueId) }]
+        : [],
+    );
+    let moved = false;
+    const prints = group.design.placements.flatMap((selection) => {
       const entry = [...placements.entries()].find(([, placement]) => placement.placementId === selection.placementId);
       const method = [...methods.entries()].find(([, methodId]) => methodId === selection.methodId);
       const size = entry?.[1].sizeIds.indexOf(selection.stepId) ?? -1;
-      if (!entry || !method || size < 0) throw new Error('A saved production choice is no longer available');
+      const position = config.positions.find(({ id }) => id === entry?.[0]);
+      if (
+        !entry ||
+        !method ||
+        typeof position?.methodSizePrices?.[method[0]]?.[size] !== 'number' ||
+        (selection.artwork.kind === 'deferred' && !position.artworkLater)
+      )
+        return [];
+      // A place the shopper chose, on a side where artwork can't be moved anymore.
+      const placed = position.movementArea ? selection.position : undefined;
+      if (selection.position && !placed) moved = true;
       return {
         id: entry[0],
         method: method[0],
         size,
         artworkId: selection.artwork.kind === 'deferred' ? 'later' : selection.artwork.revisionId,
         ...(selection.artwork.kind === 'deferred' ? { deferredIntentId: selection.artwork.intentId } : {}),
-        ...(selection.position
-          ? { position: { x: selection.position.xMicros / 10000, y: selection.position.yMicros / 10000 } }
-          : {}),
+        ...(placed ? { position: { x: placed.xMicros / 10000, y: placed.yMicros / 10000 } } : {}),
       };
     });
     const quantities: Record<string, number> = {};
-    for (const variant of group.variants) {
+    const variants = group.variants.filter((variant) => {
       const cell = config.variantMatrix?.find((cell) => cell.variantId === variant.variantId);
-      if (!cell) throw new Error('A saved Shopify variant is no longer available');
-      quantities[`${cell.rowId}:${cell.columnId}`] = variant.quantity;
-    }
+      if (cell) quantities[`${cell.rowId}:${cell.columnId}`] = variant.quantity;
+      return !!cell;
+    });
     return {
-      id: designId,
-      prints,
-      quantities,
-      variants: group.variants.map((variant) => ({ ...variant })),
-      ...(restoredOptions.length ? { options: restoredOptions } : {}),
+      design: {
+        id: designId,
+        prints,
+        quantities,
+        variants: variants.map((variant) => ({ ...variant })),
+        ...(restoredOptions.length ? { options: restoredOptions } : {}),
+      },
+      complete:
+        !moved &&
+        prints.length === group.design.placements.length &&
+        variants.length === group.variants.length &&
+        restoredOptions.length === group.design.options.length &&
+        new Set(restoredOptions.map(({ optionId }) => optionId)).size === source.options.length,
     };
   }
-  return { config, desired, draft, restore, placements, methods };
+  return { config, desired, draft, restore, fit, placements, methods };
 }
 
 export function designerMethod(method: SelectedProductSetup['product']['methods'][number]) {

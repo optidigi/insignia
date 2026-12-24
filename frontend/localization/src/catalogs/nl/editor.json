@@ -75,7 +75,6 @@
     "addSize": "Decoratieformaat toevoegen",
     "decorationMethods": "Decoratiemethoden",
     "noDecorationMethodsSelectedChooseAMethodFromYourLibraryToOfferThisPlacement": "Geen decoratiemethoden geselecteerd. Kies een methode uit je bibliotheek om deze decoratieplek aan te bieden.",
-    "chooseAMethodBeforeOfferingThisPlacement": "Kies een methode voordat je deze decoratieplek aanbiedt.",
     "customerOptions": "Keuzes voor klanten",
     "allowOrdersWithoutArtwork": "Bestellen zonder ontwerp toestaan",
     "removePlacement": "Decoratieplek verwijderen",
@@ -102,7 +101,7 @@
     "moreActionsFor": "Meer acties voor {{itemName}}",
     "actionsForItem": "Acties voor {{itemName}}",
     "reorderNamedItem": "Volgorde van {{itemName}} wijzigen",
-    "estimatedSize": "Geschat formaat ≈ {{width}} × {{height}} cm",
+    "estimatedSize": "Geschat formaat ≈ {{size}} cm",
     "imageMeasured": "Afbeelding gemeten",
     "measurementExplanation": "Je hebt de afstand van A tot B op de afbeelding {{imageName}} ingesteld op {{distance}} cm.",
     "selectedImage": "geselecteerd",
@@ -138,6 +137,23 @@
       "reviewPlacement": "Decoratieplek controleren",
       "reviewView": "Aanzicht controleren",
       "reviewSetup": "Configuratie controleren"
+    },
+    "outlineProblems": {
+      "imageMissing": "Afbeelding ontbreekt",
+      "methodDeleted": "Methode verwijderd",
+      "methodUnavailable": "Methode niet beschikbaar",
+      "movementAreaDoesNotFit": "Bewegingsgebied past niet",
+      "alignmentNotChecked": "Uitlijning niet gecontroleerd",
+      "photosMissing_one": "{{formattedCount}} foto ontbreekt",
+      "photosMissing_other": "{{formattedCount}} foto's ontbreken",
+      "photosToCheck_one": "{{formattedCount}} foto controleren",
+      "photosToCheck_other": "{{formattedCount}} foto's controleren",
+      "photosToAdd_one": "{{formattedCount}} foto toevoegen",
+      "photosToAdd_other": "{{formattedCount}} foto's toevoegen",
+      "placementsBroken_one": "Probleem in {{formattedCount}} plek",
+      "placementsBroken_other": "Probleem in {{formattedCount}} plekken",
+      "placementsToFinish_one": "{{formattedCount}} plek afmaken",
+      "placementsToFinish_other": "{{formattedCount}} plekken afmaken"
     },
     "unnamedView": "Naamloos aanzicht",
     "unnamedPlacement": "Naamloze decoratieplek",
@@ -218,7 +234,8 @@
     "viewAccessibilityName": "Aanzicht {{viewName}}",
     "collapseView": "Aanzicht {{viewName}} samenvouwen",
     "expandView": "Aanzicht {{viewName}} uitvouwen",
-    "approximateDimensions": "≈ {{width}} × {{height}} cm",
+    "approximateDimensions": "≈ {{size}} cm",
+    "realSize": "{{size}} cm",
     "estimatedFullArtworkArea": "Geschat volledig ontwerpgebied: {{dimensions}}",
     "showAllPlacementsInView": "Alle decoratieplekken in aanzicht {{viewName}} weergeven",
     "sampleArtwork": "Voorbeeldontwerp",
@@ -340,6 +357,7 @@
     "realPublishNoCompanyBuyers": "Klanten die voor een bedrijf kopen (Shopify B2B) kunnen het nog niet personaliseren of kopen.",
     "realReplacePublishedQuestion": "De live configuratie vervangen door deze? Zodra de nieuwe live staat, kunnen klanten dit product ermee aanpassen. Latere wijzigingen blijven een concept totdat je ze publiceert.",
     "realSaveFailed": "Je wijzigingen konden niet worden bevestigd. Probeer het oorspronkelijke verzoek opnieuw voordat je andere wijzigingen opslaat.",
+    "realSaveUnsettled": "Je wijzigingen konden niet worden opgeslagen. Ze staan nog op deze pagina. Controleer je verbinding en sla ze opnieuw op.",
     "realSaveFailedNothingToRetry": "Je wijzigingen konden niet worden bevestigd en er is niets om opnieuw te proberen. Als je het huidige concept opnieuw laadt, zie je de opgeslagen versie en worden niet-opgeslagen wijzigingen op deze pagina verwijderd.",
     "realDraftConflict": "Dit concept is ergens anders opgeslagen, bijvoorbeeld in een ander tabblad. Je wijzigingen op deze pagina zijn niet opgeslagen. Als je het huidige concept opnieuw laadt, zie je de opgeslagen versie en worden je wijzigingen verwijderd.",
     "realPublished": "Gepubliceerd",
@@ -367,10 +385,8 @@
     "takeOff": {
       "action": "Personalisatie uitschakelen",
       "heading": "Personalisatie uitschakelen?",
-      "effect": "Klanten kunnen dit product daarna gewoon kopen, zonder personalisatie.",
+      "effect": "Klanten kunnen dit product daarna zonder personalisatie kopen. Gepersonaliseerde artikelen in winkelwagens kunnen niet meer worden besteld. Je configuratie blijft bewaard.",
       "setupKept": "Je configuratie blijft bewaard, dus je kunt die altijd opnieuw publiceren.",
-      "carts": "Gepersonaliseerde artikelen die al in een winkelwagen zitten, kunnen nog maximaal twee dagen worden besteld. Bestellingen en hun ontwerpen blijven zoals ze zijn.",
-      "freeProduct": "Dit product blijft je product voor Free totdat je een ander product kiest.",
       "progress": "Personalisatie wordt uitgeschakeld. Dit kan een minuut of twee duren; deze pagina wordt bijgewerkt zodra het klaar is.",
       "done": "Personalisatie is uitgeschakeld. Klanten kunnen dit product gewoon kopen.",
       "failed": "We konden niet bevestigen dat de personalisatie is uitgeschakeld. Probeer het opnieuw.",
@@ -404,16 +420,6 @@
       "giftCard": "Shopify ondersteunt geen personalisatie van cadeaubonnen, dus je kunt dit product niet instellen of publiceren.",
       "planFeatureRequired": "Je Insignia-abonnement bevat niet alles wat deze configuratie gebruikt. Controleer je abonnement bij Facturering en publiceer daarna opnieuw.",
       "logoLaterPlanRequired": "Bestellen zonder ontwerp vereist Insignia Pro. Zet ‘Bestellen zonder ontwerp toestaan’ uit voor dit product of stap bij Facturering over op Insignia Pro en publiceer daarna opnieuw.",
-      "freeProductTaken": "Met Free kan één product personalisatie hebben, en dat is nu “{{productName}}”. Kies dit product voor Free of upgrade bij Facturering om het te publiceren.",
-      "freeProductTakenUnnamed": "Met Free kan één product personalisatie hebben, en dat is nu een ander product. Kies dit product voor Free of upgrade bij Facturering om het te publiceren.",
-      "freeProductNoneChosen": "Met Free kan één product personalisatie hebben, en dat heb je nog niet gekozen. Kies dit product voor Free of upgrade bij Facturering om het te publiceren.",
-      "chooseFreeProduct": "Dit product voor Free kiezen",
-      "chooseFreeProductConsequence": "Staat de personalisatie van “{{productName}}” nog aan? Dan kunnen klanten het niet kopen, totdat je het opnieuw voor Free kiest of je abonnement upgradet.",
-      "chooseFreeProductConsequenceUnnamed": "Staat de personalisatie van het product dat nu voor Free is gekozen nog aan? Dan kunnen klanten het niet kopen, totdat je het opnieuw kiest of je abonnement upgradet.",
-      "freeProductChanged": "Intussen is een ander product voor Free gekozen, dus er is niets gewijzigd. Controleer de huidige keuze en probeer het opnieuw.",
-      "freeProductChosen": "Dit product is nu je product voor Free. Je kunt het publiceren.",
-      "freeProductNotChosen": "Dit product is niet je product voor Free, dus klanten kunnen het niet kopen. Kies het voor Free of upgrade je abonnement om het te verkopen.",
-      "freeProductChosenLive": "Dit product is nu je product voor Free. Klanten kunnen het personaliseren.",
       "publicationUnavailable": "Publiceren is op dit moment niet mogelijk voor deze winkel, dus er is niets gepubliceerd. Probeer het over een paar minuten opnieuw. Blijft dit gebeuren, neem dan contact op met support.",
       "storePreparing": "Je winkel wordt nog klaargemaakt voor personalisatie, dus er is niets gepubliceerd. Dit duurt tot 30 minuten. Publiceer daarna opnieuw.",
       "storePreparingAt_one": "Je winkel wordt nog klaargemaakt voor personalisatie, dus er is niets gepubliceerd. Je kunt vanaf {{time}} opnieuw publiceren.",
@@ -597,7 +603,7 @@
       "ready": "Productafbeelding geladen.",
       "missing-image": "Productafbeelding niet beschikbaar.",
       "missing-geometry": "Geometrie van decoratieplek niet beschikbaar.",
-      "image-error": "De productafbeelding kon niet worden geladen. Controleer de afbeeldings-URL en probeer het opnieuw.",
+      "image-error": "Afbeelding niet geladen. Wijzig de afbeelding of laad de pagina opnieuw.",
       "preview-error": "Canvasvoorbeeld niet beschikbaar. Controleer de productafbeelding en laad het voorbeeld opnieuw."
     },
     "drawFeedback": {
@@ -819,14 +825,9 @@
     "sizeFallback": "formaat"
   },
   "placementSetupCopyDialog": {
-    "someProductsCanTReceiveThisSetup": "Sommige producten kunnen deze configuratie niet overnemen",
-    "remove": "Verwijderen",
     "loadingProducts": "Producten laden",
     "productsCouldNotBeLoaded": "Producten konden niet worden geladen",
     "tryAgain": "Opnieuw proberen",
-    "previousProducts": "Vorige producten",
-    "nextProducts": "Volgende producten",
-    "existingSetupsAreProtected": "Bestaande configuraties blijven behouden.",
     "previousCopyResults": "Vorige kopieerresultaten",
     "chooseAtLeastOneDestinationProduct": "Kies ten minste één bestemmingsproduct.",
     "theSourceSetupCouldNotBeVerifiedReopenThisCopyTaskToTryAgain": "De bronconfiguratie kon niet worden gecontroleerd. Open deze kopieertaak opnieuw om het nog eens te proberen.",
@@ -846,35 +847,17 @@
       "checkSourceSetup": "Bronconfiguratie controleren",
       "addViewFirst": "Voeg eerst een aanzicht toe"
     },
-    "search": {
-      "destinationProducts": "Bestemmingsproducten zoeken",
-      "productsPlaceholder": "Producten zoeken"
-    },
     "selection": {
-      "targetProducts": "Doelproducten",
-      "removeFromSelection": "{{productName}} uit selectie verwijderen",
-      "showAll": "Alles weergeven",
-      "destinationCount_one": "Naar · {{formattedCount}} product geselecteerd",
-      "destinationCount_other": "Naar · {{formattedCount}} producten geselecteerd",
-      "showSelected_one": "Geselecteerde weergeven ({{formattedCount}})",
-      "showSelected_other": "Geselecteerde weergeven ({{formattedCount}})"
+      "chooseProducts": "Producten kiezen",
+      "changeProducts": "Producten wijzigen",
+      "pickerFailed": "De productlijst van Shopify kon niet worden geopend. Probeer het opnieuw of laad de pagina opnieuw."
     },
     "status": {
       "copied": "Gekopieerd",
       "failed": "Mislukt",
       "blocked": "Geblokkeerd",
       "alreadyConfigured": "Al geconfigureerd",
-      "unavailable": "Niet beschikbaar",
-      "setupExists": "Configuratie bestaat al",
-      "couldNotVerify": "Kon niet worden gecontroleerd"
-    },
-    "empty": {
-      "noMatchesFound": "Geen overeenkomsten gevonden",
-      "noProductsSelected": "Geen producten geselecteerd",
-      "noOtherProducts": "Geen andere producten",
-      "tryAnotherSearch": "Probeer een andere zoekopdracht.",
-      "showAllProducts": "Geef alle producten weer om bestemmingen te kiezen.",
-      "addProductFirst": "Voeg eerst een product toe aan je catalogus."
+      "unavailable": "Niet beschikbaar"
     },
     "counts": {
       "product_one": "{{formattedCount}} product",
@@ -885,30 +868,24 @@
       "view_other": "{{formattedCount}} aanzichten",
       "placement_one": "{{formattedCount}} decoratieplek",
       "placement_other": "{{formattedCount}} decoratieplekken",
-      "sourceSummary": "{{viewSummary}} · {{placementSummary}}",
-      "pagination": "{{start}}–{{end}} van {{total}}"
+      "sourceSummary": "{{viewSummary}} · {{placementSummary}}"
     },
     "source": {
-      "unavailableProduct": "Niet-beschikbaar product",
       "reportTitle": "Van · {{sourceTitle}}"
     },
     "results": {
       "copiedTo_one": "Configuratie gekopieerd naar {{formattedCount}} product.",
       "copiedTo_other": "Configuratie gekopieerd naar {{formattedCount}} producten.",
       "copiedMessage": "Concept gekopieerd. Kies doelafbeeldingen en controleer de uitlijning.",
-      "sameProduct": "Het bronproduct is ook als doel geselecteerd.",
-      "productUnavailable": "Product niet beschikbaar in deze catalogus.",
+      "sameProduct": "Je kopieert vanuit dit product.",
       "targetAlreadyConfigured": "Dit product heeft al een configuratie.",
       "targetStateCouldNotBeChecked": "De opgeslagen configuratie kon niet worden gecontroleerd.",
-      "noTargetsCopied": "Er zijn geen configuraties naar de geselecteerde producten gekopieerd, omdat een ander geselecteerd product aandacht nodig heeft.",
-      "retryAfterReview": "Niet gekopieerd. Probeer dit product opnieuw nadat je de andere resultaten hebt gecontroleerd.",
       "draftStorageFailed": "De browseropslag kon dit concept niet bewaren. Het doel is ongewijzigd gebleven.",
       "unexpectedCopyFailure": "Het concept kon niet worden gekopieerd. Controleer de browseropslag en probeer het opnieuw."
     },
     "errors": {
       "invalidSourceValues": "Corrigeer de ongeldige waarden in deze configuratie voordat je deze kopieert.",
       "sourceNeedsView": "Voeg ten minste één aanzicht toe voordat je de configuratie kopieert.",
-      "reviewTargetList": "Controleer de doellijst. Er zijn geen concepten gekopieerd.",
       "copyFailureFallback": "De configuratie kon niet worden gekopieerd.",
       "copyReason_sameProduct": "Het bronproduct is ook als doel geselecteerd.",
       "copyReason_targetHasViews": "Dit product heeft al een configuratie.",
@@ -921,10 +898,17 @@
       "copyReason_idCollision": "De configuratie kon geen unieke ID’s krijgen."
     },
     "actions": {
-      "back": "Terug",
       "copyTo_one": "Naar {{formattedCount}} product kopiëren",
       "copyTo_other": "Naar {{formattedCount}} producten kopiëren",
       "reviewCopiedSetup": "Configuratie voor {{productName}} controleren"
+    },
+    "skipped": {
+      "heading_one": "{{formattedCount}} product wordt overgeslagen",
+      "heading_other": "{{formattedCount}} producten worden overgeslagen",
+      "unchecked_one": "{{formattedCount}} product kon niet worden gecontroleerd en krijgt geen kopie",
+      "unchecked_other": "{{formattedCount}} producten konden niet worden gecontroleerd en krijgen geen kopie",
+      "show": "Producten tonen",
+      "nothingToCopyTo": "Geen van de gekozen producten kan een kopie krijgen."
     }
   },
   "placementSetupCopyReview": {

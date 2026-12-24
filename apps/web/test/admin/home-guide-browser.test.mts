@@ -9,10 +9,27 @@ import { browserFixture, preferences, routePolaris } from './support/selected-br
 
 /** Built Home and storefront-setup pages against synthetic Shopify theme and store reads. */
 
-type Embed = 'active' | 'available' | 'unreadable' | 'rejected';
+type Embed = 'active' | 'available' | 'off' | 'manual-block' | 'unreadable' | 'rejected';
 type GuideStep = 'product' | 'storefront' | 'test';
 
+const embedOff = { handle: 'cart-repair', target: 'body', status: 'available', activations: [] };
+const manualBlock = { handle: 'customize', target: 'section', status: 'available', activations: [] };
 const embedRead = {
+  /** The embed and the manual block are both surely off; `available` says nothing about the block. */
+  off: [{ type: 'theme_app_extension', activations: [embedOff, manualBlock] }],
+  'manual-block': [
+    {
+      type: 'theme_app_extension',
+      activations: [
+        embedOff,
+        {
+          ...manualBlock,
+          status: 'active',
+          activations: [{ target: 'template--1/main/block', themeId: 'gid://shopify/OnlineStoreTheme/123' }],
+        },
+      ],
+    },
+  ],
   active: [
     {
       type: 'theme_app_extension',
@@ -86,29 +103,46 @@ const statistics = {
   series: [],
 };
 
+type PickerDouble = {
+  pickerCalls: unknown[];
+  answerPicker(selection?: { id: string }[] | 'fails'): void;
+};
+const answerPicker = (page: Page, selection?: { id: string }[] | 'fails') =>
+  page.evaluate((value) => (window as unknown as PickerDouble).answerPicker(value), selection);
+const pickerCalls = (page: Page) => page.evaluate(() => (window as unknown as PickerDouble).pickerCalls);
+
 async function openMerchantPage(
   t: Parameters<typeof browserFixture>[0],
   path: string,
   scenario: {
     embed: Embed;
     product?: 'not_configured' | 'draft' | 'published';
+    /** How long ago the store's first product went live. */
+    liveForHours?: number;
     /** The database-only setup-status read is unavailable. */
     setupStatusFails?: boolean;
     /** The setup-status read never answers. */
     setupStatusHangs?: boolean;
     /** The product list answers 503, or never; `catalog-fails` is a 503 for the store's whole catalog only. */
     products?: 'fail' | 'hang' | 'catalog-fails';
+    /** The store's catalog is empty. */
+    noProducts?: true;
+    /** App Bridge has a resource picker: a test double that records its calls and waits for `answerPicker`. */
+    picker?: true;
+    /** The merchant put the setup guide away earlier. */
+    guideDismissed?: true;
     /** Receives the body of every saved guidance command. */
     saves?: unknown[];
     acknowledged?: GuideStep[];
-    orders?: 'none' | 'test-only';
+    orders?: 'none' | 'test-only' | 'fail';
     lookingForOrders?: true;
     locale?: string;
     /** The staff member's regional format, and whether App Bridge has it at once or after `answerRegional`. */
     regional?: { locale: string; arrives: 'early' | 'late' };
     viewport?: { width: number; height: number };
-    /** Every admin read answers 403 "Read permission required", as for a fresh install without product access. */
-    readDenied?: boolean;
+    /** Every admin read answers 403 "Read permission required", as for a fresh install without product access;
+     * `products` leaves orders readable, as for staff with order access only. */
+    readDenied?: boolean | 'products';
     /** The first N preference reads answer 503, as while a fresh install's offline token is still being set up. */
     preferencesUnavailable?: number;
     /** The billing read's answer; `fail` is a 503. Defaults to an allowed plan. */
@@ -131,10 +165,12 @@ async function openMerchantPage(
   page.on('pageerror', (error) => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, [], 'Merchant page must not throw unhandled browser errors'));
   await page.addInitScript(
-    ({ read, locale, regional }) => {
+    ({ read, locale, regional, picker }) => {
       // Record top-level navigations instead of leaving the synthetic admin.
       const opened: [string, string][] = [];
       Object.assign(window, { openedForTest: opened });
+      const host = window as unknown as PickerDouble;
+      host.pickerCalls = [];
       window.open = (url, target) => {
         opened.push([String(url), String(target)]);
         return null;
@@ -157,6 +193,17 @@ async function openMerchantPage(
             }
           : {}),
         idToken: async () => 'synthetic-home-guide',
+        ...(picker
+          ? {
+              resourcePicker: (options: unknown) => {
+                host.pickerCalls.push(options);
+                return new Promise((resolve, reject) => {
+                  host.answerPicker = (selection) =>
+                    selection === 'fails' ? reject(new Error('No picker')) : resolve(selection);
+                });
+              },
+            }
+          : {}),
         app: {
           extensions: async () => {
             if (read === 'reject') throw new Error('Synthetic App Bridge failure');
@@ -165,7 +212,7 @@ async function openMerchantPage(
         },
       };
     },
-    { read: embedRead[scenario.embed], locale: scenario.locale, regional: scenario.regional },
+    { read: embedRead[scenario.embed], locale: scenario.locale, regional: scenario.regional, picker: scenario.picker },
   );
   await page.route('**/*', (route) =>
     new URL(route.request().url()).origin === server.base ? route.continue() : route.abort('blockedbyclient'),
@@ -174,7 +221,7 @@ async function openMerchantPage(
   await routePolaris(page, source);
   await page.route('https://cdn.shopify.com/shopifycloud/app-bridge.js', (route) => route.fulfill({ body: '' }));
   await page.route('https://cdn.shopify.com/static/fonts/**', (route) => route.fulfill({ body: '' }));
-  let guidance = { dismissed: false, completedSteps: scenario.acknowledged ?? [] };
+  let guidance = { dismissed: scenario.guideDismissed ?? false, completedSteps: scenario.acknowledged ?? [] };
   let guidanceVersion = 0;
   let unavailable = scenario.preferencesUnavailable ?? 0;
   await page.route('**/api/admin/preferences', (route) => {
@@ -203,8 +250,9 @@ async function openMerchantPage(
     const drafts = new URL(route.request().url()).searchParams.get('configuration') === 'draft';
     if (!drafts && scenario.products === 'catalog-fails')
       return route.fulfill({ status: 503, json: { error: 'Products unavailable' } });
+    const listed = !scenario.noProducts && (!drafts || state === 'draft');
     return route.fulfill({
-      json: { products: !drafts || state === 'draft' ? [product(state)] : [], nextCursor: null },
+      json: { products: listed ? [product(state)] : [], nextCursor: null },
     });
   });
   // Publication comes from Insignia's database, not from paging the Shopify catalog.
@@ -216,6 +264,9 @@ async function openMerchantPage(
         : route.fulfill({
             json: {
               hasPublishedProduct: scenario.product === 'published',
+              ...(scenario.liveForHours === undefined
+                ? {}
+                : { firstPublishedAt: new Date(Date.now() - scenario.liveForHours * 3_600_000).toISOString() }),
               ...(scenario.storePreparingUntil ? { storePreparingUntil: scenario.storePreparingUntil } : {}),
               ...(scenario.storePreparedUntil && route.request().postDataJSON()?.action === 'prepare'
                 ? { storePreparingUntil: scenario.storePreparedUntil }
@@ -230,16 +281,18 @@ async function openMerchantPage(
   );
   await page.route(/\/api\/purchases\/v1\/statistics$/, (route) => route.fulfill({ json: statistics }));
   await page.route(/\/api\/purchases\/v1\?/, (route) =>
-    route.fulfill({
-      json: {
-        ...ordersPage(scenario.orders === 'test-only' ? [testOrder] : []),
-        ...(scenario.lookingForOrders && { lookingForOrders: true }),
-      },
-    }),
+    scenario.orders === 'fail'
+      ? route.fulfill({ status: 503, json: { error: { code: 'UNAVAILABLE' } } })
+      : route.fulfill({
+          json: {
+            ...ordersPage(scenario.orders === 'test-only' ? [testOrder] : []),
+            ...(scenario.lookingForOrders && { lookingForOrders: true }),
+          },
+        }),
   );
   // Registered last, so it answers before every route above.
   if (scenario.readDenied)
-    await page.route(/\/api\/(admin|purchases)\//, (route) =>
+    await page.route(scenario.readDenied === 'products' ? /\/api\/admin\// : /\/api\/(admin|purchases)\//, (route) =>
       route.fulfill({ status: 403, json: { error: 'Read permission required' } }),
     );
   const url = `${server.base}${path}${scenario.locale ? `?locale=${scenario.locale}` : ''}`;
@@ -642,6 +695,28 @@ test('without product access Home explains the missing permission instead of ask
   assert.match((await action.getAttribute('href')) ?? '', /\/admin\/settings\/permissions$/);
 });
 
+test('staff with order access only find their orders on Home, beside the notice about product setup', {
+  timeout: 30000,
+}, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'active',
+    readDenied: 'products',
+    orders: 'test-only',
+  });
+  await page.getByText('Your account doesn’t have access to product setup.', { exact: true }).waitFor();
+  assert.equal(await page.locator('[href="/admin/orders"]').filter({ hasText: 'View all orders' }).count(), 1);
+  assert.equal(await page.getByRole('heading', { name: 'Insignia needs access to your products' }).count(), 0);
+});
+
+test('staff with order access only can try again when their orders do not load on Home', {
+  timeout: 30000,
+}, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', { embed: 'active', readDenied: 'products', orders: 'fail' });
+  await page.getByText('Orders couldn’t be loaded', { exact: true }).waitFor();
+  assert.equal(await page.locator('s-button').filter({ hasText: 'Retry' }).count(), 1);
+  assert.equal(await page.getByRole('heading', { name: 'Insignia needs access to your products' }).count(), 0);
+});
+
 test('right after install a briefly unavailable preferences read is retried before Home gives up', {
   timeout: 30000,
 }, async (t) => {
@@ -729,14 +804,13 @@ test('Home says when the current plan ends, what stops then, and links to choosi
       ...billingView('active', true),
       currentCycle: { startTime: '2026-12-22T00:00:00Z', endTime: '2027-01-21T00:00:00Z' },
       scheduledCancellation: true,
+      timeZone: 'America/Los_Angeles',
     },
   });
-  const notice = page.locator('s-banner[heading="Your plan ends on Jan 21, 2027"]');
+  // The day is the store's own, not UTC.
+  const notice = page.locator('s-banner[heading="Your plan ends on Jan 20, 2027"]');
   await notice
-    .getByText(
-      'When it ends, customers can’t buy your published products and you can’t publish products. Choose a plan again to keep selling them.',
-      { exact: true },
-    )
+    .getByText('After that, your customizable products are unavailable to customers.', { exact: true })
     .waitFor();
   assert.equal(await notice.locator('s-button').getAttribute('href'), pricingPlans);
   assert.deepEqual(await opened(page), []);
@@ -910,6 +984,108 @@ test('a stored language survives a late regional format', { timeout: 30000 }, as
   assert.equal(await html.getAttribute('data-admin-format-locale'), 'de');
 });
 
+const themeOff = (page: Page) => page.locator('[data-home-section="theme-off"]');
+const connectTheme = (page: Page) => page.locator('[data-home-section="setup"]').getByText('Connect your theme');
+
+test('Home warns when Insignia is off in the live theme after the first day, until it is on again', {
+  timeout: 30000,
+}, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'off',
+    product: 'published',
+    liveForHours: 25,
+    guideDismissed: true,
+  });
+  await page.getByRole('heading', { name: 'Customizable products unavailable to customers' }).waitFor();
+  await themeOff(page)
+    .getByText('Insignia is off in your live theme. Turn it on, then click Save in the theme editor.', { exact: true })
+    .waitFor();
+  const button = themeOff(page).locator('s-button');
+  assert.equal(await button.count(), 1);
+  assert.equal(await button.getAttribute('target'), '_top');
+  const href = new URL((await button.getAttribute('href')) ?? '');
+  assert.equal(href.pathname, '/admin/themes/current/editor');
+  assert.match(href.searchParams.get('activateAppId') ?? '', /^[a-f0-9]{32}\/cart-repair$/);
+  assert.equal(await connectTheme(page).count(), 0, 'the message replaces the loose line');
+
+  // Turned on and saved in the theme editor, then back in the app.
+  await page.evaluate((read) => {
+    const { shopify } = window as unknown as { shopify: { app: { extensions(): Promise<unknown> } } };
+    shopify.app.extensions = async () => read;
+    window.dispatchEvent(new Event('blur'));
+    window.dispatchEvent(new Event('focus'));
+  }, embedRead.active);
+  await themeOff(page).waitFor({ state: 'detached' });
+});
+
+test('with the guide still open, the message that Insignia is off has the only main button', {
+  timeout: 30000,
+}, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', { embed: 'off', product: 'published', liveForHours: 25 });
+  await themeOff(page).waitFor({ state: 'attached' });
+  const step = page.locator('[data-home-section="guidance"] s-button[href="/admin/settings/storefront"]');
+  assert.equal(await step.getAttribute('variant'), 'secondary');
+  const main = page.locator('#admin-route-content s-button[variant="primary"]');
+  assert.equal(await main.evaluateAll((buttons) => buttons.filter((button) => !button.closest('[hidden]')).length), 1);
+});
+
+test('on the first day Home keeps only the calm theme step, also with the guide closed', {
+  timeout: 30000,
+}, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'off',
+    product: 'published',
+    liveForHours: 1,
+    guideDismissed: true,
+  });
+  await connectTheme(page).waitFor();
+  await billingAnswered(page);
+  await page.waitForTimeout(300);
+  assert.equal(await themeOff(page).count(), 0);
+});
+
+test('without a plan Home shows only the plan message, also when Insignia is off in the theme', {
+  timeout: 30000,
+}, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'off',
+    product: 'published',
+    liveForHours: 25,
+    billing: billingView('inactive', false),
+  });
+  await page.getByText('Review your plan', { exact: true }).waitFor();
+  await page.waitForTimeout(300);
+  assert.equal(await themeOff(page).count(), 0);
+});
+
+for (const [name, scenario] of [
+  ['no product is live', { embed: 'off', product: 'draft' }],
+  ['the theme has the manual Customize block', { embed: 'manual-block', product: 'published', liveForHours: 25 }],
+  ['the manual block is not reported', { embed: 'available', product: 'published', liveForHours: 25 }],
+  ['the theme check is unreadable', { embed: 'unreadable', product: 'published', liveForHours: 25 }],
+  ['the theme check fails', { embed: 'rejected', product: 'published', liveForHours: 25 }],
+] as const)
+  test(`Home does not say that Insignia is off when ${name}`, { timeout: 30000 }, async (t) => {
+    const page = await openMerchantPage(t, '/admin/home', { ...scenario, guideDismissed: true });
+    await connectTheme(page).waitFor();
+    await billingAnswered(page);
+    await page.waitForTimeout(300);
+    assert.equal(await themeOff(page).count(), 0);
+  });
+
+test('axe: the message that Insignia is off fits a phone in German', { timeout: 60000 }, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'off',
+    product: 'published',
+    liveForHours: 25,
+    locale: 'de',
+    viewport: { width: 390, height: 844 },
+  });
+  await page.getByRole('heading', { name: 'Personalisierbare Produkte für die Kundschaft nicht verfügbar' }).waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await assertAccessible(page);
+});
+
 test('axe: the Home setup guide has no violations', { timeout: 60000 }, async (t) => {
   const page = await openMerchantPage(t, '/admin/home', { embed: 'active', product: 'published' });
   await page.getByText('2 of 3 complete', { exact: true }).waitFor();
@@ -956,4 +1132,151 @@ test('Home and Settings end with Help: support by email and the privacy policy a
     ['Voorwaarden', 'https://insigniacustomizer.com/nl/voorwaarden', '_blank'],
   ]);
   await settings.close();
+});
+
+const configureButton = (page: Page) => page.getByRole('button', { name: 'Configure product', exact: true });
+const picked = [{ id: 'gid://shopify/Product/111' }];
+const editorOpened = (page: Page) => page.waitForURL((url) => url.pathname === '/admin/products/111/config');
+
+test('the setup guide opens Shopify’s product picker with one press, and the chosen product’s editor', {
+  timeout: 30000,
+}, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'available',
+    picker: true,
+    viewport: { width: 390, height: 844 },
+  });
+  const configure = configureButton(page);
+  await configure.waitFor();
+  assert.equal(await configure.count(), 1);
+  const home = page.url();
+  // A second press while the picker is open does not open another one; cancelling leaves everything as it was.
+  await configure.focus();
+  await page.keyboard.press('Enter');
+  await page.locator('s-button[loading]', { hasText: 'Configure product' }).dispatchEvent('click');
+  assert.deepEqual(await pickerCalls(page), [
+    {
+      type: 'product',
+      action: 'select',
+      multiple: false,
+      filter: { variants: false, hidden: true, archived: false, query: 'gift_card:false' },
+    },
+  ]);
+  await answerPicker(page);
+  await page.waitForFunction(() => document.activeElement?.localName === 's-button');
+  assert.equal(page.url(), home);
+
+  // From the keyboard again: the button kept the focus.
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => (window as unknown as PickerDouble).pickerCalls.length === 2);
+  await answerPicker(page, 'fails');
+  await page.locator('s-banner[tone="warning"]', { hasText: 'The product could not be selected' }).waitFor();
+
+  // A 204 answer leaves the browser here, as a page that Back restores.
+  const editor = '**/admin/products/111/config*';
+  await page.route(editor, (route) => route.fulfill({ status: 204 }));
+  const leaving = page.waitForRequest(editor);
+  await configure.click();
+  await answerPicker(page, picked);
+  await leaving;
+  const busy = page.locator('s-button[loading]', { hasText: 'Configure product' });
+  await busy.waitFor();
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await busy.waitFor({ state: 'detached' });
+  await page.unroute(editor);
+  await configure.click();
+  await answerPicker(page, picked);
+  await editorOpened(page);
+});
+
+test('the cards for a store without a set-up product or without orders open the picker too', {
+  timeout: 30000,
+}, async (t) => {
+  for (const [state, heading] of [
+    ['not_configured', 'Make a product customizable'],
+    ['published', 'No customized orders yet'],
+  ] as const) {
+    const page = await openMerchantPage(t, '/admin/home', {
+      embed: 'active',
+      product: state,
+      picker: true,
+      guideDismissed: true,
+    });
+    await page.getByRole('heading', { name: heading }).waitFor();
+    assert.equal(await configureButton(page).count(), 1, state);
+    await configureButton(page).click();
+    await answerPicker(page, picked);
+    await editorOpened(page);
+  }
+});
+
+test('Home of a store with orders has no Configure product button, also without its guide', {
+  timeout: 30000,
+}, async (t) => {
+  for (const guideDismissed of [undefined, true] as const)
+    for (const viewport of [
+      { width: 1280, height: 900 },
+      { width: 390, height: 844 },
+    ]) {
+      const page = await openMerchantPage(t, '/admin/home', {
+        embed: 'active',
+        product: 'published',
+        orders: 'test-only',
+        picker: true,
+        viewport,
+        ...(guideDismissed && { guideDismissed }),
+      });
+      await page.getByText('#1001', { exact: true }).waitFor();
+      if (guideDismissed) await page.locator('s-button[slot="secondary-actions"]').waitFor({ state: 'attached' });
+      else await page.getByText('3 of 3 complete', { exact: true }).waitFor();
+      assert.equal(await page.locator('s-button[slot="primary-action"]').count(), 0);
+      assert.equal(await configureButton(page).count(), 0);
+    }
+});
+
+test('without a plan, a picker or a product Home keeps its other ways on', { timeout: 30000 }, async (t) => {
+  const first = { embed: 'available', product: 'not_configured' } as const;
+  const noPlan = await openMerchantPage(t, '/admin/home', {
+    ...first,
+    picker: true,
+    billing: { newActionsAllowed: false },
+  });
+  await noPlan.locator('s-button[href^="/admin/products"]', { hasText: 'View products' }).first().waitFor();
+  assert.equal(await configureButton(noPlan).count(), 0);
+
+  const noPicker = await openMerchantPage(t, '/admin/home', first);
+  await noPicker.locator('s-button[href^="/admin/products"]', { hasText: 'Configure product' }).waitFor();
+
+  const empty = await openMerchantPage(t, '/admin/home', { ...first, picker: true, noProducts: true });
+  await empty.locator('s-button', { hasText: 'Add product' }).waitFor();
+  assert.equal(await configureButton(empty).count(), 0);
+});
+
+test('the guide’s picker button and its failure fit a phone in every language', { timeout: 30000 }, async (t) => {
+  await Promise.all(
+    (
+      [
+        ['en', 'Configure product'],
+        ['nl', 'Product configureren'],
+        ['de', 'Produkt konfigurieren'],
+        ['fr', 'Configurer le produit'],
+        ['es', 'Configurar producto'],
+        ['it', 'Configura il prodotto'],
+      ] as const
+    ).map(async ([locale, label]) => {
+      const page = await openMerchantPage(t, '/admin/home', {
+        embed: 'available',
+        picker: true,
+        locale,
+        viewport: { width: 390, height: 844 },
+      });
+      // In Dutch the step's own title reads the same.
+      await page.locator('s-button', { hasText: label }).getByRole('button').click();
+      await answerPicker(page, 'fails');
+      const notice = page.locator('s-banner[tone="warning"]');
+      await notice.waitFor();
+      assert.doesNotMatch(await notice.innerText(), /selectionFailed/, locale);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), locale);
+    }),
+  );
 });

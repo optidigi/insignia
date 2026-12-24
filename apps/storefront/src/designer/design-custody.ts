@@ -43,6 +43,12 @@ export function createSelectedDesignCustody(input: {
   const hints = new Map<string, Set<string>>();
   // Per draft, the save in progress; the next save of that draft waits for it.
   const saving = new Map<string, Promise<void>>();
+  // Per draft, what sends its newest save now instead of after the save in progress.
+  const sendNow = new Map<string, () => void>();
+  // Per draft, the newest save sent, and the version its unanswered write makes.
+  const newest = new Map<string, number>();
+  const sending = new Map<string, number>();
+  let saves = 0;
   const key = async (group: BuyerDesiredGroup) =>
     `insignia:selected-design:v1:${input.namespace}:${await advisoryFingerprint(desiredGroupKey(group, false, false))}`;
   // The cart quantities a draft was based on, as a SHA-256 of sorted [variantId, quantity] pairs. A cart that no longer has them
@@ -188,13 +194,18 @@ export function createSelectedDesignCustody(input: {
     /** The design is in the cart now (or abandoned): it is no longer the product's unfinished design. */
     forgetLatest,
     async restore(group: BuyerDesiredGroup, signal?: AbortSignal, onHint?: (id: string) => void) {
-      const id = input.storage.getItem(await key(group));
+      const pointer = await key(group);
+      const id = input.storage.getItem(pointer);
       if (!id) return null;
       // Track advisory custody even when its scoped read later enters repair.
       // This does not establish ownership or authorize deleting server data.
       onHint?.(id);
       const saved = await read(id, signal);
-      if (!saved) return null;
+      if (!saved) {
+        // Left by a save that never arrived: the next draft of this cart line needs its place.
+        attempt(() => input.storage.setItem(pointer, ''));
+        return null;
+      }
       // Without a recorded base (an older draft) the draft keeps its quantities, as before. Only the
       // current quantities are compared: a draft at 4 on base 2 still wins after the cart goes
       // 2 -> 3 -> 2, since the cart again holds what the draft's edit started from. That is intended.
@@ -213,12 +224,21 @@ export function createSelectedDesignCustody(input: {
       signal?: AbortSignal,
       options: { onlyChanges?: boolean } = {},
     ) {
-      const run = (saving.get(id) ?? Promise.resolve()).then(() => {
+      const number = ++saves;
+      const turn = new Promise<void>((send) => {
+        sendNow.set(id, send);
+        void (saving.get(id) ?? Promise.resolve()).then(send);
+      });
+      const run = turn.then(() => {
         // Cancelled while it waited: it was never sent, so the acknowledged version stays known (#366).
         signal?.throwIfAborted();
+        // A newer save went first (`flush`): this one would put older contents back.
+        if ((newest.get(id) ?? 0) > number) return;
         const saved = known.get(id);
-        if (options.onlyChanges && saved && desiredGroupKey(saved.value) === desiredGroupKey(group)) return;
-        return write(id, group, original, signal);
+        if (options.onlyChanges && saved && !sending.has(id) && desiredGroupKey(saved.value) === desiredGroupKey(group))
+          return;
+        newest.set(id, number);
+        return write(id, group, original, number, signal);
       });
       const settled = run.then(
         () => {},
@@ -226,15 +246,22 @@ export function createSelectedDesignCustody(input: {
       );
       saving.set(id, settled);
       void settled.then(() => {
-        if (saving.get(id) === settled) saving.delete(id);
+        if (saving.get(id) !== settled) return;
+        saving.delete(id);
+        sendNow.delete(id);
       });
       return run;
+    },
+    /** The buyer may leave the page: the newest save of each draft no longer waits for the answer to an earlier one. */
+    flush() {
+      for (const send of sendNow.values()) send();
     },
   };
   async function write(
     id: string,
     group: BuyerDraftGroup,
     original: BuyerDesiredGroup | undefined,
+    number: number,
     signal?: AbortSignal,
   ) {
     // Unknown UUIDs can only create with CAS0; they never overwrite a row.
@@ -242,14 +269,23 @@ export function createSelectedDesignCustody(input: {
     const saved = known.get(id);
     const previousValue = saved?.value;
     const wanted = desiredGroupKey(group);
-    let expectedVersion = saved?.version ?? 0;
-    if (!saved || desiredGroupKey(saved.value) !== wanted)
-      for (let replaced = false; ; replaced = true) {
+    // Sent beside an unanswered write, this one follows the version that write makes.
+    let expectedVersion = sending.get(id) ?? saved?.version ?? 0;
+    const changed = sending.has(id) || !saved || desiredGroupKey(saved.value) !== wanted;
+    const version = expectedVersion + 1;
+    if (changed) sending.set(id, version);
+    let replaced = false;
+    try {
+      // The page may be gone before the answer. Until then only empty hints are filled: a save that fails must not
+      // hide another design or replace the base. A hint to a draft the server never got leads nowhere and is dropped.
+      const remember = await hintsOf();
+      remember(false);
+      while (changed) {
         try {
           const acknowledged = BuyerDesignResultSchema.parse(
             await input.api.private(`designs/${id}`, { expectedVersion, group }, signal, 'PUT'),
           );
-          known.set(id, acknowledged);
+          if ((known.get(id)?.version ?? 0) < acknowledged.version) known.set(id, acknowledged);
           unacknowledged.delete(id);
           break;
         } catch (error) {
@@ -270,31 +306,58 @@ export function createSelectedDesignCustody(input: {
           // At the version just sent, the version was not why the write failed: repeating it cannot help.
           if (
             replaced ||
+            newest.get(id) !== number ||
             !observed ||
             observed.version === expectedVersion ||
             !sent.has(desiredGroupKey(observed.value))
           )
             throw error;
           expectedVersion = observed.version;
+          replaced = true;
         }
       }
-    const pointer = await key(group);
-    const originalPointer = original ? await key(original) : undefined;
-    const base = original ? await quantities(original) : '';
-    const previous = previousValue ? await key(previousValue) : undefined;
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    // Earlier contents of this draft no longer lead to it: only the current contents and the cart line do (#366).
-    for (const stale of new Set([...(hints.get(id) ?? []), ...(previous ? [previous] : [])]))
-      if (stale !== pointer && stale !== originalPointer && input.storage.getItem(stale) === id)
-        input.storage.setItem(stale, '');
-    hints.set(id, new Set([pointer, ...(originalPointer ? [originalPointer] : [])]));
-    input.storage.setItem(pointer, id);
-    if (originalPointer) input.storage.setItem(originalPointer, id);
-    input.storage.setItem(baseKey(id), base);
-    keepNames(id, group);
-    // A design not yet in the cart becomes the product's latest unfinished one, for this session only.
-    const session = input.session?.();
-    if (!original && shared && session)
-      attempt(() => shared.setItem(latestKey(group.productId), JSON.stringify({ session, id })));
+      // The first write may have started the session that the latest pointer needs.
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      remember(true);
+    } finally {
+      if (sending.get(id) === version) sending.delete(id);
+    }
+
+    async function hintsOf() {
+      const pointer = await key(group);
+      const originalPointer = original ? await key(original) : undefined;
+      const base = original ? await quantities(original) : '';
+      const previous = previousValue ? await key(previousValue) : undefined;
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      const pointers = [pointer, ...(originalPointer ? [originalPointer] : [])];
+      return (answered: boolean) => {
+        const earlier = [...(hints.get(id) ?? []), ...(previous ? [previous] : [])];
+        // A full or blocked tab storage costs the hints, never the save.
+        if (!answered) {
+          hints.set(id, new Set([...earlier, ...pointers]));
+          attempt(() => {
+            for (const hint of pointers) if (!input.storage.getItem(hint)) input.storage.setItem(hint, id);
+            if (!input.storage.getItem(baseKey(id))) input.storage.setItem(baseKey(id), base);
+          });
+          keepNames(id, group);
+        } else if (newest.get(id) === number) {
+          // Earlier contents of this draft no longer lead to it: only the current contents and the cart line do (#366).
+          hints.set(id, new Set(pointers));
+          attempt(() => {
+            for (const hint of earlier)
+              if (!pointers.includes(hint) && input.storage.getItem(hint) === id) input.storage.setItem(hint, '');
+            for (const hint of pointers) input.storage.setItem(hint, id);
+            input.storage.setItem(baseKey(id), base);
+          });
+        }
+        rememberLatest(answered);
+      };
+    }
+    function rememberLatest(answered: boolean) {
+      // A design not yet in the cart becomes the product's latest unfinished one, for this session only.
+      const session = input.session?.();
+      if (!original && shared && session && (answered || !latestId(group.productId)))
+        attempt(() => shared.setItem(latestKey(group.productId), JSON.stringify({ session, id })));
+    }
   }
 }

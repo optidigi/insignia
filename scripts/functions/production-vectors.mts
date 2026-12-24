@@ -26,6 +26,7 @@ import {
   type Target,
   targetPaths,
   text,
+  wire,
 } from './runtime.mts';
 export function makeInput(target: Target, entry: ReplayCase): FunctionInput {
   const input = fixture(target),
@@ -192,10 +193,10 @@ export function productionVectors(runner: string) {
       case: name,
       expectedOperations: expectedCount,
       actualOperations: actualCount,
-      inputBytes: compact(payload).length,
+      inputBytes: compact(wire(target, payload)).length,
       outputBytes,
       transformOutputUpperBytes: target === 'transform' ? upper : null,
-      inputSha256: hash(compact(payload)),
+      inputSha256: hash(compact(wire(target, payload))),
       outputSha256: hash(compact(output)),
       instructions: result.instructions,
       linearMemoryKiB: result.memoryUsage,
@@ -280,7 +281,9 @@ export function productionVectors(runner: string) {
       for (const [label, mutate] of Object.entries(alterations)) {
         const changed = structuredClone(base);
         mutate(changed);
-        replay(target, `${entry.name}-${label}`, changed, target === 'transform' ? 0 : 1);
+        // A line without its carrier is a plain product: the other designs keep their price, and Validation refuses.
+        const priced = label === 'missing-carrier' ? count - 1 : 0;
+        replay(target, `${entry.name}-${label}`, changed, target === 'transform' ? priced : 1, entry);
       }
       let changed = structuredClone(base),
         config = publicConfig(changed.shop.publicConfig.value);

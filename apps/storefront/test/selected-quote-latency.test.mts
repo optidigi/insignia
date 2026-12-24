@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import type { DesignerQuoteReview } from '../../../frontend/designer/src/quote-review.ts';
 import type { CartRequest } from '../../../frontend/designer/src/runtime.ts';
 import type { BuyerConfig, DesiredGroup } from '../src/buyer.ts';
-import type { RepairState } from '../src/designer/repair-state.ts';
 import { shirtConfig } from './buyer-configs.mts';
 import { createLiveDesignerPorts, designerAlias } from './live-ports.mts';
 import { type AjaxItem, fetchBody, requestUrl, v3Carrier } from './support.mts';
@@ -15,9 +14,9 @@ function gate() {
   });
   return { open, opened };
 }
-const proposal = (proposalId: string) => ({
+const proposal = (proposalId: string, hash = 'b'.repeat(64)) => ({
   proposalId,
-  hash: 'b'.repeat(64),
+  hash,
   expiresAt: new Date(Date.now() + 300_000).toISOString(),
   currency: 'USD',
   exponent: 2,
@@ -39,7 +38,8 @@ const proposal = (proposalId: string) => ({
 /** Every request is logged as `start <route>` / `end <route>`; listed routes wait for their gate. */
 function fixture(options: {
   held?: Record<string, ReturnType<typeof gate>>;
-  config?: BuyerConfig;
+  /** What the server answers for the product now; a response is its refusal. */
+  config?: BuyerConfig | Response;
   source?: BuyerConfig;
   saveStatus?: number;
   /** The owned groups the server reads from the cart's customized lines. */
@@ -51,11 +51,13 @@ function fixture(options: {
   const items: AjaxItem[] = [];
   const attributes: Record<string, string> = {};
   const reviews: DesignerQuoteReview[] = [];
-  const needsReview: RepairState[] = [];
+  const unavailable: unknown[] = [];
   const priceRefreshes: BuyerConfig[] = [];
+  /** Per price refresh: whether the Designer has to follow a newer publication. */
+  const followed: boolean[] = [];
   let failCartRead = false;
   let proposals = 0;
-  let proposedGroups: unknown[] = [];
+  let proposedGroups: DesiredGroup[] = [];
   function route(path: string, method: string) {
     const preview = /\/guest\/([^/]+)\/preview$/.exec(path)?.[1];
     if (preview) return preview;
@@ -86,8 +88,11 @@ function fixture(options: {
     storeName: 'Store',
     storage: { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => void values.set(key, value) },
     onReview: (review) => reviews.push(review),
-    onNeedsReview: (state) => needsReview.push(state),
-    onPriceRefresh: (next) => priceRefreshes.push(next),
+    onUnavailable: (error) => unavailable.push(error),
+    onPriceRefresh: (next, request) => {
+      priceRefreshes.push(next);
+      followed.push(!request);
+    },
     fetchImpl: async (url, init = {}) => {
       const path = new URL(requestUrl(url), 'https://fixture.test').pathname;
       const name = route(path, init.method ?? 'GET');
@@ -103,7 +108,10 @@ function fixture(options: {
           sessionId: '11111111-1111-4111-8111-111111111111',
           expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
         });
-      if (name === 'config') return Response.json(options.config ?? shirtConfig);
+      if (name === 'config')
+        return options.config instanceof Response
+          ? options.config.clone()
+          : Response.json(options.config ?? shirtConfig);
       if (path.endsWith('/preview')) {
         assert.equal(JSON.parse(String(init.body)).capability, 'abc.def');
         if (name.endsWith('000002')) return Response.json({ error: 'expired' }, { status: 410 });
@@ -127,7 +135,9 @@ function fixture(options: {
       }
       if (name === 'quote-proposals') {
         proposedGroups = JSON.parse(String(init.body)).groups;
-        return Response.json(proposal(`11111111-1111-4111-8111-${String(++proposals).padStart(12, '0')}`));
+        // Like the server's, the hash changes with the publication.
+        const hash = proposedGroups[0]?.configRevisionId === 'republished' ? 'c'.repeat(64) : undefined;
+        return Response.json(proposal(`11111111-1111-4111-8111-${String(++proposals).padStart(12, '0')}`, hash));
       }
       if (name === 'accept')
         return Response.json({
@@ -177,12 +187,13 @@ function fixture(options: {
     log,
     aborted,
     reviews,
-    needsReview,
+    unavailable,
     priceRefreshes,
+    followed,
     items,
     /** The groups the last proposal priced. */
     get proposedGroups() {
-      return proposedGroups as DesiredGroup[];
+      return proposedGroups;
     },
     failCartReads() {
       failCartRead = true;
@@ -241,52 +252,104 @@ test('the draft save runs concurrently with the proposal and a failed save never
   assert.equal(failing.reviews.at(-1)?.totalMinor, '1500', 'the quote is presented although the draft was not saved');
 });
 
+const republished: BuyerConfig = { ...shirtConfig, revisionId: 'republished', contentHash: 'f'.repeat(64) };
+
 test('a changed publication found by the fresh config takes precedence over an in-flight proposal', async () => {
   const proposals = gate();
   const config = gate();
-  const app = fixture({
-    held: { 'quote-proposals': proposals, config },
-    config: { ...shirtConfig, revisionId: 'republished', contentHash: 'f'.repeat(64) },
-  });
+  const app = fixture({ held: { 'quote-proposals': proposals, config }, config: republished });
   const preparing = app.live.ports.review!.prepare(app.request);
   await until(() => app.log.includes('start quote-proposals'));
   config.open();
-  await assert.rejects(preparing, /Published configuration changed/);
+  await until(() => app.aborted.includes('quote-proposals'));
+  proposals.open();
+  await preparing;
+  assert.deepEqual(app.followed, [true, false], 'the Designer follows the product once');
   assert.deepEqual(
-    app.needsReview,
-    [{ cause: 'product-changed', canRemoveGroup: false, canRemoveAll: false }],
-    'the republish review path offers no removal of a line the cart does not hold (#371)',
+    app.proposedGroups.map((group) => [group.configRevisionId, group.revisionContentHash]),
+    [[republished.revisionId, republished.contentHash]],
+    'only the current publication is priced',
   );
-  assert.ok(app.aborted.includes('quote-proposals'), 'the stale in-flight proposal is abandoned');
-  assert.equal(app.priceRefreshes.length, 0);
+  assert.equal(app.reviews.at(-1)?.totalMinor, '1500');
+  assert.equal(app.log.filter((entry) => entry === 'end quote-proposals').length, 1, 'no price of the old publication');
+});
+
+test('Add after a republish never sells the earlier publication: the shopper sees the new price and presses again', async () => {
+  const options: Parameters<typeof fixture>[0] = {};
+  const app = fixture(options);
+  await app.live.ports.review!.prepare(app.request);
+  // The shown price is over at the press, and the product was published again meanwhile.
+  options.config = republished;
+  const clock = Date.now;
+  Date.now = () => clock() + 400_000;
+  try {
+    await assert.rejects(app.live.ports.cart.commit(app.request), { reviewRequired: true });
+  } finally {
+    Date.now = clock;
+  }
+  assert.ok(!app.log.includes('start accept'));
+  assert.equal(app.items.length, 0);
+  assert.deepEqual(app.followed.at(1), true);
+  const receipt = await withWindow(() => app.live.ports.cart.commit(app.request));
+  assert.equal(Object(receipt).kind, 'applied');
+  assert.equal(app.proposedGroups[0]?.configRevisionId, 'republished');
+  assert.equal(app.items.length, 1);
+});
+
+test('a design with a choice the product no longer offers is never priced or swapped for another', async () => {
+  const app = fixture({
+    config: {
+      ...republished,
+      methods: [{ id: 'embroidery', label: 'Embroidery' }],
+      placements: [{ ...shirtConfig.placements[0]!, allowedMethodIds: ['embroidery'] }],
+      decorationPrices: [{ placementId: 'front', methodId: 'embroidery', stepId: 'small', minor: '500' }],
+    },
+  });
+  await assert.rejects(app.live.ports.review!.prepare(app.request));
+  assert.deepEqual(app.followed, [true], 'the Designer still follows, and shows the empty place');
   assert.equal(
     app.reviews.some((review) => review.totalMinor !== undefined),
     false,
   );
-  proposals.open();
+  assert.deepEqual(app.unavailable, []);
 });
 
-test('after a republish, Remove this customization is offered only while the cart still holds its line (#371)', async () => {
+test('a product that can’t be customized anymore says so; a failed read changes nothing', async () => {
+  for (const code of ['NOT_FOUND', 'PRODUCT_UNAVAILABLE']) {
+    const off = fixture({ config: Response.json({ code }, { status: 404 }) });
+    await assert.rejects(off.live.ports.review!.prepare(off.request), { code });
+    assert.equal(off.unavailable.length, 1, code);
+  }
+  const empty = fixture({ config: { ...republished, methods: [], placements: [], decorationPrices: [] } });
+  await assert.rejects(empty.live.ports.review!.prepare(empty.request));
+  assert.deepEqual(
+    empty.unavailable.map((error) => Object(error).code),
+    ['NOT_FOUND'],
+  );
+  const options: Parameters<typeof fixture>[0] = { config: Response.json({}, { status: 503 }) };
+  const down = fixture(options);
+  await assert.rejects(down.live.ports.review!.prepare(down.request));
+  assert.deepEqual(down.unavailable, []);
+  assert.deepEqual(down.followed, []);
+  options.config = republished;
+  await down.live.ports.review!.prepare(down.request);
+  assert.equal(down.reviews.at(-1)?.totalMinor, '1500', 'the same press tries again');
+});
+
+test('after a republish an edited cart line still replaces its own line; one removed elsewhere is added as new (#371)', async () => {
   const options: Parameters<typeof fixture>[0] = {};
   const app = fixture(options);
   await app.live.ports.review!.prepare(app.request);
   const group = app.proposedGroups[0];
   assert.ok(group);
-  // The design was opened from its cart line; then the product is republished.
   app.live.registerDesign(app.request.design.id, group);
-  app.items.push({ key: 'own', variant_id: 101, quantity: 1, properties: { _insignia_line_v3: v3Carrier('101') } });
-  options.config = { ...shirtConfig, revisionId: 'republished', contentHash: 'f'.repeat(64) };
-  const republished = async (cartGroups: DesiredGroup[]) => {
-    options.cartGroups = cartGroups;
-    app.needsReview.length = 0;
-    await assert.rejects(app.live.ports.review!.prepare(app.request), /Published configuration changed/);
-    return app.needsReview;
-  };
-  assert.deepEqual(
-    await republished([group]),
-    [{ cause: 'product-changed', canRemoveGroup: true, canRemoveAll: true }],
-    'its own line is still in the cart',
-  );
+  app.items.push({ key: 'own', variant_id: 101, quantity: 9, properties: { _insignia_line_v3: v3Carrier('101') } });
+  // Its quantity changed in the cart too: the one in the Designer is the shopper's choice.
+  options.cartGroups = [{ ...group, variants: group.variants.map((variant) => ({ ...variant, quantity: 9 })) }];
+  options.config = republished;
+  await app.live.ports.review!.prepare({ ...app.request, operation: 'updated' });
+  const current = { configRevisionId: 'republished', revisionContentHash: republished.contentHash };
+  assert.deepEqual(app.proposedGroups, [{ ...group, ...current }], 'one line, with the quantity of the Designer');
   // Another tab removed this design's line; a different customization is in the cart.
   const sibling: DesiredGroup = {
     ...group,
@@ -298,32 +361,12 @@ test('after a republish, Remove this customization is offered only while the car
       })),
     },
   };
-  assert.deepEqual(
-    await republished([sibling]),
-    [{ cause: 'review-required', canStart: true, canRemoveGroup: false, canRemoveAll: true }],
-    'a line removed elsewhere is never offered for removal',
-  );
-});
-
-test('Retry saves the edits of a cart line whose quantity also changed in the cart', async () => {
-  const options: Parameters<typeof fixture>[0] = {};
-  const first = fixture(options);
-  await first.live.ports.review!.prepare(first.request);
-  const group = first.proposedGroups[0];
-  assert.ok(group);
-  // Never reviewed before the republish: only this preparation knows the design.
-  options.cartGroups = [{ ...group, variants: group.variants.map((variant) => ({ ...variant, quantity: 9 })) }];
-  options.config = { ...shirtConfig, revisionId: 'republished', contentHash: 'f'.repeat(64) };
-  const app = fixture(options);
-  app.live.registerDesign(app.request.design.id, group);
-  app.items.push({ key: 'own', variant_id: 101, quantity: 9, properties: { _insignia_line_v3: v3Carrier('101') } });
-  await assert.rejects(
-    app.live.ports.review!.prepare({ ...app.request, operation: 'updated' }),
-    /Published configuration changed/,
-  );
-  assert.deepEqual(app.needsReview, [{ cause: 'product-changed', canRemoveGroup: true, canRemoveAll: true }]);
-  assert.equal(await app.live.carryDraft(options.config), true);
-  assert.equal(app.log.filter((entry) => entry === 'end designs').length, 1);
+  options.cartGroups = [sibling];
+  await app.live.ports.review!.prepare({ ...app.request, operation: 'updated' });
+  assert.deepEqual(app.proposedGroups, [
+    { ...sibling, ...current },
+    { ...group, ...current },
+  ]);
 });
 
 test('Add on a current prepared quote never reports "Preparing quote"; a failed pre-acceptance read still does', async () => {

@@ -1,22 +1,19 @@
-import { AdminCatalogProductSchema, MerchantPreferencesViewSchema, placementProductSchema } from '@insignia/contracts';
-import { z } from 'zod';
-import type {
-  PlacementProductSnapshot,
-  PlacementSetupCopyDiscovery,
-  PlacementSetupCopyPorts,
-} from '../placement/placement-setup-copy-dialog.tsx';
+import {
+  MerchantDraftSchema,
+  MerchantPreferencesViewSchema,
+  MethodCatalogViewSchema,
+  placementProductSchema,
+} from '@insignia/contracts';
+import type { z } from 'zod';
+import type { PlacementProductSnapshot, PlacementSetupCopyPorts } from '../placement/placement-setup-copy-dialog.tsx';
 import { authenticatedJson } from '../shared/admin-request.ts';
 import type { ConfigView } from '../shared/admin-view.ts';
+import { copyableBindings } from './selected-product-bindings.ts';
 import { createSelectedProductClient } from './selected-product-client.ts';
 import { isBlankSetup, selectedProductFromConfig } from './selected-product-view.ts';
 
 type Request = (path: string, init?: RequestInit) => Promise<unknown>;
 type Custody = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
-const catalogPage = z.object({
-  products: z.array(AdminCatalogProductSchema).max(100),
-  nextCursor: z.string().max(4096).nullable(),
-});
-
 /** A removed setup keeps the record of its earlier publications, but its product can be set up again. */
 function isConfigured({ config }: ConfigView, viewCount: number): boolean {
   if (viewCount) return true;
@@ -25,7 +22,10 @@ function isConfigured({ config }: ConfigView, viewCount: number): boolean {
   return !!inEffect || (!isBlankSetup(config.draft) && !!(revisionId || activeRevisionId));
 }
 
-/** Loads real snapshots and saves independent copies using each target's original CAS/journal. */
+const methodLinks = ({ config }: ConfigView) =>
+  (config && MerchantDraftSchema.parse(config.draft).selectedSetup?.methodBindings) || {};
+
+/** Loads real snapshots and saves copies, with their links to the methods, using each target's original CAS/journal. */
 export function createSelectedProductCopyPorts(input: {
   storage: Custody;
   request?: Request;
@@ -33,6 +33,7 @@ export function createSelectedProductCopyPorts(input: {
   const request = input.request ?? authenticatedJson;
   let scope: string | null = null;
   let authority: z.infer<typeof MerchantPreferencesViewSchema> | null = null;
+  let methods: z.infer<typeof MethodCatalogViewSchema> | null = null;
   const entries = new Map<string, { view: ConfigView; client: ReturnType<typeof createSelectedProductClient> }>();
   const pendingIntentKey = (id: string) => `insignia:selected-copy-intent:v1:${scope}:${id}`;
   const copyCustody: Custody = {
@@ -45,46 +46,24 @@ export function createSelectedProductCopyPorts(input: {
   return {
     scope: () => scope,
     reportStorage: input.storage,
-    async loadCatalog(signal) {
+    async load(signal) {
       const current = MerchantPreferencesViewSchema.parse(await request('/api/admin/preferences', { signal }));
       signal.throwIfAborted();
       authority = current;
       scope = `${authority.shop}:${authority.authority}`;
+      methods = null;
       entries.clear();
-      const products: PlacementSetupCopyDiscovery[] = [],
-        seen = new Set<string>(),
-        cursors = new Set<string>();
-      let cursor: string | null = null;
-      do {
-        signal.throwIfAborted();
-        const query = new URLSearchParams({ limit: '20' });
-        if (cursor) query.set('cursor', cursor);
-        const page = catalogPage.parse(await request(`/api/admin/products?${query}`, { signal }));
-        for (const product of page.products) {
-          if (seen.has(product.id)) throw new Error('Duplicate catalog product');
-          seen.add(product.id);
-          const state = product.configurationSummary?.state;
-          products.push({
-            id: product.id,
-            title: product.title,
-            images: product.images ?? [],
-            configured: state === 'published' ? true : state === 'not_configured' ? false : null,
-          });
-        }
-        cursor = page.nextCursor;
-        if (cursor && cursors.has(cursor)) throw new Error('Catalog cursor did not advance');
-        if (cursor) cursors.add(cursor);
-      } while (cursor);
-      signal.throwIfAborted();
-      return products;
     },
     async hydrate(ids, signal) {
-      if (!authority) throw new Error('Load catalog before snapshots');
+      if (!authority) throw new Error('Load the store before snapshots');
       const capturedAuthority = authority;
-      const scopedRequest: Request = (path, init) =>
-        path === '/api/admin/preferences'
-          ? Promise.resolve(capturedAuthority)
-          : request(path, { ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal });
+      // The signal ends this read only: the same client saves the copy later, which must not be cut off halfway.
+      let reading = true;
+      const scopedRequest: Request = (path, init) => {
+        if (path === '/api/admin/preferences') return Promise.resolve(capturedAuthority);
+        if (!reading) return request(path, init);
+        return request(path, { ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal });
+      };
       const selected = [...new Set(ids)];
       const products: PlacementProductSnapshot[] = [];
       let index = 0;
@@ -115,6 +94,7 @@ export function createSelectedProductCopyPorts(input: {
       const failed = completed.find((result) => result.status === 'rejected');
       if (failed) throw failed.reason;
       signal.throwIfAborted();
+      reading = false;
       return products;
     },
     inspect(product) {
@@ -130,9 +110,10 @@ export function createSelectedProductCopyPorts(input: {
       return {
         product: value,
         readiness: isConfigured(entry.view, value.views.length) ? 'configured' : 'ready',
+        links: methodLinks(entry.view),
       };
     },
-    async save(value, intent) {
+    async save(value, intent, links) {
       const product = placementProductSchema.parse(value);
       const entry = entries.get(product.id);
       if (!entry || !authority) throw new Error('Load the target before copying');
@@ -150,9 +131,11 @@ export function createSelectedProductCopyPorts(input: {
       }
       const before = selectedProductFromConfig(entry.view);
       if (isConfigured(entry.view, before.views.length)) throw new Error('Target is already configured');
+      if (Object.keys(links).length)
+        methods ??= MethodCatalogViewSchema.parse(await request('/api/admin/methods?view=catalog'));
+      const methodBindings = methods ? copyableBindings(links, methodLinks(entry.view), methods) : {};
       input.storage.setItem(pendingIntentKey(product.id), signature);
-      // Copy is an explicit independent snapshot, not inferred catalog inheritance.
-      entry.view = await entry.client.save({ version: 'selected-product-setup-v1', product, methodBindings: {} });
+      entry.view = await entry.client.save({ version: 'selected-product-setup-v1', product, methodBindings });
       if (!entry.client.hasPending()) input.storage.removeItem(pendingIntentKey(product.id));
     },
   };

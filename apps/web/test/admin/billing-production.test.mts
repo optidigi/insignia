@@ -163,32 +163,124 @@ test('billing identifies the effective Pro plan while a downgrade to Free is pen
   assert.equal(result.newActionsAllowed, true);
 });
 
-test('#945: billing says the chosen Free product was deleted in Shopify, from stored facts only', async () => {
-  const free = snapshot({ items: [{ ...snapshot().items[0]!, handle: 'insignia-free' }] });
-  const asked: string[] = [];
-  const view = (chosen: string | null, deleted: boolean) =>
+test('#1332: billing says which products the plans keep for sale, from stored facts only', async () => {
+  const base = policy.plans[0]!;
+  const asked: [number, boolean][] = [];
+  const published = Array.from({ length: 60 }, (_, index) => String(index + 1));
+  let stored = { productIds: ['1', '2', '3'], freedIds: [] as string[], chosen: false };
+  let ended = 0;
+  const view = (
+    current: string,
+    pending: string | null,
+    extra: Partial<ReturnType<typeof snapshot>> = {},
+    by = actor,
+  ) =>
     createMerchantBillingReader({
       appId: 'gid://shopify/App/2',
       appHandle: 'insignia-staging-2',
-      policy: { ...policy, plans: [{ ...policy.plans[0]!, planHandle: 'insignia-free', policyId: 'free' }] },
+      policy: {
+        ...policy,
+        plans: [
+          { ...base, planHandle: 'insignia-pro', policyId: 'pro' },
+          { ...base, planHandle: 'insignia-free', policyId: 'free', features: ['m5.one-product'] },
+          {
+            ...base,
+            planHandle: 'three',
+            policyId: 'three',
+            includedProducts: 3,
+            name: 'Insignia Three',
+            monthlyAmount: '9.99',
+          },
+          // Zero, but without a number: no limit.
+          { ...base, planHandle: 'open', policyId: 'open', name: 'Insignia Open', monthlyAmount: '0.00' },
+        ],
+      },
       now: () => at,
       current: async () => {},
-      read: async () => free,
-      readFreeProduct: async () => chosen,
-      readFreeProductDeleted: async (_actor, productNumber) => {
-        asked.push(productNumber);
-        return deleted;
+      read: async () =>
+        snapshot({
+          items: [{ ...snapshot().items[0]!, handle: current }],
+          pendingUpdate: pending ? { billingPeriod: 'EVERY_30_DAYS', itemHandles: [pending] } : null,
+          ...extra,
+        }),
+      products: {
+        included: async (_actor, places, inForce) => {
+          asked.push([places, inForce]);
+          return stored;
+        },
+        endChoices: async (_actor, places, seenAt) => {
+          assert.equal(places, ended ? 3 : null);
+          assert.equal(seenAt, snapshot().observedAt);
+          ended++;
+        },
+        published: async () => published,
       },
-    })(actor);
-  const marked = await view('945', true);
-  assert.equal(marked.freeProductId, '945');
-  assert.equal(marked.freeProductDeleted, true);
-  assert.deepEqual(BillingViewSchema.parse(marked), marked);
-  assert.equal((await view('946', false)).freeProductDeleted, false);
-  const unchosen = await view(null, true);
-  assert.equal(unchosen.freeProductId, null);
-  assert.equal('freeProductDeleted' in unchosen, false);
-  assert.deepEqual(asked, ['945', '946']);
+      timeZone: () => 'Europe/Amsterdam',
+    })(by);
+  const three = { places: 3, productIds: ['1', '2', '3'], outside: 57, chosen: false, deleted: false };
+  const now = await view('three', null);
+  assert.deepEqual(now.plan, { name: 'Insignia Three', monthlyAmount: '9.99' });
+  assert.deepEqual(now.includedProducts, {
+    published: 60,
+    canChoose: false,
+    current: three,
+    next: null,
+  });
+  assert.equal(now.timeZone, 'Europe/Amsterdam');
+  assert.deepEqual(BillingViewSchema.parse(now), now);
+  // A smaller plan starts when the trial or the billing period ends, monthly or yearly.
+  stored = { ...stored, chosen: true };
+  const owner = { ...actor, canEdit: true, isAccountOwner: true };
+  const coming = await view('insignia-pro', 'three', {}, owner);
+  assert.equal(coming.includedProducts?.canChoose, true);
+  assert.equal(coming.includedProducts?.current, null);
+  assert.deepEqual(coming.includedProducts?.next, { ...three, chosen: true, startsAt: '2026-10-31T08:54:46.000Z' });
+  const cycle = { startTime: '2026-10-01T00:00:00.000Z', endTime: '2026-11-01T00:00:00.000Z' };
+  const yearly = await view('insignia-pro', null, {
+    trialEndsAt: null,
+    currentBillingCycle: cycle,
+    pendingUpdate: { billingPeriod: 'ANNUAL', itemHandles: ['three'] },
+  });
+  assert.equal(yearly.includedProducts?.next?.startsAt, cycle.endTime);
+  // From one limit to a smaller one: both.
+  const smaller = await view('three', 'insignia-free');
+  assert.deepEqual([smaller.includedProducts?.current?.places, smaller.includedProducts?.next?.places], [3, 1]);
+  stored = { productIds: ['1'], freedIds: ['945'], chosen: true };
+  assert.equal((await view('three', null)).includedProducts?.current?.deleted, true);
+  // Only a plan in force may store the automatic choice.
+  assert.deepEqual(asked, [
+    [3, true],
+    [3, false],
+    [3, false],
+    [3, true],
+    [1, false],
+    [3, true],
+  ]);
+  // While a smaller plan is in force or coming, a choice stays; also when the coming plan is unknown.
+  await view('open', 'unknown');
+  assert.equal(ended, 0);
+  // No limit now or next: nothing is read and nothing is said.
+  const open = await view('open', 'insignia-pro');
+  assert.deepEqual(['includedProducts' in open, open.timeZone], [false, 'Europe/Amsterdam']);
+  // No plan: only how many products can't be bought. No answer from Shopify is never "no plan".
+  const none = await view('three', 'three', { active: false, items: [], trialEndsAt: null, currentBillingCycle: null });
+  assert.equal(none.status, 'inactive');
+  assert.deepEqual(none.includedProducts, {
+    published: 60,
+    canChoose: false,
+    current: null,
+    next: null,
+  });
+  const unknown = await view('three', 'three', { observedAt: '2020-01-01T00:00:00.000Z' });
+  assert.equal(unknown.status, 'unavailable');
+  assert.equal('includedProducts' in unknown, false);
+  assert.equal(asked.length, 6);
+  assert.equal(ended, 1, 'only where everything fits');
+  stored = { productIds: published, freedIds: [], chosen: true };
+  await view('three', null);
+  assert.equal(ended, 2);
+  await view('three', 'insignia-free');
+  assert.equal(ended, 2, 'the choice for the coming plan stays');
 });
 
 test('installation change during provider observation rejects the entire display', async () => {
@@ -396,7 +488,7 @@ test('every billing projection satisfies the shared browser contract', async () 
       ...policy,
       plans: [
         { ...plans, planHandle: 'insignia-pro', policyId: 'pro', features: ['m5.production-tools'] },
-        { ...plans, planHandle: 'insignia-free', policyId: 'free' },
+        { ...plans, planHandle: 'insignia-free', policyId: 'free', features: ['m5.one-product'] },
       ],
     },
     now: () => at,
@@ -406,7 +498,12 @@ test('every billing projection satisfies the shared browser contract', async () 
         items: [{ ...snapshot().items[0]!, handle: 'insignia-pro' }],
         pendingUpdate: { billingPeriod: 'EVERY_30_DAYS', itemHandles: ['insignia-free'] },
       }),
-    readFreeProduct: async () => 'gid://shopify/Product/9',
+    products: {
+      included: async () => ({ productIds: ['9'], freedIds: [], chosen: true }),
+      endChoices: async () => {},
+      published: async () => ['8', '9'],
+    },
+    timeZone: () => null,
   });
   const failed = createMerchantBillingReader({
     appId: 'gid://shopify/App/2',
@@ -436,7 +533,7 @@ test('every billing projection satisfies the shared browser contract', async () 
   ];
   for (const view of views) assert.deepEqual(BillingViewSchema.parse(view), view);
   assert.equal(views[5]?.productionTools, true);
-  assert.equal(views[5]?.freeProductId, 'gid://shopify/Product/9');
+  assert.equal(views[5]?.includedProducts?.next?.outside, 1);
   assert.equal(BillingViewSchema.safeParse({ ...views[0], recurringDiscount: null }).success, false);
 });
 

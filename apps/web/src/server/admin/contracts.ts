@@ -3,7 +3,13 @@
  * ports may trust a shop, product or staff identity from the browser body. */
 
 import type { ExpectedFunctionBuild } from '@insignia/application';
-import type { MethodConfiguration, VersionedMethodConfiguration } from '@insignia/contracts';
+import type {
+  IncludedProductsPage,
+  MethodConfiguration,
+  OrderFulfillmentStatus,
+  VersionedMethodConfiguration,
+} from '@insignia/contracts';
+import type { LivePriceUse } from '@insignia/database';
 import type { CatalogProductIdentity, FunctionOwnership } from '@insignia/shopify';
 import type { CatalogProduct, CommandOutcome, ConfigView } from '../../shared/admin-view.js';
 import type { BillingView } from '../../shared/billing-view.js';
@@ -22,6 +28,13 @@ export type CatalogListInput = {
   limit: number;
   configuration?: ConfigurationFilter;
 };
+/** What Shopify shows for an order in a list; the status and total are absent when this version can't read them. */
+export type OrderSummary = {
+  name: string | null;
+  fulfillmentStatus?: OrderFulfillmentStatus;
+  currentTotal?: { minor: string; currency: string };
+};
+
 export interface AdminActor {
   shop: string;
   shopId: string;
@@ -38,11 +51,14 @@ export interface AdminActor {
   sessionTokenExpiresAtMs?: number;
   canRead: boolean;
   canEdit: boolean;
-  /** Private artwork uses an explicit grant; product scopes alone never suffice. */
-  canReadArtwork?: boolean;
-  canUploadArtwork?: boolean;
-  /** Account-owner order access verified against online and installation grants. */
+  /** The store's owner, whatever their scopes. Order rights never imply it. */
+  isAccountOwner?: boolean;
+  /** Order access (`read_orders`) of the app, this staff member and the current installation. */
   canReadOrders?: boolean;
+  /** Private artwork follows order access; product scopes alone never suffice. */
+  canReadArtwork?: boolean;
+  /** Order access together with product editing. */
+  canUploadArtwork?: boolean;
 }
 
 export type MethodTemplate = { id: string; name: string; version: string };
@@ -66,7 +82,9 @@ export interface MethodLibrary {
     expectedAuthority?: string,
     expectedCurrency?: string,
   ): Promise<MethodConfigurationOutcome>;
-
+  /** The live products a new price of this method changes at once when it is saved, and those that only have prices of
+   * their own. */
+  livePrices?(actor: AdminActor, id: string): Promise<LivePriceUse>;
   list(actor: AdminActor): Promise<{ methods: MethodTemplate[] }>;
   create(actor: AdminActor, name: string, key: string): Promise<MethodOutcome>;
   rename(actor: AdminActor, id: string, version: string, name: string, key: string): Promise<MethodOutcome>;
@@ -84,7 +102,7 @@ export interface AdminServices {
   assertPurchaseAccess?(actor: AdminActor): Promise<void>;
   methods?: MethodLibrary;
   shopTimeZone?(actor: AdminActor): Promise<string>;
-  orderNames?(actor: AdminActor, orderIds: string[]): Promise<Record<string, string | null>>;
+  orderSummaries?(actor: AdminActor, orderIds: string[]): Promise<Record<string, OrderSummary>>;
   orderPresentation?(
     actor: AdminActor,
     target: import('@insignia/shopify').OrderPresentationTarget,
@@ -94,11 +112,12 @@ export interface AdminServices {
   billing?(actor: AdminActor): Promise<BillingView>;
   /** Database-only setup facts for Home's getting-started steps; makes no Shopify call. `storePreparingUntil`:
    * while a new store's Functions are in their wait (spec §6.2), when a publish can succeed (ISO 8601). With
-   * `prepare` it first starts that wait, as a draft write does, on a store that has not. */
+   * `prepare` it first starts that wait, as a draft write does, on a store that has not. `firstPublishedAt`: while a
+   * product is published, when this installation's first one went live (ISO 8601). */
   setupStatus?(
     actor: AdminActor,
     prepare?: boolean,
-  ): Promise<{ hasPublishedProduct: boolean; storePreparingUntil?: string }>;
+  ): Promise<{ hasPublishedProduct: boolean; firstPublishedAt?: string; storePreparingUntil?: string }>;
   /** Fixed private owner allocation; absence does not authorize key setup. */
   signingOwner?: SigningOwnerAction;
   /** Must verify the Shopify session token on every request and bind it to an online
@@ -150,13 +169,28 @@ export interface AdminServices {
     /** One light read of the product's identity and the shop currency, for draft save and create (#713). */
     identity(actor: AdminActor, productId: string): Promise<CatalogProductIdentity>;
   };
+  /** Choosing which products a limited plan keeps for sale (#1332). Product numbers throughout. */
+  includedProducts?: {
+    list(
+      actor: AdminActor,
+      input: {
+        places: number;
+        /** The product that is being published, which found no free place. */
+        publishing: string | null;
+        /** Only these, instead of a page. */
+        ids: string[] | null;
+        query: string;
+        cursor: string | null;
+      },
+    ): Promise<IncludedProductsPage>;
+    /** `changed` stores nothing: the plan, the choice or a product isn't what the merchant saw. */
+    choose(
+      actor: AdminActor,
+      input: { places: number; productIds: string[]; version: string },
+    ): Promise<'chosen' | 'changed' | 'denied'>;
+  };
   /** Commands own M2 validation, M3 CAS/idempotency and M4 publication. */
   configs: {
-    chooseFreeProduct?(
-      actor: AdminActor,
-      productId: string,
-      expectedProductId: string | null,
-    ): Promise<'selected' | 'denied' | 'missing' | 'conflict'>;
     reconcile?(
       actor: AdminActor,
       productId: string,

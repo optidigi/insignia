@@ -12,6 +12,7 @@ import {
   materialHash,
   normalizeMarketId,
   proposeQuote,
+  QUOTE_VALID_DAYS_AFTER,
   type QuoteAuthorityPorts,
   type QuoteReadinessObservation,
   type QuoteRenewalStore,
@@ -29,12 +30,14 @@ import {
 } from '@insignia/cart-authorization';
 import {
   BUYER_CART_CAPACITY,
+  type BUYER_CART_ITEM_STATES,
   type BuyerDesired,
   type BuyerDesiredGroup,
   BuyerDesiredGroupsSchema,
   type BuyerDraftGroup,
   BuyerDraftGroupSchema,
   type BuyerProposalRequest,
+  buyerCartCapacityExceeded,
   PublishedConfigSchema,
 } from '@insignia/contracts';
 import { type BuyerScope, BuyerStateError, type DurableCore, sha256CanonicalJson } from '@insignia/database';
@@ -74,6 +77,15 @@ const RELEASE_ACTIVITY_MS = 300_000;
 /** A renewal names no company: its location comes from the accepted quote. */
 type BuyerProposal = BuyerDesired & Pick<BuyerProposalRequest, 'company'>;
 type Bucket = { variantId: string; quantity: number; properties: Record<string, string> };
+type ObservedLine = {
+  key: string;
+  variantId: string;
+  quantity: number;
+  properties: Record<string, unknown>;
+  sellingPlan: string | null;
+};
+/** A line of the previous protocol. Checkout refuses the whole cart for it (cart-validation, `legacy`). */
+const LEGACY_MEMBER_ATTRIBUTE = '_insignia_member_v2';
 /**
  * Eligibility reads (cache misses) in flight across all requests of this process. The buyer pool has ten
  * connections; concurrent batched requests queue here instead of taking all of them.
@@ -176,11 +188,12 @@ export function buyerResponseIssuanceGuard(body: unknown) {
 export function createBuyerServices(input: {
   core: DurableCore;
   guest: GuestAuthority;
-  presentationAccess?(scope: {
-    shopId: string;
-    installationGeneration: string;
-    productId: string;
-  }): Promise<{ allowed: boolean; allowsDeferredArtwork: boolean }>;
+  presentationAccess?(scope: { shopId: string; installationGeneration: string; productId: string }): Promise<{
+    allowed: boolean;
+    /** Not allowed, and certainly because of the plan: the shop's button may say "Unavailable" (#1332). */
+    notInPlan?: boolean;
+    allowsDeferredArtwork: boolean;
+  }>;
   ports(scope: ArtworkScope): BuyerQuotePorts;
   catalog(
     scope: { shopId: string; installationGeneration: string },
@@ -428,6 +441,107 @@ export function createBuyerServices(input: {
     const day = localDay(clock(), timezone).ordinal;
     return day > header.validThroughDay || day < key.firstDay || day > key.lastDay;
   }
+  type OwnedSet = NonNullable<Awaited<ReturnType<typeof store.getOwnedSet>>>;
+  /** A line's signed parts, or null when it carries none that can be read. */
+  function signedLine(line: ObservedLine) {
+    try {
+      const decoded = decodeLineCarrierV3(line.properties[LINE_ATTRIBUTE]);
+      const uuid = (hex: string) =>
+        `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+      return { ...decoded, quoteId: uuid(decoded.header.quoteHex), setId: uuid(decoded.header.setHex) };
+    } catch {
+      return null;
+    }
+  }
+  type SignedLine = NonNullable<ReturnType<typeof signedLine>>;
+  const ownedSet = (scope: BuyerScope, { quoteId, setId }: SignedLine) =>
+    store.getOwnedSet(scope, { quoteId, setId, ownerBinding: binding(scope), now: clock() });
+  /** The accepted design a line of an owned set belongs to; null when the line isn't as it was signed. */
+  async function lineDesign(scope: BuyerScope, owned: OwnedSet, { prefix, record }: SignedLine, line: ObservedLine) {
+    // Every line carries its index's stored carrier on the signed variant. A discount may split one signed
+    // line into several cart lines (CART-LINE-V3.md, split lines): they repeat that same carrier, and their
+    // quantities add up below. A different carrier or variant on an index reviews here.
+    if (
+      owned.authorization.envelopeCarrier !== prefix ||
+      owned.authorization.members[record.index]?.carrier !== line.properties[LINE_ATTRIBUTE] ||
+      record.variantId !== line.variantId
+    )
+      return null;
+    const economicLine = owned.quote.economics.lines[record.index];
+    if (!economicLine) return null;
+    const request = owned.request as QuoteRequest;
+    const candidates = request.groups.filter((v) => v.group.productId === economicLine.productId).map((v) => v.group);
+    const published = await revisions.getValidatedPublishedRevision(scope.shopId, economicLine.configRevisionId);
+    if (!published) return null;
+    // Match exact canonical design; observed cart quantities are the buyer's current choice.
+    const normalized = normalizeCustomizationGroups(candidates, [
+      published.publishedValue as Parameters<typeof normalizeCustomizationGroups>[1][number],
+    ]);
+    const key = economicLine.canonicalIdentitySha256;
+    const found = normalized.find((v) => inputIdentityHash(v.canonicalIdentity) === key);
+    if (!found) return null;
+    const { canonicalIdentity: _identity, shopId: _shop, version: _version, ...group } = found;
+    return { key, group };
+  }
+  /** Adds observed lines up to one group per design. */
+  function observedGroups() {
+    const indexes = new Map<string, number>(),
+      groups: BuyerDesiredGroup[] = [];
+    return {
+      groups,
+      add({ key, group: raw }: { key: string; group: BuyerDesiredGroup }, line: ObservedLine): number {
+        const index = indexes.get(key) ?? groups.length;
+        const group = groups[index] ?? { ...raw, variants: [] };
+        groups[index] = group;
+        indexes.set(key, index);
+        const variant = group.variants.find((v) => v.variantId === line.variantId);
+        if (variant) variant.quantity += line.quantity;
+        else group.variants.push({ variantId: line.variantId, quantity: line.quantity });
+        return index;
+      },
+    };
+  }
+  async function productTitles(scope: BuyerScope, groups: readonly BuyerDesiredGroup[]) {
+    const labels: Record<string, string> = {};
+    for (const group of groups) {
+      const presentation = await revisions.getRevisionPresentation(scope.shopId, group.configRevisionId);
+      const title = presentation?.selectedSetup?.product.title;
+      if (title?.trim()) labels[group.productId] = title;
+    }
+    return Object.keys(labels).length ? { labels } : {};
+  }
+  /** Whether the uploaded artwork of these designs lasts as long as prices signed today (accept-quote.ts). */
+  async function artworkLasts(scope: BuyerScope, groups: readonly BuyerDesiredGroup[], shopTimezone: string) {
+    const ids = groups.flatMap(({ design }) =>
+      design.placements.flatMap(({ artwork }) => (artwork.kind === 'revision' ? [artwork.revisionId] : [])),
+    );
+    const choices = [...new Set(ids)].map((id) => ({ kind: 'revision' as const, id }));
+    if (!choices.length) return true;
+    const { shopId, installationGeneration } = scope;
+    const statuses = await input
+      .ports({ ...scope, kind: 'guest' })
+      .artwork.readUsability({ shopId, installationGeneration, shopTimezone, choices });
+    const lastDay = localDay(clock(), shopTimezone).ordinal + QUOTE_VALID_DAYS_AFTER;
+    return statuses.every(
+      ({ status, lastFullyUsableLocalDay }) => status === 'usable' && lastFullyUsableLocalDay >= lastDay,
+    );
+  }
+  /** Whether this session can sign a design again on the product as it is now. Stock and price are the browser's to ask. */
+  async function signable(scope: BuyerScope, group: BuyerDesiredGroup, shopTimezone: string) {
+    if (!(await artworkLasts(scope, [group], shopTimezone))) return 'artwork';
+    const current = (await input.core.acceptedQuotes.getEffective(scope.shopId, group.productId))?.config;
+    if (!current || !['current', 'publication-changed'].includes(draftCompatibility(scope.shopId, group, current)))
+      return 'unsure';
+    try {
+      await validatePositions(scope, [
+        { ...group, configRevisionId: current.revisionId, revisionContentHash: current.revisionContentHash },
+      ]);
+    } catch (error) {
+      if (error instanceof BuyerRejectedError) return 'unsure';
+      throw error;
+    }
+    return 'sign';
+  }
   return {
     guest: input.guest,
     store,
@@ -530,7 +644,11 @@ export function createBuyerServices(input: {
       // 30 s per exact revision and country; proposal and acceptance re-check and re-price.
       const access = await input.presentationAccess?.(scope);
       if (access && !access.allowed)
-        throw new BuyerRejectedError('ENTITLEMENT_DENIED', 'This product is unavailable for new customization');
+        throw new BuyerRejectedError(
+          'ENTITLEMENT_DENIED',
+          'This product is unavailable for new customization',
+          access.notInPlan ? 'NOT_IN_PLAN' : undefined,
+        );
       const allowsDeferredArtwork = access?.allowsDeferredArtwork !== false;
       const loaded = await configCache.read(
         scope.shopId,
@@ -1052,48 +1170,25 @@ export function createBuyerServices(input: {
       if (!(await store.getApplication(scope, id, clock()))) return notFound();
       return store.confirmApplication(scope, { id, observedFingerprint: vectorHash(body.vector), now: clock() });
     },
-    async cartState(
-      scope: BuyerScope,
-      lines: {
-        key: string;
-        variantId: string;
-        quantity: number;
-        properties: Record<string, unknown>;
-        sellingPlan: string | null;
-      }[],
-    ) {
+    async cartState(scope: BuyerScope, lines: ObservedLine[]) {
       if (!lines.length) return { groups: [], repairRequired: false };
       // The Functions bound customized units summed over every line, split parts included: over it, checkout refuses.
       if (lines.reduce((sum, line) => sum + line.quantity, 0) > BUYER_CART_CAPACITY.quantity) return review();
-      const groups = new Map<string, BuyerDesiredGroup>(),
+      const observed = observedGroups(),
         sets = new Set<string>(),
         quoteIds = new Set<string>();
       let expired = false;
       for (const line of lines) {
         if (line.sellingPlan) return review();
         // Historical v2 leftovers (or any other carrier) cannot be priced by the Functions: Designer repair.
-        const carrier = line.properties[LINE_ATTRIBUTE];
-        let decoded: ReturnType<typeof decodeLineCarrierV3>;
-        try {
-          decoded = decodeLineCarrierV3(carrier);
-        } catch {
-          return review();
-        }
-        const { header, record } = decoded;
-        const uuid = (hex: string) =>
-          `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-        const id = uuid(header.quoteHex),
-          setId = uuid(header.setHex);
+        const signed = signedLine(line);
+        if (!signed) return review();
+        const { header, quoteId: id, setId } = signed;
         sets.add(setId);
         quoteIds.add(id);
         // One acceptance per cart: the Functions verify a single signed set.
         if (sets.size > 1) return review();
-        const owned = await store.getOwnedSet(scope, {
-          quoteId: id,
-          setId,
-          ownerBinding: binding(scope),
-          now: clock(),
-        });
+        const owned = await ownedSet(scope, signed);
         // Not this session's set (an earlier or expired one, or none stored). Still a review: ownership is not
         // relaxed and nothing about the set is disclosed beyond its own signed header. The buyer can keep the
         // lines while checkout can still accept them, else only remove them (#340, #371).
@@ -1103,59 +1198,113 @@ export function createBuyerServices(input: {
             'cart set not owned by this session',
             (await checkoutRejects(scope, header)) ? 'NOT_OWNED_EXPIRED' : 'NOT_OWNED',
           );
-        // Every line carries its index's stored carrier on the signed variant. A discount may split one signed
-        // line into several cart lines (CART-LINE-V3.md, split lines): they repeat that same carrier, and their
-        // quantities add up below. A different carrier or variant on an index reviews here.
-        if (
-          owned.authorization.envelopeCarrier !== decoded.prefix ||
-          owned.authorization.members[record.index]?.carrier !== carrier ||
-          record.variantId !== line.variantId
-        )
-          return review();
         if (localDay(clock(), owned.quote.shopTimezone).ordinal > header.validThroughDay) expired = true;
-        const economicLine = owned.quote.economics.lines[record.index];
-        if (!economicLine) return review();
-        const request = owned.request as QuoteRequest;
-        const candidates = request.groups
-          .filter((v) => v.group.productId === economicLine.productId)
-          .map((v) => v.group);
-        const published = await revisions.getValidatedPublishedRevision(scope.shopId, economicLine.configRevisionId);
-        if (!published) return review();
-        // Match exact canonical design; observed cart quantities are the buyer's current choice.
-        const normalized = normalizeCustomizationGroups(candidates, [
-          published.publishedValue as Parameters<typeof normalizeCustomizationGroups>[1][number],
-        ]);
-        const fallback = normalized.find(
-          (v) => inputIdentityHash(v.canonicalIdentity) === economicLine.canonicalIdentitySha256,
-        );
-        if (!fallback) return review();
-        const key = economicLine.canonicalIdentitySha256;
-        let group = groups.get(key);
-        if (!group) {
-          const { canonicalIdentity: _identity, shopId: _shop, version: _version, ...raw } = fallback;
-          group = { ...raw, variants: [] };
-          groups.set(key, group);
-        }
-        const variant = group.variants.find((v) => v.variantId === line.variantId);
-        if (variant) variant.quantity += line.quantity;
-        else group.variants.push({ variantId: line.variantId, quantity: line.quantity });
+        const design = await lineDesign(scope, owned, signed, line);
+        if (!design) return review();
+        observed.add(design, line);
       }
-      const result = BuyerDesiredGroupsSchema.parse([...groups.values()]);
-      const labels: Record<string, string> = {};
-      for (const group of result) {
-        const presentation = await revisions.getRevisionPresentation(scope.shopId, group.configRevisionId);
-        const title = presentation?.selectedSetup?.product.title;
-        if (title?.trim()) labels[group.productId] = title;
-      }
+      const result = BuyerDesiredGroupsSchema.parse(observed.groups);
       // A subset of the set or changed quantities is valid under v3: only expiry needs a buyer action here.
       return {
         groups: result,
-        ...(Object.keys(labels).length ? { labels } : {}),
+        ...(await productTitles(scope, result)),
         quoteId: [...quoteIds][0],
         repairRequired: expired,
         // Only the validity window lapsed; renewal still compares every value itself, also when the buyer is in another
         // country by then.
         renewable: expired,
+      };
+    },
+    /**
+     * The same question per line (#1301), so that one bad line doesn't hide the good ones. Only a line that checkout
+     * certainly refuses and this session can't renew is `gone`, and one of a product whose customization was taken off
+     * (#1387); whatever isn't certain is `named`. The country and currency never count: the shopper can switch back.
+     */
+    async cartItems(scope: BuyerScope, lines: ObservedLine[]) {
+      const signed = lines.map(signedLine);
+      // By signed header and signature, which the lines of one set share.
+      const sets = new Map<string, OwnedSet | null>();
+      for (const value of signed)
+        if (value && !sets.has(value.prefix)) sets.set(value.prefix, await ownedSet(scope, value));
+      const refusals = new Map<string, Promise<boolean>>();
+      const refused = (value: SignedLine) => {
+        const known = refusals.get(value.prefix) ?? checkoutRejects(scope, value.header);
+        refusals.set(value.prefix, known);
+        return known;
+      };
+      // A cart holds one signed set. Two of this session's are an interrupted update: the newest one counts, or the
+      // quantities of an item would add up.
+      const newest = [...sets.values()]
+        .flatMap((owned) => owned ?? [])
+        .sort(
+          (a, b) =>
+            b.authorization.validThroughDay - a.authorization.validThroughDay ||
+            Date.parse(b.quote.acceptedAt) - Date.parse(a.quote.acceptedAt),
+        )[0];
+      const observed = observedGroups();
+      const indexes: (number | undefined)[] = [];
+      for (const [position, line] of lines.entries()) {
+        const value = signed[position];
+        const own = !!newest && value?.setId === newest.authorization.setId;
+        const design = own && !line.sellingPlan ? await lineDesign(scope, newest, value, line) : null;
+        indexes.push(design ? observed.add(design, line) : undefined);
+      }
+      if (buyerCartCapacityExceeded(observed.groups)) throw new BuyerRejectedError('CAPACITY_EXCEEDED');
+      const groups = observed.groups.length ? BuyerDesiredGroupsSchema.parse(observed.groups) : [];
+      const verdicts: ('sign' | 'artwork' | 'unsure')[] = [];
+      for (const group of groups)
+        verdicts.push(newest ? await signable(scope, group, newest.quote.shopTimezone) : 'unsure');
+      const verdictOf = (position: number) => {
+        const group = indexes[position];
+        return group === undefined ? undefined : verdicts[group];
+      };
+      // Per line, never per set: one set can hold other products. The product comes from the set that signed exactly
+      // this line, also another session's; without that nothing is certain.
+      const signedSets = new Map<string, Awaited<ReturnType<typeof store.getSignedLines>>>();
+      const products: (string | undefined)[] = [];
+      // One read after the other: a cart of many sets must not take every database connection.
+      for (const [position, line] of lines.entries()) {
+        const value = signed[position];
+        if (!value || verdictOf(position) === 'sign' || value.record.variantId !== line.variantId) continue;
+        const { quoteId, setId } = value;
+        const known = signedSets.get(value.prefix) ?? (await store.getSignedLines(scope, { quoteId, setId }));
+        signedSets.set(value.prefix, known);
+        const own = known[value.record.index];
+        if (own && own.carrier === line.properties[LINE_ATTRIBUTE]) products[position] = own.productId;
+      }
+      const off = await input.core.configs.certainlyOff(scope.shopId, [
+        ...new Set(products.flatMap((product) => product ?? [])),
+      ]);
+      const stateOf = async (line: ObservedLine, value: SignedLine | null, position: number) => {
+        // Checkout refuses a line of the previous protocol. Another unreadable one may be newer than this server.
+        if (!value) return Object.hasOwn(line.properties, LEGACY_MEMBER_ATTRIBUTE) ? 'gone' : 'named';
+        const verdict = verdictOf(position);
+        if (verdict === 'sign') return 'keep';
+        if (off.includes(products[position] ?? '')) return 'gone';
+        // An own line that isn't as signed, an own older set and a product that may only be offline for a moment could
+        // still be renewed. Artwork that ends before new prices would, and another session's set, can't be.
+        const lost = verdict === 'artwork' || (verdict === undefined && !sets.get(value.prefix));
+        return lost && (await refused(value)) ? 'gone' : 'named';
+      };
+      const items: { key: string; state: (typeof BUYER_CART_ITEM_STATES)[number]; group?: number }[] = [];
+      for (const [position, line] of lines.entries()) {
+        const group = indexes[position];
+        const state = await stateOf(line, signed[position] ?? null, position);
+        items.push({ key: line.key, state, ...(group === undefined ? {} : { group }) });
+      }
+      const lapsed =
+        !!newest &&
+        localDay(clock(), newest.quote.shopTimezone).ordinal > newest.authorization.validThroughDay &&
+        items.length > 0 &&
+        items.every(({ state }) => state === 'keep');
+      return {
+        items,
+        groups,
+        ...(await productTitles(scope, groups)),
+        ...(newest ? { quoteId: newest.quote.quoteId } : {}),
+        // Renewal prices the whole accepted request again, also the designs that have left the cart.
+        renewable:
+          lapsed && (await artworkLasts(scope, desired(newest.request as QuoteRequest), newest.quote.shopTimezone)),
       };
     },
   };

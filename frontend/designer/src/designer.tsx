@@ -18,6 +18,7 @@ import {
   type DesignerEvent,
   type DesignerState,
   designerReducer,
+  followProduct,
   hasDraftChanges,
   hasStartingQuantities,
   hasUnappliedDraft,
@@ -54,9 +55,18 @@ import {
 } from './position-geometry';
 import { PositionPicker } from './position-picker';
 import { blurryPlacements, printQualityAnnouncement, printQualityMessage } from './print-quality';
+import { PrintQualityNote } from './print-quality-note';
+import { printedSizeText, useChangedPrintedSize } from './printed-size';
 import { QuantityEntry } from './quantity-entry';
 import { quantityLayout } from './quantity-layout';
-import { type DesignerQuoteReview, openDesignReview, quoteReviewBreakdown, reviewMoney } from './quote-review';
+import {
+  type DesignerQuoteReview,
+  openDesignReview,
+  pricedQuantity,
+  quoteReviewBreakdown,
+  reviewMoney,
+} from './quote-review';
+import { ReceivedArtwork, type SentArtworkPlace } from './received-artwork';
 import { ReviewPanel } from './review-panel';
 import { type CartReceipt, createDesignerRuntime, type DesignerPorts, designerIntentKey } from './runtime';
 import { ThemeControl } from './theme';
@@ -117,6 +127,8 @@ export interface DesignerProps {
   onDraftDiscarded?: () => void;
   /** An earlier unfinished design could not be restored and was discarded; the clean Designer says so. */
   draftUnavailable?: boolean;
+  /** The product no longer offers all of the design opened from the cart: `initialDesign` is what is left. */
+  productChanged?: boolean;
   /** The merchant's draft shown in the store: nothing can be ordered or kept, so closing never asks. */
   previewOnly?: boolean;
   /** Active Shopify page language; missing context falls back to browser language, then English. */
@@ -125,6 +137,12 @@ export interface DesignerProps {
   wordingOverlay?: CustomerWordingOverlay | null;
   /** Called after a manual language choice is active; null follows the host locale. */
   onLanguagePreferenceChange?: (language: SupportedLanguage | null) => void;
+  /** Post-order artwork page: once something was sent, its places replace the list of positions. */
+  receivedArtwork?:
+    | { places: readonly SentArtworkPlace[]; onOpenDesign: (place: SentArtworkPlace) => void }
+    | undefined;
+  /** Post-order artwork page: opens with the artwork window of this position. */
+  openArtworkFor?: PositionId | undefined;
   /** App-owned context supplied only by the post-order artwork page. */
   previewContextLabel?: string;
   /** App-owned notice supplied by the merchant's draft preview or the post-order artwork page. */
@@ -150,26 +168,38 @@ function tabStops(root: HTMLElement) {
       !target.closest('[hidden],[inert]'),
   );
 }
-/** Tab from the last control (Shift+Tab from the first) wraps inside `root` instead of leaving it. */
+/**
+ * Tab from the last control wraps inside `root` instead of leaving it, and so does Shift+Tab from the first one or
+ * from what is before it, such as a dialog's title.
+ */
 function wrapTab(event: KeyboardEvent, root: HTMLElement) {
   const targets = tabStops(root);
   const first = targets[0];
   const last = targets.at(-1);
+  const active = document.activeElement;
   if (
     first &&
     last &&
-    (event.shiftKey
-      ? document.activeElement === first || !root.contains(document.activeElement)
-      : document.activeElement === last || !root.contains(document.activeElement))
+    (!active ||
+      !root.contains(active) ||
+      (event.shiftKey
+        ? active === first || active.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING
+        : active === last))
   ) {
     event.preventDefault();
     (event.shiftKey ? last : first).focus();
   }
 }
 
+function centerViewTab(tab: HTMLElement | null) {
+  const row = tab?.parentElement;
+  if (row) row.scrollLeft = tab.offsetLeft - (row.clientWidth - tab.offsetWidth) / 2;
+}
+
 /** What the reducer may accept, derived from the host's current configuration. */
 function designerRules(config: ProductConfig): DesignerState['rules'] {
   return {
+    product: config,
     positions: config.positions,
     ...(config.productionOptions
       ? {
@@ -237,11 +267,14 @@ function DesignerSession({
   resumeDraft,
   onDraftDiscarded,
   draftUnavailable = false,
+  productChanged = false,
   previewOnly = false,
   allowUnload = false,
   renderClosed,
   retainViewForConfirmation = false,
   ownsDocumentLanguage = false,
+  receivedArtwork,
+  openArtworkFor,
   previewContextLabel,
   previewNotice,
   languagePreference,
@@ -307,7 +340,7 @@ function DesignerSession({
   if (!firstPosition || !firstColor || !firstView) throw new Error('product-options-empty');
   // The configuration owns availability: each quote preparation refreshes it, so the rules are never kept from mount.
   const rules = useMemo(() => designerRules(sourceConfig), [sourceConfig]);
-  const withRules = (state: DesignerState) => (state.rules === rules ? state : { ...state, rules });
+  const withRules = (state: DesignerState) => followProduct(state, rules);
   const [reduced, dispatch] = useReducer<DesignerState, DesignerEvent, CreateDesignerStateInput>(
     (state, event) => designerReducer(withRules(state), event),
     {
@@ -324,6 +357,7 @@ function DesignerSession({
       ...(initialBaseline ? { initialBaseline } : {}),
       ...(resumeDraft ? { resumeDraft } : {}),
       ...(draftUnavailable ? { draftUnavailable } : {}),
+      ...(productChanged ? { productChanged } : {}),
     },
     createDesignerState,
   );
@@ -334,7 +368,7 @@ function DesignerSession({
     color,
     prints,
     active,
-    expanded,
+    expanded: expandedPosition,
     artworks,
     positionUndo,
     quantities,
@@ -344,6 +378,7 @@ function DesignerSession({
     modal,
     recovery,
   } = workflow;
+  const expanded = receivedArtwork ? null : expandedPosition;
   const model = useMemo(() => createProductModel(config, moneyLocale, color), [config, moneyLocale, color]);
   const {
     positionFor,
@@ -360,6 +395,8 @@ function DesignerSession({
   } = model;
   // The base price is the cheapest variant's (live-config.ts), so the per-item price is a "from" price when they differ.
   const variantPricesDiffer = new Set(Object.values(config.variantBasePrices ?? {})).size > 1;
+  const lasting =
+    recovery.kind === 'message' && (recovery.reason === 'draft-unavailable' || recovery.reason === 'product-changed');
   // T5-5: Add to cart showed refreshed terms instead of adding them.
   const reviewUpdated = step === 2 && workflow.commit.kind === 'idle' && !!workflow.commit.reviewUpdated;
   const quantityRowIds =
@@ -409,8 +446,22 @@ function DesignerSession({
             })
           : recovery.reason === 'draft-unavailable'
             ? t('customer:recovery.draftUnavailable')
-            : t(`customer:recovery.${recovery.reason === 'artwork-restored' ? 'artworkRestored' : 'itemsRestored'}`);
-  const blurry = blurryPlacements(prints, artworks, positionFor, isCombinationAvailable);
+            : recovery.reason === 'product-changed'
+              ? t('customer:recovery.productChanged')
+              : t(`customer:recovery.${recovery.reason === 'artwork-restored' ? 'artworkRestored' : 'itemsRestored'}`);
+  const blurry = blurryPlacements(prints, artworks, positionFor);
+  const printedSizes = Object.fromEntries(
+    prints.map((print) => [
+      print.id,
+      printedSizeText(
+        positionFor(print.id),
+        print.size,
+        artworks.find((artwork) => artwork.id === print.artworkId),
+        { t, formatLocale },
+      ),
+    ]),
+  );
+  const changedSize = useChangedPrintedSize(printedSizes, formatLocale);
   const removed = recovery.kind === 'removed-position' ? recovery.print : null;
   const removedColor =
     recovery.kind === 'removed-color'
@@ -420,10 +471,53 @@ function DesignerSession({
           quantities: recovery.quantities,
         }
       : null;
+  // On a phone the notice stands on the footer, so that it never covers the price.
+  const hasFooter = !artworkOnly && (prints.length > 0 || step > 0);
+  const toast = notice && (
+    <div className="toast">
+      {lasting ? <IconAlertTriangle size={18} /> : <IconCheck size={18} />}
+      {notice}
+      {(removed || removedColor) && (
+        <button
+          type="button"
+          onClick={() => {
+            dispatch({ type: 'recovery-undone' });
+            window.requestAnimationFrame(() => panelRef.current?.focus());
+          }}
+        >
+          {t('customer:recovery.undo')}
+        </button>
+      )}
+      <button
+        type="button"
+        aria-label={t('customer:recovery.dismissNotification')}
+        onClick={() => dispatch({ type: 'recovery-dismissed' })}
+      >
+        <IconX size={16} />
+      </button>
+    </div>
+  );
   const [focusPrint, setFocusPrint] = useState(
     () => !accordionExample && window.matchMedia('(max-width:780px)').matches,
   );
   const [previewExpanded, setPreviewExpanded] = useState(false);
+  const viewTabsRef = useRef<HTMLDivElement>(null);
+  // The chosen side stays in sight, also when another control chooses it or the row gets narrower.
+  useLayoutEffect(() => {
+    const row = viewTabsRef.current;
+    if (!row) return;
+    const show = () => centerViewTab(row.querySelector<HTMLElement>('[aria-pressed="true"]'));
+    show();
+    let width = row.clientWidth;
+    const observer = new ResizeObserver(() => {
+      // Its first call reports the same width: the keyboard may have moved the row since.
+      if (row.clientWidth === width) return;
+      width = row.clientWidth;
+      show();
+    });
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [view, isOpen]);
   const summaryRef = useRef<HTMLElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const appRef = useRef<HTMLDivElement>(null);
@@ -638,9 +732,6 @@ function DesignerSession({
     }, 0);
   }
   const unit = unitPrice(prints);
-  // Not used for its value: positionFor throws when a refreshed configuration no longer has the active position.
-  // The render has always stopped there; dropping the call would change that until the case is handled on purpose.
-  positionFor(active);
   function positioningColorIds(): ColorId[] {
     const ordered = colorRows.filter((id) => colorQuantity(id) > 0);
     return [...new Set(step === 0 || !ordered.length ? [color, ...ordered] : ordered)];
@@ -848,8 +939,8 @@ function DesignerSession({
     });
   }
   useEffect(() => {
-    // A design the buyer lost stays explained until dismissed; undo and restore confirmations expire.
-    if (recovery.kind === 'none' || (recovery.kind === 'message' && recovery.reason === 'draft-unavailable')) return;
+    // What the buyer lost or has to check stays explained until dismissed; undo and restore confirmations expire.
+    if (recovery.kind === 'none' || lasting) return;
     const token = recovery.token;
     const timer = window.setTimeout(() => {
       dispatch({ type: 'recovery-expired', token });
@@ -874,6 +965,22 @@ function DesignerSession({
     dialog?.showModal();
     if (modal.kind === 'confirm-close' || modal.kind === 'confirm-upload-cancel' || modal.kind === 'resume-draft')
       dialog?.querySelector<HTMLButtonElement>('[data-keep-editing]')?.focus();
+    // This window followed the press that added a position. Focus its title, which names the position, and ignore the
+    // pointer for the length of a double press, so that a second press does nothing here (#1298).
+    const keepFocus = (event: MouseEvent) => event.preventDefault();
+    const acceptPointer = () => {
+      dialog?.style.removeProperty('pointer-events');
+      document.removeEventListener('mousedown', keepFocus);
+    };
+    let release: number | undefined;
+    if (dialog && modal.kind === 'artwork' && !opener.current && workflowRef.current.upload.kind === 'idle') {
+      const title = dialog.querySelector<HTMLElement>('#dialog-title');
+      if (title) title.tabIndex = -1;
+      title?.focus();
+      dialog.style.pointerEvents = 'none';
+      document.addEventListener('mousedown', keepFocus);
+      release = window.setTimeout(acceptPointer, 500);
+    }
     const listener = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -882,7 +989,11 @@ function DesignerSession({
       if (event.key === 'Tab' && dialog) wrapTab(event, dialog);
     };
     document.addEventListener('keydown', listener);
-    return () => document.removeEventListener('keydown', listener);
+    return () => {
+      window.clearTimeout(release);
+      acceptPointer();
+      document.removeEventListener('keydown', listener);
+    };
   }, [modal, designerOpen]);
   useEffect(() => {
     // The host dialog cannot see keys pressed in this frame: Tab past the last control would leave
@@ -915,6 +1026,18 @@ function DesignerSession({
     dispatch({ type: 'position-selected', positionId: id });
     setFocusPrint(window.matchMedia('(max-width:780px)').matches);
   }
+  const artworkOf = (id?: PositionId) => prints.find((print) => print.id === id)?.artworkId;
+  function changeReceived(id: PositionId) {
+    if (receivedArtwork?.places.some((place) => place.positionId === id && place.state === 'taken')) return;
+    openModal({ kind: 'artwork', positionId: id });
+    selectPosition(id);
+  }
+  useEffect(() => {
+    if (!openArtworkFor) return;
+    changeReceived(openArtworkFor);
+    // Nothing here was pressed: closing the window goes to the panel.
+    opener.current = null;
+  }, []);
   function printSizeDisplayLabel(position: Position, sizeIndex: number): string {
     return printSizeLabel(position, sizeIndex, (dimension) =>
       t('customer:positioning.centimeters', { dimension: String(dimension) }),
@@ -998,7 +1121,9 @@ function DesignerSession({
   function addPosition(id: PositionId) {
     dispatch({ type: 'position-added', print: initialPrint(id) });
     selectPosition(id);
-    closeModal();
+    // The pressed button is no place to return to: closing the artwork window goes to the new position's card.
+    opener.current = null;
+    dispatch({ type: 'modal-opened', modal: { kind: 'artwork', positionId: id } });
   }
   function requestPosition(viewId?: View) {
     const available = positions.filter(
@@ -1094,7 +1219,7 @@ function DesignerSession({
     closeModal();
   }
   function requestReturnToProduct() {
-    const event: DesignerEvent = { type: previewOnly ? 'product-return-requested' : 'close-requested' };
+    const event: DesignerEvent = { type: artworkOnly ? 'product-return-requested' : 'close-requested' };
     const next = designerReducer(workflowRef.current, event);
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dispatch(event);
@@ -1177,7 +1302,7 @@ function DesignerSession({
         ? commitFailureView(workflow.commit, formatLocale)
         : undefined;
   const quoteStatus =
-    ports.review && (!editing || unappliedDraft) && (!runtime.prepared || quoteReview?.totalMinor === undefined)
+    ports.review && (!editing || unappliedDraft) && (!runtime.priced || quoteReview?.totalMinor === undefined)
       ? failureView
         ? 'unavailable'
         : quoteExpired
@@ -1189,6 +1314,7 @@ function DesignerSession({
   // The footer keeps the open design's own items and total, as on the earlier steps; the cart's total is a line below.
   const designReview = quoteReview && openDesignReview(quoteReview, qty);
   const quoteBreakdown = step === 2 && !quoteStatus ? quoteReviewBreakdown(designReview) : undefined;
+  const printQuantity = quoteBreakdown && pricedQuantity(designReview, qty, prints.map(printPrice));
   const cartTotal =
     step === 2 &&
     !quoteStatus &&
@@ -1204,7 +1330,7 @@ function DesignerSession({
       : t('customer:steps.done')
     : t('customer:steps.addToCart');
   const failureActions = {
-    'retry-review': { label: t('common:actions.retry'), run: () => void runtime.commit(true), cart: true },
+    'retry-review': { label: t('customer:startup.retry'), run: () => void runtime.commit(true), cart: true },
     'retry-add': { label: addLabel, run: editing && !unappliedDraft ? returnToProduct : addToCart, cart: true },
     'edit-quantities': {
       label: t('customer:review.editQuantities'),
@@ -1221,7 +1347,8 @@ function DesignerSession({
   } as const;
   // On Review, a failure's primary action comes only from its view (#337).
   const failureAction = step === 2 && failureView ? failureActions[failureView.action] : undefined;
-  const dirtyDraft = hasDraftChanges(workflow);
+  // Artwork sent after ordering is with the store already.
+  const dirtyDraft = !artworkOnly && hasDraftChanges(workflow);
   useEffect(() => {
     if ((!dirtyDraft && !uploading) || allowUnload || previewOnly) return;
     const handle = (event: BeforeUnloadEvent) => {
@@ -1376,52 +1503,27 @@ function DesignerSession({
           >
             <div className="preview-toolbar">
               {views.length > 1 && (
-                <>
-                  <label className={`view-select${views.length <= 3 ? ' narrow-view-select' : ''}`}>
-                    <span className="sr-only">{t('customer:chrome.productView')}</span>
-                    <select
-                      name="garment-view"
-                      title={views.find((candidate) => candidate.id === view)?.label}
-                      value={view}
-                      onChange={(event) => {
-                        dispatch({
-                          type: 'view-selected',
-                          view: event.currentTarget.value,
-                        });
+                // biome-ignore lint/a11y/useSemanticElements: A fieldset scrolls an inner box, which hides the shadow at its edges.
+                <div role="group" className="view-tabs" aria-label={t('customer:chrome.productView')} ref={viewTabsRef}>
+                  {views.map((v) => (
+                    <button
+                      type="button"
+                      key={v.id}
+                      title={v.label}
+                      aria-pressed={view === v.id}
+                      onFocus={(event) => {
+                        // Only for the keyboard: a row that moves under a finger or mouse loses the tap.
+                        if (event.currentTarget.matches(':focus-visible')) centerViewTab(event.currentTarget);
+                      }}
+                      onClick={() => {
+                        dispatch({ type: 'view-selected', view: v.id });
                         setFocusPrint(false);
                       }}
                     >
-                      {views.map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {v.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {views.length <= 3 && (
-                    <fieldset
-                      className="view-tabs"
-                      aria-label={t('customer:chrome.productView')}
-                      style={{
-                        gridTemplateColumns: `repeat(${Math.min(3, views.length)}, minmax(0, 1fr))`,
-                      }}
-                    >
-                      {views.map((v) => (
-                        <button
-                          type="button"
-                          key={v.id}
-                          aria-pressed={view === v.id}
-                          onClick={() => {
-                            dispatch({ type: 'view-selected', view: v.id });
-                            setFocusPrint(false);
-                          }}
-                        >
-                          {v.label}
-                        </button>
-                      ))}
-                    </fieldset>
-                  )}
-                </>
+                      <span>{v.label}</span>
+                    </button>
+                  ))}
+                </div>
               )}
               <div className="preview-options">
                 {focused && (
@@ -1556,6 +1658,7 @@ function DesignerSession({
                         constraintMessage={constraints.message}
                         selected={step === 0 && expanded === p.id}
                         onSelect={() => {
+                          if (receivedArtwork) return changeReceived(p.id);
                           selectPosition(p.id);
                           dispatch({ type: 'step-selected', step: 0 });
                         }}
@@ -1575,6 +1678,7 @@ function DesignerSession({
                         width: art ? `${width * contentWidth}%` : undefined,
                       }}
                       onClick={() => {
+                        if (receivedArtwork) return changeReceived(p.id);
                         selectPosition(p.id);
                         dispatch({ type: 'step-selected', step: 0 });
                         if (!art) openModal({ kind: 'artwork', positionId: p.id });
@@ -1679,7 +1783,11 @@ function DesignerSession({
               ref={panelRef}
               id="design-controls"
               tabIndex={-1}
-              aria-label={stepNames[step]}
+              aria-label={
+                receivedArtwork?.places.every((place) => place.state !== 'missing')
+                  ? t('customer:postOrder.receivedTitle')
+                  : stepNames[step]
+              }
             >
               <ValidationSummary issues={validationIssues} summaryRef={summaryRef} onNavigate={navigateIssue} />
               {step === 0 && (
@@ -1709,7 +1817,19 @@ function DesignerSession({
                     </div>
                   )}
                   <div className="print-list">
-                    {prints.map((p) => {
+                    {receivedArtwork && (
+                      <ReceivedArtwork
+                        places={receivedArtwork.places.map((place) => ({
+                          ...place,
+                          // The open design keeps its own previews fresh.
+                          url: artworks.find((art) => art.id === artworkOf(place.positionId))?.url ?? place.url,
+                        }))}
+                        onChange={(place) =>
+                          place.positionId ? changeReceived(place.positionId) : receivedArtwork.onOpenDesign(place)
+                        }
+                      />
+                    )}
+                    {(receivedArtwork ? [] : prints).map((p) => {
                       const pos = positionFor(p.id);
                       const art = artworks.find((a) => a.id === p.artworkId);
                       const isExpanded = expanded === p.id;
@@ -1847,47 +1967,60 @@ function DesignerSession({
                                 <span>
                                   {pos.sizeLabels ? t('customer:artwork.decorationSize') : t('customer:artwork.width')}
                                 </span>
-                                <strong>{printSizeDisplayLabel(pos, 0)}</strong>
+                                <strong>
+                                  {printSizeDisplayLabel(pos, 0)}
+                                  {printedSizes[p.id] && (
+                                    <>
+                                      {' · '}
+                                      <span className="printed-size">{printedSizes[p.id]}</span>
+                                    </>
+                                  )}
+                                </strong>
                               </div>
                             ) : pos.dimensions.length > 6 ? (
-                              <FloatingSelect
-                                className="width-select"
-                                label={
-                                  pos.sizeLabels ? t('customer:artwork.decorationSize') : t('customer:artwork.width')
-                                }
-                                value={p.size}
-                                name={`width-${p.id}`}
-                                onChange={(value) =>
-                                  dispatch({
-                                    type: 'print-size-selected',
-                                    positionId: p.id,
-                                    size: Number(value),
-                                  })
-                                }
-                              >
-                                {pos.dimensions.map((cm, i) => (
-                                  <option
-                                    key={pos.sizeBounds ? i : cm}
-                                    value={i}
-                                    disabled={
-                                      !(pos.methodSizePrices
-                                        ? isCombinationAvailable(pos.id, i, p.method)
-                                        : pos.methodIds.some((method) => isCombinationAvailable(pos.id, i, method))) ||
-                                      !artworkFitsSize(pos, p, i, art)
-                                    }
-                                  >
-                                    {printSizeDisplayLabel(pos, i)}
-                                    {(() => {
-                                      const label = sizePriceLabel(pos, p, i);
-                                      return label ? ` (${label})` : '';
-                                    })()}
-                                  </option>
-                                ))}
-                              </FloatingSelect>
+                              <>
+                                <FloatingSelect
+                                  className="width-select"
+                                  label={
+                                    pos.sizeLabels ? t('customer:artwork.decorationSize') : t('customer:artwork.width')
+                                  }
+                                  value={p.size}
+                                  name={`width-${p.id}`}
+                                  onChange={(value) =>
+                                    dispatch({
+                                      type: 'print-size-selected',
+                                      positionId: p.id,
+                                      size: Number(value),
+                                    })
+                                  }
+                                >
+                                  {pos.dimensions.map((cm, i) => (
+                                    <option
+                                      key={pos.sizeBounds ? i : cm}
+                                      value={i}
+                                      disabled={
+                                        !(pos.methodSizePrices
+                                          ? isCombinationAvailable(pos.id, i, p.method)
+                                          : pos.methodIds.some((method) =>
+                                              isCombinationAvailable(pos.id, i, method),
+                                            )) || !artworkFitsSize(pos, p, i, art)
+                                      }
+                                    >
+                                      {printSizeDisplayLabel(pos, i)}
+                                      {(() => {
+                                        const label = sizePriceLabel(pos, p, i);
+                                        return label ? ` (${label})` : '';
+                                      })()}
+                                    </option>
+                                  ))}
+                                </FloatingSelect>
+                                {printedSizes[p.id] && <p className="printed-size-note">{printedSizes[p.id]}</p>}
+                              </>
                             ) : (
                               <fieldset className="width-options">
                                 <legend>
                                   {pos.sizeLabels ? t('customer:artwork.decorationSize') : t('customer:artwork.width')}
+                                  {printedSizes[p.id] && <span className="printed-size">{printedSizes[p.id]}</span>}
                                 </legend>
                                 <div
                                   className="size-options"
@@ -1922,13 +2055,11 @@ function DesignerSession({
                                 </div>
                               </fieldset>
                             )}
-                            {blurry
-                              .filter((placement) => placement.id === p.id)
-                              .map((placement) => (
-                                <p className="print-quality-note" key={placement.id}>
-                                  {printQualityMessage(placement, { t, formatLocale })}
-                                </p>
-                              ))}
+                            <PrintQualityNote
+                              notes={blurry
+                                .filter((placement) => placement.id === p.id)
+                                .map((placement) => printQualityMessage(placement, { t, formatLocale }))}
+                            />
                             {pos.methodIds.length === 1 ? (
                               <div className="fixed-method-detail">
                                 {methodFor(p.method).description ? (
@@ -2099,6 +2230,7 @@ function DesignerSession({
                 <ReviewPanel
                   {...(quoteStatus ? { quoteStatus } : {})}
                   productionChoices={workflow.productionChoices}
+                  {...(printQuantity ? { printQuantity } : {})}
                   {...(quoteReview ? { quoteReview } : {})}
                   {...(onSelectQuoteGroup
                     ? {
@@ -2113,6 +2245,8 @@ function DesignerSession({
                   artworks={artworks}
                   quantities={quantities}
                   colorRows={colorRows}
+                  color={color}
+                  onSelectColor={(id) => dispatch({ type: 'quantity-focused', color: id })}
                   onEditArtwork={(id) => {
                     selectPosition(id);
                     dispatch({ type: 'step-selected', step: 0 });
@@ -2141,8 +2275,9 @@ function DesignerSession({
                 </p>
               )}
             </section>
-            {!artworkOnly && (prints.length > 0 || step > 0) && (
+            {hasFooter && (
               <footer className="panel-footer">
+                {toast}
                 <LiveMessage
                   event={workflow.commit}
                   text={
@@ -2296,39 +2431,23 @@ function DesignerSession({
           </section>
         </main>
         <LiveMessage event={recovery} text={notice} />
-        {/* Said again for another image, and for another size only when that changes the advice. */}
+        {/* Said again for another image, and for another size that needs other pixels. */}
         <LiveMessage
           event={blurry.map((placement) => placement.artworkId).join()}
           text={printQualityAnnouncement(blurry, { t, formatLocale })}
         />
-        {notice && (
-          <div className="toast">
-            {recovery.kind === 'message' && recovery.reason === 'draft-unavailable' ? (
-              <IconAlertTriangle size={18} />
-            ) : (
-              <IconCheck size={18} />
-            )}
-            {notice}
-            {(removed || removedColor) && (
-              <button
-                type="button"
-                onClick={() => {
-                  dispatch({ type: 'recovery-undone' });
-                  window.requestAnimationFrame(() => panelRef.current?.focus());
-                }}
-              >
-                {t('customer:recovery.undo')}
-              </button>
-            )}
-            <button
-              type="button"
-              aria-label={t('customer:recovery.dismissNotification')}
-              onClick={() => dispatch({ type: 'recovery-dismissed' })}
-            >
-              <IconX size={16} />
-            </button>
-          </div>
-        )}
+        <LiveMessage
+          event={changedSize}
+          text={
+            changedSize && printedSizes[changedSize.id]
+              ? t('customer:artwork.placementMessage', {
+                  positionName: positionFor(changedSize.id).name,
+                  message: printedSizes[changedSize.id] ?? '',
+                })
+              : ''
+          }
+        />
+        {!hasFooter && toast}
         {modalKind && (
           // biome-ignore lint/a11y/useKeyWithClickEvents: Escape and the close button use the same dismissal path as the backdrop.
           <dialog
@@ -2363,7 +2482,7 @@ function DesignerSession({
                   {modalKind === 'confirm-upload-cancel'
                     ? t('customer:artwork.cancelTitle')
                     : modalKind === 'confirm-close'
-                      ? t('customer:close.title')
+                      ? t(editing ? 'customer:close.titleFromCart' : 'customer:close.title')
                       : modalKind === 'resume-draft'
                         ? t('customer:resume.title')
                         : modalKind === 'artwork'
@@ -2393,7 +2512,7 @@ function DesignerSession({
             </div>
             {modalKind === 'confirm-close' && (
               <DialogDecision
-                help={t('customer:close.help')}
+                help={t(editing ? 'customer:close.helpFromCart' : 'customer:close.help')}
                 leave={t('customer:close.leave')}
                 onLeave={returnToProduct}
                 keep={t('customer:close.keepEditing')}
@@ -2427,7 +2546,8 @@ function DesignerSession({
                 upload={workflow.upload}
                 error={error}
                 retryFile={retryFile.current}
-                artworks={artworks}
+                // Files from an earlier visit have no name to choose them by.
+                artworks={receivedArtwork ? artworks.filter((art) => art.name) : artworks}
                 canDefer={canDeferArtwork(artworkTarget)}
                 onFile={(file) => void upload(file)}
                 onCancelUpload={() => runtime.cancelUpload()}

@@ -38,7 +38,7 @@
   },
   "permissions": {
     "products": "Tu cuenta no tiene acceso a la configuración de productos.",
-    "orders": "Para consultar los pedidos y diseños, necesitas la cuenta del propietario de la tienda y acceso a los pedidos.",
+    "orders": "Para consultar los pedidos y diseños, necesitas acceso a los pedidos en Shopify.",
     "review": "Revisar los permisos de la aplicación"
   },
   "welcome": {
@@ -139,7 +139,6 @@
       "addDescription": "Crea un producto en Shopify y elige dónde pueden añadir los clientes sus diseños.",
       "finishTitle": "Terminar la configuración del producto",
       "finishDescription": "Configura las zonas de diseño, las opciones de personalización y los precios; después, publícalo.",
-      "configure": "Configurar producto",
       "continue": "Continuar con la configuración",
       "view": "Ver productos"
     },
@@ -180,6 +179,11 @@
     }
   },
   "notice": {
+    "themeOff": {
+      "heading": "Productos personalizables no disponibles para los clientes",
+      "description": "Insignia está desactivada en tu tema publicado. Activa la aplicación y haz clic en Guardar en el editor de temas.",
+      "action": "Activar Insignia"
+    },
     "planRestriction": {
       "choosePlan": "Elegir un plan",
       "heading": "Revisa tu plan",
@@ -189,7 +193,7 @@
     "planEnding": {
       "headingDate": "Tu plan termina el {{date}}",
       "heading": "Tu plan no se renovará",
-      "description": "Cuando termine, los clientes no podrán comprar tus productos publicados y tú no podrás publicar productos. Vuelve a elegir un plan para seguir vendiendo."
+      "description": "Después, tus productos personalizables no estarán disponibles para los clientes."
     },
     "storePreparing_one": "Tu tienda aún se está preparando para la personalización: Shopify necesita un poco de tiempo para iniciar Insignia en el carrito y la pantalla de pago. Podrás publicar productos a partir de la {{time}}.",
     "storePreparing_many": "Tu tienda aún se está preparando para la personalización. Podrás publicar productos a partir de las {{time}}.",

@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { artworkManifest, artworkRow } from '../../test/artwork-fixtures.js';
 import {
   attachPurchaseArtwork,
-  lockPurchaseArtwork,
   purchaseArtworkDownload,
   purchaseArtworkPreview,
+  purchaseArtworkStorePreview,
 } from './artwork.js';
 
 const purchaseId = '11111111-1111-4111-8111-111111111111';
@@ -39,12 +39,6 @@ describe('merchant-only purchased artwork work', () => {
     ).rejects.toThrow('MERCHANT_REQUIRED');
     expect(appendArtwork).not.toHaveBeenCalled();
   });
-  it('locks the ready attachment set using the atomic repository guard and has no unlock action', async () => {
-    const lockArtwork = vi.fn(async () => ({ artworkState: 'ARTWORK_LOCKED' }));
-    expect(await lockPurchaseArtwork(merchant, { purchaseId, expectedVersion: 2 }, { lockArtwork })).toEqual({
-      artworkState: 'ARTWORK_LOCKED',
-    });
-  });
   it('downloads only an exact purchase-owned usable original with a lifetime capped by its original expiry', async () => {
     const clock = () => new Date('2026-10-20T10:00:00.000Z');
     const expiresAt = new Date('2026-10-20T10:02:00.000Z');
@@ -59,11 +53,14 @@ describe('merchant-only purchased artwork work', () => {
     });
     const getAuthorizedArtwork = vi.fn(async () => asset);
     const presignRead = vi.fn(async () => 'https://private.example/signed');
+    const takeArtwork = vi.fn(async () => {});
     const result = await purchaseArtworkDownload(
       merchant,
       { purchaseId, assetId },
-      { getAuthorizedArtwork, storage: { presignRead }, clock },
+      { getAuthorizedArtwork, takeArtwork, storage: { presignRead }, clock },
     );
+    expect(takeArtwork).toHaveBeenCalledWith(merchant, { purchaseId, assetId, take: true });
+    expect(takeArtwork.mock.invocationCallOrder[0]).toBeLessThan(presignRead.mock.invocationCallOrder[0] ?? 0);
     expect(getAuthorizedArtwork).toHaveBeenCalledWith(merchant, { purchaseId, assetId });
     expect(presignRead).toHaveBeenCalledWith({
       key: 'private/original',
@@ -81,7 +78,7 @@ describe('merchant-only purchased artwork work', () => {
       await purchaseArtworkDownload(
         merchant,
         { purchaseId, assetId, name },
-        { getAuthorizedArtwork, storage: { presignRead }, clock },
+        { getAuthorizedArtwork, takeArtwork, storage: { presignRead }, clock },
       );
       expect(presignRead).toHaveBeenLastCalledWith(expect.objectContaining({ downloadFilename: filename }));
     }
@@ -99,9 +96,40 @@ describe('merchant-only purchased artwork work', () => {
       purchaseArtworkDownload(
         merchant,
         { purchaseId, assetId },
-        { getAuthorizedArtwork: async () => null, storage: { presignRead } },
+        { getAuthorizedArtwork: async () => null, takeArtwork: async () => {}, storage: { presignRead } },
       ),
     ).rejects.toThrow('ARTWORK_UNAVAILABLE');
+    expect(presignRead).not.toHaveBeenCalled();
+  });
+  it('gives no link to a file that the shopper changed, for a download or a production sheet', async () => {
+    const presignRead = vi.fn();
+    const takeArtwork = vi.fn(async (..._input: unknown[]) => {
+      throw new Error('CONFLICT');
+    });
+    const ports = {
+      getAuthorizedArtwork: async () =>
+        artworkRow({ assetId, shopId: 'shop', state: 'USABLE', manifest: artworkManifest }),
+      takeArtwork,
+      storage: { presignRead },
+      clock: () => new Date(0),
+    };
+    const place = { groupIndex: 1, placementId: 'back' };
+    const file = { purchaseId, assetId };
+    const preview = (input: Partial<Parameters<typeof purchaseArtworkStorePreview>[1]>) =>
+      purchaseArtworkStorePreview(merchant, { ...file, sheet: false, ...input }, ports);
+    await expect(purchaseArtworkDownload(merchant, { ...file, place }, ports)).rejects.toThrow('CONFLICT');
+    await expect(preview({ place, sheet: true })).rejects.toThrow('CONFLICT');
+    // A look takes nothing, unless the page is from before places were sent: it may be making a sheet.
+    await expect(preview({ place })).rejects.toThrow('CONFLICT');
+    await expect(preview({ history: true })).rejects.toThrow('CONFLICT');
+    await expect(preview({})).rejects.toThrow('CONFLICT');
+    expect(takeArtwork.mock.calls).toEqual([
+      [merchant, { ...file, place, take: true }],
+      [merchant, { ...file, place, take: true }],
+      [merchant, { ...file, place, take: false }],
+      [merchant, { ...file, history: true, take: false }],
+      [merchant, { ...file, take: true }],
+    ]);
     expect(presignRead).not.toHaveBeenCalled();
   });
   it('previews only the purchase-owned safe PNG derivative and never the original SVG', async () => {

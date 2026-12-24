@@ -1,7 +1,7 @@
 /** The local Methods explorer owns saved method observations, its active draft, and staged dialogs. */
 import type { MethodConfiguration, MethodErrors } from './method-configuration.mts';
 
-type MethodDuplicateFailureReason = 'invalid-name' | 'storage-failure' | 'busy';
+type MethodDuplicateFailureReason = 'invalid-name' | 'storage-failure' | 'unanswered' | 'busy';
 
 export type MethodWorkflowNavigationTarget =
   { kind: 'method-route'; path: string } | { kind: 'external'; href: string } | { kind: 'history'; delta: number };
@@ -74,6 +74,8 @@ export type MethodWorkflowEvent =
   | { type: 'validation-failed'; sessionId: string; errors: MethodErrors }
   | { type: 'draft-discarded'; sessionId: string }
   | { type: 'method-saved'; sessionId: string; method: MethodConfiguration }
+  /** What a save left stored: an earlier unfinished one can have changed other methods too. */
+  | { type: 'methods-stored'; methods: MethodConfiguration[] }
   | { type: 'removal-opened'; id: string; targets: MethodConfiguration[] }
   | { type: 'removal-canceled'; id: string }
   | { type: 'methods-deleted'; id: string; methodIds: string[] }
@@ -150,6 +152,15 @@ export function methodWorkflowReducer(state: MethodWorkflowState, event: MethodW
         ? state.methods.map((item) => (item.id === method.id ? method : item))
         : [...state.methods, method];
       return { ...state, methods, editor: method, errors: {} };
+    }
+    case 'methods-stored': {
+      const methods = structuredClone(event.methods);
+      const stored = methods.find((method) => method.id === state.editor?.id);
+      return {
+        ...state,
+        methods,
+        editor: stored && !methodWorkflowDirty(state) ? structuredClone(stored) : state.editor,
+      };
     }
     case 'duplicate-canceled':
     case 'removal-canceled':

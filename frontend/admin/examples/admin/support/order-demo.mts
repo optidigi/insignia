@@ -2,7 +2,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { PurchaseAttachmentSchema, PurchaseLockSchema, PurchaseViewSchema } from '@insignia/contracts';
+import { PurchaseAttachmentSchema, PurchaseViewSchema } from '@insignia/contracts';
 import { validateGeometry } from '@insignia/ui-visualizer/geometry';
 import { legacyDemoOrders, loadLegacyDemoCatalog } from './legacy-demo-catalog.mts';
 
@@ -73,6 +73,7 @@ export async function createOrderDemo() {
     originalTotalMinor: '10485',
     firstPaidAt: '2026-10-20T09:43:00.000Z',
     financialStatus: 'PAID',
+    orderNote: 'Needed for Friday 30 October.',
     cancelledAt: null,
     exceptions: [],
     artworkVersion: 0,
@@ -367,14 +368,7 @@ export async function createOrderDemo() {
             });
           return true;
         }
-        if (pathname === `${purchasePath}/reconcile` && request.method === 'POST') {
-          json(202, purchase);
-          return true;
-        }
-        if (
-          (pathname === `${purchasePath}/artwork` || pathname === `${purchasePath}/lock`) &&
-          request.method === 'POST'
-        ) {
+        if (pathname === `${purchasePath}/artwork` && request.method === 'POST') {
           const input: unknown = JSON.parse((await body(request, 2048)).toString());
           if (requestGeneration !== generation) {
             json(409, { error: 'Demo reset. Refresh the order.' });
@@ -385,53 +379,34 @@ export async function createOrderDemo() {
             json(404, { error: 'Demo order unavailable' });
             return true;
           }
-          const attachment = pathname.endsWith('/artwork');
-          const parsed = attachment ? PurchaseAttachmentSchema.safeParse(input) : PurchaseLockSchema.safeParse(input);
+          const parsed = PurchaseAttachmentSchema.safeParse(input);
           if (!parsed.success) throw new Error('Invalid demo command');
-          if (parsed.data.expectedVersion !== purchase.artworkVersion || purchase.artworkState === 'ARTWORK_LOCKED') {
+          const selected = parsed.data;
+          if (selected.expectedVersion !== purchase.artworkVersion || purchase.artworkState === 'ARTWORK_LOCKED') {
             json(409, { error: 'Artwork changed or locked. Refresh the order.' });
             return true;
           }
-          if (!attachment && purchase.artworkState !== 'READY') {
-            json(422, { error: 'Attach artwork to every placement before locking' });
-            return true;
-          }
-          if (attachment) {
-            const selected = PurchaseAttachmentSchema.parse(input);
-            const placement = purchase.groups
-              .find((g) => g.index === selected.groupIndex)
-              ?.placements.find((p) => p.id === selected.placementId);
-            if (!placement || !assets.get(selected.assetId)?.usable) throw new Error('Select available demo artwork');
-            placement.currentAssetId = selected.assetId;
-            placement.currentExpiresAt = expiresAt;
-            purchase.artworkState = purchase.groups.every((group) =>
-              group.placements.every((placement) => placement.currentAssetId),
-            )
-              ? 'READY'
-              : 'PENDING_ARTWORK';
-            purchase.artworkEvents.push({
-              eventId: randomUUID(),
-              version: ++purchase.artworkVersion,
-              kind: 'ATTACH',
-              groupIndex: selected.groupIndex,
-              placementId: selected.placementId,
-              assetId: selected.assetId,
-              expiresAt,
-              erasedAt: null,
-            });
-          } else {
-            purchase.artworkState = 'ARTWORK_LOCKED';
-            purchase.artworkEvents.push({
-              eventId: randomUUID(),
-              version: ++purchase.artworkVersion,
-              kind: 'LOCK',
-              groupIndex: null,
-              placementId: null,
-              assetId: null,
-              expiresAt: null,
-              erasedAt: null,
-            });
-          }
+          const placement = purchase.groups
+            .find((g) => g.index === selected.groupIndex)
+            ?.placements.find((p) => p.id === selected.placementId);
+          if (!placement || !assets.get(selected.assetId)?.usable) throw new Error('Select available demo artwork');
+          placement.currentAssetId = selected.assetId;
+          placement.currentExpiresAt = expiresAt;
+          purchase.artworkState = purchase.groups.every((group) =>
+            group.placements.every((placement) => placement.currentAssetId),
+          )
+            ? 'READY'
+            : 'PENDING_ARTWORK';
+          purchase.artworkEvents.push({
+            eventId: randomUUID(),
+            version: ++purchase.artworkVersion,
+            kind: 'ATTACH',
+            groupIndex: selected.groupIndex,
+            placementId: selected.placementId,
+            assetId: selected.assetId,
+            expiresAt,
+            erasedAt: null,
+          });
           purchase = PurchaseViewSchema.parse(purchase);
           purchases.set(purchase.purchaseId, purchase);
           json(200, purchase);

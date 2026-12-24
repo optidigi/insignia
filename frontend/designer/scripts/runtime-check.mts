@@ -112,6 +112,25 @@ function delayed() {
   });
   return { promise, resolve, reject };
 }
+/** White is ordered; black is on the list but not ordered. Front and back can be printed, and only the front is. */
+function lookedElsewhere(quantities: Record<string, number> = { 'white:s': 4 }): DesignerState {
+  const state = ready();
+  const front = state.rules.positions[0]!;
+  return {
+    ...state,
+    rules: {
+      ...state.rules,
+      positions: [front, { ...front, id: 'back', name: 'Back', view: 'back' }],
+      colorIds: ['white', 'black', 'red'],
+      availableSizes: { white: ['s'], black: ['s'], red: ['s'] },
+    },
+    quantities,
+    colorRows: ['white', 'black', 'red'],
+    color: 'black',
+    view: 'back',
+    step: 1,
+  };
+}
 const receipt = (request: CartRequest): CartReceipt => ({
   kind: 'applied',
   requestId: request.requestId,
@@ -1804,26 +1823,6 @@ test('each failure cause routes its own primary action; the cart lock is never a
   assert.equal(action(commitFailure({ code: 'PRODUCT_UNAVAILABLE' }, true)), 'close');
 });
 
-test("a refusal of the cart's customized lines names them, not the product; Retry reviews again", () => {
-  for (const fields of [
-    { status: 409, code: 'REVIEW_REQUIRED', reason: 'CART_STATE' },
-    { status: 409, code: 'REVIEW_REQUIRED', details: { reason: 'CART_STATE' } },
-  ]) {
-    const failure = commitFailure(portFailure(Object.assign(Error('Raw English server message'), fields)), true);
-    assert.deepEqual(failure, { cause: 'cart-review-required', preparation: true });
-    assert.deepEqual(commitFailureView(failure, 'en'), {
-      message: { key: 'customer:recovery.cartReviewRequired', args: [] },
-      action: 'retry-review',
-      waiting: false,
-    });
-  }
-  // Any other review is still about this product.
-  assert.equal(
-    commitFailureView(commitFailure(portFailure({ status: 409, code: 'REVIEW_REQUIRED' }), true), 'en').message.key,
-    'customer:recovery.reviewRequired',
-  );
-});
-
 test('a product in the cart that this company can’t have customized is named, and only Close is offered (#1228)', () => {
   const view = (fields: object) => commitFailureView(commitFailure(portFailure(fields), true), 'en');
   assert.deepEqual(view({ code: 'COMPANY_BUYER', item: 'Cap' }), {
@@ -2447,6 +2446,24 @@ test('a failed silent refresh shows the existing preparation retry state', async
   assert.equal(app.state.commit.kind === 'failed' && app.state.commit.preparation, true);
 });
 
+test('too little stock or a full cart is no longer said once a quantity changes', () => {
+  const failed = (cause: 'cart-undone-stock' | 'cart-rejected-stock' | 'capacity' | 'cart-busy') =>
+    ({ ...ready(), step: 1, commit: { kind: 'failed', cause, preparation: false } }) as DesignerState;
+  const entered = { type: 'quantity-entered', color: 'white', size: 's', value: 1 } as const;
+  for (const cause of ['cart-undone-stock', 'cart-rejected-stock', 'capacity'] as const) {
+    assert.deepEqual(designerReducer(failed(cause), entered).commit, { kind: 'idle' }, cause);
+    assert.deepEqual(designerReducer(failed(cause), { type: 'quantity-removed', key: 'white:s' }).commit, {
+      kind: 'idle',
+    });
+    assert.equal(designerReducer(failed(cause), { type: 'step-selected', step: 1 }).commit.kind, 'failed');
+  }
+  // The product page's quantity moves along to another colour.
+  const moved = { ...failed('cart-rejected-stock'), productPage: { color: 'white', size: 's', quantity: 1 } };
+  const starting = { ...moved, startingQuantities: moved.quantities, colorRows: ['white'], baseline: null };
+  assert.deepEqual(designerReducer(starting, { type: 'color-selected', color: 'black' }).commit, { kind: 'idle' });
+  assert.equal(designerReducer(failed('cart-busy'), entered).commit.kind, 'failed', 'a quantity changes nothing there');
+});
+
 test('reducer: refreshing is cancellable and only its own request can fail it', () => {
   const state = designerReducer(ready(), { type: 'step-selected', step: 2 });
   const design = { id: 'design', prints: state.prints, quantities: state.quantities };
@@ -2521,7 +2538,7 @@ test('an unfinished design reports each meaningful change under one stable draft
   assert.notEqual(reports[2]?.id, reports[0]?.id);
 });
 
-test('a design offered behind "Continue your design?" is not reported until the buyer continues it (#366)', () => {
+test('a design offered behind "Continue your customization?" is not reported until the buyer continues it (#366)', () => {
   const reports: unknown[] = [];
   const draft = {
     id: 'earlier',
@@ -2730,7 +2747,22 @@ test('a new design starts with the product page variant and quantity, which are 
   const edited = designerReducer(started, { type: 'quantity-entered', color: 'black', size: 's', value: 4 });
   assert.deepEqual(designerReducer(edited, { type: 'color-selected', color: 'white' }).colorRows, ['black', 'white']);
   assert.deepEqual(designerReducer(edited, hint('white', 's', 1)).quantities, { 'black:s': 4 });
-  assert.equal(designerReducer(edited, { type: 'close-requested' }).modal.kind, 'confirm-close');
+  // Without artwork nothing is saved and this page keeps it: Close doesn't ask (#1321).
+  assert.equal(designerReducer(edited, { type: 'close-requested' }).open, false);
+
+  // The page's answer can come after artwork was added. Its quantity still counts, in the colour the design shows.
+  const print = { ...ready().prints[0]!, id: 'front' };
+  const early = { ...createDesignerState(input), prints: [print] };
+  for (const step of [0, 1] as const) {
+    const late = designerReducer({ ...early, step }, hint('white', 'm', 3));
+    assert.deepEqual([late.color, late.quantities, late.prints], ['white', { 'white:m': 3 }, [print]]);
+  }
+  const other = designerReducer(early, hint('black', 's', 2));
+  assert.deepEqual([other.color, other.colorRows, other.quantities], ['white', ['white'], { 'white:s': 2 }]);
+  const own = designerReducer(early, { type: 'quantity-entered', color: 'white', size: 's', value: 4 });
+  assert.deepEqual(designerReducer(own, hint('white', 's', 1)).quantities, { 'white:s': 4 }, 'the buyer chose it');
+  const reviewing = { ...designerReducer(early, hint('white', 's', 2)), step: 2 as const };
+  assert.deepEqual(designerReducer(reviewing, hint('white', 's', 5)).quantities, { 'white:s': 2 }, 'not in Review');
 
   // A resumed design keeps its own quantities; starting over uses the page's.
   const offered = createDesignerState({
@@ -2746,4 +2778,45 @@ test('a new design starts with the product page variant and quantity, which are 
     initialDesign: { id: 'cart', prints: [], quantities: { 'white:s': 7 } },
   });
   assert.deepEqual(designerReducer(editing, hint('black', 's', 2)).quantities, { 'white:s': 7 });
+});
+
+test('Review opens with an ordered colour on a printed side, both ways in, and changes nothing else (#1297)', () => {
+  const before = lookedElsewhere();
+  for (const event of [{ type: 'step-selected', step: 2 }, { type: 'step-advanced' }] as const)
+    assert.deepEqual(designerReducer(before, event), { ...before, step: 2, color: 'white', view: 'front' }, event.type);
+  // An ordered colour and a printed side stay as the buyer left them.
+  const kept = lookedElsewhere({ 'white:s': 4, 'red:s': 1 });
+  const print = { ...kept.prints[0]!, id: 'back' };
+  const own = { ...kept, color: 'red', prints: [...kept.prints, print] };
+  assert.deepEqual(designerReducer(own, { type: 'step-advanced' }), { ...own, step: 2 });
+  // Other steps keep the colour and side that the buyer looks at.
+  const quantities = designerReducer({ ...before, step: 0 }, { type: 'step-advanced' });
+  assert.deepEqual([quantities.color, quantities.view], ['black', 'back']);
+});
+
+test('on Review a side without a print stays open, and another ordered colour only changes the picture (#1297)', () => {
+  const review = designerReducer(lookedElsewhere({ 'white:s': 4, 'red:s': 1 }), { type: 'step-selected', step: 2 });
+  const back = designerReducer(review, { type: 'view-selected', view: 'back' });
+  assert.equal(designerReducer(back, { type: 'step-selected', step: 2 }).view, 'back');
+  assert.deepEqual(designerReducer(back, { type: 'quantity-focused', color: 'red' }), { ...back, color: 'red' });
+});
+
+test('a colour that leaves the cart line on Review is no longer shown (#1297)', () => {
+  const prints = ready().prints;
+  const line = (quantities: Record<string, number>) => ({ id: 'cart-design', prints, quantities });
+  const both = { 'white:s': 4, 'red:s': 1 };
+  const review = { ...lookedElsewhere(both), step: 2 as const, color: 'white', view: 'back' };
+  const inCart = { ...review, editing: 'cart-design', baseline: line(both) };
+  const state = designerReducer(inCart, { type: 'cart-line-observed', design: line({ 'red:s': 1 }) });
+  assert.deepEqual([state.color, state.view], ['red', 'back']);
+  assert.equal(hasDraftChanges(state), false);
+  const design = { ...inCart, step: 1 as const };
+  assert.equal(designerReducer(design, { type: 'cart-line-observed', design: line({ 'red:s': 1 }) }).color, 'white');
+});
+
+test('undoing the removal of a colour without quantities does not show it on Review (#1297)', () => {
+  const removed = designerReducer(lookedElsewhere(), { type: 'color-row-removed', color: 'black', name: 'Black' });
+  const review = designerReducer(removed, { type: 'step-selected', step: 2 });
+  const undone = designerReducer(review, { type: 'recovery-undone' });
+  assert.deepEqual([undone.color, undone.colorRows], ['white', ['white', 'black', 'red']]);
 });

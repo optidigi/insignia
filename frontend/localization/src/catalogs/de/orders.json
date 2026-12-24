@@ -92,6 +92,7 @@
       "date": "Datum",
       "total": "Gesamtbetrag",
       "payment": "Zahlungsstatus",
+      "fulfillment": "Fulfillment-Status",
       "artwork": "Motivstatus",
       "methods": "Veredelungsverfahren",
       "items": "Artikel mit Produktanpassungen"
@@ -107,6 +108,19 @@
     "pending": "Ausstehend",
     "expired": "Abgelaufen",
     "unknown": "Unbekannt"
+  },
+  "fulfillment": {
+    "fulfilled": "Ausgeführt",
+    "notRequired": "Nicht erforderlich",
+    "inProgress": "In Bearbeitung",
+    "onHold": "Angehalten",
+    "open": "Offen",
+    "partiallyFulfilled": "Teilweise ausgeführt",
+    "pendingFulfillment": "Ausführung ausstehend",
+    "requestDeclined": "Anfrage abgelehnt",
+    "restocked": "Wieder eingelagert",
+    "scheduled": "Geplant",
+    "unfulfilled": "Nicht ausgeführt"
   },
   "badges": {
     "test": "Test",
@@ -187,8 +201,6 @@
       "loadFailed": "Die Bestellung konnte nicht geladen werden. Versuchen Sie es erneut."
     },
     "actions": {
-      "orderActions": "Bestellaktionen",
-      "more": "Weitere Aktionen",
       "viewInShopify": "In Shopify ansehen",
       "tryAgain": "Erneut versuchen",
       "jumpToMissingArtwork": "Zum fehlenden Motiv springen"
@@ -204,6 +216,8 @@
         "needed": "Motiv erforderlich"
       },
       "sizeUnavailable": "Größe nicht verfügbar",
+      "lowResolution": "Niedrige Auflösung",
+      "lowResolutionPixels": "{{width}} × {{height}} px. Für einen scharfen Druck: mindestens {{neededWidth}} × {{neededHeight}} px.",
       "preview": "Motivvorschau ansehen",
       "download": "Datei herunterladen",
       "replace": "Motiv ersetzen",
@@ -250,6 +264,9 @@
       "orderCancelledBody": "Diese Bestellung wurde storniert. Prüfen Sie sie in Shopify, bevor Sie Motive vorbereiten.",
       "orderReviewHeading": "Bestellung muss geprüft werden",
       "orderReviewBody": "Prüfen Sie diese Bestellung in Shopify, bevor Sie Motive vorbereiten.",
+      "orderEditedHeading": "Bestellung bearbeitet am {{date}}",
+      "orderEditedBody": "Drucken Sie ein neues Produktionsblatt.",
+      "orderUnreadHeading": "Diese Bestellung konnte nicht aus Shopify geladen werden",
       "priceDiffers": "Der Preis in dieser Bestellung weicht von dem Preis ab, den die Kundschaft beim Personalisieren gesehen hat. Prüfen Sie, ob die Personalisierung darin enthalten ist.",
       "artworkNeededHeading": "Motiv erforderlich",
       "missingArtwork_one": "Für {{formattedCount}} Veredelungsposition wird ein Motiv benötigt.",
@@ -277,7 +294,7 @@
       "firstFullyPaid": "Erstmals vollständig bezahlt",
       "notRecorded": "Nicht erfasst",
       "refundRecords": "Erstattungen",
-      "settlementNote": "Diese Angaben bestätigen nicht, dass die Zahlung abgewickelt wurde. Prüfen Sie den Zahlungseingang in Shopify.",
+      "settlementNote": "Erstattungen können noch ausstehen. Prüfen Sie dies in Shopify.",
       "refundDetails": "Erstattungsdetails",
       "purchasedItem": "Gekaufter Artikel",
       "refundLine": "{{itemName}}: {{formattedQuantity}} zur Erstattung erfasst, {{amount}}"
@@ -287,18 +304,6 @@
       "help": "Teilen Sie diesen sicheren Link, damit die Kundschaft fehlende Druckdaten auch vor der Zahlung hochladen kann.",
       "copied": "Upload-Link kopiert. Teilen Sie ihn vertraulich mit der Kundschaft.",
       "failed": "Der Link konnte nicht kopiert werden. Prüfen Sie den Zugriff auf die Zwischenablage und versuchen Sie es erneut oder laden Sie die Druckdaten hier hoch."
-    },
-    "commands": {
-      "refresh": "Aktualisieren",
-      "reconcile": "Bestellaktualisierungen in Shopify prüfen",
-      "lock": "Druckdaten sperren",
-      "lockHeading": "Druckdaten für die Produktion sperren?",
-      "lockBody": "Dadurch werden die aktuellen Druckdaten festgeschrieben. Danach ist kein Austausch mehr möglich.",
-      "locked": "Druckdaten gesperrt.",
-      "requested": "Shopify wird auf Aktualisierungen dieser Bestellung geprüft. Das dauert meist weniger als eine Minute. Danach aktualisiert sich die Seite von selbst.",
-      "refreshed": "Diese Seite wurde mit den Daten aktualisiert, die Insignia jetzt zu dieser Bestellung hat. Eine Änderung in Shopify erscheint manchmal erst nach einigen Minuten; prüfen Sie erneut, falls sie noch fehlt.",
-      "changed": "Druckdaten wurden geändert. Aktualisieren Sie die Bestellung, bevor Sie fortfahren.",
-      "failed": "Die Aktion konnte nicht bestätigt werden. Aktualisieren Sie die Bestellung, bevor Sie fortfahren."
     }
   }
 }

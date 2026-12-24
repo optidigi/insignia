@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<!-- Self-made for tests in the style of CorelDRAW; not a real export. -->
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="120mm" height="120mm" version="1.1" style="shape-rendering:geometricPrecision; text-rendering:geometricPrecision; image-rendering:optimizeQuality; fill-rule:evenodd; clip-rule:evenodd"
+viewBox="0 0 12000 12000"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:xodm="http://www.corel.com/coreldraw/odm/2003">
+ <defs>
+  <style type="text/css">
+   <![CDATA[
+    .str0 {stroke:#FEFEFE;stroke-width:400;stroke-miterlimit:22.9256}
+    .fil0 {fill:#1F4E8C}
+    .fil1 {fill:#F2B632}
+   ]]>
+  </style>
+ </defs>
+ <g id="Layer_x0020_1">
+  <metadata id="CorelCorpID_0Corel-Layer"/>
+  <path class="fil0" d="M6000 500l4800 1700 0 4300c0,2500 -1900,4200 -4800,5000 -2900,-800 -4800,-2500 -4800,-5000l0 -4300 4800 -1700z"/>
+  <polygon class="fil1 str0" points="6000,2600 6950,4900 9400,5080 7520,6680 8110,9070 6000,7770 3890,9070 4480,6680 2600,5080 5050,4900 "/>
+ </g>
+</svg>

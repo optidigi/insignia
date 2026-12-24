@@ -7,12 +7,15 @@ export async function methodsFixture(
   t: TestContext,
   options: {
     empty?: boolean;
+    /** The first write arrives, but neither its answer nor that of its automatic repeat does. */
     loseFirstReply?: boolean;
     readOnly?: boolean;
     holdWrite?: boolean;
     currency?: string;
     shopifyModal?: boolean;
     deferShopifyModalDismiss?: boolean;
+    /** What a new price changes in the shop. */
+    livePrices?: { changed: number; own: number };
   } = {},
 ) {
   const f = await fixture(t, {
@@ -23,6 +26,8 @@ export async function methodsFixture(
   const writes: { method: string; key: string; body: string }[] = [];
   const receipts = new Map<string, unknown>();
   let denied = false;
+  /** The writes get no answer, `after` this many that do: they arrived or not. */
+  let down: { arrives: boolean; after: number } | null = null;
   let releaseWrite: (() => void) | undefined;
   let startedWrite: (() => void) | undefined;
   const writeStarted = new Promise<void>((resolve) => {
@@ -39,6 +44,8 @@ export async function methodsFixture(
     assert.equal(request.headers().authorization, 'Bearer synthetic-selected-token');
     assert.equal(request.headers().cookie, undefined);
     if (denied) return route.fulfill({ status: 403, json: { error: 'Current authorization required' } });
+    if (new URL(request.url()).searchParams.get('view') === 'live-prices')
+      return route.fulfill({ json: options.livePrices ?? { changed: 0, own: 0 } });
     if (request.method() === 'GET')
       return route.fulfill({
         json: { ...catalog, currency: options.currency ?? 'USD', canEdit: !options.readOnly, methods: records },
@@ -55,6 +62,8 @@ export async function methodsFixture(
         startedWrite();
       });
     if (options.readOnly) return route.fulfill({ status: 403, json: { error: 'Edit permission required' } });
+    const lost = !!down && down.after-- <= 0;
+    if (lost && !down?.arrives) return route.fulfill({ status: 503, json: { error: 'Unavailable' } });
     const body = request.postDataJSON();
     let receipt = receipts.get(key);
     if (!receipt) {
@@ -84,7 +93,7 @@ export async function methodsFixture(
       }
       receipts.set(key, receipt);
     }
-    if (options.loseFirstReply && writes.length === 1) return route.abort('failed');
+    if (lost || (options.loseFirstReply && writes.length <= 2)) return route.abort('failed');
     return route.fulfill({ status: request.method() === 'POST' ? 201 : 200, json: receipt });
   });
   async function open(path = '/admin/methods', locale = 'en') {
@@ -97,6 +106,13 @@ export async function methodsFixture(
     open,
     writes,
     records: () => records,
+    names: () => records.map((record) => record.configuration.name),
+    lose: (arrives: boolean, after = 0) => {
+      down = { arrives, after };
+    },
+    up: () => {
+      down = null;
+    },
     writeStarted,
     release: () => {
       assert.ok(releaseWrite);

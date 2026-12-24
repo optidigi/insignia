@@ -1,20 +1,30 @@
 import { SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
+import { ORDER_NOTE_MAX } from '@insignia/contracts';
 import { withAdminDeadline } from '../admin-deadline.js';
 export type OrderPresentationTarget = {
   orderId: string;
-  lines: { orderLineId: string; productId: string; variantId: string }[];
+  lines: { orderLineId: string }[];
+  /** Also reads the customer's order note, for a production sheet. */
+  note?: boolean;
 };
 export type OrderPresentation = {
   orderName: string | null;
-  lines: { orderLineId: string; title: string | null; variantTitle: string | null }[];
+  /** Whether staff edited the order after it was placed. */
+  edited: boolean;
+  /** When the newest edit was made; null without one, or when Shopify's list of edits does not say for certain. */
+  editedAt: string | null;
+  /** The customer's order note: empty without one, null when it could not be read; absent when not asked for. */
+  note?: string | null;
+  lines: {
+    orderLineId: string;
+    title: string | null;
+    variantTitle: string | null;
+    /** Without refunded and removed units; null when Shopify gave no usable count. */
+    currentQuantity: number | null;
+  }[];
 };
-const query = `query InsigniaOrderPresentation($id: ID!) { order(id: $id) { id name lineItems(first: 250) { nodes { id title variantTitle product { id } variant { id } } pageInfo { hasNextPage } } } }`;
-function resourceId(value: unknown, resource: 'Product' | 'ProductVariant'): string | null {
-  if (typeof value !== 'string') return null;
-  const prefix = `gid://shopify/${resource}/`;
-  const id = value.startsWith(prefix) ? value.slice(prefix.length) : value;
-  return /^[1-9][0-9]{0,19}$/.test(id) ? `${prefix}${id}` : null;
-}
+/** No product or variant fields: Shopify may refuse those to staff without product access, and with them every name. */
+const query = `query InsigniaOrderPresentation($id: ID!, $note: Boolean!) { order(id: $id) { id name edited note @include(if: $note) agreements(first: 100) { nodes { __typename happenedAt } pageInfo { hasNextPage } } lineItems(first: 250) { nodes { id title variantTitle quantity currentQuantity } pageInfo { hasNextPage } } } }`;
 const label = (value: unknown): string | null =>
   typeof value === 'string' &&
   value.trim().length > 0 &&
@@ -22,23 +32,54 @@ const label = (value: unknown): string | null =>
   ![...value].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)
     ? value
     : null;
+/** Customer text with line breaks, not a label. Shopify answers `null` for no note; a missing field was not read. */
+const noteText = (value: unknown): string | null =>
+  value === null ? '' : typeof value === 'string' ? value.slice(0, ORDER_NOTE_MAX) : null;
+/** Shopify refused only the order note: the rest of the answer still counts. */
+const onlyNoteRefused = (errors: unknown): boolean =>
+  Array.isArray(errors) &&
+  errors.length > 0 &&
+  errors.every(({ path } = {}) => Array.isArray(path) && path.join('.') === 'order.note');
+/** `quantity` includes removed units, so it only bounds the current count and is never shown. */
+const count = (current: unknown, ordered: unknown): number | null =>
+  Number.isSafeInteger(current) &&
+  Number.isSafeInteger(ordered) &&
+  (current as number) >= 0 &&
+  (current as number) <= (ordered as number)
+    ? (current as number)
+    : null;
+/** A refund or a return makes an agreement too; only an edit moves the date. */
+function newestEdit(agreements: unknown): string | null {
+  const { nodes, pageInfo } = (agreements ?? {}) as {
+    nodes?: { __typename?: unknown; happenedAt?: unknown }[];
+    pageInfo?: { hasNextPage?: unknown };
+  };
+  if (!Array.isArray(nodes) || pageInfo?.hasNextPage !== false) return null;
+  const edits = nodes
+    .filter((node) => node?.__typename === 'OrderEditAgreement')
+    .map(({ happenedAt }) => (typeof happenedAt === 'string' ? Date.parse(happenedAt) : Number.NaN));
+  return edits.length && edits.every(Number.isFinite) ? new Date(Math.max(...edits)).toISOString() : null;
+}
 export async function readOrderPresentation(
   transport: { read(variables: Record<string, unknown>): Promise<unknown> },
   target: OrderPresentationTarget,
 ): Promise<OrderPresentation | null> {
   if (!/^gid:\/\/shopify\/Order\/[1-9][0-9]*$/.test(target.orderId) || target.lines.length > 250)
     throw new Error('Invalid order presentation target');
-  const data = (await transport.read({ id: target.orderId })) as {
+  const data = (await transport.read({ id: target.orderId, note: target.note === true })) as {
     order: null | {
       id: string;
       name: unknown;
+      edited: unknown;
+      note?: unknown;
+      agreements: unknown;
       lineItems: {
         nodes: {
           id: string;
           title: unknown;
           variantTitle: unknown;
-          product: { id: string } | null;
-          variant: { id: string } | null;
+          quantity: unknown;
+          currentQuantity: unknown;
         }[];
         pageInfo: { hasNextPage: boolean };
       };
@@ -59,13 +100,23 @@ export async function readOrderPresentation(
   for (const line of order.lineItems.nodes) {
     if (!line || typeof line.id !== 'string' || ids.has(line.id)) throw new Error('Invalid order line identity');
     ids.add(line.id);
-    const purchased = target.lines.find((item) => item.orderLineId === line.id);
-    const productId = purchased && resourceId(purchased.productId, 'Product');
-    const variantId = purchased && resourceId(purchased.variantId, 'ProductVariant');
-    if (productId && variantId && line.product?.id === productId && line.variant?.id === variantId)
-      lines.push({ orderLineId: line.id, title: label(line.title), variantTitle: label(line.variantTitle) });
+    if (target.lines.some((item) => item.orderLineId === line.id))
+      lines.push({
+        orderLineId: line.id,
+        title: label(line.title),
+        variantTitle: label(line.variantTitle),
+        currentQuantity: count(line.currentQuantity, line.quantity),
+      });
   }
-  return { orderName: label(order.name), lines };
+  // Anything but a clear `false` counts as edited: the counts then need a date and a match.
+  const edited = order.edited !== false;
+  return {
+    orderName: label(order.name),
+    edited,
+    editedAt: edited ? newestEdit(order.agreements) : null,
+    ...(target.note && { note: noteText(order.note) }),
+    lines,
+  };
 }
 /** A non-OK HTTP answer to an order presentation read; 401 means Shopify refused the online grant. */
 export class OrderPresentationReadError extends Error {
@@ -94,7 +145,7 @@ export function createOrderPresentationTransport(input: {
               headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': input.accessToken },
               body: JSON.stringify({
                 query: Array.isArray(variables.ids)
-                  ? `query InsigniaOrderPresentations($ids: [ID!]!) { nodes(ids: $ids) { ... on Order { id name } } }`
+                  ? `query InsigniaOrderPresentations($ids: [ID!]!) { nodes(ids: $ids) { ... on Order { id name displayFulfillmentStatus currentTotalPriceSet { presentmentMoney { amount currencyCode } } } } }`
                   : query,
                 variables,
               }),
@@ -129,20 +180,22 @@ export function createOrderPresentationTransport(input: {
             buffer.set(chunk, offset);
             offset += chunk.byteLength;
           }
-          let payload: unknown;
+          let payload: { errors?: unknown; data?: unknown } | null;
           try {
             payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer));
           } catch {
             throw new Error('Order presentation JSON response invalid');
           }
-          if (
-            !payload ||
-            typeof payload !== 'object' ||
-            (payload as { errors?: unknown }).errors !== undefined ||
-            (payload as { data?: unknown }).data === undefined
-          )
+          if (payload && typeof payload === 'object' && onlyNoteRefused(payload.errors)) {
+            const { order } = (payload.data ?? {}) as { order?: { note?: unknown } | null };
+            if (order) {
+              delete order.note;
+              delete payload.errors;
+            }
+          }
+          if (!payload || typeof payload !== 'object' || payload.errors !== undefined || payload.data === undefined)
             throw new Error('Order presentation GraphQL response invalid');
-          return (payload as { data: T }).data;
+          return payload.data as T;
         },
         'Order presentation read',
         () => {

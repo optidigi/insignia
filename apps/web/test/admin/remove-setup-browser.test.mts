@@ -3,12 +3,14 @@ import { type TestContext, test } from 'node:test';
 import { MerchantDraftSchema } from '@insignia/contracts';
 import type { Locator, Page } from 'playwright';
 import type { PublicationState } from '../../src/shared/admin-view.ts';
+import { busyWaits } from './support/busy-waits.mts';
 import { required } from './support/fixtures.mts';
 import {
   draft,
   editName,
   fixture,
   hostSave,
+  includes,
   product,
   selectedConfigView,
   storedIntent,
@@ -19,7 +21,7 @@ const effect =
 const effectMany =
   'Their views, placements, prices and uploaded photos are removed. You can’t undo this. The products stay in Shopify.';
 const orders = 'Orders you’ve already received keep their design, production sheet and downloads.';
-const carts = 'Customized items already in carts can still be ordered for up to two days.';
+const carts = 'Customized items in carts can’t be ordered anymore.';
 const live =
   'This product is live, so customization is taken off first. Customers can then buy it normally, without customization. While Insignia makes the change, nobody can order it for a moment.';
 const publishing =
@@ -184,13 +186,14 @@ test('the Products list removes the setup of a product that isn’t live, and sa
   const f = await productsPage(
     t,
     { 111: draftItem('Tee', { remove: () => answer }), 222: draftItem('Hoodie') },
-    { billing: { freeProductId: '111' } },
+    { billing: { includedProducts: includes('111') } },
   );
+  const passWaits = await busyWaits(f.page);
   await f.select('Tee');
   const attempt = async () => {
     await f.button.click();
     await confirm(f.page).click();
-    await cancel(f.page, 'Close').waitFor();
+    await passWaits(cancel(f.page, 'Close'));
     const text = await reason(dialog(f.page), 'Tee');
     await cancel(f.page, 'Close').click();
     await dialog(f.page).waitFor({ state: 'detached' });
@@ -199,8 +202,7 @@ test('the Products list removes the setup of a product that isn’t live, and sa
     return text;
   };
   await f.button.click();
-  for (const text of [effect, orders, 'This product stays your Free product until you choose another one.'])
-    await dialog(f.page).getByText(text, { exact: true }).waitFor();
+  for (const text of [effect, orders]) await dialog(f.page).getByText(text, { exact: true }).waitFor();
   assert.equal(await dialog(f.page).getByText('Customization', { exact: false }).count(), 0);
   await cancel(f.page).click();
   await dialog(f.page).waitFor({ state: 'detached' });
@@ -214,7 +216,7 @@ test('the Products list removes the setup of a product that isn’t live, and sa
   // Published in another tab meanwhile: customization is not taken off without asking.
   answer = { status: 409, json: { error: 'Live' } };
   assert.equal(await attempt(), publishing);
-  assert.deepEqual(f.sent, ['remove 111', 'remove 111', 'remove 111']);
+  assert.deepEqual(f.sent, Array(5).fill('remove 111'), 'a busy Shopify is asked three times');
 
   // An answer that got lost is asked for again.
   let lost = false;
@@ -298,18 +300,21 @@ test('several products go one after another; what fails is named, kept and stays
       444: liveItem('Bag', { state: 'REMOTE_PENDING' }),
       555: draftItem('Mug'),
     },
-    { billing: { freeProductId: '333' } },
+    { billing: { includedProducts: includes('333') } },
   );
   await f.page.getByRole('checkbox', { name: 'Select all shown products on this page' }).first().check();
   const chips = f.page.locator('.resource-selection-desktop button');
-  assert.deepEqual(await chips.allInnerTexts(), ['Download summary', 'Remove setup'], 'the rest is for one product');
+  assert.deepEqual(
+    await chips.allInnerTexts(),
+    ['Choose products', 'Download summary', 'Remove setup'],
+    'the preview is for one product',
+  );
   await f.button.click();
   assert.equal(await dialog(f.page).getAttribute('heading'), 'Remove the setup of 5 products?');
   assert.deepEqual(await dialog(f.page).locator('s-list-item').allInnerTexts(), ['Tee', 'Hoodie', 'Cap', 'Bag', 'Mug']);
   for (const text of [
     '3 of these 5 products are live, so their customization is taken off first. Customers can then buy them normally, without customization. While Insignia changes a product, nobody can order it for a moment.',
     effectMany,
-    'Cap stays your Free product until you choose another one.',
   ])
     await dialog(f.page).getByText(text, { exact: true }).waitFor();
   await confirm(f.page).click();
@@ -419,6 +424,28 @@ test('stopping or leaving halfway removes nothing more', { timeout: 60_000 }, as
   for (const f of [stop, away]) assert.deepEqual(f.sent, ['remove 111', 'take-off 222']);
 });
 
+test('stopping while Shopify is busy removes nothing, not even after the wait', { timeout: 60_000 }, async (t) => {
+  const f = await productsPage(t, {
+    111: draftItem('Tee', { remove: () => ({ status: 409, json: { error: 'Shopify is busy', code: 'BUSY' } }) }),
+  });
+  await f.page.clock.install();
+  await f.select('Tee');
+  await f.button.click();
+  const busy = f.page.waitForEvent('requestfinished', (request) => request.postData()?.includes('remove') === true);
+  await confirm(f.page).click();
+  await busy;
+  await cancel(f.page, 'Stop').click();
+  const said = notice(f.page, 'warning');
+  await said.waitFor();
+  assert.equal(
+    await reason(said, 'Tee'),
+    'Shopify is busy right now, so nothing was changed. Wait a few seconds and try again.',
+  );
+  await f.page.clock.runFor(10_000);
+  await f.page.waitForTimeout(200);
+  assert.deepEqual(f.sent, ['remove 111']);
+});
+
 test('after stopping, the list shows the real state by itself once the take-off has finished', {
   timeout: 60_000,
 }, async (t) => {
@@ -455,7 +482,7 @@ test('after stopping, the list shows the real state by itself once the take-off 
   await f.checkbox('Hoodie').check();
   finish(f.tee);
   await f.wait(1);
-  await f.row.getByText('Shopify: Active', { exact: true }).waitFor();
+  await f.row.getByText('Shopify: Draft', { exact: true }).waitFor({ state: 'detached' });
   assert.equal(await f.checkbox('Hoodie').isChecked(), true, 'the selection stays');
   assert.equal(await notice(f.page, 'warning').count(), 1, 'and so does the explanation');
   const reads = f.listReads();

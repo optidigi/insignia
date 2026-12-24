@@ -4,105 +4,35 @@ import { readGeometry } from './support/merchant-draft.mts';
 import './support/browser-state.mts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import type { TestContext } from 'node:test';
 import { test } from 'node:test';
-import { chromium, type Page } from 'playwright';
-import {
-  purchaseId as id,
-  serveShopifyScripts,
-  startAdminServer,
-  purchaseView as view,
-} from './support/purchase-route.mts';
+import type { Page } from 'playwright';
+import { exportActions, fixture, sheetPages } from './support/purchase-page.mts';
+import { purchaseId as id, purchaseView as view } from './support/purchase-route.mts';
 
-/** `env` adds server settings, such as a monthly billing policy. */
-async function fixture(t: TestContext, env: Record<string, string> = {}) {
-  const { base, stop } = await startAdminServer(env);
-  const browser = await chromium.launch();
-  let diagnostics = async () => {};
-  t.after(async () => {
-    try {
-      await diagnostics();
-    } finally {
-      await browser.close();
-      await stop();
-    }
-  });
-  const page = await browser.newPage({ reducedMotion: 'reduce' });
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  const dir = new URL('../../../../.m1-artifacts/purchase-browser/', import.meta.url);
-  await mkdir(dir, { recursive: true });
-  diagnostics = async () => {
-    const name = t.name.replace(/[^a-z0-9]+/gi, '-').slice(0, 100);
-    if (!page.isClosed()) {
-      await page.screenshot({ path: new URL(`${name}.png`, dir).pathname });
-      await writeFile(new URL(`${name}.aria.txt`, dir), await page.locator('body').ariaSnapshot());
-    }
-    assert.deepEqual(errors, [], 'Purchase route must not throw unhandled browser errors');
-  };
-  page.setDefaultTimeout(5000);
-  await page.addInitScript(() => (window.shopify = { idToken: async () => 'synthetic-purchase-actor' }));
-  await page.route('**/*', (route) => {
-    const url = new URL(route.request().url());
-    if (url.origin === base) return route.continue();
-    return route.abort('blockedbyclient');
-  });
-  for (const pattern of ['https://cdn.shopify.com/**/icons/**', 'https://cdn.shopify.com/**/experimental/**'])
-    await page.route(pattern, (route) =>
-      route.fulfill({
-        contentType: 'image/svg+xml',
-        body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"/>',
-      }),
-    );
-  await serveShopifyScripts(page);
-  return { page, base };
-}
-
-// These declarations live in the iframe; synthetic host dispatch opens the real
-// selected menu. This does not claim native Shopify host observation.
-async function openOrderActions(page: Page) {
-  await page
-    .locator('s-button[slot="secondary-actions"]')
-    .filter({ hasText: 'More actions' })
-    .evaluate((button: HTMLElementTagNameMap['s-button']) => {
-      button.click();
-      const menu = document.getElementById(button.commandFor);
-      if (!menu) throw new Error('The declared order menu target is missing');
-    });
-}
 function orderBadges(page: Page) {
   return page.locator('.purchase-detail-primary .admin-record-id s-badge');
 }
-function exportActions(page: Page) {
-  return page.locator('s-button').filter({ hasText: /^(Production sheet|Download artwork)$/ });
+/** Shopify draws this button in its title bar, outside the iframe; the page only declares it. */
+function shopifyButton(page: Page) {
+  return page.locator('s-page > s-button[slot="secondary-actions"]').filter({ hasText: /^View in Shopify$/ });
 }
-function orderMenuItem(page: Page, label: string) {
-  return page.locator('s-menu > s-button').filter({ hasText: new RegExp(`^${label}$`) });
+/** What the browser tells a page whose tab is hidden or shown. */
+async function setHidden(page: Page, hidden: boolean) {
+  await page.evaluate((value) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
 }
-async function orderAction(page: Page, label: string) {
-  await openOrderActions(page);
-  // Shopify renders this menu outside the iframe. Dispatch its actual declared
-  // callback rather than mounting a replacement menu or claiming native proof.
-  await orderMenuItem(page, label).evaluate((button: HTMLElementTagNameMap['s-button']) => {
-    if (button.disabled) throw new Error('The declared order action is disabled');
-    button.click();
-    if (button.commandFor) {
-      const target = document.getElementById(button.commandFor);
-      if (target?.localName !== 's-modal') throw new Error('Order action modal target is missing');
-      (target as HTMLElementTagNameMap['s-modal']).showOverlay();
-    }
-  });
-}
+/** Comes back to the tab: the page then reads the order at once. */
 async function refreshPurchase(page: Page) {
-  await orderAction(page, 'Refresh');
-}
-async function lockArtwork(page: Page) {
-  await orderAction(page, 'Lock artwork');
-  await page
-    .locator('s-modal[heading="Lock artwork for production?"]')
-    .getByRole('button', { name: 'Lock artwork', exact: true })
-    .click();
+  const read = page.waitForResponse(
+    (r) => r.request().method() === 'GET' && r.url().endsWith(`/purchases/v1/${id}?pixels=1`),
+  );
+  await setHidden(page, true);
+  await setHidden(page, false);
+  await (await read).finished();
 }
 async function downloadOriginal(page: Page) {
   const downloaded = page.waitForEvent('download');
@@ -143,7 +73,7 @@ test('merchant sees exact historical economics and erased detail never offers ne
   current.orderName = '#1001';
   required(current.lines[0]).title = 'Purchased cotton shirt';
   required(current.lines[0]).variantTitle = 'Blue / Large';
-  await page.route(`**/api/purchases/v1/${id}`, (r) => {
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => {
     assert.equal(r.request().headers().authorization, 'Bearer synthetic-purchase-actor');
     return r.fulfill({ json: current });
   });
@@ -186,12 +116,9 @@ test('merchant sees exact historical economics and erased detail never offers ne
     .filter({ hasText: /^Artwork needed$/ })
     .waitFor();
   assert.equal(await exportActions(page).count(), 2);
-  await openOrderActions(page);
-  assert.equal(
-    await orderMenuItem(page, 'Lock artwork').evaluate((button: HTMLElementTagNameMap['s-button']) => button.disabled),
-    true,
-  );
-  await page.keyboard.press('Escape');
+  assert.equal(await shopifyButton(page).getAttribute('href'), 'shopify://admin/orders/1');
+  assert.equal(await shopifyButton(page).getAttribute('target'), '_top');
+  assert.equal(await page.locator('s-menu').count(), 0);
   await page.screenshot({ path: '/tmp/insignia-m8-local-order-demo.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(
@@ -230,7 +157,8 @@ test('merchant sees exact historical economics and erased detail never offers ne
       { exact: true },
     )
     .waitFor();
-  await page.getByRole('heading', { name: 'Order 1', exact: true }).waitFor();
+  // Shopify gives no name now; the page keeps the one it knew.
+  await page.getByRole('heading', { name: '#1001', exact: true }).waitFor();
   assert.equal(await page.locator('s-drop-zone input[type=file]').count(), 0);
   // #816: erased design detail cannot be collected, so the order says so and offers no export that cannot succeed.
   await orderBadges(page)
@@ -246,7 +174,7 @@ test('merchant sees exact historical economics and erased detail never offers ne
   assert.equal(await exportActions(page).count(), 0);
   await page.getByText('USD 90,071,992,547,409.93', { exact: true }).waitFor();
 });
-test('merchant attaches verified upload, locks exact version, and permission loss removes private work', {
+test('merchant attaches verified upload, an order locked before stays locked, and permission loss removes private work', {
   timeout: 20000,
 }, async (t) => {
   const { page, base } = await fixture(t);
@@ -255,7 +183,7 @@ test('merchant attaches verified upload, locks exact version, and permission los
   const expiresAt = new Date(Date.now() + 7 * 86400000).toISOString();
   let denied = false;
   let attachment: unknown;
-  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => r.fulfill({ json: current }));
   await page.route('**/api/artwork', (r) =>
     r.fulfill({ json: { assetId: asset, expiresAt, upload: { url: 'https://private.example/q', headers: {} } } }),
   );
@@ -290,7 +218,7 @@ test('merchant attaches verified upload, locks exact version, and permission los
           : {},
     }),
   );
-  await page.route(`**/api/purchases/v1/${id}/artwork`, (r) => {
+  await page.route(`**/api/purchases/v1/${id}/artwork{,?*}`, (r) => {
     attachment = r.request().postDataJSON();
     current = {
       ...current,
@@ -313,11 +241,6 @@ test('merchant attaches verified upload, locks exact version, and permission los
         },
       ],
     };
-    return r.fulfill({ json: current });
-  });
-  await page.route(`**/api/purchases/v1/${id}/lock`, (r) => {
-    assert.deepEqual(r.request().postDataJSON(), { expectedVersion: 1 });
-    current = { ...current, artworkVersion: 2, artworkState: 'ARTWORK_LOCKED' };
     return r.fulfill({ json: current });
   });
   await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/download?name=*`, (r) =>
@@ -344,8 +267,26 @@ test('merchant attaches verified upload, locks exact version, and permission los
   await page.getByRole('button', { name: 'Attach artwork', exact: true }).click();
   await page.getByText('Artwork complete', { exact: true }).waitFor();
   assert.deepEqual(attachment, { expectedVersion: 0, groupIndex: 0, placementId: 'front', assetId: asset });
-  await lockArtwork(page);
-  await page.getByText('Artwork locked.', { exact: true }).waitFor();
+  const replace = page.getByRole('button', { name: 'Replace artwork', exact: true });
+  await replace.waitFor();
+  // Everything of the design was refunded: nothing is made, so there is nothing to replace. The file stays.
+  const design = required(current.groups[0]);
+  const refunded = {
+    ...design,
+    variants: design.variants.map((item) => ({ ...item, refundedQuantity: item.quantity })),
+  };
+  const before = current;
+  current = { ...current, groups: [refunded, ...current.groups.slice(1)] };
+  await refreshPurchase(page);
+  await replace.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Download file', exact: true }).first().waitFor();
+  current = before;
+  await refreshPurchase(page);
+  await replace.waitFor();
+  // Merchants could lock artwork before; those orders stay locked.
+  current = { ...current, artworkVersion: 2, artworkState: 'ARTWORK_LOCKED' };
+  await refreshPurchase(page);
+  await replace.waitFor({ state: 'detached' });
   assert.equal(await page.locator('s-drop-zone input[type=file]').count(), 0);
   await downloadOriginal(page);
   denied = true;
@@ -375,13 +316,19 @@ async function openUploader(t: TestContext) {
     admissions: 0,
     puts: 0,
     attachment: undefined as unknown,
+    order: view(),
+    /** The server's answer to an attachment. */
+    attached: undefined as { status: number; json: unknown } | undefined,
   };
   // Leases are stamped on the page's clock, which `advance` moves ahead of this process.
   const after = (ms: number) => new Date(Date.now() + skipped + ms).toISOString();
-  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: view() }));
-  await page.route(`**/api/purchases/v1/${id}/artwork`, (r) => {
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => r.fulfill({ json: storage.order }));
+  await page.route(`**/api/purchases/v1/${id}/artwork{,?*}`, (r) => {
     storage.attachment = r.request().postDataJSON();
-    return r.fulfill({ json: view() });
+    if (storage.attached) return r.fulfill(storage.attached);
+    const order = view();
+    required(required(order.groups[0]).placements[0]).currentAssetId = asset;
+    return r.fulfill({ json: { ...order, artworkVersion: 1 } });
   });
   await page.route('**/api/artwork', (r) => {
     storage.admissions++;
@@ -468,7 +415,7 @@ test('a refused artwork tells the merchant which limit it broke, and the next fi
       'This image is too large (max 12000 px per side and 40 megapixels). Resize it and try again.',
     ],
     ['TOO_LARGE_TO_PROCESS', 'This image is too large to check. Resize it and try again.'],
-    ['INSPECTION_REJECTED', 'Artwork was rejected by inspection. Choose a supported, static image.'],
+    ['INSPECTION_REJECTED', "We can't use this file. Save it as a PNG and try again."],
   ] as const) {
     storage.rejection = rejection;
     await choose(`${rejection}.svg`);
@@ -480,6 +427,82 @@ test('a refused artwork tells the merchant which limit it broke, and the next fi
   await choose('small.svg');
   await image.waitFor();
   assert.equal(await attachable(), true);
+});
+
+/** One print of 10 by 10 cm on a photo that was measured, with an image of so many pixels wide and high. */
+function measuredOrder(edge: number | undefined, change: { assetId?: string; unmeasured?: boolean } = {}) {
+  const order = view('READY');
+  const group = required(order.groups[0]);
+  group.placements[0] = {
+    ...required(group.placements[0]),
+    currentAssetId: change.assetId ?? '0829a06c-e8c5-40aa-9167-4fb47e443231',
+    currentExpiresAt: new Date(Date.now() + 40 * 86400000).toISOString(),
+    ...(edge && { pixels: { width: edge, height: edge } }),
+  };
+  group.payloadExpiresAt = new Date(Date.now() + 40 * 86400000).toISOString();
+  group.geometry = readGeometry({
+    version: 'm5-geometry-v1',
+    views: [
+      {
+        id: 'front',
+        image: { revisionId: 'photo', width: 100, height: 100 },
+        variantImages: [],
+        placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.3, height: 0.3 } }],
+      },
+    ],
+    steps: [
+      {
+        id: 'small',
+        widthFraction: 1,
+        heightFraction: 1,
+        ...(!change.unmeasured && { physicalMm: { width: 100, height: 100 } }),
+      },
+    ],
+  });
+  return order;
+}
+
+test('an image that is too small for its printed size is labelled on the order page, until it is replaced', {
+  timeout: 30000,
+}, async (t) => {
+  const { page, storage, attach, choose, image } = await openUploader(t);
+  const row = page.getByRole('region', { name: 'Artwork Chest', exact: true });
+  const label = row.getByText('Low resolution', { exact: true });
+  const shows = async (order: PurchaseView, text: string | null) => {
+    storage.order = order;
+    await page.reload();
+    await row.getByText('Attached', { exact: true }).waitFor();
+    assert.equal(await label.count(), text ? 1 : 0);
+    if (text) await row.getByText(text, { exact: true }).waitFor();
+  };
+  await shows(measuredOrder(284), null);
+  await shows(measuredOrder(40, { unmeasured: true }), null);
+  // A server from before the pixels, and a vector file.
+  await shows(measuredOrder(undefined), null);
+  // The next read reaches a server with them: the label comes without a reload.
+  storage.order = measuredOrder(283);
+  await refreshPurchase(page);
+  await label.waitFor();
+  await shows(measuredOrder(283), '283 × 283 px. For a sharp print: at least 394 × 394 px.');
+  await row.getByRole('button', { name: 'Download file', exact: true }).waitFor();
+
+  // Another small image shows its own size, a large one ends the label; the page asks for the pixels each time.
+  for (const [edge, assetId] of [
+    [180, 'a829a06c-e8c5-40aa-9167-4fb47e443231'],
+    [1000, 'b829a06c-e8c5-40aa-9167-4fb47e443231'],
+  ] as const) {
+    storage.attached = { status: 200, json: { ...measuredOrder(edge, { assetId }), artworkVersion: edge } };
+    await row.getByRole('button', { name: 'Replace artwork', exact: true }).click();
+    await choose('logo.svg');
+    await image.waitFor();
+    const sent = page.waitForRequest((request) => request.url().endsWith(`/purchases/v1/${id}/artwork?pixels=1`));
+    await row.locator('.purchase-artwork-replacement-actions s-button[variant="primary"]').click();
+    await sent;
+    await image.waitFor({ state: 'detached' });
+    if (edge === 180) await row.getByText('180 × 180 px. For a sharp print: at least 394 × 394 px.').waitFor();
+    else await label.waitFor({ state: 'detached' });
+  }
+  assert.equal(await attach.count(), 0);
 });
 
 test('a preview outage after upload keeps the completed upload for retry and does not offer it for attachment', {
@@ -553,31 +576,6 @@ test('an uploaded preview lease renews without reupload, and original expiry or 
   assert.equal(await image.count(), 0);
   assert.equal(await page.locator('s-drop-zone').count(), 0, 'permission loss removes all private upload work');
 });
-test('stale lock stays READY and asks refresh without optimistic lock or fulfillment changes', {
-  timeout: 15000,
-}, async (t) => {
-  const { page, base } = await fixture(t);
-  const current = view('READY');
-  required(current.groups[0]).placements[0] = {
-    ...required(required(current.groups[0]).placements[0]),
-    currentAssetId: '0829a06c-e8c5-40aa-9167-4fb47e443231',
-    currentExpiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
-  };
-  let calls = 0;
-  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: current }));
-  await page.route(`**/api/purchases/v1/${id}/lock`, (r) => {
-    calls++;
-    assert.deepEqual(r.request().postDataJSON(), { expectedVersion: 0 });
-    return r.fulfill({ status: 409, json: { error: 'CONFLICT' } });
-  });
-  await page.goto(`${base}/admin/orders/${id}`);
-  await page.getByText('Artwork complete', { exact: true }).waitFor();
-  await lockArtwork(page);
-  await page.getByText('Artwork changed. Refresh the order before continuing.', { exact: true }).waitFor();
-  assert.equal(calls, 1);
-  assert.equal(await page.getByText('Artwork complete', { exact: true }).count(), 1);
-  assert.equal(await page.getByRole('button', { name: /fulfill|refund|unlock/i }).count(), 0);
-});
 test('erased selected artwork permits explicit replacement only while bound design detail remains and is unlocked', {
   timeout: 15000,
 }, async (t) => {
@@ -605,7 +603,7 @@ test('erased selected artwork permits explicit replacement only while bound desi
     currentExpiresAt: null,
     expired: true,
   };
-  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => r.fulfill({ json: current }));
   await page.goto(`${base}/admin/orders/${id}`);
   await page
     .getByText('Current artwork is unavailable. Upload a replacement before customization details expire.', {
@@ -636,6 +634,7 @@ test('erased selected artwork permits explicit replacement only while bound desi
     artworkVersion: 2,
   };
   await refreshPurchase(page);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByText('Current artwork is no longer available.', { exact: true }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Replace artwork', exact: true }).count(), 0);
   assert.equal(await page.locator('s-drop-zone input[type=file]').count(), 0);
@@ -649,7 +648,6 @@ test('erased selected artwork permits explicit replacement only while bound desi
     .waitFor();
   assert.equal(await page.getByText('Artwork unavailable', { exact: true }).count(), 1);
   assert.equal(await page.locator('s-drop-zone input[type=file]').count(), 0);
-  assert.equal(await page.getByRole('button', { name: 'Lock artwork', exact: true }).count(), 0);
   assert.equal(await page.getByText('Artwork status: Artwork needed', { exact: true }).count(), 0);
 });
 test('retention readback clears a displayed selected preview even when artwork version is unchanged', {
@@ -664,8 +662,8 @@ test('retention readback clears a displayed selected preview even when artwork v
     currentAssetId: asset,
     currentExpiresAt: deadline,
   };
-  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: current }));
-  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/preview`, (r) =>
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => r.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/preview?place=*`, (r) =>
     r.fulfill({
       json: { url: 'https://private.example/old.png', expiresAt: new Date(Date.now() + 60000).toISOString() },
     }),
@@ -767,8 +765,8 @@ test('a private preview is fetched without cookies or referrer, revoked on close
     assert.ok(document.includes(pagePolicy));
     await route.fulfill({ response, headers, body: document.replace(pagePolicy, '<meta name="unused"') });
   });
-  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: current }));
-  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/preview`, (r) =>
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => r.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/preview?place=*`, (r) =>
     r.fulfill({
       json: { url: `https://private.example/${file}`, expiresAt: new Date(Date.now() + 60000).toISOString() },
     }),
@@ -865,21 +863,28 @@ test('Shopify refund records describe requested facts without claiming settled p
       },
     ],
   };
-  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => r.fulfill({ json: current }));
   await page.goto(`${base}/admin/orders/${id}`);
   await page.getByRole('heading', { name: 'Refund records', exact: true }).waitFor();
   await page.getByText('Test', { exact: true }).waitFor();
-  await page
-    .getByText('These records do not confirm settled funds. Check payment settlement in Shopify.', {
-      exact: true,
-    })
-    .waitFor();
+  await page.getByText('Refunds may still be pending. Check Shopify.', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Show Refund details', exact: true }).click();
   await page.getByText('Purchased shirt: 1 recorded for refund, USD 45.00', { exact: true }).waitFor();
   assert.equal(await page.getByText(/1 refunded/).count(), 0);
-  current = { ...current, isTest: null };
+  // A refund of only an amount has no details to show (#1365).
+  current = {
+    ...current,
+    refunds: current.refunds.map((refund) => ({ ...refund, amountMinor: '500', lines: [] })),
+  };
+  await refreshPurchase(page);
+  await page.getByText('USD 5.00', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Show Refund details', exact: true }).count(), 0);
+  // An order edit that removes an item leaves a refund record without money.
+  current = { ...current, isTest: null, refunds: current.refunds.map((refund) => ({ ...refund, amountMinor: '0' })) };
   await refreshPurchase(page);
   await page.getByText('Test', { exact: true }).waitFor({ state: 'hidden' });
+  assert.equal(await page.getByText('Refund records', { exact: true }).count(), 0);
+  assert.equal(await page.getByText('USD 0.00', { exact: true }).count(), 0);
   assert.equal(await page.getByText('Test', { exact: true }).count(), 0);
 });
 
@@ -890,7 +895,7 @@ test('a single-variant (Default Title) line shows no variant label; only a faile
   // Shopify reports no variant title for a product's only "Default Title" variant.
   let current: PurchaseView = view();
   required(current.lines[0]).variantTitle = null;
-  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => r.fulfill({ json: current }));
   await page.goto(`${base}/admin/orders/${id}`);
   await page.getByRole('region', { name: 'Purchased shirt customization', exact: true }).waitFor();
   await page.getByText('× 2', { exact: true }).waitFor();
@@ -900,7 +905,7 @@ test('a single-variant (Default Title) line shows no variant label; only a faile
   current = view();
   required(current.lines[0]).title = null;
   required(current.lines[0]).variantTitle = null;
-  await refreshPurchase(page);
+  await page.reload();
   await page.getByText('Variant name unavailable', { exact: true }).first().waitFor();
 });
 
@@ -909,7 +914,7 @@ test('only an order paid in another currency shows how each surcharge was conver
 }, async (t) => {
   const { page, base } = await fixture(t);
   let order = view();
-  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: order }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => route.fulfill({ json: order }));
   await page.goto(`${base}/admin/orders/${id}`);
   const items = page.locator('.purchase-items');
   await items.getByText('Purchased shirt').waitFor();
@@ -968,7 +973,7 @@ test('the production sheet names a product without variants and keeps several va
   // Shopify gives a product without variants no variant title.
   current.lines.push({ ...line, orderLineId: 'line4', productId: '222', title: 'Plain mug', variantTitle: null });
   current.groups.push({ ...group, index: 1, productId: '222', variants: [{ variantId: '11', quantity: 2 }] });
-  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => route.fulfill({ json: current }));
   await page.route('https://private.example/**', (route) =>
     route.fulfill({
       contentType: 'image/png',
@@ -978,16 +983,7 @@ test('the production sheet names a product without variants and keeps several va
       ),
     }),
   );
-  // The worksheet is a raster image, so the text is observed where it is drawn.
-  await page.addInitScript(() => {
-    const drawn: string[] = [];
-    Object.assign(window, { drawn });
-    const fillText = CanvasRenderingContext2D.prototype.fillText;
-    CanvasRenderingContext2D.prototype.fillText = function (...args) {
-      drawn.push(args[0]);
-      fillText.apply(this, args);
-    };
-  });
+  const sheets = await sheetPages(page);
   await page.goto(`${base}/admin/orders/${id}`);
   // The page action lives in Shopify's title bar; dispatch its declared command on the dialog it targets.
   await exportActions(page)
@@ -996,14 +992,17 @@ test('the production sheet names a product without variants and keeps several va
       (document.getElementById(button.commandFor) as HTMLElementTagNameMap['s-modal']).showOverlay(),
     );
   await page.getByRole('button', { name: 'Download PDF', exact: true }).waitFor();
-  const drawn = await page.evaluate(() => (window as unknown as { drawn: string[] }).drawn);
+  const drawn = (await sheets()).flat().flatMap(({ kind, text }) => (kind === 'text' ? [text] : []));
 
-  const rows = (from: number) => drawn.slice(drawn.indexOf('Product variant', from) + 2);
-  const mugRows = rows(drawn.indexOf('Plain mug'));
-  assert.equal(mugRows[0], 'Plain mug', 'the row of a product without variants is named, not left empty');
   assert.deepEqual(
-    drawn.filter((text) => text.includes('Black / M') && text.includes('Black / L')),
-    ['Black / M · Black / L'],
+    drawn.filter((text) => /^(Black|White)/.test(text)),
+    ['Black / M', 'Black / L', 'White / M', 'Black', 'White'],
+    'a row for each variant, then the colours each photo is for',
+  );
+  assert.equal(
+    drawn.filter((text) => text.includes('Plain mug')).length,
+    1,
+    'a product without variants is named once, at the top',
   );
 });
 
@@ -1012,9 +1011,16 @@ test('an unpaid order’s notice leaves the production sheet’s facts in view',
   const current = view();
   current.firstPaidAt = null;
   current.financialStatus = 'PENDING';
-  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => route.fulfill({ json: current }));
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`${base}/admin/orders/${id}`);
+  // The same badge at the top and at the payment: Shopify's.
+  const paid = page.locator('s-badge').filter({ hasText: /^Pending$/ });
+  await paid.nth(1).waitFor();
+  assert.deepEqual(
+    await paid.evaluateAll((badges) => badges.map((badge) => (badge as HTMLElementTagNameMap['s-badge']).tone)),
+    ['caution', 'caution'],
+  );
   await exportActions(page)
     .filter({ hasText: 'Production sheet' })
     .evaluate((button: HTMLElementTagNameMap['s-button']) =>
@@ -1089,11 +1095,11 @@ test('refunded items are marked and left out of what is still to make, on the or
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGO4IycHAALyARlzRAvLAAAAAElFTkSuQmCC',
     'base64',
   );
-  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
-  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/preview`, (route) =>
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/preview?sheet=1&place=*`, (route) =>
     route.fulfill({ json: { url: 'https://private.example/logo.png', expiresAt, aspectRatio: 2 } }),
   );
-  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/download?metadata=1`, (route) =>
+  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/download?metadata=1&place=*`, (route) =>
     route.fulfill({
       json: {
         url: 'https://private.example/logo.png',
@@ -1107,15 +1113,7 @@ test('refunded items are marked and left out of what is still to make, on the or
   await page.route('https://private.example/**', (route) =>
     route.fulfill({ contentType: 'image/png', body: photo, headers: { 'Access-Control-Allow-Origin': '*' } }),
   );
-  await page.addInitScript(() => {
-    const drawn: string[] = [];
-    Object.assign(window, { drawn });
-    const fillText = CanvasRenderingContext2D.prototype.fillText;
-    CanvasRenderingContext2D.prototype.fillText = function (...args) {
-      drawn.push(args[0]);
-      fillText.apply(this, args);
-    };
-  });
+  const sheets = await sheetPages(page);
   await page.goto(`${base}/admin/orders/${id}`);
   const items = page.locator('.purchase-items');
   await items.getByText('1 refunded or removed · 2 left to make', { exact: true }).waitFor();
@@ -1139,17 +1137,22 @@ test('refunded items are marked and left out of what is still to make, on the or
   await open('Production sheet');
   const pdf = page.getByRole('button', { name: 'Download PDF', exact: true });
   await pdf.waitFor();
-  const drawn = await page.evaluate(() => (window as unknown as { drawn: string[] }).drawn);
+  const drawn = (await sheets()).flat().flatMap(({ kind, text }) => (kind === 'text' ? [text] : []));
   const row = (name: string) => drawn.slice(drawn.indexOf(name), drawn.indexOf(name) + 3);
-  assert.deepEqual(row('Blue / M'), ['Blue / M', '2', '1 refunded or removed']);
-  assert.deepEqual(row('Blue / L'), ['Blue / L', '0', '2 refunded or removed']);
-  assert.equal(drawn[drawn.indexOf('Design total') + 1], '2');
+  assert.deepEqual(row('1. Purchased shirt'), ['1. Purchased shirt', 'Variant', 'Quantity']);
+  assert.deepEqual(row('Blue / M'), ['Blue / M', '1 refunded or removed', '2']);
+  assert.deepEqual(row('Blue / L'), ['Blue / L', '2 refunded or removed', '0']);
+  assert.deepEqual(row('Plain mug'), ['Plain mug', '2 refunded or removed', '0']);
+  const totals = drawn.flatMap((text, index) => (text === 'Total' ? [drawn[index + 1]] : []));
+  assert.deepEqual(totals, ['2', '0'], 'what is left to make of the shirt and of the mug');
   assert.equal(drawn.filter((text) => text === 'Refunded or removed: don’t make').length, 1, 'only on the mug');
-  assert.ok(drawn.includes('Print area: max. 100 × 100 mm'));
-  assert.ok(drawn.includes('Artwork size: 100 × 50 mm'));
-  assert.ok(drawn.includes('Plain mug'));
-  assert.equal(drawn.filter((text) => /\d mm$/.test(text)).length, 4, 'two sizes on each side of the shirt only');
-  const unmeasured = drawn.filter((text) => text === 'No size: the photo wasn’t measured').length;
+  // The logo is twice as wide as high, in an area of 10 by 10 centimetres.
+  assert.deepEqual(
+    drawn.filter((text) => /\d cm$/.test(text)),
+    ['10 × 5 cm', '10 × 5 cm'],
+    'the size to print on each side of the shirt',
+  );
+  const unmeasured = drawn.filter((text) => text.startsWith('Not measured.')).length;
   assert.equal(unmeasured, 2, 'on each side of the mug only');
   await page.keyboard.press('Escape');
 
@@ -1164,6 +1167,585 @@ test('refunded items are marked and left out of what is still to make, on the or
   assert.ok(archive.includes('01-Purchased shirt/P1-Chest + P2-Back.png'));
   assert.ok(archive.includes(' · Pending'));
   assert.ok(!archive.includes('PENDING'));
+});
+
+test('an edited order asks for a new sheet with Shopify’s counts; without them it shows no number and makes no sheet', {
+  timeout: 45000,
+}, async (t) => {
+  const { page, base, orders } = await openExports(t, 1);
+  const order = required(orders[0]);
+  // Enough designs for a second page.
+  for (let index = 2; index < 8; index++) {
+    order.lines.push({ ...required(order.lines[1]), orderLineId: `line${index + 1}` });
+    order.groups.push({ ...required(order.groups[1]), index });
+  }
+  const count = (quantity: number) => {
+    order.lines = order.lines.map((line) => ({ ...line, quantity }));
+    for (const group of order.groups) group.variants = group.variants.map((variant) => ({ ...variant, quantity }));
+  };
+  count(6);
+  Object.assign(order, { financialStatus: 'PAID', orderEditedAt: '2026-10-21T10:00:00.000Z' });
+  const sheets = await sheetPages(page);
+  await page.goto(`${base}/admin/orders/${id}`);
+  const banner = page.locator('s-banner[heading="Order edited Oct 21, 2026"]');
+  await banner.getByText('Print a new production sheet.', { exact: true }).waitFor();
+  assert.equal(await page.locator('s-banner[heading="Order needs review"]').count(), 0);
+  await page.getByText(/× 6/).first().waitFor();
+
+  const sheet = page.locator('s-modal[heading="Production sheet"]');
+  const open = () =>
+    exportActions(page)
+      .filter({ hasText: 'Production sheet' })
+      .evaluate((button: HTMLElementTagNameMap['s-button']) =>
+        (document.getElementById(button.commandFor) as HTMLElementTagNameMap['s-modal']).showOverlay(),
+      );
+  await open();
+  await sheet.getByRole('button', { name: 'Download PDF', exact: true }).waitFor({ timeout: 15000 });
+  const pages = await sheets();
+  assert.ok(pages.length > 1);
+  assert.ok(
+    pages.every((drawn) => drawn.some(({ text }) => text === 'Order edited Oct 21, 2026')),
+    'on every page',
+  );
+  await page.keyboard.press('Escape');
+
+  count(10);
+  Object.assign(order, { orderEditedAt: null, quantitiesUnread: true });
+  await page.reload();
+  const unread = page.locator('s-banner[heading="Couldn’t read this order from Shopify"]');
+  await unread.getByRole('button', { name: 'Try again', exact: true }).waitFor();
+  assert.doesNotMatch(await page.locator('s-page').innerText(), /× ?10|\b\d+ items/);
+  await open();
+  await sheet.getByText('Couldn’t read this order from Shopify. Try again.', { exact: true }).waitFor();
+  assert.equal(await sheet.getByRole('button', { name: 'Download PDF', exact: true }).count(), 0);
+  assert.doesNotMatch(await sheet.innerText(), /\b\d+ items/);
+  await page.keyboard.press('Escape');
+
+  count(5);
+  order.orderEditedAt = '2026-10-23T10:00:00.000Z';
+  delete order.quantitiesUnread;
+  await unread.getByRole('button', { name: 'Try again', exact: true }).click();
+  await page.locator('s-banner[heading="Order edited Oct 23, 2026"]').waitFor();
+  assert.equal(await unread.count(), 0);
+  await page.getByText(/× 5/).first().waitFor();
+});
+
+/** Every page of the sheet's PDF is one picture. */
+const pdfPages = (pdf: Buffer) => pdf.toString('latin1').match(/\/Subtype \/Image/g)?.length;
+/** Orders ready to export, over storage whose links end as in production: logos after five minutes, photos after one. */
+async function openExports(t: TestContext, count: number) {
+  const { page, base } = await fixture(t);
+  await page.clock.install();
+  let skipped = 0;
+  const now = () => Date.now() + skipped;
+  const until = (ms: number) => new Date(now() + ms).toISOString();
+  const asset = '0829a06c-e8c5-40aa-9167-4fb47e443231';
+  const image = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGO4IycHAALyARlzRAvLAAAAAElFTkSuQmCC',
+    'base64',
+  );
+  const orders = Array.from({ length: count }, (_, order): PurchaseView => {
+    const base = view('READY');
+    const line = required(base.lines[0]);
+    const group = required(base.groups[0]);
+    const design = (index: number, productId: string) => ({
+      ...group,
+      index,
+      productId,
+      payloadExpiresAt: until(14 * 86400000),
+      placements: group.placements.map((placement) => ({
+        ...placement,
+        currentAssetId: asset,
+        currentExpiresAt: until(7 * 86400000),
+      })),
+      geometry: readGeometry({
+        version: 'm5-geometry-v1',
+        views: [
+          {
+            id: 'front',
+            image: { revisionId: `photo-${productId}`, width: 100, height: 100 },
+            variantImages: [],
+            placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.5, height: 0.5 } }],
+          },
+        ],
+        steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5 }],
+      }),
+    });
+    return {
+      ...base,
+      purchaseId: order ? `${id.slice(0, -2)}${String(order).padStart(2, '0')}` : id,
+      orderId: `gid://shopify/Order/${1001 + order}`,
+      orderName: `#${1001 + order}`,
+      lines: [line, { ...line, orderLineId: 'line2', productId: '222', title: 'Plain mug' }],
+      groups: [design(0, '111'), design(1, '222')],
+    };
+  });
+  const storage = {
+    logoReads: 0,
+    /** Runs before each logo link is given out. */
+    beforeLogo: async () => {},
+    /** The place whose logo the shopper changed after the page read the order. */
+    changed: undefined as string | undefined,
+    denied: false,
+  };
+  const changed = (url: string) => !!storage.changed && new URL(url).searchParams.get('place') === storage.changed;
+  const advance = async (ms: number) => {
+    skipped += ms;
+    await page.clock.fastForward(ms);
+  };
+  /** Moves the time of day during a request, without firing the timer that limits that request. */
+  const delay = async (ms: number) => {
+    skipped += ms;
+    await page.clock.setSystemTime(now());
+  };
+  await page.route(`${base}/api/admin/billing`, (r) => r.fulfill({ json: { productionTools: true, logoLater: true } }));
+  await page.route(`${base}/api/purchases/v1?**`, (r) =>
+    r.fulfill({ json: { version: 'm8-purchase-list-v1', items: orders, nextCursor: null } }),
+  );
+  for (const order of orders) {
+    const path = `**/api/purchases/v1/${order.purchaseId}`;
+    await page.route(`${path}{,?*}`, (r) => {
+      if (storage.denied) return r.fulfill({ status: 403, json: { error: 'DENIED' } });
+      // Every read signs new photo links.
+      const photos = (productId: string) => ({
+        [`photo-${productId}`]: `https://private.example/photo-${productId}.png?end=${now() + 60000}`,
+      });
+      return r.fulfill({
+        json: { ...order, groups: order.groups.map((group) => ({ ...group, imageUrls: photos(group.productId) })) },
+      });
+    });
+    await page.route(`${path}/artwork/*/preview*`, async (r) => {
+      storage.logoReads++;
+      await storage.beforeLogo();
+      if (changed(r.request().url())) return r.fulfill({ status: 409, json: { error: 'CONFLICT' } });
+      const end = now() + 300000;
+      // Each link has its own signature.
+      const url = `https://private.example/logo.png?end=${end}&read=${storage.logoReads}`;
+      return r.fulfill({ json: { url, expiresAt: new Date(end).toISOString(), aspectRatio: 1 } });
+    });
+    await page.route(`${path}/artwork/*/download?metadata=1&place=*`, (r) =>
+      r.fulfill({
+        ...(changed(r.request().url()) && { status: 409 }),
+        json: {
+          url: `https://private.example/logo.png?end=${now() + 300000}`,
+          expiresAt: until(300000),
+          sha256: createHash('sha256').update(image).digest('hex'),
+          byteLength: image.byteLength,
+          contentType: 'image/png',
+        },
+      }),
+    );
+  }
+  await page.route('https://private.example/**', (r) =>
+    now() < Number(new URL(r.request().url()).searchParams.get('end'))
+      ? r.fulfill({ contentType: 'image/png', body: image, headers: { 'Access-Control-Allow-Origin': '*' } })
+      : r.fulfill({ status: 403, headers: { 'Access-Control-Allow-Origin': '*' } }),
+  );
+  await page.addInitScript(() => {
+    const pages = new Map<string, Blob>();
+    Object.assign(window, { pages });
+    const create = URL.createObjectURL.bind(URL);
+    const revoke = URL.revokeObjectURL.bind(URL);
+    URL.createObjectURL = (source) => {
+      const url = create(source);
+      if (source instanceof Blob && source.type === 'image/png') pages.set(url, source);
+      return url;
+    };
+    URL.revokeObjectURL = (url) => {
+      pages.delete(url);
+      revoke(url);
+    };
+  });
+  return {
+    page,
+    base,
+    orders,
+    storage,
+    advance,
+    delay,
+    /** Opens an order page's export window, as Shopify's title bar would. */
+    open: (action: string) =>
+      exportActions(page)
+        .filter({ hasText: action })
+        .evaluate((button: HTMLElementTagNameMap['s-button']) =>
+          (document.getElementById(button.commandFor) as HTMLElementTagNameMap['s-modal']).showOverlay(),
+        ),
+    pdf: page.getByRole('button', { name: 'Download PDF', exact: true }),
+    /** Page pictures the browser still holds. */
+    held: () => page.evaluate(() => (window as unknown as { pages: Map<string, Blob> }).pages.size),
+    download: async (name: string) => {
+      const downloaded = page.waitForEvent('download', { timeout: 30000 });
+      await page.getByRole('button', { name, exact: true }).click();
+      return readFile(await (await downloaded).path());
+    },
+  };
+}
+
+test('a finished production sheet stays until the window closes, past the end of the logo links', {
+  timeout: 40000,
+}, async (t) => {
+  const { page, base, orders, storage, advance, open, pdf, held, download } = await openExports(t, 1);
+  await page.goto(`${base}/admin/orders/${id}`);
+  const close = async () => {
+    await page.keyboard.press('Escape');
+    await pdf.waitFor({ state: 'hidden' });
+  };
+  await open('Production sheet');
+  await pdf.waitFor();
+  const reads = storage.logoReads;
+  assert.equal(await held(), 2, 'every product has its own page');
+  // The bytes of the page pictures.
+  const picture = () =>
+    page.evaluate(async () => {
+      const blobs = [...(window as unknown as { pages: Map<string, Blob> }).pages.values()];
+      return Array.from(new Uint8Array(await new Blob(blobs).arrayBuffer())).join();
+    });
+  const first = await picture();
+  await advance(30 * 60000);
+  assert.equal(pdfPages(await download('Download PDF')), 2);
+  assert.equal(storage.logoReads, reads, 'no logo is read again');
+  await close();
+  assert.equal(await held(), 0);
+
+  // Opened again, the sheet is made afresh; a logo replaced meanwhile refuses the download.
+  await open('Production sheet');
+  await pdf.waitFor();
+  assert.ok(storage.logoReads > reads);
+  assert.equal((await picture()) === first, true, 'the same order gives the same sheet');
+  const placement = required(required(orders[0]?.groups[0]).placements[0]);
+  const asset = placement.currentAssetId;
+  placement.currentAssetId = '1829a06c-e8c5-40aa-9167-4fb47e443231';
+  await pdf.click();
+  await page.getByText('The order changed.', { exact: false }).filter({ visible: true }).waitFor();
+  assert.equal(await held(), 0);
+  placement.currentAssetId = asset;
+
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
+  await pdf.waitFor();
+  // The real deletion date of a logo still clears the sheet.
+  await advance(8 * 86400000);
+  await page.getByText('Artwork access expired. Try again to prepare a fresh sheet.', { exact: true }).waitFor();
+  assert.equal(await held(), 0);
+});
+
+test('a finished artwork ZIP stays past the end of its file links', { timeout: 20000 }, async (t) => {
+  const { page, base, advance, open, download } = await openExports(t, 1);
+  await page.goto(`${base}/admin/orders/${id}`);
+  await open('Download artwork');
+  await page.getByRole('button', { name: 'Download ZIP', exact: true }).waitFor();
+  await advance(30 * 60000);
+  assert.ok((await download('Download ZIP')).toString('utf8').includes('.png'));
+});
+
+test('a logo that the shopper changed meanwhile gets on no sheet and in no ZIP', { timeout: 20000 }, async (t) => {
+  const { page, base, storage, open, pdf } = await openExports(t, 1);
+  await page.goto(`${base}/admin/orders/${id}`);
+  // Both designs have the same logo; the shopper changed it on the second one only.
+  storage.changed = '1:front';
+  await open('Production sheet');
+  await page
+    .getByText('The order changed. Try again to prepare the latest sheet.', { exact: true })
+    .filter({ visible: true })
+    .waitFor();
+  storage.changed = undefined;
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
+  await pdf.waitFor();
+  await page.keyboard.press('Escape');
+  await pdf.waitFor({ state: 'hidden' });
+  storage.changed = '1:front';
+  await open('Download artwork');
+  await page
+    .getByText('An order changed. Prepare the latest files before downloading.', { exact: true })
+    .filter({ visible: true })
+    .waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Download ZIP', exact: true }).count(), 0);
+});
+
+test('an open page downloads no logo that the shopper changed: it shows the new one first', {
+  timeout: 20000,
+}, async (t) => {
+  const { page, base } = await fixture(t);
+  const [first, second] = ['0829a06c-e8c5-40aa-9167-4fb47e443231', '1829a06c-e8c5-40aa-9167-4fb47e443231'];
+  const expiresAt = new Date(Date.now() + 7 * 86400000).toISOString();
+  const withLogo = (assetId: string, artworkVersion: number): PurchaseView => {
+    const order = view('READY');
+    return {
+      ...order,
+      artworkVersion,
+      groups: order.groups.map((group) => ({
+        ...group,
+        placements: group.placements.map((placement) => ({
+          ...placement,
+          currentAssetId: assetId,
+          currentExpiresAt: expiresAt,
+        })),
+      })),
+    };
+  };
+  let current = withLogo(first, 1);
+  const downloads: string[] = [];
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => r.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}/artwork/*/download?name=*`, (r) => {
+    const url = new URL(r.request().url());
+    const asset = required(url.pathname.split('/').at(-2));
+    assert.equal(url.searchParams.get('place'), '0:front');
+    downloads.push(asset);
+    return r.fulfill(
+      asset === second
+        ? { json: { url: 'https://private.example/original.svg', expiresAt } }
+        : { status: 409, json: { error: 'CONFLICT' } },
+    );
+  });
+  await page.route('https://private.example/original.svg', (r) =>
+    r.fulfill({ body: '<svg/>', headers: { 'Content-Disposition': 'attachment; filename="logo.svg"' } }),
+  );
+  await page.goto(`${base}/admin/orders/${id}`);
+  const button = page
+    .getByRole('region', { name: 'Artwork Chest', exact: true })
+    .getByRole('button', { name: 'Download file', exact: true });
+  await button.waitFor();
+  current = withLogo(second, 2);
+  const read = page.waitForResponse(
+    (r) => r.request().method() === 'GET' && r.url().endsWith(`/purchases/v1/${id}?pixels=1`),
+  );
+  await button.click();
+  await (await read).finished();
+  await settle(page);
+  const downloaded = page.waitForEvent('download');
+  await button.click();
+  await downloaded;
+  assert.deepEqual(downloads, [first, second]);
+});
+
+test('losing access before the download clears the finished production sheet', { timeout: 20000 }, async (t) => {
+  const { page, base, storage, open, pdf, held } = await openExports(t, 1);
+  await page.goto(`${base}/admin/orders/${id}`);
+  await open('Production sheet');
+  await pdf.waitFor();
+  storage.denied = true;
+  await pdf.click();
+  await pdf.waitFor({ state: 'hidden' });
+  assert.equal(await held(), 0);
+});
+
+for (const [kind, action, expired] of [
+  ['batch of production sheets', 'Production sheets', 'Artwork access expired. Prepare the sheets again.'],
+  ['artwork ZIP', 'Download artwork', 'Artwork access expired. Prepare the files again.'],
+] as const) {
+  const prepare = async (page: Page, base: string) => {
+    await page.goto(`${base}/admin/orders`);
+    await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().check();
+    await page.getByRole('button', { name: action, exact: true }).press('Enter');
+    const ready = page.getByRole('button', { name: /^Download (PDF|ZIP)$/ });
+    await ready.waitFor();
+    return ready;
+  };
+  for (const first of ['design', 'logo'] as const)
+    test(`the deletion date of a ${first} clears a finished ${kind}`, { timeout: 40000 }, async (t) => {
+      const { page, base, orders, advance, held } = await openExports(t, 2);
+      const group = required(orders[1]?.groups[0]);
+      const soon = new Date(Date.now() + 2 * 86400000).toISOString();
+      if (first === 'design') group.payloadExpiresAt = soon;
+      else required(group.placements[0]).currentExpiresAt = soon;
+      const ready = await prepare(page, base);
+      await advance(86400000);
+      assert.ok(await ready.isVisible(), 'kept until that date');
+      await advance(86400000);
+      await page.getByText(expired, { exact: true }).waitFor();
+      assert.equal(await ready.isVisible(), false);
+      assert.equal(await held(), 0);
+    });
+
+  test(`losing access before the download clears a finished ${kind}`, { timeout: 40000 }, async (t) => {
+    const { page, base, storage, held } = await openExports(t, 2);
+    const ready = await prepare(page, base);
+    let downloads = 0;
+    page.on('download', () => downloads++);
+    storage.denied = true;
+    await ready.click();
+    await ready.waitFor({ state: 'hidden' });
+    assert.equal(await held(), 0);
+    assert.equal(downloads, 0);
+  });
+}
+
+test('slow logos leave the garment photos of later designs on the production sheet', { timeout: 20000 }, async (t) => {
+  const { page, base, storage, delay, open, pdf } = await openExports(t, 1);
+  storage.beforeLogo = () => delay(61000);
+  await page.goto(`${base}/admin/orders/${id}`);
+  await open('Production sheet');
+  await pdf.waitFor();
+});
+
+test('sheets for 20 orders finish after a slow preparation and stay for 30 minutes; a changed order is named', {
+  timeout: 60000,
+}, async (t) => {
+  const { page, base, orders, storage, advance, delay, pdf, held, download } = await openExports(t, 20);
+  for (const order of orders) {
+    order.lines.pop();
+    order.groups.pop();
+  }
+  // Six minutes go by while the tenth order is prepared: the first logo links have ended by then.
+  storage.beforeLogo = async () => {
+    if (storage.logoReads === 10) await delay(6 * 60000);
+  };
+  await page.goto(`${base}/admin/orders`);
+  await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().check();
+  await page.getByRole('button', { name: 'Production sheets', exact: true }).press('Enter');
+  await pdf.waitFor({ timeout: 30000 });
+  assert.equal(await held(), 20);
+  const reads = storage.logoReads;
+  await advance(30 * 60000);
+  assert.equal(pdfPages(await download('Download PDF')), 20);
+  assert.equal(storage.logoReads, reads, 'no logo is read again');
+  await pdf.waitFor();
+
+  required(orders[4]).artworkVersion++;
+  await pdf.click();
+  await page.getByText('#1005 changed', { exact: false }).filter({ visible: true }).waitFor();
+  assert.equal(await held(), 0);
+});
+
+test('the sheets of 20 made-up orders keep every name and count, with nothing off the page or over other text', {
+  timeout: 90000,
+}, async (t) => {
+  const { page, base, orders, pdf, held } = await openExports(t, 20);
+  // The same orders on every run.
+  let seed = 1319;
+  const upTo = (max: number) => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return Math.floor((seed / 2147483648) * max);
+  };
+  const one = <T,>(values: readonly T[]) => required(values[upTo(values.length)]);
+  const options = [
+    'Navy',
+    'S',
+    '2XL',
+    '330 ml',
+    'Heather grey melange',
+    '116 cm (5-6 years)',
+    'Lebensmittelgeeignetespezialbeschichtungen',
+    '深蓝色',
+    'أزرق داكن',
+    'W'.repeat(70),
+  ];
+  const places = ['Chest', 'Linker Ärmel außen, zwei Fingerbreit über dem Bündchen und neben der Naht'];
+  let tooSmall = 0;
+  const sides = ['Front', 'Seitenansicht links mit Blick auf die innere Brusttasche oben'];
+  const titles = ['Mug', 'Emaillierte Campingtasse mit Edelstahlrand, Deckel und Geschenkverpackung für die Familie'];
+  // Without spaces, because a long text is wrapped; # ends a count.
+  const expected = { counts: [] as string[], texts: [] as string[] };
+  const plain = (...values: string[]) => values.join('').replace(/\s/g, '');
+  for (const order of orders) {
+    const line = required(order.lines[0]);
+    const group = required(order.groups[0]);
+    const placement = required(group.placements[0]);
+    order.lines = [];
+    order.groups = Array.from({ length: one([1, 1, 2, 3, 6]) }, (_, index) => {
+      const productId = String(900 + index);
+      const title = one(titles);
+      const variants = Array.from({ length: one([1, 2, 3, 8, 9, 20, 32]) }, (_, variant) => {
+        const quantity = one([1, 2, 24, 1250, 10000]);
+        const refundedQuantity = upTo(8) === 0 ? 1 + upTo(quantity) : 0;
+        const variantTitle = `${one(options)} / ${one(options)} ${variant + 1}`;
+        const left = (quantity - refundedQuantity).toLocaleString('en');
+        const refunded = refundedQuantity ? `${refundedQuantity.toLocaleString('en')} refunded or removed` : '';
+        expected.counts.push(left);
+        expected.texts.push(plain(variantTitle, refunded, left, '#'));
+        const counts = { variantId: String(variant + 1), quantity, ...(refundedQuantity && { refundedQuantity }) };
+        order.lines.push({
+          ...line,
+          ...counts,
+          orderLineId: `line${index}-${variant}`,
+          productId,
+          title,
+          variantTitle,
+        });
+        return counts;
+      });
+      const views = Array.from({ length: one([1, 1, 2, 4]) }, (_, view) => ({
+        id: `view${view}`,
+        image: { revisionId: `photo-${productId}`, width: 100, height: 100 },
+        variantImages: [],
+        placements: Array.from({ length: one([1, 1, 2, 8]) }, (_, area) => ({
+          id: `area${view}-${area}`,
+          rect: { centerX: 0.2 + upTo(6) / 10, centerY: 0.2 + upTo(6) / 10, width: 0.3, height: 0.2 },
+        })),
+      }));
+      const areas = views.flatMap((view) => view.placements);
+      const names = views.map((view) => [view.id, one(sides)] as const);
+      expected.texts.push(...names.map(([, name]) => plain(name)));
+      const named = Object.fromEntries(areas.map(({ id }) => [id, one(places)]));
+      expected.texts.push(...Object.values(named).map((name) => plain(name)));
+      const total = variants.reduce((sum, { quantity, refundedQuantity = 0 }) => sum + quantity - refundedQuantity, 0);
+      expected.texts.push(plain(title), plain('Total', total.toLocaleString('en'), '#'));
+      return {
+        ...group,
+        index,
+        productId,
+        variants,
+        placements: areas.map(({ id }) => {
+          const stepId = one(['small', 'unmeasured']);
+          // At 8.55 cm wide, 243 pixels are 72 per inch.
+          const edge = one([40, 242, 243]);
+          if (stepId === 'small' && edge < 243 && total) tooSmall++;
+          return { ...placement, id, stepId, pixels: { width: edge, height: edge } };
+        }),
+        geometry: readGeometry({
+          version: 'm5-geometry-v1',
+          views,
+          steps: [
+            { id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 85.5, height: 1200 } },
+            { id: 'unmeasured', widthFraction: 1, heightFraction: 1 },
+          ],
+        }),
+        presentation: {
+          version: 'm5-presentation-v1' as const,
+          labels: { placements: named, methods: {}, steps: {}, views: Object.fromEntries(names) },
+        },
+      };
+    });
+  }
+  const sheets = await sheetPages(page);
+  await page.goto(`${base}/admin/orders`);
+  await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().check();
+  await page.getByRole('button', { name: 'Production sheets', exact: true }).press('Enter');
+  await pdf.waitFor({ timeout: 80000 });
+  const pages = (await sheets()).map((drawn) => drawn.filter(({ kind }) => kind === 'text'));
+  const wrong: string[] = [];
+  for (const [index, drawn] of pages.entries()) {
+    for (const { text, x, y, width } of drawn)
+      if (x < 62 || x + width > 1178 || y > 1710) wrong.push(`${index + 1}: "${text}" is off the page`);
+    // The placement numbers lie on the photo; the renderer keeps those apart itself.
+    const texts = drawn.filter(({ text }) => !/^P\d+$/.test(text));
+    for (const [position, a] of texts.entries())
+      for (const b of texts.slice(position + 1))
+        if (
+          a.x + a.width - 1 > b.x &&
+          b.x + b.width - 1 > a.x &&
+          a.y - 1 > b.y - b.size * 0.72 &&
+          b.y - 1 > a.y - a.size * 0.72
+        )
+          wrong.push(`${index + 1}: "${a.text}" lies over "${b.text}"`);
+  }
+  const all = pages.flat();
+  const counts = all.flatMap(({ bold, text }, index) =>
+    bold && /^[\d,]+$/.test(text) && all[index - 1]?.text !== 'Total' ? [text] : [],
+  );
+  const text = plain(
+    ...all.map((drawn) => (drawn.bold && /^[\d,]+$/.test(drawn.text) ? `${drawn.text}#` : drawn.text)),
+  );
+  assert.deepEqual(wrong.slice(0, 5), []);
+  assert.equal(pages.length, await held(), 'every page that was drawn is in the sheet');
+  assert.deepEqual(counts.sort(), expected.counts.sort());
+  assert.ok(tooSmall > 20);
+  assert.equal(all.filter(({ text }) => text === 'Low resolution').length, tooSmall);
+  assert.equal(text.split('px.Forasharpprint:atleast337×337px.').length - 1, tooSmall);
+  // Each count beside its own variant, each total beside its own product, and every side by its name.
+  assert.deepEqual(
+    expected.texts.filter((expected) => !text.includes(expected)),
+    [],
+  );
 });
 
 test('a fully refunded design without artwork asks for none, and a folded product counts what is left', {
@@ -1192,7 +1774,7 @@ test('a fully refunded design without artwork asks for none, and a folded produc
     { ...group, index: 0, variants: required(refunded), placements: missing },
     { ...group, index: 1, variants: required(left), placements: missing },
   ];
-  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => route.fulfill({ json: current }));
   await page.goto(`${base}/admin/orders/${id}`);
   await page.getByText('4 variants · 4 items (4 refunded or removed)').first().waitFor();
   assert.equal(await page.locator('.purchase-placement').count(), 2 * missing.length);
@@ -1217,84 +1799,374 @@ test('a fully refunded design without artwork asks for none, and a folded produc
   assert.equal(await page.locator('.purchase-placement s-badge').count(), 0);
 });
 
-test('a requested update check says what happens and then what the page shows, never that it succeeded', {
-  timeout: 60000,
+/** Counts how often the page read the order. */
+function countReads(page: Page) {
+  let reads = 0;
+  page.on('request', (request) => {
+    if (request.method() === 'GET' && request.url().endsWith(`/purchases/v1/${id}?pixels=1`)) reads++;
+  });
+  return () => reads;
+}
+const canceled = (page: Page) => orderBadges(page).filter({ hasText: /^Canceled$/ });
+/** Long enough for an answer to reach the screen, for checks that nothing changes. */
+const settle = (page: Page) => page.waitForTimeout(300);
+
+test('an open order page shows news within a minute, at once on return, and never asks from a hidden tab', {
+  timeout: 40000,
+}, async (t) => {
+  const { page, base, orders, advance } = await openExports(t, 1);
+  const order = required(orders[0]);
+  const placement = required(required(order.groups[1]).placements[0]);
+  const { currentAssetId } = placement;
+  placement.currentAssetId = null;
+  const reads = countReads(page);
+  await page.goto(`${base}/admin/orders/${id}`);
+  await orderBadges(page).filter({ hasText: 'Artwork needed' }).waitFor();
+  assert.equal(reads(), 1);
+
+  // A read without news changes nothing on the page, although its photo links are new.
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    new MutationObserver((changes) => {
+      for (const { type, target } of changes) seen.push(`${type} ${target.nodeName}`);
+    }).observe(required(document.querySelector('s-page')), { subtree: true, childList: true, attributes: true });
+    function required<T>(value: T | null): T {
+      if (!value) throw new Error('No page');
+      return value;
+    }
+  });
+  await advance(50_000);
+  await settle(page);
+  assert.equal(reads(), 1);
+  await advance(11_000);
+  await settle(page);
+  assert.equal(reads(), 2);
+  assert.deepEqual(await page.evaluate(() => (window as unknown as { seen: string[] }).seen), []);
+
+  // The customer sends the missing logo.
+  placement.currentAssetId = currentAssetId;
+  order.artworkVersion++;
+  await advance(61_000);
+  await orderBadges(page).filter({ hasText: 'Artwork complete' }).waitFor();
+
+  await setHidden(page, true);
+  const before = reads();
+  order.cancelledAt = '2026-10-13T00:00:00.000Z';
+  await advance(10 * 60_000);
+  await settle(page);
+  assert.equal(reads(), before);
+  await setHidden(page, false);
+  await canceled(page).waitFor();
+  assert.equal(reads(), before + 1);
+});
+
+test('names stay when Shopify is busy; one lost read is silent, three offer Try again, lost access hides the order', {
+  timeout: 40000,
 }, async (t) => {
   const { page, base } = await fixture(t);
-  const current = view();
-  let requests = 0;
-  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: current }));
-  let pending = true;
-  let asked = 0;
-  await page.route(`**/api/purchases/v1/${id}/reconcile`, (r) => {
-    if (r.request().method() === 'GET') {
-      asked++;
-      return r.fulfill({ json: { pending } });
-    }
-    requests++;
-    assert.deepEqual(r.request().postDataJSON(), {});
-    return r.fulfill({ status: 202, json: current });
-  });
-  await page.goto(`${base}/admin/orders/${id}`);
-  await page.getByText('USD 90,071,992,547,409.93', { exact: true }).waitFor();
-  const refreshed = page.getByText(
-    'This page was refreshed with what Insignia has for this order now. A change made in Shopify can take a few minutes to appear, so check again if it is missing.',
-    { exact: true },
+  await page.clock.install();
+  let current: PurchaseView = { ...view(), orderName: '#1001', timeZone: 'Europe/Amsterdam' };
+  let status = 200;
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) =>
+    status === 200 ? r.fulfill({ json: current }) : r.fulfill({ status, json: { error: 'NO' } }),
   );
-  const noSuccessClaim = async () =>
-    assert.doesNotMatch(
-      await page.locator('s-page').innerText(),
-      /check (is )?(finished|done|complete)|latest details/i,
-    );
-  // A failed read ends the wait as well: nothing new was read.
-  pending = false;
-  await orderAction(page, 'Check order updates in Shopify');
-  await refreshed.waitFor({ timeout: 15000 });
-  await noSuccessClaim();
-  assert.equal(await orderBadges(page).filter({ hasText: 'Canceled' }).count(), 0);
-  pending = true;
-  await orderAction(page, 'Check order updates in Shopify');
+  const reads = countReads(page);
+  const minute = async () => {
+    await page.clock.fastForward(61_000);
+    await settle(page);
+  };
+  await page.goto(`${base}/admin/orders/${id}`);
+  await page.getByRole('heading', { name: '#1001', exact: true }).waitFor();
+  const date = page.locator('s-text[data-date-time="2026-10-12T12:00:00Z"]');
+  const localDate = await date.innerText();
+  assert.doesNotMatch(localDate, /UTC/);
+
+  const line = required(current.lines[0]);
+  current = {
+    ...current,
+    orderName: null,
+    timeZone: undefined,
+    lines: [{ ...line, title: null, variantTitle: null }],
+    cancelledAt: '2026-10-13T00:00:00.000Z',
+  };
+  await minute();
+  await canceled(page).waitFor();
+  await page.getByRole('heading', { name: '#1001', exact: true }).waitFor();
+  await page.getByText('Purchased shirt', { exact: true }).first().waitFor();
+  assert.equal(await date.innerText(), localDate);
+
+  const retry = page.getByRole('button', { name: 'Try again', exact: true });
+  const failed = page.getByText('The order could not be refreshed. Showing the last loaded details. Try again.', {
+    exact: true,
+  });
+  status = 503;
+  await minute();
+  await minute();
+  assert.equal(await failed.count(), 0);
+  // A read that works in between starts the count again.
+  status = 200;
+  await minute();
+  status = 503;
+  await minute();
+  await minute();
+  assert.equal(await failed.count(), 0);
+  await minute();
+  await failed.waitFor();
+  await page.getByRole('heading', { name: '#1001', exact: true }).waitFor();
+  await minute();
+  assert.equal(await failed.count(), 1);
+  status = 200;
+  await retry.click();
+  await failed.waitFor({ state: 'detached' });
+
+  // It also ends by itself.
+  status = 503;
+  for (let read = 0; read < 3; read++) await minute();
+  await failed.waitFor();
+  status = 200;
+  await minute();
+  await failed.waitFor({ state: 'detached' });
+
+  status = 403;
+  await minute();
   await page
-    .getByText(
-      'Checking Shopify for updates to this order. This usually takes less than a minute, and the page then updates by itself.',
-      { exact: true },
-    )
+    .getByText('Your Shopify identity or permission could not be verified. Reopen from Shopify Admin.', { exact: true })
     .waitFor();
-  assert.equal(requests, 2);
-  assert.equal(await page.getByRole('button', { name: 'Try again', exact: true }).count(), 0);
-  await page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith('/reconcile'), {
-    timeout: 10000,
+  assert.equal(await page.getByText('Purchased shirt', { exact: true }).count(), 0);
+  const before = reads();
+  await minute();
+  await setHidden(page, false);
+  await settle(page);
+  assert.equal(reads(), before, 'nothing is asked after access ended');
+});
+
+test('an order that no longer exists leaves the page', { timeout: 20000 }, async (t) => {
+  const { page, base } = await fixture(t);
+  let found = true;
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) =>
+    found ? r.fulfill({ json: view() }) : r.fulfill({ status: 404, json: { error: 'NOT_FOUND' } }),
+  );
+  await page.goto(`${base}/admin/orders/${id}`);
+  await page.getByText('Purchased shirt', { exact: true }).first().waitFor();
+  found = false;
+  await refreshPurchase(page);
+  await page
+    .getByText('This order could not be found. Return to Orders and select an available order.', { exact: true })
+    .waitFor();
+  assert.equal(await page.getByText('Purchased shirt', { exact: true }).count(), 0);
+});
+
+test('a slow read never replaces a newer order, and stops when the tab is hidden', { timeout: 20000 }, async (t) => {
+  const { page, storage, asset, attach, choose, image } = await openUploader(t);
+  await choose('safe.svg');
+  await image.waitFor();
+  const old = storage.order;
+  const complete: PurchaseView = {
+    ...old,
+    artworkVersion: 1,
+    artworkState: 'READY',
+    groups: old.groups.map((group) => ({
+      ...group,
+      placements: group.placements.map((placement) => ({
+        ...placement,
+        currentAssetId: asset,
+        currentExpiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+      })),
+    })),
+  };
+  const slow = Promise.withResolvers<void>();
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, async (r) => {
+    await slow.promise;
+    // A stopped request cannot be answered.
+    await r.fulfill({ json: old }).catch(() => {});
   });
-  assert.equal(await orderBadges(page).filter({ hasText: 'Canceled' }).count(), 0);
-  current.cancelledAt = '2026-10-13T00:00:00.000Z';
-  // A hidden tab does not ask; it asks at once when it is shown again.
-  const hide = (hidden: boolean) =>
-    page.evaluate((value) => {
-      Object.defineProperty(document, 'hidden', { configurable: true, value });
-      document.dispatchEvent(new Event('visibilitychange'));
-    }, hidden);
-  await hide(true);
-  await page.waitForTimeout(500);
-  const before = asked;
-  await page.waitForTimeout(6000);
-  assert.equal(asked, before);
-  const region = await page.locator('s-banner [role="status"]').filter({ hasText: 'Checking Shopify' }).elementHandle();
-  pending = false;
-  await hide(false);
-  await refreshed.waitFor({ timeout: 10000 });
-  await noSuccessClaim();
-  await orderBadges(page).filter({ hasText: 'Canceled' }).waitFor();
-  assert.equal(await region?.evaluate((node) => node.isConnected), true, 'the live region stays mounted');
-  assert.equal(requests, 2);
-  // A check that stays pending ends the wait at the time limit, with the same text.
-  pending = true;
-  await orderAction(page, 'Check order updates in Shopify');
-  await page.getByText('Checking Shopify for updates to this order.').waitFor();
-  await page.evaluate(() => {
-    const now = Date.now;
-    Date.now = () => now() + 200_000;
+  const asked = () =>
+    page.waitForRequest((r) => r.method() === 'GET' && r.url().endsWith(`/purchases/v1/${id}?pixels=1`));
+  const stopped = () => page.waitForEvent('requestfailed', (r) => r.url().endsWith(`/purchases/v1/${id}?pixels=1`));
+  let request = asked();
+  await setHidden(page, false);
+  await request;
+  const hidden = stopped();
+  await setHidden(page, true);
+  await hidden;
+
+  request = asked();
+  await setHidden(page, false);
+  await request;
+  const replaced = stopped();
+  storage.attached = { status: 200, json: complete };
+  await attach.click();
+  await orderBadges(page).filter({ hasText: 'Artwork complete' }).waitFor();
+  await replaced;
+  slow.resolve();
+  await settle(page);
+  assert.equal(await orderBadges(page).filter({ hasText: 'Artwork complete' }).count(), 1);
+});
+
+/** The order of the uploader with a second placement, `Back`, that has a logo. */
+function twoPlacements(asset: string): PurchaseView {
+  const order = view();
+  const group = required(order.groups[0]);
+  group.placements.push({
+    ...required(group.placements[0]),
+    id: 'back',
+    currentAssetId: asset,
+    currentExpiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
   });
-  await refreshed.waitFor({ timeout: 15000 });
+  return { ...order, artworkVersion: 1 };
+}
+test('a chosen file outlives news, can be attached after a change elsewhere, and shows a deletion at once', {
+  timeout: 40000,
+}, async (t) => {
+  const { page, storage, choose, image, attachable } = await openUploader(t);
+  // The uploader is open; the order meanwhile got a second placement with a logo.
+  await choose('safe.svg');
+  await image.waitFor();
+  const back = '1829a06c-e8c5-40aa-9167-4fb47e443231';
+  const primary = page.locator('.purchase-artwork-replacement-actions s-button[variant="primary"]');
+  storage.order = { ...twoPlacements(back), cancelledAt: '2026-10-13T00:00:00.000Z' };
+  await refreshPurchase(page);
+  await settle(page);
+  assert.equal(await canceled(page).count(), 0, 'news waits');
+  assert.equal(await image.count(), 1);
+  assert.ok(await attachable());
+  // The newest version goes along, as this placement itself did not change.
+  storage.attached = { status: 503, json: { error: 'UNAVAILABLE' } };
+  await primary.click();
+  await page.getByText('The artwork could not be attached.', { exact: false }).first().waitFor();
+  assert.equal((storage.attachment as { expectedVersion: number }).expectedVersion, 1);
+
+  // Closing the upload shows the news.
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await canceled(page).waitFor();
+
+  // Again a chosen file; now the logo on the back is deleted.
+  await page
+    .getByRole('region', { name: 'Artwork Chest', exact: true })
+    .getByRole('button', { name: 'Attach artwork', exact: true })
+    .click();
+  await choose('safe.svg');
+  await image.waitFor();
+  const download = page.getByRole('button', { name: 'Download file', exact: true });
+  assert.equal(await download.count(), 1);
+  const lost = structuredClone(storage.order);
+  Object.assign(required(required(lost.groups[0]).placements[1]), { currentAssetId: null, currentExpiresAt: null });
+  storage.order = { ...lost, artworkState: 'ERASED' };
+  await refreshPurchase(page);
+  await download.waitFor({ state: 'detached' });
+  assert.equal(await image.count(), 1, 'the file for the other placement stays');
+  assert.ok(await attachable());
+});
+
+test('a logo that the customer sent meanwhile is never overwritten unseen', { timeout: 20000 }, async (t) => {
+  const { page, storage, choose, image } = await openUploader(t);
+  await choose('safe.svg');
+  await image.waitFor();
+  const order = view();
+  Object.assign(required(required(order.groups[0]).placements[0]), {
+    currentAssetId: '1829a06c-e8c5-40aa-9167-4fb47e443231',
+    currentExpiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+  });
+  storage.order = { ...order, artworkVersion: 1, artworkState: 'READY' };
+  storage.attached = { status: 409, json: { error: 'CONFLICT' } };
+  const primary = page.locator('.purchase-artwork-replacement-actions s-button[variant="primary"]');
+  const read = page.waitForResponse(
+    (r) => r.request().method() === 'GET' && r.url().endsWith(`/purchases/v1/${id}?pixels=1`),
+  );
+  await primary.click();
+  await page.getByText('Artwork changed. Reload the order page before continuing.', { exact: true }).first().waitFor();
+  // The page reads the order by itself, and still sends the version that the merchant saw.
+  await (await read).finished();
+  await settle(page);
+  await primary.click();
+  await settle(page);
+  assert.equal((storage.attachment as { expectedVersion: number }).expectedVersion, 0);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await orderBadges(page).filter({ hasText: 'Artwork complete' }).waitFor();
+});
+
+test('open windows keep what they show until they close; a deletion and lost access show at once', {
+  timeout: 60000,
+}, async (t) => {
+  const { page, base, orders, storage, open, pdf } = await openExports(t, 1);
+  const order = required(orders[0]);
+  const zip = page.getByRole('button', { name: 'Download ZIP', exact: true });
+  const design = page.locator('[data-design-ready="true"]');
+  const logo = page.getByRole('img', { name: 'Verified PNG Chest', exact: true });
+  const first = <T extends { first(): T }>(locator: T) => locator.first();
+  const windows = {
+    'production sheet': [() => open('Production sheet'), pdf],
+    'artwork ZIP': [() => open('Download artwork'), zip],
+    'design preview': [() => first(page.getByRole('button', { name: 'View design', exact: true })).click(), design],
+    'logo preview': [() => first(page.getByRole('button', { name: 'Preview artwork', exact: true })).click(), logo],
+  } as const;
+  for (const [name, [show, content]] of Object.entries(windows)) {
+    await t.test(name, async () => {
+      storage.denied = false;
+      order.cancelledAt = null;
+      await page.goto(`${base}/admin/orders/${id}`);
+      await show();
+      await content.waitFor();
+      await refreshPurchase(page);
+      await settle(page);
+      assert.ok(await content.isVisible(), 'nothing changed');
+
+      order.cancelledAt = '2026-10-13T00:00:00.000Z';
+      order.artworkVersion++;
+      await refreshPurchase(page);
+      await settle(page);
+      assert.ok(await content.isVisible(), 'stays with news');
+      assert.equal(await canceled(page).count(), 0);
+      await page.keyboard.press('Escape');
+      await content.waitFor({ state: 'hidden' });
+      await canceled(page).waitFor();
+
+      // Deleted while the window is open.
+      await show();
+      await content.waitFor();
+      const placement = required(required(order.groups[0]).placements[0]);
+      const kept = { ...placement };
+      Object.assign(placement, { currentAssetId: null, currentExpiresAt: null });
+      await refreshPurchase(page);
+      await content.waitFor({ state: 'hidden' });
+      if (name === 'production sheet')
+        await page.getByText('The order changed. Try again to prepare the latest sheet.', { exact: true }).waitFor();
+      if (name === 'artwork ZIP')
+        await page
+          .getByText('An order changed. Prepare the latest files before downloading.', { exact: true })
+          .waitFor();
+      Object.assign(placement, kept);
+
+      // Access is lost while news waits behind a window: the order must not come back.
+      await page.goto(`${base}/admin/orders/${id}`);
+      await show();
+      await content.waitFor();
+      order.cancelledAt = null;
+      await refreshPurchase(page);
+      await settle(page);
+      storage.denied = true;
+      await refreshPurchase(page);
+      await page.getByText('Your Shopify identity or permission could not be verified.', { exact: false }).waitFor();
+      await settle(page);
+      assert.equal(await page.getByText('Purchased shirt', { exact: true }).count(), 0);
+      assert.equal(await content.count(), 0);
+    });
+  }
+});
+
+test('the design preview opens after ten minutes on the page, with new photo links', { timeout: 20000 }, async (t) => {
+  const { page, base, advance } = await openExports(t, 1);
+  await page.goto(`${base}/admin/orders/${id}`);
+  const trigger = page.getByRole('button', { name: 'View design', exact: true }).first();
+  await trigger.waitFor();
+  await advance(10 * 60_000);
+  await trigger.click();
+  await page.locator('[data-design-ready="true"]').waitFor();
+  // So does the preview's own button, once the links of the open preview have ended.
+  await advance(6 * 60_000);
+  await page.getByRole('button', { name: 'Load preview', exact: true }).click();
+  await page.locator('[data-design-ready="true"]').waitFor();
 });
 
 function historicalView() {
@@ -1353,8 +2225,8 @@ test('historical canvas composes the purchased original PNG at its frozen placem
   const { page, base } = await fixture(t);
   const { original, current, group } = historicalView();
   const seen: (string | undefined)[] = [];
-  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
-  await page.route(`**/api/purchases/v1/${id}/artwork/*/preview`, (route) => {
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}/artwork/*/preview?history=1`, (route) => {
     assert.equal(route.request().method(), 'GET');
     assert.equal(route.request().headers().authorization, 'Bearer synthetic-purchase-actor');
     seen.push(route.request().url().split('/').at(-2));
@@ -1420,10 +2292,14 @@ test('historical canvas composes the purchased original PNG at its frozen placem
   await page.setViewportSize({ width: 1440, height: 900 });
   current.artworkVersion++;
   required(group.placements[0]).currentAssetId = 'e365cfa1-bab9-42e6-b4c2-319baae86e69';
-  const refreshedOriginal = page.waitForResponse((response) => response.url().endsWith(`/${original}/preview`));
+  const refreshedOriginal = page.waitForResponse((response) =>
+    response.url().endsWith(`/${original}/preview?history=1`),
+  );
   await refreshPurchase(page);
-  // A new artwork version deliberately closes the old scoped modal. Reopen
-  // the current design and explicitly select its retained purchased artwork.
+  // The open preview keeps its design until it closes. Reopen the current
+  // design and explicitly select its retained purchased artwork.
+  assert.deepEqual(await centerColor(), [220, 30, 30]);
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
   await openPurchasedPreview(page);
   await (await refreshedOriginal).finished();
   await page.locator('[data-design-ready="true"]').waitFor();
@@ -1441,11 +2317,11 @@ test('historical canvas composes the purchased original PNG at its frozen placem
     [220, 30, 30],
     'another purchased view must not keep the previous placement artwork',
   );
-  const frontOriginal = page.waitForResponse((response) => response.url().endsWith(`/${original}/preview`));
+  const frontOriginal = page.waitForResponse((response) => response.url().endsWith(`/${original}/preview?history=1`));
   await page.getByRole('combobox', { name: 'View', exact: true }).selectOption('front');
   await (await frontOriginal).finished();
   await page.locator('[data-design-ready="true"]').waitFor();
-  const variantOriginal = page.waitForResponse((response) => response.url().endsWith(`/${original}/preview`));
+  const variantOriginal = page.waitForResponse((response) => response.url().endsWith(`/${original}/preview?history=1`));
   await page.getByRole('combobox', { name: 'Variant', exact: true }).selectOption('12');
   await (await variantOriginal).finished();
   await page.locator('[data-design-ready="true"]').waitFor();
@@ -1472,11 +2348,11 @@ test('historical preview never fetches or paints an original when its retained p
     if (/https:\/\/private\.example\/(?:expired|late)-original\.png$/.test(request.url()))
       imageRequests.push(request.url());
   });
-  await page.route(`**/api/purchases/v1/${id}`, async (route) => {
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, async (route) => {
     group.payloadExpiresAt = new Date(await page.evaluate(() => Date.now() + 4000)).toISOString();
     return route.fulfill({ json: current });
   });
-  await page.route(`**/api/purchases/v1/${id}/artwork/${original}/preview`, async (route) => {
+  await page.route(`**/api/purchases/v1/${id}/artwork/${original}/preview?history=1`, async (route) => {
     required(requested)();
     await pending;
     await route.fulfill({
@@ -1517,8 +2393,8 @@ test('missing historical originals remain explicit and permission loss clears al
   const { original, current } = historicalView();
   let denied = false;
   const seen: (string | undefined)[] = [];
-  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
-  await page.route(`**/api/purchases/v1/${id}/artwork/*/preview`, (route) => {
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}/artwork/*/preview?history=1`, (route) => {
     seen.push(route.request().url().split('/').at(-2));
     return route.fulfill({ status: denied ? 403 : 404, json: { error: 'ARTWORK_UNAVAILABLE' } });
   });
@@ -1576,8 +2452,8 @@ test('a late historical PNG lookup cannot restore a design after a same-version 
     if (/https:\/\/private\.example\/(?:expired|late)-original\.png$/.test(request.url()))
       imageRequests.push(request.url());
   });
-  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
-  await page.route(`**/api/purchases/v1/${id}/artwork/${original}/preview`, async (route) => {
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}/artwork/${original}/preview?history=1`, async (route) => {
     required(requested)();
     await pending;
     await route.fulfill({
@@ -1594,7 +2470,7 @@ test('a late historical PNG lookup cannot restore a design after a same-version 
   await started;
   group.geometry = null;
   const disposed = page.waitForEvent('requestfailed', {
-    predicate: (request) => request.url().endsWith(`/${original}/preview`),
+    predicate: (request) => request.url().endsWith(`/${original}/preview?history=1`),
   });
   await refreshPurchase(page);
   assert.ok((await disposed).failure(), 'The scoped consumer aborts its lookup on authoritative refresh');
@@ -1612,8 +2488,8 @@ test('displayed historical artwork clears at its real preview expiry and refresh
   const { page, base } = await fixture(t);
   const { original, current } = historicalView();
   let lookups = 0;
-  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
-  await page.route(`**/api/purchases/v1/${id}/artwork/${original}/preview`, (route) => {
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}/artwork/${original}/preview?history=1`, (route) => {
     lookups++;
     return route.fulfill({
       json: {
@@ -1776,6 +2652,77 @@ test('orders table queries every matching record for artwork triage and opens th
   assert.equal(requests.at(-1)?.get('artwork'), 'unavailable');
 });
 
+test('the orders list shows Shopify’s shipping status, in a column staff can hide (#1306)', {
+  timeout: 40000,
+}, async (t) => {
+  const { page, base } = await fixture(t);
+  const words = {
+    FULFILLED: 'Fulfilled',
+    FULFILLMENT_NOT_REQUIRED: 'Not required',
+    IN_PROGRESS: 'In progress',
+    ON_HOLD: 'On hold',
+    OPEN: 'Open',
+    PARTIALLY_FULFILLED: 'Partially fulfilled',
+    PENDING_FULFILLMENT: 'Pending fulfillment',
+    REQUEST_DECLINED: 'Request declined',
+    RESTOCKED: 'Restocked',
+    SCHEDULED: 'Scheduled',
+    UNFULFILLED: 'Unfulfilled',
+  } as const;
+  const statuses = [...(Object.keys(words) as (keyof typeof words)[]), undefined];
+  await page.route('**/api/purchases/v1?*', (route) =>
+    route.fulfill({
+      json: {
+        version: 'm8-purchase-list-v1',
+        items: statuses.map((fulfillmentStatus, n) => ({
+          ...view(),
+          purchaseId: `${id.slice(0, -2)}${20 + n}`,
+          orderId: `gid://shopify/Order/${n + 1}`,
+          orderName: `#${1001 + n}`,
+          ...(fulfillmentStatus && { fulfillmentStatus }),
+          originalTotalMinor: '9000',
+          ...(!n && { currentTotalMinor: '2110' }),
+          financialStatus: ['PAID', 'PARTIALLY_PAID', 'PARTIALLY_REFUNDED'][n % 3] as string,
+        })),
+        nextCursor: null,
+      },
+    }),
+  );
+  await page.goto(`${base}/admin/orders`);
+  await page.getByRole('link', { name: '#1001', exact: true }).waitFor();
+  const cells = page.locator('td[data-column="fulfillment"]:visible');
+  // Without an answer the cell is empty: no badge and no word.
+  assert.deepEqual(await cells.allInnerTexts(), [...Object.values(words), '']);
+  assert.equal(await cells.locator('s-badge').count(), statuses.length - 1);
+  // The badges that a real order list of Shopify was seen to have.
+  const badge = (column: string, text: string) =>
+    page
+      .locator(`td[data-column="${column}"]:visible s-badge`)
+      .filter({ hasText: new RegExp(`^${text}$`) })
+      .first()
+      .evaluate((node: Element & { icon?: string; tone?: string }) => [node.icon, node.tone]);
+  assert.deepEqual(await badge('fulfillment', 'Fulfilled'), ['enabled', 'auto']);
+  assert.deepEqual(await badge('fulfillment', 'Partially fulfilled'), ['in-progress', 'warning']);
+  assert.deepEqual(await badge('fulfillment', 'In progress'), ['in-progress', 'info']);
+  assert.deepEqual(await badge('fulfillment', 'On hold'), ['incomplete', 'warning']);
+  assert.deepEqual(await badge('fulfillment', 'Unfulfilled'), ['incomplete', 'caution']);
+  assert.deepEqual(await badge('payment', 'Paid'), ['enabled', 'auto']);
+  assert.deepEqual(await badge('payment', 'Partially paid'), ['in-progress', 'warning']);
+  assert.deepEqual(await badge('payment', 'Partially refunded'), ['in-progress', 'auto']);
+  // Shopify's total after an order edit; without an answer the recorded one.
+  const totals = page.locator('td[data-column="total"]:visible');
+  assert.deepEqual((await totals.allInnerTexts()).slice(0, 2), ['USD\u00a021.10', 'USD\u00a090.00']);
+  // On a phone it is one of the labels, and an order without an answer leaves no gap.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await cells.last().waitFor();
+  assert.deepEqual(await cells.allInnerTexts(), Object.values(words));
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await cells.first().waitFor();
+  await page.getByRole('button', { name: 'Display options', exact: true }).click();
+  await page.getByRole('button', { name: 'Hide Fulfillment status', exact: true }).click();
+  await cells.first().waitFor({ state: 'hidden' });
+});
+
 test('orders with no match keep the search and filters; clearing them restores the list', {
   timeout: 30000,
 }, async (t) => {
@@ -1867,7 +2814,7 @@ test('order detail titles the page with the order name under an Orders breadcrum
   named.orderName = '#1003';
   let release: () => void = () => {};
   const gate = new Promise<void>((resolve) => (release = resolve));
-  await page.route(`**/api/purchases/v1/${id}`, async (r) => {
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, async (r) => {
     await gate;
     return r.fulfill({ json: named });
   });
@@ -1889,7 +2836,7 @@ test('order detail without a Shopify order name falls back to the order referenc
   timeout: 20000,
 }, async (t) => {
   const { page, base } = await fixture(t);
-  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: view() }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => r.fulfill({ json: view() }));
   await page.goto(`${base}/admin/orders/${id}`);
   await page.getByText('Payment information', { exact: true }).waitFor();
   assert.equal(await page.locator('s-page').getAttribute('heading'), 'Order 1');
@@ -1918,10 +2865,10 @@ test('Download ZIP closes the artwork dialog and confirms the download; a failur
     Object.assign(window, { toasts });
     Object.assign(window.shopify, { toast: { show: (message: string) => toasts.push(message) } });
   });
-  await page.route(`**/api/purchases/v1/${id}`, (r) =>
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) =>
     unavailable ? r.fulfill({ status: 503, json: { error: 'Unavailable' } }) : r.fulfill({ json: current }),
   );
-  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/download?metadata=1`, (r) =>
+  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/download?metadata=1&place=*`, (r) =>
     r.fulfill({
       json: {
         url: 'https://private.example/original.svg',
@@ -1980,7 +2927,7 @@ test('Orders, Home and the artwork download say what is known of an order that w
     exceptions: ['CHECKOUT_ENFORCEMENT_UNVERIFIED'],
   };
   let current = view();
-  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => route.fulfill({ json: current }));
   await page.route('**/api/purchases/v1?*', (route) =>
     route.fulfill({ json: { version: 'm8-purchase-list-v1', items: [unmatched], nextCursor: null, timeZone: 'UTC' } }),
   );
@@ -2069,7 +3016,7 @@ test('an order that the next read can still match says that it is being checked,
     beingMatched: true,
   };
   let current = view();
-  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => route.fulfill({ json: current }));
   await page.route('**/api/purchases/v1?*', (route) =>
     route.fulfill({ json: { version: 'm8-purchase-list-v1', items: [checking], nextCursor: null, timeZone: 'UTC' } }),
   );
@@ -2258,4 +3205,28 @@ test('the products list disables Copy setup with an Insignia Pro hint only when 
   assert.equal(await copy.getAttribute('aria-label'), 'Copy setup to products');
   assert.equal(await link.count(), 0);
   assert.equal(await mobile.filter({ hasText: '(Insignia Pro)' }).count(), 0);
+});
+
+test('an order offers staff only what their rights allow: view it, or add artwork too', {
+  timeout: 40000,
+}, async (t) => {
+  const { page, base } = await fixture(t);
+  const rights = {
+    viewer: { canUploadArtwork: false, canShareCustomerArtwork: false },
+    staff: { canUploadArtwork: true, canShareCustomerArtwork: true },
+  };
+  let person: keyof typeof rights = 'viewer';
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => r.fulfill({ json: { ...view(), ...rights[person] } }));
+  const offered = async () => {
+    await page.goto(`${base}/admin/orders/${id}`);
+    await page.getByRole('region', { name: 'Artwork Chest', exact: true }).waitFor();
+    return {
+      upload: await page.getByRole('button', { name: 'Attach artwork', exact: true }).count(),
+      link: await page.getByRole('button', { name: 'Copy customer upload link', exact: true }).count(),
+      shopify: await shopifyButton(page).count(),
+    };
+  };
+  assert.deepEqual(await offered(), { upload: 0, link: 0, shopify: 1 });
+  person = 'staff';
+  assert.deepEqual(await offered(), { upload: 1, link: 1, shopify: 1 });
 });

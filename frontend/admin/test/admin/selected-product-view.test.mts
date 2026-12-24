@@ -4,7 +4,9 @@ import { MerchantDraftSchema, placementProductSchema, resolveVariantPhotoView } 
 import { placementPublicationIssues } from '../../src/islands/selected-product-publication.ts';
 import {
   productPhotoRemovedInShopify,
+  sameAsPublished,
   selectedProductFromConfig,
+  withFirstPhoto,
   withoutGoneUploads,
 } from '../../src/islands/selected-product-view.ts';
 import type { ConfigView } from '../../src/shared/admin-view.ts';
@@ -528,4 +530,52 @@ test('a setup whose uploaded photos are gone opens without them and knows each v
       .map((issue) => issue.reason);
   assert.deepEqual(asked(product), []);
   assert.deepEqual(asked(opened.product), ['image-required', 'variant-image-required']);
+});
+
+test('#1369: a product nobody set up starts with its first Shopify photo, which is never stored by itself', () => {
+  const photo = (id: string) => ({ ...image, id, url: `https://cdn.shopify.com/${id}.jpg` });
+  const listed = (...ids: string[]) => ({ ...saved, images: ids.map(photo), views: [], variantPhotos: undefined });
+  const blank = MerchantDraftSchema.parse({
+    version: 'm5-merchant-draft-v1',
+    mode: 'required',
+    shopCurrency: 'EUR',
+    productionOptions: [],
+    geometry: { version: 'm5-geometry-v1', views: [{ id: 'front', placements: [], variantImages: [] }], steps: [] },
+    methods: [],
+    placements: [],
+    pricingRules: [],
+  });
+  const config = (draft: unknown) => ({ draft }) as ConfigView['config'];
+  const start = (ids: string[], stored: ConfigView['config'] = null) =>
+    withFirstPhoto({ config: stored }, listed(...ids), 'first', 'View').views.map((view) => [view.name, view.imageUrl]);
+  const first = [['View 1', photo('image_1').url]];
+  assert.deepEqual(start(['image_1', 'image_2']), first);
+  assert.deepEqual(start(['product_111', 'image_1']), first, 'a still from a video is no photo');
+  assert.deepEqual(start(['image_1'], config(blank)), first, 'a removed setup starts again');
+  assert.deepEqual(start([]), []);
+  assert.deepEqual(start(['product_111', 'variant_11', 'upload_1']), []);
+  const emptied = {
+    ...blank,
+    selectedSetup: { version: 'selected-product-setup-v1', product: listed('image_1'), methodBindings: {} },
+  };
+  assert.deepEqual(start(['image_1'], config(emptied)), [], 'saved without views stays empty');
+  const own = { ...saved, images: [photo('image_9')] };
+  assert.equal(withFirstPhoto({ config: null }, own, 'first', 'View'), own, 'a view that is there stays');
+});
+
+test('#1345: a new price of a method that no placement uses leaves nothing to publish', () => {
+  const method = (id: string, amount: string) => ({ id, name: id, explanation: '', pricing: 'fixed', amount });
+  const product = (used: string, unused: string, methodIds = ['used']) =>
+    placementProductSchema.parse({
+      ...saved,
+      methods: [method('used', used), method('unused', unused)],
+      views: saved.views.map((view) => ({
+        ...view,
+        placements: view.placements.map((placement) => ({ ...placement, methodIds })),
+      })),
+    });
+  assert.equal(sameAsPublished(product('5.00', '6.00'), product('5.00', '5.00')), true);
+  assert.equal(sameAsPublished(product('6.00', '5.00'), product('5.00', '5.00')), false);
+  assert.equal(sameAsPublished(product('5.00', '5.00', ['used', 'unused']), product('5.00', '5.00')), false);
+  assert.equal(sameAsPublished(product('5.00', '5.00', []), product('5.00', '5.00')), false);
 });

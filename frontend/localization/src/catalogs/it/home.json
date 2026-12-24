@@ -38,7 +38,7 @@
   },
   "permissions": {
     "products": "Il tuo account non ha accesso alla configurazione dei prodotti.",
-    "orders": "Per visualizzare gli ordini e la grafica servono l'account del proprietario del negozio e l'accesso agli ordini.",
+    "orders": "Per visualizzare gli ordini e la grafica serve l'accesso agli ordini in Shopify.",
     "review": "Controlla le autorizzazioni dell'app"
   },
   "welcome": {
@@ -139,7 +139,6 @@
       "addDescription": "Crea un prodotto in Shopify, poi scegli dove i clienti possono aggiungere la grafica.",
       "finishTitle": "Completa la configurazione del prodotto",
       "finishDescription": "Configura le posizioni di decorazione, le opzioni e i prezzi, poi pubblica.",
-      "configure": "Configura il prodotto",
       "continue": "Continua la configurazione",
       "view": "Visualizza i prodotti"
     },
@@ -180,6 +179,11 @@
     }
   },
   "notice": {
+    "themeOff": {
+      "heading": "Prodotti personalizzabili non disponibili per i clienti",
+      "description": "Insignia non è attiva nel tuo tema pubblicato. Attiva l’app, poi fai clic su Salva nell’editor del tema.",
+      "action": "Attiva Insignia"
+    },
     "planRestriction": {
       "choosePlan": "Scegli un piano",
       "heading": "Controlla il tuo piano",
@@ -189,7 +193,7 @@
     "planEnding": {
       "headingDate": "Il tuo piano termina il {{date}}",
       "heading": "Il tuo piano non verrà rinnovato",
-      "description": "Quando terminerà, i clienti non potranno più acquistare i tuoi prodotti pubblicati e tu non potrai pubblicare prodotti. Scegli di nuovo un piano per continuare a vendere."
+      "description": "In seguito, i tuoi prodotti personalizzabili non saranno disponibili per i clienti."
     },
     "storePreparing_one": "Il tuo negozio è ancora in preparazione per la personalizzazione: Shopify ha bisogno di un po' di tempo per avviare Insignia nel carrello e nel checkout. Potrai pubblicare i prodotti dall'{{time}}.",
     "storePreparing_many": "Il tuo negozio è ancora in preparazione per la personalizzazione. Potrai pubblicare i prodotti dalle {{time}}.",

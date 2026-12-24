@@ -11,8 +11,10 @@
     "test/selected-quote-expiry.test.mts",
     "test/selected-cart-recovery.test.mts",
     "test/selected-quote-latency.test.mts",
+    "test/cart-rules.test.mts",
     "test/selected-cart-capacity.test.mts",
     "test/selected-draft-autosave.test.mts",
+    "test/product-changed.test.mts",
     "test/published-options.test.mts",
     "test/designer-names-browser.test.mts"
   ],

@@ -92,6 +92,7 @@
       "date": "Date",
       "total": "Total",
       "payment": "Payment status",
+      "fulfillment": "Fulfillment status",
       "artwork": "Artwork status",
       "methods": "Decoration methods",
       "items": "Customized items"
@@ -107,6 +108,19 @@
     "pending": "Pending",
     "expired": "Expired",
     "unknown": "Unknown"
+  },
+  "fulfillment": {
+    "fulfilled": "Fulfilled",
+    "notRequired": "Not required",
+    "inProgress": "In progress",
+    "onHold": "On hold",
+    "open": "Open",
+    "partiallyFulfilled": "Partially fulfilled",
+    "pendingFulfillment": "Pending fulfillment",
+    "requestDeclined": "Request declined",
+    "restocked": "Restocked",
+    "scheduled": "Scheduled",
+    "unfulfilled": "Unfulfilled"
   },
   "badges": {
     "test": "Test",
@@ -187,8 +201,6 @@
       "loadFailed": "Could not load the order. Try again."
     },
     "actions": {
-      "orderActions": "Order actions",
-      "more": "More actions",
       "viewInShopify": "View in Shopify",
       "tryAgain": "Try again",
       "jumpToMissingArtwork": "Jump to missing artwork"
@@ -204,6 +216,8 @@
         "needed": "Artwork needed"
       },
       "sizeUnavailable": "Size unavailable",
+      "lowResolution": "Low resolution",
+      "lowResolutionPixels": "{{width}} × {{height}} px. For a sharp print: at least {{neededWidth}} × {{neededHeight}} px.",
       "preview": "Preview artwork",
       "download": "Download file",
       "replace": "Replace artwork",
@@ -250,6 +264,9 @@
       "orderCancelledBody": "This order was canceled. Check it in Shopify before preparing artwork.",
       "orderReviewHeading": "Order needs review",
       "orderReviewBody": "Check this order in Shopify before preparing artwork.",
+      "orderEditedHeading": "Order edited {{date}}",
+      "orderEditedBody": "Print a new production sheet.",
+      "orderUnreadHeading": "Couldn’t read this order from Shopify",
       "priceDiffers": "The price in this order differs from the price the customer saw when customizing. Check that it includes the customization.",
       "artworkNeededHeading": "Artwork needed",
       "missingArtwork_one": "{{formattedCount}} placement needs artwork.",
@@ -277,7 +294,7 @@
       "firstFullyPaid": "First fully paid",
       "notRecorded": "Not recorded",
       "refundRecords": "Refund records",
-      "settlementNote": "These records do not confirm settled funds. Check payment settlement in Shopify.",
+      "settlementNote": "Refunds may still be pending. Check Shopify.",
       "refundDetails": "Refund details",
       "purchasedItem": "Purchased item",
       "refundLine": "{{itemName}}: {{formattedQuantity}} recorded for refund, {{amount}}"
@@ -287,18 +304,6 @@
       "help": "Share this secure link so the customer can supply missing artwork, including before payment.",
       "copied": "Upload link copied. Share it privately with the customer.",
       "failed": "Could not copy the link. Check clipboard access and retry, or upload the artwork here."
-    },
-    "commands": {
-      "refresh": "Refresh",
-      "reconcile": "Check order updates in Shopify",
-      "lock": "Lock artwork",
-      "lockHeading": "Lock artwork for production?",
-      "lockBody": "This freezes the current artwork. Further replacements will be unavailable.",
-      "locked": "Artwork locked.",
-      "requested": "Checking Shopify for updates to this order. This usually takes less than a minute, and the page then updates by itself.",
-      "refreshed": "This page was refreshed with what Insignia has for this order now. A change made in Shopify can take a few minutes to appear, so check again if it is missing.",
-      "changed": "Artwork changed. Refresh the order before continuing.",
-      "failed": "The action could not be confirmed. Refresh the order before continuing."
     }
   }
 }

@@ -56,6 +56,8 @@ type Props = {
 };
 
 type DrawDraft = { startX: number; startY: number; endX: number; endY: number; pointerId: number };
+/** Less than this is a click with an unsteady hand, not a line. */
+const MEASURE_DRAG_PIXELS = 8;
 type CanvasTask = 'edit' | 'draw' | 'movement' | 'measure' | 'preview';
 type CanvasImageState = 'loading' | 'ready' | 'missing-image' | 'missing-geometry' | 'image-error' | 'preview-error';
 
@@ -297,6 +299,8 @@ export default function PlacementCanvas({
   const [measureFeedback, setMeasureFeedback] = useState<MeasureFeedback | null>(null);
   const suppressMeasureClick = useRef(false);
   const pendingMeasure = useRef<{ pointerId: number; line: MeasurementLine; pointerType: string } | null>(null);
+  /** Where the pointer that set the first point went down: moving it draws the line, releasing it ends the line. */
+  const measureDrag = useRef<{ pointerId: number; a: CalibrationPoint; x: number; y: number } | null>(null);
   const statusId = useId();
   const drawingId = useId();
   const measuringId = useId();
@@ -728,9 +732,17 @@ export default function PlacementCanvas({
     event.stopPropagation();
     setMeasureFeedback(null);
 
+    measureDrag.current = null;
     if (!measureFirst) {
       setMeasureFirst({ x: point.x, y: point.y });
       setMeasureHover({ x: point.x, y: point.y });
+      measureDrag.current = {
+        pointerId: event.pointerId,
+        a: { x: point.x, y: point.y },
+        x: event.clientX,
+        y: event.clientY,
+      };
+      if (event.currentTarget instanceof HTMLElement) event.currentTarget.setPointerCapture(event.pointerId);
       return;
     }
 
@@ -756,8 +768,24 @@ export default function PlacementCanvas({
     if (event.currentTarget instanceof HTMLElement) event.currentTarget.setPointerCapture(event.pointerId);
   }
 
+  /** The line of a drag from the first point. A click leaves the first point waiting for the second. */
+  function draggedMeasure(event: PointerEvent) {
+    const drag = measureDrag.current;
+    const element = surface.current;
+    if (drag?.pointerId !== event.pointerId || !element) return null;
+    measureDrag.current = null;
+    if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < MEASURE_DRAG_PIXELS) return null;
+    const point = normalizedPointerPoint(event, element, propsRef.current.view, cameraRef.current);
+    if (!point?.inside) return null;
+    return {
+      pointerId: event.pointerId,
+      line: { a: drag.a, b: { x: point.x, y: point.y } },
+      pointerType: event.pointerType,
+    };
+  }
+
   function handleMeasurePointerUp(event: PointerEvent) {
-    const pending = pendingMeasure.current;
+    const pending = draggedMeasure(event) ?? pendingMeasure.current;
     if (!pending || pending.pointerId !== event.pointerId) return;
     pendingMeasure.current = null;
     if (!propsRef.current.measuring) return;
@@ -890,460 +918,477 @@ export default function PlacementCanvas({
         event.stopPropagation();
       }}
     >
-      <div
-        class={`placement-canvas-scroll ${zoom > 1 ? 'is-zoomed' : ''} ${panning || spaceHeld ? 'is-panning' : ''}`}
-        ref={scrollport}
-        onPointerDownCapture={(event) => {
-          setPointerFocus(true);
-          beginPan(event);
-        }}
-        onPointerMoveCapture={continuePan}
-        onPointerUpCapture={endPan}
-        onPointerCancel={cancelPan}
-        onLostPointerCapture={() => {
-          if (panGesture.current) cancelPan();
-        }}
-      >
-        <section
-          ref={surface}
-          class="placement-canvas"
-          data-placement-canvas="true"
-          data-camera-scale={camera.scale}
-          data-camera-x={camera.x}
-          data-camera-y={camera.y}
-          data-measuring={measuring}
-          data-pointer-focus={pointerFocus}
-          style={{
-            backgroundSize: `${24 * camera.scale}px ${24 * camera.scale}px`,
-            backgroundPosition: `${camera.x}px ${camera.y}px`,
-          }}
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard canvas navigation and placement nudges need a focus target.
-          tabIndex={0}
-          aria-label={translateUi('editor:canvas.placementCanvas', { viewName: view.name })}
-          aria-describedby={`${statusId}${drawing && !preview ? ` ${drawingId}` : ''}${measuring && !preview ? ` ${measuringId}` : ''}`}
-          aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight Space"
-          onKeyDown={handleKeyDown}
-          onKeyUp={(event) => {
-            if (event.code === 'Space') {
-              pointerMode.current.space = false;
-              setSpaceHeld(false);
-            }
-          }}
-          onBlur={() => {
-            setPointerFocus(false);
-            pointerMode.current.space = false;
-            setSpaceHeld(false);
-          }}
-        >
-          <div
-            ref={canvas}
-            class="placement-canvas-renderer"
-            aria-hidden="true"
-            style={{ position: 'absolute', inset: '0' }}
-          />
-          {movementBox && !preview && (
-            <div
-              class="placement-movement-boundary"
-              aria-hidden="true"
-              style={{
-                left: `${camera.x + movementBox.x * camera.scale}px`,
-                top: `${camera.y + movementBox.y * camera.scale}px`,
-                width: `${movementBox.width * camera.scale}px`,
-                height: `${movementBox.height * camera.scale}px`,
-              }}
-            />
-          )}
-          {manipulating && drawingContent && !preview && (
-            <div
-              class="placement-snap-grid"
-              aria-hidden="true"
-              style={{
-                left: `${camera.x + drawingContent.x * camera.scale}px`,
-                top: `${camera.y + drawingContent.y * camera.scale}px`,
-                width: `${drawingContent.width * camera.scale}px`,
-                height: `${drawingContent.height * camera.scale}px`,
-                backgroundSize: `${(drawingContent.width * camera.scale) / 100}px ${(drawingContent.height * camera.scale) / 100}px`,
-              }}
-            />
-          )}
-          {drawing && !preview && (
-            <section
-              ref={drawOverlay}
-              class="placement-draw-overlay"
-              tabIndex={-1}
-              aria-label={
-                drawTarget === 'movement'
-                  ? translateUi('editor:canvas.drawMovement')
-                  : translateUi('editor:canvas.drawArtwork')
-              }
-              aria-describedby={drawingId}
-              aria-keyshortcuts="Escape"
-              onPointerDown={handleDrawPointerDown}
-              onPointerMove={handleDrawPointerMove}
-              onPointerUp={handleDrawPointerUp}
-              onPointerCancel={handleDrawPointerCancel}
-              style={{
-                position: 'absolute',
-                inset: '0',
-                zIndex: 4,
-                cursor: 'crosshair',
-                touchAction: 'none',
-                background: 'transparent',
-              }}
-            >
-              {draftBox && (
-                <div
-                  class="placement-draw-draft"
-                  aria-hidden="true"
-                  style={{
-                    position: 'absolute',
-                    left: `${camera.x + draftBox.x * camera.scale}px`,
-                    top: `${camera.y + draftBox.y * camera.scale}px`,
-                    width: `${draftBox.width * camera.scale}px`,
-                    height: `${draftBox.height * camera.scale}px`,
-                    boxSizing: 'border-box',
-                    border: '2px dashed #1769aa',
-                    background: 'rgb(23 105 170 / 16%)',
-                    pointerEvents: 'none',
-                  }}
-                />
-              )}
-            </section>
-          )}
-          {drawingContent && measureAOnCanvas && (
-            <svg
-              class="placement-calibration-line"
-              aria-hidden="true"
-              viewBox={`0 0 ${surfaceSize.width} ${surfaceSize.height}`}
-              preserveAspectRatio="none"
-              style={{
-                position: 'absolute',
-                inset: '0',
-                width: '100%',
-                height: '100%',
-                overflow: 'visible',
-                zIndex: 3,
-                pointerEvents: 'none',
-              }}
-            >
-              {measureBOnCanvas && (
-                <line
-                  x1={measureAOnCanvas.x}
-                  y1={measureAOnCanvas.y}
-                  x2={measureBOnCanvas.x}
-                  y2={measureBOnCanvas.y}
-                  stroke="#0088ff"
-                  strokeWidth="2"
-                  strokeDasharray={measureFirst ? '6 4' : undefined}
-                />
-              )}
-              <circle
-                cx={measureAOnCanvas.x}
-                cy={measureAOnCanvas.y}
-                r="6"
-                fill="white"
-                stroke="#1769aa"
-                strokeWidth="2"
-              />
-              {measureBOnCanvas && (
-                <circle
-                  cx={measureBOnCanvas.x}
-                  cy={measureBOnCanvas.y}
-                  r="6"
-                  fill="white"
-                  stroke="#1769aa"
-                  strokeWidth="2"
-                />
-              )}
-              <text
-                x={measureAOnCanvas.x + 9}
-                y={measureAOnCanvas.y - 9}
-                fill="#102a43"
-                fontSize="12"
-                fontWeight="700"
-                style={{ paintOrder: 'stroke', stroke: 'white', strokeWidth: '3px', strokeLinejoin: 'round' }}
-              >
-                A
-              </text>
-              {measureBOnCanvas && (
-                <text
-                  x={measureBOnCanvas.x + 9}
-                  y={measureBOnCanvas.y - 9}
-                  fill="#102a43"
-                  fontSize="12"
-                  fontWeight="700"
-                  style={{ paintOrder: 'stroke', stroke: 'white', strokeWidth: '3px', strokeLinejoin: 'round' }}
-                >
-                  B
-                </text>
-              )}
-            </svg>
-          )}
-          {measuring && !preview && !drawing && (
-            <section
-              class="placement-calibration-input-overlay"
-              tabIndex={-1}
-              aria-label={translateUi('editor:canvas.measureImage')}
-              aria-describedby={measuringId}
-              aria-keyshortcuts="Escape"
-              onPointerDown={handleMeasurePointerDown}
-              onPointerMove={handleMeasurePointerMove}
-              onPointerUp={handleMeasurePointerUp}
-              onPointerCancel={() => {
-                pendingMeasure.current = null;
-                setMeasureHover(null);
-              }}
-              style={{
-                position: 'absolute',
-                inset: '0',
-                zIndex: 4,
-                cursor: 'crosshair',
-                touchAction: 'none',
-                background: 'transparent',
-              }}
-            />
-          )}
-        </section>
-      </div>
-      <fieldset class="placement-zoom-controls" aria-label={translateUi('editor:canvas.canvasZoom')}>
-        <s-button
-          variant="tertiary"
-          icon="minus"
-          accessibilityLabel={translateUi('editor:canvas.zoomOut')}
-          disabled={zoom <= 1 || drawing}
-          onClick={() => zoomTo(cameraRef.current.scale - 0.25)}
-        />
-        <s-button
-          variant="tertiary"
-          disabled={drawing}
-          accessibilityLabel={translateUi('editor:canvas.fitAccessible', {
-            zoom: new Intl.NumberFormat(formatLocale, { style: 'percent' }).format(zoom),
-          })}
-          onClick={fitCamera}
-        >
-          <span class="placement-zoom-label">
-            {zoom === 1
-              ? translateUi('editor:canvas.fit')
-              : new Intl.NumberFormat(formatLocale, { style: 'percent' }).format(zoom)}
-          </span>
-        </s-button>
-        <s-button
-          variant="tertiary"
-          icon="plus"
-          accessibilityLabel={translateUi('editor:canvas.zoomIn')}
-          disabled={zoom >= 3 || drawing}
-          onClick={() => zoomTo(cameraRef.current.scale + 0.25)}
-        />
-      </fieldset>
-      {!drawing && (
-        <div class="placement-canvas-help">
-          <s-button
-            icon="question-circle"
-            variant="tertiary"
-            accessibilityLabel={translateUi('editor:canvas.canvasControls')}
-            commandFor={`${statusId}-help`}
-          />
-          <s-popover id={`${statusId}-help`} inlineSize="300px">
-            <div class="placement-canvas-help-content">
-              <s-heading>{translateUi('editor:canvas.canvasControls')}</s-heading>
-              <dl class="placement-canvas-help-touch">
-                <div>
-                  <dt>{translateUi('editor:canvas.zoom')}</dt>
-                  <dd>{translateUi('editor:canvas.useTheFitAndButtons')}</dd>
-                </div>
-                {!preview && !measuring && (
-                  <>
-                    <div>
-                      <dt>{translateUi('editor:canvas.moveImage')}</dt>
-                      <dd>{translateUi('editor:canvas.dragEmptySpace')}</dd>
-                    </div>
-                    <div>
-                      <dt>{translateUi('editor:canvas.moveArea')}</dt>
-                      <dd>{translateUi('editor:canvas.dragTheSelectedArea')}</dd>
-                    </div>
-                    <div>
-                      <dt>{translateUi('editor:canvas.resizeArea')}</dt>
-                      <dd>{translateUi('editor:canvas.dragACornerHandle')}</dd>
-                    </div>
-                  </>
+      <div class="placement-canvas-stage">
+        {measuring && !preview && !drawing && (
+          <div class="placement-canvas-measure-prompt">
+            <div class="placement-measure-prompt-text">
+              {/* The row keeps the height of its longest text, so the photo stays still between the points. */}
+              {(['chooseKnownPoints', 'chooseEnd', 'enterKnownLength'] as const).map((text) => (
+                <div key={text} data-text={translateUi(`editor:canvas.${text}`)} aria-hidden="true" />
+              ))}
+              <span id={measuringId} role="status" aria-live="polite">
+                {translateUi(
+                  measureFirst
+                    ? 'editor:canvas.chooseEnd'
+                    : measurementLine
+                      ? 'editor:canvas.enterKnownLength'
+                      : 'editor:canvas.chooseKnownPoints',
                 )}
-              </dl>
-              <dl class="placement-canvas-help-desktop">
-                <div>
-                  <dt>{translateUi('editor:canvas.zoom')}</dt>
-                  <dd>{translateUi('editor:canvas.buttonsOrMouseWheel')}</dd>
-                </div>
-                {!measuring && (
-                  <div>
-                    <dt>{translateUi('editor:canvas.pan')}</dt>
-                    <dd>{translateUi('editor:canvas.dragEmptySpace')}</dd>
-                  </div>
-                )}
-                <div>
-                  <dt>{translateUi('editor:canvas.panAnywhere')}</dt>
-                  <dd>
-                    <kbd>{translateUi('editor:canvas.space')}</kbd>
-                    <span>{translateUi('editor:canvas.drag')}</span>
-                  </dd>
-                </div>
-                {!preview && !measuring && (
-                  <>
-                    <div>
-                      <dt>{translateUi('editor:canvas.moveArea')}</dt>
-                      <dd>
-                        <kbd aria-label={translateUi('editor:canvas.arrowKeys')}>↑ ↓ ← →</kbd>
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>{translateUi('editor:canvas.largerStep')}</dt>
-                      <dd>
-                        <kbd aria-label={translateUi('editor:canvas.shift')}>{appleKeyboard ? '⇧' : 'Shift'}</kbd>
-                        <span>+</span>
-                        <kbd aria-label={translateUi('editor:canvas.arrowKeys')}>↑ ↓ ← →</kbd>
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>{translateUi('editor:canvas.ignoreGrid')}</dt>
-                      <dd>
-                        <kbd
-                          aria-label={translateUi(
-                            appleKeyboard ? 'editor:canvas.keyNames.option' : 'editor:canvas.keyNames.alt',
-                          )}
-                        >
-                          {appleKeyboard ? '⌥' : 'Alt'}
-                        </kbd>
-                        <span>{translateUi('editor:canvas.drag')}</span>
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>{translateUi('editor:canvas.undo')}</dt>
-                      <dd>
-                        <kbd
-                          aria-label={translateUi(
-                            appleKeyboard ? 'editor:canvas.keyNames.command' : 'editor:canvas.keyNames.control',
-                          )}
-                        >
-                          {shortcutModifier}
-                        </kbd>
-                        <kbd>Z</kbd>
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>{translateUi('editor:canvas.redo')}</dt>
-                      <dd>
-                        <kbd
-                          aria-label={translateUi(
-                            appleKeyboard ? 'editor:canvas.keyNames.command' : 'editor:canvas.keyNames.control',
-                          )}
-                        >
-                          {shortcutModifier}
-                        </kbd>
-                        <kbd aria-label={translateUi('editor:canvas.shift')}>{appleKeyboard ? '⇧' : 'Shift'}</kbd>
-                        <kbd>Z</kbd>
-                      </dd>
-                    </div>
-                  </>
-                )}
-              </dl>
-              {!preview && (
-                <p class="placement-canvas-help-note">
-                  {translateUi(
-                    'editor:canvas.arrowKeysMoveTheSelectedPlacementWhenTheCanvasIsFocusedUndoAndRedoApplyOutsideTextFields',
-                  )}
-                </p>
-              )}
+              </span>
             </div>
-          </s-popover>
-        </div>
-      )}
-      {!preview && !drawing && !editingLocked && status === 'ready' && onStartMeasure && (
-        <div class={`placement-canvas-ruler ${measuring ? 'is-active' : ''}`}>
-          {/* Keep native icon-button metrics; the empty glyph reserves the custom ruler's slot. */}
-          <s-button
-            icon="empty"
-            variant="tertiary"
-            accessibilityLabel={
-              measuring ? translateUi('editor:canvas.cancelMeasurement') : translateUi('editor:canvas.measureImage')
-            }
-            interestFor={`${statusId}-ruler-tip`}
-            onClick={measuring ? onCancelMeasure : onStartMeasure}
-          />
-          <svg
-            class="placement-ruler-glyph"
-            focusable="false"
-            width="16"
-            height="16"
-            viewBox="0 0 20 20"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path
-              d="m3 12 9-9a1.5 1.5 0 0 1 2.1 0L17 5.9a1.5 1.5 0 0 1 0 2.1l-9 9a1.5 1.5 0 0 1-2.1 0L3 14.1A1.5 1.5 0 0 1 3 12Z"
-              stroke="currentColor"
-              stroke-width="1.5"
-            />
-            <path d="m10.5 4.5 2 2m-5 1 2 2m-5 1 2 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-          </svg>
-        </div>
-      )}
-      <div class="placement-control-overlays">
-        <s-tooltip id={`${statusId}-ruler-tip`}>
-          {measuring ? translateUi('editor:canvas.cancelMeasurement') : translateUi('editor:canvas.measureImage')}
-        </s-tooltip>
-      </div>
-      {measuring && !preview && !drawing && (
-        <div
-          class={
-            measurementLine || measurementCoordinates
-              ? 'placement-canvas-draw-instruction'
-              : 'placement-canvas-measure-prompt'
-          }
-        >
-          <span id={measuringId} role="status" aria-live="polite">
-            {measureFirst
-              ? translateUi('editor:canvas.chooseEnd')
-              : measurementLine
-                ? translateUi('editor:canvas.enterKnownLength')
-                : translateUi('editor:canvas.chooseKnownPoints')}
-          </span>
-          {!measurementLine && !measurementCoordinates && (
-            <>
+            {/* Kept in place, so the canvas keeps its height when the form appears. */}
+            <div
+              class={`placement-measure-prompt-actions${measurementLine || measurementCoordinates ? ' is-done' : ''}`}
+            >
               <s-button variant="tertiary" onClick={() => onEnterMeasureCoordinates?.()}>
                 {translateUi('editor:canvas.enterPointCoordinates')}
               </s-button>
               <s-button variant="tertiary" onClick={onCancelMeasure}>
                 {translateUi('editor:canvas.cancel')}
               </s-button>
-            </>
+            </div>
+          </div>
+        )}
+        <div class="placement-canvas-area">
+          <div
+            class={`placement-canvas-scroll ${zoom > 1 ? 'is-zoomed' : ''} ${panning || spaceHeld ? 'is-panning' : ''}`}
+            ref={scrollport}
+            onPointerDownCapture={(event) => {
+              setPointerFocus(true);
+              beginPan(event);
+            }}
+            onPointerMoveCapture={continuePan}
+            onPointerUpCapture={endPan}
+            onPointerCancel={cancelPan}
+            onLostPointerCapture={() => {
+              if (panGesture.current) cancelPan();
+            }}
+          >
+            <section
+              ref={surface}
+              class="placement-canvas"
+              data-placement-canvas="true"
+              data-camera-scale={camera.scale}
+              data-camera-x={camera.x}
+              data-camera-y={camera.y}
+              data-measuring={measuring}
+              data-pointer-focus={pointerFocus}
+              style={{
+                backgroundSize: `${24 * camera.scale}px ${24 * camera.scale}px`,
+                backgroundPosition: `${camera.x}px ${camera.y}px`,
+              }}
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard canvas navigation and placement nudges need a focus target.
+              tabIndex={0}
+              aria-label={translateUi('editor:canvas.placementCanvas', { viewName: view.name })}
+              aria-describedby={`${statusId}${drawing && !preview ? ` ${drawingId}` : ''}${measuring && !preview ? ` ${measuringId}` : ''}`}
+              aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight Space"
+              onKeyDown={handleKeyDown}
+              onKeyUp={(event) => {
+                if (event.code === 'Space') {
+                  pointerMode.current.space = false;
+                  setSpaceHeld(false);
+                }
+              }}
+              onBlur={() => {
+                setPointerFocus(false);
+                pointerMode.current.space = false;
+                setSpaceHeld(false);
+              }}
+            >
+              <div
+                ref={canvas}
+                class="placement-canvas-renderer"
+                aria-hidden="true"
+                style={{ position: 'absolute', inset: '0' }}
+              />
+              {movementBox && !preview && (
+                <div
+                  class="placement-movement-boundary"
+                  aria-hidden="true"
+                  style={{
+                    left: `${camera.x + movementBox.x * camera.scale}px`,
+                    top: `${camera.y + movementBox.y * camera.scale}px`,
+                    width: `${movementBox.width * camera.scale}px`,
+                    height: `${movementBox.height * camera.scale}px`,
+                  }}
+                />
+              )}
+              {manipulating && drawingContent && !preview && (
+                <div
+                  class="placement-snap-grid"
+                  aria-hidden="true"
+                  style={{
+                    left: `${camera.x + drawingContent.x * camera.scale}px`,
+                    top: `${camera.y + drawingContent.y * camera.scale}px`,
+                    width: `${drawingContent.width * camera.scale}px`,
+                    height: `${drawingContent.height * camera.scale}px`,
+                    backgroundSize: `${(drawingContent.width * camera.scale) / 100}px ${(drawingContent.height * camera.scale) / 100}px`,
+                  }}
+                />
+              )}
+              {drawing && !preview && (
+                <section
+                  ref={drawOverlay}
+                  class="placement-draw-overlay"
+                  tabIndex={-1}
+                  aria-label={
+                    drawTarget === 'movement'
+                      ? translateUi('editor:canvas.drawMovement')
+                      : translateUi('editor:canvas.drawArtwork')
+                  }
+                  aria-describedby={drawingId}
+                  aria-keyshortcuts="Escape"
+                  onPointerDown={handleDrawPointerDown}
+                  onPointerMove={handleDrawPointerMove}
+                  onPointerUp={handleDrawPointerUp}
+                  onPointerCancel={handleDrawPointerCancel}
+                  style={{
+                    position: 'absolute',
+                    inset: '0',
+                    zIndex: 4,
+                    cursor: 'crosshair',
+                    touchAction: 'none',
+                    background: 'transparent',
+                  }}
+                >
+                  {draftBox && (
+                    <div
+                      class="placement-draw-draft"
+                      aria-hidden="true"
+                      style={{
+                        position: 'absolute',
+                        left: `${camera.x + draftBox.x * camera.scale}px`,
+                        top: `${camera.y + draftBox.y * camera.scale}px`,
+                        width: `${draftBox.width * camera.scale}px`,
+                        height: `${draftBox.height * camera.scale}px`,
+                        boxSizing: 'border-box',
+                        border: '2px dashed #1769aa',
+                        background: 'rgb(23 105 170 / 16%)',
+                        pointerEvents: 'none',
+                      }}
+                    />
+                  )}
+                </section>
+              )}
+              {drawingContent && measureAOnCanvas && (
+                <svg
+                  class="placement-calibration-line"
+                  aria-hidden="true"
+                  viewBox={`0 0 ${surfaceSize.width} ${surfaceSize.height}`}
+                  preserveAspectRatio="none"
+                  style={{
+                    position: 'absolute',
+                    inset: '0',
+                    width: '100%',
+                    height: '100%',
+                    overflow: 'visible',
+                    zIndex: 3,
+                    pointerEvents: 'none',
+                  }}
+                >
+                  {measureBOnCanvas && (
+                    <line
+                      x1={measureAOnCanvas.x}
+                      y1={measureAOnCanvas.y}
+                      x2={measureBOnCanvas.x}
+                      y2={measureBOnCanvas.y}
+                      stroke="#0088ff"
+                      strokeWidth="2"
+                      strokeDasharray={measureFirst ? '6 4' : undefined}
+                    />
+                  )}
+                  <circle
+                    cx={measureAOnCanvas.x}
+                    cy={measureAOnCanvas.y}
+                    r="6"
+                    fill="white"
+                    stroke="#1769aa"
+                    strokeWidth="2"
+                  />
+                  {measureBOnCanvas && (
+                    <circle
+                      cx={measureBOnCanvas.x}
+                      cy={measureBOnCanvas.y}
+                      r="6"
+                      fill="white"
+                      stroke="#1769aa"
+                      strokeWidth="2"
+                    />
+                  )}
+                  <text
+                    x={measureAOnCanvas.x + 9}
+                    y={measureAOnCanvas.y - 9}
+                    fill="#102a43"
+                    fontSize="12"
+                    fontWeight="700"
+                    style={{ paintOrder: 'stroke', stroke: 'white', strokeWidth: '3px', strokeLinejoin: 'round' }}
+                  >
+                    A
+                  </text>
+                  {measureBOnCanvas && (
+                    <text
+                      x={measureBOnCanvas.x + 9}
+                      y={measureBOnCanvas.y - 9}
+                      fill="#102a43"
+                      fontSize="12"
+                      fontWeight="700"
+                      style={{ paintOrder: 'stroke', stroke: 'white', strokeWidth: '3px', strokeLinejoin: 'round' }}
+                    >
+                      B
+                    </text>
+                  )}
+                </svg>
+              )}
+              {measuring && !preview && !drawing && (
+                <section
+                  class="placement-calibration-input-overlay"
+                  tabIndex={-1}
+                  aria-label={translateUi('editor:canvas.measureImage')}
+                  aria-describedby={measuringId}
+                  aria-keyshortcuts="Escape"
+                  onPointerDown={handleMeasurePointerDown}
+                  onPointerMove={handleMeasurePointerMove}
+                  onPointerUp={handleMeasurePointerUp}
+                  onPointerCancel={() => {
+                    pendingMeasure.current = null;
+                    setMeasureHover(null);
+                  }}
+                  style={{
+                    position: 'absolute',
+                    inset: '0',
+                    zIndex: 4,
+                    cursor: 'crosshair',
+                    touchAction: 'none',
+                    background: 'transparent',
+                  }}
+                />
+              )}
+            </section>
+          </div>
+          {/* On the right: Shopify's own bar covers the bottom left and middle of an embedded page. */}
+          <div class="placement-canvas-controls">
+            <fieldset class="placement-zoom-controls" aria-label={translateUi('editor:canvas.canvasZoom')}>
+              <s-button
+                variant="tertiary"
+                icon="minus"
+                accessibilityLabel={translateUi('editor:canvas.zoomOut')}
+                disabled={zoom <= 1 || drawing}
+                onClick={() => zoomTo(cameraRef.current.scale - 0.25)}
+              />
+              <s-button
+                variant="tertiary"
+                disabled={drawing}
+                accessibilityLabel={translateUi('editor:canvas.fitAccessible', {
+                  zoom: new Intl.NumberFormat(formatLocale, { style: 'percent' }).format(zoom),
+                })}
+                onClick={fitCamera}
+              >
+                <span class="placement-zoom-label">
+                  {zoom === 1
+                    ? translateUi('editor:canvas.fit')
+                    : new Intl.NumberFormat(formatLocale, { style: 'percent' }).format(zoom)}
+                </span>
+              </s-button>
+              <s-button
+                variant="tertiary"
+                icon="plus"
+                accessibilityLabel={translateUi('editor:canvas.zoomIn')}
+                disabled={zoom >= 3 || drawing}
+                onClick={() => zoomTo(cameraRef.current.scale + 0.25)}
+              />
+            </fieldset>
+            {!drawing && (
+              <div class="placement-canvas-help">
+                <s-button
+                  icon="question-circle"
+                  variant="tertiary"
+                  accessibilityLabel={translateUi('editor:canvas.canvasControls')}
+                  commandFor={`${statusId}-help`}
+                />
+                <s-popover id={`${statusId}-help`} inlineSize="300px">
+                  <div class="placement-canvas-help-content">
+                    <s-heading>{translateUi('editor:canvas.canvasControls')}</s-heading>
+                    <dl class="placement-canvas-help-touch">
+                      <div>
+                        <dt>{translateUi('editor:canvas.zoom')}</dt>
+                        <dd>{translateUi('editor:canvas.useTheFitAndButtons')}</dd>
+                      </div>
+                      {!preview && !measuring && (
+                        <>
+                          <div>
+                            <dt>{translateUi('editor:canvas.moveImage')}</dt>
+                            <dd>{translateUi('editor:canvas.dragEmptySpace')}</dd>
+                          </div>
+                          <div>
+                            <dt>{translateUi('editor:canvas.moveArea')}</dt>
+                            <dd>{translateUi('editor:canvas.dragTheSelectedArea')}</dd>
+                          </div>
+                          <div>
+                            <dt>{translateUi('editor:canvas.resizeArea')}</dt>
+                            <dd>{translateUi('editor:canvas.dragACornerHandle')}</dd>
+                          </div>
+                        </>
+                      )}
+                    </dl>
+                    <dl class="placement-canvas-help-desktop">
+                      <div>
+                        <dt>{translateUi('editor:canvas.zoom')}</dt>
+                        <dd>{translateUi('editor:canvas.buttonsOrMouseWheel')}</dd>
+                      </div>
+                      {!measuring && (
+                        <div>
+                          <dt>{translateUi('editor:canvas.pan')}</dt>
+                          <dd>{translateUi('editor:canvas.dragEmptySpace')}</dd>
+                        </div>
+                      )}
+                      <div>
+                        <dt>{translateUi('editor:canvas.panAnywhere')}</dt>
+                        <dd>
+                          <kbd>{translateUi('editor:canvas.space')}</kbd>
+                          <span>{translateUi('editor:canvas.drag')}</span>
+                        </dd>
+                      </div>
+                      {!preview && !measuring && (
+                        <>
+                          <div>
+                            <dt>{translateUi('editor:canvas.moveArea')}</dt>
+                            <dd>
+                              <kbd aria-label={translateUi('editor:canvas.arrowKeys')}>↑ ↓ ← →</kbd>
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>{translateUi('editor:canvas.largerStep')}</dt>
+                            <dd>
+                              <kbd aria-label={translateUi('editor:canvas.shift')}>{appleKeyboard ? '⇧' : 'Shift'}</kbd>
+                              <span>+</span>
+                              <kbd aria-label={translateUi('editor:canvas.arrowKeys')}>↑ ↓ ← →</kbd>
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>{translateUi('editor:canvas.ignoreGrid')}</dt>
+                            <dd>
+                              <kbd
+                                aria-label={translateUi(
+                                  appleKeyboard ? 'editor:canvas.keyNames.option' : 'editor:canvas.keyNames.alt',
+                                )}
+                              >
+                                {appleKeyboard ? '⌥' : 'Alt'}
+                              </kbd>
+                              <span>{translateUi('editor:canvas.drag')}</span>
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>{translateUi('editor:canvas.undo')}</dt>
+                            <dd>
+                              <kbd
+                                aria-label={translateUi(
+                                  appleKeyboard ? 'editor:canvas.keyNames.command' : 'editor:canvas.keyNames.control',
+                                )}
+                              >
+                                {shortcutModifier}
+                              </kbd>
+                              <kbd>Z</kbd>
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>{translateUi('editor:canvas.redo')}</dt>
+                            <dd>
+                              <kbd
+                                aria-label={translateUi(
+                                  appleKeyboard ? 'editor:canvas.keyNames.command' : 'editor:canvas.keyNames.control',
+                                )}
+                              >
+                                {shortcutModifier}
+                              </kbd>
+                              <kbd aria-label={translateUi('editor:canvas.shift')}>{appleKeyboard ? '⇧' : 'Shift'}</kbd>
+                              <kbd>Z</kbd>
+                            </dd>
+                          </div>
+                        </>
+                      )}
+                    </dl>
+                    {!preview && (
+                      <p class="placement-canvas-help-note">
+                        {translateUi(
+                          'editor:canvas.arrowKeysMoveTheSelectedPlacementWhenTheCanvasIsFocusedUndoAndRedoApplyOutsideTextFields',
+                        )}
+                      </p>
+                    )}
+                  </div>
+                </s-popover>
+              </div>
+            )}
+            {!preview && !drawing && !editingLocked && status === 'ready' && onStartMeasure && (
+              <div class={`placement-canvas-ruler ${measuring ? 'is-active' : ''}`}>
+                {/* Keep native icon-button metrics; the empty glyph reserves the custom ruler's slot. */}
+                <s-button
+                  icon="empty"
+                  variant="tertiary"
+                  accessibilityLabel={
+                    measuring
+                      ? translateUi('editor:canvas.cancelMeasurement')
+                      : translateUi('editor:canvas.measureImage')
+                  }
+                  interestFor={`${statusId}-ruler-tip`}
+                  onClick={measuring ? onCancelMeasure : onStartMeasure}
+                />
+                <svg
+                  class="placement-ruler-glyph"
+                  focusable="false"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="m3 12 9-9a1.5 1.5 0 0 1 2.1 0L17 5.9a1.5 1.5 0 0 1 0 2.1l-9 9a1.5 1.5 0 0 1-2.1 0L3 14.1A1.5 1.5 0 0 1 3 12Z"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                  />
+                  <path
+                    d="m10.5 4.5 2 2m-5 1 2 2m-5 1 2 2"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                  />
+                </svg>
+              </div>
+            )}
+          </div>
+          <div class="placement-control-overlays">
+            <s-tooltip id={`${statusId}-ruler-tip`}>
+              {measuring ? translateUi('editor:canvas.cancelMeasurement') : translateUi('editor:canvas.measureImage')}
+            </s-tooltip>
+          </div>
+          <p
+            id={statusId}
+            role="status"
+            aria-live="polite"
+            class={`placement-canvas-status ${status === 'ready' ? 'is-ready' : status === 'loading' ? '' : 'is-problem'}`}
+          >
+            {canvasStatusMessage(status, translateUi)}
+          </p>
+          {drawing && !preview && (
+            <p id={drawingId} class="placement-canvas-draw-instruction">
+              {drawTarget === 'movement'
+                ? translateUi('editor:canvas.movementInstructions')
+                : translateUi('editor:canvas.artworkInstructions')}
+            </p>
+          )}
+          {drawFeedback && (
+            <p class="placement-canvas-draw-feedback" role="status" aria-live="polite">
+              {translateUi(`editor:canvas.drawFeedback.${drawFeedback}`)}
+            </p>
+          )}
+          {measureFeedback && (
+            <p class="placement-canvas-draw-feedback" role="status" aria-live="polite">
+              {translateUi(`editor:canvas.measureFeedback.${measureFeedback}`)}
+            </p>
           )}
         </div>
-      )}
+      </div>
       {measuring && measurementControls}
-      <p
-        id={statusId}
-        role="status"
-        aria-live="polite"
-        class={`placement-canvas-status ${status === 'ready' ? 'is-ready' : ''}`}
-      >
-        {canvasStatusMessage(status, translateUi)}
-      </p>
-      {drawing && !preview && (
-        <p id={drawingId} class="placement-canvas-draw-instruction">
-          {drawTarget === 'movement'
-            ? translateUi('editor:canvas.movementInstructions')
-            : translateUi('editor:canvas.artworkInstructions')}
-        </p>
-      )}
-      {drawFeedback && (
-        <p class="placement-canvas-draw-feedback" role="status" aria-live="polite">
-          {translateUi(`editor:canvas.drawFeedback.${drawFeedback}`)}
-        </p>
-      )}
-      {measureFeedback && (
-        <p class="placement-canvas-draw-feedback" role="status" aria-live="polite">
-          {translateUi(`editor:canvas.measureFeedback.${measureFeedback}`)}
-        </p>
-      )}
     </div>
   );
 }

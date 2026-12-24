@@ -95,6 +95,7 @@
       "date": "Fecha",
       "total": "Total",
       "payment": "Estado del pago",
+      "fulfillment": "Estado de preparación",
       "artwork": "Estado del diseño",
       "methods": "Técnicas de personalización",
       "items": "Artículos personalizados"
@@ -110,6 +111,19 @@
     "pending": "Pendiente",
     "expired": "Vencido",
     "unknown": "Desconocido"
+  },
+  "fulfillment": {
+    "fulfilled": "Preparado",
+    "notRequired": "No se requiere",
+    "inProgress": "En progreso",
+    "onHold": "En espera",
+    "open": "Abierto",
+    "partiallyFulfilled": "Parcialmente preparado",
+    "pendingFulfillment": "Preparación pendiente",
+    "requestDeclined": "Solicitud rechazada",
+    "restocked": "Repuesto",
+    "scheduled": "Programado",
+    "unfulfilled": "No preparado"
   },
   "badges": {
     "test": "Prueba",
@@ -193,8 +207,6 @@
       "loadFailed": "No se pudo cargar el pedido. Vuelve a intentarlo."
     },
     "actions": {
-      "orderActions": "Acciones del pedido",
-      "more": "Más acciones",
       "viewInShopify": "Ver en Shopify",
       "tryAgain": "Volver a intentarlo",
       "jumpToMissingArtwork": "Ir al diseño que falta"
@@ -210,6 +222,8 @@
         "needed": "Falta el diseño"
       },
       "sizeUnavailable": "Tamaño del diseño no disponible",
+      "lowResolution": "Baja resolución",
+      "lowResolutionPixels": "{{width}} × {{height}} px. Para una impresión nítida: al menos {{neededWidth}} × {{neededHeight}} px.",
       "preview": "Previsualizar diseño",
       "download": "Descargar archivo",
       "replace": "Reemplazar diseño",
@@ -256,6 +270,9 @@
       "orderCancelledBody": "Este pedido se canceló. Revísalo en Shopify antes de preparar los diseños.",
       "orderReviewHeading": "El pedido requiere revisión",
       "orderReviewBody": "Revisa este pedido en Shopify antes de preparar los diseños.",
+      "orderEditedHeading": "Pedido editado el {{date}}",
+      "orderEditedBody": "Imprime una nueva hoja de producción.",
+      "orderUnreadHeading": "No se pudo cargar este pedido desde Shopify",
       "priceDiffers": "El precio de este pedido es distinto del que vio el cliente al personalizar. Comprueba que incluya la personalización.",
       "artworkNeededHeading": "Falta el diseño",
       "missingArtwork_one": "Falta el diseño en {{formattedCount}} zona.",
@@ -284,7 +301,7 @@
       "firstFullyPaid": "Fecha del primer pago íntegro",
       "notRecorded": "No registrado",
       "refundRecords": "Registros de reembolso",
-      "settlementNote": "Estos registros no confirman que los fondos se hayan liquidado. Comprueba la liquidación del pago en Shopify.",
+      "settlementNote": "Puede que algunos reembolsos sigan pendientes. Compruébalo en Shopify.",
       "refundDetails": "Detalles del reembolso",
       "purchasedItem": "Artículo comprado",
       "refundLine": "{{itemName}}: {{formattedQuantity}} unidades registradas para el reembolso; {{amount}}"
@@ -294,18 +311,6 @@
       "help": "Comparte este enlace seguro para que el cliente aporte los archivos que faltan, incluso antes del pago.",
       "copied": "Enlace de carga copiado. Compártelo en privado con el cliente.",
       "failed": "No se pudo copiar el enlace. Comprueba el acceso al portapapeles y reintenta, o carga los archivos aquí."
-    },
-    "commands": {
-      "refresh": "Actualizar",
-      "reconcile": "Comprobar cambios del pedido en Shopify",
-      "lock": "Bloquear diseño",
-      "lockHeading": "¿Bloquear el diseño para producción?",
-      "lockBody": "Esto fija el diseño actual. Después no será posible sustituirlo.",
-      "locked": "Diseño bloqueado.",
-      "requested": "Se están buscando cambios de este pedido en Shopify. Suele tardar menos de un minuto. Después, la página se actualiza sola.",
-      "refreshed": "Esta página se ha actualizado con los datos que Insignia tiene ahora de este pedido. Un cambio hecho en Shopify puede tardar unos minutos en aparecer; vuelve a comprobarlo si aún falta.",
-      "changed": "El diseño ha cambiado. Actualiza el pedido antes de continuar.",
-      "failed": "No se pudo confirmar la acción. Actualiza el pedido antes de continuar."
     }
   }
 }

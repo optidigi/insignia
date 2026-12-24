@@ -94,12 +94,10 @@ test('the merchant takes customization off: the dialog says what happens, edits 
   const { server, page } = await publishedProduct(t);
   await editName(page, 'Unsaved name');
   await item(page).evaluate((button: HTMLElement) => button.click());
-  for (const text of [
-    /^Customers can then buy this product normally, without customization\. While Insignia makes the change, the product is unavailable in your store for a moment\.$/,
-    /^Your setup is kept, so you can publish it again at any time\.$/,
-    /^Customized items already in carts can still be ordered for up to two days\./,
-  ])
-    await dialog(page).getByText(text).waitFor();
+  assert.equal(
+    (await dialog(page).locator('s-paragraph').allInnerTexts()).join('\n'),
+    'Customers can then buy this product without customization. Customized items in carts can’t be ordered anymore. Your setup is kept.',
+  );
   // Closing it does nothing.
   await dialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();
   await dialog(page).waitFor({ state: 'detached' });
@@ -125,6 +123,28 @@ test('the merchant takes customization off: the dialog says what happens, edits 
   await page.waitForFunction(() => window.saveBarEvents.at(-1)?.[0] === 'hide');
   assert.equal(await page.getByText(done, { exact: true }).count(), 0);
   assert.equal(server.sent.length, 1);
+});
+
+test('in a narrow window, buttons that don’t fit beside each other go below each other, and the window can be closed', {
+  timeout: 90_000,
+}, async (t) => {
+  const { page } = await publishedProduct(t);
+  await page.setViewportSize({ width: 320, height: 640 });
+  const base = new URL(page.url()).origin;
+  await page.goto(`${base}/admin/products/111/config?locale=fr`);
+  const open = page.locator('#placement-page-actions s-button').filter({ hasText: 'Désactiver la personnalisation' });
+  await open.evaluate((button: HTMLElement) => button.click());
+  const window = page.locator('s-modal').filter({ hasText: 'Désactiver la personnalisation' });
+  const boxes = [];
+  for (const name of ['Annuler', 'Désactiver la personnalisation'])
+    boxes.push(required(await window.getByRole('button', { name, exact: true }).boundingBox()));
+  const [cancel, takeOff] = boxes.map(required);
+  assert.ok(required(takeOff).y >= required(cancel).y + required(cancel).height, 'below each other');
+  const close = window.getByRole('button').first();
+  boxes.push(required(await close.boundingBox()));
+  for (const box of boxes) assert.ok(box.x >= 16 && box.x + box.width <= 304, 'inside the window');
+  await close.click();
+  await window.waitFor({ state: 'detached' });
 });
 
 test('a published gift card can’t be changed or published, only taken off', { timeout: 60_000 }, async (t) => {

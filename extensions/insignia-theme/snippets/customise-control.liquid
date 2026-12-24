@@ -64,7 +64,8 @@
     proxy-base="{{ storefront_root }}apps/{{ block.settings.proxy_prefix | escape }}"
     cart-root="{{ storefront_root }}" country="{{ localization.country.iso_code }}" market-id="{{ localization.market.id }}"
     language="{{ request.locale.iso_code | escape }}" store-name="{{ shop.name | escape }}"
-    trigger-label="{{ trigger_label }}" line-label="{{ 'insignia.cart_review.line_label' | t }}"
+    trigger-label="{{ trigger_label }}" unavailable-label="{{ 'insignia.unavailable' | t }}"
+    line-label="{{ 'insignia.cart_review.line_label' | t }}"
     button-style="{{ block.settings.button_style | escape }}"
     button-width="{{ block.settings.button_width | escape }}"
     {% if block.settings.button_background != blank %}button-background="{{ block.settings.button_background | escape }}"{% endif %}

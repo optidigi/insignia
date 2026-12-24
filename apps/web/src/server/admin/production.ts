@@ -124,7 +124,7 @@ export function createProductionAdminServices(
     logger,
   });
   const catalog = createMerchantCatalog(sessions, core.configs);
-  const { billing, readEligibility, chooseFreeProduct } = createMerchantEntitlement({
+  const { billing, readEligibility, includedProducts } = createMerchantEntitlement({
     core,
     sessions,
     catalog,
@@ -247,13 +247,19 @@ export function createProductionAdminServices(
   });
   return {
     billing,
+    includedProducts,
     async setupStatus(actor, prepare) {
       await active(actor);
       if (prepare) await storeFunctions.check(actor, 'draft');
       const hasPublishedProduct = await core.configs.hasPublished(actor.tenantShopId);
+      const firstPublishedAt = hasPublishedProduct && (await core.configs.firstPublishedAt(actor.tenantShopId));
       await active(actor);
       const storePreparingUntilAt = storeFunctions.preparingUntil(actor);
-      return { hasPublishedProduct, ...(storePreparingUntilAt ? { storePreparingUntil: storePreparingUntilAt } : {}) };
+      return {
+        hasPublishedProduct,
+        ...(firstPublishedAt ? { firstPublishedAt } : {}),
+        ...(storePreparingUntilAt ? { storePreparingUntil: storePreparingUntilAt } : {}),
+      };
     },
     appOrigin,
     media,
@@ -321,7 +327,6 @@ export function createProductionAdminServices(
     catalog: { list: catalog.list, get: catalog.get, identity: catalog.identity },
     configs: {
       ...service,
-      chooseFreeProduct,
       publish: (actor, productId, data) =>
         authority.whilePublishing(actor, () => service.publish(actor, productId, data)),
     },

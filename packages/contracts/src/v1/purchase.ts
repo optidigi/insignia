@@ -14,7 +14,8 @@ const line = z.strictObject({
   variantTitle: z.string().min(1).max(512).nullable().optional(),
   productId: id,
   variantId: id,
-  quantity: z.number().int().positive(),
+  /** As ordered. Of an edited order (`orderEditedAt`) what Shopify counts now, so 0 when it was removed. */
+  quantity: z.number().int().nonnegative(),
   /** How many of `quantity` refunds or removals took off the order again; absent for none. */
   refundedQuantity: z.number().int().positive().optional(),
   unitPriceMinor: minor,
@@ -33,6 +34,11 @@ export const PurchasePlacementSchema = z.strictObject({
   currentAssetId: id.nullable(),
   currentExpiresAt: date.nullable(),
   expired: z.boolean(),
+  /**
+   * The current file's own size, never of a vector file. Only in an answer to `pixels=1`: a page from before this
+   * refuses an unknown field.
+   */
+  pixels: z.strictObject({ width: z.number().int().positive(), height: z.number().int().positive() }).optional(),
 });
 export const PurchaseGroupSchema = z.strictObject({
   index: z.number().int().nonnegative(),
@@ -42,7 +48,7 @@ export const PurchaseGroupSchema = z.strictObject({
     .array(
       z.strictObject({
         variantId: id,
-        quantity: z.number().int().positive(),
+        quantity: z.number().int().nonnegative(),
         refundedQuantity: z.number().int().positive().optional(),
       }),
     )
@@ -71,6 +77,24 @@ const shopTimeZone = z
     }
   });
 
+/** Shopify's own status of an order's shipping (`Order.displayFulfillmentStatus`); shown, never kept or interpreted. */
+export const OrderFulfillmentStatusSchema = z.enum([
+  'FULFILLED',
+  'FULFILLMENT_NOT_REQUIRED',
+  'IN_PROGRESS',
+  'ON_HOLD',
+  'OPEN',
+  'PARTIALLY_FULFILLED',
+  'PENDING_FULFILLMENT',
+  'REQUEST_DECLINED',
+  'RESTOCKED',
+  'SCHEDULED',
+  'UNFULFILLED',
+]);
+export type OrderFulfillmentStatus = z.infer<typeof OrderFulfillmentStatusSchema>;
+
+/** The most of an order note that leaves the server; a sheet shows far less. */
+export const ORDER_NOTE_MAX = 5000;
 export const PurchaseViewSchema = z.strictObject({
   version: z.literal('m8-purchase-v1'),
   purchaseId: z.string().uuid(),
@@ -81,8 +105,12 @@ export const PurchaseViewSchema = z.strictObject({
   currency: z.string().regex(/^[A-Z]{3}$/),
   exponent: z.number().int().min(0).max(3),
   originalTotalMinor: minor,
+  /** The orders list only: Shopify's total now, after order edits; absent when Shopify gave no answer. */
+  currentTotalMinor: minor.optional(),
   firstPaidAt: date.nullable(),
   financialStatus: z.string().max(80),
+  /** The orders list only; absent when Shopify gave no answer or a status this version doesn't know. */
+  fulfillmentStatus: OrderFulfillmentStatusSchema.optional(),
   cancelledAt: date.nullable(),
   exceptions: z.array(z.string().max(160)).max(128),
   canUploadArtwork: z.boolean().optional(),
@@ -140,6 +168,18 @@ export const PurchaseViewSchema = z.strictObject({
   priceDiffers: z.literal(true).optional(),
   /** The design was already deleted when the order was matched to it, so this order never had one. */
   recordedWithoutDesign: z.literal(true).optional(),
+  /**
+   * When staff last edited the order in Shopify; its quantities are then Shopify's current ones. null when it was edited
+   * but those could not be read: the quantities are then outdated and not to be shown.
+   */
+  orderEditedAt: date.nullable().optional(),
+  /** Shopify did not confirm what is left to make, so there is no production sheet. The order detail read only. */
+  quantitiesUnread: z.literal(true).optional(),
+  /**
+   * The customer's order note, read from Shopify for a production sheet and never stored; empty when there is none, null
+   * when it could not be read. Only in an answer to `note=1`: a page from before the note refuses an unknown field.
+   */
+  orderNote: z.string().max(ORDER_NOTE_MAX).nullable().optional(),
   /** Not matched to its design yet, but the next automatic read still can; it has no lines or designs until then. */
   beingMatched: z.literal(true).optional(),
   /** The shop's IANA time zone, on the order detail read only; times show in it (UTC when absent). */
@@ -159,7 +199,6 @@ export const PurchaseAttachmentSchema = z.strictObject({
   placementId: id,
   assetId: z.string().uuid(),
 });
-export const PurchaseLockSchema = z.strictObject({ expectedVersion: z.number().int().nonnegative() });
 export const PurchasePrivateUrlSchema = z.strictObject({
   url: z.url().refine((value) => value.startsWith('https://')),
   expiresAt: date,
@@ -167,7 +206,6 @@ export const PurchasePrivateUrlSchema = z.strictObject({
 });
 export type PurchaseView = z.infer<typeof PurchaseViewSchema>;
 export type PurchaseGroup = z.infer<typeof PurchaseGroupSchema>;
-export const PurchaseReconcileSchema = z.strictObject({});
 
 export const PurchaseOriginalDownloadSchema = PurchasePrivateUrlSchema.extend({
   sha256: z.string().regex(/^[a-f0-9]{64}$/),

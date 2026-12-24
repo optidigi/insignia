@@ -6,6 +6,7 @@ import AdminResourceName from '../components/AdminResourceName.js';
 import HomeActivity from '../components/HomeActivity.js';
 import HomeGettingStarted from '../components/HomeGettingStarted.js';
 import HomeSkeleton from '../components/HomePanelSkeleton.js';
+import PlanProductsMessage from '../plan/plan-products-message.tsx';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready.js';
 import { billingDate } from '../shared/billing-display.js';
@@ -21,12 +22,15 @@ import type {
   MerchantHomeModel,
 } from '../shared/merchant-home.js';
 import { storePreparingNoticeText, useStorePreparingUntil } from '../shared/store-preparing.js';
+import { useProductPicker } from '../shared/use-product-picker.ts';
 import '../styles/merchant-home.css';
 
 export interface MerchantHomeProps {
   model: MerchantHomeModel;
   onRetry?: (panel: HomePanel) => void | Promise<void>;
   onCreateProduct?: () => void | Promise<void>;
+  /** Opens the window for choosing which products the plan keeps for sale. */
+  onChooseProducts?: () => void;
   onDismissGuidance?: () => void;
   onRestoreGuidance?: () => void;
   onCompleteGuidanceStep?: (step: HomeGuidanceStepId, complete: boolean) => void;
@@ -277,9 +281,7 @@ function SetupGuide({ setup, compact = false }: { setup: HomeSetup; compact?: bo
 function OrderBadge({ status }: { status: NonNullable<HomeOrder['status']> }) {
   const { t } = useAdminLocale();
   return (
-    <s-badge tone={status === 'artwork-ready' ? 'success' : status === 'artwork-needed' ? 'caution' : 'auto'}>
-      {t(`home:orders.statuses.${status}`)}
-    </s-badge>
+    <s-badge tone={status === 'artwork-needed' ? 'caution' : 'auto'}>{t(`home:orders.statuses.${status}`)}</s-badge>
   );
 }
 
@@ -287,6 +289,7 @@ export default function MerchantHome({
   model,
   onRetry,
   onCreateProduct,
+  onChooseProducts,
   onDismissGuidance,
   onRestoreGuidance,
   onCompleteGuidanceStep,
@@ -299,6 +302,7 @@ export default function MerchantHome({
   const retrying = actions.retrying;
   const creatingProduct = actions.creation === 'pending';
   const createProductFailed = actions.creation === 'failed';
+  const { picker, configureProduct } = useProductPicker();
   const retryClaim = useRef<HomePanel | null>(null);
   const createClaim = useRef(false);
   const mounted = useRef(true);
@@ -463,6 +467,28 @@ export default function MerchantHome({
     </s-stack>
   );
 
+  /** Opens Shopify's product picker here; the Products page is the way without one. */
+  const configureProductAction = (align: 'start' | 'center' = 'center') => (
+    <s-stack gap="base" alignItems={align}>
+      {picker === 'unavailable' ? (
+        <s-button key="link" variant="primary" href="/admin/products">
+          {t('home:products.configure')}
+        </s-button>
+      ) : (
+        <s-button
+          key="picker"
+          variant="primary"
+          loading={picker === 'picking'}
+          disabled={picker === 'picking'}
+          onClick={() => void configureProduct()}
+        >
+          {t('home:products.configure')}
+        </s-button>
+      )}
+      {picker === 'failed' && <s-banner tone="warning">{t('products:errors.selectionFailed')}</s-banner>}
+    </s-stack>
+  );
+
   const products = (panel: HomeProductsPanel) => {
     if (panel.state === 'loading')
       return (
@@ -503,10 +529,10 @@ export default function MerchantHome({
             action={
               needsProduct ? (
                 createProductAction(panel)
+              ) : panel.canConfigure ? (
+                configureProductAction()
               ) : (
-                <s-button variant={panel.canConfigure ? 'primary' : 'auto'} href="/admin/products">
-                  {t(panel.canConfigure ? 'home:products.configure' : 'home:products.view')}
-                </s-button>
+                <s-button href="/admin/products">{t('home:products.view')}</s-button>
               )
             }
           >
@@ -775,18 +801,12 @@ export default function MerchantHome({
               action: t(model.products.canConfigure ? 'home:guidance.product.continue' : 'home:guidance.product.view'),
               href: model.products.canConfigure ? draft.href : '/admin/products',
             }
-          : {
-              action: t(model.products.canConfigure ? 'home:guidance.product.configure' : 'home:guidance.product.view'),
-            }
+          : model.products.canConfigure
+            ? { content: configureProductAction('start') }
+            : { action: t('home:guidance.product.view') }
       : undefined;
 
   const tasks = model.orders.state === 'ready' ? model.orders.tasks.slice(0, 3) : [];
-  const showConfigure =
-    model.products.state === 'ready' &&
-    model.products.canConfigure &&
-    !productSetupMissing &&
-    !knownNoOrders &&
-    tasks.length === 0;
   const canTestProduct =
     model.products.state === 'ready' &&
     model.products.hasPublishedProduct === true &&
@@ -795,16 +815,11 @@ export default function MerchantHome({
     );
   const emptyOrderAction =
     canTestProduct && !draft ? (
-      <s-button
-        variant={model.products.state === 'ready' && model.products.canConfigure ? 'primary' : 'auto'}
-        href="/admin/products"
-      >
-        {t(
-          model.products.state === 'ready' && model.products.canConfigure
-            ? 'home:products.configure'
-            : 'home:products.view',
-        )}
-      </s-button>
+      model.products.state === 'ready' && model.products.canConfigure ? (
+        configureProductAction()
+      ) : (
+        <s-button href="/admin/products">{t('home:products.view')}</s-button>
+      )
     ) : undefined;
   const orderPanel = (
     <section
@@ -839,6 +854,7 @@ export default function MerchantHome({
               }
         }
         testReady={canTestProduct}
+        urgentElsewhere={Boolean(model.themeOff)}
         preferredStep={preferredGuideStep}
         productStep={guideProductStep}
         toggleRef={guideToggle}
@@ -853,11 +869,6 @@ export default function MerchantHome({
           {t('home:guidance.dismissGuide')}
         </s-button>
       )}
-      {showConfigure && (
-        <s-button slot="primary-action" variant="primary" href="/admin/products">
-          {t('home:products.configure')}
-        </s-button>
-      )}
       <section
         ref={homeRegion}
         tabIndex={-1}
@@ -865,13 +876,30 @@ export default function MerchantHome({
         aria-label={t('home:sections.home')}
         data-home-state="ready"
       >
-        {model.notice && (
+        {model.themeOff && (
+          <s-banner tone="critical" heading={t('home:notice.themeOff.heading')} data-home-section="theme-off">
+            <s-stack gap="base">
+              <s-paragraph>{t('home:notice.themeOff.description')}</s-paragraph>
+              <s-stack direction="inline">
+                <s-button variant="primary" href={model.themeOff.href} target="_top">
+                  {t('home:notice.themeOff.action')}
+                </s-button>
+              </s-stack>
+            </s-stack>
+          </s-banner>
+        )}
+        {model.notice?.kind === 'plan-products' && (
+          <PlanProductsMessage view={model.notice.view} onChoose={() => onChooseProducts?.()} />
+        )}
+        {model.notice && model.notice.kind !== 'plan-products' && (
           <s-banner
             heading={
               model.notice.kind === 'plan-restriction'
                 ? t('home:notice.planRestriction.heading')
                 : model.notice.endsAt
-                  ? t('home:notice.planEnding.headingDate', { date: billingDate(model.notice.endsAt, formatLocale) })
+                  ? t('home:notice.planEnding.headingDate', {
+                      date: billingDate(model.notice.endsAt, formatLocale, model.notice.timeZone),
+                    })
                   : t('home:notice.planEnding.heading')
             }
             tone="warning"
@@ -958,6 +986,7 @@ export default function MerchantHome({
           </>
         )}
         {model.setup &&
+          !model.themeOff &&
           (!model.guidance || model.guidance.dismissed || model.guidance.completedSteps?.includes('storefront')) && (
             <SetupGuide setup={model.setup} compact={Boolean(model.guidance)} />
           )}

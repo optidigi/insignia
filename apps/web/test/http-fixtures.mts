@@ -173,6 +173,7 @@ export function buyerFixture(
     renew: deny,
     confirm: deny,
     cartState: deny,
+    cartItems: deny,
     ...overrides,
     guest: {
       resolve: deny,
@@ -198,9 +199,6 @@ export function purchaseHttpFixture(overrides: Partial<PurchaseServices>): Purch
     statistics: deny,
     get: deny,
     attach: deny,
-    lock: deny,
-    reconcile: deny,
-    reconciliationPending: deny,
     download: deny,
     preview: deny,
     ...overrides,

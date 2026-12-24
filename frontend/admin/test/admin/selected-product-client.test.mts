@@ -107,13 +107,8 @@ test('a lost save reply survives reload and retries the exact original draft, ve
   assert.equal(f.bodies[0], f.bodies[1]);
   assert.equal(reloaded.hasPending(), false);
 });
-test('new edits cannot replace an unresolved save and missing journal custody sends no mutation', async () => {
+test('missing journal custody sends no mutation', async () => {
   const f = fixture();
-  const client = createSelectedProductClient({ productId: product.id, ...f, newKey: () => key });
-  await client.load();
-  await assert.rejects(client.save(setup));
-  await assert.rejects(client.save({ ...setup, product: { ...setup.product, title: 'Changed after pending write' } }));
-  assert.equal(f.keys.length, 1);
   const broken = createSelectedProductClient({
     productId: product.id,
     request: f.request,
@@ -128,7 +123,7 @@ test('new edits cannot replace an unresolved save and missing journal custody se
   });
   await broken.load();
   await assert.rejects(broken.save(setup));
-  assert.equal(f.keys.length, 1);
+  assert.equal(f.keys.length, 0);
 });
 
 function configView(
@@ -754,7 +749,7 @@ test('a different oversized proposal cannot erase an earlier unknown save operat
       })),
     },
   };
-  await assert.rejects(client.save(large), /original pending/);
+  await assert.rejects(client.save(large), /exceeds the qualified save size/);
   assert.equal(f.storage.getItem(journalKey), original);
   assert.equal(f.keys.length, 1);
   await client.retry();
@@ -866,12 +861,13 @@ test('after a 422 the corrected save is a new request with its own key', async (
 
 test('a lost reply (503) keeps the write pending for Retry; a later 422 for that retry closes it once the fence is recorded', async () => {
   const f = fixture();
-  const server = scriptedSaves(['lose', 'reject'], 'ok');
+  const server = scriptedSaves(['lose', 'lose', 'reject'], 'ok');
   const client = createSelectedProductClient({
     productId: product.id,
     storage: f.storage,
     request: server.request,
     newKey: () => key,
+    wait: async () => undefined,
   });
   await client.load();
   await assert.rejects(client.save(setup), { status: 503 });
@@ -882,12 +878,13 @@ test('a lost reply (503) keeps the write pending for Retry; a later 422 for that
 
 test('a 422 for a retried write whose fence cannot be sent keeps the original identity in custody', async () => {
   const f = fixture();
-  const server = scriptedSaves(['lose', 'reject'], 'down');
+  const server = scriptedSaves(['lose', 'lose', 'reject'], 'down');
   const client = createSelectedProductClient({
     productId: product.id,
     storage: f.storage,
     request: server.request,
     newKey: () => key,
+    wait: async () => undefined,
   });
   await client.load();
   await assert.rejects(client.save(setup), { status: 503 });
@@ -1361,7 +1358,7 @@ for (const status of [401, 403] as const)
     assert.deepEqual(server.sent, []);
   });
 
-type Answer = 'ok' | 'permission' | 'network' | 'resend' | 403;
+type Answer = 'ok' | 'permission' | 'network' | 'busy' | 'resend' | 403;
 /** #713: a session whose writes answer from a script, per action; an unscripted write succeeds. */
 function scriptedSession(script: { create?: Answer[]; save?: Answer[]; publish?: Answer[] }, configured = true) {
   const sent: string[] = [];
@@ -1391,6 +1388,7 @@ function scriptedSession(script: { create?: Answer[]; save?: Answer[]; publish?:
       throw Object.assign(new Error('Edit permission required'), { status: 403, code: 'EDIT_PERMISSION_REQUIRED' });
     }
     if (answer === 403) throw Object.assign(new Error('Current setup authority required'), { status: 403 });
+    if (answer === 'busy') throw Object.assign(new Error('Busy'), { status: 409, code: 'BUSY' });
     if (answer === 'network') throw Object.assign(new TypeError('Failed to fetch'), { dispatched: true });
     if (body.action === 'create') {
       exists = true;
@@ -1421,7 +1419,7 @@ function scriptedSession(script: { create?: Answer[]; save?: Answer[]; publish?:
   };
 }
 const custodyKey = `insignia:selected-product-write:v1:${preferences.shop}:${product.id}`;
-function session(server: ReturnType<typeof scriptedSession>, storage = fixture().storage) {
+function session(server: { request(path: string, init?: RequestInit): Promise<unknown> }, storage = fixture().storage) {
   const events = { denied: 0, permission: [] as boolean[] };
   const client = createSelectedProductClient({
     productId: product.id,
@@ -1505,7 +1503,7 @@ test('#713: a permission refusal for a key already sent keeps its custody, for R
   assert.equal(first.client.hasPending(), true);
 
   // A Retry of a save whose reply was lost: the original may have committed.
-  const lost = scriptedSession({ save: ['network', 'permission'] });
+  const lost = scriptedSession({ save: ['network', 'network', 'permission'] });
   const second = session(lost);
   await second.client.load();
   await assert.rejects(second.client.save(setup), /Failed to fetch/);
@@ -1517,7 +1515,7 @@ test('#713: a permission refusal for a key already sent keeps its custody, for R
 });
 
 test('#713: a save with no answer keeps its custody, and a later session loss reduces it to a marker', async () => {
-  const server = scriptedSession({ save: ['network'] });
+  const server = scriptedSession({ save: ['network', 'network'] });
   const { client, events, storage } = session(server);
   await client.load();
   await assert.rejects(client.save(setup), /Failed to fetch/);
@@ -2376,4 +2374,548 @@ test('#1161: a publish that is running, being restored or held, or a read-only t
     await assert.rejects(f.client.continueStopped(), /No stopped publication/);
     assert.deepEqual(f.sent, []);
   }
+});
+
+test('a write that Shopify was too busy for leaves nothing pending, and the next one is a new request', async () => {
+  for (const [script, configured] of [
+    [{ save: ['busy'] }, true],
+    [{ create: ['busy'] }, false],
+    [{ save: ['busy'] }, false],
+    [{ publish: ['busy'] }, true],
+  ] satisfies [Parameters<typeof scriptedSession>[0], boolean][]) {
+    const server = scriptedSession(script, configured);
+    const { client, storage } = session(server);
+    await client.load();
+    await assert.rejects(client.publish(setup), { code: 'BUSY' });
+    assert.equal(storage.getItem(custodyKey), null);
+    assert.equal(server.sent.includes('POST reconcile'), false);
+    server.sent.length = 0;
+    // Not answered to the end here; it is sent, which is what the merchant's next click needs.
+    await client.save(setup);
+    assert.equal(server.sent.includes('PUT save'), true);
+    assert.equal(client.hasPending(), false);
+  }
+});
+test('BUSY for a key that may have had an effect keeps the write for Retry', async () => {
+  // Busy halfway through a publish, and busy again when a save whose answer was lost is sent again.
+  const halfway = session(scriptedSession({ publish: ['resend', 'busy'] }));
+  await halfway.client.load();
+  await assert.rejects(halfway.client.publish(setup), { code: 'BUSY' });
+  assert.equal(halfway.client.hasPendingPublication(), true);
+
+  const lost = session(scriptedSession({ save: ['network', 'network', 'busy'] }));
+  await lost.client.load();
+  await assert.rejects(lost.client.save(setup), /Failed to fetch/);
+  await assert.rejects(lost.client.retry(), { code: 'BUSY' });
+  assert.equal(lost.client.hasPending(), true);
+});
+test('a publish whose saved draft could not be read back while Shopify was busy stays for Retry', async () => {
+  const server = scriptedSession({});
+  let busy = false;
+  const { client } = session({
+    request: async (path, init) => {
+      if (busy && !init && path.endsWith('config'))
+        throw Object.assign(new Error('Busy'), { status: 409, code: 'BUSY' });
+      if (String(init?.body).includes('"reconcile"')) return { kind: 'resolved' };
+      const answer = await server.request(path, init);
+      busy = init?.method === 'PUT';
+      return answer;
+    },
+  });
+  await client.load();
+  await assert.rejects(client.publish(setup), { code: 'BUSY' });
+  assert.equal(client.hasPending(), true);
+});
+
+/**
+ * #1283: a server that does each request once per idempotency key and refuses a save of an older draft, like the real
+ * one. `lose` answers the next writes with nothing: the request never `arrived`, or only its answer was lost.
+ */
+function realServer(exists = true) {
+  let stored = exists ? { version: 1, draft: { ...draft, selectedSetup: setup } as typeof draft } : null;
+  const receipts = new Map<string, { status: number; body: object }>();
+  const outages: ({ arrives: boolean; status?: number } | null)[] = [];
+  const sent: string[] = [];
+  const waits: number[] = [];
+  let canEdit = true;
+  let publications = 0;
+  let whileWaiting = () => {};
+  let lostReads = 0;
+  let busyPublish = false;
+  let lostReconciles = 0;
+  const view = () => {
+    if (!stored) return { product, config: null };
+    const value = configView(String(stored.version), publications ? 'ACTIVE' : 'DRAFT');
+    value.config.draft = structuredClone(stored.draft) as typeof value.config.draft;
+    return value;
+  };
+  function answer(body: { action: string; draftVersion?: string; draft?: typeof draft; operationKey?: string }) {
+    if (body.action === 'create') {
+      if (stored) return { status: 409, body: { noEffect: true } };
+      stored = { version: 1, draft };
+      return {
+        status: 200,
+        body: { kind: 'created', configId: 'config-1', draftVersion: '1', installationGeneration: '1', draft },
+      };
+    }
+    if (body.action === 'save') {
+      if (!stored || String(stored.version) !== body.draftVersion) return { status: 409, body: { noEffect: true } };
+      stored = { version: stored.version + 1, draft: body.draft! };
+      return { status: 200, body: { kind: 'saved', draftVersion: String(stored.version) } };
+    }
+    publications++;
+    return { status: 200, body: { kind: 'accepted', state: 'ACTIVE', revisionId: 'new-revision' } };
+  }
+  const request = async (path: string, init?: RequestInit) => {
+    if (path.endsWith('preferences')) return { ...preferences, canEdit };
+    if (!init) {
+      if (lostReads-- > 0) throw new TypeError('Failed to fetch');
+      return view();
+    }
+    const body = JSON.parse(String(init.body));
+    const id = new Headers(init.headers).get('Idempotency-Key')!;
+    if (body.action === 'reconcile') {
+      sent.push('reconcile');
+      const operation = `${body.operationKey}:${body.stage}`;
+      if (!receipts.has(operation)) receipts.set(operation, { status: 409, body: { noEffect: true } });
+      if (lostReconciles-- > 0) throw new TypeError('Failed to fetch');
+      return { kind: 'resolved' };
+    }
+    sent.push(`${body.action} ${id.slice(0, 1)}`);
+    const outage = outages.shift();
+    if (outage && !outage.arrives) throw Object.assign(new TypeError('Failed to fetch'), { dispatched: true });
+    if (!canEdit)
+      throw Object.assign(new Error('Edit permission required'), { status: 403, code: 'EDIT_PERMISSION_REQUIRED' });
+    if (busyPublish && body.action === 'publish') throw Object.assign(new Error('Busy'), { status: 503, code: 'BUSY' });
+    if (!receipts.has(id)) receipts.set(id, answer(body));
+    const receipt = receipts.get(id)!;
+    if (outage)
+      throw outage.status
+        ? Object.assign(new Error('Unavailable'), { status: outage.status })
+        : Object.assign(new TypeError('Failed to fetch'), { dispatched: true });
+    if (receipt.status !== 200) throw Object.assign(new Error('Refused'), receipt.body, { status: receipt.status });
+    return body.action === 'save' ? { ...receipt.body, view: view() } : receipt.body;
+  };
+  const keys = ['1', '2', '3', '4'].map((digit) => key.replaceAll('1', digit));
+  return {
+    sent,
+    waits,
+    lose: (arrives: boolean, times = 2, status?: number) => {
+      for (let index = 0; index < times; index++) outages.push({ arrives, status });
+    },
+    /** The write after the ones lost so far is answered. */
+    answerNext: () => outages.push(null),
+    title: () => stored?.draft.selectedSetup?.product.title,
+    version: () => stored?.version,
+    publications: () => publications,
+    colleagueSaves: () => {
+      stored = { version: stored!.version + 1, draft: { ...draft, selectedSetup: titled('Colleague') } };
+    },
+    setCanEdit: (value: boolean) => {
+      canEdit = value;
+    },
+    client: (storage = fixture().storage) =>
+      createSelectedProductClient({
+        productId: product.id,
+        storage,
+        request,
+        newKey: () => keys.shift()!,
+        wait: async (ms) => {
+          waits.push(ms);
+          whileWaiting();
+        },
+      }),
+    busyPublish: () => {
+      busyPublish = true;
+    },
+    loseReads: (times: number) => {
+      lostReads = times;
+    },
+    /** The next reconciles arrive, but their answers are lost. */
+    loseReconciles: (times: number) => {
+      lostReconciles = times;
+    },
+    whileWaiting: (action: () => void) => {
+      whileWaiting = action;
+    },
+  };
+}
+const titled = (title: string) => ({ ...setup, product: { ...setup.product, title } });
+
+for (const arrives of [true, false]) {
+  const saveA = arrives ? 'a save that arrived' : 'a save that never arrived';
+  for (const status of arrives ? [undefined, 500, 503] : [undefined])
+    test(`#1283: ${saveA} (${status ?? 'no answer'}) is sent once more by itself and stored once`, async () => {
+      const server = realServer();
+      const client = server.client();
+      await client.load();
+      server.lose(arrives, 1, status);
+      const view = await client.save(titled('A'));
+      assert.deepEqual(server.sent, ['save 1', 'save 1']);
+      assert.deepEqual(server.waits, [2000]);
+      assert.equal(view.config?.draftVersion, '2');
+      assert.equal(server.version(), 2, 'one draft version added');
+      assert.equal(client.hasPending(), false);
+    });
+
+  test(`#1283: after ${saveA}, the next save settles it first and ends at the newer edits`, async () => {
+    const server = realServer();
+    const client = server.client();
+    await client.load();
+    server.lose(arrives);
+    await assert.rejects(client.save(titled('A')), /Failed to fetch/);
+    assert.equal(client.hasUnsettledSave(), true);
+    const settled: unknown[] = [];
+    await client.save(titled('B'), (view) => settled.push(view.config?.draftVersion));
+    assert.deepEqual(server.sent, ['save 1', 'save 1', 'save 1', 'save 2']);
+    assert.deepEqual(settled, ['2']);
+    assert.equal(server.title(), 'B');
+    assert.equal(server.version(), 3);
+    assert.equal(client.hasPending(), false);
+  });
+
+  test(`#1283: after ${saveA}, saving the original again stores the original`, async () => {
+    const server = realServer();
+    const client = server.client();
+    await client.load();
+    server.lose(arrives);
+    await assert.rejects(client.save(titled('A')));
+    await client.save(setup);
+    assert.equal(server.title(), setup.product.title);
+  });
+
+  test(`#1283: after ${saveA}, the same save again adds no second version`, async () => {
+    const server = realServer();
+    const client = server.client();
+    await client.load();
+    server.lose(arrives);
+    await assert.rejects(client.save(titled('A')));
+    await client.save(titled('A'));
+    assert.equal(server.version(), 2);
+  });
+
+  test(`#1283: after ${saveA}, a colleague's save is never overwritten`, async () => {
+    for (const write of ['save', 'publish'] as const)
+      for (const next of ['A', 'B']) {
+        const server = realServer();
+        const client = server.client();
+        await client.load();
+        server.lose(arrives);
+        await assert.rejects(client.save(titled('A')));
+        server.colleagueSaves();
+        await assert.rejects(client[write](titled(next)), { status: 409 }, `${write} ${next}`);
+        assert.equal(client.hasPending(), false);
+        await assert.rejects(client.save(titled(next)), 'a second click changes nothing either');
+        assert.equal(server.title(), 'Colleague');
+        assert.equal(server.publications(), 0);
+      }
+  });
+
+  test(`#1283: after ${saveA}, publishing settles it and publishes once`, async () => {
+    for (const next of ['A', 'B']) {
+      const server = realServer();
+      const client = server.client();
+      await client.load();
+      server.lose(arrives);
+      await assert.rejects(client.save(titled('A')));
+      server.sent.length = 0;
+      await client.publish(titled(next));
+      assert.deepEqual(server.sent, next === 'A' ? ['save 1', 'publish 1'] : ['save 1', 'save 2', 'publish 2']);
+      assert.equal(server.title(), next);
+      assert.equal(server.publications(), 1);
+    }
+  });
+
+  test(`#1283: after ${saveA} for a publish, saving never publishes`, async () => {
+    for (const next of ['A', 'B']) {
+      const server = realServer();
+      const client = server.client();
+      await client.load();
+      server.lose(arrives);
+      await assert.rejects(client.publish(titled('A')));
+      await client.save(titled(next));
+      assert.equal(server.title(), next);
+      assert.equal(server.publications(), 0);
+    }
+  });
+
+  test(`#1283: after ${saveA}, giving it up returns the stored draft, and it cannot arrive later`, async () => {
+    const server = realServer();
+    const client = server.client();
+    await client.load();
+    server.lose(arrives);
+    await assert.rejects(client.save(titled('A')));
+    const view = await client.abandonSave();
+    assert.equal(view.config?.draftVersion, arrives ? '2' : '1');
+    assert.equal(server.sent.at(-1), 'reconcile');
+    assert.equal(client.hasPending(), false);
+  });
+
+  test(`#1283: after ${saveA} and a Discard whose answer is lost, the next save is stored`, async () => {
+    for (const write of ['save', 'publish'] as const)
+      for (const next of ['A', 'B'])
+        for (const colleague of [false, true]) {
+          const server = realServer();
+          const client = server.client();
+          await client.load();
+          server.lose(arrives);
+          await assert.rejects(client.save(titled('A')));
+          server.loseReconciles(1);
+          await assert.rejects(client.abandonSave(), /Failed to fetch/);
+          assert.equal(client.hasUnsettledSave(), true);
+          if (colleague) {
+            server.colleagueSaves();
+            await assert.rejects(client[write](titled(next)), { status: 409 });
+          } else await client[write](titled(next));
+          assert.equal(server.title(), colleague ? 'Colleague' : next, `${write} ${next}`);
+          assert.equal(server.publications(), write === 'publish' && !colleague ? 1 : 0);
+          assert.equal(client.hasPending(), false);
+        }
+  });
+
+  test(`#1283: after ${saveA}, a Discard that can't read the stored draft can be repeated`, async () => {
+    const server = realServer();
+    const client = server.client();
+    await client.load();
+    server.lose(arrives);
+    await assert.rejects(client.save(titled('A')));
+    server.loseReads(1);
+    await assert.rejects(client.abandonSave(), /Failed to fetch/);
+    assert.equal(client.hasUnsettledSave(), true, 'the next Discard asks the server again');
+    const view = await client.abandonSave();
+    assert.equal(view.config?.draftVersion, arrives ? '2' : '1');
+    assert.equal(client.hasPending(), false);
+  });
+
+  test(`#1283: after ${saveA}, a Discard whose draft can't be shown can be repeated and hides no colleague`, async () => {
+    const server = realServer();
+    const client = server.client();
+    await client.load();
+    server.lose(arrives);
+    await assert.rejects(client.save(titled('A')));
+    server.colleagueSaves();
+    await assert.rejects(
+      client.abandonSave(() => Promise.reject(new Error('A photo did not load'))),
+      /A photo did not load/,
+    );
+    assert.equal(client.hasUnsettledSave(), true, 'the next Discard asks the server again');
+    await assert.rejects(client.save(titled('B')), { status: 409 });
+    assert.equal(server.title(), 'Colleague');
+  });
+
+  test(`#1283: after ${saveA}, a publish Shopify is too busy for leaves nothing pending`, async () => {
+    const server = realServer();
+    const client = server.client();
+    await client.load();
+    server.lose(arrives);
+    await assert.rejects(client.save(titled('A')));
+    server.busyPublish();
+    await assert.rejects(client.publish(titled('A')), { code: 'BUSY' });
+    assert.equal(server.title(), 'A');
+    assert.equal(client.hasPending(), false);
+  });
+
+  test(`#1283: after ${saveA}, another page finishes only that save, also one that was to be published`, async () => {
+    for (const write of ['save', 'publish'] as const) {
+      const server = realServer();
+      const { storage } = fixture();
+      const first = server.client(storage);
+      await first.load();
+      server.lose(arrives);
+      await assert.rejects(first[write](titled('A')));
+      const second = server.client(storage);
+      await second.load();
+      assert.equal(second.hasUnsettledSave(), false, 'its edits are not on this page');
+      assert.equal((await second.retry()).config?.draftVersion, '2');
+      assert.equal(server.title(), 'A');
+      assert.equal(second.hasPending(), false);
+      assert.equal(server.publications(), 0);
+    }
+  });
+
+  test(`#1283: a first save whose create ${arrives ? 'arrived' : 'never arrived'} makes one setup`, async () => {
+    const server = realServer(false);
+    const client = server.client();
+    await client.load();
+    server.lose(arrives);
+    await assert.rejects(client.save(titled('A')));
+    await client.save(titled('B'));
+    assert.deepEqual(server.sent, ['create 1', 'create 1', 'create 1', 'save 1', 'save 2']);
+    assert.equal(server.title(), 'B');
+    assert.equal(client.hasPending(), false);
+  });
+}
+
+test('#1283: a first save whose second step got no answer is continued, not created again', async () => {
+  for (const arrives of [true, false]) {
+    const server = realServer(false);
+    const client = server.client();
+    await client.load();
+    server.lose(true, 1);
+    server.answerNext();
+    server.lose(arrives);
+    await assert.rejects(client.save(titled('A')), /Failed to fetch/);
+    await client.save(titled('B'));
+    assert.deepEqual(server.sent, ['create 1', 'create 1', 'save 1', 'save 1', 'save 1', 'save 2']);
+    assert.equal(server.title(), 'B');
+  }
+});
+
+test('#1283: a colleague who saves between the two tries of a publish is not overwritten and replaces nothing here', async () => {
+  for (const arrives of [true, false]) {
+    const server = realServer();
+    const client = server.client();
+    await client.load();
+    server.lose(arrives, 1);
+    server.whileWaiting(server.colleagueSaves);
+    await assert.rejects(client.publish(titled('A')), { status: 409 });
+    assert.equal(server.title(), 'Colleague');
+    assert.equal(server.publications(), 0);
+    assert.equal(client.hasPending(), false);
+  }
+});
+
+test('#1283: a page open for longer than an hour still settles its own save', async () => {
+  let now = 0;
+  const { storage } = fixture();
+  const answers = ['network', 'network'] as ('network' | 'ok')[];
+  const server = scriptedSession({ save: answers });
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage,
+    request: server.request,
+    newKey: () => key,
+    now: () => now,
+    wait: async () => undefined,
+  });
+  await client.load();
+  await assert.rejects(client.save(setup));
+  now = 2 * 60 * 60 * 1000;
+  assert.equal(client.hasUnsettledSave(), true);
+  await client.save(setup);
+  assert.equal(client.hasPending(), false);
+});
+
+test('#1283: a publish without an answer is never sent again by itself', async () => {
+  for (const answer of ['network', 503] as const) {
+    let publishes = 0;
+    const server = scriptedSession({});
+    const { client } = session({
+      request: async (path, init) => {
+        if (!String(init?.body).includes('"publish"')) return server.request(path, init);
+        publishes++;
+        throw answer === 'network'
+          ? Object.assign(new TypeError('Failed to fetch'), { dispatched: true })
+          : Object.assign(new Error('Unavailable'), { status: 503 });
+      },
+    });
+    await client.load();
+    await assert.rejects(client.publish(setup));
+    assert.equal(publishes, 1);
+    assert.equal(client.hasPendingPublication(), true);
+    assert.equal(client.hasUnsettledSave(), false);
+    await assert.rejects(client.save(setup), /original pending publication/);
+  }
+});
+
+test('#1283: edit permission lost on the repeated send keeps the unsettled save', async () => {
+  const server = scriptedSession({ save: ['network', 'permission'] });
+  const { client, events } = session(server);
+  await client.load();
+  await assert.rejects(client.save(setup), /Edit permission required/);
+  assert.deepEqual(events.permission, [false]);
+  assert.equal(events.denied, 0);
+  assert.equal(client.hasUnsettledSave(), true);
+});
+
+test('#1331: a lost publish answer still settles after a saved method price gave the product a newer version', async () => {
+  for (const state of ['ACTIVE', 'ABANDONED_RESTORED'] as const) {
+    const f = fixture();
+    let sent = 0;
+    const request = async (path: string, init?: RequestInit) => {
+      if (path.endsWith('preferences')) return preferences;
+      if (!init) {
+        const view = configView(sent ? '3' : '1');
+        // The price version keeps the finished request's key; an undone request's key is gone.
+        if (sent)
+          Object.assign(view.config, {
+            publishedSetup: setup,
+            publication: {
+              ...view.config.publication,
+              state: 'ACTIVE',
+              revisionId: 'price-revision',
+              activeRevisionId: 'price-revision',
+              sourceDraftVersion: '3',
+              requestKey: state === 'ACTIVE' ? `${key}:publish` : null,
+            },
+          });
+        return view;
+      }
+      if (JSON.parse(String(init.body)).action === 'save')
+        return { kind: 'saved', draftVersion: '2', view: configView('2') };
+      if (!sent++) throw new Error('Reply lost after commit');
+      return { kind: 'accepted', state, revisionId: 'own-revision' };
+    };
+    const open = () =>
+      createSelectedProductClient({ productId: product.id, storage: f.storage, request, newKey: () => key });
+    const first = open();
+    await first.load();
+    await assert.rejects(first.publish(setup), /Reply lost/);
+    const reopened = open();
+    await reopened.load();
+    const view = reopened.hasPending() ? await reopened.retry() : reopened.view();
+    assert.equal(view?.config?.publication.state, state);
+    assert.equal(reopened.hasPending(), false, state);
+  }
+});
+
+test('#1284: only a later version of the same configuration, with nothing pending, can replace the held draft', async () => {
+  const f = fixture();
+  const server = scriptedSession({ save: ['network', 'network'] });
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    newKey: () => key,
+    wait: async () => undefined,
+    request: async (path, init) =>
+      init || path.endsWith('preferences') ? server.request(path, init) : configView('9'),
+  });
+  await client.load();
+  const other = (change: object) => {
+    const view = configView('10');
+    Object.assign(view.config, change);
+    return view;
+  };
+  for (const refused of [
+    configView('9'),
+    configView('8'),
+    other({ configId: 'another' }),
+    other({ installationGeneration: '7' }),
+    { ...configView('10'), config: null },
+  ])
+    assert.equal(client.adoptNewer(refused), false);
+  assert.equal(client.view()?.config?.draftVersion, '9');
+  assert.equal(client.adoptNewer(configView('10')), true, 'compared as numbers, not as text');
+  assert.equal(client.view()?.config?.draftVersion, '10');
+  await assert.rejects(client.save(setup));
+  assert.equal(client.hasUnsettledSave(), true);
+  assert.equal(client.adoptNewer(configView('11')), false, 'an unsettled save is never replaced');
+});
+
+test('#1369: the first version of a product nobody saved can replace the empty start', async () => {
+  const f = fixture();
+  const server = scriptedSession({});
+  const nothing = { ...configView('1'), config: null };
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    newKey: () => key,
+    wait: async () => undefined,
+    request: async (path, init) => (init || path.endsWith('preferences') ? server.request(path, init) : nothing),
+  });
+  assert.equal(client.adoptNewer(configView('1')), false, 'nothing was read yet');
+  await client.load();
+  assert.equal(client.adoptNewer(nothing), false);
+  assert.equal(client.adoptNewer(configView('1')), true);
+  assert.equal(client.view()?.config?.draftVersion, '1');
 });

@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { GeometryV1 } from '@insignia/visualizer/geometry';
 import { createArtworkUpload } from '../../web/src/islands/artwork-upload.ts';
-import type { DesiredGroup } from '../src/buyer.ts';
-import { createBuyerApi, replaceGroup } from '../src/buyer.ts';
+import { createBuyerApi } from '../src/buyer.ts';
 import { shirtConfig } from './buyer-configs.mts';
 import { jsonRecord, record, requestUrl, required } from './support.mts';
 
@@ -16,20 +15,6 @@ function tabStorage(values: Map<string, string>) {
   };
 }
 const SESSION_KEY = 'insignia-buyer-session:/apps/insignia';
-
-test('editing one group preserves siblings including same-product designs', () => {
-  const first: DesiredGroup = {
-    configRevisionId: 'r1',
-    revisionContentHash: 'a'.repeat(64),
-    productId: '1',
-    design: { placements: [], options: [] },
-    variants: [],
-  };
-  const sibling = { ...first, productId: '2' };
-  const otherDesign = { ...first, configRevisionId: 'other' };
-  const replacement = { ...first, variants: [{ variantId: '4', quantity: 3 }] };
-  assert.deepEqual(replaceGroup([first, sibling, otherDesign], replacement, 0), [replacement, sibling, otherDesign]);
-});
 
 test('verified-cart notification dispatches before returning without delaying navigation for its acknowledgement', async () => {
   let finish!: (value: Response) => void;
@@ -374,33 +359,6 @@ test('an expired or malformed stored session is removed and replaced', async () 
     await api.private('cart-state', {});
     assert.deepEqual(used, ['new.def']);
     assert.equal(jsonRecord(required(values.get(SESSION_KEY))).capability, 'new.def');
-  }
-});
-test('a cart set owned by another session is reported as such, other reviews are not', async () => {
-  const { earlierSessionCart } = await import('../src/buyer.ts');
-  for (const [details, earlier] of [
-    [{ reason: 'NOT_OWNED' }, 'valid'],
-    [{ reason: 'NOT_OWNED_EXPIRED' }, 'expired'],
-    [undefined, undefined],
-  ] as const) {
-    const api = createBuyerApi({
-      proxyBase: '/apps/insignia',
-      productId: '12',
-      fetchImpl: async (input) =>
-        requestUrl(input).includes('/sessions')
-          ? Response.json({
-              capability: 'abc.def',
-              sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-              expiresAt: new Date(Date.now() + 60000).toISOString(),
-            })
-          : Response.json(
-              { code: 'REVIEW_REQUIRED', message: 'Review', requestId: 'r', ...(details ? { details } : {}) },
-              { status: 409 },
-            ),
-    });
-    const error = await api.private('cart-state', {}).catch((error: unknown) => error);
-    assert.equal(record(error).status, 409);
-    assert.equal(earlierSessionCart(error), earlier);
   }
 });
 test('an exhausted session quota keeps its reason on the port error; other 429s carry none (#371)', async () => {

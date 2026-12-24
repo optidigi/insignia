@@ -67,6 +67,8 @@ export interface CartRequest {
   /** Separate from UI request identity; a connected adapter must preserve it on transport retries. */
   idempotencyKey: string;
   design: Design;
+  /** The configuration (`ProductConfig.id`) whose choices `design` names: the host may know a newer one already. */
+  configId?: string;
   artworks: readonly Artwork[];
   operation: 'added' | 'updated';
   signal: AbortSignal;
@@ -96,6 +98,8 @@ export interface DesignerPorts {
     upload(file: File, request: UploadRequest): Promise<Artwork>;
     apply?(artwork: Artwork, request: UploadRequest): Promise<Artwork>;
     renew?(artwork: Artwork, request: UploadRequest): Promise<Artwork>;
+    /** What this page shows may be behind: `apply` also runs for the artwork that a position already has. */
+    alwaysApply?: boolean;
   };
   /** Resolve only after the requested cart application has been verified by the adapter. */
   cart: { commit(request: CartRequest): Promise<CartReceipt> };
@@ -104,7 +108,7 @@ export interface DesignerPorts {
    * review and cart requests of this design use.
    */
   draft?: {
-    changed(design: Design): void;
+    changed(design: Design, configId?: string): void;
     /**
      * A design reported earlier is empty again, or back at its starting state (a cart line undone to the cart): what
      * was saved is no longer the buyer's design.
@@ -158,6 +162,8 @@ export function createDesignerRuntime(
   let refreshing = false;
   let preparedSignature: string | null = null;
   let preparedExpiresAt: string | undefined;
+  /** What Shopify refused to add: its offer is gone, its prices still are the ones the buyer saw. */
+  let refusedSignature: string | null = null;
   let uploadVersion = 0;
   let uploadController: AbortController | null = null;
   let commitController: AbortController | null = null;
@@ -228,7 +234,7 @@ export function createDesignerRuntime(
     )
       return;
     if (!attempt || attempt.signature !== signature) {
-      preparedSignature = null;
+      preparedSignature = refusedSignature = null;
       preparedExpiresAt = undefined;
       attempt = {
         signature,
@@ -258,6 +264,7 @@ export function createDesignerRuntime(
       requestId,
       idempotencyKey: attempt.idempotencyKey,
       design,
+      ...(state.rules.product ? { configId: state.rules.product.id } : {}),
       artworks: state.artworks.map((artwork) => ({ ...artwork })),
       operation: state.editing ? 'updated' : 'added',
       signal: controller.signal,
@@ -307,6 +314,7 @@ export function createDesignerRuntime(
           // A definite refusal: the port dropped the accepted set, so Review and Add prepare afresh.
           if (attempt) attempt.dispatched = false;
           preparedSignature = null;
+          refusedSignature = signature;
           fail(requestId, commitFailure(failure, false));
           return;
         }
@@ -348,7 +356,7 @@ export function createDesignerRuntime(
       const key = JSON.stringify(design);
       if (reported?.id === id && reported.key === key) return;
       reported = { id, key };
-      ports.draft.changed(design);
+      ports.draft.changed(design, state.rules.product?.id);
     },
     /** The buyer starts another design: it gets its own draft. */
     startNewDesign() {
@@ -370,6 +378,10 @@ export function createDesignerRuntime(
         preparedSignature === designerIntentKey(getState()) &&
         (attempt?.dispatched || !preparedExpiresAt || Date.parse(preparedExpiresAt) > Date.now())
       );
+    },
+    /** The prices of this design are known, although a next Add may have to ask for a new offer first. */
+    get priced(): boolean {
+      return this.prepared || refusedSignature === designerIntentKey(getState());
     },
     cancelUpload,
     cancelCommit,
@@ -443,6 +455,7 @@ export function createDesignerRuntime(
       if (!artwork || !ports.artwork.apply) return;
       if (
         !reload &&
+        !ports.artwork.alwaysApply &&
         getState().prints.find((print) => print.id === target)?.artworkId === artworkId &&
         artwork.url &&
         (!artwork.previewExpiresAt || Date.parse(artwork.previewExpiresAt) > Date.now())

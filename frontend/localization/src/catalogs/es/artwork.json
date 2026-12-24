@@ -7,7 +7,7 @@
     "previewRenewed": "Vista previa del diseño renovada.",
     "downloadPrepared": "Descarga privada preparada. Usa «Descargar original verificado».",
     "expired": "El diseño ha caducado. Vuelve a subirlo.",
-    "inspectionRejected": "El diseño no superó la revisión. Elige una imagen estática compatible.",
+    "inspectionRejected": "No podemos usar este archivo. Guárdalo como PNG e inténtalo de nuevo.",
     "processingTimeout": "Tu diseño todavía se está procesando. Vuelve a comprobarlo.",
     "uploadFailed": "No se pudo completar la subida del diseño. Vuelve a intentarlo.",
     "resumeFailed": "El diseño subido no está disponible. Vuelve a intentarlo más tarde.",

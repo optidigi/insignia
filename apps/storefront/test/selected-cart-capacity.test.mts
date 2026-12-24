@@ -13,7 +13,15 @@ const size = (id: string, value: string) => ({
   selectedOptions: [{ name: 'Size', value }],
   baseUnitMinor: '1000',
 });
-const source = { ...shirtConfig, variants: [size('101', 'S'), size('102', 'M')] };
+const source = {
+  ...shirtConfig,
+  variants: [
+    size('101', 'S'),
+    size('102', 'M'),
+    // The sizes the cart already holds; a size no longer sold would leave the cart instead of counting.
+    ...Array.from({ length: 31 }, (_, index) => size(String(900 + index), `Cart ${index}`)),
+  ],
+};
 /** A design already in the cart, as the server rebuilds it from the observed signed lines. */
 const retained = (entries: number, quantity = 1): DesiredGroup => ({
   productId: '111',

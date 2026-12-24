@@ -81,90 +81,97 @@ export async function fixture(
     .transaction()
     .execute((tx) => createTenantRepository(tx).createShop(tx, { shopId, shopDomain, shopifyShopId }));
   const repo = createConfigRepositoryInternal(db);
-  await repo.createConfig({
-    shopId,
-    configId,
-    externalProductId: productId,
-    draftSchemaVersion: 'm3-config-draft-v1',
-    draftValue: {},
-  });
-  const config = await core.configs.getConfig(shopId, configId);
-  assert.ok(config);
-  const revision = await core.transactions.run(async (tx) =>
-    core.configs.createValidatedRevision(tx, {
+  /** Publishes the synthetic product under this number; the first one is every test's. */
+  const publishProduct = async (productId: string, configId: string, revisionId: string, operationId: string) => {
+    await repo.createConfig({
       shopId,
       configId,
-      revisionId,
-      publishedValue: {
-        version: 'm2-published-config-v1',
+      externalProductId: productId,
+      draftSchemaVersion: 'm3-config-draft-v1',
+      draftValue: {},
+    });
+    const config = await core.configs.getConfig(shopId, configId);
+    assert.ok(config);
+    const revision = await core.transactions.run(async (tx) =>
+      core.configs.createValidatedRevision(tx, {
         shopId,
-        productId,
+        configId,
         revisionId,
-        shopCurrency: 'EUR',
-        methods: [{ id: 'print' }],
-        placements: [{ id: 'front', allowedMethodIds: ['print'], allowedStepIds: ['small'], logoLaterAllowed: true }],
-        productionOptions: [],
-        pricingRules: [
-          {
-            id: 'lean-unit',
-            scope: { kind: 'step', placementId: 'front', methodId: 'print', stepId: 'small' },
-            role: 'unit',
-            rate: {
-              kind: 'fixed',
-              amount: { shopDecimal: options.representativePricing ? '10.00' : '1.00', presentmentOverrides: [] },
-            },
-          },
-        ],
-      },
-      geometry: {
-        version: 'm5-geometry-v1',
-        value: {
-          version: 'm5-geometry-v1',
-          views: [
+        publishedValue: {
+          version: 'm2-published-config-v1',
+          shopId,
+          productId,
+          revisionId,
+          shopCurrency: 'EUR',
+          methods: [{ id: 'print' }],
+          placements: [{ id: 'front', allowedMethodIds: ['print'], allowedStepIds: ['small'], logoLaterAllowed: true }],
+          productionOptions: [],
+          pricingRules: [
             {
-              id: 'front',
-              ...(options.selectedBrowser ? { image: { revisionId: 'photo', width: 1000, height: 1000 } } : {}),
-              variantImages: [],
-              placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.3, height: 0.3 } }],
-            },
-          ],
-          steps: [
-            {
-              id: 'small',
-              widthFraction: 0.5,
-              heightFraction: 0.5,
-              ...(options.selectedBrowser ? { physicalMm: { width: 50, height: 50 } } : {}),
+              id: 'lean-unit',
+              scope: { kind: 'step', placementId: 'front', methodId: 'print', stepId: 'small' },
+              role: 'unit',
+              rate: {
+                kind: 'fixed',
+                amount: { shopDecimal: options.representativePricing ? '10.00' : '1.00', presentmentOverrides: [] },
+              },
             },
           ],
         },
-      },
-      presentation: {
-        version: 'm5-presentation-v1',
-        labels: { methods: { print: 'Print' }, placements: { front: 'Front' }, steps: { small: 'Small' } },
-      },
-      sourceDraftVersion: config.draftVersion,
-      sourceInstallationGeneration: '1',
-      mode: 'optional',
-      createdByRef: 'synthetic-buyer-fixture',
-    }),
-  );
-  await db.transaction().execute((tx) =>
-    createPublicationRepository(tx).request({
-      shopId,
-      configId,
-      operationId,
-      revisionId,
-      installationGeneration: '1',
-      expectedProjection: { synthetic: true },
-    }),
-  );
-  await db.transaction().execute((tx) => createPublicationRepository(tx).acknowledge(shopId, configId, operationId));
-  await db
-    .transaction()
-    .execute((tx) =>
-      createPublicationRepository(tx).observe({ shopId, configId, operationId, projection: { synthetic: true } }),
+        geometry: {
+          version: 'm5-geometry-v1',
+          value: {
+            version: 'm5-geometry-v1',
+            views: [
+              {
+                id: 'front',
+                ...(options.selectedBrowser ? { image: { revisionId: 'photo', width: 1000, height: 1000 } } : {}),
+                variantImages: [],
+                placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.3, height: 0.3 } }],
+              },
+            ],
+            steps: [
+              {
+                id: 'small',
+                widthFraction: 0.5,
+                heightFraction: 0.5,
+                ...(options.selectedBrowser ? { physicalMm: { width: 50, height: 50 } } : {}),
+              },
+            ],
+          },
+        },
+        presentation: {
+          version: 'm5-presentation-v1',
+          labels: { methods: { print: 'Print' }, placements: { front: 'Front' }, steps: { small: 'Small' } },
+        },
+        sourceDraftVersion: config.draftVersion,
+        sourceInstallationGeneration: '1',
+        mode: 'optional',
+        createdByRef: 'synthetic-buyer-fixture',
+      }),
     );
-  await db.transaction().execute((tx) => createPublicationRepository(tx).activate(shopId, configId, operationId));
+    await db.transaction().execute((tx) =>
+      createPublicationRepository(tx).request({
+        shopId,
+        configId,
+        operationId,
+        revisionId,
+        installationGeneration: '1',
+        expectedProjection: { synthetic: true },
+      }),
+    );
+    await db.transaction().execute((tx) => createPublicationRepository(tx).acknowledge(shopId, configId, operationId));
+    await db
+      .transaction()
+      .execute((tx) =>
+        createPublicationRepository(tx).observe({ shopId, configId, operationId, projection: { synthetic: true } }),
+      );
+    await db.transaction().execute((tx) => createPublicationRepository(tx).activate(shopId, configId, operationId));
+    return revision;
+  };
+  const revision = await publishProduct(productId, configId, revisionId, operationId);
+  /** Every product has one variant: `222`, and `333` of the one `secondProduct` publishes. */
+  const variantOf = (product: string) => (product === productId ? '222' : '333');
   const identity = await core.tenants.getActiveAuthorizationScope({ shopId, installationGeneration: '1' });
   assert.ok(identity);
   const keys = generateKeyPairSync('ed25519'),
@@ -262,7 +269,7 @@ export async function fixture(
       },
       catalog: {
         resolveStoreConversions: value.catalog.resolveStoreConversions,
-        resolveVariantContext: async ({ context }) => {
+        resolveVariantContext: async ({ context, productId }) => {
           if (catalogUnavailable) throw new Error('Synthetic catalog outage');
           const foreign = FOREIGN[context.country];
           return [
@@ -270,7 +277,7 @@ export async function fixture(
               shopId,
               installationGeneration: '1',
               productId,
-              variantId: '222',
+              variantId: variantOf(productId),
               productIdVerified: true,
               context,
               amount: foreign?.amount ?? amount,
@@ -300,10 +307,10 @@ export async function fixture(
         ? async (_scope, productId, selectedIds, context) =>
             options.narrowAvailability!(productId, selectedIds, context)
         : undefined,
-      catalog: async (_scope, _productId, context) => ({
+      catalog: async (_scope, productId, context) => ({
         variants: [
           {
-            id: '222',
+            id: variantOf(productId),
             label: 'Blue M',
             available: typeof available === 'function' ? await available() : available,
             ...(options.selectedBrowser
@@ -330,9 +337,10 @@ export async function fixture(
       }),
     });
   let services = createServices();
-  async function http(route: string, body: unknown, method = 'POST') {
+  async function http(path: string, body: unknown, method = 'POST') {
+    const [route = '', query = ''] = path.split('?');
     return handleBuyerRequest(
-      new Request(`https://app.test/apps/insignia/v1/${route}?shop=${shopDomain}&productId=${productId}`, {
+      new Request(`https://app.test/apps/insignia/v1/${route}?shop=${shopDomain}&productId=${productId}&${query}`, {
         method,
         headers: { 'Content-Type': 'application/json' },
         ...(method === 'GET' ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }),
@@ -444,6 +452,21 @@ export async function fixture(
     shopId,
     productId,
     shopDomain,
+    /** Publishes another product and returns its design, for a cart with both. */
+    secondProduct: async () => {
+      const second = { productId: String(BigInt(productId) + 1n), configId: randomUUID(), revisionId: randomUUID() };
+      const { contentHash } = await publishProduct(second.productId, second.configId, second.revisionId, randomUUID());
+      return {
+        configId: second.configId,
+        group: {
+          ...group,
+          productId: second.productId,
+          configRevisionId: second.revisionId,
+          revisionContentHash: contentHash,
+          variants: [{ variantId: '333', quantity: 1 }],
+        },
+      };
+    },
     amount: (value: string) => {
       amount = value;
     },

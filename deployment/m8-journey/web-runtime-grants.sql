@@ -124,6 +124,12 @@ END $$;
 -- Narrow customer artwork capability and delivery custody; planning is trigger-owned.
 GRANT SELECT, INSERT ON public.customer_artwork_grants,public.customer_artwork_submissions TO insignia_runtime;
 GRANT UPDATE(revoked_at) ON public.customer_artwork_grants TO insignia_runtime;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='public.customer_artwork_submissions'::regclass
+    AND attname='taken_at' AND NOT attisdropped) THEN
+    GRANT UPDATE(taken_at) ON public.customer_artwork_submissions TO insignia_runtime;
+  END IF;
+END $$;
 GRANT SELECT ON public.customer_artwork_notifications,public.customer_artwork_epoch TO insignia_runtime;
 GRANT UPDATE(state,attempts,claimed_at,settled_at,retry_at,provider_receipt,capability_hash) ON public.customer_artwork_notifications TO insignia_runtime;
 -- A publication waits while the worker removes a product's fields of an earlier installation.

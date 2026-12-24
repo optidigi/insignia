@@ -87,7 +87,7 @@ for (const engine of [chromium, firefox]) {
     );
     const state = await focusState(page);
     assert.equal(state.tag, 'a');
-    assert.equal(state.name, 'Skip to design controls');
+    assert.equal(state.name, 'Skip to customization controls');
     assert.equal(state.frameFocused, true);
     assert.equal(state.outline, true, 'the focused control shows a visible ring');
     await page.keyboard.press('Escape');
@@ -121,7 +121,7 @@ for (const engine of [chromium, firefox]) {
     // The keyboard still starts inside the Designer: the first Tab reaches the skip link, now visible.
     await page.keyboard.press('Tab');
     const next = await focusState(page);
-    assert.equal(next.name, 'Skip to design controls');
+    assert.equal(next.name, 'Skip to customization controls');
     assert.equal(next.outline, true);
     assert.ok((await skipTop()) > 0, 'the focused skip link is shown');
   });
@@ -154,7 +154,7 @@ for (const engine of [chromium, firefox]) {
       undefined,
       { timeout: 2000 },
     );
-    assert.equal((await focusState(page)).name, 'Skip to design controls');
+    assert.equal((await focusState(page)).name, 'Skip to customization controls');
   });
 
   for (const artwork of [false, true])
@@ -190,11 +190,28 @@ for (const engine of [chromium, firefox]) {
       assert.equal(`${state.tag}:${state.name}`, last);
     });
 
+  test(`${engine.name()}: Tab and Shift+Tab from the title of the artwork window stay in that window (#1298)`, async (t) => {
+    const page = await openProductPage(t, engine, {});
+    await openWithKeyboard(page);
+    const frame = page.frameLocator('dialog > iframe');
+    const focused = (name: string) =>
+      frame.getByRole('button', { name, exact: true }).and(frame.locator(':focus')).waitFor({ timeout: 2000 });
+    await frame.locator('#add-first-artwork').press('Enter');
+    await frame.locator('#dialog-title:focus').waitFor();
+    await page.keyboard.press('Shift+Tab');
+    await focused('browse files');
+    await frame.locator('#dialog-title').focus();
+    await page.keyboard.press('Tab');
+    await focused('Close dialog');
+  });
+
   test(`${engine.name()}: dialogs inside the Designer keep their own focus and trap Tab`, async (t) => {
     // The resume prompt (§8.2): Continue has focus, and the opening focus does not take it over.
     const resume = await openProductPage(t, engine, { resume: true });
     await openWithKeyboard(resume);
-    const prompt = resume.frameLocator('dialog > iframe').getByRole('heading', { name: 'Continue your design?' });
+    const prompt = resume
+      .frameLocator('dialog > iframe')
+      .getByRole('heading', { name: 'Continue your customization?' });
     await prompt.waitFor();
     await resume.waitForFunction(
       () =>
@@ -212,18 +229,18 @@ for (const engine of [chromium, firefox]) {
       );
     }
 
-    // An edited design: Escape asks "Close customization?" with focus on Keep editing (#350).
+    // An edited design: Escape asks "Close without adding to cart?" with focus on Keep customizing (#350).
     const page = await openProductPage(t, engine, { artwork: true });
     await openWithKeyboard(page);
     const frame = page.frameLocator('dialog > iframe');
     await page.keyboard.press('Escape');
-    await frame.getByRole('heading', { name: 'Close customization?', exact: true }).waitFor();
+    await frame.getByRole('heading', { name: 'Close without adding to cart?', exact: true }).waitFor();
     await page.waitForFunction(
       () =>
         document.querySelector<HTMLIFrameElement>('dialog > iframe')?.contentDocument?.activeElement?.tagName ===
         'BUTTON',
     );
-    assert.equal((await focusState(page)).name, 'Keep editing');
+    assert.equal((await focusState(page)).name, 'Keep customizing');
     for (let press = 0; press < 5; press++) {
       await page.keyboard.press('Tab');
       const state = await focusState(page);
@@ -234,14 +251,16 @@ for (const engine of [chromium, firefox]) {
       );
     }
     await page.keyboard.press('Escape');
-    await frame.getByRole('heading', { name: 'Close customization?', exact: true }).waitFor({ state: 'detached' });
+    await frame
+      .getByRole('heading', { name: 'Close without adding to cart?', exact: true })
+      .waitFor({ state: 'detached' });
     // The Designer restores focus on the next frame; wait for that state rather than a delay.
     await page.waitForFunction(() => {
       const inner = document.querySelector<HTMLIFrameElement>('dialog > iframe')?.contentDocument;
       return Boolean(inner?.activeElement && inner.activeElement !== inner.body);
     });
     const after = await focusState(page);
-    assert.equal(after.host === 'iframe' && after.inFrame, true, 'focus stays inside the Designer after Keep editing');
+    assert.equal(after.host === 'iframe' && after.inFrame, true, 'focus stays inside the Designer');
   });
 
   test(`${engine.name()}: advancing a step by keyboard moves focus to the new step's content (#502)`, async (t) => {
@@ -267,7 +286,7 @@ for (const engine of [chromium, firefox]) {
     );
     await page.keyboard.type('2');
     await frame
-      .getByRole('region', { name: 'Design controls' })
+      .getByRole('region', { name: 'Customization controls' })
       .getByRole('button', { name: 'Review', exact: true })
       .focus();
     await page.keyboard.press('Enter');

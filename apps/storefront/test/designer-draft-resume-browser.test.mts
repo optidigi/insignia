@@ -203,10 +203,6 @@ async function openDesigner(page: Page): Promise<FrameLocator> {
 /** Artwork later on the front, three items, Review: the eager quote saves the draft. */
 async function buildToReview(ui: FrameLocator, { quoted = true } = {}) {
   await ui.getByRole('button', { name: 'Add artwork', exact: true }).first().click();
-  const card = ui.locator('article.print-card').first();
-  const heading = card.locator('.print-card-heading');
-  if ((await heading.getAttribute('aria-expanded')) === 'false') await heading.click();
-  await card.locator('.artwork-choice').click();
   await ui.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
   await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
   await ui.locator('input[inputmode=numeric]:enabled').first().fill('3');
@@ -223,7 +219,7 @@ async function expectEventually(check: () => boolean | Promise<boolean>, message
 }
 
 const latestDraft = (page: Page) => page.evaluate((key) => localStorage.getItem(key), LATEST_KEY);
-const prompt = (ui: FrameLocator) => ui.getByRole('heading', { name: 'Continue your design?', exact: true });
+const prompt = (ui: FrameLocator) => ui.getByRole('heading', { name: 'Continue your customization?', exact: true });
 /** The opened Designer offers no draft: it is at its first step with no placement. */
 async function expectCleanStart(ui: FrameLocator, message: string) {
   await ui.getByRole('button', { name: 'Add artwork', exact: true }).first().waitFor();
@@ -276,7 +272,7 @@ for (const route of ['reload', 'navigation away and back', 'new tab'] as const)
       current = await leave(route === 'new tab' ? context.pages()[0]! : current);
       ui = await openDesigner(current);
       await prompt(ui).waitFor();
-      await ui.getByRole('button', { name: 'Start a new design', exact: true }).click();
+      await ui.getByRole('button', { name: 'Start a new customization', exact: true }).click();
       await expectCleanStart(ui, 'Start new opens a clean Designer');
       await expectEventually(async () => (await latestDraft(current)) === null, 'Start new discards the draft pointer');
       const later = await leave(current);
@@ -502,12 +498,66 @@ test('closing and reopening on the same page load restores the design without as
     const ui = await openDesigner(page);
     await buildToReview(ui);
     await ui.getByRole('button', { name: 'Close customizer', exact: true }).click();
-    await ui.getByRole('heading', { name: 'Close customization?', exact: true }).waitFor();
-    await ui.getByRole('button', { name: 'Close customization', exact: true }).click();
+    await ui.getByRole('heading', { name: 'Close without adding to cart?', exact: true }).waitFor();
+    await ui.getByRole('button', { name: 'Close', exact: true }).click();
     await page.locator('iframe:not([hidden])').waitFor({ state: 'detached' });
     const reopened = await openDesigner(page);
     await reopened.getByText('€90.00', { exact: true }).filter({ visible: true }).first().waitFor();
     assert.equal(await prompt(reopened).count(), 0);
+  });
+});
+
+test('work done just before Close survives leaving the page at once', async () => {
+  await withStorefront(async ({ openPage }) => {
+    const page = await openPage();
+    let ui = await openDesigner(page);
+    const closeAndReload = async () => {
+      await ui.getByRole('button', { name: 'Close customizer', exact: true }).click();
+      await ui.getByRole('button', { name: 'Close', exact: true }).click();
+      await page.locator('iframe:not([hidden])').waitFor({ state: 'detached' });
+      // Closing also takes one step back in the history; landing just after the reload starts, that step cancels it.
+      await page.waitForFunction(() => !history.state?.insigniaDesigner);
+      await page.reload();
+      ui = await openDesigner(page);
+      await prompt(ui).waitFor();
+      await ui.getByRole('button', { name: 'Continue', exact: true }).click();
+      await prompt(ui).waitFor({ state: 'detached' });
+    };
+    const quantity = () => ui.locator('input[inputmode=numeric]:enabled').first();
+    // A design never saved before.
+    await ui.getByRole('button', { name: 'Add artwork', exact: true }).first().click();
+    await ui.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
+    await closeAndReload();
+    assert.equal(await ui.locator('article.print-card').count(), 1);
+    // A change long before the next autosave is due.
+    await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+    await quantity().fill('5');
+    await closeAndReload();
+    await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+    assert.equal(await quantity().inputValue(), '5');
+  });
+});
+
+test('a new design without artwork closes without a question, and keeps its quantity on the same page', async () => {
+  await withStorefront(async ({ openPage }) => {
+    const page = await openPage();
+    let ui = await openDesigner(page);
+    const later = async () => {
+      await ui.getByRole('button', { name: 'Add artwork', exact: true }).first().click();
+      await ui.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
+      await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+    };
+    const quantity = () => ui.locator('input[inputmode=numeric]:enabled').first();
+    await later();
+    await quantity().fill('5');
+    await ui.getByRole('button', { name: 'Artwork', exact: true }).click();
+    await ui.getByRole('button', { name: /^Remove artwork/ }).click();
+    await ui.locator('article.print-card').waitFor({ state: 'detached' });
+    await ui.getByRole('button', { name: 'Close customizer', exact: true }).click();
+    await page.locator('iframe:not([hidden])').waitFor({ state: 'detached' });
+    ui = await openDesigner(page);
+    await later();
+    assert.equal(await quantity().inputValue(), '5');
   });
 });
 
@@ -610,7 +660,7 @@ test('a draft whose choices are no longer offered is discarded with a notice, an
     const ui = await openDesigner(page);
     const notice = ui
       .locator('.toast')
-      .filter({ hasText: "Your earlier design can't be restored because this product's options changed." });
+      .filter({ hasText: 'Your earlier customization can’t be restored because this product’s options changed.' });
     await notice.waitFor();
     await expectCleanStart(ui, 'no prompt for a draft that cannot be restored');
     assert.equal(await page.evaluate((key) => localStorage.getItem(key), LATEST_KEY), null, 'the draft is discarded');
@@ -659,10 +709,6 @@ test('artwork uploaded and placed before choosing quantities is offered again af
     const page = await openPage();
     const ui = await openDesigner(page);
     await ui.getByRole('button', { name: 'Add artwork', exact: true }).first().click();
-    const card = ui.locator('article.print-card').first();
-    const heading = card.locator('.print-card-heading');
-    if ((await heading.getAttribute('aria-expanded')) === 'false') await heading.click();
-    await card.locator('.artwork-choice').click();
     await ui
       .locator('input[type=file]')
       .setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: previewPhoto.body });
@@ -724,10 +770,6 @@ test('artwork removed after its autosave is not offered after a reload (#366)', 
     const page = await openPage();
     const ui = await openDesigner(page);
     await ui.getByRole('button', { name: 'Add artwork', exact: true }).first().click();
-    const card = ui.locator('article.print-card').first();
-    const heading = card.locator('.print-card-heading');
-    if ((await heading.getAttribute('aria-expanded')) === 'false') await heading.click();
-    await card.locator('.artwork-choice').click();
     await ui.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
     await expectEventually(
       async () => drafts.size === 1 && (await latestDraft(page)) !== null,

@@ -31,14 +31,7 @@ for (const engine of [chromium, firefox])
  const liveFrame=createDesignerFrame({config:${JSON.stringify(designerProduct)},wording:${JSON.stringify(wording)},locale:'de',...${JSON.stringify(placedLogo)},ports:{artwork:{upload:()=>new Promise(()=>{})},cart:{commit:()=>new Promise(()=>{})}},onClose(){}});
  opener.onclick=()=>liveFrame.open();
  </script></body></html>`;
-    // Cart repair without a current product configuration renders no Designer.
-    const repairHtml = `<!doctype html><html><body><p>Shopify product page</p><script type="module">
- ${imports}
- createDesignerFrame({locale:'de',repair:{cause:'unavailable',canRemoveAll:false},onRepair:async()=>undefined,onClose(){}});
- </script></body></html>`;
-    const { browser, origin } = await openShop(t, engine, (url) =>
-      url.pathname === '/products/repair' ? repairHtml : html,
-    );
+    const { browser, origin } = await openShop(t, engine, html);
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     const localeRequests: string[] = [];
     page.on('request', (request) => {
@@ -52,8 +45,6 @@ for (const engine of [chromium, firefox])
     const frame = iframe.contentFrame();
     const documentLanguage = () =>
       page.evaluate(() => document.querySelector('iframe')?.contentDocument?.documentElement.lang);
-    // axe's document-title rule runs inside the frame: its own document needs a translated <title>.
-    const documentTitle = () => page.evaluate(() => document.querySelector('iframe')?.contentDocument?.title);
     const expectTitle = async (language: string, title: string) => {
       await frame.locator(`.app[lang="${language}"]`).waitFor();
       // When a cached language activates, the matching merchant wording can arrive on the next render.
@@ -90,16 +81,16 @@ for (const engine of [chromium, firefox])
     await frame.locator('#customer-language').selectOption('it');
     await expectTitle('it', 'Personalizza il modello Shirt');
     const italian = await closeDialog();
-    // The help names the same thing as its title, not the artwork ("Grafica") step.
-    assert.match(italian.title, /personalizzazione/);
+    // The help names the whole customization, not the artwork ("Grafica") step.
+    assert.equal(italian.title, 'Chiudere senza aggiungere al carrello?');
     assert.match(italian.help, /personalizzazione/);
     assert.doesNotMatch(italian.help, /design/);
 
     await frame.locator('#customer-language').selectOption('es');
     await expectTitle('es', 'Personalizar Shirt');
     const spanish = await closeDialog();
-    assert.equal(spanish.title, '¿Cerrar la personalización?');
-    // "diseño" is the artwork in Spanish; the help names the whole customization like its title.
+    assert.equal(spanish.title, '¿Cerrar sin añadir al carrito?');
+    // "diseño" is the artwork in Spanish; the help names the whole customization.
     assert.match(spanish.help, /personalización/);
     assert.doesNotMatch(spanish.help, /diseño/);
 
@@ -109,7 +100,7 @@ for (const engine of [chromium, firefox])
     await expectTitle('it', 'Personalizza il modello Shirt');
 
     await frame.locator('.header-actions > button.icon-button').click();
-    await frame.getByRole('button', { name: 'Chiudi personalizzazione', exact: true }).click();
+    await frame.getByRole('button', { name: 'Chiudi', exact: true }).click();
     await page.locator('body > dialog').waitFor({ state: 'hidden' });
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'open');
     await page.locator('#open').click();
@@ -120,11 +111,4 @@ for (const engine of [chromium, firefox])
     assert.deepEqual(localeRequests.slice(openingRequests), ['it', 'es'], 'each selected locale is fetched once');
     assert.equal(await page.locator('html').getAttribute('lang'), 'en');
     assert.equal(await page.title(), 'Shopify product page');
-
-    // A repair-only frame has no Designer to mirror its language; the srcdoc carries a baseline.
-    await page.goto(`${origin}/products/repair`, { waitUntil: 'domcontentloaded' });
-    await frame.getByRole('heading', { name: 'Nicht verfügbar', exact: true }).waitFor();
-    assert.equal(await documentLanguage(), 'de', 'repair-only frame language');
-    assert.equal(await documentTitle(), 'Personalisierung', 'a frame without a product has a localized generic title');
-    assert.equal(await iframe.getAttribute('title'), 'Personalisierung');
   });

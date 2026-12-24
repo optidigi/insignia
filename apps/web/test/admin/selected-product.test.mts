@@ -580,6 +580,51 @@ test('a product can be published without measuring; an outdated or cleared measu
   assert.deepEqual(selectedPublicationProblems(selectedProductDraft(outdated, previous)), []);
 });
 
+test('saved sizes are the millimetres they always were, for any area and percentage', () => {
+  // The calculation as it was written here before the editor and the server shared one (#1362).
+  const before = (view: (typeof setup)['product']['views'][number], widthPercent: string, heightPercent: string) => {
+    const { imageWidth, imageHeight, a, b, distanceCm } = view.calibration!;
+    const pixelsPerCm = Math.hypot((b.x - a.x) * imageWidth, (b.y - a.y) * imageHeight) / distanceCm;
+    const { rect } = view.placements[0]!;
+    const widthCm = (rect.width * imageWidth) / pixelsPerCm;
+    const heightCm = (rect.height * imageHeight) / pixelsPerCm;
+    return {
+      width: Math.round(widthCm * 10 * (Number(widthPercent) / 100) * 1000) / 1000,
+      height: Math.round(heightCm * 10 * (Number(heightPercent) / 100) * 1000) / 1000,
+    };
+  };
+  let seed = 1362;
+  const random = (from: number, to: number) => {
+    seed = (seed * 48271) % 2147483647;
+    return from + (seed / 2147483647) * (to - from);
+  };
+  const percent = () => String(Number(random(1, 100).toFixed(Math.floor(random(0, 4)))));
+  for (let round = 0; round < 1000; round++) {
+    const input = structuredClone(setup);
+    const view = input.product.views[0]!;
+    const image = { imageWidth: Math.round(random(300, 5000)), imageHeight: Math.round(random(300, 5000)) };
+    Object.assign(view, image);
+    Object.assign(input.product.images[0]!, { width: image.imageWidth, height: image.imageHeight });
+    Object.assign(view.calibration!, image, {
+      a: { x: random(0, 0.4), y: random(0, 1) },
+      b: { x: random(0.5, 1), y: random(0, 1) },
+      distanceCm: Number(random(2, 300).toFixed(1)),
+    });
+    const placement = view.placements[0]!;
+    placement.rect = { centerX: 0.5, centerY: 0.5, width: random(0.05, 0.9), height: random(0.05, 0.9) };
+    const own = { widthPercent: percent(), heightPercent: percent() };
+    const shared = percent();
+    placement.sizes = [
+      { id: 'small', name: 'Small', widthPercent: shared, prices: {} },
+      { id: 'large', name: 'Large', ...own, prices: {} },
+    ];
+    assert.deepEqual(
+      (selectedProductDraft(input, previous).geometry as GeometryV1).steps.map((step) => step.physicalMm),
+      [before(view, shared, shared), before(view, own.widthPercent, own.heightPercent)],
+    );
+  }
+});
+
 test('variant artwork movement scales with its aligned placement while retaining permitted production area', () => {
   const value = groupedSetup();
   value.product.views[0]!.placements[0]!.customPlacementAllowed = true;

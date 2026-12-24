@@ -39,8 +39,8 @@ test('private artwork uses the Polaris drop zone and keeps verified upload actio
   let uploads = 0;
   let downloads = 0;
   let current = view();
-  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: current }));
-  await page.route(`**/api/purchases/v1/${id}/artwork`, (r) => {
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => r.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}/artwork{,?*}`, (r) => {
     assert.deepEqual(r.request().postDataJSON(), {
       expectedVersion: 0,
       groupIndex: 0,

@@ -10,18 +10,24 @@ import { createProductModel } from './model';
 import { resolveOptionPresentation } from './option-presentation';
 import { printSizeLabel } from './position-geometry';
 import { blurryPlacements, printQualityNotes } from './print-quality';
+import { PrintQualityNote } from './print-quality-note';
 import { type DesignerQuoteReview, reviewMoney } from './quote-review';
 
 interface ReviewPanelProps {
   quoteStatus?: 'loading' | 'unavailable';
   productionChoices?: Record<string, string>;
   quoteReview?: DesignerQuoteReview;
+  /** The items to price each print for; absent when those prices don't add up to the quote. */
+  printQuantity?: number;
   onSelectQuoteGroup?: (id: string) => void;
   config: ProductConfig;
   prints: Print[];
   artworks: Artwork[];
   quantities: Quantities;
   colorRows: string[];
+  /** The colour in the picture. */
+  color: string;
+  onSelectColor: (color: string) => void;
   onEditArtwork: (id: string) => void;
   onEditQuantities: () => void;
 }
@@ -33,17 +39,22 @@ export function ReviewPanel({
   artworks,
   quantities,
   colorRows,
+  color,
+  onSelectColor,
   onEditArtwork,
   onEditQuantities,
   quoteReview,
   quoteStatus,
+  printQuantity,
   onSelectQuoteGroup,
 }: ReviewPanelProps) {
   const { t, formatLocale, moneyLocale } = useLocale();
   const optionPresentation = resolveOptionPresentation(config.optionPresentation);
   const { rowOption } = optionPresentation;
-  const { positionFor, methodFor, printPrice, unitPrice, money, basePriceRange, moneyRange, isCombinationAvailable } =
-    createProductModel(config, moneyLocale);
+  const { positionFor, methodFor, printPrice, unitPrice, money, basePriceRange, moneyRange } = createProductModel(
+    config,
+    moneyLocale,
+  );
   function displayPrintSizeLabel(position: ProductConfig['positions'][number], sizeIndex: number): string {
     return printSizeLabel(position, sizeIndex, (dimension) =>
       t('customer:positioning.centimeters', { dimension: String(dimension) }),
@@ -64,7 +75,7 @@ export function ReviewPanel({
     }))
     .filter((row) => row.color && row.sizes.length);
   const firstPrint = prints[0];
-  const blurry = blurryPlacements(prints, artworks, positionFor, isCombinationAvailable);
+  const blurry = blurryPlacements(prints, artworks, positionFor);
   return (
     <>
       <div className="section-heading">
@@ -107,6 +118,7 @@ export function ReviewPanel({
           {prints.map((print) => {
             const position = positionFor(print.id);
             const artwork = artworks.find((art) => art.id === print.artworkId);
+            const price = printQuantity === undefined ? undefined : printPrice(print);
             return (
               <ReviewArtwork
                 key={print.id}
@@ -115,6 +127,14 @@ export function ReviewPanel({
                 methodLabel={methodFor(print.method).label}
                 sizeLabel={displayPrintSizeLabel(position, print.size)}
                 artwork={artwork}
+                {...(price !== undefined &&
+                  printQuantity !== undefined && {
+                    price: price ? money(price * printQuantity) : t('customer:chrome.included'),
+                    ...(price &&
+                      printQuantity > 1 && {
+                        calculation: `${itemCount(printQuantity, formatLocale).formattedCount} × ${money(price)}`,
+                      }),
+                  })}
                 customPosition={Boolean(
                   print.position &&
                     (Math.abs(print.position.x - position.x) > 0.01 || Math.abs(print.position.y - position.y) > 0.01),
@@ -124,11 +144,7 @@ export function ReviewPanel({
             );
           })}
         </div>
-        {printQualityNotes(blurry, { t, formatLocale }).map((note) => (
-          <p className="print-quality-note" key={note}>
-            {note}
-          </p>
-        ))}
+        <PrintQualityNote notes={printQualityNotes(blurry, { t, formatLocale })} />
       </section>
       <section className="review-section" aria-labelledby="review-items-title">
         <div className="section-label">
@@ -145,26 +161,47 @@ export function ReviewPanel({
         <ul className="review-items" aria-label={t('customer:review.items')}>
           {rows.map((row) => {
             if (!row.color) return null;
+            const { id } = row.color;
             const count = row.sizes.reduce((sum, size) => sum + size.quantity, 0);
+            const name = (
+              <>
+                {rowOption.display === 'swatch' && row.color.hex && (
+                  <span className="mini-swatch" style={{ background: row.color.hex }} aria-hidden="true" />
+                )}
+                <span>
+                  {row.color.nameSource === 'default-variant'
+                    ? config.productName
+                    : row.color.nameSource === 'generic-selection'
+                      ? (config.optionPresentation?.columnOption.label ?? t('customer:options.selectionFallback'))
+                      : row.color.name}
+                </span>
+              </>
+            );
+            const countLabel = (
+              <span className="review-option-count">
+                {t('customer:review.itemCount', itemCount(count, formatLocale))}
+              </span>
+            );
             return (
-              <li key={row.color.id}>
-                <div className="review-option-heading">
-                  <h4 className="review-option-name">
-                    {rowOption.display === 'swatch' && row.color.hex && (
-                      <span className="mini-swatch" style={{ background: row.color.hex }} aria-hidden="true" />
-                    )}
-                    <span>
-                      {row.color.nameSource === 'default-variant'
-                        ? config.productName
-                        : row.color.nameSource === 'generic-selection'
-                          ? (config.optionPresentation?.columnOption.label ?? t('customer:options.selectionFallback'))
-                          : row.color.name}
-                    </span>
+              <li key={id}>
+                {rows.length > 1 ? (
+                  <h4>
+                    <button
+                      type="button"
+                      className="review-option-heading review-option-button"
+                      aria-pressed={color === id}
+                      onClick={() => onSelectColor(id)}
+                    >
+                      <span className="review-option-name">{name}</span>
+                      {countLabel}
+                    </button>
                   </h4>
-                  <span className="review-option-count">
-                    {t('customer:review.itemCount', itemCount(count, formatLocale))}
-                  </span>
-                </div>
+                ) : (
+                  <div className="review-option-heading">
+                    <h4 className="review-option-name">{name}</h4>
+                    {countLabel}
+                  </div>
+                )}
                 {row.color.nameSource !== 'default-variant' && (
                   <dl className={`review-size-list${rowOption.display === 'named-choice' ? ' named-choice-list' : ''}`}>
                     {row.sizes.map((size) => (
@@ -172,7 +209,7 @@ export function ReviewPanel({
                         <dt>{size.label}</dt>
                         <dd>
                           <span aria-hidden="true">× </span>
-                          {size.quantity}
+                          {itemCount(size.quantity, formatLocale).formattedCount}
                         </dd>
                       </div>
                     ))}
@@ -283,6 +320,9 @@ interface ReviewArtworkProps {
   positionName: string;
   methodLabel: string;
   sizeLabel: string;
+  price?: string;
+  /** How the price is made up, such as "25 × €5.00". */
+  calculation?: string;
   artwork: Artwork | undefined;
   customPosition: boolean;
   onEdit: (id: string) => void;
@@ -292,6 +332,8 @@ function ReviewArtwork({
   positionName,
   methodLabel,
   sizeLabel,
+  price,
+  calculation,
   artwork,
   customPosition,
   onEdit,
@@ -299,6 +341,17 @@ function ReviewArtwork({
   const { t } = useLocale();
   const artworkName = useArtworkName();
   const [truncated, setTruncated] = useState(false);
+  const method = (
+    <span>
+      {customPosition
+        ? t('customer:review.methodSizeCustom', {
+            methodLabel,
+            sizeLabel,
+            customPosition: t('customer:review.customPosition'),
+          })
+        : t('customer:review.methodSize', { methodLabel, sizeLabel })}
+    </span>
+  );
   return (
     <article className="review-artwork">
       <button type="button" className="review-edit" onClick={() => onEdit(positionId)}>
@@ -306,18 +359,23 @@ function ReviewArtwork({
           {artwork ? <img src={artwork.url} alt="" width={36} height={36} /> : <IconCloudUpload size={20} />}
         </span>
         <span className="review-artwork-info">
-          <span className="review-artwork-head">
-            <strong>{positionName}</strong>
-            <span>
-              {customPosition
-                ? t('customer:review.methodSizeCustom', {
-                    methodLabel,
-                    sizeLabel,
-                    customPosition: t('customer:review.customPosition'),
-                  })
-                : t('customer:review.methodSize', { methodLabel, sizeLabel })}
+          {price ? (
+            <>
+              <span className="review-artwork-head review-artwork-cost">
+                <strong>{positionName}</strong>
+                <bdi>{price}</bdi>
+              </span>
+              <span className="review-artwork-head review-artwork-cost">
+                {method}
+                {calculation && <bdi>{calculation}</bdi>}
+              </span>
+            </>
+          ) : (
+            <span className="review-artwork-head">
+              <strong>{positionName}</strong>
+              {method}
             </span>
-          </span>
+          )}
           <span className="review-artwork-filename">
             {artwork ? (
               <FileName name={artwork.name} onTruncationChange={setTruncated} />

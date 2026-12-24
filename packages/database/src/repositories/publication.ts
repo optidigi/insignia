@@ -6,6 +6,14 @@ import { canonicalJson, sha256CanonicalJson } from '../hash/canonical.js';
  * stopped (its request prepares within seconds); it lapses as abandoned (spec §6.2). */
 export const UNPREPARED_PUBLICATION_LAPSE = '10 minutes';
 
+/** Whether product config `c` was ever published, or may have been: any publication of any installation counts, except
+ * one abandoned before a product field was written. Without one, Insignia never wrote that product's fields. */
+export const PUBLICATION_RECORDED = sql<boolean>`EXISTS (SELECT 1 FROM publication_operations recorded
+  LEFT JOIN m5_activation_state ended USING (shop_id, config_id, operation_id)
+  WHERE recorded.shop_id=c.shop_id AND recorded.config_id=c.config_id
+    AND NOT (recorded.status='failed' AND recorded.availability_resolved_at IS NOT NULL
+      AND ended.kind IS NOT DISTINCT FROM 'ABANDON_RESTORED'))`;
+
 export interface PublicationOperation {
   shopId: string;
   configId: string;

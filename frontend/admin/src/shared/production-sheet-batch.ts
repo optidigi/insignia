@@ -8,7 +8,8 @@ import {
   productionOrderMessage,
   productionOrderName,
   productionOrderReference,
-  productionSheetIdentity,
+  productionSheetChanged,
+  productionSheetOrderPath,
 } from './production-sheet';
 import { type ProductionSheetResult, productionSheetPdf, renderProductionSheet } from './production-sheet-render';
 
@@ -38,9 +39,7 @@ function authorizationFailure(error: unknown): boolean {
 }
 
 async function currentPurchase(purchaseId: string, signal: AbortSignal): Promise<PurchaseView> {
-  const purchase = PurchaseViewSchema.parse(
-    await authenticatedJson(`/api/purchases/v1/${encodeURIComponent(purchaseId)}`, { signal }),
-  );
+  const purchase = PurchaseViewSchema.parse(await authenticatedJson(productionSheetOrderPath(purchaseId), { signal }));
   if (purchase.purchaseId !== purchaseId)
     throw new ProductionSheetError(
       'returnedOrderUnverified',
@@ -95,7 +94,7 @@ export async function prepareProductionBatch(
           localization,
         );
         signal.throwIfAborted();
-        const size = sheet.pages.reduce((sum, page) => sum + page.png.byteLength, 0);
+        const size = sheet.pages.reduce((sum, page) => sum + page.png.size, 0);
         if (pages + sheet.pages.length > 200 || bytes + size > 64 * 1024 * 1024)
           throw new ProductionSheetError('orderExceedsBatch', adminMessage('exports:batch.errors.orderExceedsBatch'));
         pages += sheet.pages.length;
@@ -130,10 +129,7 @@ export async function prepareProductionBatch(
       ...entries.flatMap((entry) => (entry.status === 'ready' ? [entry.sheet.expiresAt] : [])),
     );
     if (Date.now() >= expiresAt)
-      throw new ProductionSheetError(
-        'batchExpiredDuringPreparation',
-        adminMessage('exports:batch.errors.batchExpiredDuringPreparation'),
-      );
+      throw new ProductionSheetError('artworkExpired', adminMessage('exports:batch.errors.artworkExpired'));
     const count = formatExactCount(
       BigInt(entries.filter((entry) => entry.status === 'ready').length),
       localization.formatLocale,
@@ -162,7 +158,7 @@ export async function productionBatchPdf(
     if (Date.now() >= batch.expiresAt)
       throw new ProductionSheetError('artworkExpired', adminMessage('exports:batch.errors.artworkExpired'));
     const purchase = await currentPurchase(entry.purchaseId, signal);
-    if (productionSheetIdentity(purchase) !== productionSheetIdentity(entry.purchase)) {
+    if (productionSheetChanged(entry.purchase, purchase)) {
       const reference = productionOrderReference(entry.purchase);
       if (reference.kind === 'generated')
         throw new ProductionSheetError(

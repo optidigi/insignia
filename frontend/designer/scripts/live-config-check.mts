@@ -221,6 +221,30 @@ test('the open design keeps the quote’s own amounts beside the whole cart, unl
   assert.equal(quote.openDesignReview(review, 1), review);
 });
 
+test('each print shows its price only when the prices make up exactly the amount of the quote', () => {
+  const priced = (quantity: number, prints: number[], charged: number, quoted = quantity) =>
+    quote.pricedQuantity(
+      {
+        currency: 'EUR',
+        exponent: 2,
+        totalMinor: String(1000 * quoted + charged),
+        customizedQuantity: quoted,
+        groups: [{ id: 'open', quantity: quoted, baseTotalMinor: String(1000 * quoted) }],
+      },
+      quantity,
+      prints,
+    );
+  assert.equal(priced(1, [500], 500), 1);
+  assert.equal(priced(25, [500, 0, 1250, 99, 700, 1], 25 * 2550), 25);
+  assert.equal(priced(2, [0], 0), 2);
+  assert.equal(priced(25, [500, 700], 25 * 1200 + 1), undefined);
+  assert.equal(priced(25, [500, 700], 25 * 1200 - 1), undefined);
+  // The same design already in the cart: one amount for more items, also when the prints are free.
+  assert.equal(priced(2, [500], 5 * 500, 5), undefined);
+  assert.equal(priced(2, [0], 0, 5), undefined);
+  assert.equal(quote.pricedQuantity(undefined, 1, [0]), undefined);
+});
+
 test('merchant variant photo groups choose real row axes, captured photos and aligned placement geometry', () => {
   const source = fixture();
   assert(source.selectedSetup);

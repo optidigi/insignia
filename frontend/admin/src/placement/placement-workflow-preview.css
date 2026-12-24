@@ -183,9 +183,11 @@
   padding: 4px;
   min-height: 30px;
 }
+/* One line: photo or colour, name, number or size, and the mark's own place at the end. */
 .placement-workflow .placement-view,
 .placement-workflow .placement-row {
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) minmax(44px, auto);
 }
 .placement-workflow .placement-view {
   min-width: 0;
@@ -198,35 +200,36 @@
   background: white;
   border-radius: 3px;
   object-fit: contain;
-  flex: 0 0 auto;
 }
 .placement-workflow
   :where(.placement-view-heading:hover, .placement-view-heading:has(> .placement-drag-handle:focus-visible))
   > .placement-view
-  img {
+  > :is(img, s-icon) {
   opacity: 0;
 }
-.placement-workflow .placement-view > span:not(.placement-count, .placement-outline-issue),
-.placement-workflow .placement-row > span:not(.placement-outline-issue) {
+.placement-workflow .placement-view > span:not(.placement-count),
+.placement-workflow .placement-row > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .placement-workflow .placement-count {
-  flex: 0 0 auto;
-  max-inline-size: 100%;
-  margin-inline-start: auto;
-  padding-inline: 4px;
-  color: #616161;
-  font-size: 12px;
-  font-weight: 400;
-  white-space: normal;
-  overflow-wrap: normal;
+  position: relative;
+  justify-self: end;
+  padding-inline-end: 6px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
-.placement-workflow .placement-view > span:not(.placement-count, .placement-outline-issue) {
-  flex: 1 1 auto;
-  min-inline-size: min(4rem, 45%);
+/* The row's buttons take the place of the number, as they do for a size. */
+.placement-workflow .placement-view-heading:is(:hover, :focus-within) .placement-count {
+  opacity: 0;
+}
+/* A keyboard has no hover, so its focus shows the full name in the row. */
+.placement-workflow .placement-view:focus-visible > span:not(.placement-count),
+.placement-workflow .placement-row:focus-visible > .placement-row-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .placement-workflow .placement-row:hover,
 .placement-workflow .placement-add:hover {
@@ -238,8 +241,9 @@
   background: var(--placement-selected);
   color: white;
 }
+/* Shopify's text sets its own colour, as its icons do. */
 .placement-workflow .is-selected .placement-count {
-  color: inherit;
+  filter: brightness(0) invert(1);
 }
 .placement-workflow .is-selected s-icon {
   color: white;
@@ -253,23 +257,21 @@
 .placement-workflow .placement-add s-icon {
   flex: 0 0 20px;
 }
-/* The line under a name: the next step in plain grey, and amber with an icon for something that no longer works. */
-.placement-workflow .placement-outline-issue {
+/* The last 24 px of a row belong to its mark, also without a problem, so nothing moves when one comes or goes. */
+.placement-workflow .placement-outline-mark {
+  position: absolute;
+  inset-inline-end: 2px;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+}
+.placement-workflow .placement-outline-mark-icon {
   display: flex;
   align-items: center;
-  gap: 4px;
-  flex: 0 0 100%;
-  padding-inline-start: 24px;
-  color: #616161;
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 16px;
-}
-.placement-workflow .placement-outline-issue.is-broken {
-  color: #8a6116;
-}
-.placement-workflow .is-selected .placement-outline-issue {
-  color: inherit;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
 }
 .placement-workflow .placement-add {
   color: #005bd3;
@@ -282,8 +284,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 0;
-  flex: 1;
+  min-width: 72px;
+  flex: 1 1 0;
   font: inherit;
   font-weight: 600;
   text-align: start;
@@ -298,6 +300,24 @@
 }
 .placement-workflow .placement-object-name s-icon {
   flex: 0 0 20px;
+}
+/* The first problem in words, between the name and the menu. The name gives way. */
+.placement-workflow .placement-heading-problem {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-inline: -4px -8px;
+}
+.placement-workflow .placement-heading-problem s-icon {
+  flex: 0 0 20px;
+}
+.placement-workflow .placement-heading-problem > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .placement-workflow .placement-outline-footer {
   flex: 0 0 auto;
@@ -399,6 +419,19 @@
   background: white;
   overflow: hidden;
 }
+/* The measuring text has a row of its own; everything else in the canvas lies over the photo's area. */
+.placement-workflow .placement-canvas-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.placement-workflow .placement-canvas-area {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
 .placement-workflow .placement-canvas {
   background-color: #f1f2f4;
   background-image: radial-gradient(circle at 1px 1px, rgb(97 106 119 / 22%) 0.75px, transparent 1px);
@@ -435,6 +468,13 @@
   background: #fff;
   border-radius: 8px;
   text-align: center;
+}
+/* Where the photo would be, so nothing on the canvas covers it. */
+.placement-workflow .placement-canvas-status.is-problem {
+  inset-block: 50% auto;
+  width: fit-content;
+  margin: 0 auto;
+  translate: 0 -50%;
 }
 .placement-workflow .placement-canvas-status.is-ready {
   clip-path: inset(50%);
@@ -513,6 +553,13 @@
   grid-template-columns: minmax(0, 1fr) 108px 28px 28px;
   gap: 8px;
   align-items: center;
+}
+/* Keeps its height while a percentage is empty or wrong, so nothing jumps while typing. */
+.placement-workflow .placement-size-real {
+  grid-column: 2 / -1;
+  min-height: 20px;
+  margin-top: -4px;
+  white-space: nowrap;
 }
 .placement-workflow .placement-size-headings {
   display: grid;
@@ -1060,15 +1107,19 @@
   flex: none;
   min-height: 0;
 }
-.placement-workflow .placement-zoom-controls {
+.placement-workflow .placement-canvas-controls {
   position: absolute;
-  inset-inline-start: 50%;
+  inset-inline-end: 12px;
   inset-block-end: 12px;
-  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  max-inline-size: calc(100% - 24px);
+}
+.placement-workflow .placement-zoom-controls {
   display: grid;
   grid-template-columns: 32px minmax(56px, max-content) 32px;
   inline-size: max-content;
-  max-inline-size: calc(100% - 24px);
   align-items: center;
   gap: 2px;
   padding: 2px;
@@ -1096,15 +1147,13 @@
   max-inline-size: 560px;
   padding: 24px;
 }
+/* Compensate for the illustration's transparent canvas without changing the source asset. */
 .placement-workflow .placement-start-image {
   inline-size: 176px;
-}
-/* Compensate for the illustration's transparent canvas without changing the source asset. */
-.placement-workflow .placement-start-image.is-illustration {
   block-size: 128px;
   overflow: hidden;
 }
-.placement-workflow .placement-start-image.is-illustration s-image {
+.placement-workflow .placement-start-image s-image {
   display: block;
   transform: translateY(-28px);
 }
@@ -1230,9 +1279,6 @@
   margin: 0;
   min-width: 0;
 }
-.placement-workflow .placement-zoom-controls {
-  z-index: 5;
-}
 @media (max-width: 800px) {
   .placement-workflow .placement-editor.is-empty {
     height: 100dvh;
@@ -1248,7 +1294,7 @@
 .placement-workflow .placement-row-shell > .placement-row {
   width: 100%;
   min-width: 0;
-  padding-inline-end: 58px;
+  padding-inline-end: 26px;
 }
 .placement-workflow .placement-row-shell {
   display: block;
@@ -1256,9 +1302,8 @@
 .placement-workflow .placement-outline-actions {
   display: flex;
   align-items: center;
-  gap: 2px;
   position: absolute;
-  inset-inline-end: 4px;
+  inset-inline-end: 26px;
   inset-block-start: 50%;
   transform: translateY(-50%);
   opacity: 0;
@@ -1312,6 +1357,7 @@
 }
 @media (hover: none), (pointer: coarse) {
   .placement-workflow .placement-outline-actions {
+    inset-inline-end: 2px;
     opacity: 1;
   }
   .placement-workflow [data-placement-row-action] {
@@ -1365,7 +1411,6 @@
   margin-inline: 5px;
   border: 1px solid rgb(0 0 0 / 12%);
   border-radius: 50%;
-  flex: 0 0 auto;
 }
 .placement-workflow .is-selected .placement-color-dot {
   box-shadow: 0 0 0 1px #fff;
@@ -1572,12 +1617,6 @@
 }
 
 /* Help stays available without reserving a permanent instructional footer. */
-.placement-workflow .placement-canvas-help {
-  position: absolute;
-  inset-inline-start: 12px;
-  inset-block-end: 12px;
-  z-index: 5;
-}
 .placement-workflow .placement-canvas-help-content {
   padding: 16px;
 }
@@ -1673,29 +1712,39 @@
 
 /* Optional measuring tool shares the canvas utility row with help and zoom. */
 .placement-workflow .placement-canvas-ruler {
-  position: absolute;
-  inset-inline-end: 12px;
-  inset-block-end: 12px;
-  z-index: 5;
+  position: relative;
 }
 .placement-workflow .placement-canvas-measure-prompt {
-  position: absolute;
-  inset-block-start: 12px;
-  inset-inline: 12px;
-  width: fit-content;
-  max-width: calc(100% - 24px);
-  margin-inline: auto;
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 8px 6px 12px;
-  border: 1px solid var(--placement-line);
-  border-radius: 10px;
+  min-height: 28px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--placement-line);
   background: white;
-  box-shadow: 0 2px 6px rgb(0 0 0 / 8%);
-  z-index: 5;
   font-size: 12px;
   line-height: 18px;
+}
+.placement-workflow .placement-measure-prompt-text {
+  flex: 1;
+  display: grid;
+  align-items: center;
+}
+.placement-workflow .placement-measure-prompt-text > * {
+  grid-area: 1 / 1;
+}
+.placement-workflow .placement-measure-prompt-text > [data-text]::after {
+  content: attr(data-text);
+  visibility: hidden;
+}
+.placement-workflow .placement-measure-prompt-actions {
+  flex: none;
+  display: flex;
+  gap: 8px;
+}
+.placement-workflow .placement-measure-prompt-actions.is-done {
+  visibility: hidden;
 }
 
 .placement-workflow .placement-ruler-glyph {
@@ -1720,6 +1769,8 @@
   .placement-workflow .placement-canvas-help,
   .placement-workflow .placement-canvas-ruler {
     height: 44px;
+  }
+  .placement-workflow .placement-canvas-controls {
     inset-block-end: max(7px, env(safe-area-inset-bottom));
   }
 }
@@ -1755,11 +1806,12 @@
 }
 @media (max-width: 600px) {
   .placement-workflow .placement-canvas-measure-prompt {
-    display: grid;
-    grid-template-columns: 1fr auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
   }
-  .placement-workflow .placement-canvas-measure-prompt > span {
-    grid-column: 1 / -1;
+  .placement-workflow .placement-measure-prompt-actions {
+    justify-content: space-between;
   }
 }
 
@@ -1789,15 +1841,38 @@
 .placement-workflow .placement-image-scale {
   gap: 0;
 }
-.placement-workflow .placement-row-label {
-  flex: 1 1 0;
-}
-.placement-workflow .placement-row-shell > .placement-row.has-estimate {
-  padding-inline-end: 4px;
-  gap: 6px;
+/* Touch shows the larger row buttons all the time: the mark stands before them, the number stays and the size gives way. */
+@media (hover: none), (pointer: coarse) {
+  .placement-workflow .placement-view-heading > .placement-view,
+  .placement-workflow .placement-row-shell > .placement-row {
+    padding-inline-end: 98px;
+  }
+  .placement-workflow .placement-view,
+  .placement-workflow .placement-row {
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+  }
+  .placement-workflow .placement-view-heading:is(:hover, :focus-within) .placement-count {
+    opacity: 1;
+  }
+  .placement-workflow .placement-outline-mark {
+    inset-inline-end: 74px;
+  }
+  /* The menu button has free room around its dots here. */
+  .placement-workflow .placement-heading-problem {
+    margin-inline-end: -16px;
+  }
+  /* A tapped row keeps :hover, and there is no drag handle to take the place of its picture. */
+  .placement-workflow .placement-view-heading:hover > .placement-view > :is(img, s-icon),
+  .placement-workflow .placement-row-shell:hover .placement-color-dot {
+    opacity: 1;
+  }
+  .placement-workflow .placement-row-dimensions {
+    display: none;
+  }
 }
 .placement-workflow .placement-row-dimensions {
-  flex: 0 1 auto;
+  justify-self: end;
+  padding-inline-end: 6px;
   max-width: 100px;
   font-size: 11px;
   font-weight: 400;
@@ -1887,8 +1962,7 @@
 }
 
 /* On a small screen the measuring form follows below the canvas, since over it the form covers the line. Measuring
-   leaves room for the form from the start, so the canvas keeps its height when the form appears. The canvas's own
-   overlays stay on the first row, which contains them. */
+   leaves room for the form from the start, so the canvas keeps its height when the form appears. */
 @media (max-width: 800px) {
   .placement-workflow
     .placement-workspace.is-expanded:has(.placement-canvas-measure-prompt, .placement-measure-controls) {
@@ -1900,14 +1974,12 @@
   }
   .placement-workflow .placement-canvas-component:has(> .placement-measure-controls) {
     flex: none;
-    display: grid;
-    grid-template: var(--placement-canvas-row, calc(var(--placement-pinned-canvas) - 56px)) auto / minmax(0, 1fr);
   }
-  .placement-workflow .placement-canvas-component:has(> .placement-measure-controls) > * {
-    grid-area: 1 / 1 / 2 / 2;
+  .placement-workflow .placement-canvas-component:has(> .placement-measure-controls) > .placement-canvas-stage {
+    flex: none;
+    height: var(--placement-canvas-row, calc(var(--placement-pinned-canvas) - 56px));
   }
   .placement-workflow .placement-canvas-component > .placement-measure-controls {
-    grid-area: 2 / 1;
     position: static;
     box-sizing: border-box;
     width: auto;

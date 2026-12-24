@@ -2,17 +2,21 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Page, Route } from 'playwright';
 import { purchaseId } from './support/purchase-route.mts';
-import { editName, fixture, hostSave, storedIntent } from './support/selected-browser.mts';
+import { editName, fixture, hostSave, storedIntent, unsettledSave } from './support/selected-browser.mts';
 
 // Built admin UI. Firefox cancels a page's requests as soon as a navigation starts, while the page is still on screen
 // until the next one answers. Chromium does not, so these tests cancel the requests themselves at that moment.
 type Cancelled = 'fetch' | 'token';
 const next = '/admin/settings/billing';
 
-/** Opens `path` with its reads or their session tokens unanswered. `cancel` fails the reads; tokens fail on leaving. */
+/**
+ * Opens `path` with its reads or their session tokens unanswered. `cancel` fails the reads, also one that the page only
+ * starts after it; tokens fail on leaving.
+ */
 async function openWaiting(t: TestContext, path: string, kind: Cancelled) {
   const f = await fixture(t);
   const reads: Route[] = [];
+  let cancelled = false;
   if (kind === 'token')
     await f.page.addInitScript(() => {
       const waiting: ((error: Error) => void)[] = [];
@@ -25,13 +29,16 @@ async function openWaiting(t: TestContext, path: string, kind: Cancelled) {
         }, 50),
       );
     });
-  else await f.page.route('**/api/**', (route) => void reads.push(route));
+  else await f.page.route('**/api/**', (route) => (cancelled ? route.abort('aborted') : void reads.push(route)));
   await f.page.goto(`${f.base}${path}?locale=en`);
   if (kind === 'token') await f.page.waitForFunction(() => Reflect.get(window, 'waitingTokens')() > 0);
   else while (!reads.length) await f.page.waitForTimeout(20);
   return {
     ...f,
-    cancel: () => Promise.all(reads.splice(0).map((route) => route.abort('aborted'))),
+    cancel: () => {
+      cancelled = true;
+      return Promise.all(reads.splice(0).map((route) => route.abort('aborted')));
+    },
   };
 }
 /** Starts a navigation whose answer is held, as on a slow connection. */
@@ -98,10 +105,8 @@ test('A save without an answer after a cancelled "Leave page?" still reports its
   await f.page.evaluate((href) => void setTimeout(() => location.assign(href)), next);
   await (await asked).dismiss();
   await hostSave(f.page);
-  await f.page
-    .locator('s-banner')
-    .filter({ hasText: 'Your changes could not be confirmed.' })
-    .waitFor({ timeout: 7000 });
-  assert.equal(f.mutations.length, 1);
+  // The first failure is held back while the page may be leaving; then the save is sent once more.
+  await unsettledSave(f.page).waitFor({ timeout: 12000 });
+  assert.equal(f.mutations.length, 2);
   assert.ok(await storedIntent(f.page), 'the unresolved save keeps its identity');
 });

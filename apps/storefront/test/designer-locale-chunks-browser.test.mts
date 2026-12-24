@@ -5,14 +5,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createCustomerTranslator } from '@insignia/ui-localization/customer';
-import { chromium } from 'playwright';
+import { chromium, type Page } from 'playwright';
 import { build } from 'vite';
 import config from '../vite.config.ts';
+import { blueShirtConfig } from './buyer-configs.mts';
 import { serverPort } from './support.mts';
 
 /** Every Designer chunk is slow to arrive, as on a slow mobile connection. */
 const CHUNK_DELAY_MS = 400;
 const EAGER = new Set(['insignia-storefront.js', 'insignia-element.js']);
+/** Only the product's configuration answers: enough for the Designer to open. */
+const answerConfig = (page: Page) =>
+  page.route('**/apps/insignia/**', (route) =>
+    new URL(route.request().url()).pathname.endsWith('/config')
+      ? route.fulfill({ json: { ...blueShirtConfig, shopCurrency: 'USD' } })
+      : route.fulfill({ status: 503, json: { error: 'unavailable' } }),
+  );
 const localeChunk = /^insignia-customer-([a-z]{2})-[^.]+\.js$/;
 
 test('a buyer fetches only their own Designer language, with the open path, and sees the Designer in it', {
@@ -37,7 +45,7 @@ test('a buyer fetches only their own Designer language, with the open path, and 
   );
   // A language's copy is in its own chunk and nowhere else, so another buyer never downloads it.
   for (const language of ['nl', 'de']) {
-    const copy = createCustomerTranslator(language).t('customer:recovery.unavailableHelp');
+    const copy = createCustomerTranslator(language).t('customer:recovery.unresolvedWriteHelp');
     const holders: string[] = [];
     for (const file of files) if ((await readFile(join(directory, file), 'utf8')).includes(copy)) holders.push(file);
     assert.deepEqual(holders, [chunks.get(language)], `${language} copy`);
@@ -71,8 +79,7 @@ test('a buyer fetches only their own Designer language, with the open path, and 
 
   for (const language of ['nl', 'en']) {
     const page = await browser.newPage();
-    // No configuration (503) and an empty cart: the Designer frame opens with its "unavailable" view.
-    await page.route('**/apps/insignia/**', (route) => route.fulfill({ status: 503, json: { error: 'unavailable' } }));
+    await answerConfig(page);
     await page.route('**/cart.js', (route) => route.fulfill({ json: { items: [], attributes: {}, currency: 'USD' } }));
     const started = new Map<string, number>();
     const finished = new Map<string, number>();
@@ -92,8 +99,7 @@ test('a buyer fetches only their own Designer language, with the open path, and 
     await page.locator('insignia-buyer button').evaluate((button: HTMLButtonElement) => button.click());
     const { t: translate } = createCustomerTranslator(language);
     const frame = page.frameLocator('dialog > iframe');
-    await frame.getByRole('heading', { name: translate('customer:chrome.unavailable'), exact: true }).waitFor();
-    assert.equal(await frame.getByText(translate('customer:recovery.unavailableHelp')).count(), 1);
+    await frame.getByRole('heading', { name: translate('customer:artwork.emptyTitle'), exact: true }).waitFor();
     assert.equal(
       await page.evaluate(() => document.querySelector('iframe')?.contentDocument?.documentElement.lang),
       language,
@@ -117,7 +123,7 @@ test('a buyer fetches only their own Designer language, with the open path, and 
 
   // A language chunk that never arrives does not hold the Designer: after the wait limit it opens in English.
   const page = await browser.newPage();
-  await page.route('**/apps/insignia/**', (route) => route.fulfill({ status: 503, json: { error: 'unavailable' } }));
+  await answerConfig(page);
   await page.route('**/cart.js', (route) => route.fulfill({ json: { items: [], attributes: {}, currency: 'USD' } }));
   await page.route(`**/cdn/${chunks.get('nl')}`, () => {});
   await page.goto(`http://127.0.0.1:${serverPort(server)}/products/shirt?lang=nl`);
@@ -127,7 +133,7 @@ test('a buyer fetches only their own Designer language, with the open path, and 
   const { t: english } = createCustomerTranslator('en');
   await page
     .frameLocator('dialog > iframe')
-    .getByRole('heading', { name: english('customer:chrome.unavailable'), exact: true })
+    .getByRole('heading', { name: english('customer:artwork.emptyTitle'), exact: true })
     .waitFor({ timeout: 20_000 });
   assert.equal(
     await page.evaluate(() => document.querySelector('iframe')?.contentDocument?.documentElement.lang),

@@ -1,4 +1,5 @@
 /** Compact, inspectable recipient context for the staged copy task. */
+import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import type { PlacementProduct } from './placement-workflow-model.mts';
@@ -12,11 +13,21 @@ function DestinationImage({ url }: { url?: string }) {
   );
 }
 
+/** Keeps a long list of products closed until it is asked for. */
+export function CopyProductDetails({ summary, children }: { summary: string; children: ComponentChildren }) {
+  return (
+    <details class="placement-setup-copy__destinations">
+      <summary>{summary}</summary>
+      {children}
+    </details>
+  );
+}
+
 export default function PlacementCopyDestinations({
   products,
   total,
 }: {
-  products: Pick<PlacementProduct, 'id' | 'title' | 'images'>[];
+  products: (Pick<PlacementProduct, 'id' | 'title'> & { images: { url: string }[] })[];
   total: number;
 }) {
   const { t: translateUi, formatLocale } = useAdminLocale();
@@ -59,13 +70,12 @@ export default function PlacementCopyDestinations({
       {products.length <= 3 ? (
         list
       ) : (
-        <details class="placement-setup-copy__destinations">
-          <summary>
-            {translateUi('editor:placementCopyDestinations.destinationSummary', {
-              count: total,
-              formattedCount: new Intl.NumberFormat(formatLocale).format(total),
-            })}
-          </summary>
+        <CopyProductDetails
+          summary={translateUi('editor:placementCopyDestinations.destinationSummary', {
+            count: total,
+            formattedCount: new Intl.NumberFormat(formatLocale).format(total),
+          })}
+        >
           <div class="placement-setup-copy__destination-browser">
             {products.length > pageSize && (
               <s-search-field
@@ -106,7 +116,7 @@ export default function PlacementCopyDestinations({
               </div>
             )}
           </div>
-        </details>
+        </CopyProductDetails>
       )}
     </section>
   );

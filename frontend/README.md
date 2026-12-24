@@ -36,6 +36,7 @@ The commands print their local URLs. The admin demo uses a local frame renderer 
 | `admin/src/islands/publish-issue-step.ts`, `product-photo-removed.tsx` | Which editor step solves a publish problem, and the notices for a photo that is gone: removed in Shopify, or an upload that is no longer stored |
 | `admin/src/islands/SelectedMethods.tsx`, `MethodsContainer.tsx` | Selected Methods presentation and authenticated catalogue composition |
 | `admin/src/methods` | Selected Method configuration, prices, index, summary, dialog and editor state used by production and the examples |
+| `admin/src/shared/product-picker.ts`, `use-product-picker.ts` | Shopify's own product picker with Insignia's filter, and **Configure product** on Home and Products |
 | `admin/src/shared/decimal-input.mts` | Decimal parsing/formatting shared by price fields, Methods and the placement editor |
 | `admin/src/shared/purchase-remaining.ts` | What is left to make of an order line after refunds, shared by the order page and production sheets |
 | `admin/examples/admin/support/method-*` | Method demo catalog, fixtures, product setups and isolated example adapters |

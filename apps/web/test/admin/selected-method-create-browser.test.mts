@@ -44,7 +44,7 @@ test('#442 item 6: a saved library price reads with two decimals', { timeout: 20
   const f = await methodsFixture(t, { empty: true });
   await f.open('/admin/methods/new');
   await f.page.getByRole('textbox', { name: /^Method name/ }).fill('Embroidery');
-  const price = f.page.getByRole('textbox', { name: 'Price per location per item', exact: true });
+  const price = f.page.getByRole('textbox', { name: 'Price per placement per item', exact: true });
   await price.fill('12.5');
   // Pressing Shopify's Save moves focus out of the app; the scripted click in saveMethod does not.
   await price.blur();
@@ -64,7 +64,7 @@ test('a new library method needs no product selection and is available on every 
   const f = await methodsFixture(t, { empty: true, shopifyModal: true });
   await f.open('/admin/methods/new');
   await f.page.getByRole('textbox', { name: /^Method name/ }).fill('Embroidery');
-  await f.page.getByRole('textbox', { name: 'Price per location per item', exact: true }).fill('4');
+  await f.page.getByRole('textbox', { name: 'Price per placement per item', exact: true }).fill('4');
   await f.page.getByText("Available on every product. Add it to placements in each product's setup.").waitFor();
   await f.page.getByText('No products use this method yet.', { exact: true }).waitFor();
   assert.equal(await f.page.getByRole('button', { name: 'Select products', exact: true }).count(), 0);
@@ -85,7 +85,7 @@ test('saving a new library method moves the URL to its own route, and a reload o
   const f = await methodsFixture(t, { empty: true });
   await f.open('/admin/methods/new');
   await f.page.getByRole('textbox', { name: /^Method name/ }).fill('Embroidery');
-  await f.page.getByRole('textbox', { name: 'Price per location per item', exact: true }).fill('4');
+  await f.page.getByRole('textbox', { name: 'Price per placement per item', exact: true }).fill('4');
   assert.equal((await saveMethod(f.page)).status(), 201);
   const id = f.records()[0]?.configuration.id;
   assert.ok(id);

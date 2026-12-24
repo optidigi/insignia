@@ -3,6 +3,7 @@ import AdminActionChip from '../components/AdminActionChip';
 import AdminIndexToolbar, { AdminFilterChip } from '../components/AdminIndexToolbar';
 import AdminResourceName from '../components/AdminResourceName';
 import AdminResourceTable, {
+  clearedSelectionControl,
   ResourceTableBody,
   ResourceTableCell,
   ResourceTableHead,
@@ -13,13 +14,15 @@ import AdminValueSummary from '../components/AdminValueSummary';
 import CustomerPreviewFix from '../components/CustomerPreviewFix';
 import ProductsTableSkeleton from '../components/ProductsTableSkeleton';
 import type { CustomerPreviewFailure } from '../placement/placement-customer-preview.mts';
+import ChooseProductsDialog from '../plan/choose-products-dialog';
+import PlanProductsMessage from '../plan/plan-products-message';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson } from '../shared/admin-request';
 import type { CatalogProduct } from '../shared/admin-view';
 import { createShopifyProduct } from '../shared/create-product.ts';
 import { withEmbeddedContext } from '../shared/embedded-context.ts';
-import { chooseFreeProduct as chooseFreeProductFor } from '../shared/free-product-choice';
+import { limitingPlan, planProductState, planStartDay } from '../shared/plan-products.ts';
 import { productConfigurationCsv, productVariantCount } from '../shared/product-configuration-export';
 import { productNumber } from '../shared/product-number.ts';
 import {
@@ -30,6 +33,7 @@ import {
 } from '../shared/products-return-path';
 import { showAfterDialog } from '../shared/scroll-in-page.ts';
 import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
+import { useProductPicker } from '../shared/use-product-picker.ts';
 import type { SetupNotRemoved, SetupToRemove } from './product-setup-removal.ts';
 import {
   type ConfigurationFilter,
@@ -40,14 +44,6 @@ import {
 import RemoveSetupDialog, { RemovalResult } from './remove-setup.tsx';
 import { installSelectedProductActions } from './selected-product-actions';
 import { customerPreviewProblem } from './selected-product-notices.ts';
-
-type ProductPicker = (options: {
-  type: 'product';
-  action: 'select';
-  multiple: false;
-  filter: { variants: false; hidden: true; archived: false; query: string };
-}) => Promise<{ id: string }[] | undefined>;
-type Bridge = { shopify?: { resourcePicker?: ProductPicker } };
 
 type ConfigurationState = 'draft' | 'published' | 'unavailable';
 function configurationState(product: CatalogProduct): ConfigurationState {
@@ -64,8 +60,8 @@ const TAKE_OFF_READS = 36;
 
 function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean }) {
   const billing = useMonthlyBilling(monthlyBilling);
-  const [freeChoiceStatus, setFreeChoiceStatus] = useState<'idle' | 'saving' | 'saved' | 'owner' | 'error'>('idle');
-  const freeChoiceBusy = useRef(false);
+  /** The window for choosing which products a limited plan keeps for sale; it holds the plan's number. */
+  const [choosingFor, setChoosingFor] = useState<number | null>(null);
   const productionTools = useRef(billing.productionTools);
   productionTools.current = billing.productionTools;
   const { t, formatLocale } = useAdminLocale();
@@ -77,8 +73,8 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     published: t('products:configuration.published'),
     unavailable: t('products:configuration.unavailable'),
   };
+  /** Only what stops or limits selling: an active product, or a status this list doesn't know, says nothing. */
   const shopifyStatusLabels = {
-    ACTIVE: t('products:shopifyStatus.active'),
     ARCHIVED: t('products:shopifyStatus.archived'),
     DRAFT: t('products:shopifyStatus.draft'),
     UNLISTED: t('products:shopifyStatus.unlisted'),
@@ -93,13 +89,9 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     if (removalShown) return showAfterDialog(() => removalNotice.current);
   }, [removalShown]);
   const [setupCopyAvailable, setSetupCopyAvailable] = useState(false);
-  const [picker, setPicker] = useState<'unavailable' | 'idle' | 'picking' | 'failed'>('unavailable');
-  const activePicker = useRef(false);
+  const { picker, configureProduct } = useProductPicker();
   const [creation, setCreation] = useState<'idle' | 'creating' | 'created' | 'failed'>('idle');
   const activeCreation = useRef(false);
-  useEffect(() => {
-    if (typeof (window as unknown as Bridge).shopify?.resourcePicker === 'function') setPicker('idle');
-  }, []);
   useEffect(() => {
     let disposeActions: (() => void) | undefined;
     if (document.documentElement.dataset.previewSetupCopy === 'true') setSetupCopyAvailable(true);
@@ -233,9 +225,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     };
     const show = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
-      // A page restored by Back still holds the pick or creation that left it.
-      activePicker.current = false;
-      setPicker((value) => (value === 'picking' ? 'idle' : value));
+      // A page restored by Back still holds the creation that left it.
       activeCreation.current = false;
       setCreation((value) => (value === 'creating' ? 'idle' : value));
       restore();
@@ -260,7 +250,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   useLayoutEffect(() => {
     if (!focusSelection.current) return;
     focusSelection.current = false;
-    (selected.length > 0 ? bulkSelectionControl.current : selectionControl.current)?.focus();
+    (selected.length > 0 ? bulkSelectionControl.current : clearedSelectionControl(selectionControl.current))?.focus();
   }, [selected.length]);
   function clearSelectionAndFocus() {
     focusSelection.current = true;
@@ -297,57 +287,6 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     } catch {
       dispatch({ type: 'selection-notice', reason: 'summary-download-failed' });
     }
-  }
-  async function chooseFreeProduct() {
-    const expectedProductId = billing.view?.freeProductId;
-    const id = selected.length === 1 ? productNumber(selected[0]!.id) : null;
-    if (!id || expectedProductId === undefined || billing.refreshing || freeChoiceBusy.current) return;
-    freeChoiceBusy.current = true;
-    let chosen = false;
-    setFreeChoiceStatus('saving');
-    try {
-      const result = await chooseFreeProductFor(id, expectedProductId);
-      if (result === 'owner-required') {
-        setFreeChoiceStatus('owner');
-        return;
-      }
-      if (result === 'changed') throw new Error('Free product changed');
-      document
-        .getElementById('choose-free-product-modal')
-        ?.dispatchEvent(Object.assign(new Event('command'), { command: '--hide' }));
-      chosen = true;
-      setFreeChoiceStatus('saved');
-    } catch {
-      setFreeChoiceStatus('error');
-    } finally {
-      billing.refresh(chosen ? { freeProductId: id, freeProductDeleted: false } : undefined);
-      freeChoiceBusy.current = false;
-    }
-  }
-  async function configureProduct() {
-    const bridge = (window as unknown as Bridge).shopify;
-    if (!bridge?.resourcePicker || activePicker.current) return;
-    activePicker.current = true;
-    setPicker('picking');
-    try {
-      // No `draft` filter: draft products are listed, with Shopify's Draft badge. Gift cards can't be customized.
-      const selected = await bridge.resourcePicker({
-        type: 'product',
-        action: 'select',
-        multiple: false,
-        filter: { variants: false, hidden: true, archived: false, query: 'gift_card:false' },
-      });
-      if (selected) {
-        const id = productNumber(selected[0]?.id ?? '');
-        if (!id) throw new Error('Invalid product selection');
-        location.assign(withEmbeddedContext(productConfigHref(id), location.href));
-        return; // Stays busy until the page has left.
-      }
-      setPicker('idle');
-    } catch {
-      setPicker('failed');
-    }
-    activePicker.current = false;
   }
   async function addProduct() {
     if (activeCreation.current) return;
@@ -386,11 +325,13 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
       {t('home:products.configure')}
     </s-button>
   );
-  const canChooseFreeProduct =
-    billing.view?.freeProductId !== undefined &&
-    selected.length === 1 &&
-    ['draft', 'published'].includes(configurationState(selected[0]!)) &&
-    productNumber(selected[0]!.id) !== billing.view.freeProductId;
+  const limiting = limitingPlan(billing.view);
+  // An open window follows the plan: another number, or nothing to choose anymore.
+  useEffect(() => {
+    setChoosingFor((open) => (open === null ? null : (limiting?.places ?? null)));
+  }, [billing.view]);
+  const chooseProducts =
+    limiting && billing.view?.includedProducts?.canChoose ? () => setChoosingFor(limiting.places) : undefined;
 
   const canCopySetup = setupCopyAvailable && selected.length === 1;
   const canPreview = canCopySetup && !selected[0]?.isGiftCard;
@@ -419,6 +360,10 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   /** The list as it is searched and paged now: a removal can finish after its dialog closed. */
   const reload = useRef<(select: string[]) => void>(() => {});
   reload.current = (select) => void load(appliedSearch, cursors, true, select);
+  /** Customization that was taken off freed a place in a limited plan (#1357). */
+  const readPlanAgain = () => {
+    if (billing.view?.includedProducts) billing.refresh();
+  };
   /** Products whose customization the server may still be taking off after their removal ended. */
   const [unsettled, setUnsettled] = useState<string[]>([]);
   const readsLeft = useRef(0);
@@ -434,7 +379,8 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     // A search, filter or other page meanwhile has its own read.
     if (request !== sequence.current || signal.aborted) return;
     dispatch({ type: 'rows-refreshed', page, request });
-    if (!page.products.some(isUnsettled)) setUnsettled([]);
+    if (page.products.some(isUnsettled)) return;
+    setUnsettled([]);
   };
   useEffect(() => {
     if (!settling) return;
@@ -455,6 +401,11 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
       clearInterval(timer);
       controller.abort();
     };
+  }, [settling]);
+  const wasSettling = useRef(false);
+  useEffect(() => {
+    if (wasSettling.current && !settling) readPlanAgain();
+    wasSettling.current = settling;
   }, [settling]);
   const selectionBar = (
     <div class="resource-selection-bar">
@@ -490,10 +441,10 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
             {t('editor:placementWorkflowPreview.copySetupToProductsProOnly')}
           </AdminActionChip>
         )}
-        {canChooseFreeProduct && (
-          <s-button commandFor="choose-free-product-modal" command="--show">
-            {t('products:freeProduct.choose')}
-          </s-button>
+        {chooseProducts && (
+          <AdminActionChip accessibilityLabel={t('products:planProducts.choose')} onClick={chooseProducts}>
+            {t('products:planProducts.choose')}
+          </AdminActionChip>
         )}
         <AdminActionChip accessibilityLabel={t('products:actions.downloadSummary')} onClick={downloadSummary}>
           {t('products:actions.downloadSummary')}
@@ -525,11 +476,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
           {canCopySetup && billing.productionToolsUpgrade && (
             <s-button disabled>{t('editor:placementWorkflowPreview.copySetupToProductsProOnly')}</s-button>
           )}
-          {canChooseFreeProduct && (
-            <s-button commandFor="choose-free-product-modal" command="--show">
-              {t('products:freeProduct.choose')}
-            </s-button>
-          )}
+          {chooseProducts && <s-button onClick={chooseProducts}>{t('products:planProducts.choose')}</s-button>}
           <s-button onClick={downloadSummary}>{t('products:actions.downloadSummary')}</s-button>
           {canPreview && <s-button onClick={previewSelectedProduct}>{t('products:actions.previewInStore')}</s-button>}
           {removable && (
@@ -558,17 +505,22 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
       {picker === 'failed' && <s-banner tone="warning">{t('products:errors.selectionFailed')}</s-banner>}
       {creation === 'failed' && <s-banner tone="warning">{t('home:products.creationFailed')}</s-banner>}
       {creation === 'created' && <s-banner tone="success">{t('products:empty.productAdded')}</s-banner>}
-      {billing.view?.freeProductDeleted === true && (
-        <s-banner tone="info">{t('products:freeProduct.deleted')}</s-banner>
+      <PlanProductsMessage view={billing.view} onChoose={() => chooseProducts?.()} />
+      {choosingFor !== null && (
+        <ChooseProductsDialog
+          places={choosingFor}
+          onClose={() => setChoosingFor(null)}
+          onChanged={billing.refresh}
+          onSaved={billing.refresh}
+        />
       )}
-      {freeChoiceStatus === 'saved' && <s-banner tone="success">{t('products:freeProduct.saved')}</s-banner>}
       {removing && (
         <RemoveSetupDialog
           products={removing}
-          freeProduct={removing.find(({ id }) => productNumber(id) === billing.view?.freeProductId)?.title}
           onClose={() => setRemoving(null)}
           onFinished={(notRemoved) => {
             setRemoval({ total: removing.length, notRemoved });
+            readPlanAgain();
             // What went wrong stays in the dialog until it is closed.
             if (!notRemoved.length) setRemoving((current) => (current === removing ? null : current));
             const open = notRemoved.filter(({ problem }) => problem === 'stopped');
@@ -591,22 +543,6 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
           </s-banner>
         </div>
       )}
-      <s-modal id="choose-free-product-modal" heading={t('products:freeProduct.choose')}>
-        <s-paragraph>{t('products:freeProduct.explanation')}</s-paragraph>
-        {freeChoiceStatus === 'error' && <s-banner tone="critical">{t('products:freeProduct.failed')}</s-banner>}
-        {freeChoiceStatus === 'owner' && <s-banner tone="critical">{t('products:freeProduct.ownerRequired')}</s-banner>}
-        <s-button slot="secondary-actions" commandFor="choose-free-product-modal" command="--hide">
-          {t('common:actions.cancel')}
-        </s-button>
-        <s-button
-          slot="primary-action"
-          variant="primary"
-          disabled={!canChooseFreeProduct || billing.refreshing || freeChoiceStatus === 'saving'}
-          onClick={() => void chooseFreeProduct()}
-        >
-          {t('products:freeProduct.confirm')}
-        </s-button>
-      </s-modal>
       <s-box padding="none" accessibilityRole="region" accessibilityLabel={t('products:table.region')}>
         <s-box paddingBlock="small">
           <AdminIndexToolbar
@@ -691,6 +627,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
         {page && (page.products.length > 0 || cursors.length > 1 || !!page.nextCursor) && (
           <AdminResourceTable
             pinPrimaryColumn
+            blocks
             label={t('products:table.columns')}
             selection={selectionBar}
             selectionActive={selected.length > 0}
@@ -728,41 +665,38 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                 const variantCount = productVariantCount(product);
                 const configuration = configurationState(product);
                 const { status } = product;
-                const freeProductId = billing.view?.freeProductId;
-                // On Free customers can buy only the chosen product with customization (spec §6.6).
-                const notForSale =
-                  configuration === 'published' &&
-                  billing.view?.plan?.monthlyAmount === '0.00' &&
-                  freeProductId !== undefined &&
-                  id !== freeProductId;
-                const shopifyStatus =
-                  status === 'ACTIVE' || status === 'ARCHIVED' || status === 'DRAFT' || status === 'UNLISTED'
-                    ? shopifyStatusLabels[status]
-                    : t('products:shopifyStatus.unknown');
+                const planState = configuration === 'published' ? planProductState(billing.view, product.id) : null;
                 if (!id) return null;
+                const select = (checked: boolean) =>
+                  changeSelection(
+                    checked
+                      ? [...selectedIds, product.id]
+                      : selectedIds.filter((selectedId) => selectedId !== product.id),
+                  );
                 return (
                   <ResourceTableRow
                     key={product.id}
                     clickDelegate={`product-${id}`}
                     selected={selectedIds.includes(product.id)}
+                    onSelect={() => select(!selectedIds.includes(product.id))}
                   >
                     <ResourceTableCell>
                       <AdminResourceName text={product.title}>
                         {({ textRef, interestFor, tooltip }) => (
                           <>
                             <div class="product-resource-identity">
-                              <s-checkbox
-                                accessibilityLabel={t('products:actions.selectProduct', { productName: product.title })}
-                                checked={selectedIds.includes(product.id)}
-                                onChange={(event) => {
-                                  event.stopPropagation();
-                                  changeSelection(
-                                    event.currentTarget.checked
-                                      ? [...selectedIds, product.id]
-                                      : selectedIds.filter((selectedId) => selectedId !== product.id),
-                                  );
-                                }}
-                              />
+                              <div class="resource-table-check">
+                                <s-checkbox
+                                  accessibilityLabel={t('products:actions.selectProduct', {
+                                    productName: product.title,
+                                  })}
+                                  checked={selectedIds.includes(product.id)}
+                                  onChange={(event) => {
+                                    event.stopPropagation();
+                                    select(event.currentTarget.checked);
+                                  }}
+                                />
+                              </div>
                               <div class="product-resource-thumbnail">
                                 {product.imageUrl ? (
                                   <s-thumbnail src={product.imageUrl} size="small" alt="" />
@@ -796,34 +730,40 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                         )}
                       </AdminResourceName>
                     </ResourceTableCell>
-                    <ResourceTableCell>
-                      <s-stack gap="small-200" alignItems="start">
+                    <ResourceTableCell column="status">
+                      <div class="product-status">
                         {configuration === 'unavailable' ? (
                           <s-text color="subdued">{configurationLabels.unavailable}</s-text>
+                        ) : planState ? (
+                          <s-badge tone={planState === 'stays' ? 'info' : 'warning'}>
+                            {planState === 'stays'
+                              ? t('products:planProducts.stays')
+                              : planState === 'not-for-sale'
+                                ? t('products:planProducts.notForSale')
+                                : t('products:planProducts.until', {
+                                    date: planStartDay(planState.until, billing.view, formatLocale),
+                                  })}
+                          </s-badge>
                         ) : (
-                          <s-badge tone={configuration === 'published' && !notForSale ? 'success' : 'neutral'}>
+                          <s-badge tone={configuration === 'published' ? 'success' : 'neutral'}>
                             {configurationLabels[configuration]}
                           </s-badge>
-                        )}
-                        {notForSale && <s-badge tone="warning">{t('products:freeProduct.notForSale')}</s-badge>}
-                        {!!freeProductId && productNumber(product.id) === freeProductId && (
-                          <s-badge tone="info">{t('products:freeProduct.badge')}</s-badge>
                         )}
                         {status === 'DRAFT' || status === 'ARCHIVED' ? (
                           // Shoppers cannot see a Draft or Archived product, published setup or not (T3b-3).
                           <>
                             <s-text interestFor={`product-hidden-${id}`}>
-                              <s-badge tone="warning">{shopifyStatus}</s-badge>
+                              <s-badge tone="warning">{shopifyStatusLabels[status]}</s-badge>
                               <s-text accessibilityVisibility="exclusive">{` ${t('products:shopifyStatus.hidden')}`}</s-text>
                             </s-text>
                             <s-tooltip id={`product-hidden-${id}`}>{t('products:shopifyStatus.hidden')}</s-tooltip>
                           </>
                         ) : (
-                          <s-text color="subdued">{shopifyStatus}</s-text>
+                          status === 'UNLISTED' && <s-text color="subdued">{shopifyStatusLabels.UNLISTED}</s-text>
                         )}
-                      </s-stack>
+                      </div>
                     </ResourceTableCell>
-                    <ResourceTableCell>
+                    <ResourceTableCell column="methods">
                       <AdminValueSummary
                         id={`product-methods-${id}`}
                         label={t('products:summary.methods')}
@@ -832,8 +772,13 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                         values={product.configurationSummary?.methods ?? null}
                         emptyLabel={t('products:summary.noneConfigured')}
                       />
+                      {!!product.configurationSummary?.methods?.length && (
+                        <div class="product-block-methods">
+                          <s-text>{product.configurationSummary.methods.join(', ')}</s-text>
+                        </div>
+                      )}
                     </ResourceTableCell>
-                    <ResourceTableCell>
+                    <ResourceTableCell column="locations">
                       <AdminValueSummary
                         id={`product-locations-${id}`}
                         label={t('products:summary.printLocations')}
@@ -843,7 +788,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                         emptyLabel={t('products:summary.noneConfigured')}
                       />
                     </ResourceTableCell>
-                    <ResourceTableCell format="numeric">
+                    <ResourceTableCell column="variants" format="numeric">
                       <s-number>
                         {numberFormat.format(variantCount.count)}
                         {variantCount.atLeast ? '+' : ''}

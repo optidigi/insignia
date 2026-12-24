@@ -1,3 +1,5 @@
+import { fitSize } from './fit.js';
+
 /** Browser-safe M5 sidecar. IDs bridge to M2 PublishedConfig; no Konva or URLs are persisted. */
 export const GEOMETRY_VERSION = 'm5-geometry-v1' as const;
 /** Most variants of one product, so also most variant photos of a view and variant positions of a placement. */
@@ -275,8 +277,7 @@ export function renderedToNormalized(rect: PixelRect, content: PixelRect): Norma
 
 function fitAspect(bounds: PixelRect, aspectRatio: number): PixelRect {
   if (!positive(aspectRatio)) throw new Error('invalid artwork aspect ratio');
-  const width = Math.min(bounds.width, bounds.height * aspectRatio);
-  const height = width / aspectRatio;
+  const { width, height } = fitSize(bounds, aspectRatio);
   return { x: bounds.x + (bounds.width - width) / 2, y: bounds.y + (bounds.height - height) / 2, width, height };
 }
 
@@ -456,4 +457,35 @@ export function calibratedDimensions(
   const widthCm = (rect.width * imageWidth) / pixelsPerCm;
   const heightCm = (rect.height * imageHeight) / pixelsPerCm;
   return [pixelsPerCm, widthCm, heightCm].every(Number.isFinite) ? { widthCm, heightCm, pixelsPerCm } : null;
+}
+
+type Photo = { imageUrl: string; imageWidth: number; imageHeight: number };
+
+/**
+ * The real size, in millimetres, of an area at one decoration size, given as percentages of the area's width and height.
+ * Every setup is saved with it, the production sheet prints it and the editor shows it. Nothing unless the photo shown
+ * is the one that was measured.
+ */
+export function printAreaMm(
+  photo: Photo & { calibration?: (Photo & Parameters<typeof calibratedDimensions>[0]) | undefined },
+  rect: { width: number; height: number },
+  widthPercent: number,
+  heightPercent = widthPercent,
+): { width: number; height: number } | null {
+  const line = photo.calibration;
+  if (
+    !line ||
+    line.imageUrl !== photo.imageUrl ||
+    line.imageWidth !== photo.imageWidth ||
+    line.imageHeight !== photo.imageHeight ||
+    ![widthPercent, heightPercent].every((percent) => percent > 0 && percent <= 100)
+  )
+    return null;
+  const area = calibratedDimensions(line, rect);
+  return (
+    area && {
+      width: Math.round(area.widthCm * 10 * (widthPercent / 100) * 1000) / 1000,
+      height: Math.round(area.heightCm * 10 * (heightPercent / 100) * 1000) / 1000,
+    }
+  );
 }

@@ -60,8 +60,7 @@
       "pageRange": "{{first}}–{{last}} van {{formattedCount}} methoden",
       "limit": "Limiet van {{formattedCount}} methoden bereikt. Verwijder een methode voordat je er nog een maakt.",
       "more_one": "En nog {{formattedCount}} methode.",
-      "more_other": "En nog {{formattedCount}} methoden.",
-      "allProductsAvailable": "Beschikbaar voor alle producten"
+      "more_other": "En nog {{formattedCount}} methoden."
     },
     "setup": {
       "notUsed": "Nog niet gebruikt"
@@ -95,6 +94,7 @@
     "notices": {
       "methodUnavailable": "Deze methode is niet meer beschikbaar.",
       "storageFailure": "Deze methoden konden niet worden opgeslagen. Houd deze pagina open en probeer het opnieuw.",
+      "unanswered": "Kan niet bevestigen dat je wijzigingen zijn opgeslagen. Probeer het opnieuw.",
       "created": "Methode gemaakt.",
       "saved": "Methode opgeslagen.",
       "duplicated": "Methode gedupliceerd.",
@@ -111,6 +111,10 @@
       "pricing": "Prijzen",
       "productAvailability": "Beschikbaarheid voor producten",
       "pricePerLocation": "Prijs per decoratieplek per artikel",
+      "livePrices_one": "Geldt voor {{formattedCount}} product zodra je opslaat.",
+      "livePrices_other": "Geldt voor {{formattedCount}} producten zodra je opslaat.",
+      "ownPrices_one": "{{formattedCount}} product met een eigen prijs verandert niet.",
+      "ownPrices_other": "{{formattedCount}} producten met een eigen prijs veranderen niet.",
       "priceHelp": "Per decoratieplek, per artikel. Vul 0 in voor gratis decoratie. Prijzen zijn in de valuta van je winkel. Klanten die in een andere valuta betalen, zien ze omgerekend tegen de koers van Shopify.",
       "productSetup": "Productconfiguratie",
       "translationLanguage": "Vertaaltaal",
@@ -148,7 +152,7 @@
       "setupProductPrice": "Stel per product prijzen in voor elke decoratieplek en elk decoratieformaat.",
       "translationFallback": "Laat een vertaling leeg om de standaardtekst te gebruiken.",
       "currencyReview": "De opgeslagen prijs is {{amount}}, maar de winkel gebruikt nu {{currency}}. Voer een gecontroleerde prijs in de huidige valuta in en sla deze op.",
-      "realDefaultsDescription": "Gewijzigde standaardprijzen werken door in overgenomen productconcepten. Productspecifieke prijzen blijven behouden; publiceer elk product afzonderlijk.",
+      "realDefaultsDescription": "Prijswijzigingen gelden direct. Wijzigingen in naam en beschrijving gelden zodra je elk product publiceert.",
       "realFixedPriceDescription": "Gebruik één overgenomen standaardprijs voor productposities en formaten.",
       "realLeaveSavedData": "Gepubliceerde producten en bestellingen blijven ongewijzigd. Ingestelde concepten behouden de methode en vereisen bevestiging om deze te behouden of te verwijderen vóór publicatie.",
       "availableOnAllProducts": "Beschikbaar voor elk product. Voeg de methode toe aan decoratieplekken in de instellingen van elk product.",

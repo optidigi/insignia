@@ -276,6 +276,24 @@ function inspectLocale(locale: unknown): { canonical: string | null; issue: Cust
   }
 }
 
+/** Texts that no longer exist. A shop's saved wording may still have them: they are left out, and the rest stays valid. */
+const retiredKeys: ReadonlySet<string> = new Set([
+  'customer:artwork.printQuality',
+  'customer:artwork.printQualityLargerImage',
+  'customer:recovery.cartReviewRequired',
+  'customer:recovery.notCustomizableNowCheckOut',
+  'customer:recovery.reopenFromCart',
+  'customer:recovery.earlierSession',
+  'customer:recovery.earlierSessionHelp',
+  'customer:recovery.earlierSessionExpiredHelp',
+  'customer:recovery.unverifiedHelp',
+  'customer:recovery.repairHelp',
+  'customer:recovery.startNew',
+  'customer:recovery.removeGroup',
+  'customer:recovery.remainingItems',
+  'customer:recovery.unavailableHelp',
+]);
+
 /** Validates and freezes a sparse overlay before it reaches the customer translator or storage. */
 export function validateCustomerWordingOverlay(value: unknown): CustomerWordingValidation {
   const issues: CustomerWordingIssue[] = [];
@@ -294,6 +312,7 @@ export function validateCustomerWordingOverlay(value: unknown): CustomerWordingV
   const messages: Partial<Record<CatalogMessageKey, Partial<Record<CustomerWordingForm, string>>>> = {};
   for (const [key, rawForms] of Object.entries(value.messages)) {
     const entry = manifestByKey.get(key as CatalogMessageKey);
+    if (!entry && retiredKeys.has(key)) continue;
     if (!entry) {
       issues.push(issue('unknown-key', key));
       continue;

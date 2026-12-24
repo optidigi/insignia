@@ -12,7 +12,8 @@ import {
   type UploadRequest,
 } from '../../../../frontend/designer/src/runtime';
 import { createDesignerModal, designerLocale } from './modal';
-import type { RepairAction, RepairState } from './repair-state';
+import type { RemovedItem } from './removed-items';
+import type { RepairAction } from './repair';
 
 /**
  * How long a loaded Designer may take to acknowledge a host close request before the host closes it
@@ -101,10 +102,11 @@ export function createDesignerFrame(input: {
   resumeDraft?: Design;
   /** The earlier unfinished design could not be restored and was discarded: the clean Designer says so. */
   draftUnavailable?: boolean;
+  /** The product no longer offers all of the cart's design: the Designer opens with what is left, and says so. */
+  productChanged?: boolean;
   /** The buyer chose Start new over the offered design. */
   onDiscardDrafts?(): void;
-  repair?: RepairState;
-  onRepair?: (action: RepairAction) => Promise<DesignerQuoteReview | undefined>;
+  onRepair?: (action: RepairAction) => Promise<RemovedItem[] | undefined>;
   onClose(): void;
   onPreviewFailure?(url: string): void;
   onInitializationRetry?(): Promise<void> | void;
@@ -130,12 +132,8 @@ export function createDesignerFrame(input: {
   frame.srcdoc = `<!doctype html><html lang="${escapeAttribute(language.lang)}" dir="${escapeAttribute(language.dir)}"><head><meta charset="utf-8"><title>${escapeAttribute(frame.title)}</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="origin"><link rel="stylesheet" href="${escapeAttribute(css.href)}"></head><body><script type="module" src="${escapeAttribute(entry.href)}"></script></body></html>`;
   const controllers = new Map<string, AbortController>();
   let committing: AbortController | undefined;
-  let pendingRepair:
-    | {
-        value: RepairState;
-        request: Pick<CartRequest, 'requestId' | 'signal'> | undefined;
-      }
-    | undefined;
+  let pendingLine: Design | undefined;
+  let pendingRepair: Pick<CartRequest, 'requestId' | 'signal'> | undefined;
   const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   let ready = false;
   // The cart line a (re)initialized frame compares against; a native cart edit can move it (#341).
@@ -296,7 +294,6 @@ export function createDesignerFrame(input: {
         initial: {
           config: input.config,
           previewNotice: input.previewNotice,
-          repair: input.repair,
           wording: input.wording,
           locale: input.locale,
           requiresCartReview: input.requiresCartReview,
@@ -307,6 +304,7 @@ export function createDesignerFrame(input: {
           cartDesigns: input.cartDesigns,
           resumeDraft: input.resumeDraft,
           draftUnavailable: input.draftUnavailable,
+          productChanged: input.productChanged,
         },
       });
       return;
@@ -314,7 +312,7 @@ export function createDesignerFrame(input: {
     if (
       data.type === 'insignia:designer:repair-action' &&
       typeof data.id === 'string' &&
-      ['start', 'remove-group', 'remove-all', 'confirm', 'retry', 'cart'].includes(data.action)
+      ['remove-all', 'confirm', 'retry'].includes(data.action)
     ) {
       try {
         if (!input.onRepair) throw new Error('Repair unavailable');
@@ -344,7 +342,7 @@ export function createDesignerFrame(input: {
       return;
     }
     if (data.type === 'insignia:designer:draft' && data.design && typeof data.design === 'object') {
-      input.ports?.draft?.changed(data.design);
+      input.ports?.draft?.changed(data.design, typeof data.configId === 'string' ? data.configId : undefined);
       return;
     }
     if (data.type === 'insignia:designer:draft-reverted' && typeof data.id === 'string') {
@@ -403,12 +401,11 @@ export function createDesignerFrame(input: {
       controllers.delete(data.id);
       if (data.action === 'commit' && committing === controller) {
         committing = undefined;
-        if (pendingRepair && !controller.signal.aborted && !pendingRepair.request?.signal.aborted)
-          send('insignia:designer:repair', {
-            repair: pendingRepair.value,
-            requestId: pendingRepair.request?.requestId,
-          });
+        if (pendingRepair && !controller.signal.aborted && !pendingRepair.signal.aborted)
+          send('insignia:designer:repair', { repair: true, requestId: pendingRepair.requestId });
         pendingRepair = undefined;
+        if (pendingLine) send('insignia:designer:cart-line', { design: pendingLine });
+        pendingLine = undefined;
       }
     }
   }
@@ -436,15 +433,21 @@ export function createDesignerFrame(input: {
       send('insignia:designer:suspend');
       modal.hide();
     },
-    repair(value?: RepairState, request?: CartRequest) {
-      if (request?.signal.aborted) return;
-      if (committing && value) pendingRepair = { value, request };
-      else send('insignia:designer:repair', { repair: value, requestId: request?.requestId });
+    /** An earlier cart write is unknown: `request` can't go on until the shopper confirms a removal. */
+    repair(request: CartRequest) {
+      if (request.signal.aborted) return;
+      if (committing) pendingRepair = request;
+      else send('insignia:designer:repair', { repair: true, requestId: request.requestId });
+    },
+    repaired() {
+      send('insignia:designer:repair', { repair: false });
     },
     /** This design's cart line changed outside the Designer: it becomes the unchanged state (#341). */
     cartLine(design: Design) {
       baseline = design;
-      send('insignia:designer:cart-line', { design });
+      // A commit under way still answers for the design it was asked for.
+      if (committing) pendingLine = design;
+      else send('insignia:designer:cart-line', { design });
     },
     /** The cart's designs changed outside the Designer. */
     cartDesigns(designs: NonNullable<typeof input.cartDesigns>) {

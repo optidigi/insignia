@@ -1,15 +1,17 @@
-import type { ArtworkStorage } from '@insignia/application';
+import type { ArtworkRecord, ArtworkStorage } from '@insignia/application';
 import {
   attachPurchaseArtwork,
-  lockPurchaseArtwork,
+  ORDER_EDITED,
   orderedGroupVariants,
   orderPriceDiffers,
+  type PurchaseArtworkUse,
   purchaseArtworkDownload,
-  purchaseArtworkPreview,
+  purchaseArtworkStorePreview,
   purchaseConversions,
 } from '@insignia/application';
 import { currencyExponent } from '@insignia/cart-authorization';
 import {
+  type MerchantPresentation,
   MerchantPresentationSchema,
   type PurchaseListQuery,
   PurchaseListQuerySchema,
@@ -20,7 +22,7 @@ import {
 import type { DurableCore, PurchaseRecord, PurchaseScope } from '@insignia/database';
 import type { GeometryV1 } from '@insignia/visualizer/geometry';
 import type { AdminAuthenticationOptions } from '../admin/auth.js';
-import type { AdminActor } from '../admin/contracts.js';
+import type { AdminActor, OrderSummary } from '../admin/contracts.js';
 import { scopeCustomerArtworkGeometry } from '../customer-artwork/presentation.ts';
 import { buyerGeometry } from '../merchant-preview/geometry.ts';
 import type { FrozenPreviewReader } from '../merchant-preview/read.ts';
@@ -31,6 +33,49 @@ const value = (input: unknown) => record(input).value ?? input;
 function scope(actor: AdminActor): PurchaseScope {
   return { shopId: actor.tenantShopId, installationGeneration: actor.installationGeneration, kind: 'merchant' };
 }
+/** Order screens show the ordered variants only. The rest of a product with many variants would fill the answer. */
+function orderedGeometry(geometry: GeometryV1, variants: readonly { variantId: string }[]): GeometryV1 {
+  const ids = new Set(variants.map(({ variantId }) => variantId.split('/').at(-1)));
+  const ordered = ({ variantId }: { variantId: string }) => ids.has(variantId);
+  return {
+    ...geometry,
+    views: geometry.views.map((view) => ({
+      ...view,
+      variantImages: view.variantImages.filter(ordered),
+      placements: view.placements.map((placement) => ({
+        ...placement,
+        ...(placement.variantOverrides && { variantOverrides: placement.variantOverrides.filter(ordered) }),
+      })),
+    })),
+  };
+}
+/** A vector file's width and height are drawing units, not pixels. */
+function filePixels(manifest: ArtworkRecord['manifest'] | undefined) {
+  if (!manifest || !['image/png', 'image/jpeg'].includes(manifest.mimeType)) return {};
+  const { width, height } = manifest;
+  return [width, height].every((edge) => Number.isSafeInteger(edge) && edge > 0) ? { pixels: { width, height } } : {};
+}
+/** The labels of a design, and of its setup only the product: an order without a Shopify title shows that one. */
+function orderedPresentation({ version, labels, selectedSetup }: MerchantPresentation): MerchantPresentation {
+  const { methods, placements, steps, views } = labels;
+  return {
+    version,
+    labels: { methods, placements, steps, views },
+    ...(selectedSetup && {
+      selectedSetup: {
+        version: selectedSetup.version,
+        methodBindings: {},
+        product: {
+          id: selectedSetup.product.id,
+          title: selectedSetup.product.title,
+          images: [],
+          methods: [],
+          views: [],
+        },
+      },
+    }),
+  };
+}
 export type PurchaseServices = ReturnType<typeof createPurchaseServices>;
 /** Only composition roots supply provider authority. Browser input never selects a tenant or storage key. */
 export function createPurchaseServices(input: {
@@ -38,7 +83,7 @@ export function createPurchaseServices(input: {
   appOrigin: string;
   authenticate(request: Request, options?: AdminAuthenticationOptions): Promise<AdminActor | null>;
   assertCurrentAccess?: (actor: AdminActor) => Promise<void>;
-  orderNames?: (actor: AdminActor, orderIds: string[]) => Promise<Record<string, string | null>>;
+  orderSummaries?: (actor: AdminActor, orderIds: string[]) => Promise<Record<string, OrderSummary>>;
   orderPresentation?: (
     actor: AdminActor,
     target: import('@insignia/shopify').OrderPresentationTarget,
@@ -50,6 +95,11 @@ export function createPurchaseServices(input: {
 }) {
   const now = input.clock ?? (() => new Date());
   const store = input.core.purchases;
+  function artworkPorts() {
+    if (!input.storage) throw new Error('UNAVAILABLE');
+    const { getAuthorizedArtwork, takeArtwork } = store;
+    return { getAuthorizedArtwork, takeArtwork, storage: input.storage, clock: now };
+  }
   async function currentAccess(actor: AdminActor) {
     try {
       if (actor.expiresAtMs <= now().getTime() || !actor.canReadOrders || !actor.canReadArtwork)
@@ -63,27 +113,73 @@ export function createPurchaseServices(input: {
   async function view(
     actor: AdminActor,
     purchase: PurchaseRecord,
-    names?: Record<string, string | null>,
-    options?: { deferArtworkAuthorization: true },
+    summaries?: Record<string, OrderSummary>,
+    options?: { deferArtworkAuthorization?: true; note?: boolean; pixels?: boolean },
   ): Promise<PurchaseView> {
     const lines = purchase.bindings.flatMap((b) => b.lines.map(({ lineIndex, ...line }) => line));
+    const newest = purchase.observations[0];
+    const edited = newest?.exception === ORDER_EDITED;
     const refunded = new Map<string, number>();
     // Not when the order no longer matches what was recorded: a unit added later and refunded would then count as one
     // that was recorded.
-    const counted = purchase.observations[0]?.exception ? [] : purchase.refunds;
+    const counted = newest?.exception ? [] : purchase.refunds;
     for (const { lineId, quantity } of counted.flatMap((refund) => refund.lines))
       refunded.set(lineId, (refunded.get(lineId) ?? 0) + quantity);
-    const refundedOf = (line: { orderLineId: string; quantity: number }) =>
-      Math.min(line.quantity, refunded.get(line.orderLineId) ?? 0);
     let presentation: import('@insignia/shopify').OrderPresentation | null = null;
-    if (names) presentation = { orderName: names[purchase.orderId] ?? null, lines: [] };
-    if (!names && actor.canReadOrders && actor.expiresAtMs > now().getTime()) {
+    /** Shopify answered without this order: it returns none older than 60 days to this app. */
+    let notReturned = false;
+    const { fulfillmentStatus, currentTotal } = summaries?.[purchase.orderId] ?? {};
+    if (summaries)
+      presentation = { orderName: summaries[purchase.orderId]?.name ?? null, edited: false, editedAt: null, lines: [] };
+    if (!summaries && actor.canReadOrders && actor.expiresAtMs > now().getTime()) {
       try {
-        presentation = (await input.orderPresentation?.(actor, { orderId: purchase.orderId, lines })) ?? null;
+        const answer = await input.orderPresentation?.(actor, {
+          orderId: purchase.orderId,
+          lines,
+          ...(options?.note && { note: true }),
+        });
+        notReturned = answer === null;
+        presentation = answer ?? null;
       } catch {
         /* Optional labels never hide durable purchase/artwork. */
       }
     }
+    const live = new Map(presentation?.lines.map((line) => [line.orderLineId, line.currentQuantity]));
+    // The worker checked the lines of an edited order after its newest edit, by Shopify's clock or by ours.
+    const editChecked =
+      !!presentation?.editedAt &&
+      !!newest &&
+      Math.max(Date.parse(newest.sourceUpdatedAt), Date.parse(newest.observedAt)) >=
+        Date.parse(presentation.editedAt) &&
+      purchase.bindings.every((binding) => !binding.designPayload || orderedGroupVariants(binding));
+    // A sheet needs Shopify's own word on what is left to make, now; only an order it no longer returns, without a known
+    // edit, keeps the stored counts. The list makes no sheets and shows what was stored.
+    const quantitiesUnread =
+      !summaries &&
+      lines.length > 0 &&
+      (edited || (!newest?.exception && !notReturned)) &&
+      (lines.some(({ orderLineId }) => typeof live.get(orderLineId) !== 'number') ||
+        (edited ? !editChecked : presentation?.edited !== false));
+    const editedQuantities = !edited
+      ? null
+      : summaries
+        ? new Map(Object.entries(newest.currentQuantities ?? {}))
+        : quantitiesUnread
+          ? null
+          : live;
+    const quantityOf = (line: { orderLineId: string; quantity: number }) =>
+      editedQuantities?.get(line.orderLineId) ?? line.quantity;
+    // An edited order's counts leave refunded units out already.
+    const refundedOf = (line: { orderLineId: string; quantity: number }) =>
+      edited || newest?.exception
+        ? 0
+        : Math.min(
+            line.quantity,
+            Math.max(
+              refunded.get(line.orderLineId) ?? 0,
+              line.quantity - (live.get(line.orderLineId) ?? line.quantity),
+            ),
+          );
     const groups: PurchaseView['groups'] = [];
     const authorized = new Map<string, Awaited<ReturnType<typeof store.getAuthorizedArtwork>>>();
     const events = purchase.artworkEvents;
@@ -92,10 +188,13 @@ export function createPurchaseServices(input: {
     for (const binding of purchase.bindings) {
       if (!binding.designPayload) continue;
       const ordered = orderedGroupVariants(binding);
-      const refundedVariants = orderedGroupVariants({
-        ...binding,
-        lines: binding.lines.map((line) => ({ ...line, quantity: refundedOf(line) })),
-      });
+      const countVariants = (count: typeof quantityOf) =>
+        orderedGroupVariants({
+          ...binding,
+          lines: binding.lines.map((line) => ({ ...line, quantity: count(line) })),
+        });
+      const refundedVariants = countVariants(refundedOf);
+      const editedVariants = editedQuantities && countVariants(quantityOf);
       for (const [position, { group: selected }] of binding.designPayload.request.groups.entries()) {
         index++;
         // Ordered lines are the production truth; a design with no ordered line is not shown.
@@ -104,7 +203,7 @@ export function createPurchaseServices(input: {
         const revision = binding.designPayload.revisions.find((r) => r.revisionId === selected.configRevisionId);
         let geometry: unknown | null = revision ? value(revision.geometry) : null;
         try {
-          if (geometry) geometry = buyerGeometry(geometry as GeometryV1);
+          if (geometry) geometry = orderedGeometry(buyerGeometry(geometry as GeometryV1), variants);
         } catch {
           geometry = null;
         }
@@ -143,6 +242,7 @@ export function createPurchaseServices(input: {
             currentAssetId: assetId,
             currentExpiresAt: asset?.expiresAt.toISOString() ?? latest?.expiresAt ?? null,
             expired: !!assetId && (!asset || asset.expiresAt <= now()),
+            ...(options?.pixels && filePixels(asset?.manifest)),
           });
         }
         groups.push({
@@ -153,11 +253,15 @@ export function createPurchaseServices(input: {
             const refundedQuantity = refundedVariants?.[position]?.find(
               ({ variantId }) => variantId === variant.variantId,
             )?.quantity;
-            return { ...variant, ...(refundedQuantity && { refundedQuantity }) };
+            // A removed variant or design stays, so that people see it must not be made.
+            const quantity = editedVariants
+              ? (editedVariants[position]?.find(({ variantId }) => variantId === variant.variantId)?.quantity ?? 0)
+              : variant.quantity;
+            return { ...variant, quantity, ...(refundedQuantity && { refundedQuantity }) };
           }),
           placements,
           geometry,
-          presentation: presentation.success ? presentation.data : null,
+          presentation: presentation.success ? orderedPresentation(presentation.data) : null,
           imageUrls:
             geometry && input.previewImages
               ? await input.previewImages(
@@ -175,7 +279,6 @@ export function createPurchaseServices(input: {
         });
       }
     }
-    const latest = purchase.observations[0];
     const exponent = currencyExponent(purchase.currency);
     if (exponent === undefined) throw new Error('UNSUPPORTED_CURRENCY');
     const conversions = purchaseConversions(purchase.bindings);
@@ -215,14 +318,23 @@ export function createPurchaseServices(input: {
       currency: purchase.currency,
       exponent,
       originalTotalMinor: purchase.originalTotalMinor,
+      ...(currentTotal?.currency === purchase.currency && { currentTotalMinor: currentTotal.minor }),
       firstPaidAt: purchase.firstPaidAt,
-      financialStatus: latest?.financialStatus ?? 'UNKNOWN',
-      cancelledAt: latest?.cancelledAt ?? null,
+      financialStatus: newest?.financialStatus ?? 'UNKNOWN',
+      ...(fulfillmentStatus && { fulfillmentStatus }),
+      cancelledAt: newest?.cancelledAt ?? null,
       // Review state is the newest observation's verdict (observations arrive newest first). Each
       // observation re-checks the whole order against what was recorded at creation, so lasting problems
       // (edits, missing markers, unreconciled payments) are re-flagged by every later observation, while
       // a problem a later observation no longer finds, such as a payment fact fixed by #539, clears.
-      exceptions: latest?.exception ? [latest.exception] : [],
+      exceptions: newest?.exception && !edited ? [newest.exception] : [],
+      // Also when Shopify knows of an edit that was not checked yet: the counts are outdated then.
+      ...(!summaries &&
+        (edited || (quantitiesUnread && presentation?.edited)) && {
+          orderEditedAt: quantitiesUnread ? null : (presentation?.editedAt ?? null),
+        }),
+      ...(quantitiesUnread && { quantitiesUnread }),
+      ...(options?.note && { orderNote: presentation?.note ?? null }),
       canUploadArtwork: actor.canUploadArtwork,
       canShareCustomerArtwork:
         actor.canUploadArtwork &&
@@ -282,6 +394,7 @@ export function createPurchaseServices(input: {
         const refundedQuantity = refundedOf(line);
         return {
           ...line,
+          quantity: quantityOf(line),
           ...(refundedQuantity && { refundedQuantity }),
           title: label?.title ?? null,
           variantTitle: label?.variantTitle ?? null,
@@ -308,12 +421,12 @@ export function createPurchaseServices(input: {
       if (query.q?.trim()) {
         const missing = await store.missingOrderNames(scope(actor), 100);
         if (missing.length) {
-          if (!input.orderNames) throw new Error('SEARCH_UNAVAILABLE');
-          const observed = await input.orderNames(actor, missing);
+          if (!input.orderSummaries) throw new Error('SEARCH_UNAVAILABLE');
+          const observed = await input.orderSummaries(actor, missing);
           await currentAccess(actor);
           await store.rememberOrderNames(
             scope(actor),
-            Object.fromEntries(missing.map((id) => [id, observed[id] ?? null])),
+            Object.fromEntries(missing.map((id) => [id, observed[id]?.name ?? null])),
           );
           if ((await store.missingOrderNames(scope(actor), 1)).length) throw new Error('SEARCH_INCOMPLETE');
         }
@@ -322,20 +435,22 @@ export function createPurchaseServices(input: {
         store.listPage(scope(actor), query),
         store.firstOrderReadPending(scope(actor)),
       ]);
-      let names: Record<string, string | null> = {};
+      let summaries: Record<string, OrderSummary> = {};
       if (page.length > 0 && actor.canReadOrders && actor.expiresAtMs > now().getTime()) {
         try {
-          names =
-            (await input.orderNames?.(
+          summaries =
+            (await input.orderSummaries?.(
               actor,
               page.map((row) => row.orderId),
             )) ?? {};
         } catch {
-          /* Labels are optional. */
+          /* Names and statuses are optional. */
         }
       }
       await currentAccess(actor);
-      const items = await Promise.all(page.map((row) => view(actor, row, names, { deferArtworkAuthorization: true })));
+      const items = await Promise.all(
+        page.map((row) => view(actor, row, summaries, { deferArtworkAuthorization: true })),
+      );
       const requested = new Map<string, Set<string>>();
       for (const item of items) {
         const ids = new Set(
@@ -395,10 +510,11 @@ export function createPurchaseServices(input: {
         })),
       });
     },
-    async get(actor: AdminActor, id: string) {
+    /** `note` adds the customer's order note, for a production sheet; `pixels` the size of each current file. */
+    async get(actor: AdminActor, id: string, options: { note?: boolean; pixels?: boolean } = {}) {
       await currentAccess(actor);
       const purchase = await store.get(scope(actor), id);
-      const result = purchase ? await view(actor, purchase) : null;
+      const result = purchase ? await view(actor, purchase, undefined, options) : null;
       let timeZone: string | undefined;
       if (result && input.timeZone)
         try {
@@ -419,28 +535,21 @@ export function createPurchaseServices(input: {
       if (!asset || asset.ownerKind !== 'merchant') throw new Error('ARTWORK_UNAVAILABLE');
       return attachPurchaseArtwork({ ...authority, ownerHash: asset.ownerHash }, { ...command, purchaseId }, store);
     },
-    lock: (actor: AdminActor, purchaseId: string, command: { expectedVersion: number }) =>
-      lockPurchaseArtwork(scope(actor), { ...command, purchaseId }, store),
-    reconcile: (actor: AdminActor, purchaseId: string) => store.requestReconciliation(scope(actor), purchaseId),
-    async reconciliationPending(actor: AdminActor) {
-      await currentAccess(actor);
-      return store.reconciliationPending(scope(actor));
+    async download(
+      actor: AdminActor,
+      purchaseId: string,
+      assetId: string,
+      options: { name?: string | undefined } & PurchaseArtworkUse = {},
+    ) {
+      return purchaseArtworkDownload(scope(actor), { purchaseId, assetId, ...options }, artworkPorts());
     },
-    async download(actor: AdminActor, purchaseId: string, assetId: string, name?: string) {
-      if (!input.storage) throw new Error('UNAVAILABLE');
-      return purchaseArtworkDownload(
-        scope(actor),
-        { purchaseId, assetId, name },
-        { getAuthorizedArtwork: store.getAuthorizedArtwork, storage: input.storage, clock: now },
-      );
-    },
-    async preview(actor: AdminActor, purchaseId: string, assetId: string) {
-      if (!input.storage) throw new Error('UNAVAILABLE');
-      return purchaseArtworkPreview(
-        scope(actor),
-        { purchaseId, assetId },
-        { getAuthorizedArtwork: store.getAuthorizedArtwork, storage: input.storage, clock: now },
-      );
+    async preview(
+      actor: AdminActor,
+      purchaseId: string,
+      assetId: string,
+      options: { sheet: boolean } & PurchaseArtworkUse,
+    ) {
+      return purchaseArtworkStorePreview(scope(actor), { purchaseId, assetId, ...options }, artworkPorts());
     },
   };
 }

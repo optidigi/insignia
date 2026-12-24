@@ -124,13 +124,13 @@ const SET = `mutation InsigniaSetMetafield($metafields: [MetafieldsSetInput!]!) 
   }
 }`;
 
-/** The fields an earlier installation may have left on the shop's products, every status, oldest product first. */
+/** The Insignia fields on the shop's products and when they were written, every status, oldest product first. */
 const READ_PRODUCT_FIELDS = `query InsigniaReadProductFields($after: String) {
   shop { id }
   products(first: 50, after: $after, sortKey: ID) {
-    nodes { id
-      registration: metafield(namespace: "$app", key: "insignia_registration_v2") { value }
-      policy: metafield(namespace: "$app", key: "insignia_policy_v2") { value }
+    nodes { id createdAt
+      registration: metafield(namespace: "$app", key: "insignia_registration_v2") { value updatedAt }
+      policy: metafield(namespace: "$app", key: "insignia_policy_v2") { value updatedAt }
     }
     pageInfo { hasNextPage endCursor }
   }
@@ -381,8 +381,16 @@ export function createPublicationAdminAdapter(config: { transport: PublicationAd
   };
 }
 
-export type ProductFields = { productId: string; registration: string | null; policy: string | null };
-/** Reads and removes the product fields earlier installations left (publication-flow.md). A page has 50 products. */
+export type ProductFields = {
+  productId: string;
+  registration: string | null;
+  policy: string | null;
+  /** When Shopify created the product and when either field was last written (ms); null without fields. */
+  createdAt: number;
+  writtenAt: number | null;
+};
+/** Reads and removes product fields that belong to no publication of their product (publication-flow.md). A page has
+ * 50 products. */
 export function createLeftoverProductFieldsAdapter(config: { transport: PublicationAdminTransport }) {
   type Tenant = PublicationAdminRequest['tenant'];
   return {
@@ -397,6 +405,13 @@ export function createLeftoverProductFieldsAdapter(config: { transport: Publicat
         query: READ_PRODUCT_FIELDS,
         variables: { after },
       });
+      // Shopify's own fault can arrive as a 200. It says nothing about the cursor, so it must not read as a refusal.
+      const errors = jsonObject(response.body)?.errors;
+      if (
+        Array.isArray(errors) &&
+        errors.some((error) => jsonObject(jsonObject(error)?.extensions)?.code === 'INTERNAL_SERVER_ERROR')
+      )
+        return fail('provider_unavailable');
       const data = unwrap(response);
       const cost = jsonObject(jsonObject(jsonObject(response.body)?.extensions)?.cost);
       const budget = jsonObject(cost?.throttleStatus);
@@ -410,10 +425,23 @@ export function createLeftoverProductFieldsAdapter(config: { transport: Publicat
         const text = jsonObject(field)?.value;
         return typeof text === 'string' ? text : fail('provider_shape');
       };
+      const time = (text: unknown): number => {
+        const at = typeof text === 'string' ? Date.parse(text) : Number.NaN;
+        return Number.isFinite(at) ? at : fail('provider_shape');
+      };
       const products = page.nodes.map((raw: unknown) => {
         const node = jsonObject(raw);
         if (!node || !gid('Product', node.id)) return fail('provider_shape');
-        return { productId: node.id as string, registration: value(node.registration), policy: value(node.policy) };
+        const written = [node.registration, node.policy]
+          .filter((field) => field !== null)
+          .map((field) => time(jsonObject(field)?.updatedAt));
+        return {
+          productId: node.id as string,
+          registration: value(node.registration),
+          policy: value(node.policy),
+          createdAt: time(node.createdAt),
+          writtenAt: written.length ? Math.max(...written) : null,
+        };
       });
       if (!info.hasNextPage) return { products, next: null, busy };
       const next = info.endCursor;

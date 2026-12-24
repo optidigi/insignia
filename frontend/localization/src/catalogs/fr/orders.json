@@ -95,6 +95,7 @@
       "date": "Date",
       "total": "Total",
       "payment": "État du paiement",
+      "fulfillment": "État du traitement",
       "artwork": "État du visuel",
       "methods": "Techniques de personnalisation",
       "items": "Articles personnalisés"
@@ -110,6 +111,19 @@
     "pending": "En attente",
     "expired": "Expirée",
     "unknown": "Inconnu"
+  },
+  "fulfillment": {
+    "fulfilled": "Traitée",
+    "notRequired": "Non requis",
+    "inProgress": "En cours",
+    "onHold": "Suspendu",
+    "open": "Ouverte",
+    "partiallyFulfilled": "Partiellement traitée",
+    "pendingFulfillment": "Traitement en attente",
+    "requestDeclined": "Demande refusée",
+    "restocked": "Remise en stock",
+    "scheduled": "Planifié",
+    "unfulfilled": "Non traitée"
   },
   "badges": {
     "test": "Test",
@@ -193,8 +207,6 @@
       "loadFailed": "Impossible de charger la commande. Réessayez."
     },
     "actions": {
-      "orderActions": "Actions sur la commande",
-      "more": "Autres actions",
       "viewInShopify": "Ouvrir dans Shopify",
       "tryAgain": "Réessayer",
       "jumpToMissingArtwork": "Aller au visuel manquant"
@@ -210,6 +222,8 @@
         "needed": "Visuel requis"
       },
       "sizeUnavailable": "Taille indisponible",
+      "lowResolution": "Basse résolution",
+      "lowResolutionPixels": "{{width}} × {{height}} px. Pour une impression nette : au moins {{neededWidth}} × {{neededHeight}} px.",
       "preview": "Prévisualiser le visuel",
       "download": "Télécharger le fichier",
       "replace": "Remplacer le visuel",
@@ -256,6 +270,9 @@
       "orderCancelledBody": "Cette commande a été annulée. Vérifiez son état dans Shopify avant de préparer les visuels.",
       "orderReviewHeading": "Commande à vérifier",
       "orderReviewBody": "Vérifiez cette commande dans Shopify avant de préparer les visuels.",
+      "orderEditedHeading": "Commande modifiée le {{date}}",
+      "orderEditedBody": "Imprimez une nouvelle fiche de production.",
+      "orderUnreadHeading": "Impossible de charger cette commande depuis Shopify",
       "priceDiffers": "Le prix de cette commande diffère de celui que le client a vu lors de la personnalisation. Vérifiez qu’il inclut la personnalisation.",
       "artworkNeededHeading": "Visuel requis",
       "missingArtwork_one": "{{formattedCount}} emplacement nécessite un visuel.",
@@ -284,7 +301,7 @@
       "firstFullyPaid": "Date du premier paiement intégral",
       "notRecorded": "Non enregistré",
       "refundRecords": "Remboursements enregistrés",
-      "settlementNote": "Ces enregistrements ne confirment pas que les fonds ont été versés. Vérifiez le règlement du paiement dans Shopify.",
+      "settlementNote": "Des remboursements peuvent être encore en attente. Vérifiez dans Shopify.",
       "refundDetails": "Détails du remboursement",
       "purchasedItem": "Article acheté",
       "refundLine": "{{itemName}} : remboursement enregistré pour une quantité de {{formattedQuantity}}, montant {{amount}}"
@@ -294,18 +311,6 @@
       "help": "Partagez ce lien sécurisé pour que le client fournisse les fichiers manquants, même avant le paiement.",
       "copied": "Lien de dépôt copié. Partagez-le en privé avec le client.",
       "failed": "Impossible de copier le lien. Vérifiez l’accès au presse-papiers et réessayez, ou déposez les fichiers ici."
-    },
-    "commands": {
-      "refresh": "Actualiser",
-      "reconcile": "Vérifier les mises à jour dans Shopify",
-      "lock": "Verrouiller le visuel",
-      "lockHeading": "Verrouiller le visuel pour la production ?",
-      "lockBody": "Le visuel actuel sera figé. Son remplacement ne sera plus possible.",
-      "locked": "Visuel verrouillé.",
-      "requested": "Recherche de mises à jour de cette commande dans Shopify. Cela prend généralement moins d’une minute. La page s’actualise ensuite automatiquement.",
-      "refreshed": "Cette page a été actualisée avec les informations dont Insignia dispose maintenant pour cette commande. Une modification faite dans Shopify peut mettre quelques minutes à apparaître : vérifiez à nouveau si elle manque encore.",
-      "changed": "Le visuel a changé. Actualisez la commande avant de continuer.",
-      "failed": "L’action n’a pas pu être confirmée. Actualisez la commande avant de continuer."
     }
   }
 }

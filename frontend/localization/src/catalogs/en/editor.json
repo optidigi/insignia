@@ -338,7 +338,7 @@
       "ready": "Product image loaded.",
       "missing-image": "Product image unavailable.",
       "missing-geometry": "Placement geometry is unavailable.",
-      "image-error": "The product image could not be loaded. Check its image URL and try again.",
+      "image-error": "Image not loaded. Change the image or reload the page.",
       "preview-error": "Canvas preview unavailable. Check the product image and reload the preview."
     },
     "drawFeedback": {
@@ -560,14 +560,9 @@
     "sizeFallback": "size"
   },
   "placementSetupCopyDialog": {
-    "someProductsCanTReceiveThisSetup": "Some products can’t receive this setup",
-    "remove": "Remove",
     "loadingProducts": "Loading products",
     "productsCouldNotBeLoaded": "Products could not be loaded",
     "tryAgain": "Try again",
-    "previousProducts": "Previous products",
-    "nextProducts": "Next products",
-    "existingSetupsAreProtected": "Existing setups are protected.",
     "previousCopyResults": "Previous copy results",
     "chooseAtLeastOneDestinationProduct": "Choose at least one destination product.",
     "theSourceSetupCouldNotBeVerifiedReopenThisCopyTaskToTryAgain": "The source setup could not be verified. Reopen this copy task to try again.",
@@ -587,35 +582,17 @@
       "checkSourceSetup": "Check the source setup",
       "addViewFirst": "Add a view first"
     },
-    "search": {
-      "destinationProducts": "Search destination products",
-      "productsPlaceholder": "Search products"
-    },
     "selection": {
-      "targetProducts": "Target products",
-      "removeFromSelection": "Remove {{productName}} from selection",
-      "showAll": "Show all",
-      "destinationCount_one": "To · {{formattedCount}} product selected",
-      "destinationCount_other": "To · {{formattedCount}} products selected",
-      "showSelected_one": "Show selected ({{formattedCount}})",
-      "showSelected_other": "Show selected ({{formattedCount}})"
+      "chooseProducts": "Choose products",
+      "changeProducts": "Change products",
+      "pickerFailed": "Shopify’s product list couldn’t be opened. Try again, or reload the page."
     },
     "status": {
       "copied": "Copied",
       "failed": "Failed",
       "blocked": "Blocked",
       "alreadyConfigured": "Already configured",
-      "unavailable": "Unavailable",
-      "setupExists": "Setup exists",
-      "couldNotVerify": "Can’t verify"
-    },
-    "empty": {
-      "noMatchesFound": "No matches found",
-      "noProductsSelected": "No products selected",
-      "noOtherProducts": "No other products",
-      "tryAnotherSearch": "Try another search.",
-      "showAllProducts": "Show all products to choose destinations.",
-      "addProductFirst": "Add a product to your catalog first."
+      "unavailable": "Unavailable"
     },
     "counts": {
       "product_one": "{{formattedCount}} product",
@@ -626,30 +603,24 @@
       "view_other": "{{formattedCount}} views",
       "placement_one": "{{formattedCount}} placement",
       "placement_other": "{{formattedCount}} placements",
-      "sourceSummary": "{{viewSummary}} · {{placementSummary}}",
-      "pagination": "{{start}}–{{end}} of {{total}}"
+      "sourceSummary": "{{viewSummary}} · {{placementSummary}}"
     },
     "source": {
-      "unavailableProduct": "Unavailable product",
       "reportTitle": "From · {{sourceTitle}}"
     },
     "results": {
       "copiedTo_one": "Setup copied to {{formattedCount}} product.",
       "copiedTo_other": "Setup copied to {{formattedCount}} products.",
       "copiedMessage": "Draft copied. Choose target images and review alignment.",
-      "sameProduct": "The source product is also selected as a target.",
-      "productUnavailable": "Product is unavailable in this catalog.",
+      "sameProduct": "You’re copying from this product.",
       "targetAlreadyConfigured": "This product already has a setup.",
       "targetStateCouldNotBeChecked": "The saved setup could not be checked.",
-      "noTargetsCopied": "No targets were copied because another selected target needs attention.",
-      "retryAfterReview": "Not copied. Retry this product after reviewing the other results.",
       "draftStorageFailed": "Browser storage could not save this draft. The target was left unchanged.",
       "unexpectedCopyFailure": "The draft could not be copied. Check browser storage and try again."
     },
     "errors": {
       "invalidSourceValues": "Fix the invalid values in this setup before copying.",
       "sourceNeedsView": "Add at least one view before copying its setup.",
-      "reviewTargetList": "Review the target list. No drafts were copied.",
       "copyFailureFallback": "The setup could not be copied.",
       "copyReason_sameProduct": "The source product is also selected as a target.",
       "copyReason_targetHasViews": "This product already has a setup.",
@@ -662,10 +633,17 @@
       "copyReason_idCollision": "The copy could not create unique setup IDs."
     },
     "actions": {
-      "back": "Back",
       "copyTo_one": "Copy to {{formattedCount}} product",
       "copyTo_other": "Copy to {{formattedCount}} products",
       "reviewCopiedSetup": "Review setup for {{productName}}"
+    },
+    "skipped": {
+      "heading_one": "{{formattedCount}} product will be skipped",
+      "heading_other": "{{formattedCount}} products will be skipped",
+      "unchecked_one": "{{formattedCount}} product couldn’t be checked and won’t get a copy",
+      "unchecked_other": "{{formattedCount}} products couldn’t be checked and won’t get a copy",
+      "show": "Show products",
+      "nothingToCopyTo": "None of the chosen products can get a copy."
     }
   },
   "placementSetupCopyReview": {
@@ -713,7 +691,7 @@
     "aboutEstimatedDimensions": "About estimated dimensions",
     "basedOnYourImageMeasurement": "Based on your image measurement",
     "photoPerspectiveAndFabricCanAffectTheEstimateCheckDimensionsBeforeProduction": "Photo perspective and fabric can affect the estimate. Check dimensions before production.",
-    "perLocationPerItem": "Per location, per item",
+    "perLocationPerItem": "Per placement, per item",
     "sizePrices": "Size prices",
     "notOffered": "Not offered",
     "perItemAtThisPlacementLeaveBlankToExcludeASizeEnter0ForFree": "Per item, at this placement. Leave blank to exclude a size; enter 0 for free.",
@@ -763,14 +741,13 @@
     "chooseImageForThisView": "Choose image for this view",
     "chooseAnImageForThisViewBeforeSettingAMovementArea": "Choose an image for this view before setting a movement area.",
     "decorationSizes": "Decoration sizes",
-    "maxArtworkSizeGuidance": "100% is the maximum size within this artwork area. These are not garment sizes.",
+    "maxArtworkSizeGuidance": "100% is the maximum size within this artwork area. These are not item sizes.",
     "sizeName": "Size name",
     "scale": "Scale (%)",
     "areaScale": "Area scale (%)",
     "addSize": "Add size",
     "decorationMethods": "Decoration methods",
     "noDecorationMethodsSelectedChooseAMethodFromYourLibraryToOfferThisPlacement": "No decoration methods selected. Choose a method from your library to offer this placement.",
-    "chooseAMethodBeforeOfferingThisPlacement": "Choose a method before offering this placement.",
     "customerOptions": "Customer options",
     "allowOrdersWithoutArtwork": "Allow orders without artwork",
     "removePlacement": "Remove placement",
@@ -797,7 +774,7 @@
     "moreActionsFor": "More actions for {{itemName}}",
     "actionsForItem": "{{itemName}} actions",
     "reorderNamedItem": "Reorder {{itemName}}",
-    "estimatedSize": "Estimated size ≈ {{width}} × {{height}} cm",
+    "estimatedSize": "Estimated size ≈ {{size}} cm",
     "imageMeasured": "Image measured",
     "measurementExplanation": "You set the distance from A to B on the {{imageName}} image to {{distance}} cm.",
     "selectedImage": "selected",
@@ -833,6 +810,23 @@
       "reviewPlacement": "Review placement",
       "reviewView": "Review view",
       "reviewSetup": "Review setup"
+    },
+    "outlineProblems": {
+      "imageMissing": "Image missing",
+      "methodDeleted": "Method deleted",
+      "methodUnavailable": "Method unavailable",
+      "movementAreaDoesNotFit": "Movement area doesn't fit",
+      "alignmentNotChecked": "Alignment not checked",
+      "photosMissing_one": "{{formattedCount}} photo missing",
+      "photosMissing_other": "{{formattedCount}} photos missing",
+      "photosToCheck_one": "Check {{formattedCount}} photo",
+      "photosToCheck_other": "Check {{formattedCount}} photos",
+      "photosToAdd_one": "Add {{formattedCount}} photo",
+      "photosToAdd_other": "Add {{formattedCount}} photos",
+      "placementsBroken_one": "Problem in {{formattedCount}} placement",
+      "placementsBroken_other": "Problem in {{formattedCount}} placements",
+      "placementsToFinish_one": "Finish {{formattedCount}} placement",
+      "placementsToFinish_other": "Finish {{formattedCount}} placements"
     },
     "unnamedView": "Unnamed view",
     "unnamedPlacement": "Unnamed placement",
@@ -913,7 +907,8 @@
     "viewAccessibilityName": "{{viewName}} view",
     "collapseView": "Collapse {{viewName}}",
     "expandView": "Expand {{viewName}}",
-    "approximateDimensions": "≈ {{width}} × {{height}} cm",
+    "approximateDimensions": "≈ {{size}} cm",
+    "realSize": "{{size}} cm",
     "estimatedFullArtworkArea": "Estimated full artwork area {{dimensions}}",
     "showAllPlacementsInView": "Show all placements in {{viewName}}",
     "sampleArtwork": "Sample artwork",
@@ -1035,6 +1030,7 @@
     "realPublishNoCompanyBuyers": "Customers who buy for a company (Shopify B2B) can’t customize or buy it yet.",
     "realReplacePublishedQuestion": "Replace the live setup with this one? Shoppers can customize this product with the new setup once it is live. Later edits stay in a draft until published.",
     "realSaveFailed": "Your changes could not be confirmed. Retry the original request before saving different changes.",
+    "realSaveUnsettled": "Your changes couldn’t be saved. They’re still on this page. Check your connection, then save again.",
     "realSaveFailedNothingToRetry": "Your changes could not be confirmed, and there is nothing to retry. Reloading the current draft shows the saved version and discards any changes on this page that aren’t saved.",
     "realDraftConflict": "This draft was saved elsewhere, for example in another tab. Your changes on this page are not saved. Reloading the current draft shows the saved version and discards them.",
     "realPublished": "Published",
@@ -1062,10 +1058,8 @@
     "takeOff": {
       "action": "Take off customization",
       "heading": "Take off customization?",
-      "effect": "Customers can then buy this product normally, without customization.",
+      "effect": "Customers can then buy this product without customization. Customized items in carts can’t be ordered anymore. Your setup is kept.",
       "setupKept": "Your setup is kept, so you can publish it again at any time.",
-      "carts": "Customized items already in carts can still be ordered for up to two days. Orders and their artwork stay as they are.",
-      "freeProduct": "This product stays your Free product until you choose another one.",
       "progress": "Taking customization off. This can take a minute or two; this page updates when it finishes.",
       "done": "Customization is off. Customers can buy this product normally.",
       "failed": "We couldn’t confirm that customization was taken off. Try again.",
@@ -1099,16 +1093,6 @@
       "giftCard": "Shopify doesn’t support customizing gift cards, so this product can’t be set up or published.",
       "planFeatureRequired": "Your Insignia plan doesn’t include everything this setup uses. Review your plan in Billing, then publish again.",
       "logoLaterPlanRequired": "Orders without artwork need Insignia Pro. Turn off ‘Allow orders without artwork’ for this product, or upgrade in Billing, then publish again.",
-      "freeProductTaken": "Free covers customization for one product, and that is now “{{productName}}”. To publish this product, choose it for Free or upgrade in Billing.",
-      "freeProductTakenUnnamed": "Free covers customization for one product, and that is now another product. To publish this product, choose it for Free or upgrade in Billing.",
-      "freeProductNoneChosen": "Free covers customization for one product, and you haven’t chosen it yet. To publish this product, choose it for Free or upgrade in Billing.",
-      "chooseFreeProduct": "Choose this product for Free",
-      "chooseFreeProductConsequence": "If “{{productName}}” still has customization on, customers can’t buy it until you choose it for Free again or upgrade your plan.",
-      "chooseFreeProductConsequenceUnnamed": "If the product now chosen for Free still has customization on, customers can’t buy it until you choose it again or upgrade your plan.",
-      "freeProductChanged": "Another product was chosen for Free in the meantime, so nothing was changed. Check the current choice, then try again.",
-      "freeProductChosen": "This product is now your Free product. You can publish it.",
-      "freeProductNotChosen": "This product isn’t your Free product, so customers can’t buy it. To sell it, choose it for Free or upgrade your plan.",
-      "freeProductChosenLive": "This product is now your Free product. Customers can customize it.",
       "publicationUnavailable": "Publishing isn’t available for this store right now, so nothing was published. Try again in a few minutes. If it keeps happening, contact support.",
       "storePreparing": "Your store is still being set up for product customization, so nothing was published. This takes up to 30 minutes. Then publish again.",
       "storePreparingAt_one": "Your store is still being set up for product customization, so nothing was published. You can publish again from {{time}}.",

@@ -127,17 +127,20 @@ test('lost selected Method create reply resumes its original exact command on re
   const f = await methodsFixture(t, { empty: true, loseFirstReply: true });
   await f.open('/admin/methods/new');
   await f.page.getByRole('textbox', { name: /^Method name/ }).fill('Embroidery');
-  await f.page.getByRole('textbox', { name: 'Price per location per item', exact: true }).fill('4.50');
+  await f.page.getByRole('textbox', { name: 'Price per placement per item', exact: true }).fill('4.50');
   await f.page.locator('ui-save-bar button[variant="primary"]').evaluate((button: HTMLButtonElement) => button.click());
   await f.page
-    .getByText('These methods could not be saved. Keep this page open and try again.', { exact: true })
+    .getByText('Unable to confirm that your changes were saved. Try again.', {
+      exact: true,
+    })
     .waitFor();
-  assert.equal(f.writes.length, 1);
+  assert.equal(f.writes.length, 2);
   assert.equal(f.records().length, 1);
   await f.page.reload();
   await f.page.locator('.method-workflow').waitFor({ state: 'visible' });
-  assert.equal(f.writes.length, 2);
+  assert.equal(f.writes.length, 3);
   assert.deepEqual(f.writes[1], f.writes[0]);
+  assert.deepEqual(f.writes[2], f.writes[0]);
   assert.equal(f.records().length, 1);
   assert.equal(f.records()[0]?.configuration.name, 'Embroidery');
 });
@@ -204,12 +207,13 @@ test('a delayed Method save fences stale host actions and injected input from re
   assert.equal(await f.page.locator('s-modal[data-method-dialog]').count(), 0);
 });
 
-test('every library Method is shown as available on all products, without an assignment step', {
+test('the method page says a library Method is available on all products, without an assignment step', {
   timeout: 20000,
 }, async (t) => {
   const f = await methodsFixture(t);
   await f.open();
-  await f.page.getByText('Available on all products', { exact: true }).first().waitFor();
+  await f.page.getByText('1 product', { exact: true }).first().waitFor();
+  assert.equal(await f.page.getByText('Available on all products').count(), 0);
   assert.equal(await f.page.getByRole('combobox', { name: 'Assignment', exact: true }).count(), 0);
   await f.page.getByRole('link', { name: 'Printing', exact: true }).click();
   await f.page.getByRole('textbox', { name: /^Method name/ }).waitFor();
@@ -247,7 +251,7 @@ test('explicit same-amount Method review adopts the changed shop currency and su
 }, async (t) => {
   const f = await methodsFixture(t, { currency: 'EUR' });
   await f.open(`/admin/methods/${methodId}`);
-  const price = f.page.getByRole('textbox', { name: 'Price per location per item', exact: true });
+  const price = f.page.getByRole('textbox', { name: 'Price per placement per item', exact: true });
   assert.equal(await price.inputValue(), '');
   assert.equal(f.records()[0]?.currency, 'USD');
   assert.equal(f.writes.length, 0);
@@ -281,7 +285,7 @@ test('explicit same-amount Method review adopts the changed shop currency and su
   await f.page.reload();
   await f.page.locator('.method-workflow').waitFor({ state: 'visible' });
   assert.equal(
-    await f.page.getByRole('textbox', { name: 'Price per location per item', exact: true }).inputValue(),
+    await f.page.getByRole('textbox', { name: 'Price per placement per item', exact: true }).inputValue(),
     '3.50',
   );
   assert.equal(f.writes.length, 1);
@@ -401,3 +405,50 @@ for (const [width, height] of [
     }
     assert.equal(f.writes.length, 0);
   });
+
+test('an edited method price says how many products it changes at once, and nothing when it changes none', {
+  timeout: 40000,
+}, async (t) => {
+  const cases = [
+    {
+      livePrices: { changed: 40, own: 2 },
+      locale: 'en',
+      lines: [/^Applies to 40 products when you save\.$/, /^2 products with their own price won’t change\.$/],
+    },
+    {
+      livePrices: { changed: 1, own: 1 },
+      locale: 'en',
+      lines: [/^Applies to 1 product when you save\.$/, /^1 product with its own price won’t change\.$/],
+    },
+    {
+      livePrices: { changed: 1, own: 0 },
+      locale: 'nl',
+      lines: [/^Geldt voor 1 product zodra je opslaat\.$/],
+    },
+    { livePrices: { changed: 0, own: 2 }, locale: 'en', lines: [] },
+  ];
+  for (const { livePrices, locale, lines } of cases) {
+    const f = await methodsFixture(t, { livePrices });
+    await f.open(`/admin/methods/${methodId}`, locale);
+    const field = f.page.locator('.method-price-field');
+    const price = field.getByRole('textbox');
+    const saved = await price.inputValue();
+    const shown = field.locator('s-paragraph');
+    const answer = f.page.waitForResponse((response) => response.url().includes('view=live-prices'));
+    assert.equal(await shown.count(), 0, 'nothing before the price is edited');
+    await price.fill('7.35');
+    await answer;
+    for (const line of lines) await field.getByText(line).waitFor();
+    assert.equal(await shown.count(), lines.length);
+    // The saved price again changes nothing.
+    await price.fill(saved);
+    await f.page.waitForFunction(() => !document.querySelector('.method-price-field s-paragraph'));
+    if (livePrices.changed !== 40) continue;
+    await price.fill('7.35');
+    await field.getByText(/^Applies to/).waitFor();
+    assert.equal((await saveMethod(f.page)).status(), 200);
+    await f.page.getByText('Method saved.', { exact: true }).waitFor();
+    await f.page.waitForFunction(() => !document.querySelector('.method-price-field s-paragraph'));
+    assert.equal(f.records()[0]?.configuration.amount, '7.35');
+  }
+});

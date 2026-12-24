@@ -3,10 +3,8 @@ import {
   PurchaseAttachmentSchema,
   PurchaseListQuerySchema,
   PurchaseListViewSchema,
-  PurchaseLockSchema,
   PurchaseOriginalDownloadSchema,
   PurchasePrivateUrlSchema,
-  PurchaseReconcileSchema,
   PurchaseStatisticsSchema,
   PurchaseViewSchema,
 } from '@insignia/contracts';
@@ -23,7 +21,7 @@ import {
   validActor,
 } from '../admin/http.ts';
 import { artworkJsonBody } from '../artwork/body.ts';
-import { canReadPurchaseRecords } from './access.ts';
+import { canReadPrivacyRecords, canReadPurchaseRecords } from './access.ts';
 import type { PurchaseServices } from './service.ts';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -97,6 +95,7 @@ export async function handlePurchaseRequest(
     if (url.searchParams.has('shop') && url.searchParams.get('shop') !== actor.shop)
       throw new HttpError(403, 'SHOP_MISMATCH');
     if (route === 'privacy' || route.startsWith('privacy/')) {
+      if (!canReadPrivacyRecords(actor)) throw new HttpError(403, 'PERMISSION_REQUIRED');
       if (request.method !== 'GET') throw new HttpError(405, 'METHOD_NOT_ALLOWED');
       if (route === 'privacy') {
         const after = url.searchParams.get('after');
@@ -122,6 +121,8 @@ export async function handlePurchaseRequest(
       return respond(PurchaseStatisticsSchema.parse(await services.statistics(actor)));
     }
     const [id, action, assetId, purpose, ...extra] = route.split('/');
+    // Older pages don't ask for the order note or the pixels, and refuse a field they don't know.
+    const pixels = url.searchParams.get('pixels') === '1';
     if (extra.length || (id && !UUID.test(id))) throw new HttpError(404, 'NOT_FOUND');
     if (request.method === 'GET') {
       if (!route) {
@@ -147,12 +148,10 @@ export async function handlePurchaseRequest(
         return respond(PurchaseListViewSchema.parse(list));
       }
       if (id && !action) {
-        const view = await services.get(actor, id);
+        const view = await services.get(actor, id, { note: url.searchParams.get('note') === '1', pixels });
         if (!view) throw new HttpError(404, 'NOT_FOUND');
         return respond(PurchaseViewSchema.parse(view));
       }
-      if (id && action === 'reconcile' && !assetId)
-        return respond({ pending: await services.reconciliationPending(actor) });
       if (
         id &&
         action === 'artwork' &&
@@ -160,10 +159,19 @@ export async function handlePurchaseRequest(
         UUID.test(assetId) &&
         ['download', 'preview'].includes(purpose ?? '')
       ) {
+        // Pages from before this send neither a place nor the history mark.
+        const [groupIndex, ...placementId] = url.searchParams.get('place')?.split(':') ?? [];
+        if (groupIndex !== undefined && !/^\d{1,6}$/.test(groupIndex)) throw new HttpError(400, 'INVALID_REQUEST');
+        const use = {
+          ...(groupIndex !== undefined && {
+            place: { groupIndex: Number(groupIndex), placementId: placementId.join(':') },
+          }),
+          history: url.searchParams.get('history') === '1',
+        };
         const value =
           purpose === 'download'
-            ? await services.download(actor, id, assetId, url.searchParams.get('name') ?? undefined)
-            : await services.preview(actor, id, assetId);
+            ? await services.download(actor, id, assetId, { name: url.searchParams.get('name') ?? undefined, ...use })
+            : await services.preview(actor, id, assetId, { sheet: url.searchParams.get('sheet') === '1', ...use });
         if (purpose === 'download' && url.searchParams.get('metadata') === '1')
           return respond(PurchaseOriginalDownloadSchema.parse(value));
         return respond(
@@ -179,24 +187,15 @@ export async function handlePurchaseRequest(
     if (request.method !== 'POST') throw new HttpError(405, 'METHOD_NOT_ALLOWED');
     if (!mutationOrigin(request, services.appOrigin)) throw new HttpError(403, 'ORIGIN_DENIED');
     if (actor.canUploadArtwork !== true) throw new HttpError(403, 'PERMISSION_REQUIRED');
-    if (!id || assetId || purpose || !['artwork', 'lock', 'reconcile'].includes(action ?? ''))
-      throw new HttpError(404, 'NOT_FOUND');
+    if (!id || assetId || purpose || action !== 'artwork') throw new HttpError(404, 'NOT_FOUND');
     const body = await artworkJsonBody(request);
     if (!body) throw new HttpError(400, 'INVALID_REQUEST');
-    const schema =
-      action === 'artwork'
-        ? PurchaseAttachmentSchema
-        : action === 'lock'
-          ? PurchaseLockSchema
-          : PurchaseReconcileSchema;
-    const parsed = schema.safeParse(body);
+    const parsed = PurchaseAttachmentSchema.safeParse(body);
     if (!parsed.success) throw new HttpError(400, 'INVALID_REQUEST');
-    if (action === 'artwork') await services.attach(actor, id, PurchaseAttachmentSchema.parse(body));
-    else if (action === 'lock') await services.lock(actor, id, PurchaseLockSchema.parse(body));
-    else await services.reconcile(actor, id);
-    const view = await services.get(actor, id);
+    await services.attach(actor, id, parsed.data);
+    const view = await services.get(actor, id, { pixels });
     if (!view) throw new HttpError(404, 'NOT_FOUND');
-    return respond(PurchaseViewSchema.parse(view), action === 'reconcile' ? 202 : 200);
+    return respond(PurchaseViewSchema.parse(view));
   } catch (error) {
     if (error instanceof AdminOnlineIdentityError && error.stage === 'ONLINE_EXCHANGE_REFRESH_REQUIRED') {
       const response = respond({ code: 'UNAUTHORIZED', message: 'Fresh merchant identity required', requestId }, 401);
@@ -221,7 +220,6 @@ export async function handlePurchaseRequest(
               NOT_FOUND: 404,
               CONFLICT: 409,
               LOCKED: 409,
-              NOT_READY: 409,
               EXPIRED: 410,
               INVALID: 400,
               MERCHANT_REQUIRED: 403,

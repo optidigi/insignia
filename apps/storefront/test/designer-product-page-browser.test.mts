@@ -83,10 +83,6 @@ async function assertPageRestored(page: Page) {
 async function openQuantities(page: Page) {
   const ui = designer(page);
   await ui.getByRole('button', { name: 'Add artwork', exact: true }).first().click();
-  const card = ui.locator('article.print-card').first();
-  const heading = card.locator('.print-card-heading');
-  if ((await heading.getAttribute('aria-expanded')) === 'false') await heading.click();
-  await card.locator('.artwork-choice').click();
   await ui.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
   await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
 }
@@ -127,19 +123,19 @@ for (const engine of [chromium, firefox]) {
       .catch(() => {});
     await openQuantities(page);
     await designer(page).locator('input[inputmode=numeric]:enabled').first().fill('4');
-    const question = designer(page).getByRole('heading', { name: 'Close customization?', exact: true });
+    const question = designer(page).getByRole('heading', { name: 'Close without adding to cart?', exact: true });
     for (let attempt = 0; attempt < 2; attempt++) {
       await step(page, -1);
       await question.waitFor();
       // Another Back closes the question again, as Escape does; the design stays.
       if (attempt) await step(page, -1);
-      else await designer(page).getByRole('button', { name: 'Keep editing', exact: true }).click();
+      else await designer(page).getByRole('button', { name: 'Keep customizing', exact: true }).click();
       await question.waitFor({ state: 'detached' });
       assert.equal(await designer(page).locator('input[inputmode=numeric]:enabled').first().inputValue(), '4');
     }
     await step(page, -1);
     await question.waitFor();
-    await designer(page).getByRole('button', { name: 'Close customization', exact: true }).click();
+    await designer(page).getByRole('button', { name: 'Close', exact: true }).click();
     await closed(page);
     await assertPageRestored(page);
   });
@@ -238,18 +234,18 @@ test('a history state the theme keeps as text stays as it was', { timeout: BROWS
 test('Back closes the unsupported-country message', { timeout: BROWSER_TEST_TIMEOUT_MS }, async (t) => {
   const { page } = await fixture(t, chromium, 422);
   await trigger(page).click();
-  await page.getByText('Try another country or currency if this store offers one.').waitFor();
+  await page.getByText('Not available for your country or currency.').waitFor();
   await step(page, -1);
   await closed(page);
   await assertPageRestored(page);
 });
 
-test('Back closes the cart repair view', { timeout: BROWSER_TEST_TIMEOUT_MS }, async (t) => {
+test('Back closes the one screen opened from the cart', { timeout: BROWSER_TEST_TIMEOUT_MS }, async (t) => {
   const { page, origin } = await fixture(t, chromium, 422);
   await page.goto(`${origin}/?cart`);
   await renderTheme(page, 'repair');
-  await open(page);
-  await designer(page).getByRole('button', { name: 'Close', exact: true }).waitFor();
+  await trigger(page).click();
+  await page.locator('dialog:modal').getByRole('button', { name: 'Close', exact: true }).waitFor();
   await step(page, -1);
   await closed(page);
   await assertPageRestored(page);
@@ -260,8 +256,7 @@ test('Back and Close both leave the explanation for a company buyer, on the prod
 }, async (t) => {
   const { page, origin } = await fixture(t, chromium);
   // The configuration names no handle, so checkout can't sell at a company's prices.
-  const reason =
-    "This product can't be customized for your company. We didn't change your cart. Contact the store to order it.";
+  const reason = 'Not available for your company. Contact the store to order.';
   await renderTheme(page, 'company-location="77"');
   for (const way of ['Back', 'Close'] as const) {
     await trigger(page).click();
@@ -274,10 +269,10 @@ test('Back and Close both leave the explanation for a company buyer, on the prod
   await page.goto(`${origin}/?cart`);
   await renderTheme(page, 'repair company-location="77"');
   for (const way of ['Back', 'Close'] as const) {
-    await open(page);
-    await designer(page).getByText(reason, { exact: true }).waitFor();
+    await trigger(page).click();
+    await page.getByText(reason, { exact: true }).waitFor();
     if (way === 'Back') await step(page, -1);
-    else await designer(page).getByRole('button', { name: 'Close', exact: true }).click();
+    else await page.locator('dialog:modal').getByRole('button', { name: 'Close', exact: true }).click();
     await closed(page);
     await assertPageRestored(page);
   }

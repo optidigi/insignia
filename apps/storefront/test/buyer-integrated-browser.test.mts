@@ -157,7 +157,6 @@ async function openStore(t: TestContext) {
     await visit('insignia-buyer', country);
     await page.getByRole('button', { name: 'Customize this product' }).click();
     await frame.getByRole('button', { name: 'Add artwork', exact: true }).first().click();
-    await frame.locator('.artwork-choice').first().click();
     await frame.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
     await frame.getByRole('button', { name: 'Choose quantities', exact: true }).click();
     await frame.locator('input[inputmode=numeric]:enabled').first().fill(String(quantity));
@@ -268,73 +267,6 @@ for (const { country, currency, unit, total: price } of [
     assert.equal(store.state.items.length, 2, 'the ordinary line stays');
     assert.deepEqual([...new Set(store.state.markets)], ['42'], 'every read names the Market');
   });
-
-  for (const removal of ['Review removing this customization', 'Review removing all customized items'])
-    test(`after a switch to ${currency} the repair view removes: ${removal}`, needsDatabase, async (t) => {
-      const store = await openStore(t);
-      const { page, frame } = store;
-      await store.design('NL');
-      await store.total('€90.00');
-      await store.add();
-      // After the notice and the opening, the product answers without prices (as for a price rule the Designer cannot
-      // show), so only the repair view can open.
-      let reads = 0;
-      await page.route('**/v1/config?**', async (route) => {
-        if (++reads <= 2) return route.continue();
-        const response = await route.fetch();
-        const { shopCurrency, decorationPrices, ...priceless } = await response.json();
-        await route.fulfill({ response, json: { ...priceless, ready: false } });
-      });
-      await store.visit('insignia-cart-repair', country);
-      await page.getByRole('button', { name: 'Review customized items' }).click();
-      await frame.getByRole('button', { name: removal, exact: true }).click();
-      await frame.getByRole('button', { name: 'Confirm cart update', exact: true }).click();
-      await page.waitForURL('**/cart');
-      assert.deepEqual(
-        store.state.items.map((item) => item.key),
-        ['ordinary'],
-      );
-    });
-
-  test(
-    `after a switch to ${currency} the repair view removes one design and signs the other again`,
-    needsDatabase,
-    async (t) => {
-      const store = await openStore(t);
-      const { page, frame } = store;
-      await store.design('NL');
-      await store.add();
-      await store.design('NL', 2);
-      await store.add();
-      assert.deepEqual(
-        store
-          .signed()
-          .map((line) => line[3])
-          .sort(),
-        [2, 3],
-      );
-      // After the notice and the opening, the product answers without its currency, so only the repair view can open. Its
-      // choices are still offered, so the design that stays can be priced.
-      let reads = 0;
-      await page.route('**/v1/config?**', async (route) => {
-        if (++reads <= 2) return route.continue();
-        const response = await route.fetch();
-        const { shopCurrency, decorationPrices, ...priceless } = await response.json();
-        await route.fulfill({ response, json: priceless });
-      });
-      await store.visit('insignia-cart-repair', country);
-      await page.getByRole('button', { name: 'Review customized items' }).click();
-      await frame.getByRole('button', { name: 'Review removing this customization', exact: true }).click();
-      await frame.getByRole('heading', { name: 'To be removed', exact: true }).waitFor();
-      // Either design may be the one the shopper opened: the other one stays.
-      const removed = /([23]) items$/.exec(await frame.getByRole('listitem').innerText())?.[1];
-      assert.ok(removed);
-      await frame.getByRole('button', { name: 'Confirm cart update', exact: true }).click();
-      await page.waitForURL('**/cart');
-      assert.deepEqual(store.signed(), [[currency, country, unit, 5 - Number(removed)]]);
-      assert.equal(store.state.items.length, 2, 'the ordinary line stays');
-    },
-  );
 }
 
 function nodeHeaders(values: import('node:http').IncomingHttpHeaders): Headers {

@@ -12,8 +12,8 @@ import { portFailure } from '../../../../frontend/designer/src/port-failure';
 import type { DesignerQuoteReview } from '../../../../frontend/designer/src/quote-review';
 import type { CartReceipt, CartRequest, DesignerPorts, UploadRequest } from '../../../../frontend/designer/src/runtime';
 import { prepareLanguageWithin } from './language-wait';
-import { DesignerRepair } from './repair';
-import { parseRepairState, type RepairAction, type RepairState } from './repair-state';
+import type { RemovedItem } from './removed-items';
+import { DesignerRepair, type RepairAction } from './repair';
 
 const channel = window.name;
 // Each Designer language but English is its own chunk. The srcdoc names the host's choice in its lang: start that
@@ -86,18 +86,9 @@ function invoke<T>(
     });
   });
 }
-/**
- * A repair state from the host. `undefined` or `null` clears it; anything else that is not a valid state still keeps
- * the Designer suspended, offering no capability.
- */
-function hostRepair(value: unknown): RepairState | undefined {
-  if (value === undefined || value === null) return undefined;
-  return parseRepairState(value) ?? { cause: 'unavailable', canRemoveAll: false };
-}
 type Initial = {
   config?: ProductConfig;
   previewNotice?: string;
-  repair?: unknown;
   wording?: MerchantCustomerWordingView;
   locale?: string;
   initialDesign?: Design;
@@ -107,6 +98,7 @@ type Initial = {
   cartDesigns?: Pick<DesignerQuoteReview, 'currentGroupId' | 'groups'>;
   resumeDraft?: Design;
   draftUnavailable?: boolean;
+  productChanged?: boolean;
   requiresCartReview?: boolean;
 };
 function Closed({ completion }: { completion: CartReceipt | null }) {
@@ -141,7 +133,7 @@ function HostClosed({
 
 function Frame({ initial }: { initial: Initial }) {
   const [config, setConfig] = useState(initial.config);
-  const [repair, setRepair] = useState(() => hostRepair(initial.repair));
+  const [repair, setRepair] = useState(false);
   const [open, setOpen] = useState(true);
   const [visible, setVisible] = useState(true);
   const [pendingGroup, setPendingGroup] = useState<string | null>(null);
@@ -149,7 +141,7 @@ function Frame({ initial }: { initial: Initial }) {
   const [requestClose, setRequestClose] = useState(0);
   const [requestRepairClose, setRequestRepairClose] = useState(0);
   const repairShown = useRef(false);
-  repairShown.current = !!repair;
+  repairShown.current = repair;
   const [entryFocus, setEntryFocus] = useState<{ keyboard: boolean }>();
   const [productPageSelection, setProductPageSelection] = useState<ProductPageSelection>();
   const [cartLine, setCartLine] = useState<{ design: Design }>();
@@ -167,7 +159,7 @@ function Frame({ initial }: { initial: Initial }) {
       review: { prepare: (request) => invoke<void | { expiresAt: string }>('prepare', request) },
       cart: { commit: (request) => invoke<CartReceipt>('commit', request) },
       draft: {
-        changed: (design: Design) => send('insignia:designer:draft', { design }),
+        changed: (design: Design, configId?: string) => send('insignia:designer:draft', { design, configId }),
         reverted: (id: string) => send('insignia:designer:draft-reverted', { id }),
       },
     }),
@@ -178,7 +170,7 @@ function Frame({ initial }: { initial: Initial }) {
     function update(event: MessageEvent) {
       if (event.source !== parent || event.origin !== parentOrigin || event.data?.channel !== channel) return;
       if (event.data.requestId !== undefined && event.data.requestId !== reviewRequestId) return;
-      if (event.data.type === 'insignia:designer:repair') setRepair(hostRepair(event.data.repair));
+      if (event.data.type === 'insignia:designer:repair') setRepair(!!event.data.repair);
       if (event.data.type === 'insignia:designer:open') {
         setVisible(true);
         setOpen(true);
@@ -233,7 +225,7 @@ function Frame({ initial }: { initial: Initial }) {
             send(automatic ? 'insignia:designer:completed' : 'insignia:designer:navigate-cart', { receipt })
           }
           onPreviewFailure={(url) => send('insignia:designer:preview-failed', { url })}
-          suspended={!!repair || !visible}
+          suspended={repair || !visible}
           config={config}
           previewOnly={initial.previewNotice !== undefined}
           previewNotice={initial.previewNotice}
@@ -248,6 +240,7 @@ function Frame({ initial }: { initial: Initial }) {
           initialArtworks={initial.initialArtworks}
           resumeDraft={initial.resumeDraft}
           draftUnavailable={initial.draftUnavailable}
+          productChanged={initial.productChanged}
           onDraftDiscarded={() => send('insignia:designer:discard-drafts')}
           requiresCartReview={initial.requiresCartReview}
           quoteReview={quote}
@@ -283,15 +276,14 @@ function Frame({ initial }: { initial: Initial }) {
         <DesignerRepair
           locale={wordingLocale}
           wording={wording}
-          repair={repair}
           requestCloseSignal={requestRepairClose}
           onClose={() => send('insignia:designer:closed')}
           onAction={(action: RepairAction) => {
             const id = crypto.randomUUID();
-            return new Promise<DesignerQuoteReview | undefined>((resolve, reject) => {
+            return new Promise<RemovedItem[] | undefined>((resolve, reject) => {
               pending.set(id, {
                 resolve(value) {
-                  resolve(value as DesignerQuoteReview | undefined);
+                  resolve(value as RemovedItem[] | undefined);
                 },
                 reject,
               });

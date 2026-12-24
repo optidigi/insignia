@@ -405,14 +405,14 @@ test(
       const f = await firstPublication(core, { preCommand: STAGING_PRE_COMMAND, labels: true });
       f.decide(() => {
         decisions++;
-        return { allowed: true, reason: null, singleProduct: true };
+        return { allowed: true, reason: null, places: 1 };
       });
       const response = await f.publish('m5-656-o4-free-single-product');
       assert.equal(response.status, 202, await response.clone().text());
       assert.equal((await response.json()).state, 'ACTIVE');
       await assertSettled(f);
       // The pre-command decision on the read ahead, the post-command decision, and one before each later
-      // publication step (a single-product decision is never reused within the request either).
+      // publication step (a decision for a plan with a number is never reused within the request either).
       assert.ok(decisions >= 2, `${decisions}`);
       // Each decision made its own Partner read: none decided on the read ahead after the command.
       assert.equal(f.calls.get('subscription read'), decisions * STAGING_PRE_COMMAND.subscriptionRounds);

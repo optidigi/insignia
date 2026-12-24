@@ -65,8 +65,7 @@
       "more_many": "Y {{formattedCount}} técnicas más.",
       "selected_many": "{{formattedCount}} seleccionadas",
       "results_many": "{{formattedCount}} técnicas",
-      "needsSetup_many": "{{formattedCount}} requieren configuración",
-      "allProductsAvailable": "Disponible en todos los productos"
+      "needsSetup_many": "{{formattedCount}} requieren configuración"
     },
     "setup": {
       "notUsed": "Aún no se usa"
@@ -100,6 +99,7 @@
     "notices": {
       "methodUnavailable": "Esta técnica ya no está disponible.",
       "storageFailure": "No se han podido guardar estos métodos. Mantén esta página abierta e inténtalo de nuevo.",
+      "unanswered": "No se pudo confirmar que tus cambios se guardaron. Inténtalo de nuevo.",
       "created": "Técnica creada.",
       "saved": "Técnica guardada.",
       "duplicated": "Técnica duplicada.",
@@ -117,6 +117,12 @@
       "pricing": "Precio",
       "productAvailability": "Disponibilidad en productos",
       "pricePerLocation": "Precio por zona y por artículo",
+      "livePrices_one": "Se aplica a {{formattedCount}} producto al guardar.",
+      "livePrices_many": "Se aplica a {{formattedCount}} productos al guardar.",
+      "livePrices_other": "Se aplica a {{formattedCount}} productos al guardar.",
+      "ownPrices_one": "{{formattedCount}} producto con precio propio no cambia.",
+      "ownPrices_many": "{{formattedCount}} productos con precio propio no cambian.",
+      "ownPrices_other": "{{formattedCount}} productos con precio propio no cambian.",
       "priceHelp": "Por zona y artículo. Introduce 0 para que la personalización sea gratuita. Los precios están en la moneda de tu tienda. Los clientes que pagan en otra moneda los ven convertidos al tipo de cambio de Shopify.",
       "productSetup": "Configuración del producto",
       "translationLanguage": "Idioma de traducción",
@@ -156,7 +162,7 @@
       "needsSetupCount_many": "{{formattedCount}} requieren configuración",
       "translationFallback": "Deja una traducción vacía para usar el texto predeterminado.",
       "currencyReview": "El precio guardado es {{amount}}, pero la tienda ahora usa {{currency}}. Introduce y guarda un precio revisado en la moneda actual.",
-      "realDefaultsDescription": "Los cambios en el precio predeterminado actualizan los borradores que lo heredan. Los precios propios del producto se conservan; publica cada producto por separado.",
+      "realDefaultsDescription": "Los cambios de precio se aplican de inmediato. Los cambios de nombre y descripción se aplican al publicar cada producto.",
       "realFixedPriceDescription": "Usa un precio predeterminado heredado para las ubicaciones y los tamaños del producto.",
       "realLeaveSavedData": "Los productos publicados y los pedidos no cambian. Los borradores configurados conservan el método y requieren confirmar si se mantiene o se elimina antes de publicar.",
       "availableOnAllProducts": "Disponible en todos los productos. Añádela a las zonas en la configuración de cada producto.",

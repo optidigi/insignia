@@ -75,6 +75,22 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+.review-artwork-cost {
+  flex-wrap: nowrap;
+}
+.review-artwork-cost bdi {
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.review-artwork-cost strong + bdi {
+  font-size: 14px;
+  font-weight: 500;
+}
+.review-artwork-cost span + bdi {
+  font-size: 12px;
+  color: var(--muted);
+}
 .review-artwork-filename {
   display: block;
   min-width: 0;
@@ -156,6 +172,22 @@
   justify-content: space-between;
   gap: 16px;
 }
+.review-option-button {
+  align-items: center;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  text-align: start;
+}
+.review-option-button[aria-pressed="true"] {
+  border-color: var(--border-selected-control);
+  background: var(--tint);
+}
+h4 + .review-size-list {
+  padding-inline-start: 11px;
+}
 .review-option-name {
   display: flex;
   align-items: baseline;
@@ -181,6 +213,7 @@
   white-space: nowrap;
   flex-shrink: 0;
   font-size: 12px;
+  font-weight: 400;
   color: var(--muted);
 }
 .review-size-list {
@@ -278,7 +311,8 @@
   .review-section {
     margin-bottom: 20px;
   }
-  .review-filename summary {
+  .review-filename summary,
+  .review-option-button {
     min-height: 44px;
   }
 }

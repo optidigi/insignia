@@ -99,16 +99,27 @@ async function renderTheme(
     : {
         'insignia.customise': "Customise it's",
         'insignia.sold_out': 'Sold out & gone',
+        'insignia.unavailable': "Isn't available",
         'insignia.cart_review.label': 'Review customized items',
         'insignia.cart_review.edit_label': 'Edit customized items',
         'insignia.cart_review.message': 'Customized items changed & need review.',
         'insignia.cart_review.renew_label': 'Renew prices',
         'insignia.cart_review.expired_message': 'Customization prices expired.',
         'insignia.cart_review.context_message': 'Country or currency changed.',
-        'insignia.cart_review.unsupported_message': 'Not available for this country & currency; remove them.',
+        'insignia.cart_review.unsupported_message': 'Not available for this country & currency; switch back.',
         'insignia.cart_review.renew_failed_message': 'Prices could not be renewed.',
+        'insignia.cart_review.gone_message': 'One item can’t be ordered & must go.',
+        'insignia.cart_review.gone_message_many': '[count] items can’t be ordered & must go.',
+        'insignia.cart_review.remove_label': 'Remove it',
+        'insignia.cart_review.remove_label_many': 'Remove them',
+        'insignia.cart_review.remove_failed_message': 'Cart not updated.',
+        'insignia.cart_review.removed_message': '1 item left & can’t be ordered.',
+        'insignia.cart_review.removed_message_many': '[count] items left & can’t be ordered.',
+        'insignia.cart_review.removed_message_named': '[product] left & can’t be ordered.',
         'insignia.cart_review.line_label': 'Customized',
         'insignia.cart_review.line_review_label': 'Customized · needs review',
+        'insignia.cart_review.line_gone_label': 'Can’t be ordered anymore',
+        'insignia.cart_review.line_edit_label': 'Edit customization',
       };
   engine.registerFilter('t', (key: unknown) => {
     assert.ok(typeof key === 'string' && key in translations, `unexpected translation key ${String(key)}`);
@@ -187,6 +198,10 @@ test('rendered theme Liquid retains valid attributes and native Customise placem
   assert.equal(await page.locator('insignia-buyer[data-insignia-auto]').getAttribute('unavailable-variant-ids'), '102');
   assert.equal(await integration.getAttribute('trigger-label'), 'Customise & draw');
   assert.equal(await page.locator('insignia-buyer[data-insignia-auto]').getAttribute('line-label'), 'Customized');
+  assert.equal(
+    await page.locator('insignia-buyer[data-insignia-auto]').getAttribute('unavailable-label'),
+    "Isn't available",
+  );
   assert.equal(await integration.getAttribute('known-required'), '');
   await page.getByRole('button', { name: 'Customise & draw', exact: true }).waitFor();
   assert.equal(await page.locator('button[name=add]').isVisible(), false);
@@ -205,6 +220,10 @@ test('rendered manual block remains available for required publications despite 
     html,
   );
   assert.equal(await page.locator('insignia-buyer:not([data-insignia-auto])').count(), 1);
+  assert.equal(
+    await page.locator('insignia-buyer:not([data-insignia-auto])').getAttribute('unavailable-label'),
+    "Isn't available",
+  );
   assert.equal(
     await page.locator('insignia-buyer:not([data-insignia-auto])').getAttribute('unavailable-variant-ids'),
     '102',
@@ -416,12 +435,9 @@ test('Shopify localization redirect keeps required purchase controls hidden and 
       await dialog.frameLocator('iframe[srcdoc]').locator('.app').waitFor();
     } else {
       await dialog
-        .getByText(
-          "Customization isn't available for your country or currency. We didn't change your cart. Try another country or currency if this store offers one.",
-          {
-            exact: true,
-          },
-        )
+        .getByText('Not available for your country or currency.', {
+          exact: true,
+        })
         .waitFor();
       assert.equal(
         await dialog.locator('iframe').count(),
@@ -485,7 +501,11 @@ test('cart repair ignores native quantity edits and prompts only when a line los
   let extra: (typeof line)[] = [];
   await page.route('**/cart.js', (route) => route.fulfill({ json: { items: [line, ...extra] } }));
   await page.route('**/cart/change.js', (route) => route.fulfill({ json: {} }));
-  await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
+  // The cart page of a theme whose rows aren't recognized.
+  await page.evaluate((markup) => {
+    history.replaceState(null, '', '/cart');
+    document.body.insertAdjacentHTML('beforeend', markup);
+  }, html);
   const repair = page.locator('insignia-cart-repair');
   // Nothing to review: the entry only offers to change the customized items.
   const trigger = repair.getByRole('button', { name: 'Edit customized items', exact: true });
@@ -543,21 +563,21 @@ const reviewLine = (product_id: number) => ({
 const reviewedProducts = (repair: Locator) =>
   repair.locator('insignia-buyer').evaluateAll((buyers) => buyers.map((buyer) => buyer.getAttribute('product-id')));
 
-test('on a product page the cart entry opens that product, not the newest line in the cart', async (t) => {
+test('on a product page the review entry opens that product, not the newest line in the cart', async (t) => {
   const html = await renderTheme(t, null);
   const page = await browserFixture(t);
   const signed = (product_id: number) => ({ ...reviewLine(product_id), original_price: 1745 });
-  let items = [signed(222), signed(111)];
+  let items = [reviewLine(222), reviewLine(111)];
   await page.route('**/cart.js', (route) => route.fulfill({ json: { items } }));
   await page.route('**/cart/change.js', (route) => route.fulfill({ json: {} }));
   await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
   const repair = page.locator('insignia-cart-repair');
-  await repair.getByRole('button', { name: 'Edit customized items', exact: true }).waitFor();
+  await repair.getByRole('button', { name: 'Review customized items', exact: true }).waitFor();
   assert.deepEqual(await reviewedProducts(repair), ['111']);
   // A line that needs review still comes first, whatever the page.
   items = [reviewLine(222), signed(111)];
   await page.evaluate(() => fetch('/cart/change.js', { method: 'POST', body: '{}' }));
-  await repair.getByRole('button', { name: 'Review customized items', exact: true }).waitFor();
+  await repair.locator('insignia-buyer[product-id="222"]').waitFor({ state: 'attached' });
   assert.deepEqual(await reviewedProducts(repair), ['222']);
 });
 
@@ -595,14 +615,14 @@ async function openReviewDesigner(t: TestContext) {
   const page = await browserFixture(t, [selectedFrameAssets()]);
   let items = [reviewLine(222), reviewLine(111)];
   await page.route('**/cart.js', (route) => route.fulfill({ json: { items, attributes: {}, currency: 'USD' } }));
-  // Any review Designer will do; the one for an unsupported context needs no session.
+  // Any screen opened from the review entry will do; the one for an unsupported context needs no session.
   await page.route('**/apps/insignia/v1/**', (route) =>
     route.fulfill({ status: 422, json: { code: 'UNSUPPORTED_MARKET', message: 'Unsupported', requestId: 'r' } }),
   );
   await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
   const repair = page.locator('insignia-cart-repair');
   await repair.getByRole('button', { name: 'Review customized items', exact: true }).click();
-  const close = page.frameLocator('iframe:not([hidden])').getByRole('button', { name: 'Close', exact: true });
+  const close = page.locator('dialog[open]').getByRole('button', { name: 'Close', exact: true });
   await close.waitFor({ timeout: 30_000 });
   const setItems = async (next: typeof items) => {
     items = next;
@@ -658,7 +678,10 @@ test('a page that Back restores is loaded again only when its customized items n
     reads++;
     return failing ? route.fulfill({ status: 503, json: {} }) : route.fulfill({ json: { items } });
   });
-  await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
+  await page.evaluate((markup) => {
+    history.replaceState(null, '', '/cart');
+    document.body.insertAdjacentHTML('beforeend', markup);
+  }, html);
   await page.getByRole('button', { name: 'Edit customized items', exact: true }).waitFor();
   const restore = await restoredPage(page);
   reads = 0;
@@ -742,7 +765,7 @@ test('the embed marks a cart with no designed line clean, so cart repair skips i
   ];
   await page.evaluate(() => fetch('/cart/add.js', { method: 'POST', body: '{}' }));
   await page.getByRole('button', { name: 'Review customized items', exact: true }).waitFor();
-  assert.equal(reads, 1);
+  assert.equal(reads, 2, 'the second read asks what can be done about its items');
 
   // Started late (the bootstrap defers it where Insignia is not needed at once): a cart change the theme made before
   // the element connected is still read.
@@ -882,10 +905,30 @@ test('cart page marks each customized line and offers review above checkout, not
     'Customized',
   );
 
-  // The review entry sits right above the checkout group, before checkout and the footer in reading/tab order.
+  // Its own link is the way in, so there is no button.
+  const edit = page.getByRole('button', { name: 'Edit customization: Tee', exact: true });
+  await edit.waitFor();
+  assert.equal(await edit.count(), 1);
   const trigger = page.getByRole('button', { name: /^(Edit|Review) customized items$/ });
+  assert.equal(await trigger.count(), 0);
+
+  // A theme re-render of the cart rows drops the marker; it is restored without another cart request.
+  await page.evaluate((cart) => {
+    const list = document.querySelector('cart-items');
+    if (list) list.innerHTML = cart;
+  }, rows());
+  await markers.first().waitFor();
+  assert.deepEqual(await markers.allTextContents(), ['Customized']);
+
+  // A line that lost its signed price says so on the line itself.
+  items = [{ ...designed, original_price: 995 }, plain, other];
+  await page.evaluate(() => fetch('/cart/change.js', { method: 'POST', body: '{}' }));
+  await page.locator('cart-items .insignia-cart-line-marker', { hasText: 'needs review' }).waitFor();
+  assert.deepEqual(await markers.allTextContents(), ['Customized · needs review']);
+
+  // The review entry sits right above the checkout group, before checkout and the footer in reading/tab order.
   await trigger.waitFor();
-  assert.equal(await trigger.textContent(), 'Edit customized items');
+  assert.equal(await trigger.textContent(), 'Review customized items');
   assert.equal(
     await page.evaluate(() => document.querySelector('#page-ctas')?.previousElementSibling?.className),
     'insignia-cart-review',
@@ -902,24 +945,9 @@ test('cart page marks each customized line and offers review above checkout, not
   await page.keyboard.press('Shift+Tab');
   assert.equal(await trigger.evaluate((button) => button === document.activeElement), true);
 
-  // A theme re-render of the cart rows drops the marker; it is restored without another cart request.
-  await page.evaluate((cart) => {
-    const list = document.querySelector('cart-items');
-    if (list) list.innerHTML = cart;
-  }, rows());
-  await markers.first().waitFor();
-  assert.deepEqual(await markers.allTextContents(), ['Customized']);
-
-  // A line that lost its signed price says so on the line itself.
-  items = [{ ...designed, original_price: 995 }, plain, other];
-  await page.evaluate(() => fetch('/cart/change.js', { method: 'POST', body: '{}' }));
-  await page.locator('cart-items .insignia-cart-line-marker', { hasText: 'needs review' }).waitFor();
-  assert.deepEqual(await markers.allTextContents(), ['Customized · needs review']);
-
-  // Its review entry stays reachable in a theme that keeps the checkout column in a stacking context of its own and
+  // It stays reachable in a theme that keeps the checkout column in a stacking context of its own and
   // draws a later section (Horizon: "You may also like") over the bottom of the window.
   await page.locator('.insignia-cart-review[data-needs-review]').waitFor();
-  assert.equal(await trigger.textContent(), 'Review customized items');
   await page.addStyleTag({
     content:
       '.cart__footer { position: sticky; top: 0; } footer { position: relative; height: 200vh; background: white; }',
@@ -957,6 +985,269 @@ test('cart page marks each customized line and offers review above checkout, not
   assert.equal(await page.locator('.insignia-cart-line-marker').count(), 0);
   assert.equal(await page.locator('.insignia-cart-review').count(), 0);
   assert.equal(await page.locator('#checkout').isVisible(), true);
+});
+
+/** One cart row of a variant, with what the cart saved for it; `saved` is left out of an older cart line. */
+type SavedRow = { title: string; saved?: unknown; variant?: number; lost?: boolean; plain?: boolean };
+/**
+ * A cart page and a cart drawer as Dawn and Horizon write them: rows in cart order, an image link without text and a
+ * title link per row, and no `_` properties. The theme draws its own rows; a test decides when it does and when
+ * `cart.js` answers.
+ */
+async function savedLabelCart(t: TestContext, options: { locale?: 'en.default' | 'fr'; rows: SavedRow[] }) {
+  const html = await renderTheme(t, null, false, { locale: options.locale });
+  const page = await browserFixture(t);
+  let rows = options.rows;
+  let held: Promise<void> | undefined;
+  await page.route('**/cart.js', async (route) => {
+    const items = rows.map(({ saved, variant = 101, lost, plain }) => ({
+      product_id: 111,
+      variant_id: variant,
+      quantity: 1,
+      original_price: lost ? 995 : 1745,
+      properties: plain
+        ? {}
+        : {
+            _insignia_line_v3: v3Line({ validThroughDay: utcDay() + 2 }),
+            ...(saved === undefined ? {} : { _customized_label: saved }),
+          },
+    }));
+    await held;
+    await route.fulfill({ json: { items, currency: 'USD' } }).catch(() => {});
+  });
+  await page.route('**/cart/change.js', (route) => route.fulfill({ json: {} }));
+  await page.evaluate((markup) => {
+    history.replaceState(null, '', '/cart');
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      `<cart-drawer><cart-drawer-items><form action="/cart"></form></cart-drawer-items></cart-drawer>
+      <cart-items><form action="/cart"></form></cart-items>${markup}`,
+    );
+  }, html);
+  const draw = (shown: SavedRow[]) =>
+    page.evaluate(
+      (list) => {
+        for (const form of document.querySelectorAll('cart-drawer-items form, cart-items form'))
+          form.innerHTML = `<table>${list
+            .map(
+              ({ title, variant }) =>
+                `<tr><td><a href="/products/x?variant=${variant}" aria-hidden="true"> </a></td>` +
+                `<td><a href="/products/x?variant=${variant}">${title}</a><dl><dd>Size: M</dd></dl></td></tr>`,
+            )
+            .join('')}</table>`;
+      },
+      shown.map(({ title, variant = 101 }) => ({ title, variant })),
+    );
+  /** What each row says in the page; the drawer must say the same. */
+  const texts = async () => {
+    const read = (scope: string) =>
+      page
+        .locator(`${scope} tr`)
+        .evaluateAll((found) =>
+          found.map((row) =>
+            [...row.querySelectorAll('.insignia-cart-line-marker')].map((marker) => marker.textContent).join('|'),
+          ),
+        );
+    const [inPage, inDrawer] = [await read('cart-items'), await read('cart-drawer')];
+    assert.deepEqual(inDrawer, inPage);
+    return inPage;
+  };
+  const until = async (expected: string[]) => {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline && JSON.stringify(await texts().catch(() => [])) !== JSON.stringify(expected))
+      await page.waitForTimeout(20);
+    assert.deepEqual(await texts(), expected);
+  };
+  return {
+    page,
+    draw,
+    texts,
+    until,
+    /** The cart changes in the shop, and the theme's own request for it is done. */
+    change: async (next: SavedRow[]) => {
+      rows = next;
+      await page.evaluate(() => fetch('/cart/change.js', { method: 'POST', body: '{}' }).then((r) => r.text()));
+    },
+    /** The cart changes on another page. */
+    later: async (next: SavedRow[]) => {
+      rows = next;
+    },
+    /** Holds back every `cart.js` answer until the returned function is called. */
+    hold: () => {
+      let release = () => {};
+      held = new Promise((resolve) => {
+        release = resolve;
+      });
+      return release;
+    },
+  };
+}
+const front = { title: 'Tee', saved: 'Customized: Front' };
+const back = { title: 'Tee', saved: 'Customized: Back' };
+
+test('the cart says where each design is, in the page and the drawer, also after a change, a removal and a re-render', async (t) => {
+  const cart = await savedLabelCart(t, { rows: [front, back] });
+  await cart.draw([front, back]);
+  await cart.until(['Customized: Front', 'Customized: Back']);
+  assert.equal(
+    await cart.page
+      .locator('cart-items tr')
+      .first()
+      .evaluate((row) => row.querySelector('a:not([aria-hidden])')?.nextElementSibling?.textContent),
+    'Customized: Front',
+    'a screen reader reads it right after the product name',
+  );
+  // The theme draws the same rows again, without another cart change.
+  await cart.draw([front, back]);
+  await cart.until(['Customized: Front', 'Customized: Back']);
+  // A changed quantity keeps the lines.
+  await cart.change([front, back]);
+  await cart.draw([front, back]);
+  await cart.until(['Customized: Front', 'Customized: Back']);
+  await cart.change([back]);
+  await cart.draw([back]);
+  await cart.until(['Customized: Back']);
+});
+
+test('while the cart and the rows can differ, no row names a position', async (t) => {
+  const cart = await savedLabelCart(t, { rows: [front, back] });
+  await cart.draw([front, back]);
+  await cart.until(['Customized: Front', 'Customized: Back']);
+  // The theme is first: the rows changed order while the cart is still being read.
+  let release = cart.hold();
+  await cart.change([back, front]);
+  await cart.draw([back, front]);
+  await cart.until(['Customized', 'Customized']);
+  release();
+  await cart.until(['Customized: Back', 'Customized: Front']);
+  // The theme is first with a removal.
+  release = cart.hold();
+  await cart.change([front]);
+  await cart.draw([front]);
+  await cart.until(['Customized']);
+  release();
+  await cart.until(['Customized: Front']);
+  // Insignia is first: the row that is going away must not take the name of the one that stays.
+  await cart.change([front, back]);
+  await cart.draw([front, back]);
+  await cart.until(['Customized: Front', 'Customized: Back']);
+  await cart.change([back]);
+  await cart.until(['Customized', 'Customized']);
+  await cart.draw([back]);
+  await cart.until(['Customized: Back']);
+  // A cart that can't be read names nothing either.
+  await cart.page.route('**/cart.js', (route) => route.fulfill({ status: 500, body: '' }));
+  await cart.change([front]);
+  await cart.draw([front]);
+  await cart.until(['Customized']);
+});
+
+test('rows the theme leaves alone keep their text during a cart change', async (t) => {
+  const cart = await savedLabelCart(t, { rows: [front, back] });
+  await cart.draw([front, back]);
+  await cart.until(['Customized: Front', 'Customized: Back']);
+  await cart.page.evaluate(() => {
+    const seen: (string | null)[] = [];
+    Object.assign(window, { seen });
+    new MutationObserver((records) => {
+      for (const { addedNodes } of records) for (const node of addedNodes) seen.push(node.textContent);
+    }).observe(document.querySelector('cart-items') ?? document.body, { childList: true, subtree: true });
+  });
+  // Adding the labels queues one more pass on the next frame. Under load it could still wait here, and run during the
+  // change, when no position is certain.
+  await cart.page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const release = cart.hold();
+  const asked = cart.page.waitForRequest('**/cart.js');
+  await cart.change([front, back]);
+  await asked;
+  await cart.until(['Customized: Front', 'Customized: Back']);
+  release();
+  await cart.page.waitForTimeout(200);
+  assert.deepEqual(await cart.page.evaluate(() => (window as unknown as { seen: string[] }).seen), []);
+});
+
+test('Back to a kept page names a position only when the cart still says the same', async (t) => {
+  const cart = await savedLabelCart(t, { rows: [front, back] });
+  await cart.draw([front, back]);
+  await cart.until(['Customized: Front', 'Customized: Back']);
+  const comeBack = async (next: SavedRow[]) => {
+    const read = cart.page.waitForResponse('**/cart.js');
+    await cart.later(next);
+    await cart.page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await read;
+    await cart.page.waitForTimeout(100);
+  };
+  await comeBack([front, back]);
+  await cart.until(['Customized: Front', 'Customized: Back']);
+  // Another page changed the cart, and these rows are old.
+  await comeBack([{ title: 'Tee', saved: 'Customized: Left' }, front]);
+  await cart.until(['Customized', 'Customized']);
+});
+
+test('a row that cannot be matched, needs review or has no usable text does not name a position', async (t) => {
+  const cart = await savedLabelCart(t, { rows: [front, back] });
+  // Fewer rows than lines: only a text that all of them share is certain.
+  await cart.draw([front]);
+  await cart.until(['Customized']);
+  await cart.change([front, front]);
+  await cart.until(['Customized: Front']);
+  await cart.change([front, { title: 'Tee' }]);
+  await cart.until(['Customized']);
+  // The same variant without a design is not marked, and the others keep their own text.
+  const plain = { title: 'Tee', plain: true };
+  await cart.change([front, plain, back]);
+  await cart.draw([front, plain, back]);
+  await cart.until(['Customized: Front', '', 'Customized: Back']);
+  // Review wins over the saved text.
+  await cart.change([front, { ...back, lost: true }]);
+  await cart.draw([front, back]);
+  await cart.until(['Customized: Front', 'Customized · needs review']);
+  // Anyone can change the text: it is shown as text or not at all.
+  const html = { title: 'Tee', saved: 'Customized: <img src=x onerror="window.hacked=1">' };
+  const odd: SavedRow[] = [
+    html,
+    ...['x'.repeat(5000), 'Front', 'Customized: a\nb', 7].map((saved) => ({ title: 'Tee', saved })),
+  ];
+  await cart.change(odd);
+  await cart.draw(odd);
+  await cart.until([html.saved, 'Customized', 'Customized', 'Customized', 'Customized']);
+  assert.equal(await cart.page.locator('.insignia-cart-line-marker *').count(), 0);
+  assert.equal(await cart.page.evaluate(() => 'hacked' in window), false);
+});
+
+test('1 to 32 customized lines each show their own text, and a long one wraps on a small phone', async (t) => {
+  const cart = await savedLabelCart(t, { rows: [] });
+  await cart.page.setViewportSize({ width: 320, height: 640 });
+  for (const count of [1, 5, 24, 25, 32]) {
+    const rows = Array.from({ length: count }, (_, index) => ({
+      title: 'Tee',
+      saved: `Customized: Position ${index + 1}`,
+      variant: 101 + (index % 3),
+    }));
+    await cart.change(rows);
+    await cart.draw(rows);
+    await cart.until(rows.map(({ saved }) => saved));
+  }
+  const long = { title: 'Tee', saved: `Customized: ${'W'.repeat(108)}` };
+  await cart.change([long]);
+  await cart.draw([long]);
+  await cart.until([long.saved]);
+  assert.ok(await cart.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing sticks out');
+});
+
+test('the text stays in the language it was saved in; the words without a text follow the page', async (t) => {
+  const languages = [
+    'Customized',
+    'Gepersonaliseerd',
+    'Personalisiert',
+    'Personnalisé',
+    'Personalizado',
+    'Personalizzato',
+  ];
+  const rows: SavedRow[] = [...languages.map((word) => ({ title: 'Tee', saved: `${word}: Front` })), { title: 'Tee' }];
+  const cart = await savedLabelCart(t, { locale: 'fr', rows });
+  await cart.draw(rows);
+  await cart.until([...languages.map((word) => `${word}: Front`), 'Personnalisé']);
 });
 
 test('removing a customized line keeps keyboard focus in the cart, also after re-renders and when the cart is empty', async (t) => {
@@ -1192,7 +1483,7 @@ test('cart repair names a currency or Market change and repairs in the current s
   await repair.getByText('Country or currency changed.').waitFor();
 });
 
-test('cart repair says plainly when the current country or Market is not supported and offers removal', async (t) => {
+test('cart repair says plainly when the current country or Market is not supported, without advice to remove', async (t) => {
   const html = await renderTheme(t, null);
   const page = await browserFixture(t);
   // An NL-signed line, viewed in a storefront Market the shop's Insignia does not serve (Canada-like).
@@ -1223,9 +1514,9 @@ test('cart repair says plainly when the current country or Market is not support
   });
   await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
   const repair = page.locator('insignia-cart-repair');
-  await repair.getByText('Not available for this country & currency; remove them.').waitFor();
+  await repair.getByText('Not available for this country & currency; switch back.').waitFor();
   assert.equal(await repair.getByText('Country or currency changed.').count(), 0);
-  assert.equal(await repair.getByRole('button', { name: 'Review customized items', exact: true }).count(), 1);
+  assert.equal(await repair.getByRole('button').count(), 0);
   // The storefront's own country and Market decide support; nothing private is read or started.
   assert.equal(configReads[0]?.get('productId'), '111');
   assert.equal(configReads[0]?.get('country'), 'US');
@@ -1290,11 +1581,11 @@ test('cart repair shows the context wording at once, asks support once per conte
   await refresh();
   assert.equal(configReads, 2, 'a pending read is shared');
   release?.();
-  await repair.getByText('Not available for this country & currency; remove them.').waitFor();
+  await repair.getByText('Not available for this country & currency; switch back.').waitFor();
   assert.equal(await repair.getByText('Country or currency changed.').count(), 0);
   for (let index = 0; index < 3; index++) {
     await refresh();
-    assert.equal(await repair.getByText('Not available for this country & currency; remove them.').count(), 1);
+    assert.equal(await repair.getByText('Not available for this country & currency; switch back.').count(), 1);
   }
   assert.equal(configReads, 2, 'the answer holds for the page lifetime');
 });
@@ -1353,7 +1644,7 @@ test('cart repair keeps the context wording when the new country or Market is su
   cart = { ...cart, items: [elsewhere(true)] };
   await refresh();
   await repair.getByText('Country or currency changed.').waitFor({ state: 'hidden' });
-  await repair.getByRole('button', { name: 'Edit customized items', exact: true }).waitFor();
+  assert.equal(await repair.getByRole('button').count(), 0);
 });
 
 test('an expired offer renews in one click at the edited cart quantity and otherwise falls back to Designer repair', async (t) => {
@@ -1407,7 +1698,7 @@ test('an expired offer renews in one click at the edited cart quantity and other
       },
       variants: [{ variantId: '101', quantity: 1 }],
     };
-    await page.route('**/apps/insignia/v1/cart-state', (route) =>
+    await page.route(/\/apps\/insignia\/v1\/cart-state(\?|$)/, (route) =>
       outcome === 'other-session'
         ? route.fulfill({
             status: 409,
@@ -1460,8 +1751,9 @@ test('an expired offer renews in one click at the edited cart quantity and other
     await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
     const repair = page.locator('insignia-cart-repair');
     const renew = repair.getByRole('button', { name: 'Renew prices', exact: true });
-    // A returning buyer without a stored session cannot renew; the generic Designer repair remains.
-    await repair.getByText('Country or currency changed.').waitFor();
+    // Without a stored session nobody can renew it: it can't be ordered anymore, which only the cart page says (#1301).
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('.insignia-cart-review').count(), 0);
     assert.equal(await renew.isVisible(), false);
 
     await page.evaluate(() =>
@@ -1474,7 +1766,7 @@ test('an expired offer renews in one click at the edited cart quantity and other
         }),
       ),
     );
-    const checked = page.waitForRequest('**/apps/insignia/v1/cart-state');
+    const checked = page.waitForRequest(/\/apps\/insignia\/v1\/cart-state(\?|$)/);
     await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
     if (outcome === 'not-renewable' || outcome === 'other-session') {
       // A session that cannot renew these lines is not offered Renew: only the Designer review remains.
@@ -1529,21 +1821,28 @@ test('without a renewal, the notice on the last day and after it says what is tr
   const html = await renderTheme(t, null);
   const page = await browserFixture(t);
   const line = (original_price: number, carrier: Parameters<typeof v3Line>[0]) => ({
+    key: '222:a',
     product_id: 111,
+    variant_id: 222,
     quantity: 1,
     original_price,
     properties: { _insignia_line_v3: v3Line({ signsBase: true, ...carrier }) },
   });
   let items = [line(995, { country: 'CA', validThroughDay: utcDay() })];
-  await page.route('**/cart.js', (route) => route.fulfill({ json: { currency: 'USD', items } }));
+  await page.route('**/cart.js', (route) => route.fulfill({ json: { currency: 'USD', items, attributes: {} } }));
   await page.route('**/apps/insignia/v1/config?*', (route) => route.fulfill({ json: {} }));
   await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
   const repair = page.locator('insignia-cart-repair');
   await repair.getByText('Country or currency changed.').waitFor();
-  // A free decoration keeps its price after its days are over, but checkout refuses it.
+  // Its days can be over here and not yet in the shop's time zone.
+  items = [line(995, { validThroughDay: utcDay() - 1 })];
+  await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
+  await repair.getByText('Customized items changed & need review.').waitFor();
+  // A free decoration keeps its price after its days are over everywhere, but checkout refuses it: only the cart page
+  // says so (#1301).
   items = [line(1745, { validThroughDay: utcDay() - 2 })];
   await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
-  await repair.getByText('Prices could not be renewed.').waitFor();
+  await repair.locator('.insignia-cart-review').waitFor({ state: 'detached' });
 });
 
 async function expectEventually(check: () => boolean) {
@@ -1552,7 +1851,7 @@ async function expectEventually(check: () => boolean) {
 }
 
 for (const [locale, expected] of [
-  ['en.default', "Customization isn't available for your country or currency."],
+  ['en.default', 'Customization isn’t available for your country or currency.'],
   ['fr', 'La personnalisation n’est pas disponible pour votre pays ou votre devise.'],
 ] as const) {
   test(`cart repair shows ${locale} translations once escaped, with literal apostrophes (D2)`, async (t) => {
@@ -1597,8 +1896,7 @@ const companyCustomer = {
   current_company: { name: 'Acme Workwear' },
   current_location: { id: 77 },
 };
-const companyRefusal =
-  "This product can't be customized for your company. We didn't change your cart. Contact the store to order it.";
+const companyRefusal = 'Not available for your company. Contact the store to order.';
 
 test('the theme only gives the company location a customer buys for, never who or which company (B2B)', async (t) => {
   const guest = await renderTheme(t, 'required', true);
@@ -1657,7 +1955,7 @@ test('Customise tells a company why its volume prices are not available, before 
   }
 });
 
-test('the cart asks a company to review items priced for another buyer, and can remove them (B2B)', async (t) => {
+test('the cart asks a company to review items priced for another buyer, and says why it can’t customize them (B2B)', async (t) => {
   const html = await renderTheme(t, null, false, { customer: companyCustomer });
   const page = await browserFixture(t, [selectedFrameAssets()]);
   const customized = (companyLocationId?: string) => ({
@@ -1681,21 +1979,19 @@ test('the cart asks a company to review items priced for another buyer, and can 
   );
   // Checkout can't sell at company prices here: the answer names no handle.
   await page.route('**/apps/insignia/v1/config?*', (route) => route.fulfill({ json: shirtConfig }));
+  const read = page.waitForResponse('**/cart.js');
   await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
   const repair = page.locator('insignia-cart-repair');
-  await repair.getByRole('button', { name: 'Edit customized items', exact: true }).waitFor();
+  await read;
+  await page.waitForTimeout(200);
+  assert.equal(await repair.getByRole('button').count(), 0, 'nothing to review');
   // Added before logging in, at a price that happens to match.
   items = [plain, customized()];
   await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
   await repair.getByRole('button', { name: 'Review customized items', exact: true }).click();
-  const ui = page.frameLocator('dialog[open] iframe');
-  await ui.getByText(companyRefusal, { exact: true }).waitFor();
-  await ui.getByRole('button', { name: 'Review removing all customized items', exact: true }).click();
-  await Promise.all([
-    page.waitForURL('**/cart'),
-    ui.getByRole('button', { name: 'Confirm cart update', exact: true }).click(),
-  ]);
-  assert.deepEqual(items, [plain], 'the ordinary line stays');
+  await page.locator('dialog[open]').getByText(companyRefusal, { exact: true }).waitFor();
+  assert.deepEqual(await page.locator('dialog[open]').getByRole('button').allInnerTexts(), ['Close']);
+  assert.equal(items.length, 2, 'the theme’s own cart controls remove an item');
 });
 
 test('the manual Customise block falls back to its translated label, escaped once (D2)', async (t) => {

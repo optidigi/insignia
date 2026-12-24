@@ -18,10 +18,13 @@ import {
   type Target,
   targetPaths,
   text,
+  wire,
 } from './runtime.mts';
 
 /** Shopify's instruction limit for a cart of up to 200 lines. */
 const MAX_INSTRUCTIONS = 11_000_000;
+/** Shopify's input limit for the same cart: 128 kB. Over it, the Function doesn't run. */
+const MAX_INPUT_BYTES = 128_000;
 /** `MAX_LABELLED_LINES` in crates/cart-authorization/src/capacity.rs. */
 const MAX_LABELLED_LINES = 24;
 export type SemanticCase = {
@@ -53,6 +56,8 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
     prices?: string[],
     labels?: (string | null)[],
   ) {
+    const inputBytes = compact(wire(target, payload)).length;
+    assert(inputBytes <= MAX_INPUT_BYTES, `${target}/${name} has ${inputBytes} bytes of input`);
     const result = invoke(target, payload, runner, join(targetPaths(target).extension, 'target')),
       operations = result.output.operations;
     assert.equal(operations.length, expected, `${target}/${name}`);
@@ -78,7 +83,7 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
     records.push({
       case: name,
       operations: operations.length,
-      inputBytes: compact(payload).length,
+      inputBytes,
       outputJsonBytes: compact(result.output).length,
       instructions: result.instructions,
       memoryUsage: result.memoryUsage,
@@ -107,7 +112,21 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
     check(`one-line-subset-${label}`, subset, transform ? 1 : 0, transform ? ['30.33'] : undefined);
     const missing = structuredClone(valid);
     required(missing.cart.lines[1]).line = null;
-    check(`unmarked-required-${label}`, missing, rejected);
+    // A plain product takes no price from the designs beside it; Validation refuses the cart because of that product.
+    check(`unmarked-required-${label}`, missing, 1, transform ? ['30.33'] : undefined);
+    for (const [name, revision] of [
+      ['required', 1],
+      ['uncertain', 2],
+    ] as const)
+      for (const at of [0, 1, 2]) {
+        const beside = structuredClone(valid),
+          plain = structuredClone(required(valid.cart.lines[0]));
+        plain.id = 'gid://shopify/CartLine/7';
+        plain.line = null;
+        plain.merchandise.product.policy = { value: `${'1'.repeat(32)}:${revision}:required` };
+        beside.cart.lines.splice(at, 0, plain);
+        check(`plain-${name}-at-${at}-${label}`, beside, transform ? 2 : 1, transform ? ['30.33', '30.34'] : undefined);
+      }
     // A discount split line 0 in two: both lines carry its byte-identical carrier and variant (CART-LINE-V3 split lines).
     const split = structuredClone(valid),
       part = required(split.cart.lines[1]);
@@ -175,10 +194,37 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
   check('other-country-other-garment-price', otherPrice, rejected);
   // A very heavy cart: a company buyer, another country, only Insignia products and the two keys of a rotation.
   // Its signed lines carry the longest label, which so many lines no longer get at checkout. Not covered: subscriptions on
-  // its 168 other lines (0.32% left in Transform on 22 December 2026) and a third key, from two rotations within three
-  // days, which takes a cart this large over the limit.
+  // its 168 other lines and a third key, from two rotations within three days (13% left in Transform with both on
+  // 23 December 2026).
   const managed = fixture(target, '32-signed-168-managed');
   check('32-plus-168-managed', managed, transform ? 32 : 0);
+  // The same cart when the 168 other products must be customized, are subscriptions and have different titles of 120
+  // letters, for which Validation still has room (CART-LINE-V3.md, Product names).
+  const plainRequired = structuredClone(managed);
+  for (const [index, line] of plainRequired.cart.lines.entries()) {
+    if (!transform) line.merchandise.product.title = String(index).padStart(120, 'x');
+    if (line.line) continue;
+    line.merchandise.product.policy = { value: `${'1'.repeat(32)}:1:required` };
+    line.sellingPlanAllocation = { sellingPlan: { id: 'gid://shopify/SellingPlan/12345678901' } };
+  }
+  check('32-plus-168-required', plainRequired, transform ? 32 : 1);
+  plainRequired.cart.lines.reverse();
+  check('168-required-plus-32', plainRequired, transform ? 32 : 1);
+  // The same heavy cart when customization was taken off the product of one design, or of all 32 (#1387). Validation names
+  // them; Transform keeps the signed prices.
+  for (const count of [1, 32]) {
+    const off = structuredClone(plainRequired);
+    off.cart.lines.reverse();
+    for (const line of off.cart.lines.slice(0, count)) {
+      line.merchandise.product.registration = { value: `${'1'.repeat(32)}:2:ready` };
+      line.merchandise.product.policy = { value: `${'1'.repeat(32)}:2:optional` };
+    }
+    check(`32-with-${count}-off-plus-168-required`, off, transform ? 32 : 1);
+    const beside = structuredClone(managed);
+    for (const [index, line] of beside.cart.lines.slice(0, count).entries())
+      Object.assign(line.merchandise.product, structuredClone(required(off.cart.lines[index]).merchandise.product));
+    check(`32-with-${count}-off-plus-168-managed`, beside, transform ? 32 : 1);
+  }
   const otherLocation = structuredClone(managed);
   otherLocation.cart.buyerIdentity = buyerOf('1');
   check('32-plus-168-managed-other-company-location', otherLocation, rejected);

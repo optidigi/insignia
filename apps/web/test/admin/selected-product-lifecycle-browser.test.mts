@@ -13,6 +13,7 @@ import {
   methodId,
   preferences,
   storedIntent,
+  unsettledSave,
 } from './support/selected-browser.mts';
 
 async function acknowledgedSave(page: Page) {
@@ -106,7 +107,7 @@ async function buildFirstSetup(page: Page) {
   await picker.getByRole('button', { name: 'Add view', exact: true }).click();
   await picker.waitFor({ state: 'detached' });
   await page.getByRole('button', { name: 'Add placement', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Choose methods', exact: true }).click();
+  await page.locator('#placement-properties').getByRole('button', { name: 'Choose methods', exact: true }).click();
   const manager = page.locator('s-modal[data-method-dialog]').filter({ has: page.locator('.pm-manager') });
   await manager.getByRole('checkbox', { name: 'Printing', exact: true }).check();
   await manager.getByRole('button', { name: 'Done', exact: true }).click();
@@ -390,7 +391,7 @@ test('a CAS conflict preserves local edits and requires explicit reload of the w
   await f.open();
   await editName(f.page, 'My losing local name');
   assert.equal((await acknowledgedSave(f.page)).status(), 409);
-  await f.page.getByRole('button', { name: 'Reload current draft', exact: true }).waitFor();
+  await f.page.getByRole('button', { name: 'Discard changes and reload', exact: true }).waitFor();
   // #506: one explanation of the conflict, not the unconfirmed-request wording without a Retry.
   await settleFrame(f.page);
   const body = await f.page.locator('body').innerText();
@@ -401,7 +402,10 @@ test('a CAS conflict preserves local edits and requires explicit reload of the w
   assert.equal(reads, 0, 'Conflict must not silently replace an unsaved edit');
   assert.equal(await storedIntent(f.page), null);
   assert.equal(f.reconciliations.length, 1, 'Known rejection is fenced without replacing the losing local edit');
-  await f.page.getByRole('button', { name: 'Reload current draft', exact: true }).click();
+  await Promise.all([
+    f.page.waitForEvent('framenavigated'),
+    f.page.getByRole('button', { name: 'Discard changes and reload', exact: true }).click(),
+  ]);
   await f.page.getByRole('textbox', { name: /^Placement name/ }).waitFor();
   assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'Winning saved name');
   assert.equal(reads, 1);
@@ -431,9 +435,19 @@ test('a draft saved elsewhere is explained as such before the first local save (
   assert.equal((await f.page.locator('body').innerText()).includes('Retry the original request'), false);
   assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'Unsaved local name');
   assert.equal(f.mutations.length, 0);
-  await f.page.getByRole('button', { name: 'Reload current draft', exact: true }).click();
+  // The button says it: neither the browser nor Shopify's save bar asks again.
+  let asked = 0;
+  f.page.on('dialog', (dialog) => {
+    asked++;
+    void dialog.accept();
+  });
+  await Promise.all([
+    f.page.waitForEvent('framenavigated'),
+    f.page.getByRole('button', { name: 'Discard changes and reload', exact: true }).click(),
+  ]);
   await f.page.getByRole('textbox', { name: /^Placement name/ }).waitFor();
   assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'Saved in another tab');
+  assert.equal(asked, 0);
 });
 
 for (const denied of [401, 403])
@@ -570,46 +584,27 @@ for (const state of ['OPERATOR_HOLD', 'RESTORATION_CONFLICT', 'CONFLICT'] as con
     assert.equal(await storedIntent(f.page), null);
   });
 
-test('unknown save results retain immutable custody across malformed success and exact retry', {
-  timeout: 20000,
-}, async (t) => {
+test('a malformed success is an unknown result: saving again sends the same request', { timeout: 20000 }, async (t) => {
   const f = await fixture(t);
   const writes: { key: string | undefined; body: string | null }[] = [];
   await f.page.route('**/api/admin/products/111/config', async (route) => {
     if (route.request().method() !== 'PUT') return route.fallback();
     writes.push({ key: route.request().headers()['idempotency-key'], body: route.request().postData() });
-    return writes.length === 1
+    return writes.length <= 2
       ? route.fulfill({ status: 200, contentType: 'application/json', body: '{bad-json' })
       : route.fallback();
   });
   await f.open();
   await editName(f.page, 'Malformed success recovery');
   await hostSave(f.page);
-  await f.page.getByRole('button', { name: 'Retry', exact: true }).waitFor();
-  const original = await storedIntent(f.page);
-  assert.ok(original);
-  await f.page
-    .locator('s-text-field[name="placement-name"]')
-    .evaluate((field: HTMLElementTagNameMap['s-text-field']) => {
-      field.value = 'Forbidden replacement';
-      field.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
-    });
-  await f.page
-    .locator('ui-save-bar button')
-    .nth(1)
-    .evaluate((button: HTMLButtonElement) => button.click());
-  assert.equal(await storedIntent(f.page), original);
-  const acknowledged = f.page.waitForResponse((response) => response.request().method() === 'PUT');
-  await f.page.getByRole('button', { name: 'Retry', exact: true }).click();
-  await acknowledged;
-  await f.page.waitForFunction(
-    () =>
-      !sessionStorage.getItem(
-        'insignia:selected-product-write:v1:selected-browser.myshopify.com:gid://shopify/Product/111',
-      ),
-  );
-  assert.equal(writes.length, 2);
+  await unsettledSave(f.page).waitFor();
+  assert.ok(await storedIntent(f.page));
+  await acknowledgedSave(f.page);
+  await unsettledSave(f.page).waitFor({ state: 'detached' });
+  assert.equal(await storedIntent(f.page), null);
+  assert.equal(writes.length, 3);
   assert.deepEqual(writes[1], writes[0]);
+  assert.deepEqual(writes[2], writes[0]);
   assert.equal(
     await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(),
     'Malformed success recovery',
@@ -633,63 +628,37 @@ test('a committed save whose reply was lost is not reported as saved elsewhere b
   await f.open();
   await editName(f.page, 'Saved but unconfirmed');
   await hostSave(f.page);
-  const retry = f.page.getByRole('button', { name: 'Retry', exact: true });
-  await retry.waitFor();
+  await unsettledSave(f.page).waitFor();
   await checkStatus(f.page);
-  const body = await f.page.locator('body').innerText();
-  assert.equal(body.includes(draftConflictText), false, body);
-  assert.ok(body.includes('Retry the original request before saving different changes.'), body);
-  await retry.click();
-  await retry.waitFor({ state: 'detached' });
-  assert.equal(f.mutations.length, 2);
-  assert.deepEqual(f.mutations[1], f.mutations[0], 'Retry replays the original save');
+  assert.equal((await f.page.locator('body').innerText()).includes(draftConflictText), false);
+  assert.equal(await unsettledSave(f.page).count(), 1);
+  await hostSave(f.page);
+  await unsettledSave(f.page).waitFor({ state: 'detached' });
+  assert.equal(f.mutations.length, 3);
+  assert.deepEqual(f.mutations[2], f.mutations[0], 'saving again replays the original save');
   assert.equal(await storedIntent(f.page), null);
   assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'Saved but unconfirmed');
   await checkStatus(f.page);
   assert.equal((await f.page.locator('body').innerText()).includes(draftConflictText), false);
 });
 
-test('Retry of an unconfirmed save reports a draft someone else saved meanwhile', { timeout: 30000 }, async (t) => {
-  const f = await fixture(t);
-  let writes = 0;
-  await f.page.route('**/api/admin/products/111/config', (route) => {
-    const method = route.request().method();
-    if (method === 'PUT')
-      // The first save never reached the server; someone else saved before the retry.
-      return ++writes === 1
-        ? route.abort('failed')
-        : route.fulfill({
-            status: 409,
-            json: { error: 'Draft changed. Reload and review the current version.', noEffect: true },
-          });
-    if (method !== 'GET' || !writes) return route.fallback();
-    const view = f.view();
-    required(view.config).draftVersion = '2';
-    return route.fulfill({ json: view });
-  });
-  await f.open();
-  await editName(f.page, 'My unconfirmed name');
-  await hostSave(f.page);
-  const retry = f.page.getByRole('button', { name: 'Retry', exact: true });
-  await retry.waitFor();
-  await checkStatus(f.page);
-  await retry.click();
-  await retry.waitFor({ state: 'detached' });
-  await f.page.locator('s-banner').filter({ hasText: draftConflictText }).waitFor({ timeout: 3000 });
-  assert.equal(await storedIntent(f.page), null);
-  assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'My unconfirmed name');
-});
+/** Confirms the publish review. */
+async function publish(page: Page) {
+  const modal = await openPublication(page);
+  await modal.getByRole('button', { name: 'Publish', exact: true }).click();
+  return modal;
+}
 
 for (const write of ['save', 'publish'] as const)
-  test(`Retry reports a draft someone else saved on top of this page’s own unconfirmed ${write}`, {
+  test(`another ${write} reports a draft someone else saved on top of this page’s own unconfirmed one`, {
     timeout: 30000,
   }, async (t) => {
     const f = await fixture(t, { loseSaveReply: true });
-    let retried = false;
+    let again = false;
     await f.page.route('**/api/admin/products/111/config', (route) => {
       const method = route.request().method();
-      if (method === 'PUT' && f.mutations.length) retried = true; // Answered with this page's stored save, version 2.
-      if (method !== 'GET' || !retried) return route.fallback();
+      if (method === 'PUT' && f.mutations.length === 2) again = true; // Answered with this page's stored save, version 2.
+      if (method !== 'GET' || !again) return route.fallback();
       const view = f.view();
       required(view.config).draftVersion = '3';
       return route.fulfill({ json: view });
@@ -697,25 +666,25 @@ for (const write of ['save', 'publish'] as const)
     await f.open();
     await editName(f.page, 'Saved, then replaced');
     if (write === 'save') await hostSave(f.page);
-    else {
-      const modal = await openPublication(f.page);
-      await modal.getByRole('button', { name: 'Publish', exact: true }).click();
-      await f.page.getByRole('button', { name: 'Retry', exact: true }).waitFor();
-      await f.page.keyboard.press('Escape');
-      await modal.waitFor({ state: 'hidden', timeout: 3000 });
-    }
-    await f.page.getByRole('button', { name: 'Retry', exact: true }).click();
+    else await (await publish(f.page)).waitFor({ state: 'hidden' });
+    await unsettledSave(f.page).waitFor();
+    if (write === 'save') await hostSave(f.page);
+    else await publish(f.page);
     await f.page.locator('s-banner').filter({ hasText: draftConflictText }).waitFor({ timeout: 5000 });
     assert.equal(await f.page.getByText(nothingToRetryText).count(), 0);
+    assert.equal(f.mutations.filter((entry) => JSON.parse(entry.body).action === 'publish').length, 0);
+    assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'Saved, then replaced');
   });
 
-test('Retry of a first setup reports a draft someone else saved after the create', { timeout: 30000 }, async (t) => {
+test('a first setup whose create got no answer reports a draft someone else saved after it', {
+  timeout: 30000,
+}, async (t) => {
   const f = await fixture(t, { absent: true });
   let creates = 0;
   let refused = false;
   await f.page.route('**/api/admin/products/111/config', (route) => {
     const request = route.request();
-    if (request.method() === 'POST' && request.postDataJSON().action === 'create' && ++creates === 1)
+    if (request.method() === 'POST' && request.postDataJSON().action === 'create' && ++creates <= 2)
       return route.abort('failed');
     if (request.method() === 'PUT') {
       refused = true;
@@ -732,13 +701,14 @@ test('Retry of a first setup reports a draft someone else saved after the create
   await f.open();
   await buildFirstSetup(f.page);
   await hostSave(f.page);
-  await f.page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await unsettledSave(f.page).waitFor();
+  await hostSave(f.page);
   await f.page.locator('s-banner').filter({ hasText: draftConflictText }).waitFor({ timeout: 5000 });
-  assert.equal(creates, 2);
+  assert.equal(creates, 3);
   assert.equal(await f.page.getByText(nothingToRetryText).count(), 0);
 });
 
-test('Retry that confirms the save does not report a refused publish as saved elsewhere', {
+test('publishing after an unconfirmed save does not report a refused publish as saved elsewhere', {
   timeout: 30000,
 }, async (t) => {
   const f = await fixture(t, { loseSaveReply: true });
@@ -754,14 +724,10 @@ test('Retry that confirms the save does not report a refused publish as saved el
   });
   await f.open();
   await editName(f.page, 'Saved, then refused');
-  const modal = await openPublication(f.page);
-  await modal.getByRole('button', { name: 'Publish', exact: true }).click();
-  const retry = f.page.getByRole('button', { name: 'Retry', exact: true });
-  await retry.waitFor();
+  await (await publish(f.page)).waitFor({ state: 'hidden' });
+  await unsettledSave(f.page).waitFor();
   assert.equal(publishes, 0, 'The save reply was lost before publishing');
-  await f.page.keyboard.press('Escape');
-  await modal.waitFor({ state: 'hidden', timeout: 3000 });
-  await retry.click();
+  await publish(f.page);
   await f.page.getByText(nothingToRetryText).waitFor({ timeout: 5000 });
   assert.equal(publishes, 1);
   assert.equal((await f.page.locator('body').innerText()).includes(draftConflictText), false);
@@ -1040,7 +1006,7 @@ for (const readback of ['failed', 'stale'] as const)
     await f.open();
     await editName(f.page, 'Save is acknowledged, read is unverified');
     await acknowledgedSave(f.page);
-    await f.page.getByRole('button', { name: 'Reload current draft', exact: true }).waitFor();
+    await f.page.getByRole('button', { name: 'Discard changes and reload', exact: true }).waitFor();
     assert.equal(await storedIntent(f.page), null, 'Known committed save is not another pending mutation');
     if (readback === 'failed') {
       // #965: the save may have committed, so the banner claims neither outcome; it offers the reload, not a retry.
@@ -1433,7 +1399,7 @@ test('a different authoring scope cannot replay or silently replace a previous i
   await f.open();
   await editName(f.page, 'Previous authority intent');
   await hostSave(f.page);
-  await f.page.getByRole('button', { name: 'Retry', exact: true }).waitFor();
+  await unsettledSave(f.page).waitFor();
   const original = await storedIntent(f.page);
   assert.ok(original);
   const next = 'b'.repeat(64);
@@ -1455,7 +1421,7 @@ test('a different authoring scope cannot replay or silently replace a previous i
   });
   await f.page.reload();
   await f.page.locator('.placement-editor').waitFor({ state: 'visible' });
-  assert.equal(f.mutations.length, 1, 'Previous save is never replayed under new authority');
+  assert.equal(f.mutations.length, 2, 'Previous save is never replayed under new authority');
   assert.equal(reconciliations.length, 1);
   assert.equal(
     await storedIntent(f.page),

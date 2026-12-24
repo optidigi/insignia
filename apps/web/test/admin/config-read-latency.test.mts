@@ -137,20 +137,10 @@ test('a refusal keeps its own code in the view, and Free adds the holding produc
     refusalCode: logo.code,
     reason: logo.reason,
   });
-  const taken = {
-    allowed: false,
-    code: 'FREE_PRODUCT_TAKEN',
-    reason: 'Free holds one.',
-    freeProductTitle: 'Team hoodie',
-  };
+  const taken = { allowed: false, code: 'FREE_PRODUCT_TAKEN', reason: 'All places are in use.' };
   assert.deepEqual((await eligibility({ partner: async () => async () => taken as never })).eligibility, {
     ...taken,
     refusalCode: taken.code,
-  });
-  const unnamed = { allowed: false, code: 'FREE_PRODUCT_TAKEN', reason: 'Free holds one.' };
-  assert.deepEqual((await eligibility({ partner: async () => async () => unnamed as never })).eligibility, {
-    ...unnamed,
-    refusalCode: unnamed.code,
   });
 });
 
@@ -467,7 +457,7 @@ test('#713: a product without a configuration waits for its product read, and a 
 
 test('#945: the editor view carries only whether publishing is allowed and why, never the Free decision internals', async () => {
   const { eligibility: result } = await eligibility({
-    partner: async () => async () => ({ allowed: true, reason: null, singleProduct: true, staleFreeProduct: '999' }),
+    partner: async () => async () => ({ allowed: true, reason: null, places: 1, goneProducts: ['999'] }),
   });
   assert.deepEqual(result, { allowed: true, reason: null });
 });

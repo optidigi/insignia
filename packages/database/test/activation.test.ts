@@ -31,7 +31,7 @@ import {
   type ProductionPublicationRemote,
   PublicationAnchorConflictError,
 } from '../src/repositories/production-publication.js';
-import { createPublicationRepository } from '../src/repositories/publication.js';
+import { createPublicationRepository, PUBLICATION_RECORDED } from '../src/repositories/publication.js';
 import { openTestDatabase } from './support/postgres.js';
 
 // No persisted production release record: these are injected synthetic premises only.
@@ -1435,6 +1435,43 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
       f.restart().publications.prepare({ ...f.identity, operationId: third, revisionId: third, mode: 'optional' }),
     ).resolves.toMatchObject({ phase: 'prepared' });
     expect(await shoppersCanCustomize(f)).toBe(false);
+  });
+
+  it('#1387: customization is certainly off only after a take-off has finished, and stays so when a publish is undone', async () => {
+    const f = await fixture('required', 'ACTIVE');
+    const off = () => core.configs.certainlyOff(f.identity.shopId, ['42', '43']);
+    expect(await off(), 'nothing is live yet').toEqual([]);
+    await f.prepareHold();
+    await f.publish();
+    await f.restart().advance(f.identity);
+    await f.restart().advance(f.identity);
+    expect(await off(), 'live').toEqual([]);
+    const hold = async (mode: 'required' | 'optional') => {
+      const identity = { ...f.identity, operationId: randomUUID() };
+      const revisionId = randomUUID();
+      await f.createRevision(revisionId, mode);
+      await f.restart().publications.prepare({ ...identity, revisionId, mode });
+      const prepared = await off();
+      expect((await f.restart().advance(identity)).kind).toBe('WAITING_HOLD');
+      expect((await f.restart().advance(identity)).kind).toBe('HELD');
+      return { identity, seen: [prepared, await off()] };
+    };
+    const undo = () => f.abandonment().runPass({ shopIds: [f.identity.shopId] });
+    expect((await hold('optional')).seen, 'a take-off that runs').toEqual([[], []]);
+    expect(await undo()).toMatchObject({ restored: 1, finalized: 1 });
+    expect(await off(), 'a take-off that was undone').toEqual([]);
+
+    const { identity } = await hold('optional');
+    await f.publish(identity);
+    expect((await f.restart().advance(identity)).kind).toBe('ACTIVATED_RESTORATION_PENDING');
+    expect(await off(), 'final, and still on hold').toEqual([]);
+    expect((await f.restart().advance(identity)).kind).toBe('ACTIVE');
+    expect(await off()).toEqual(['42']);
+    expect(await core.configs.certainlyOff(randomUUID(), ['42']), 'another shop').toEqual([]);
+
+    expect((await hold('required')).seen, 'published again').toEqual([[], []]);
+    expect(await undo()).toMatchObject({ restored: 1, finalized: 1 });
+    expect(await off(), 'that publish was undone').toEqual(['42']);
   });
 
   it('#466 B: while claimed, publication and activation return ABANDONED, key drift writes nothing, rows are frozen', async () => {
@@ -3889,6 +3926,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
     });
     expect(f.providerWrites).toEqual(['DRAFT', 'ACTIVE']);
     expect(events).toMatchObject([{ outcome: 'restored' }, { outcome: 'finalized' }]);
+    // No product field was written, so this is no record of a publication: a duplicate can still be told apart.
+    const recorded = await sql<{ recorded: boolean }>`SELECT ${PUBLICATION_RECORDED} AS recorded FROM product_configs c
+      WHERE c.shop_id=${f.identity.shopId} AND c.config_id=${f.identity.configId}`.execute(database);
+    expect(recorded.rows).toEqual([{ recorded: false }]);
     expect(await activationRow(f)).toMatchObject({
       kind: 'ABANDON_RESTORED',
       hold: {

@@ -113,7 +113,7 @@ async function run(mode: string) {
     },
     async eligibility() {
       // #945: Free, with the chosen product 999 deleted in Shopify.
-      if (free) return { allowed: true, reason: null, singleProduct: true, staleFreeProduct: '999' };
+      if (free) return { allowed: true, reason: null, places: 1, goneProducts: ['999'] };
       return { allowed: eligible, reason: eligible ? null : 'Synthetic feature revoked' };
     },
     prepareDraft(staff) {
@@ -151,9 +151,18 @@ async function run(mode: string) {
       assert.deepEqual(captured.draft, draft());
       // #945: another staff member chooses a live product after the decision, before the command.
       if (mode === 'free-rechosen')
-        await core.transactions.run((tx) =>
-          core.preferences.chooseFreeProduct(tx, shopId, actor.installationGeneration, '888'),
-        );
+        await core.transactions.run(async (tx) => {
+          const scope = { shopId, installationGeneration: '1' };
+          await core.configs.createConfig(tx, {
+            shopId,
+            configId: randomUUID(),
+            externalProductId: '888',
+            draftSchemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
+            draftValue: draft(),
+          });
+          const { version } = await core.includedProducts.upcoming(scope, 1);
+          assert.equal(await core.includedProducts.choose(tx, scope, 1, ['888'], version), 'chosen');
+        });
       // A separate real transaction must be able to lock the tenant/config while
       // this hook runs. Capture must not hold the publication command's locks.
       await core.transactions.run(async (tx) => {
@@ -240,7 +249,7 @@ async function run(mode: string) {
     };
     if (free) {
       await core.transactions.run((tx) =>
-        core.preferences.chooseFreeProduct(tx, shopId, actor.installationGeneration, '999'),
+        core.includedProducts.take(tx, { shopId, installationGeneration: '1' }, 1, '999'),
       );
       // The deleted Free product still has its stored setup.
       await core.transactions.run((tx) =>
@@ -296,7 +305,9 @@ async function run(mode: string) {
       assert.equal(published.kind, 'invalid');
       assert.equal(published.kind === 'invalid' && published.code, 'FREE_PRODUCT_TAKEN');
       assert.equal(published.kind === 'invalid' && published.noEffect, true);
-      assert.equal(await core.preferences.readFreeProduct(shopId, actor.installationGeneration), '888');
+      assert.deepEqual((await core.includedProducts.read({ shopId, installationGeneration: '1' }, 1)).productIds, [
+        '888',
+      ]);
       assert.equal(await core.configs.getCurrentPublication(shopId, created.configId), null);
       assert.equal(remoteWrites, 0);
       // A refused publish writes nothing, so the deleted product's setup is not marked either.
@@ -308,7 +319,9 @@ async function run(mode: string) {
     assert.equal(captures, 1);
     if (mode === 'free-stale') {
       // The publish replaced the deleted Free product with this one ...
-      assert.equal(await core.preferences.readFreeProduct(shopId, actor.installationGeneration), '555');
+      assert.deepEqual((await core.includedProducts.read({ shopId, installationGeneration: '1' }, 1)).productIds, [
+        '555',
+      ]);
       // ... and marked that product's setup as deleted in Shopify, leaving its draft alone.
       const staleAfter = required(await staleSetup());
       assert.ok(staleAfter.shopify_deleted_at instanceof Date);

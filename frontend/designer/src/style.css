@@ -222,36 +222,61 @@ button svg {
   padding: 20px 28px 16px;
   gap: 8px;
 }
+/* One row of names at every width. Names that do not fit slide sideways; a shadow at the edge shows there are more. */
 .view-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  position: relative;
   width: max-content;
   max-width: 100%;
+  min-width: 0;
   grid-column: 2;
   justify-self: center;
-  background: var(--surface-tabs);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
   border: 1px solid var(--border-tabs);
   border-radius: 9px;
-  margin: 0;
-  padding: 3px;
-  min-width: 0;
+  /* The two covers move with the names and hide a shadow where the row ends. */
+  background:
+    linear-gradient(90deg, var(--surface-tabs) 35%, transparent) 0 0 / 32px 100% no-repeat local,
+    linear-gradient(270deg, var(--surface-tabs) 35%, transparent) 100% 0 / 32px 100% no-repeat local,
+    linear-gradient(90deg, var(--shadow-more), transparent) 0 0 / 12px 100% no-repeat,
+    linear-gradient(270deg, var(--shadow-more), transparent) 100% 0 / 12px 100% no-repeat,
+    var(--surface-tabs);
+}
+/* Safari before 18.2 knows no scrollbar-width. */
+.view-tabs::-webkit-scrollbar {
+  display: none;
 }
 .view-tabs button {
-  min-height: 38px;
-  padding: 8px 18px;
+  flex: none;
+  min-width: 44px;
+  max-width: 220px;
+  min-height: 44px;
+  /* The transparent border leaves room around the chosen name, inside its 44 px. */
+  border: 3px solid transparent;
+  border-radius: 9px;
+  background-clip: padding-box;
+  padding: 0 15px;
   font-size: 13px;
-  line-height: 1.35;
-  border-radius: 6px;
+  line-height: 1.3;
   color: var(--text-tab);
-  min-width: 0;
   overflow-wrap: anywhere;
   hyphens: auto;
 }
 .view-tabs button[aria-pressed="true"] {
-  background: var(--surface);
+  background-color: var(--surface);
   color: var(--text-strong);
-  box-shadow: 0 1px 3px var(--shadow-tab);
   font-weight: 600;
+}
+.view-tabs button:focus-visible {
+  outline-offset: -3px;
+}
+.view-tabs span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 .garment-stage {
   container-type: size;
@@ -1283,7 +1308,7 @@ button svg {
 /* Each preview control owns layout space, including at narrow widths. */
 .preview-toolbar {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(max-content, 1fr);
   align-items: center;
   width: 100%;
   min-width: 0;
@@ -1310,7 +1335,7 @@ button svg {
   font-weight: 600;
 }
 .view-tabs button:not([aria-pressed="true"]):hover {
-  background: var(--surface-tabs-hover);
+  background-color: var(--surface-tabs-hover);
 }
 .print-card-title {
   font: inherit;
@@ -1378,8 +1403,7 @@ button svg {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px;
   }
-  .view-tabs,
-  .view-select {
+  .view-tabs {
     grid-column: 1;
     justify-self: start;
   }
@@ -1396,9 +1420,6 @@ button svg {
   }
   .panel-content {
     padding: 24px;
-  }
-  .view-tabs button {
-    padding-inline: 12px;
   }
 }
 @media (max-width: 780px) {
@@ -1511,9 +1532,8 @@ button svg {
   }
 
   .view-tabs button {
-    min-height: 36px;
-    padding: 8px;
-    font-size: 12px;
+    max-width: 120px;
+    padding-inline: 7px;
   }
 
   .preview-toggle {
@@ -1618,6 +1638,15 @@ button svg {
     bottom: calc(122px + env(safe-area-inset-bottom));
   }
 }
+@media (max-width: 780px) and (min-height: 480px) {
+  .panel-footer {
+    position: relative;
+  }
+  .panel-footer > .toast {
+    position: absolute;
+    bottom: calc(100% + 12px);
+  }
+}
 @media (max-width: 380px) {
   .app-header {
     padding-inline: 12px;
@@ -1631,9 +1660,6 @@ button svg {
   }
   .preview-panel {
     padding-inline: 12px;
-  }
-  .view-tabs button {
-    padding-inline: 8px;
   }
   .panel-content {
     padding: 16px 12px;
@@ -1673,6 +1699,28 @@ button svg {
   }
   .control-panel {
     overflow: visible;
+  }
+}
+/* A small phone: the step's button stays in view while the page scrolls. Lower than this, as with the keyboard open, it
+   would cover the form. */
+@media (max-width: 780px) and (min-height: 480px) and (max-height: 640px) {
+  html {
+    scroll-padding-block-end: 140px;
+  }
+  html:has(.cart-submit-error) {
+    scroll-padding-block-end: 360px;
+  }
+  /* So a tall footer, with a message, may lie over the picture instead of below the edge. */
+  .control-panel {
+    display: contents;
+  }
+  .panel-content {
+    background: var(--surface);
+  }
+  .panel-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1719,28 +1767,8 @@ button svg {
 .preview-options:empty {
   display: none;
 }
-.preview-toolbar:not(:has(.view-tabs, .view-select)):not(:has(.preview-options > *)) {
+.preview-toolbar:not(:has(.view-tabs)):not(:has(.preview-options > *)) {
   display: none;
-}
-.view-select {
-  grid-column: 2;
-  justify-self: center;
-  min-width: 0;
-  width: min(100%, 220px);
-}
-.view-select select {
-  width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-height: 44px;
-  border: 1px solid var(--border-control);
-  background: var(--surface);
-  color: inherit;
-  border-radius: 8px;
-  padding: 10px;
-  padding-inline-end: 32px;
-  font-size: 13px;
 }
 .print-card-body > .floating-select {
   margin-top: 20px;
@@ -1807,14 +1835,6 @@ button svg {
     grid-column: 2;
     justify-self: end;
   }
-  .view-select {
-    grid-column: 1;
-    justify-self: start;
-  }
-  .preview-toolbar:has(.view-select) {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .view-select select,
   .method-select select {
     font-size: 16px;
   }
@@ -1851,9 +1871,6 @@ button svg {
 .color-label strong,
 .color-option > span:last-child,
 .position-group h3 {
-  overflow-wrap: anywhere;
-}
-.view-tabs button {
   overflow-wrap: anywhere;
 }
 .position-dialog[open],
@@ -2102,6 +2119,24 @@ button svg {
   font-weight: 500;
   margin-bottom: 8px;
 }
+/* The printed size: right in the heading, on a line of its own when the name leaves no room. */
+.width-options legend:has(.printed-size) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  width: 100%;
+}
+.printed-size {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+.printed-size-note {
+  display: block;
+  margin: 8px 0 0;
+  font-size: 13px;
+  font-weight: 500;
+}
 .quantity-grid input[aria-invalid="true"] {
   border-color: var(--danger);
   background: var(--surface-danger);
@@ -2154,6 +2189,78 @@ button svg {
     grid-template-rows: minmax(0, 1fr);
     min-height: 72px;
   }
+}
+
+/* Post-order artwork page: what the store received. */
+.received-artwork h2 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.received-check {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.received-artwork.is-single {
+  max-width: 420px;
+  margin: 0 auto;
+  text-align: center;
+}
+.received-artwork.is-single p {
+  margin: 14px auto 24px;
+  max-width: 30ch;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.5;
+  text-wrap: balance;
+}
+.received-artwork.is-single .secondary-button {
+  width: 100%;
+}
+.received-artwork ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.received-artwork h2 + ul {
+  margin-top: 16px;
+}
+.received-artwork li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.received-artwork li:last-child {
+  border-bottom: 0;
+}
+.received-place {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.received-place strong {
+  display: block;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.received-artwork li .secondary-button {
+  flex-shrink: 0;
 }
 
 /* Upload feedback and non-destructive close decisions. */
@@ -2352,25 +2459,4 @@ body,
   height: 100%;
   font-size: 22px;
   color: inherit;
-}
-
-.narrow-view-select {
-  display: none;
-}
-@media (max-width: 780px) {
-  .preview-toolbar .view-tabs {
-    display: none;
-  }
-  .preview-toolbar .narrow-view-select {
-    display: block;
-  }
-  .preview-toolbar .view-select {
-    width: 100%;
-    min-width: 0;
-  }
-  .preview-toolbar .view-select select {
-    width: 100%;
-    min-width: 0;
-    max-width: 100%;
-  }
 }

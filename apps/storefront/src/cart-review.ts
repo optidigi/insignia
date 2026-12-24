@@ -2,6 +2,7 @@ import { isCustomized, LINE, PREFIX_CHARS } from './cart-line.ts';
 
 /** A line of Shopify's `cart.js`. */
 export type CartJsLine = {
+  key?: string;
   product_id?: number;
   variant_id?: number;
   quantity?: number;

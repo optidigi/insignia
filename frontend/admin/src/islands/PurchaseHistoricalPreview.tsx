@@ -1,11 +1,14 @@
 import type { PurchaseGroup, PurchaseView } from '@insignia/contracts';
-import { PurchasePrivateUrlSchema } from '@insignia/contracts';
+import { PurchasePrivateUrlSchema, PurchaseViewSchema } from '@insignia/contracts';
 import { formatExactCount } from '@insignia/ui-localization/core';
 import { type Artwork, type GeometryV1, projectScene, validateGeometry } from '@insignia/ui-visualizer/geometry';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import AdminSkeleton from '../components/AdminSkeleton';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { authenticatedJson } from '../shared/admin-request';
+
+/** Garment photo links live 60 seconds; within this time another choice in the preview uses them again. */
+const PHOTO_LINKS_MS = 45_000;
 
 type PreviewNotice =
   | 'previewFailed'
@@ -50,6 +53,7 @@ export default function PurchaseHistoricalPreview({
         return '';
     }
   })();
+  const photos = useRef<{ urls: PurchaseGroup['imageUrls']; until: number } | null>(null);
   const [visible, setVisible] = useState(Boolean(group.geometry));
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -86,6 +90,25 @@ export default function PurchaseHistoricalPreview({
       setVisible(false);
       setNotice('accessExpired');
     };
+    /** The page can be open for hours, so the links it was read with may have ended. */
+    async function photoLinks(): Promise<PurchaseGroup['imageUrls']> {
+      if (photos.current && Date.now() < photos.current.until) return photos.current.urls;
+      const until = Date.now() + PHOTO_LINKS_MS;
+      try {
+        const order = PurchaseViewSchema.parse(
+          await authenticatedJson(`/api/purchases/v1/${encodeURIComponent(purchaseId)}`, { signal: request.signal }),
+        );
+        const current = order.groups.find(
+          (item) => item.index === group.index && item.configRevisionId === group.configRevisionId,
+        );
+        const urls = current?.geometry ? current.imageUrls : {};
+        photos.current = { urls, until };
+        return urls;
+      } catch (error) {
+        if (!ended && [401, 403].includes((error as { status?: number }).status ?? 0)) denyCurrent.current(error);
+        throw error;
+      }
+    }
     async function render() {
       setBusy(true);
       try {
@@ -97,7 +120,11 @@ export default function PurchaseHistoricalPreview({
         const view = geometry.views.find((view) => view.id === viewId);
         if (!view) return unavailable();
         const image = view.variantImages.find((image) => image.variantId === variantId)?.image ?? view.image;
-        if (!image || !group.imageUrls[image.revisionId]) return unavailable();
+        if (!image) return unavailable();
+        const imageUrls = await photoLinks();
+        if (ended) return;
+        if (Date.parse(group.payloadExpiresAt) <= Date.now()) return expired();
+        if (!imageUrls[image.revisionId]) return unavailable();
         setVisible(true);
         const placements = group.placements.filter((placement) =>
           view.placements.some((rect) => rect.id === placement.id),
@@ -121,7 +148,7 @@ export default function PurchaseHistoricalPreview({
             try {
               const preview = PurchasePrivateUrlSchema.parse(
                 await authenticatedJson(
-                  `/api/purchases/v1/${encodeURIComponent(purchaseId)}/artwork/${encodeURIComponent(assetId)}/preview`,
+                  `/api/purchases/v1/${encodeURIComponent(purchaseId)}/artwork/${encodeURIComponent(assetId)}/preview?history=1`,
                   { signal: request.signal },
                 ),
               );
@@ -157,7 +184,7 @@ export default function PurchaseHistoricalPreview({
           const base = projectScene(
             { version: 0, geometry: retainedGeometry, viewId: view.id, variantId, artwork: { kind: 'none' } },
             viewport,
-            group.imageUrls,
+            imageUrls,
           );
           complete = true;
           const artworks = placements.flatMap((placement) => {
@@ -208,7 +235,7 @@ export default function PurchaseHistoricalPreview({
                 artwork,
               },
               viewport,
-              group.imageUrls,
+              imageUrls,
             );
             if (scene.status !== 'ready' || !scene.artwork) {
               complete = false;
@@ -360,7 +387,13 @@ export default function PurchaseHistoricalPreview({
           </div>
         )}
         {group.geometry && !busy && message && Date.parse(group.payloadExpiresAt) > Date.now() && (
-          <s-button disabled={busy} onClick={() => setRefresh((value) => value + 1)}>
+          <s-button
+            disabled={busy}
+            onClick={() => {
+              photos.current = null;
+              setRefresh((value) => value + 1);
+            }}
+          >
             {t(
               notice === 'accessExpired'
                 ? 'orders:purchaseArtwork.preview.loadPreview'

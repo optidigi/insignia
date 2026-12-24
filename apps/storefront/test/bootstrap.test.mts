@@ -232,7 +232,7 @@ test('unlocked storefront loads buyer controls through its cookie-gated proxy an
       );
       const iframe = page.locator('iframe');
       const frame = page.frameLocator('iframe');
-      await frame.getByRole('navigation', { name: 'Design steps', exact: true }).waitFor();
+      await frame.getByRole('navigation', { name: 'Customization steps', exact: true }).waitFor();
       await frame.getByRole('heading', { name: 'Synthetic published hoodie', exact: true }).waitFor();
       assert.equal(await iframe.getAttribute('sandbox'), 'allow-scripts allow-same-origin');
       assert.equal(await iframe.getAttribute('title'), 'Customize Synthetic published hoodie');
@@ -297,7 +297,7 @@ test('unlocked storefront loads buyer controls through its cookie-gated proxy an
           {
             type: 'insignia:designer:repair',
             channel: 'wrong-nonce',
-            repair: { cause: 'unavailable', canRemoveAll: true },
+            repair: true,
             probe: 'wrong-frame-channel',
           },
           location.origin,
