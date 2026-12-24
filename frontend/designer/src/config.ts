@@ -132,6 +132,8 @@ export const configSchema = z
             .optional(),
           price: cents,
           dimensions: z.array(z.number().positive()).min(1),
+          /** Names each size across publications; without them a size is known by its place in the list. */
+          sizeIds: z.array(label).optional(),
           sizePrices: z.array(cents).min(1),
           methodSizePrices: z.record(id, z.array(cents.nullable()).min(1)).optional(),
           methodIds: z.array(id).min(1),
@@ -222,6 +224,8 @@ export const configSchema = z
           }
         }
       }
+      if (position.sizeIds && position.sizeIds.length !== position.dimensions.length)
+        issue(['positions', index, 'sizeIds'], 'Provide one ID per print size.');
       if (position.printAreasMm && position.printAreasMm.length !== position.dimensions.length)
         issue(['positions', index, 'printAreasMm'], 'Provide one physical size per print size.');
       if (position.sizeBounds && position.sizeBounds.length !== position.dimensions.length)

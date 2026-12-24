@@ -285,6 +285,11 @@ const retiredKeys: ReadonlySet<string> = new Set([
   'customer:recovery.earlierSessionHelp',
   'customer:recovery.earlierSessionExpiredHelp',
   'customer:recovery.unverifiedHelp',
+  'customer:recovery.repairHelp',
+  'customer:recovery.startNew',
+  'customer:recovery.removeGroup',
+  'customer:recovery.remainingItems',
+  'customer:recovery.unavailableHelp',
 ]);
 
 /** Validates and freezes a sparse overlay before it reaches the customer translator or storage. */

@@ -27,8 +27,7 @@ import { createSelectedDesignCustody } from './design-custody';
 import { createDraftAutosave } from './draft-autosave';
 import { desiredGroupKey } from './group-key';
 import { buildBuyerDesigner } from './published';
-import { removedProducts } from './removed-items.ts';
-import type { RepairState } from './repair-state';
+import { type RemovedItem, removedProducts } from './removed-items.ts';
 
 const ARTWORK_RESTORE_CONCURRENCY = 4;
 /** Whether the product still offers every choice of a design. */
@@ -61,8 +60,6 @@ type Prepared = {
   /** This design's own cart line had changed meanwhile. */
   followed: boolean;
 };
-const signature = (request: CartRequest) =>
-  JSON.stringify([request.design, request.artworks.map((artwork) => artwork.id)]);
 const bareVariantId = (id: string) => id.replace(/^gid:\/\/shopify\/ProductVariant\//, '');
 /** The product's own answer that it can't be customized for this buyer now. Anything else may pass on another try. */
 const notCustomizable = (error: unknown) =>
@@ -71,13 +68,6 @@ const notCustomizable = (error: unknown) =>
   );
 const quantityOf = ({ variants }: Pick<DesiredGroup, 'variants'>) =>
   variants.reduce((total, { quantity }) => total + quantity, 0);
-/** Whether a chosen variant is listed but not for sale in `config`. */
-const hasSoldOutVariant = (group: DesiredGroup, config: BuyerConfig) =>
-  group.variants.some((chosen) =>
-    config.variants.some(
-      (variant) => !variant.available && bareVariantId(variant.id) === bareVariantId(chosen.variantId),
-    ),
-  );
 const capacityError = (cartLines = false) =>
   Object.assign(new Error('Cart customization limit reached'), {
     code: 'CAPACITY_EXCEEDED',
@@ -115,12 +105,15 @@ export function createLiveDesignerPorts(input: {
    * latest unfinished design are shared by every tab (buyer-session.ts).
    */
   storage: Pick<Storage, 'getItem' | 'setItem'>;
-  onPriceRefresh?(source: BuyerConfig, request?: CartRequest): void;
   /**
-   * Why this design can't be added as it is. `canRemoveGroup` says its own cart line is still there; the host offers it
-   * only for a design opened from the cart.
+   * The product as it is now: its prices and stock, or a newer publication. Then it comes without `request`: the
+   * Designer has to follow it, whatever the shopper did meanwhile.
    */
-  onNeedsReview?(state: RepairState, request?: CartRequest): void;
+  onPriceRefresh?(source: BuyerConfig, request?: CartRequest): void;
+  /** The product can't be customized anymore; `error` says why. */
+  onUnavailable?(error: unknown): void;
+  /** An unknown cart write blocks this tab until the buyer confirms a removal, even with no visible line (#339). */
+  onUnresolvedWrite?(request: CartRequest): void;
   onReview?(review: DesignerQuoteReview, request?: CartRequest): void;
   /** The quantities of the edited design's own cart line changed outside the Designer (#397). */
   onCartLine?(observed: CartObservation): void;
@@ -151,6 +144,34 @@ export function createLiveDesignerPorts(input: {
   });
   const artwork = createArtworkUpload({ api: api.artwork, includeStatusPreview: true });
   let source = input.source;
+  /** Every publication shown in this Designer, by its configuration's ID: a request may still name an earlier one. */
+  const publications = new Map<string, { source: BuyerConfig; designer: ReturnType<typeof buildBuyerDesigner> }>();
+  function publication(config: BuyerConfig) {
+    const known = [...publications.values()].find((entry) => entry.source === config);
+    if (known) return known.designer;
+    const designer = buildBuyerDesigner(config, { locale: input.locale, storeName: input.storeName });
+    publications.set(designer.config.id, { source: config, designer });
+    return designer;
+  }
+  /** A design as the product is now. Throws when a choice made on an earlier publication is gone: nothing is swapped. */
+  function currentGroup(design: Design, configId: string | undefined, kind: 'desired' | 'draft' = 'desired') {
+    const current = publication(source);
+    const made = publications.get(configId ?? '')?.designer ?? current;
+    const group = {
+      ...made[kind](design),
+      configRevisionId: source.revisionId,
+      revisionContentHash: source.contentHash,
+    };
+    if (made !== current && !current.fit(group, design.id).complete)
+      throw new Error('The product no longer offers this design');
+    return group;
+  }
+  const signature = ({ design, configId, artworks }: CartRequest) =>
+    JSON.stringify([
+      design.id,
+      desiredGroupKey(currentGroup(design, configId), true, false),
+      artworks.map(({ id }) => id),
+    ]);
   /**
    * Designs of this product differ by their garments: name those ("Wit / L") so the buyer can tell the rows apart
    * before choosing one (#503). Other products keep their title only.
@@ -180,42 +201,26 @@ export function createLiveDesignerPorts(input: {
       quantity: group.variants.reduce((total, variant) => total + variant.quantity, 0),
     };
   }
-  /** The design a removal takes out: its product, garments and sides, so that designs of one product differ. */
-  function removedDesign(group: DesiredGroup) {
-    const sides = group.design.placements.flatMap(
-      ({ placementId }) => source.placements.find(({ id }) => id === placementId)?.label ?? [],
-    );
-    const detail = [variantDetail(group).detail, sides.join(', ')].filter(Boolean).join(' · ');
-    return {
-      ...labelled(
-        group.productId === source.productId ? (source.title ?? source.selectedSetup?.product.title) : undefined,
-      ),
-      ...(detail ? { detail } : {}),
-      quantity: group.variants.reduce((sum, { quantity }) => sum + quantity, 0),
-    };
-  }
   const designs = new Map<string, DesiredGroup>();
   const completed = new Map<string, CartReceipt>();
   const acceptedAttempts = new Map<string, AcceptedCart>();
   const issuedSignatures = new Map<string, string>();
   const issuanceAttempted = new Set<string>();
+  /** The server keeps a declined acceptance under its key: the next one for the same request needs its own. */
+  const acceptanceKeys = new Map<string, string>();
   const prepared = new Map<string, Prepared>();
   const reviewSelections = new Map<string, DesiredGroup>();
   /** The designs last named by `cartDesigns`, by the same IDs. */
   const cartSelections = new Map<string, DesiredGroup>();
   const draftSaves = new Map<string, { group: DesiredGroup; original?: DesiredGroup }>();
-  /** The design last sent to Review. */
-  let reviewedId: string | undefined;
   const autosave = createDraftAutosave((id, group: DesiredGroup, signal) => {
     const original = designs.get(id);
     draftSaves.set(id, { group, original });
     // The same custody save as Review: same draft ID, CAS version and reopen pointers. Unchanged content writes nothing.
     return custody.save(id, group, original, signal, { onlyChanges: true });
   });
-  function draftChanged(design: Design) {
-    autosave.queue(design.id, () =>
-      buildBuyerDesigner(source, { locale: input.locale, storeName: input.storeName }).draft(design),
-    );
+  function draftChanged(design: Design, configId?: string) {
+    autosave.queue(design.id, () => currentGroup(design, configId, 'draft'));
   }
   /**
    * A design saved earlier is empty again, or back at its cart line (#366). A new design is no longer offered after a
@@ -259,19 +264,19 @@ export function createLiveDesignerPorts(input: {
     return { cart: observed, groups, labels, ...(items ? { items } : {}) };
   }
   /** The cart's designs with `edited` in the place of its own one (`own`), and the lines that can't stay beside them. */
-  function besides({ cart: { customized }, groups, items }: CartObservation, own: number, edited?: DesiredGroup) {
+  function besides({ cart: { customized }, groups, items }: CartObservation, own: number, edited: DesiredGroup) {
     const kept = groups.flatMap((group, index) =>
       index === own
-        ? (edited ?? [])
+        ? [edited]
         : (items?.find((item) => item.group === index)?.state ?? 'keep') === 'keep'
           ? [group]
           : [],
     );
-    const leaving = customized.flatMap((line) => {
-      const item = items?.find(({ key }) => key === line.key);
-      return item && item.state !== 'keep' && (own < 0 || item.group !== own) ? [{ ...line, state: item.state }] : [];
+    const leaving = customized.filter(({ key }) => {
+      const item = items?.find((candidate) => candidate.key === key);
+      return item && item.state !== 'keep' && (own < 0 || item.group !== own);
     });
-    return { groups: own < 0 && edited ? [...kept, edited] : kept, leaving };
+    return { groups: own < 0 ? [...kept, edited] : kept, leaving };
   }
   /** Per product, the placement names behind the groups last sent to the server. */
   const placements = new Map<string, BuyerConfig['placements']>();
@@ -379,8 +384,7 @@ export function createLiveDesignerPorts(input: {
       const refreshingDisplayed =
         displayed?.signature === signature(request) && Date.parse(displayed.proposal.expiresAt) <= Date.now();
       reviewSelections.clear();
-      const currentMapped = buildBuyerDesigner(source, { locale: input.locale, storeName: input.storeName });
-      const currentGroup = currentMapped.desired(request.design);
+      const group = currentGroup(request.design, request.configId);
       const exponent = currencyExponent(source.shopCurrency ?? '');
       if (!source.shopCurrency || exponent === undefined) throw new Error('Shop currency unavailable');
       const previous = designs.get(request.design.id);
@@ -391,14 +395,13 @@ export function createLiveDesignerPorts(input: {
           )
         : -1;
       const ownLine = observed.groups[own];
-      const inCart = !!ownLine;
       const followed =
         !!previous && !!ownLine && desiredGroupKey(ownLine, true, false) !== desiredGroupKey(previous, true, false);
       if (followed) input.onCartLine?.(observed);
-      const { groups: pendingGroups, leaving } = besides(observed, own, currentGroup);
+      const { groups: pendingGroups, leaving } = besides(observed, own, group);
       const pendingRows = [];
       let currentGroupId: string | undefined;
-      const currentKey = desiredGroupKey(currentGroup);
+      const currentKey = desiredGroupKey(group);
       for (const candidate of pendingGroups) {
         const key = desiredGroupKey(candidate);
         const id = await advisoryFingerprint(key);
@@ -418,11 +421,8 @@ export function createLiveDesignerPorts(input: {
           },
           request,
         );
-      // The current revision maps the design; an unchanged revision maps it identically after refresh.
-      const group: DesiredGroup = currentGroup;
       const original = ownLine ?? previous;
       draftSaves.set(request.design.id, { group, original });
-      reviewedId = request.design.id;
       // The proposal does not read the draft, so the two run concurrently. The draft only lets the buyer reopen
       // this design later, so a failed save never blocks the quote (#337). It leaves the reopen pointer as it was:
       // none, or an earlier save from this visit. The storefront has no logging channel to record it.
@@ -435,28 +435,25 @@ export function createLiveDesignerPorts(input: {
       });
       const quoting = Promise.all([saving, proposing]).then(([, quoted]) => quoted);
       quoting.catch(() => {});
-      const refreshed = await configRead;
+      const refreshed = await configRead.catch((error: unknown) => {
+        if (!signal.aborted && notCustomizable(error)) input.onUnavailable?.(error);
+        throw error;
+      });
       signal.throwIfAborted();
-      // Stable IDs and unchanged publication permit amount refresh without replacing the editing state.
-      if (refreshed.revisionId !== source.revisionId || refreshed.contentHash !== source.contentHash) {
-        let available = false;
-        try {
-          buildBuyerDesigner(refreshed, { locale: input.locale, storeName: input.storeName });
-          available = true;
-        } catch {}
-        const removals = { canRemoveGroup: inCart, canRemoveAll: observed.cart.customized.length > 0 };
-        input.onNeedsReview?.(
-          // An edited design whose cart line is gone, or has no size left to switch to, cannot simply be continued.
-          available && (!previous || (inCart && refreshed.variants.some((variant) => variant.available)))
-            ? { cause: 'product-changed', ...removals }
-            : { cause: 'review-required', canStart: available, ...removals },
-          request,
+      try {
+        publication(refreshed);
+      } catch (error) {
+        // Published without anything left to customize, as one that was taken off.
+        input.onUnavailable?.(
+          Object.assign(new Error('Nothing to customize', { cause: error }), { code: 'NOT_FOUND' }),
         );
-        throw new Error('Published configuration changed; review the current product configuration');
+        throw error;
       }
-      buildBuyerDesigner(refreshed, { locale: input.locale, storeName: input.storeName });
+      // The Designer follows a newer publication and keeps what still fits; only the current one is ever quoted.
+      const republished = refreshed.revisionId !== source.revisionId || refreshed.contentHash !== source.contentHash;
       source = refreshed;
-      input.onPriceRefresh?.(refreshed, request);
+      input.onPriceRefresh?.(refreshed, republished ? undefined : request);
+      if (republished) return await prepare(request);
       const { labels, proposal, groups, left } = await quoting;
       signal.throwIfAborted();
       if (
@@ -629,87 +626,28 @@ export function createLiveDesignerPorts(input: {
           try {
             accepted = await api.private<AcceptedCart>(
               `quote-proposals/${review.proposal.proposalId}/accept`,
-              { hash: review.proposal.hash, idempotencyKey: request.idempotencyKey },
+              {
+                hash: review.proposal.hash,
+                idempotencyKey: acceptanceKeys.get(request.idempotencyKey) ?? request.idempotencyKey,
+              },
               request.signal,
             );
             request.signal.throwIfAborted();
           } catch (error) {
             request.signal.throwIfAborted();
+            const { status, code, acceptanceOutcome } = Object(error) as Record<string, unknown>;
+            const declined = acceptanceOutcome === 'declined';
             if (
-              error &&
-              typeof error === 'object' &&
-              'acceptanceOutcome' in error &&
-              error.acceptanceOutcome === 'declined' &&
+              (declined || (status === 409 && code === 'REVIEW_REQUIRED')) &&
               prepared.get(request.idempotencyKey) === review &&
               issuedSignatures.get(request.idempotencyKey) === signature(request)
             ) {
-              let canStart = false,
-                canContinue = false,
-                targetAvailable = false,
-                canRemoveAll = false;
-              let soldOut: BuyerConfig | undefined;
-              try {
-                const [latest, observed] = await Promise.all([api.config(request.signal), observe(request.signal)]);
-                request.signal.throwIfAborted();
-                canRemoveAll = observed.cart.customized.length > 0;
-                const original = designs.get(request.design.id);
-                targetAvailable =
-                  !!original &&
-                  observed.groups.some(
-                    (candidate) => desiredGroupKey(candidate, false, false) === desiredGroupKey(original, false, false),
-                  );
-                buildBuyerDesigner(latest, { locale: input.locale, storeName: input.storeName });
-                canStart = latest.ready;
-                // An edited cart line with no size left to switch to keeps the view that offers its removal.
-                canContinue =
-                  canStart && (!original || (targetAvailable && latest.variants.some((variant) => variant.available)));
-                // Only with the same publication and cart line is the sold-out selection all there is to review.
-                if (
-                  canContinue &&
-                  latest.revisionId === source.revisionId &&
-                  latest.contentHash === source.contentHash &&
-                  hasSoldOutVariant(review.group, latest)
-                )
-                  soldOut = latest;
-              } catch {
-                /* Unavailable observations grant no recovery capability. */
-              }
-              request.signal.throwIfAborted();
-              if (
-                prepared.get(request.idempotencyKey) !== review ||
-                issuedSignatures.get(request.idempotencyKey) !== signature(request)
-              )
-                throw error;
+              // Republished, or its price or stock changed: nothing was committed. Like a changed cart, retire this
+              // proposal and show the current terms, never resend the same acceptance (#337).
               prepared.delete(request.idempotencyKey);
               issuanceAttempted.delete(request.idempotencyKey);
               issuedSignatures.delete(request.idempotencyKey);
-              if (soldOut) {
-                // The Designer names a sold-out selection itself and leads back to Quantities (#1094).
-                source = soldOut;
-                input.onPriceRefresh?.(soldOut, request);
-              } else
-                input.onNeedsReview?.(
-                  canContinue
-                    ? { cause: 'product-changed', canRemoveGroup: targetAvailable, canRemoveAll }
-                    : { cause: 'review-required', canStart, canRemoveGroup: targetAvailable, canRemoveAll },
-                  request,
-                );
-            } else if (
-              error &&
-              typeof error === 'object' &&
-              'status' in error &&
-              error.status === 409 &&
-              'code' in error &&
-              error.code === 'REVIEW_REQUIRED' &&
-              prepared.get(request.idempotencyKey) === review &&
-              issuedSignatures.get(request.idempotencyKey) === signature(request)
-            ) {
-              // A plain 409 REVIEW_REQUIRED (republished, price or stock changed) committed nothing: like a changed
-              // cart, retire this proposal and show the current terms, never resend the same acceptance (#337).
-              // A changed publication routes to repair inside prepare.
-              prepared.delete(request.idempotencyKey);
-              issuanceAttempted.delete(request.idempotencyKey);
-              issuedSignatures.delete(request.idempotencyKey);
+              if (declined) acceptanceKeys.set(request.idempotencyKey, crypto.randomUUID());
               request.onPreparing?.();
               const presentation = await prepare(request);
               throw Object.assign(new Error('Review the current terms before applying them'), {
@@ -746,7 +684,7 @@ export function createLiveDesignerPorts(input: {
           }
           if (reason === 'mutation_unresolved') {
             // An unknown write blocks this tab until the buyer confirms a repair, even with no visible line (#339).
-            input.onNeedsReview?.({ cause: 'unresolved-write' }, request);
+            input.onUnresolvedWrite?.(request);
           } else if (reason === 'cart_changed' || reason === 'vector_mismatch') {
             request.onPreparing?.();
             const presentation = await prepare(request);
@@ -776,9 +714,7 @@ export function createLiveDesignerPorts(input: {
           } catch {
             /* The cart page then says nothing: the item is in the cart. */
           }
-        const selected =
-          review?.group ??
-          buildBuyerDesigner(source, { locale: input.locale, storeName: input.storeName }).desired(request.design);
+        const selected = review?.group ?? currentGroup(request.design, request.configId);
         const appliedGroups = accepted.desired.filter(
           (group) => desiredGroupKey(group, false) === desiredGroupKey(selected, false),
         );
@@ -862,91 +798,23 @@ export function createLiveDesignerPorts(input: {
     }
     return assets;
   }
-  let removal:
-    | { baseline: CartSnapshot; groups: DesiredGroup[]; proposal?: QuoteProposal; accepted?: AcceptedCart; key: string }
-    | undefined;
-  async function prepareRemoval(target?: DesiredGroup): Promise<DesignerQuoteReview> {
-    const observed = target ? await observe() : undefined;
-    // Removing everything stays available with no visible line: it retires an unknown earlier write (#339).
-    const baseline = observed?.cart ?? (await cart.read());
-    let removed = removedProducts(baseline);
-    let groups: DesiredGroup[] = [];
-    if (target && observed) {
-      const own = observed.groups.findIndex((group) => desiredGroupKey(group) === desiredGroupKey(target));
-      if (own < 0) throw new Error('Customized cart changed');
-      const rest = besides(observed, own);
-      groups = rest.groups;
-      // What can't stay beside the rest leaves too, and is listed with it.
-      const customized = rest.leaving.filter(({ state }) => state === 'named');
-      removed = [removedDesign(target), ...removedProducts({ ...baseline, customized })];
-    }
-    const { labels, groups: retained } = await refreshGroups(groups, groups);
-    groups = retained;
-    // The cart names the currency: a product whose prices cannot be shown can still be taken out of it.
-    const { currency } = baseline;
-    let proposal: QuoteProposal | undefined;
-    if (groups.length) {
-      // Native cart edits may have taken the retained designs over the limit: named as when adding (#371).
-      assertCartCapacity(groups, baseline.ordinary.length);
-      proposal = await propose(groups, baseline);
-      if (
-        proposal.currency !== currency ||
-        proposal.exponent !== currencyExponent(currency) ||
-        Date.parse(proposal.expiresAt) <= Date.now()
-      )
-        throw new Error('Current quote unavailable');
-    }
-    removal = { baseline, groups, proposal, key: crypto.randomUUID() };
-    return {
-      currency,
-      // Without a proposal nothing customized remains, so the review shows no amount.
-      exponent: proposal?.exponent ?? 0,
-      totalMinor: proposal?.totalMinor ?? '0',
-      customizedQuantity: proposal?.customizedQuantity ?? 0,
-      removed,
-      groups:
-        proposal?.groups.map((group) => ({
-          id: group.canonicalIdentitySha256 ?? group.productId,
-          ...labelled(labels.get(group.productId)),
-          ...variantDetail(group.selection),
-          quantity: group.quantity,
-          totalMinor: group.totalMinor,
-        })) ?? [],
-    };
+  let removal: CartSnapshot | undefined;
+  /** Stays available with no visible line: it retires an unknown earlier write (#339). */
+  async function prepareRemoval(): Promise<RemovedItem[]> {
+    removal = await cart.read();
+    return removedProducts(removal);
   }
   async function confirmRemoval() {
-    const reviewed = removal;
-    if (!reviewed) throw new Error('Removal review required');
-    if (reviewed.proposal && !reviewed.accepted) {
-      if (Date.parse(reviewed.proposal.expiresAt) <= Date.now()) throw new Error('Removal review expired');
-      // Exact proposal/key survives an ambiguous acceptance; no new quote or consent is fabricated.
-      reviewed.accepted = await api.private<AcceptedCart>(`quote-proposals/${reviewed.proposal.proposalId}/accept`, {
-        hash: reviewed.proposal.hash,
-        idempotencyKey: reviewed.key,
-      });
-    }
-    const buckets = reviewed.accepted?.buckets ?? [];
-    const result = await cart.apply(reviewed.accepted ? withLabels(reviewed.accepted, reviewed.proposal) : [], {
-      expectedFingerprint: reviewed.baseline.fingerprint,
-      repair: buckets.length === 0,
-      removal: true,
-    });
-    // Another tab or the Designer is applying the cart. The reviewed removal and its accepted set are kept, so Retry
-    // applies the same set (#371).
+    if (!removal) throw new Error('Removal review required');
+    const result = await cart.apply([], { expectedFingerprint: removal.fingerprint, repair: true, removal: true });
+    // Another tab or the Designer is applying the cart. The reviewed removal is kept, so Retry applies it (#371).
     if (result.reason === 'busy')
       throw Object.assign(new Error('Cart update in progress elsewhere'), { code: 'CART_BUSY' });
     // Explicit removal is how an unknown earlier write is retired; its tombstone stays for late carriers until a
     // later successful repair or removal observes none of its lines, or it expires (#371).
     if (result.status !== 'applied' || !result.cart) throw new Error('Cart removal remains unresolved');
-    if (reviewed.accepted)
-      await api
-        .private(`cart-applications/${reviewed.accepted.applicationId}/confirm`, {
-          fingerprint: await advisoryFingerprint(result.cart.fingerprint),
-          vector: buckets,
-        })
-        .catch(() => {});
     removal = undefined;
-    input.onApplied?.(reviewed.accepted?.desired ?? []);
+    input.onApplied?.([]);
     window.dispatchEvent(new CustomEvent('insignia-cart-updated'));
   }
   /** The Designer closes: the buyer may leave the page before the next autosave. */
@@ -991,32 +859,6 @@ export function createLiveDesignerPorts(input: {
       }
       draftSaves.set(latest.id, { group: latest.value });
       return latest;
-    },
-    /**
-     * Saves the reviewed design for the product's changed publication, so it can be reopened there: the server refuses
-     * a draft of an older one, and checks here that every choice is still offered. False when it cannot be used there: it is
-     * discarded, never an older save of it offered instead. Any other failure rejects, and the open Designer keeps it.
-     * `line`: the design's cart line as it is now. Quantities the buyer changed here win over its own.
-     */
-    async carryDraft(latest: BuyerConfig, line?: DesiredGroup) {
-      autosave.cancel();
-      const reviewed = reviewedId === undefined ? undefined : draftSaves.get(reviewedId);
-      if (reviewedId === undefined || !reviewed) throw new Error('No reviewed design to continue');
-      const group = { ...reviewed.group, configRevisionId: latest.revisionId, revisionContentHash: latest.contentHash };
-      const edited =
-        !!reviewed.original &&
-        desiredGroupKey({ ...reviewed.original, design: reviewed.group.design }) !== desiredGroupKey(reviewed.group);
-      try {
-        await custody.save(reviewedId, group, edited && line ? line : reviewed.original);
-        return true;
-      } catch (error) {
-        const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
-        if (code !== 'REVIEW_REQUIRED' && code !== 'POSITION_INVALID' && code !== 'ARTWORK_EXPIRED') throw error;
-        // Republished once more meanwhile: that is not a verdict on the design, so Retry stays.
-        if (code === 'REVIEW_REQUIRED' && (await api.config()).revisionId !== latest.revisionId) throw error;
-        await discardDrafts();
-        return false;
-      }
     },
     discardDrafts,
     prepareRemoval,
