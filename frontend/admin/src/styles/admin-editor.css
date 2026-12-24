@@ -1083,8 +1083,7 @@ s-drop-zone:not(:defined) {
     td[data-column="methods"]:not(:has(.product-block-methods), [data-admin-skeleton] *),
   [data-blocks][data-pinned-primary] .admin-resource-table tbody td[data-column="locations"],
   [data-blocks][data-pinned-primary] .admin-resource-table tbody td[data-column="variants"],
-  [data-blocks] td:has(.product-block-methods) [data-admin-value-summary],
-  [data-blocks] [data-product-active] {
+  [data-blocks] td:has(.product-block-methods) [data-admin-value-summary] {
     display: none;
   }
 }

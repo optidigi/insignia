@@ -74,11 +74,9 @@
     "unavailable": "Niet beschikbaar"
   },
   "shopifyStatus": {
-    "active": "Shopify: Actief",
     "archived": "Shopify: Gearchiveerd",
     "draft": "Shopify: Concept",
     "unlisted": "Shopify: Niet vermeld",
-    "unknown": "Shopify: Onbekende status",
     "hidden": "Niet zichtbaar voor klanten in Shopify"
   },
   "results": {
