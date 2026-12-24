@@ -21,7 +21,7 @@ import {
 import type { DurableCore, PurchaseRecord, PurchaseScope } from '@insignia/database';
 import type { GeometryV1 } from '@insignia/visualizer/geometry';
 import type { AdminAuthenticationOptions } from '../admin/auth.js';
-import type { AdminActor } from '../admin/contracts.js';
+import type { AdminActor, OrderSummary } from '../admin/contracts.js';
 import { scopeCustomerArtworkGeometry } from '../customer-artwork/presentation.ts';
 import { buyerGeometry } from '../merchant-preview/geometry.ts';
 import type { FrozenPreviewReader } from '../merchant-preview/read.ts';
@@ -76,7 +76,7 @@ export function createPurchaseServices(input: {
   appOrigin: string;
   authenticate(request: Request, options?: AdminAuthenticationOptions): Promise<AdminActor | null>;
   assertCurrentAccess?: (actor: AdminActor) => Promise<void>;
-  orderNames?: (actor: AdminActor, orderIds: string[]) => Promise<Record<string, string | null>>;
+  orderSummaries?: (actor: AdminActor, orderIds: string[]) => Promise<Record<string, OrderSummary>>;
   orderPresentation?: (
     actor: AdminActor,
     target: import('@insignia/shopify').OrderPresentationTarget,
@@ -101,7 +101,7 @@ export function createPurchaseServices(input: {
   async function view(
     actor: AdminActor,
     purchase: PurchaseRecord,
-    names?: Record<string, string | null>,
+    summaries?: Record<string, OrderSummary>,
     options?: { deferArtworkAuthorization: true },
   ): Promise<PurchaseView> {
     const lines = purchase.bindings.flatMap((b) => b.lines.map(({ lineIndex, ...line }) => line));
@@ -114,8 +114,9 @@ export function createPurchaseServices(input: {
     const refundedOf = (line: { orderLineId: string; quantity: number }) =>
       Math.min(line.quantity, refunded.get(line.orderLineId) ?? 0);
     let presentation: import('@insignia/shopify').OrderPresentation | null = null;
-    if (names) presentation = { orderName: names[purchase.orderId] ?? null, lines: [] };
-    if (!names && actor.canReadOrders && actor.expiresAtMs > now().getTime()) {
+    const fulfillmentStatus = summaries?.[purchase.orderId]?.fulfillmentStatus;
+    if (summaries) presentation = { orderName: summaries[purchase.orderId]?.name ?? null, lines: [] };
+    if (!summaries && actor.canReadOrders && actor.expiresAtMs > now().getTime()) {
       try {
         presentation = (await input.orderPresentation?.(actor, { orderId: purchase.orderId, lines })) ?? null;
       } catch {
@@ -255,6 +256,7 @@ export function createPurchaseServices(input: {
       originalTotalMinor: purchase.originalTotalMinor,
       firstPaidAt: purchase.firstPaidAt,
       financialStatus: latest?.financialStatus ?? 'UNKNOWN',
+      ...(fulfillmentStatus && { fulfillmentStatus }),
       cancelledAt: latest?.cancelledAt ?? null,
       // Review state is the newest observation's verdict (observations arrive newest first). Each
       // observation re-checks the whole order against what was recorded at creation, so lasting problems
@@ -347,12 +349,12 @@ export function createPurchaseServices(input: {
       if (query.q?.trim()) {
         const missing = await store.missingOrderNames(scope(actor), 100);
         if (missing.length) {
-          if (!input.orderNames) throw new Error('SEARCH_UNAVAILABLE');
-          const observed = await input.orderNames(actor, missing);
+          if (!input.orderSummaries) throw new Error('SEARCH_UNAVAILABLE');
+          const observed = await input.orderSummaries(actor, missing);
           await currentAccess(actor);
           await store.rememberOrderNames(
             scope(actor),
-            Object.fromEntries(missing.map((id) => [id, observed[id] ?? null])),
+            Object.fromEntries(missing.map((id) => [id, observed[id]?.name ?? null])),
           );
           if ((await store.missingOrderNames(scope(actor), 1)).length) throw new Error('SEARCH_INCOMPLETE');
         }
@@ -361,20 +363,22 @@ export function createPurchaseServices(input: {
         store.listPage(scope(actor), query),
         store.firstOrderReadPending(scope(actor)),
       ]);
-      let names: Record<string, string | null> = {};
+      let summaries: Record<string, OrderSummary> = {};
       if (page.length > 0 && actor.canReadOrders && actor.expiresAtMs > now().getTime()) {
         try {
-          names =
-            (await input.orderNames?.(
+          summaries =
+            (await input.orderSummaries?.(
               actor,
               page.map((row) => row.orderId),
             )) ?? {};
         } catch {
-          /* Labels are optional. */
+          /* Names and statuses are optional. */
         }
       }
       await currentAccess(actor);
-      const items = await Promise.all(page.map((row) => view(actor, row, names, { deferArtworkAuthorization: true })));
+      const items = await Promise.all(
+        page.map((row) => view(actor, row, summaries, { deferArtworkAuthorization: true })),
+      );
       const requested = new Map<string, Set<string>>();
       for (const item of items) {
         const ids = new Set(

@@ -84,7 +84,7 @@ export function createOrderPresentationTransport(input: {
               headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': input.accessToken },
               body: JSON.stringify({
                 query: Array.isArray(variables.ids)
-                  ? `query InsigniaOrderPresentations($ids: [ID!]!) { nodes(ids: $ids) { ... on Order { id name } } }`
+                  ? `query InsigniaOrderPresentations($ids: [ID!]!) { nodes(ids: $ids) { ... on Order { id name displayFulfillmentStatus } } }`
                   : query,
                 variables,
               }),

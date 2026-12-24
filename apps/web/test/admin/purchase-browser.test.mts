@@ -2059,6 +2059,61 @@ test('orders table queries every matching record for artwork triage and opens th
   assert.equal(requests.at(-1)?.get('artwork'), 'unavailable');
 });
 
+test('the orders list shows Shopify’s shipping status, in a column staff can hide (#1306)', {
+  timeout: 40000,
+}, async (t) => {
+  const { page, base } = await fixture(t);
+  const words = {
+    FULFILLED: 'Fulfilled',
+    FULFILLMENT_NOT_REQUIRED: 'Not required',
+    IN_PROGRESS: 'In progress',
+    ON_HOLD: 'On hold',
+    OPEN: 'Open',
+    PARTIALLY_FULFILLED: 'Partially fulfilled',
+    PENDING_FULFILLMENT: 'Pending fulfillment',
+    REQUEST_DECLINED: 'Request declined',
+    RESTOCKED: 'Restocked',
+    SCHEDULED: 'Scheduled',
+    UNFULFILLED: 'Unfulfilled',
+  } as const;
+  const statuses = [...(Object.keys(words) as (keyof typeof words)[]), undefined];
+  await page.route('**/api/purchases/v1?*', (route) =>
+    route.fulfill({
+      json: {
+        version: 'm8-purchase-list-v1',
+        items: statuses.map((fulfillmentStatus, n) => ({
+          ...view(),
+          purchaseId: `${id.slice(0, -2)}${20 + n}`,
+          orderId: `gid://shopify/Order/${n + 1}`,
+          orderName: `#${1001 + n}`,
+          ...(fulfillmentStatus && { fulfillmentStatus }),
+        })),
+        nextCursor: null,
+      },
+    }),
+  );
+  await page.goto(`${base}/admin/orders`);
+  await page.getByRole('link', { name: '#1001', exact: true }).waitFor();
+  const cells = page.locator('td[data-column="fulfillment"]:visible');
+  // Without an answer the cell is empty: no badge and no word.
+  assert.deepEqual(await cells.allInnerTexts(), [...Object.values(words), '']);
+  assert.equal(await cells.locator('s-badge').count(), statuses.length - 1);
+  // On a phone it leaves its place to the artwork status, and offers no switch for a column that isn't there.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await cells.first().waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('th[data-column="fulfillment"]:visible').count(), 0);
+  assert.equal(await page.locator('td[data-column="artwork"]:visible').count(), statuses.length);
+  await page.getByRole('button', { name: 'Display options', exact: true }).click();
+  await page.getByRole('button', { name: 'Hide Artwork status', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Hide Fulfillment status', exact: true }).count(), 0);
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await cells.first().waitFor();
+  await page.getByRole('button', { name: 'Display options', exact: true }).click();
+  await page.getByRole('button', { name: 'Hide Fulfillment status', exact: true }).click();
+  await cells.first().waitFor({ state: 'hidden' });
+});
+
 test('orders with no match keep the search and filters; clearing them restores the list', {
   timeout: 30000,
 }, async (t) => {
