@@ -654,7 +654,7 @@ test('retention readback clears a displayed selected preview even when artwork v
     currentExpiresAt: deadline,
   };
   await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: current }));
-  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/preview`, (r) =>
+  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/preview?place=*`, (r) =>
     r.fulfill({
       json: { url: 'https://private.example/old.png', expiresAt: new Date(Date.now() + 60000).toISOString() },
     }),
@@ -757,7 +757,7 @@ test('a private preview is fetched without cookies or referrer, revoked on close
     await route.fulfill({ response, headers, body: document.replace(pagePolicy, '<meta name="unused"') });
   });
   await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: current }));
-  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/preview`, (r) =>
+  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/preview?place=*`, (r) =>
     r.fulfill({
       json: { url: `https://private.example/${file}`, expiresAt: new Date(Date.now() + 60000).toISOString() },
     }),
@@ -1090,10 +1090,10 @@ test('refunded items are marked and left out of what is still to make, on the or
     'base64',
   );
   await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
-  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/preview`, (route) =>
+  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/preview?sheet=1&place=*`, (route) =>
     route.fulfill({ json: { url: 'https://private.example/logo.png', expiresAt, aspectRatio: 2 } }),
   );
-  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/download?metadata=1`, (route) =>
+  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/download?metadata=1&place=*`, (route) =>
     route.fulfill({
       json: {
         url: 'https://private.example/logo.png',
@@ -1284,8 +1284,11 @@ async function openExports(t: TestContext, count: number) {
     logoReads: 0,
     /** Runs before each logo link is given out. */
     beforeLogo: async () => {},
+    /** The place whose logo the shopper changed after the page read the order. */
+    changed: undefined as string | undefined,
     denied: false,
   };
+  const changed = (url: string) => !!storage.changed && new URL(url).searchParams.get('place') === storage.changed;
   const advance = async (ms: number) => {
     skipped += ms;
     await page.clock.fastForward(ms);
@@ -1311,16 +1314,18 @@ async function openExports(t: TestContext, count: number) {
         json: { ...order, groups: order.groups.map((group) => ({ ...group, imageUrls: photos(group.productId) })) },
       });
     });
-    await page.route(`${path}/artwork/*/preview`, async (r) => {
+    await page.route(`${path}/artwork/*/preview*`, async (r) => {
       storage.logoReads++;
       await storage.beforeLogo();
+      if (changed(r.request().url())) return r.fulfill({ status: 409, json: { error: 'CONFLICT' } });
       const end = now() + 300000;
       // Each link has its own signature.
       const url = `https://private.example/logo.png?end=${end}&read=${storage.logoReads}`;
       return r.fulfill({ json: { url, expiresAt: new Date(end).toISOString(), aspectRatio: 1 } });
     });
-    await page.route(`${path}/artwork/*/download?metadata=1`, (r) =>
+    await page.route(`${path}/artwork/*/download?metadata=1&place=*`, (r) =>
       r.fulfill({
+        ...(changed(r.request().url()) && { status: 409 }),
         json: {
           url: `https://private.example/logo.png?end=${now() + 300000}`,
           expiresAt: until(300000),
@@ -1430,6 +1435,84 @@ test('a finished artwork ZIP stays past the end of its file links', { timeout: 2
   await page.getByRole('button', { name: 'Download ZIP', exact: true }).waitFor();
   await advance(30 * 60000);
   assert.ok((await download('Download ZIP')).toString('utf8').includes('.png'));
+});
+
+test('a logo that the shopper changed meanwhile gets on no sheet and in no ZIP', { timeout: 20000 }, async (t) => {
+  const { page, base, storage, open, pdf } = await openExports(t, 1);
+  await page.goto(`${base}/admin/orders/${id}`);
+  // Both designs have the same logo; the shopper changed it on the second one only.
+  storage.changed = '1:front';
+  await open('Production sheet');
+  await page
+    .getByText('The order changed. Retry to prepare the latest sheet.', { exact: true })
+    .filter({ visible: true })
+    .waitFor();
+  storage.changed = undefined;
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
+  await pdf.waitFor();
+  await page.keyboard.press('Escape');
+  await pdf.waitFor({ state: 'hidden' });
+  storage.changed = '1:front';
+  await open('Download artwork');
+  await page
+    .getByText('An order changed. Prepare the latest files before downloading.', { exact: true })
+    .filter({ visible: true })
+    .waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Download ZIP', exact: true }).count(), 0);
+});
+
+test('an open page downloads no logo that the shopper changed: it shows the new one first', {
+  timeout: 20000,
+}, async (t) => {
+  const { page, base } = await fixture(t);
+  const [first, second] = ['0829a06c-e8c5-40aa-9167-4fb47e443231', '1829a06c-e8c5-40aa-9167-4fb47e443231'];
+  const expiresAt = new Date(Date.now() + 7 * 86400000).toISOString();
+  const withLogo = (assetId: string, artworkVersion: number): PurchaseView => {
+    const order = view('READY');
+    return {
+      ...order,
+      artworkVersion,
+      groups: order.groups.map((group) => ({
+        ...group,
+        placements: group.placements.map((placement) => ({
+          ...placement,
+          currentAssetId: assetId,
+          currentExpiresAt: expiresAt,
+        })),
+      })),
+    };
+  };
+  let current = withLogo(first, 1);
+  const downloads: string[] = [];
+  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}/artwork/*/download?name=*`, (r) => {
+    const url = new URL(r.request().url());
+    const asset = required(url.pathname.split('/').at(-2));
+    assert.equal(url.searchParams.get('place'), '0:front');
+    downloads.push(asset);
+    return r.fulfill(
+      asset === second
+        ? { json: { url: 'https://private.example/original.svg', expiresAt } }
+        : { status: 409, json: { error: 'CONFLICT' } },
+    );
+  });
+  await page.route('https://private.example/original.svg', (r) =>
+    r.fulfill({ body: '<svg/>', headers: { 'Content-Disposition': 'attachment; filename="logo.svg"' } }),
+  );
+  await page.goto(`${base}/admin/orders/${id}`);
+  const button = page
+    .getByRole('region', { name: 'Artwork Chest', exact: true })
+    .getByRole('button', { name: 'Download file', exact: true });
+  await button.waitFor();
+  current = withLogo(second, 2);
+  const read = page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith(`/purchases/v1/${id}`));
+  await button.click();
+  await (await read).finished();
+  await settle(page);
+  const downloaded = page.waitForEvent('download');
+  await button.click();
+  await downloaded;
+  assert.deepEqual(downloads, [first, second]);
 });
 
 test('losing access before the download clears the finished production sheet', { timeout: 20000 }, async (t) => {
@@ -2123,7 +2206,7 @@ test('historical canvas composes the purchased original PNG at its frozen placem
   const { original, current, group } = historicalView();
   const seen: (string | undefined)[] = [];
   await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
-  await page.route(`**/api/purchases/v1/${id}/artwork/*/preview`, (route) => {
+  await page.route(`**/api/purchases/v1/${id}/artwork/*/preview?history=1`, (route) => {
     assert.equal(route.request().method(), 'GET');
     assert.equal(route.request().headers().authorization, 'Bearer synthetic-purchase-actor');
     seen.push(route.request().url().split('/').at(-2));
@@ -2189,7 +2272,9 @@ test('historical canvas composes the purchased original PNG at its frozen placem
   await page.setViewportSize({ width: 1440, height: 900 });
   current.artworkVersion++;
   required(group.placements[0]).currentAssetId = 'e365cfa1-bab9-42e6-b4c2-319baae86e69';
-  const refreshedOriginal = page.waitForResponse((response) => response.url().endsWith(`/${original}/preview`));
+  const refreshedOriginal = page.waitForResponse((response) =>
+    response.url().endsWith(`/${original}/preview?history=1`),
+  );
   await refreshPurchase(page);
   // The open preview keeps its design until it closes. Reopen the current
   // design and explicitly select its retained purchased artwork.
@@ -2212,11 +2297,11 @@ test('historical canvas composes the purchased original PNG at its frozen placem
     [220, 30, 30],
     'another purchased view must not keep the previous placement artwork',
   );
-  const frontOriginal = page.waitForResponse((response) => response.url().endsWith(`/${original}/preview`));
+  const frontOriginal = page.waitForResponse((response) => response.url().endsWith(`/${original}/preview?history=1`));
   await page.getByRole('combobox', { name: 'View', exact: true }).selectOption('front');
   await (await frontOriginal).finished();
   await page.locator('[data-design-ready="true"]').waitFor();
-  const variantOriginal = page.waitForResponse((response) => response.url().endsWith(`/${original}/preview`));
+  const variantOriginal = page.waitForResponse((response) => response.url().endsWith(`/${original}/preview?history=1`));
   await page.getByRole('combobox', { name: 'Variant', exact: true }).selectOption('12');
   await (await variantOriginal).finished();
   await page.locator('[data-design-ready="true"]').waitFor();
@@ -2247,7 +2332,7 @@ test('historical preview never fetches or paints an original when its retained p
     group.payloadExpiresAt = new Date(await page.evaluate(() => Date.now() + 4000)).toISOString();
     return route.fulfill({ json: current });
   });
-  await page.route(`**/api/purchases/v1/${id}/artwork/${original}/preview`, async (route) => {
+  await page.route(`**/api/purchases/v1/${id}/artwork/${original}/preview?history=1`, async (route) => {
     required(requested)();
     await pending;
     await route.fulfill({
@@ -2289,7 +2374,7 @@ test('missing historical originals remain explicit and permission loss clears al
   let denied = false;
   const seen: (string | undefined)[] = [];
   await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
-  await page.route(`**/api/purchases/v1/${id}/artwork/*/preview`, (route) => {
+  await page.route(`**/api/purchases/v1/${id}/artwork/*/preview?history=1`, (route) => {
     seen.push(route.request().url().split('/').at(-2));
     return route.fulfill({ status: denied ? 403 : 404, json: { error: 'ARTWORK_UNAVAILABLE' } });
   });
@@ -2348,7 +2433,7 @@ test('a late historical PNG lookup cannot restore a design after a same-version 
       imageRequests.push(request.url());
   });
   await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
-  await page.route(`**/api/purchases/v1/${id}/artwork/${original}/preview`, async (route) => {
+  await page.route(`**/api/purchases/v1/${id}/artwork/${original}/preview?history=1`, async (route) => {
     required(requested)();
     await pending;
     await route.fulfill({
@@ -2365,7 +2450,7 @@ test('a late historical PNG lookup cannot restore a design after a same-version 
   await started;
   group.geometry = null;
   const disposed = page.waitForEvent('requestfailed', {
-    predicate: (request) => request.url().endsWith(`/${original}/preview`),
+    predicate: (request) => request.url().endsWith(`/${original}/preview?history=1`),
   });
   await refreshPurchase(page);
   assert.ok((await disposed).failure(), 'The scoped consumer aborts its lookup on authoritative refresh');
@@ -2384,7 +2469,7 @@ test('displayed historical artwork clears at its real preview expiry and refresh
   const { original, current } = historicalView();
   let lookups = 0;
   await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
-  await page.route(`**/api/purchases/v1/${id}/artwork/${original}/preview`, (route) => {
+  await page.route(`**/api/purchases/v1/${id}/artwork/${original}/preview?history=1`, (route) => {
     lookups++;
     return route.fulfill({
       json: {
@@ -2742,7 +2827,7 @@ test('Download ZIP closes the artwork dialog and confirms the download; a failur
   await page.route(`**/api/purchases/v1/${id}`, (r) =>
     unavailable ? r.fulfill({ status: 503, json: { error: 'Unavailable' } }) : r.fulfill({ json: current }),
   );
-  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/download?metadata=1`, (r) =>
+  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/download?metadata=1&place=*`, (r) =>
     r.fulfill({
       json: {
         url: 'https://private.example/original.svg',

@@ -306,7 +306,11 @@
     "title": "Fehlende Druckdateien hochladen",
     "loading": "Upload-Anfrage wird geladen…",
     "unavailable": "Diese Upload-Anfrage ist nicht verfügbar oder abgelaufen. Bitte kontaktieren Sie den Shop.",
-    "notice": "Laden Sie hier fehlende Druckdateien hoch. Um bereits eingereichte Dateien zu ändern, kontaktieren Sie den Shop.",
+    "notice": "Sie können Ihr Motiv ändern, bis der Shop es herunterlädt.",
+    "receivedTitle": "Motiv erhalten",
+    "changeable": "Sie können es ändern, bis der Shop es herunterlädt.",
+    "taken": "Der Shop hat es bereits heruntergeladen. Um es zu ändern, kontaktieren Sie den Shop.",
+    "change": "Motiv ändern",
     "saved": "Ihre Druckdatei wurde eingereicht.",
     "continue": "Weiter hochladen",
     "retry": "Erneut versuchen"

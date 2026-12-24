@@ -92,7 +92,7 @@ export function createCloudflareCustomerArtworkSender(input: {
         text:
           profile.mode === 'development'
             ? `Insignia development email test. No order or payment is created by this message.\n\nPreview upload link:\n${message.artworkUrl}\n\nLink expiry: ${message.expiresAt}`
-            : `Your order is missing artwork.\n\nUpload missing artwork:\n${message.artworkUrl}\n\nThis link expires at ${message.expiresAt}.\n\nOnly missing artwork can be submitted. Contact the store to change artwork already submitted.`,
+            : `Your order is missing artwork.\n\nUpload missing artwork:\n${message.artworkUrl}\n\nThis link expires at ${message.expiresAt}.`,
         headers: { 'X-Insignia-Notification': message.idempotencyKey },
       };
       let response: Response;

@@ -157,10 +157,19 @@ export async function handlePurchaseRequest(
         UUID.test(assetId) &&
         ['download', 'preview'].includes(purpose ?? '')
       ) {
+        // Pages from before this send neither a place nor the history mark.
+        const [groupIndex, ...placementId] = url.searchParams.get('place')?.split(':') ?? [];
+        if (groupIndex !== undefined && !/^\d{1,6}$/.test(groupIndex)) throw new HttpError(400, 'INVALID_REQUEST');
+        const use = {
+          ...(groupIndex !== undefined && {
+            place: { groupIndex: Number(groupIndex), placementId: placementId.join(':') },
+          }),
+          history: url.searchParams.get('history') === '1',
+        };
         const value =
           purpose === 'download'
-            ? await services.download(actor, id, assetId, url.searchParams.get('name') ?? undefined)
-            : await services.preview(actor, id, assetId);
+            ? await services.download(actor, id, assetId, { name: url.searchParams.get('name') ?? undefined, ...use })
+            : await services.preview(actor, id, assetId, { sheet: url.searchParams.get('sheet') === '1', ...use });
         if (purpose === 'download' && url.searchParams.get('metadata') === '1')
           return respond(PurchaseOriginalDownloadSchema.parse(value));
         return respond(

@@ -5,12 +5,12 @@ import {
   CustomerArtworkPublicViewSchema,
   PurchaseViewSchema,
 } from '@insignia/contracts';
-import type { PurchaseRecord } from '@insignia/database';
+import type { DurableCore, PurchaseRecord } from '@insignia/database';
 
 type Mutable<T> = T extends object ? { -readonly [K in keyof T]: Mutable<T[K]> } : T;
 
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { type TestContext, test } from 'node:test';
 import {
   type ArtworkManifest,
@@ -51,6 +51,47 @@ async function reconcilePurchase(
 }
 
 const database = process.env.DATABASE_URL;
+/** Artwork that was uploaded and passed its inspection. */
+async function usableArtwork(core: DurableCore, scope: ArtworkScope, ownerHash: string) {
+  const assetId = randomUUID();
+  const now = new Date();
+  const uploadRecord: ArtworkRecord = {
+    assetId,
+    shopId: scope.shopId,
+    installationGeneration: scope.installationGeneration,
+    ownerKind: scope.kind,
+    ownerHash,
+    declaredMime: 'image/png',
+    declaredBytes: 68,
+    state: 'UPLOADING',
+    quarantineKey: `synthetic/${assetId}`,
+    originalKey: `originals/${assetId}`,
+    previewKey: `previews/${assetId}`,
+    collectedAt: now,
+    uploadUntil: new Date(+now + 300000),
+    expiresAt: new Date(+now + 3600000),
+    claimId: null,
+    manifest: null,
+    rejection: null,
+  };
+  await core.artwork.create(uploadRecord);
+  await core.artwork.complete(scope, assetId, now);
+  const claimId = randomUUID();
+  assert.ok(await core.artwork.claim(assetId, claimId, now, new Date(+now + 360000)));
+  const manifest: ArtworkManifest = {
+    version: 'm6-inspection-v1',
+    mimeType: 'image/png',
+    byteLength: 68,
+    sha256: 'c'.repeat(64),
+    width: 1,
+    height: 1,
+    previewSha256: 'd'.repeat(64),
+    previewByteLength: 68,
+  };
+  await core.artwork.prepare(assetId, claimId, manifest, now);
+  await core.artwork.settle(assetId, claimId, now);
+  return assetId;
+}
 async function purchase(t: TestContext, options: { deferred?: boolean } = {}) {
   const f = await fixture(t, {
     representativePricing: true,
@@ -425,43 +466,7 @@ test('merchant HTTP rejects forged tenant/body/origin and foreign asset; verifie
   );
   assert.equal(badOrigin.status, 403);
   const scope: ArtworkScope = { shopId: f.shopId, installationGeneration: '1', kind: 'merchant' };
-  const assetId = randomUUID();
-  const now = new Date();
-  const uploadRecord: ArtworkRecord = {
-    assetId,
-    shopId: f.shopId,
-    installationGeneration: '1',
-    ownerKind: 'merchant',
-    ownerHash: 'a'.repeat(64),
-    declaredMime: 'image/png',
-    declaredBytes: 68,
-    state: 'UPLOADING',
-    quarantineKey: `synthetic/${assetId}`,
-    originalKey: `originals/${assetId}`,
-    previewKey: `previews/${assetId}`,
-    collectedAt: now,
-    uploadUntil: new Date(+now + 300000),
-    expiresAt: new Date(+now + 3600000),
-    claimId: null,
-    manifest: null,
-    rejection: null,
-  };
-  await f.core.artwork.create(uploadRecord);
-  await f.core.artwork.complete(scope, assetId, now);
-  const claimId = randomUUID();
-  assert.ok(await f.core.artwork.claim(assetId, claimId, now, new Date(+now + 360000)));
-  const manifest: ArtworkManifest = {
-    version: 'm6-inspection-v1',
-    mimeType: 'image/png',
-    byteLength: 68,
-    sha256: 'c'.repeat(64),
-    width: 1,
-    height: 1,
-    previewSha256: 'd'.repeat(64),
-    previewByteLength: 68,
-  };
-  await f.core.artwork.prepare(assetId, claimId, manifest, now);
-  await f.core.artwork.settle(assetId, claimId, now);
+  const assetId = await usableArtwork(f.core, scope, 'a'.repeat(64));
   const command = { expectedVersion: 0, groupIndex: 0, placementId: 'front', assetId };
   const attached = await f.http(`${result.purchaseId}/artwork`, command);
   assert.equal(attached.status, 200, await attached.clone().text());
@@ -810,6 +815,7 @@ test('real old Lean purchase issues a working customer link before payment and u
       assert.equal(target.revisionId, f.group.configRevisionId);
       return Object.fromEntries(available ? [['photo', 'https://frozen.example.test/photo.png']] : []);
     },
+    storage: { presignRead: async ({ key }) => `https://private.example/${encodeURIComponent(key)}` },
   });
   const view = CustomerArtworkPublicViewSchema.parse(await reader(capability));
   assert.equal(view.configurations[0]?.selectedSetup, undefined);
@@ -831,4 +837,63 @@ test('real old Lean purchase issues a working customer link before payment and u
       ?.artworkVersion,
     0,
   );
+
+  // The shopper sends the wrong file, then the right one, until the store takes it.
+  assert.equal(view.received, undefined, 'pages from before this field refuse an answer that has it');
+  const place = { groupIndex: 0, placementId: 'front' };
+  const owner = createHash('sha256').update(capability).digest('hex');
+  const send = async (expectedVersion: number) => {
+    const assetId = await usableArtwork(
+      f.core,
+      { shopId: f.shopId, installationGeneration: '1', kind: 'guest', ownerHash: owner },
+      owner,
+    );
+    const answer = await links.attach(capability, { ...place, assetId, expectedVersion, requestId: randomUUID() });
+    assert.ok(!('received' in answer));
+    return assetId;
+  };
+  const received = async () => {
+    const { slots, received } = CustomerArtworkPublicViewSchema.parse(await reader(capability));
+    assert.deepEqual(slots, []);
+    return required(required(received)[0]);
+  };
+  const read = async (assetId: string, action: string) => {
+    const route = `${persisted.purchaseId}/artwork/${assetId}/${action}`;
+    return handlePurchaseRequest(
+      new Request(`https://app.example.test/api/purchases/v1/${route}`, {
+        headers: { Authorization: 'Bearer independently-verified-owner' },
+      }),
+      f.services,
+      route.split('?')[0],
+    );
+  };
+  const wrong = await send(0);
+  const first = await received();
+  assert.deepEqual(
+    { ...place, assetId: first.assetId, taken: first.taken },
+    { ...place, assetId: wrong, taken: false },
+  );
+  assert.equal(first.preview.url, `https://private.example/${encodeURIComponent(`previews/${wrong}`)}`);
+  const right = await send(1);
+  const order = PurchaseViewSchema.parse(await (await f.http(persisted.purchaseId)).json());
+  assert.equal(required(required(order.groups[0]).placements[0]).currentAssetId, right);
+  assert.deepEqual(
+    order.artworkEvents.map((event) => event.assetId),
+    [wrong, right],
+  );
+  // An open page still names the first file; its history may be read. Looking at the new one takes nothing.
+  // Without a place it is a page from before this, which can't say what the file is for.
+  for (const action of ['download', 'preview'])
+    for (const use of ['', '?place=0:front', '?sheet=1&place=0:front'])
+      assert.equal((await read(wrong, action + use)).status, 409);
+  assert.equal((await read(right, 'download?place=0:back')).status, 409);
+  assert.equal((await read(right, 'download?place=front')).status, 400);
+  assert.equal((await read(wrong, 'download?history=1')).status, 200);
+  assert.equal((await read(right, 'preview?place=0:front')).status, 200);
+  assert.equal((await received()).taken, false);
+  // The production sheet takes it.
+  assert.equal((await read(right, 'preview?sheet=1&place=0:front')).status, 200);
+  assert.equal((await received()).taken, true);
+  await assert.rejects(send(2), /CUSTOMER_ARTWORK_UNAVAILABLE/);
+  assert.equal((await received()).assetId, right);
 });

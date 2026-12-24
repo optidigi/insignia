@@ -138,14 +138,16 @@ test('sender profile loader requires private regular custody and actual account/
 test('customer dispatch rechecks the exact notice tenant against the current grant immediately before POST', async () => {
   const allowed = new Set(['shop-a:1', 'shop-b:1']);
   let posts = 0;
+  let text = '';
   const sender = createCloudflareCustomerArtworkSender({
     profile: { ...profile, mode: 'customer' },
     clock,
     assertCustomerSending: async (scope) => {
       if (!allowed.has(`${scope.shopId}:${scope.installationGeneration}`)) throw new Error('Tenant grant revoked');
     },
-    fetchImpl: async () => {
+    fetchImpl: async (_url, init) => {
       posts++;
+      text = JSON.parse(String(init?.body)).text;
       return Response.json({
         success: true,
         result: { message_id: 'provider-scope-proof', delivered: [], queued: ['buyer@example.test'] },
@@ -172,4 +174,8 @@ test('customer dispatch rechecks the exact notice tenant against the current gra
     { kind: 'sent', receipt: 'provider-scope-proof' },
   );
   assert.equal(posts, 1);
+  assert.equal(
+    text,
+    `Your order is missing artwork.\n\nUpload missing artwork:\n${message.artworkUrl}\n\nThis link expires at ${message.expiresAt}.`,
+  );
 });

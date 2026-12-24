@@ -20,7 +20,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
   afterAll(async () => {
     await db?.destroy();
   });
-  async function fixture(subset = false) {
+  async function fixture(subset = false, places = ['front']) {
     const base = await purchaseFixture(db);
     const purchaseId = randomUUID();
     const expiresAt = new Date(Date.now() + 7 * 86400000);
@@ -61,14 +61,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
                   productId: base.productId,
                   configRevisionId: base.revisionId,
                   design: {
-                    placements: [
-                      {
-                        placementId: 'front',
-                        methodId: 'print',
-                        stepId: 'small',
-                        artwork: { kind: 'deferred', intentId: 'later' },
-                      },
-                    ],
+                    placements: places.map((placementId) => ({
+                      placementId,
+                      methodId: 'print',
+                      stepId: 'small',
+                      artwork: { kind: 'deferred', intentId: placementId },
+                    })),
                   },
                 },
               },
@@ -157,7 +155,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
       'CUSTOMER_ARTWORK_UNAVAILABLE',
     );
   });
-  it('atomically accepts one first fill and rejects replacement, cross-grant assets and stale concurrent first fills', async () => {
+  it('atomically accepts one first fill and rejects cross-grant assets and stale concurrent first fills', async () => {
     const f = await fixture();
     await f.repo.issue(f.scope, f.request);
     const assetId = await artwork(f.shopId, f.request.capabilityHash);
@@ -179,9 +177,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
     expect(attempts.filter((attempt) => attempt.status === 'fulfilled')).toHaveLength(1);
     expect(attempts.filter((attempt) => attempt.status === 'rejected')).toHaveLength(1);
     expect((await f.repo.resolve(f.request.capabilityHash))?.slots).toEqual([]);
-    await expect(
-      f.repo.attach(f.request.capabilityHash, { ...first, expectedVersion: 1, requestId: randomUUID() }),
-    ).rejects.toThrow('CUSTOMER_ARTWORK_UNAVAILABLE');
     const purchase = await createPurchaseRepository(db).get(f.scope, f.purchaseId);
     expect(purchase?.originalTotalMinor).toBe('2001');
     expect(purchase?.artworkEvents).toHaveLength(1);
@@ -198,6 +193,193 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
     expect(kept.expires_at).toEqual(kept.deadline);
     expect(purchase?.artworkEvents[0]?.expiresAt).toBe(kept.expires_at.toISOString());
     expect(+kept.unused).toBeLessThanOrEqual(Date.now() + 7 * 86400000);
+  });
+  /** An order whose shopper already sent a file for each of `places`, not for those in `open`. */
+  async function sent(places = ['front'], open: string[] = []) {
+    const f = await fixture(false, [...places, ...open]);
+    const hash = f.request.capabilityHash;
+    await f.repo.issue(f.scope, f.request);
+    const orders = createPurchaseRepository(db);
+    const send = async (placementId = 'front', expectedVersion?: number, assetId?: string) => {
+      const input = {
+        groupIndex: 0,
+        placementId,
+        expectedVersion: expectedVersion ?? (await f.repo.resolve(hash))!.artworkVersion,
+        assetId: assetId ?? (await artwork(f.shopId, hash)),
+        requestId: randomUUID(),
+      };
+      return { input, view: await f.repo.attach(hash, input) };
+    };
+    const files: string[] = [];
+    for (const place of places) files.push((await send(place)).input.assetId);
+    /** For a place, from the history, or as a page from before places were sent. */
+    const take = (assetId: string, use: { placementId: string } | 'history' | 'old page' = { placementId: 'front' }) =>
+      orders.takeArtwork(f.scope, {
+        purchaseId: f.purchaseId,
+        assetId,
+        take: true,
+        ...(typeof use === 'object' ? { place: { groupIndex: 0, ...use } } : { history: use === 'history' }),
+      });
+    const received = async () =>
+      (await f.repo.resolve(hash))!.received.map(({ placementId, assetId, taken }) => ({
+        placementId,
+        assetId,
+        taken,
+      }));
+    return { ...f, hash, orders, send, files, take, received };
+  }
+  it('lets the shopper change a sent file until the store takes it, and keeps both in the history', async () => {
+    const f = await sent();
+    const [wrong] = f.files as [string];
+    expect(await f.received()).toEqual([{ placementId: 'front', assetId: wrong, taken: false }]);
+    const { input } = await f.send();
+    const right = input.assetId;
+    // A repeated request attaches once.
+    await f.repo.attach(f.hash, input);
+    const order = (await f.orders.get(f.scope, f.purchaseId))!;
+    expect(order.artworkEvents.map((event) => event.assetId)).toEqual([wrong, right]);
+    expect(order.artworkState).toBe('READY');
+    // A page that still shows the first file is told; reading it from the history takes nothing.
+    await expect(f.take(wrong)).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(f.take(wrong, 'old page')).rejects.toMatchObject({ code: 'CONFLICT' });
+    await f.take(wrong, 'history');
+    expect(await f.received()).toEqual([{ placementId: 'front', assetId: right, taken: false }]);
+    // Looking at the current file takes nothing either.
+    await f.orders.takeArtwork(f.scope, {
+      purchaseId: f.purchaseId,
+      assetId: right,
+      place: { groupIndex: 0, placementId: 'front' },
+      take: false,
+    });
+    expect((await f.received())[0]?.taken).toBe(false);
+    await f.take(right);
+    expect(await f.received()).toEqual([{ placementId: 'front', assetId: right, taken: true }]);
+    await expect(f.send()).rejects.toThrow('CUSTOMER_ARTWORK_UNAVAILABLE');
+    await f.repo.attach(f.hash, input);
+    expect((await f.orders.get(f.scope, f.purchaseId))!.artworkEvents).toHaveLength(2);
+  });
+  it('a change and a download at the same moment have exactly one winner', async () => {
+    const f = await sent();
+    let [current] = f.files as [string];
+    for (let round = 0; round < 8; round++) {
+      const next = await artwork(f.shopId, f.hash);
+      const version = (await f.repo.resolve(f.hash))!.artworkVersion;
+      const change = () => f.send('front', version, next);
+      const download = () => f.take(current);
+      const [first, second] = round % 2 ? [change, download] : [download, change];
+      const results = await Promise.allSettled([first(), second()]);
+      expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+      const changed = (results[round % 2 ? 0 : 1] as PromiseSettledResult<unknown>).status === 'fulfilled';
+      if (changed) current = next;
+      expect(await f.received()).toEqual([{ placementId: 'front', assetId: current, taken: !changed }]);
+      if (!changed)
+        await sql`UPDATE customer_artwork_submissions SET taken_at=NULL WHERE capability_hash=${f.hash}`.execute(db);
+    }
+  }, 30_000);
+  it('a change that waits for a running download finds the file taken', async () => {
+    const f = await sent();
+    const next = await artwork(f.shopId, f.hash);
+    let change: Promise<unknown> | undefined;
+    await db.transaction().execute(async (tx) => {
+      await sql`SELECT 1 FROM purchase_orders WHERE purchase_id=${f.purchaseId}::uuid FOR UPDATE`.execute(tx);
+      change = f.send('front', 1, next).then(
+        () => 'changed',
+        (error: Error) => error.message,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await sql`UPDATE customer_artwork_submissions SET taken_at=clock_timestamp() WHERE capability_hash=${f.hash}`.execute(
+        tx,
+      );
+    });
+    expect(await change).toBe('CUSTOMER_ARTWORK_UNAVAILABLE');
+  });
+  it('taking one place leaves the others open', async () => {
+    const f = await fixture(false, ['front', 'back']);
+    await f.repo.issue(f.scope, f.request);
+    const hash = f.request.capabilityHash;
+    const attach = async (placementId: string, expectedVersion: number) => {
+      const assetId = await artwork(f.shopId, hash);
+      await f.repo.attach(hash, { groupIndex: 0, placementId, expectedVersion, assetId, requestId: randomUUID() });
+      return assetId;
+    };
+    const front = await attach('front', 0);
+    await createPurchaseRepository(db).takeArtwork(f.scope, {
+      purchaseId: f.purchaseId,
+      assetId: front,
+      place: { groupIndex: 0, placementId: 'front' },
+      take: true,
+    });
+    await attach('back', 1);
+    await attach('back', 2);
+    await expect(attach('front', 3)).rejects.toThrow('CUSTOMER_ARTWORK_UNAVAILABLE');
+    expect((await f.repo.resolve(hash))?.received.map(({ placementId, taken }) => [placementId, taken])).toEqual([
+      ['front', true],
+      ['back', false],
+    ]);
+  });
+  it('one file on two places is checked and taken for each place on its own', async () => {
+    const f = await sent(['front'], ['back']);
+    const [logo] = f.files as [string];
+    await f.send('back', undefined, logo);
+    const { input } = await f.send('front');
+    // An open page still shows the first file on both places.
+    await expect(f.take(logo)).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(f.take(logo, 'old page')).rejects.toMatchObject({ code: 'CONFLICT' });
+    const places = async () => Object.fromEntries((await f.received()).map((place) => [place.placementId, place]));
+    expect(await places()).toMatchObject({ front: { taken: false }, back: { taken: false } });
+    await f.take(logo, { placementId: 'back' });
+    expect(await places()).toMatchObject({
+      front: { assetId: input.assetId, taken: false },
+      back: { assetId: logo, taken: true },
+    });
+    await f.send('front', undefined, logo);
+    // An old page can't say for which place, so it takes them all.
+    await f.take(logo, 'old page');
+    expect(await places()).toMatchObject({ front: { taken: true }, back: { taken: true } });
+  });
+  it('a file that the store replaced, or that an older image stored, is final', async () => {
+    const replaced = await sent();
+    const event = (
+      await sql<{
+        event_id: string;
+      }>`INSERT INTO purchase_artwork_events(event_id,shop_id,installation_generation,purchase_id,version,kind,group_index,placement_id,asset_id,expires_at)
+        SELECT gen_random_uuid(),shop_id,installation_generation,purchase_id,2,kind,group_index,placement_id,${await artwork(replaced.shopId, 'b'.repeat(64))}::uuid,expires_at FROM purchase_artwork_events WHERE purchase_id=${replaced.purchaseId}::uuid RETURNING event_id::text`.execute(
+        db,
+      )
+    ).rows;
+    expect(event).toHaveLength(1);
+    // The shopper keeps seeing their own file, never the store's.
+    expect(await replaced.received()).toEqual([{ placementId: 'front', assetId: replaced.files[0], taken: true }]);
+    await expect(replaced.send()).rejects.toThrow('CUSTOMER_ARTWORK_UNAVAILABLE');
+
+    const older = await sent();
+    await sql`WITH old AS (DELETE FROM customer_artwork_submissions WHERE capability_hash=${older.hash} RETURNING *)
+      INSERT INTO customer_artwork_submissions(capability_hash,request_id,request_digest,event_id) SELECT capability_hash,request_id,request_digest,event_id FROM old`.execute(
+      db,
+    );
+    expect(await older.received()).toEqual([{ placementId: 'front', assetId: older.files[0], taken: true }]);
+    await expect(older.send()).rejects.toThrow('CUSTOMER_ARTWORK_UNAVAILABLE');
+  });
+  it('locked, cancelled and erased orders accept no change', async () => {
+    const locked = await sent();
+    await sql`INSERT INTO purchase_artwork_events(event_id,shop_id,installation_generation,purchase_id,version,kind) VALUES(gen_random_uuid(),${locked.shopId},${locked.generation}::bigint,${locked.purchaseId}::uuid,2,'LOCK')`.execute(
+      db,
+    );
+    const cancelled = await sent();
+    await sql`INSERT INTO purchase_observations(observation_id,shop_id,installation_generation,purchase_id,source_updated_at,observed_at,digest,financial_status,cancelled_at) VALUES(gen_random_uuid(),${cancelled.shopId},${cancelled.generation}::bigint,${cancelled.purchaseId}::uuid,clock_timestamp(),clock_timestamp(),${'d'.repeat(64)},'PAID',clock_timestamp())`.execute(
+      db,
+    );
+    const erased = await sent();
+    await sql`UPDATE purchase_design_payloads SET payload=NULL,erased_at=clock_timestamp() WHERE purchase_id=${erased.purchaseId}::uuid`.execute(
+      db,
+    );
+    for (const order of [locked, cancelled, erased]) {
+      const version = (await order.orders.get(order.scope, order.purchaseId))!.artworkVersion;
+      await expect(order.send('front', version)).rejects.toThrow('CUSTOMER_ARTWORK_UNAVAILABLE');
+    }
+    expect(
+      (await sql`SELECT 1 FROM customer_artwork_submissions WHERE capability_hash=${erased.hash}`.execute(db)).rows,
+    ).toEqual([]);
   });
   it('revokes immediately, rejects expired payloads and deactivated installations without resurrecting missing work', async () => {
     const f = await fixture();
@@ -441,6 +623,23 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
       const pool = new Pool({ connectionString: address.href });
       runtime = createDurableCore(pool);
       expect((await runtime.customerArtwork.issue(f.scope, f.request))?.purchaseId).toBe(f.purchaseId);
+      const other = await fixture();
+      await runtime.customerArtwork.issue(other.scope, other.request);
+      const otherFile = await artwork(other.shopId, other.request.capabilityHash);
+      await runtime.customerArtwork.attach(other.request.capabilityHash, {
+        groupIndex: 0,
+        placementId: 'front',
+        expectedVersion: 0,
+        assetId: otherFile,
+        requestId: randomUUID(),
+      });
+      await runtime.purchases.takeArtwork(other.scope, {
+        purchaseId: other.purchaseId,
+        assetId: otherFile,
+        place: { groupIndex: 0, placementId: 'front' },
+        take: true,
+      });
+      expect((await runtime.customerArtwork.resolve(other.request.capabilityHash))?.received[0]?.taken).toBe(true);
       expect(await runtime.customerArtwork.epoch()).toMatch(/^[a-f0-9-]{36}$/);
       await owner.query(
         'INSERT INTO purchase_paid_facts(purchase_id,shop_id,installation_generation,occurred_at) VALUES($1,$2,$3,clock_timestamp())',
@@ -514,6 +713,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
       for (const query of [
         "UPDATE customer_artwork_grants SET slots='[]'::jsonb",
         "UPDATE customer_artwork_grants SET capability_hash=repeat('b',64)",
+        'UPDATE customer_artwork_submissions SET event_id=gen_random_uuid()',
         'UPDATE customer_artwork_epoch SET value=gen_random_uuid()',
         'DELETE FROM merchant_preferences',
         'DELETE FROM purchase_order_labels',

@@ -148,7 +148,7 @@ export default function PurchaseHistoricalPreview({
             try {
               const preview = PurchasePrivateUrlSchema.parse(
                 await authenticatedJson(
-                  `/api/purchases/v1/${encodeURIComponent(purchaseId)}/artwork/${encodeURIComponent(assetId)}/preview`,
+                  `/api/purchases/v1/${encodeURIComponent(purchaseId)}/artwork/${encodeURIComponent(assetId)}/preview?history=1`,
                   { signal: request.signal },
                 ),
               );

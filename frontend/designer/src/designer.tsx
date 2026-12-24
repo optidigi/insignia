@@ -64,6 +64,7 @@ import {
   quoteReviewBreakdown,
   reviewMoney,
 } from './quote-review';
+import { ReceivedArtwork, type SentArtworkPlace } from './received-artwork';
 import { ReviewPanel } from './review-panel';
 import { type CartReceipt, createDesignerRuntime, type DesignerPorts, designerIntentKey } from './runtime';
 import { ThemeControl } from './theme';
@@ -132,6 +133,12 @@ export interface DesignerProps {
   wordingOverlay?: CustomerWordingOverlay | null;
   /** Called after a manual language choice is active; null follows the host locale. */
   onLanguagePreferenceChange?: (language: SupportedLanguage | null) => void;
+  /** Post-order artwork page: once something was sent, its places replace the list of positions. */
+  receivedArtwork?:
+    | { places: readonly SentArtworkPlace[]; onOpenDesign: (place: SentArtworkPlace) => void }
+    | undefined;
+  /** Post-order artwork page: opens with the artwork window of this position. */
+  openArtworkFor?: PositionId | undefined;
   /** App-owned context supplied only by the post-order artwork page. */
   previewContextLabel?: string;
   /** App-owned notice supplied by the merchant's draft preview or the post-order artwork page. */
@@ -260,6 +267,8 @@ function DesignerSession({
   renderClosed,
   retainViewForConfirmation = false,
   ownsDocumentLanguage = false,
+  receivedArtwork,
+  openArtworkFor,
   previewContextLabel,
   previewNotice,
   languagePreference,
@@ -352,7 +361,7 @@ function DesignerSession({
     color,
     prints,
     active,
-    expanded,
+    expanded: expandedPosition,
     artworks,
     positionUndo,
     quantities,
@@ -362,6 +371,7 @@ function DesignerSession({
     modal,
     recovery,
   } = workflow;
+  const expanded = receivedArtwork ? null : expandedPosition;
   const model = useMemo(() => createProductModel(config, moneyLocale, color), [config, moneyLocale, color]);
   const {
     positionFor,
@@ -982,6 +992,18 @@ function DesignerSession({
     dispatch({ type: 'position-selected', positionId: id });
     setFocusPrint(window.matchMedia('(max-width:780px)').matches);
   }
+  const artworkOf = (id?: PositionId) => prints.find((print) => print.id === id)?.artworkId;
+  function changeReceived(id: PositionId) {
+    if (receivedArtwork?.places.some((place) => place.positionId === id && place.state === 'taken')) return;
+    openModal({ kind: 'artwork', positionId: id });
+    selectPosition(id);
+  }
+  useEffect(() => {
+    if (!openArtworkFor) return;
+    changeReceived(openArtworkFor);
+    // Nothing here was pressed: closing the window goes to the panel.
+    opener.current = null;
+  }, []);
   function printSizeDisplayLabel(position: Position, sizeIndex: number): string {
     return printSizeLabel(position, sizeIndex, (dimension) =>
       t('customer:positioning.centimeters', { dimension: String(dimension) }),
@@ -1163,7 +1185,7 @@ function DesignerSession({
     closeModal();
   }
   function requestReturnToProduct() {
-    const event: DesignerEvent = { type: previewOnly ? 'product-return-requested' : 'close-requested' };
+    const event: DesignerEvent = { type: artworkOnly ? 'product-return-requested' : 'close-requested' };
     const next = designerReducer(workflowRef.current, event);
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dispatch(event);
@@ -1291,7 +1313,8 @@ function DesignerSession({
   } as const;
   // On Review, a failure's primary action comes only from its view (#337).
   const failureAction = step === 2 && failureView ? failureActions[failureView.action] : undefined;
-  const dirtyDraft = hasDraftChanges(workflow);
+  // Artwork sent after ordering is with the store already.
+  const dirtyDraft = !artworkOnly && hasDraftChanges(workflow);
   useEffect(() => {
     if ((!dirtyDraft && !uploading) || allowUnload || previewOnly) return;
     const handle = (event: BeforeUnloadEvent) => {
@@ -1601,6 +1624,7 @@ function DesignerSession({
                         constraintMessage={constraints.message}
                         selected={step === 0 && expanded === p.id}
                         onSelect={() => {
+                          if (receivedArtwork) return changeReceived(p.id);
                           selectPosition(p.id);
                           dispatch({ type: 'step-selected', step: 0 });
                         }}
@@ -1620,6 +1644,7 @@ function DesignerSession({
                         width: art ? `${width * contentWidth}%` : undefined,
                       }}
                       onClick={() => {
+                        if (receivedArtwork) return changeReceived(p.id);
                         selectPosition(p.id);
                         dispatch({ type: 'step-selected', step: 0 });
                         if (!art) openModal({ kind: 'artwork', positionId: p.id });
@@ -1724,7 +1749,11 @@ function DesignerSession({
               ref={panelRef}
               id="design-controls"
               tabIndex={-1}
-              aria-label={stepNames[step]}
+              aria-label={
+                receivedArtwork?.places.every((place) => place.state !== 'missing')
+                  ? t('customer:postOrder.receivedTitle')
+                  : stepNames[step]
+              }
             >
               <ValidationSummary issues={validationIssues} summaryRef={summaryRef} onNavigate={navigateIssue} />
               {step === 0 && (
@@ -1754,7 +1783,19 @@ function DesignerSession({
                     </div>
                   )}
                   <div className="print-list">
-                    {prints.map((p) => {
+                    {receivedArtwork && (
+                      <ReceivedArtwork
+                        places={receivedArtwork.places.map((place) => ({
+                          ...place,
+                          // The open design keeps its own previews fresh.
+                          url: artworks.find((art) => art.id === artworkOf(place.positionId))?.url ?? place.url,
+                        }))}
+                        onChange={(place) =>
+                          place.positionId ? changeReceived(place.positionId) : receivedArtwork.onOpenDesign(place)
+                        }
+                      />
+                    )}
+                    {(receivedArtwork ? [] : prints).map((p) => {
                       const pos = positionFor(p.id);
                       const art = artworks.find((a) => a.id === p.artworkId);
                       const isExpanded = expanded === p.id;
@@ -2499,7 +2540,8 @@ function DesignerSession({
                 upload={workflow.upload}
                 error={error}
                 retryFile={retryFile.current}
-                artworks={artworks}
+                // Files from an earlier visit have no name to choose them by.
+                artworks={receivedArtwork ? artworks.filter((art) => art.name) : artworks}
                 canDefer={canDeferArtwork(artworkTarget)}
                 onFile={(file) => void upload(file)}
                 onCancelUpload={() => runtime.cancelUpload()}

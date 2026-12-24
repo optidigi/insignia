@@ -128,6 +128,7 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       getOffer: unexpected,
       appendArtwork: unexpected,
       getAuthorizedArtwork: unexpected,
+      takeArtwork: unexpected,
       cleanupDue: unexpected,
       releaseEndedFiles: unexpected,
       claimPurchaseDiscovery: unexpected,

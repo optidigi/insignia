@@ -9,6 +9,8 @@ export type CustomerArtworkSlot = {
   methodId: string;
   stepId: string;
 };
+/** A place whose newest file came from the shopper. `taken`: the store has or replaced that file, so it is final. */
+export type CustomerArtworkReceived = CustomerArtworkSlot & { assetId: string; taken: boolean };
 export type CustomerArtworkGrant = {
   shopId: string;
   installationGeneration: string;
@@ -18,9 +20,14 @@ export type CustomerArtworkGrant = {
   purpose: 'merchant' | 'paid-email';
   expiresAt: string;
   artworkVersion: number;
+  /** Places without artwork. */
   slots: CustomerArtworkSlot[];
+  received: CustomerArtworkReceived[];
 };
-export type CustomerArtworkView = Pick<CustomerArtworkGrant, 'purchaseId' | 'expiresAt' | 'artworkVersion' | 'slots'>;
+export type CustomerArtworkView = Pick<
+  CustomerArtworkGrant,
+  'purchaseId' | 'expiresAt' | 'artworkVersion' | 'slots' | 'received'
+>;
 export type CustomerArtworkAttach = {
   requestId: string;
   groupIndex: number;
@@ -76,7 +83,8 @@ export function createCustomerArtworkLinks(input: {
       unavailable();
     return grant;
   }
-  function view(grant: CustomerArtworkGrant): CustomerArtworkView {
+  /** Without what was received: open pages from before that field refuse an answer that has it. */
+  function answer(grant: CustomerArtworkGrant): Omit<CustomerArtworkView, 'received'> {
     return {
       purchaseId: grant.purchaseId,
       expiresAt: grant.expiresAt,
@@ -128,10 +136,11 @@ export function createCustomerArtworkLinks(input: {
         grant.purchaseId !== command.purchaseId
       )
         unavailable();
-      return { ...view(grant), url: `${origin.origin}/artwork-upload#capability=${capability}` };
+      return { ...answer(grant), url: `${origin.origin}/artwork-upload#capability=${capability}` };
     },
-    async resolve(capability: string) {
-      return view(live(await input.store.resolve(hash(capability))));
+    async resolve(capability: string): Promise<CustomerArtworkView> {
+      const grant = live(await input.store.resolve(hash(capability)));
+      return { ...answer(grant), received: grant.received };
     },
     async scope(capability: string) {
       const grant = live(await input.store.resolve(hash(capability)));
@@ -156,7 +165,7 @@ export function createCustomerArtworkLinks(input: {
         command.expectedVersion < 0
       )
         unavailable();
-      return view(live(await input.store.attach(hash(capability), command)));
+      return answer(live(await input.store.attach(hash(capability), command)));
     },
     async revoke(scope: PurchaseMerchant, purchaseId: string) {
       authority(scope);

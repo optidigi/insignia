@@ -96,6 +96,8 @@ export interface DesignerPorts {
     upload(file: File, request: UploadRequest): Promise<Artwork>;
     apply?(artwork: Artwork, request: UploadRequest): Promise<Artwork>;
     renew?(artwork: Artwork, request: UploadRequest): Promise<Artwork>;
+    /** What this page shows may be behind: `apply` also runs for the artwork that a position already has. */
+    alwaysApply?: boolean;
   };
   /** Resolve only after the requested cart application has been verified by the adapter. */
   cart: { commit(request: CartRequest): Promise<CartReceipt> };
@@ -443,6 +445,7 @@ export function createDesignerRuntime(
       if (!artwork || !ports.artwork.apply) return;
       if (
         !reload &&
+        !ports.artwork.alwaysApply &&
         getState().prints.find((print) => print.id === target)?.artworkId === artworkId &&
         artwork.url &&
         (!artwork.previewExpiresAt || Date.parse(artwork.previewExpiresAt) > Date.now())

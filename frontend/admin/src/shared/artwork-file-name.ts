@@ -40,9 +40,14 @@ export function artworkFileNames(
   };
 }
 
+/** Says which place a file is for: the server refuses one that was changed there since the page read the order. */
+export const artworkPlace = (group: PurchaseGroup, placement: PurchaseGroup['placements'][number]) =>
+  `place=${group.index}:${encodeURIComponent(placement.id)}`;
+
 /** Where one original is requested, naming the file as the ZIP does: "1001-01-T-shirt-P1-Left chest". An artwork whose
  * design is no longer known gets the server's own name. Only the file to produce now has exactly the ZIP's name: any other
- * one ends in its attached version ("-v2") or else the start of its ID, so that nobody prints the wrong file. */
+ * one ends in its attached version ("-v2") or else the start of its ID, so that nobody prints the wrong file. That file
+ * also names its place; any other one, and every one with a `version`, is asked for as history. */
 export function artworkDownloadPath(
   purchase: PurchaseView,
   assetId: string,
@@ -51,9 +56,11 @@ export function artworkDownloadPath(
   version?: number,
 ): string {
   const path = `/api/purchases/v1/${encodeURIComponent(purchase.purchaseId)}/artwork/${encodeURIComponent(assetId)}/download`;
-  if (!group || !placement) return path;
+  if (!group || !placement) return `${path}?history=1`;
   const names = artworkFileNames(purchase, group, assetId, placement);
   const order = fileNamePart(productionOrderName(purchase)).replace(/^#+/, '');
   const other = assetId === placement.currentAssetId ? '' : version ? `-v${version}` : `-${assetId.slice(0, 8)}`;
-  return `${path}?name=${encodeURIComponent(`${order}-${names.design}-${names.placement}${other}`)}`;
+  const use =
+    version === undefined && assetId === placement.currentAssetId ? artworkPlace(group, placement) : 'history=1';
+  return `${path}?name=${encodeURIComponent(`${order}-${names.design}-${names.placement}${other}`)}&${use}`;
 }
