@@ -23,6 +23,7 @@ Two records follow one publish. Both belong to the same operation, and each has 
 | Product status in Shopify | Reads and the status-only write | [`availability-hold-v3.ts`](../../packages/shopify/src/availability-hold-v3.ts) |
 | **Worker** | Every 30 seconds: restores or flags publishes that stopped. Never continues one | [`abandonment.ts`](../../packages/application/src/publication/abandonment.ts) decides, [`publication-abandonment.ts`](../../packages/database/src/repositories/publication-abandonment.ts) acts |
 | Worker, after a reinstall or a duplicate | Removes the product fields the earlier installation left ([below](#after-a-reinstall)) or Shopify copied ([below](#a-duplicated-product)) | [`leftover-product-fields.ts`](../../apps/worker/src/leftover-product-fields.ts), its place and fence in [`repositories/leftover-product-fields.ts`](../../packages/database/src/repositories/leftover-product-fields.ts) |
+| Worker, every 30 seconds | Puts [method prices](#a-new-method-price) live that waited for a publish or take-off | [`live-prices.ts`](../../packages/database/src/repositories/live-prices.ts) `settleDue` |
 | **Operator command** | `inspect`, `restore`, `resolve` | [`operator-hold.ts`](../../packages/application/src/publication/operator-hold.ts) decides, [`publication-hold-operator.ts`](../../packages/database/src/repositories/publication-hold-operator.ts) and [`availability-recovery.ts`](../../packages/database/src/repositories/availability-recovery.ts) act |
 | **SQL triggers** | Refuse every transition not listed here and keep the audit. They never move a state themselves | [`20261114000100_publication_abandonment.sql`](../../packages/database/migrations/20261114000100_publication_abandonment.sql) holds the current versions |
 
@@ -154,6 +155,16 @@ The editor's **Take off customization** (action `take-off`) publishes the live v
 | `remove` fails after the take-off | Sold plain; the setup is kept as a draft |
 | The merchant stops or leaves the page | The setup is kept. A take-off already sent normally finishes on the server, but can stop halfway like any publish: the product can then stay unavailable until someone continues it ([known gaps](#known-gaps)) |
 | Someone saved the setup after the merchant opened the page | Not touched. When that shows only after the take-off: sold plain, with the newer setup as a draft |
+
+## A new method price
+
+Saving a method with another price changes that price in the shop at once, for every live product that inherits it ([`live-prices.ts`](../../packages/database/src/repositories/live-prices.ts)). Shopify's fields hold no price, so nothing is sent to Shopify and no product goes off sale.
+
+- **A price version.** Each product gets a copy of its live version with only the amounts of existing, inherited price rules changed, and a publication of its own that is `activated` from the start. It carries over what the live publication wrote and read back. The current request keeps its idempotency key, so sending it again still answers that it is published.
+- **Which products.** The live version decides, not the draft. Prices of the product's own, and versions in another currency than the shop has now, stay as they are. Other changes in the draft stay a draft. A save that changes only a name or description, or switches to product-specific prices, changes nothing in the shop.
+- **All or nothing.** All versions commit in the save's own transaction. They are read, checked and hashed before the shop's lock; under it, only what changed since is done again.
+- **Carts.** Accepted prices stay valid to the end of their own days. A shopper with the older version open reviews the new price first.
+- **While a product is published, taken off or on hold** it gets no version. The price waits in `product_configs.waiting_prices` and goes live when that ends: by the request that ends it, or by the worker's next pass (every 30 seconds) when the worker or support ended it, or when a request that never started lapsed. When nothing is live then, it is dropped; the draft has the price for the next publish.
 
 ## After a reinstall
 
