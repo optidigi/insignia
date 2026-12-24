@@ -332,8 +332,8 @@ importers:
         specifier: 2.0.0
         version: 2.0.0
       '@shopify/shopify-api':
-        specifier: 15.1.5
-        version: 15.1.5
+        specifier: 15.2.0
+        version: 15.2.0
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
@@ -657,8 +657,8 @@ importers:
         specifier: workspace:*
         version: link:../contracts
       '@shopify/shopify-api':
-        specifier: 15.1.5
-        version: 15.1.5
+        specifier: 15.2.0
+        version: 15.2.0
     devDependencies:
       '@types/node':
         specifier: 26.6.12
@@ -1817,8 +1817,8 @@ packages:
   '@shopify/polaris-types@2.0.0':
     resolution: {integrity: sha512-G1nv58jrTVvR07cBzIybtM66/wFykUyyBab4WSncV08ZmWamPfbs6bv3c0wC4UTDz4f2V0et0HbqLsBH8ZkJCQ==}
 
-  '@shopify/shopify-api@15.1.5':
-    resolution: {integrity: sha512-4mj0SKxuSzR13B8cXRMxFGQ4EBI78FZt/ltR4q8xznrwMKQBratI3h9eWh0HAVzmrAqXm/K+rojae6boVk8zQA==}
+  '@shopify/shopify-api@15.2.0':
+    resolution: {integrity: sha512-zRLBs4jCF4YxIMdoDpaQKYtCkIKF9w+8Pa5fB6ubBFUJRsXAhqPpoRCQWAuWLpBqjFsZHd+bEXUbJ/+M42NpAQ==}
     engines: {node: '>=22.0.0'}
 
   '@shopify/storefront-api-client@2.0.1':
@@ -4773,7 +4773,7 @@ snapshots:
 
   '@shopify/polaris-types@2.0.0': {}
 
-  '@shopify/shopify-api@15.1.5':
+  '@shopify/shopify-api@15.2.0':
     dependencies:
       '@shopify/admin-api-client': 2.0.1
       '@shopify/graphql-client': 2.0.1
