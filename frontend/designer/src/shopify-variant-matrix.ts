@@ -8,6 +8,7 @@ const shopifyOptionsSchema = z.object({
       id: z.string().min(1),
       label: z.string(),
       available: z.boolean(),
+      soldOut: z.boolean().optional(),
       selectedOptions: z
         .array(
           z.object({
@@ -174,7 +175,13 @@ export function buildShopifyVariantMatrix(
     }
     if (!columns.has(columnId)) columns.set(columnId, { id: columnId, label: columnValue, ...columnSource });
     if (variant.available) row.availableSizeIds.push(columnId);
-    variantMatrix.push({ rowId, columnId, variantId: variant.id, available: variant.available });
+    variantMatrix.push({
+      rowId,
+      columnId,
+      variantId: variant.id,
+      available: variant.available,
+      ...(variant.soldOut ? { soldOut: true } : {}),
+    });
   }
   if (isDefaultVariant(variants)) for (const row of rows.values()) row.nameSource = 'default-variant';
   const rowLabel = rowOptionNames.length ? rowOptionNames.join(' / ') : 'Selection';

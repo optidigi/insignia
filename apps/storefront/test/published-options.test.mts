@@ -208,3 +208,33 @@ test('asymmetric retained sizes, tiny geometry and missing optional previews ret
   assert.deepEqual(mapped.config.colors[0]?.images, {});
   assert.deepEqual(mapped.config.positions[0]?.dimensions, [5]);
 });
+
+test('only a variant without stock is sold out, not one that the theme says this Market does not offer', () => {
+  const source = fixture();
+  const [first] = source.variants;
+  assert.ok(first);
+  source.variants = ['S', 'M', 'L'].map((size, index) => ({
+    ...first,
+    id: `${221 + index}`,
+    label: `Blue / ${size}`,
+    available: size !== 'S',
+    selectedOptions: [
+      { name: 'Color', value: 'Blue' },
+      { name: 'Size', value: size },
+    ],
+  }));
+  const cells = (unavailableVariantIds?: ReadonlySet<string>) =>
+    buildBuyerDesigner(source, { locale: 'en', storeName: 'Store', unavailableVariantIds }).config.variantMatrix?.map(
+      ({ variantId, available, soldOut }) => [variantId, available, soldOut],
+    );
+  assert.deepEqual(cells(), [
+    ['221', false, true],
+    ['222', true, undefined],
+    ['223', true, undefined],
+  ]);
+  assert.deepEqual(cells(new Set(['221', '222'])), [
+    ['221', false, true],
+    ['222', false, undefined],
+    ['223', true, undefined],
+  ]);
+});

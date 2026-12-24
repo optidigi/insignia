@@ -112,9 +112,12 @@ export function buildBuyerDesigner(
 ) {
   const published = canonicalDesignerSource(source);
   const { unavailableVariantIds } = options;
-  if (!unavailableVariantIds?.size) return buildPublishedDesigner(published, options);
-  const variants = published.variants.map((variant) =>
-    unavailableVariantIds.has(variant.id) ? { ...variant, available: false } : variant,
-  );
+  // The configuration has Shopify's answer for the whole store, which for an active product is about stock alone. The
+  // theme's list also has variants that this Market doesn't sell, without saying which.
+  const variants = published.variants.map((variant) => ({
+    ...variant,
+    available: variant.available && !unavailableVariantIds?.has(variant.id),
+    soldOut: !variant.available,
+  }));
   return buildPublishedDesigner({ ...published, variants }, options);
 }

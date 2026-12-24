@@ -100,6 +100,7 @@ export const configSchema = z
           columnId: id,
           variantId: z.string().regex(/^[1-9][0-9]{0,19}$/),
           available: z.boolean(),
+          soldOut: z.boolean().optional(),
         }),
       )
       .max(250)

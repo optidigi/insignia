@@ -401,6 +401,7 @@
       "customer_quantities_searchOptions": "Buscar opciones",
       "customer_quantities_unavailableForSelection": "No disponible para esta selección",
       "customer_quantities_notOffered": "No se ofrece",
+      "customer_quantities_soldOut": "Agotado",
       "customer_quantities_noMatchingOptions": "No hay opciones que coincidan",
       "customer_quantities_addOption": "Añadir opción",
       "customer_quantities_noOptionsAvailable": "No hay opciones disponibles",

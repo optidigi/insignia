@@ -2583,6 +2583,7 @@ export const adminParameterContracts = {
   'settings:translations.fields.customer_quantities_removeUnavailableToContinue': {},
   'settings:translations.fields.customer_quantities_searchOptions': {},
   'settings:translations.fields.customer_quantities_selectionName': {},
+  'settings:translations.fields.customer_quantities_soldOut': {},
   'settings:translations.fields.customer_quantities_unavailableForSelection': {},
   'settings:translations.fields.customer_quantities_unavailableSelection': {},
   'settings:translations.fields.customer_quantities_unavailableSelections': {},

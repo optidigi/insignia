@@ -21,7 +21,7 @@ import {
 } from '../buyer';
 import { readBuyerSession, sharedBuyerStorage } from '../buyer-session';
 import { type CartSnapshot, createAjaxCartAdapter } from '../cart';
-import { labelledBuckets } from '../cart-label';
+import { labelledBuckets, placementNames } from '../cart-label';
 import { LINE } from '../cart-line';
 import { createSelectedDesignCustody } from './design-custody';
 import { createDraftAutosave } from './draft-autosave';
@@ -173,23 +173,29 @@ export function createLiveDesignerPorts(input: {
       artworks.map(({ id }) => id),
     ]);
   /**
-   * Designs of this product differ by their garments: name those ("Wit / L") so the buyer can tell the rows apart
-   * before choosing one (#503). Other products keep their title only.
+   * What tells designs apart before the buyer chooses one: the garments of this product's designs ("Wit / L", #503),
+   * and in front of them the placements when `rows` has the product more than once ("Voorkant · Wit / L"). Another
+   * product that is there once keeps its title only.
    */
-  function variantDetail(group: DesiredGroup | undefined): { detail?: string } {
-    if (!group || group.productId !== source.productId || isDefaultVariant(source.variants)) return {};
-    const labels = group.variants.flatMap((variant) => {
-      const label = source.variants
-        .find((candidate) => bareVariantId(candidate.id) === bareVariantId(variant.variantId))
-        ?.label.trim();
-      return label ? [label] : [];
-    });
-    if (!labels.length) return {};
-    const shown = labels.slice(0, 3).join(', ');
-    return { detail: labels.length > 3 ? `${shown} +${labels.length - 3}` : shown };
+  function designDetail(group: DesiredGroup | undefined, rows: readonly { productId: string }[]): { detail?: string } {
+    const config = group?.productId === source.productId ? source : configs.get(group?.productId ?? '');
+    if (!group || !config) return {};
+    const repeated = rows.filter(({ productId }) => productId === group.productId).length > 1;
+    if (!repeated && config !== source) return {};
+    const garments = isDefaultVariant(config.variants)
+      ? []
+      : group.variants.flatMap(
+          ({ variantId }) =>
+            config.variants.find(({ id }) => bareVariantId(id) === bareVariantId(variantId))?.label.trim() || [],
+        );
+    const detail = [repeated ? placementNames(group.design, config.placements) : [], garments]
+      .filter((names) => names.length)
+      .map((names) => `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` +${names.length - 3}` : ''}`)
+      .join(' · ');
+    return detail ? { detail } : {};
   }
   /** A cart design as a row to choose. */
-  function designRow(group: DesiredGroup, labels: Record<string, string>) {
+  function designRow(group: DesiredGroup, labels: Record<string, string>, rows: readonly DesiredGroup[]) {
     return {
       editable: true,
       // No real title: leave it out. The Designer names the row in its current language (#424).
@@ -197,10 +203,12 @@ export function createLiveDesignerPorts(input: {
         labels[group.productId] ??
           (group.productId === source.productId ? (source.title ?? source.selectedSetup?.product.title) : undefined),
       ),
-      ...variantDetail(group),
+      ...designDetail(group, rows),
       quantity: group.variants.reduce((total, variant) => total + variant.quantity, 0),
     };
   }
+  /** Per product, the configuration behind the groups last sent to the server. */
+  const configs = new Map<string, BuyerConfig>();
   const designs = new Map<string, DesiredGroup>();
   const completed = new Map<string, CartReceipt>();
   const acceptedAttempts = new Map<string, AcceptedCart>();
@@ -278,26 +286,29 @@ export function createLiveDesignerPorts(input: {
     });
     return { groups: own < 0 ? [...kept, edited] : kept, leaving };
   }
-  /** Per product, the placement names behind the groups last sent to the server. */
-  const placements = new Map<string, BuyerConfig['placements']>();
   /** Per variant, the garment price shown for the groups last sent to the server. */
   const garmentPrices = new Map<string, string | undefined>();
   const withLabels = (accepted: AcceptedCart, proposal: QuoteProposal | undefined) =>
-    labelledBuckets(accepted.buckets, proposal, placements, input.lineLabel ?? 'Customized');
+    labelledBuckets(
+      accepted.buckets,
+      proposal,
+      new Map([...configs].map(([id, { placements }]) => [id, placements])),
+      input.lineLabel ?? 'Customized',
+    );
   /**
    * Brings designs to their products' current publication. One that can't be customized now, or a variant no longer for
    * sale, is left out and listed in `left`, except in `required`: those fail.
    */
   async function refreshGroups(wanted: DesiredGroup[], required: readonly DesiredGroup[], signal?: AbortSignal) {
     const labels = new Map<string, string>();
-    const configs = new Map<string, Promise<BuyerConfig>>([[source.productId, Promise.resolve(source)]]);
+    const reads = new Map<string, Promise<BuyerConfig>>([[source.productId, Promise.resolve(source)]]);
     const left: { productId: string; quantity: number }[] = [];
     const refreshed: (DesiredGroup | undefined)[] = [];
     async function refresh(candidate: DesiredGroup): Promise<DesiredGroup | undefined> {
-      let reading = configs.get(candidate.productId);
+      let reading = reads.get(candidate.productId);
       if (!reading) {
         reading = api.config(signal, candidate.productId);
-        configs.set(candidate.productId, reading);
+        reads.set(candidate.productId, reading);
       }
       const needed = required.includes(candidate);
       const config = await reading.catch((error: unknown) => {
@@ -308,7 +319,7 @@ export function createLiveDesignerPorts(input: {
         if (needed) throw new Error('A customized cart choice needs explicit repair');
         return;
       }
-      placements.set(candidate.productId, config.placements);
+      configs.set(candidate.productId, config);
       for (const variant of config.variants) garmentPrices.set(bareVariantId(variant.id), variant.baseUnitMinor);
       const title = config.title ?? config.selectedSetup?.product.title;
       if (title) labels.set(candidate.productId, title);
@@ -408,7 +419,7 @@ export function createLiveDesignerPorts(input: {
         signal.throwIfAborted();
         if (key === currentKey) currentGroupId = id;
         reviewSelections.set(id, candidate);
-        pendingRows.push({ id, ...designRow(candidate, observed.labels) });
+        pendingRows.push({ id, ...designRow(candidate, observed.labels, pendingGroups) });
       }
       if (!refreshingDisplayed)
         input.onReview?.(
@@ -494,7 +505,7 @@ export function createLiveDesignerPorts(input: {
             id: group.canonicalIdentitySha256 ?? `${group.productId}-${index}`,
             editable: !!group.selection,
             ...labelled(labels.get(group.productId)),
-            ...variantDetail(group.selection),
+            ...designDetail(group.selection, proposal.groups),
             quantity: group.quantity,
             baseTotalMinor: group.baseTotalMinor,
             totalMinor: group.totalMinor,
@@ -883,7 +894,7 @@ export function createLiveDesignerPorts(input: {
       const rows = await Promise.all(
         groups.map(async (group) => ({
           id: await advisoryFingerprint(desiredGroupKey(group)),
-          ...designRow(group, labels),
+          ...designRow(group, labels, groups),
         })),
       );
       cartSelections.clear();
