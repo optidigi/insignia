@@ -308,7 +308,7 @@ test('a changed product says one thing: no second line about the price, and no f
   const failed = {
     type: 'cart-commit-failed',
     requestId: 'add',
-    failure: { cause: 'generic', preparation: true },
+    failure: { cause: 'unknown', preparation: true },
   } as const;
   const asked = follow((source) => {
     source.options.push({ ...required(source.options[0]), id: 'card', label: 'Card' });
