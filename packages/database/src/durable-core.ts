@@ -36,6 +36,7 @@ import {
 } from './repositories/config.js';
 import {
   type ConfigSummaryRecord,
+  firstPublishedAt,
   hasPublishedConfig,
   isConfigInEffect,
   listConfiguredProducts,
@@ -256,6 +257,8 @@ export interface DurableCore {
       input: { state?: 'draft' | 'published'; after: string | null; limit: number },
     ): Promise<string[]>;
     hasPublished(shopId: string): Promise<boolean>;
+    /** When this installation first had a customizable product live (ISO 8601); publishing again never moves it. */
+    firstPublishedAt(shopId: string): Promise<string | null>;
     /** Whether the product's publication is in effect in this installation, so its setup can't be removed. */
     inEffect(shopId: string, configId: string, transaction?: DurableTransaction): Promise<boolean>;
     /** #945, database-only: the shop's setup for this product number is marked as deleted in Shopify. */
@@ -810,6 +813,7 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
       summaries: (shopId, productIds) => readConfigSummaries(database, shopId, productIds),
       listProducts: (shopId, input) => listConfiguredProducts(database, shopId, input),
       hasPublished: (shopId) => hasPublishedConfig(database, shopId),
+      firstPublishedAt: (shopId) => firstPublishedAt(database, shopId),
       inEffect: async (shopId, configId, handle) =>
         isConfigInEffect(handle ? resolve(handle) : database, shopId, configId),
       isShopifyDeleted: (shopId, productNumber) => isShopifyProductDeleted(database, shopId, productNumber),

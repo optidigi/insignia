@@ -873,6 +873,18 @@ export default function MerchantHome({
         aria-label={t('home:sections.home')}
         data-home-state="ready"
       >
+        {model.themeOff && (
+          <s-banner tone="critical" heading={t('home:notice.themeOff.heading')} data-home-section="theme-off">
+            <s-stack gap="base">
+              <s-paragraph>{t('home:notice.themeOff.description')}</s-paragraph>
+              <s-stack direction="inline">
+                <s-button variant="primary" href={model.themeOff.href} target="_top">
+                  {t('home:notice.themeOff.action')}
+                </s-button>
+              </s-stack>
+            </s-stack>
+          </s-banner>
+        )}
         {model.notice && (
           <s-banner
             heading={
@@ -966,6 +978,7 @@ export default function MerchantHome({
           </>
         )}
         {model.setup &&
+          !model.themeOff &&
           (!model.guidance || model.guidance.dismissed || model.guidance.completedSteps?.includes('storefront')) && (
             <SetupGuide setup={model.setup} compact={Boolean(model.guidance)} />
           )}

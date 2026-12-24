@@ -9,10 +9,27 @@ import { browserFixture, preferences, routePolaris } from './support/selected-br
 
 /** Built Home and storefront-setup pages against synthetic Shopify theme and store reads. */
 
-type Embed = 'active' | 'available' | 'unreadable' | 'rejected';
+type Embed = 'active' | 'available' | 'off' | 'manual-block' | 'unreadable' | 'rejected';
 type GuideStep = 'product' | 'storefront' | 'test';
 
+const embedOff = { handle: 'cart-repair', target: 'body', status: 'available', activations: [] };
+const manualBlock = { handle: 'customize', target: 'section', status: 'available', activations: [] };
 const embedRead = {
+  /** The embed and the manual block are both surely off; `available` says nothing about the block. */
+  off: [{ type: 'theme_app_extension', activations: [embedOff, manualBlock] }],
+  'manual-block': [
+    {
+      type: 'theme_app_extension',
+      activations: [
+        embedOff,
+        {
+          ...manualBlock,
+          status: 'active',
+          activations: [{ target: 'template--1/main/block', themeId: 'gid://shopify/OnlineStoreTheme/123' }],
+        },
+      ],
+    },
+  ],
   active: [
     {
       type: 'theme_app_extension',
@@ -100,6 +117,8 @@ async function openMerchantPage(
   scenario: {
     embed: Embed;
     product?: 'not_configured' | 'draft' | 'published';
+    /** How long ago the store's first product went live. */
+    liveForHours?: number;
     /** The database-only setup-status read is unavailable. */
     setupStatusFails?: boolean;
     /** The setup-status read never answers. */
@@ -245,6 +264,9 @@ async function openMerchantPage(
         : route.fulfill({
             json: {
               hasPublishedProduct: scenario.product === 'published',
+              ...(scenario.liveForHours === undefined
+                ? {}
+                : { firstPublishedAt: new Date(Date.now() - scenario.liveForHours * 3_600_000).toISOString() }),
               ...(scenario.storePreparingUntil ? { storePreparingUntil: scenario.storePreparingUntil } : {}),
               ...(scenario.storePreparedUntil && route.request().postDataJSON()?.action === 'prepare'
                 ? { storePreparingUntil: scenario.storePreparedUntil }
@@ -961,6 +983,97 @@ test('a stored language survives a late regional format', { timeout: 30000 }, as
   const html = page.locator('html');
   assert.equal(await html.getAttribute('lang'), 'de');
   assert.equal(await html.getAttribute('data-admin-format-locale'), 'de');
+});
+
+const themeOff = (page: Page) => page.locator('[data-home-section="theme-off"]');
+const connectTheme = (page: Page) => page.locator('[data-home-section="setup"]').getByText('Connect your theme');
+
+test('Home warns when Insignia is off in the live theme after the first day, until it is on again', {
+  timeout: 30000,
+}, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'off',
+    product: 'published',
+    liveForHours: 25,
+    guideDismissed: true,
+  });
+  await page.getByRole('heading', { name: 'Customizable products unavailable to customers' }).waitFor();
+  await themeOff(page)
+    .getByText('Insignia is off in your live theme. Turn it on, then click Save in the theme editor.', { exact: true })
+    .waitFor();
+  const button = themeOff(page).locator('s-button');
+  assert.equal(await button.count(), 1);
+  assert.equal(await button.getAttribute('target'), '_top');
+  const href = new URL((await button.getAttribute('href')) ?? '');
+  assert.equal(href.pathname, '/admin/themes/current/editor');
+  assert.match(href.searchParams.get('activateAppId') ?? '', /^[a-f0-9]{32}\/cart-repair$/);
+  assert.equal(await connectTheme(page).count(), 0, 'the message replaces the loose line');
+
+  // Turned on and saved in the theme editor, then back in the app.
+  await page.evaluate((read) => {
+    const { shopify } = window as unknown as { shopify: { app: { extensions(): Promise<unknown> } } };
+    shopify.app.extensions = async () => read;
+    window.dispatchEvent(new Event('blur'));
+    window.dispatchEvent(new Event('focus'));
+  }, embedRead.active);
+  await themeOff(page).waitFor({ state: 'detached' });
+});
+
+test('on the first day Home keeps only the calm theme step, also with the guide closed', {
+  timeout: 30000,
+}, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'off',
+    product: 'published',
+    liveForHours: 1,
+    guideDismissed: true,
+  });
+  await connectTheme(page).waitFor();
+  await billingAnswered(page);
+  await page.waitForTimeout(300);
+  assert.equal(await themeOff(page).count(), 0);
+});
+
+test('without a plan Home shows only the plan message, also when Insignia is off in the theme', {
+  timeout: 30000,
+}, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'off',
+    product: 'published',
+    liveForHours: 25,
+    billing: billingView('inactive', false),
+  });
+  await page.getByText('Review your plan', { exact: true }).waitFor();
+  await page.waitForTimeout(300);
+  assert.equal(await themeOff(page).count(), 0);
+});
+
+for (const [name, scenario] of [
+  ['no product is live', { embed: 'off', product: 'draft' }],
+  ['the theme has the manual Customize block', { embed: 'manual-block', product: 'published', liveForHours: 25 }],
+  ['the manual block is not reported', { embed: 'available', product: 'published', liveForHours: 25 }],
+  ['the theme check is unreadable', { embed: 'unreadable', product: 'published', liveForHours: 25 }],
+  ['the theme check fails', { embed: 'rejected', product: 'published', liveForHours: 25 }],
+] as const)
+  test(`Home does not say that Insignia is off when ${name}`, { timeout: 30000 }, async (t) => {
+    const page = await openMerchantPage(t, '/admin/home', { ...scenario, guideDismissed: true });
+    await connectTheme(page).waitFor();
+    await billingAnswered(page);
+    await page.waitForTimeout(300);
+    assert.equal(await themeOff(page).count(), 0);
+  });
+
+test('axe: the message that Insignia is off fits a phone in German', { timeout: 60000 }, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'off',
+    product: 'published',
+    liveForHours: 25,
+    locale: 'de',
+    viewport: { width: 390, height: 844 },
+  });
+  await page.getByRole('heading', { name: 'Personalisierbare Produkte für die Kundschaft nicht verfügbar' }).waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await assertAccessible(page);
 });
 
 test('axe: the Home setup guide has no violations', { timeout: 60000 }, async (t) => {

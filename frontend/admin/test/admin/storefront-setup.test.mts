@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { storefrontLinks, themeSetupStatus } from '../../src/shared/storefront-setup.ts';
+import { insigniaOff, storefrontLinks, themeSetupStatus } from '../../src/shared/storefront-setup.ts';
 
 test('one active storefront embed qualifies automatic button placement without a per-template manual block', () => {
   const status = themeSetupStatus([
@@ -59,4 +59,25 @@ test('a missing or contradictory embed observation never claims activation', () 
     ],
   ])
     assert.equal(themeSetupStatus(value), 'unknown');
+});
+
+test('Insignia is off only when the embed and the manual block are both surely off', () => {
+  const placed = [{ target: 'template--1/main/block', themeId: 'gid://shopify/OnlineStoreTheme/123' }];
+  const embed = { handle: 'cart-repair', target: 'body', status: 'available', activations: [] };
+  const block = { handle: 'customize', target: 'section', status: 'available', activations: [] };
+  const off = (...activations: unknown[]) => insigniaOff([{ type: 'theme_app_extension', activations }]);
+  assert.equal(off(embed, block), true);
+  assert.equal(off(embed, { ...block, status: 'active', activations: placed }), false, 'the manual block is in use');
+  for (const unclear of [
+    [embed],
+    [embed, block, block],
+    [embed, { ...block, status: 'unavailable' }],
+    [embed, { ...block, activations: placed }],
+    [embed, { ...block, target: 'body' }],
+    [{ ...embed, status: 'unavailable' }, block],
+    [{ ...embed, status: 'active', activations: placed }, block],
+    [block],
+  ])
+    assert.equal(off(...unclear), false, JSON.stringify(unclear));
+  assert.equal(insigniaOff(undefined), false);
 });

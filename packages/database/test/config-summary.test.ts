@@ -5,6 +5,7 @@ import type { Database } from '../src/client/database.js';
 import { withTransaction } from '../src/client/database.js';
 import { CONFIG_DRAFT_STORAGE_VERSION, createConfigRepositoryInternal } from '../src/repositories/config.js';
 import {
+  firstPublishedAt,
   hasPublishedConfig,
   isConfigInEffect,
   listConfiguredProducts,
@@ -174,6 +175,29 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('database-only published-produ
       published: false,
       inEffect: false,
     });
+  });
+
+  test('the first time a product went live stays when it is published again, and starts over after a reinstall', async () => {
+    const shop = await createTestShop(database);
+    const other = await createTestShop(database);
+    const first = await draftConfig(shop);
+    const takenOff = await draftConfig(shop);
+    const foreign = await draftConfig(other);
+    await activate(other, foreign.configId, foreign.productId);
+    await activate(shop, takenOff.configId, takenOff.productId, { mode: 'optional', readiness: 'ready' });
+    expect(await firstPublishedAt(database, shop.shopId), 'customization that is off never counts').toBe(null);
+    await activate(shop, first.configId, first.productId);
+    const at = await firstPublishedAt(database, shop.shopId);
+    expect(Math.abs(Date.now() - Date.parse(at ?? ''))).toBeLessThan(60_000);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await activate(shop, first.configId, first.productId);
+    const second = await draftConfig(shop);
+    await activate(shop, second.configId, second.productId);
+    expect(await firstPublishedAt(database, shop.shopId)).toBe(at);
+    await withTransaction(database, async (tx) => {
+      await createTenantRepository(tx).startInstallation(tx, shop.shopId);
+    });
+    expect(await firstPublishedAt(database, shop.shopId)).toBe(null);
   });
 
   test('the published presentation is returned only while a newer draft differs from it', async () => {
