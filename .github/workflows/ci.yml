@@ -256,7 +256,14 @@ jobs:
       - name: Qualify restricted web journey grants with actual LOGINs
         run: WEB_RUNTIME_GRANTS_TEST_URL="$DATABASE_URL" CREDENTIAL_RECONNECT_TEST=1 corepack pnpm --filter @insignia/database exec vitest run test/web-runtime-grants.test.ts
       - name: 100k actual read-seam query plans
-        run: corepack pnpm test:database-query-plan
+        # A database of its own: with hundreds of small shops left by the tests above, PostgreSQL can take the
+        # wrong index for a foreign key check and read all 100,000 rows for each new one.
+        env:
+          DATABASE_URL: postgres://insignia_test:insignia_test@localhost:5432/insignia_query_plan?sslmode=disable
+        run: |
+          corepack pnpm exec dbmate create
+          corepack pnpm db:migrate
+          corepack pnpm test:database-query-plan
       - name: Rehearse disposable down and up
         # V2 data cannot be downgraded into v1. Rehearse schema rollback in a separate,
         # empty disposable database; qualification rows and historical JSONB stay intact.
