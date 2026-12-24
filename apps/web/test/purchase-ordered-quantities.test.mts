@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { AcceptedQuote, QuoteRequest } from '@insignia/application';
+import { PurchaseViewSchema } from '@insignia/contracts';
 import type { PurchaseRecord } from '@insignia/database';
 import {
   type CustomizationGroup,
@@ -267,6 +268,51 @@ async function view(bindings: Binding[], overrides: Partial<PurchaseRecord> = {}
   });
   return required(await services.get(actor, record.purchaseId));
 }
+
+test('only a page that asks gets the pixels of each current file, and a vector file has none', async () => {
+  const source = pricedBinding();
+  const record = purchaseRecord({ shopId: 'shop', bindings: [binding(source, wholeSet(source))] });
+  const manifests: Record<string, object> = {
+    '11111111-1111-4111-8111-111111111111': { mimeType: 'image/png', width: 180, height: 120 },
+    '22222222-2222-4222-8222-222222222222': { mimeType: 'image/svg+xml', width: 180, height: 120 },
+    // A record from before the size was kept.
+    '33333333-3333-4333-8333-333333333333': { mimeType: 'image/jpeg' },
+  };
+  const services = createPurchaseServices({
+    core: coreFixture({
+      purchases: {
+        get: async () => record,
+        getAuthorizedArtwork: async (_scope, { assetId }) =>
+          ({ expiresAt: new Date(later), manifest: manifests[assetId] }) as never,
+      },
+    }),
+    appOrigin: 'https://insignia.example',
+    authenticate: async () => actor,
+  });
+  const read = async (query: string) => {
+    const response = await handlePurchaseRequest(
+      new Request(`https://insignia.example/api/purchases/v1/${record.purchaseId}${query}`, {
+        headers: { Authorization: 'Bearer token' },
+      }),
+      services,
+      record.purchaseId,
+    );
+    assert.equal(response.status, 200);
+    const order = PurchaseViewSchema.parse(await response.json());
+    return order.groups.flatMap(({ placements }) => placements);
+  };
+  // Pages from before this refuse an answer with a field they don't know.
+  for (const query of ['', '?note=1'])
+    assert.ok(
+      (await read(query)).every((placement) => !('pixels' in placement)),
+      query,
+    );
+  for (const query of ['?pixels=1', '?note=1&pixels=1'])
+    assert.deepEqual(
+      Object.fromEntries((await read(query)).map(({ currentAssetId, pixels }) => [currentAssetId?.[0], pixels])),
+      { 1: { width: 180, height: 120 }, 2: undefined, 3: undefined },
+    );
+});
 /** What the merchant view showed before ordered lines became the source: every accepted design and vector. */
 function acceptedProjection(request: QuoteRequest) {
   return request.groups.map(({ group }, index) => ({

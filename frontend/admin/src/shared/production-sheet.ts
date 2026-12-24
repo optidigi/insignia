@@ -6,7 +6,7 @@ import {
   createAdminTranslator,
 } from '@insignia/ui-localization/admin';
 import { formatMoney } from '@insignia/ui-localization/money';
-import { centimetres, fitSize } from '@insignia/visualizer/fit';
+import { centimetres, fitSize, lowResolution } from '@insignia/visualizer/fit';
 import { formatOrderEditedDate } from './purchase-presentation.ts';
 import { amountRefunded, nothingToMake, refundsSettled } from './purchase-remaining.ts';
 
@@ -26,6 +26,23 @@ export function productionArtworkSize(
   if (!step?.physicalMm || !artworkRatio) return null;
   const size = centimetres(fitSize(step.physicalMm, artworkRatio), formatLocale);
   return size && t('exports:productionSheet.pdf.artworkSize', { size });
+}
+
+/** The pixels of an image that is clearly too small for its printed size, and those for a sharp print; else null. */
+export function lowResolutionPixels(
+  step: { physicalMm?: { width: number; height: number } } | undefined,
+  pixels: PurchaseGroup['placements'][number]['pixels'],
+  { t, formatLocale }: Pick<AdminLocaleSnapshot, 't' | 'formatLocale'>,
+): string | null {
+  const needed = lowResolution(pixels, step?.physicalMm);
+  if (!pixels || !needed) return null;
+  const number = new Intl.NumberFormat(formatLocale);
+  return t('orders:purchaseArtwork.placement.lowResolutionPixels', {
+    width: number.format(pixels.width),
+    height: number.format(pixels.height),
+    neededWidth: number.format(needed.width),
+    neededHeight: number.format(needed.height),
+  });
 }
 
 export type ProductionSheetErrorCode =
@@ -126,13 +143,20 @@ export function productionOrderName(purchase: Pick<PurchaseView, 'orderName' | '
   return reference.name;
 }
 
-/** Only a sheet asks for the order note. A server from before the note ignores `note=1`. */
+/** Only a sheet asks for the order note. A server from before the note or the pixels ignores that part. */
 export const productionSheetOrderPath = (purchaseId: string): string =>
-  `/api/purchases/v1/${encodeURIComponent(purchaseId)}?note=1`;
+  `/api/purchases/v1/${encodeURIComponent(purchaseId)}?note=1&pixels=1`;
 
 export function productionSheetIdentity({ orderNote: _note, ...purchase }: PurchaseView): string {
-  // Signed delivery URLs rotate on reads; their durable revision IDs live in geometry.
-  return JSON.stringify({ ...purchase, groups: purchase.groups.map(({ imageUrls: _urls, ...group }) => group) });
+  // Signed delivery URLs rotate on reads; their durable revision IDs live in geometry. The pixels belong to
+  // `currentAssetId`, and a server from before them leaves them out.
+  return JSON.stringify({
+    ...purchase,
+    groups: purchase.groups.map(({ imageUrls: _urls, ...group }) => ({
+      ...group,
+      placements: group.placements.map(({ pixels: _pixels, ...placement }) => placement),
+    })),
+  });
 }
 
 /** Whether a finished sheet is out of date. An order note that can't be read, now or before, never stops it. */

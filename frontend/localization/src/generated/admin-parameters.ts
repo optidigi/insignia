@@ -1992,6 +1992,13 @@ export const adminParameterContracts = {
   'orders:purchaseArtwork.placement.deleteSoon': { date: 'string' },
   'orders:purchaseArtwork.placement.download': {},
   'orders:purchaseArtwork.placement.fallback': { formattedNumber: 'string' },
+  'orders:purchaseArtwork.placement.lowResolution': {},
+  'orders:purchaseArtwork.placement.lowResolutionPixels': {
+    height: 'string',
+    neededHeight: 'string',
+    neededWidth: 'string',
+    width: 'string',
+  },
   'orders:purchaseArtwork.placement.originalArtwork': {},
   'orders:purchaseArtwork.placement.preview': {},
   'orders:purchaseArtwork.placement.previewAlt': { placementName: 'string' },

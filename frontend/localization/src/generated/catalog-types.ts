@@ -1961,6 +1961,13 @@ export interface AdminMessageTable {
   'orders:purchaseArtwork.placement.deleteSoon': { date: string };
   'orders:purchaseArtwork.placement.download': object;
   'orders:purchaseArtwork.placement.fallback': { formattedNumber: string };
+  'orders:purchaseArtwork.placement.lowResolution': object;
+  'orders:purchaseArtwork.placement.lowResolutionPixels': {
+    height: string;
+    neededHeight: string;
+    neededWidth: string;
+    width: string;
+  };
   'orders:purchaseArtwork.placement.originalArtwork': object;
   'orders:purchaseArtwork.placement.preview': object;
   'orders:purchaseArtwork.placement.previewAlt': { placementName: string };

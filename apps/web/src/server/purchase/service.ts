@@ -1,4 +1,4 @@
-import type { ArtworkStorage } from '@insignia/application';
+import type { ArtworkRecord, ArtworkStorage } from '@insignia/application';
 import {
   attachPurchaseArtwork,
   ORDER_EDITED,
@@ -48,6 +48,12 @@ function orderedGeometry(geometry: GeometryV1, variants: readonly { variantId: s
       })),
     })),
   };
+}
+/** A vector file's width and height are drawing units, not pixels. */
+function filePixels(manifest: ArtworkRecord['manifest'] | undefined) {
+  if (!manifest || !['image/png', 'image/jpeg'].includes(manifest.mimeType)) return {};
+  const { width, height } = manifest;
+  return [width, height].every((edge) => Number.isSafeInteger(edge) && edge > 0) ? { pixels: { width, height } } : {};
 }
 /** The labels of a design, and of its setup only the product: an order without a Shopify title shows that one. */
 function orderedPresentation({ version, labels, selectedSetup }: MerchantPresentation): MerchantPresentation {
@@ -108,7 +114,7 @@ export function createPurchaseServices(input: {
     actor: AdminActor,
     purchase: PurchaseRecord,
     summaries?: Record<string, OrderSummary>,
-    options?: { deferArtworkAuthorization?: true; note?: boolean },
+    options?: { deferArtworkAuthorization?: true; note?: boolean; pixels?: boolean },
   ): Promise<PurchaseView> {
     const lines = purchase.bindings.flatMap((b) => b.lines.map(({ lineIndex, ...line }) => line));
     const newest = purchase.observations[0];
@@ -236,6 +242,7 @@ export function createPurchaseServices(input: {
             currentAssetId: assetId,
             currentExpiresAt: asset?.expiresAt.toISOString() ?? latest?.expiresAt ?? null,
             expired: !!assetId && (!asset || asset.expiresAt <= now()),
+            ...(options?.pixels && filePixels(asset?.manifest)),
           });
         }
         groups.push({
@@ -503,8 +510,8 @@ export function createPurchaseServices(input: {
         })),
       });
     },
-    /** `note` adds the customer's order note, for a production sheet. */
-    async get(actor: AdminActor, id: string, options: { note?: boolean } = {}) {
+    /** `note` adds the customer's order note, for a production sheet; `pixels` the size of each current file. */
+    async get(actor: AdminActor, id: string, options: { note?: boolean; pixels?: boolean } = {}) {
       await currentAccess(actor);
       const purchase = await store.get(scope(actor), id);
       const result = purchase ? await view(actor, purchase, undefined, options) : null;

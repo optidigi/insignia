@@ -27,7 +27,9 @@ async function setHidden(page: Page, hidden: boolean) {
 }
 /** Comes back to the tab: the page then reads the order at once. */
 async function refreshPurchase(page: Page) {
-  const read = page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith(`/purchases/v1/${id}`));
+  const read = page.waitForResponse(
+    (r) => r.request().method() === 'GET' && r.url().endsWith(`/purchases/v1/${id}?pixels=1`),
+  );
   await setHidden(page, true);
   await setHidden(page, false);
   await (await read).finished();
@@ -71,7 +73,7 @@ test('merchant sees exact historical economics and erased detail never offers ne
   current.orderName = '#1001';
   required(current.lines[0]).title = 'Purchased cotton shirt';
   required(current.lines[0]).variantTitle = 'Blue / Large';
-  await page.route(`**/api/purchases/v1/${id}`, (r) => {
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => {
     assert.equal(r.request().headers().authorization, 'Bearer synthetic-purchase-actor');
     return r.fulfill({ json: current });
   });
@@ -181,7 +183,7 @@ test('merchant attaches verified upload, an order locked before stays locked, an
   const expiresAt = new Date(Date.now() + 7 * 86400000).toISOString();
   let denied = false;
   let attachment: unknown;
-  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => r.fulfill({ json: current }));
   await page.route('**/api/artwork', (r) =>
     r.fulfill({ json: { assetId: asset, expiresAt, upload: { url: 'https://private.example/q', headers: {} } } }),
   );
@@ -216,7 +218,7 @@ test('merchant attaches verified upload, an order locked before stays locked, an
           : {},
     }),
   );
-  await page.route(`**/api/purchases/v1/${id}/artwork`, (r) => {
+  await page.route(`**/api/purchases/v1/${id}/artwork{,?*}`, (r) => {
     attachment = r.request().postDataJSON();
     current = {
       ...current,
@@ -320,8 +322,8 @@ async function openUploader(t: TestContext) {
   };
   // Leases are stamped on the page's clock, which `advance` moves ahead of this process.
   const after = (ms: number) => new Date(Date.now() + skipped + ms).toISOString();
-  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: storage.order }));
-  await page.route(`**/api/purchases/v1/${id}/artwork`, (r) => {
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => r.fulfill({ json: storage.order }));
+  await page.route(`**/api/purchases/v1/${id}/artwork{,?*}`, (r) => {
     storage.attachment = r.request().postDataJSON();
     if (storage.attached) return r.fulfill(storage.attached);
     const order = view();
@@ -427,6 +429,82 @@ test('a refused artwork tells the merchant which limit it broke, and the next fi
   assert.equal(await attachable(), true);
 });
 
+/** One print of 10 by 10 cm on a photo that was measured, with an image of so many pixels wide and high. */
+function measuredOrder(edge: number | undefined, change: { assetId?: string; unmeasured?: boolean } = {}) {
+  const order = view('READY');
+  const group = required(order.groups[0]);
+  group.placements[0] = {
+    ...required(group.placements[0]),
+    currentAssetId: change.assetId ?? '0829a06c-e8c5-40aa-9167-4fb47e443231',
+    currentExpiresAt: new Date(Date.now() + 40 * 86400000).toISOString(),
+    ...(edge && { pixels: { width: edge, height: edge } }),
+  };
+  group.payloadExpiresAt = new Date(Date.now() + 40 * 86400000).toISOString();
+  group.geometry = readGeometry({
+    version: 'm5-geometry-v1',
+    views: [
+      {
+        id: 'front',
+        image: { revisionId: 'photo', width: 100, height: 100 },
+        variantImages: [],
+        placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.3, height: 0.3 } }],
+      },
+    ],
+    steps: [
+      {
+        id: 'small',
+        widthFraction: 1,
+        heightFraction: 1,
+        ...(!change.unmeasured && { physicalMm: { width: 100, height: 100 } }),
+      },
+    ],
+  });
+  return order;
+}
+
+test('an image that is too small for its printed size is labelled on the order page, until it is replaced', {
+  timeout: 30000,
+}, async (t) => {
+  const { page, storage, attach, choose, image } = await openUploader(t);
+  const row = page.getByRole('region', { name: 'Artwork Chest', exact: true });
+  const label = row.getByText('Low resolution', { exact: true });
+  const shows = async (order: PurchaseView, text: string | null) => {
+    storage.order = order;
+    await page.reload();
+    await row.getByText('Attached', { exact: true }).waitFor();
+    assert.equal(await label.count(), text ? 1 : 0);
+    if (text) await row.getByText(text, { exact: true }).waitFor();
+  };
+  await shows(measuredOrder(284), null);
+  await shows(measuredOrder(40, { unmeasured: true }), null);
+  // A server from before the pixels, and a vector file.
+  await shows(measuredOrder(undefined), null);
+  // The next read reaches a server with them: the label comes without a reload.
+  storage.order = measuredOrder(283);
+  await refreshPurchase(page);
+  await label.waitFor();
+  await shows(measuredOrder(283), '283 × 283 px. For a sharp print: at least 394 × 394 px.');
+  await row.getByRole('button', { name: 'Download file', exact: true }).waitFor();
+
+  // Another small image shows its own size, a large one ends the label; the page asks for the pixels each time.
+  for (const [edge, assetId] of [
+    [180, 'a829a06c-e8c5-40aa-9167-4fb47e443231'],
+    [1000, 'b829a06c-e8c5-40aa-9167-4fb47e443231'],
+  ] as const) {
+    storage.attached = { status: 200, json: { ...measuredOrder(edge, { assetId }), artworkVersion: edge } };
+    await row.getByRole('button', { name: 'Replace artwork', exact: true }).click();
+    await choose('logo.svg');
+    await image.waitFor();
+    const sent = page.waitForRequest((request) => request.url().endsWith(`/purchases/v1/${id}/artwork?pixels=1`));
+    await row.locator('.purchase-artwork-replacement-actions s-button[variant="primary"]').click();
+    await sent;
+    await image.waitFor({ state: 'detached' });
+    if (edge === 180) await row.getByText('180 × 180 px. For a sharp print: at least 394 × 394 px.').waitFor();
+    else await label.waitFor({ state: 'detached' });
+  }
+  assert.equal(await attach.count(), 0);
+});
+
 test('a preview outage after upload keeps the completed upload for retry and does not offer it for attachment', {
   timeout: 30000,
 }, async (t) => {
@@ -525,7 +603,7 @@ test('erased selected artwork permits explicit replacement only while bound desi
     currentExpiresAt: null,
     expired: true,
   };
-  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => r.fulfill({ json: current }));
   await page.goto(`${base}/admin/orders/${id}`);
   await page
     .getByText('Current artwork is unavailable. Upload a replacement before customization details expire.', {
@@ -584,7 +662,7 @@ test('retention readback clears a displayed selected preview even when artwork v
     currentAssetId: asset,
     currentExpiresAt: deadline,
   };
-  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => r.fulfill({ json: current }));
   await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/preview?place=*`, (r) =>
     r.fulfill({
       json: { url: 'https://private.example/old.png', expiresAt: new Date(Date.now() + 60000).toISOString() },
@@ -687,7 +765,7 @@ test('a private preview is fetched without cookies or referrer, revoked on close
     assert.ok(document.includes(pagePolicy));
     await route.fulfill({ response, headers, body: document.replace(pagePolicy, '<meta name="unused"') });
   });
-  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => r.fulfill({ json: current }));
   await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/preview?place=*`, (r) =>
     r.fulfill({
       json: { url: `https://private.example/${file}`, expiresAt: new Date(Date.now() + 60000).toISOString() },
@@ -785,7 +863,7 @@ test('Shopify refund records describe requested facts without claiming settled p
       },
     ],
   };
-  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => r.fulfill({ json: current }));
   await page.goto(`${base}/admin/orders/${id}`);
   await page.getByRole('heading', { name: 'Refund records', exact: true }).waitFor();
   await page.getByText('Test', { exact: true }).waitFor();
@@ -817,7 +895,7 @@ test('a single-variant (Default Title) line shows no variant label; only a faile
   // Shopify reports no variant title for a product's only "Default Title" variant.
   let current: PurchaseView = view();
   required(current.lines[0]).variantTitle = null;
-  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => r.fulfill({ json: current }));
   await page.goto(`${base}/admin/orders/${id}`);
   await page.getByRole('region', { name: 'Purchased shirt customization', exact: true }).waitFor();
   await page.getByText('× 2', { exact: true }).waitFor();
@@ -836,7 +914,7 @@ test('only an order paid in another currency shows how each surcharge was conver
 }, async (t) => {
   const { page, base } = await fixture(t);
   let order = view();
-  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: order }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => route.fulfill({ json: order }));
   await page.goto(`${base}/admin/orders/${id}`);
   const items = page.locator('.purchase-items');
   await items.getByText('Purchased shirt').waitFor();
@@ -895,7 +973,7 @@ test('the production sheet names a product without variants and keeps several va
   // Shopify gives a product without variants no variant title.
   current.lines.push({ ...line, orderLineId: 'line4', productId: '222', title: 'Plain mug', variantTitle: null });
   current.groups.push({ ...group, index: 1, productId: '222', variants: [{ variantId: '11', quantity: 2 }] });
-  await page.route(`**/api/purchases/v1/${id}{,?note=1}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => route.fulfill({ json: current }));
   await page.route('https://private.example/**', (route) =>
     route.fulfill({
       contentType: 'image/png',
@@ -933,7 +1011,7 @@ test('an unpaid order’s notice leaves the production sheet’s facts in view',
   const current = view();
   current.firstPaidAt = null;
   current.financialStatus = 'PENDING';
-  await page.route(`**/api/purchases/v1/${id}{,?note=1}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => route.fulfill({ json: current }));
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`${base}/admin/orders/${id}`);
   // The same badge at the top and at the payment: Shopify's.
@@ -1017,7 +1095,7 @@ test('refunded items are marked and left out of what is still to make, on the or
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGO4IycHAALyARlzRAvLAAAAAElFTkSuQmCC',
     'base64',
   );
-  await page.route(`**/api/purchases/v1/${id}{,?note=1}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => route.fulfill({ json: current }));
   await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/preview?sheet=1&place=*`, (route) =>
     route.fulfill({ json: { url: 'https://private.example/logo.png', expiresAt, aspectRatio: 2 } }),
   );
@@ -1226,7 +1304,7 @@ async function openExports(t: TestContext, count: number) {
   );
   for (const order of orders) {
     const path = `**/api/purchases/v1/${order.purchaseId}`;
-    await page.route(`${path}{,?note=1}`, (r) => {
+    await page.route(`${path}{,?*}`, (r) => {
       if (storage.denied) return r.fulfill({ status: 403, json: { error: 'DENIED' } });
       // Every read signs new photo links.
       const photos = (productId: string) => ({
@@ -1406,7 +1484,7 @@ test('an open page downloads no logo that the shopper changed: it shows the new 
   };
   let current = withLogo(first, 1);
   const downloads: string[] = [];
-  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => r.fulfill({ json: current }));
   await page.route(`**/api/purchases/v1/${id}/artwork/*/download?name=*`, (r) => {
     const url = new URL(r.request().url());
     const asset = required(url.pathname.split('/').at(-2));
@@ -1427,7 +1505,9 @@ test('an open page downloads no logo that the shopper changed: it shows the new 
     .getByRole('button', { name: 'Download file', exact: true });
   await button.waitFor();
   current = withLogo(second, 2);
-  const read = page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith(`/purchases/v1/${id}`));
+  const read = page.waitForResponse(
+    (r) => r.request().method() === 'GET' && r.url().endsWith(`/purchases/v1/${id}?pixels=1`),
+  );
   await button.click();
   await (await read).finished();
   await settle(page);
@@ -1549,6 +1629,8 @@ test('the sheets of 20 made-up orders keep every name and count, with nothing of
     'أزرق داكن',
     'W'.repeat(70),
   ];
+  const places = ['Chest', 'Linker Ärmel außen, zwei Fingerbreit über dem Bündchen und neben der Naht'];
+  let tooSmall = 0;
   const sides = ['Front', 'Seitenansicht links mit Blick auf die innere Brusttasche oben'];
   const titles = ['Mug', 'Emaillierte Campingtasse mit Edelstahlrand, Deckel und Geschenkverpackung für die Familie'];
   // Without spaces, because a long text is wrapped; # ends a count.
@@ -1593,6 +1675,8 @@ test('the sheets of 20 made-up orders keep every name and count, with nothing of
       const areas = views.flatMap((view) => view.placements);
       const names = views.map((view) => [view.id, one(sides)] as const);
       expected.texts.push(...names.map(([, name]) => plain(name)));
+      const named = Object.fromEntries(areas.map(({ id }) => [id, one(places)]));
+      expected.texts.push(...Object.values(named).map((name) => plain(name)));
       const total = variants.reduce((sum, { quantity, refundedQuantity = 0 }) => sum + quantity - refundedQuantity, 0);
       expected.texts.push(plain(title), plain('Total', total.toLocaleString('en'), '#'));
       return {
@@ -1600,7 +1684,13 @@ test('the sheets of 20 made-up orders keep every name and count, with nothing of
         index,
         productId,
         variants,
-        placements: areas.map(({ id }) => ({ ...placement, id, stepId: one(['small', 'unmeasured']) })),
+        placements: areas.map(({ id }) => {
+          const stepId = one(['small', 'unmeasured']);
+          // At 8.55 cm wide, 243 pixels are 72 per inch.
+          const edge = one([40, 242, 243]);
+          if (stepId === 'small' && edge < 243 && total) tooSmall++;
+          return { ...placement, id, stepId, pixels: { width: edge, height: edge } };
+        }),
         geometry: readGeometry({
           version: 'm5-geometry-v1',
           views,
@@ -1611,7 +1701,7 @@ test('the sheets of 20 made-up orders keep every name and count, with nothing of
         }),
         presentation: {
           version: 'm5-presentation-v1' as const,
-          labels: { placements: {}, methods: {}, steps: {}, views: Object.fromEntries(names) },
+          labels: { placements: named, methods: {}, steps: {}, views: Object.fromEntries(names) },
         },
       };
     });
@@ -1648,6 +1738,9 @@ test('the sheets of 20 made-up orders keep every name and count, with nothing of
   assert.deepEqual(wrong.slice(0, 5), []);
   assert.equal(pages.length, await held(), 'every page that was drawn is in the sheet');
   assert.deepEqual(counts.sort(), expected.counts.sort());
+  assert.ok(tooSmall > 20);
+  assert.equal(all.filter(({ text }) => text === 'Low resolution').length, tooSmall);
+  assert.equal(text.split('px.Forasharpprint:atleast337×337px.').length - 1, tooSmall);
   // Each count beside its own variant, each total beside its own product, and every side by its name.
   assert.deepEqual(
     expected.texts.filter((expected) => !text.includes(expected)),
@@ -1681,7 +1774,7 @@ test('a fully refunded design without artwork asks for none, and a folded produc
     { ...group, index: 0, variants: required(refunded), placements: missing },
     { ...group, index: 1, variants: required(left), placements: missing },
   ];
-  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => route.fulfill({ json: current }));
   await page.goto(`${base}/admin/orders/${id}`);
   await page.getByText('4 variants · 4 items (4 refunded or removed)').first().waitFor();
   assert.equal(await page.locator('.purchase-placement').count(), 2 * missing.length);
@@ -1710,7 +1803,7 @@ test('a fully refunded design without artwork asks for none, and a folded produc
 function countReads(page: Page) {
   let reads = 0;
   page.on('request', (request) => {
-    if (request.method() === 'GET' && request.url().endsWith(`/purchases/v1/${id}`)) reads++;
+    if (request.method() === 'GET' && request.url().endsWith(`/purchases/v1/${id}?pixels=1`)) reads++;
   });
   return () => reads;
 }
@@ -1775,7 +1868,7 @@ test('names stay when Shopify is busy; one lost read is silent, three offer Try 
   await page.clock.install();
   let current: PurchaseView = { ...view(), orderName: '#1001', timeZone: 'Europe/Amsterdam' };
   let status = 200;
-  await page.route(`**/api/purchases/v1/${id}`, (r) =>
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) =>
     status === 200 ? r.fulfill({ json: current }) : r.fulfill({ status, json: { error: 'NO' } }),
   );
   const reads = countReads(page);
@@ -1851,7 +1944,7 @@ test('names stay when Shopify is busy; one lost read is silent, three offer Try 
 test('an order that no longer exists leaves the page', { timeout: 20000 }, async (t) => {
   const { page, base } = await fixture(t);
   let found = true;
-  await page.route(`**/api/purchases/v1/${id}`, (r) =>
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) =>
     found ? r.fulfill({ json: view() }) : r.fulfill({ status: 404, json: { error: 'NOT_FOUND' } }),
   );
   await page.goto(`${base}/admin/orders/${id}`);
@@ -1883,13 +1976,14 @@ test('a slow read never replaces a newer order, and stops when the tab is hidden
     })),
   };
   const slow = Promise.withResolvers<void>();
-  await page.route(`**/api/purchases/v1/${id}`, async (r) => {
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, async (r) => {
     await slow.promise;
     // A stopped request cannot be answered.
     await r.fulfill({ json: old }).catch(() => {});
   });
-  const asked = () => page.waitForRequest((r) => r.method() === 'GET' && r.url().endsWith(`/purchases/v1/${id}`));
-  const stopped = () => page.waitForEvent('requestfailed', (r) => r.url().endsWith(`/purchases/v1/${id}`));
+  const asked = () =>
+    page.waitForRequest((r) => r.method() === 'GET' && r.url().endsWith(`/purchases/v1/${id}?pixels=1`));
+  const stopped = () => page.waitForEvent('requestfailed', (r) => r.url().endsWith(`/purchases/v1/${id}?pixels=1`));
   let request = asked();
   await setHidden(page, false);
   await request;
@@ -1977,7 +2071,9 @@ test('a logo that the customer sent meanwhile is never overwritten unseen', { ti
   storage.order = { ...order, artworkVersion: 1, artworkState: 'READY' };
   storage.attached = { status: 409, json: { error: 'CONFLICT' } };
   const primary = page.locator('.purchase-artwork-replacement-actions s-button[variant="primary"]');
-  const read = page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith(`/purchases/v1/${id}`));
+  const read = page.waitForResponse(
+    (r) => r.request().method() === 'GET' && r.url().endsWith(`/purchases/v1/${id}?pixels=1`),
+  );
   await primary.click();
   await page.getByText('Artwork changed. Reload the order page before continuing.', { exact: true }).first().waitFor();
   // The page reads the order by itself, and still sends the version that the merchant saw.
@@ -2129,7 +2225,7 @@ test('historical canvas composes the purchased original PNG at its frozen placem
   const { page, base } = await fixture(t);
   const { original, current, group } = historicalView();
   const seen: (string | undefined)[] = [];
-  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => route.fulfill({ json: current }));
   await page.route(`**/api/purchases/v1/${id}/artwork/*/preview?history=1`, (route) => {
     assert.equal(route.request().method(), 'GET');
     assert.equal(route.request().headers().authorization, 'Bearer synthetic-purchase-actor');
@@ -2252,7 +2348,7 @@ test('historical preview never fetches or paints an original when its retained p
     if (/https:\/\/private\.example\/(?:expired|late)-original\.png$/.test(request.url()))
       imageRequests.push(request.url());
   });
-  await page.route(`**/api/purchases/v1/${id}`, async (route) => {
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, async (route) => {
     group.payloadExpiresAt = new Date(await page.evaluate(() => Date.now() + 4000)).toISOString();
     return route.fulfill({ json: current });
   });
@@ -2297,7 +2393,7 @@ test('missing historical originals remain explicit and permission loss clears al
   const { original, current } = historicalView();
   let denied = false;
   const seen: (string | undefined)[] = [];
-  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => route.fulfill({ json: current }));
   await page.route(`**/api/purchases/v1/${id}/artwork/*/preview?history=1`, (route) => {
     seen.push(route.request().url().split('/').at(-2));
     return route.fulfill({ status: denied ? 403 : 404, json: { error: 'ARTWORK_UNAVAILABLE' } });
@@ -2356,7 +2452,7 @@ test('a late historical PNG lookup cannot restore a design after a same-version 
     if (/https:\/\/private\.example\/(?:expired|late)-original\.png$/.test(request.url()))
       imageRequests.push(request.url());
   });
-  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => route.fulfill({ json: current }));
   await page.route(`**/api/purchases/v1/${id}/artwork/${original}/preview?history=1`, async (route) => {
     required(requested)();
     await pending;
@@ -2392,7 +2488,7 @@ test('displayed historical artwork clears at its real preview expiry and refresh
   const { page, base } = await fixture(t);
   const { original, current } = historicalView();
   let lookups = 0;
-  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => route.fulfill({ json: current }));
   await page.route(`**/api/purchases/v1/${id}/artwork/${original}/preview?history=1`, (route) => {
     lookups++;
     return route.fulfill({
@@ -2718,7 +2814,7 @@ test('order detail titles the page with the order name under an Orders breadcrum
   named.orderName = '#1003';
   let release: () => void = () => {};
   const gate = new Promise<void>((resolve) => (release = resolve));
-  await page.route(`**/api/purchases/v1/${id}`, async (r) => {
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, async (r) => {
     await gate;
     return r.fulfill({ json: named });
   });
@@ -2740,7 +2836,7 @@ test('order detail without a Shopify order name falls back to the order referenc
   timeout: 20000,
 }, async (t) => {
   const { page, base } = await fixture(t);
-  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: view() }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => r.fulfill({ json: view() }));
   await page.goto(`${base}/admin/orders/${id}`);
   await page.getByText('Payment information', { exact: true }).waitFor();
   assert.equal(await page.locator('s-page').getAttribute('heading'), 'Order 1');
@@ -2769,7 +2865,7 @@ test('Download ZIP closes the artwork dialog and confirms the download; a failur
     Object.assign(window, { toasts });
     Object.assign(window.shopify, { toast: { show: (message: string) => toasts.push(message) } });
   });
-  await page.route(`**/api/purchases/v1/${id}`, (r) =>
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) =>
     unavailable ? r.fulfill({ status: 503, json: { error: 'Unavailable' } }) : r.fulfill({ json: current }),
   );
   await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/download?metadata=1&place=*`, (r) =>
@@ -2831,7 +2927,7 @@ test('Orders, Home and the artwork download say what is known of an order that w
     exceptions: ['CHECKOUT_ENFORCEMENT_UNVERIFIED'],
   };
   let current = view();
-  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => route.fulfill({ json: current }));
   await page.route('**/api/purchases/v1?*', (route) =>
     route.fulfill({ json: { version: 'm8-purchase-list-v1', items: [unmatched], nextCursor: null, timeZone: 'UTC' } }),
   );
@@ -2920,7 +3016,7 @@ test('an order that the next read can still match says that it is being checked,
     beingMatched: true,
   };
   let current = view();
-  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => route.fulfill({ json: current }));
   await page.route('**/api/purchases/v1?*', (route) =>
     route.fulfill({ json: { version: 'm8-purchase-list-v1', items: [checking], nextCursor: null, timeZone: 'UTC' } }),
   );
@@ -3120,7 +3216,7 @@ test('an order offers staff only what their rights allow: view it, or add artwor
     staff: { canUploadArtwork: true, canShareCustomerArtwork: true },
   };
   let person: keyof typeof rights = 'viewer';
-  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: { ...view(), ...rights[person] } }));
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => r.fulfill({ json: { ...view(), ...rights[person] } }));
   const offered = async () => {
     await page.goto(`${base}/admin/orders/${id}`);
     await page.getByRole('region', { name: 'Artwork Chest', exact: true }).waitFor();
