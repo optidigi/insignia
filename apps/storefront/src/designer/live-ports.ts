@@ -955,14 +955,17 @@ export function createLiveDesignerPorts(input: {
     discardDrafts,
     prepareRemoval,
     confirmRemoval,
-    /** The observed design one signed line belongs to: the server names it for that line alone. */
+    /**
+     * The observed design one signed line belongs to: the server names it for that line alone. `null` when the line is
+     * no longer in the cart.
+     */
     async designOf(
       line: string,
       { cart: { customized }, groups }: Awaited<ReturnType<typeof observe>>,
       signal?: AbortSignal,
     ) {
       const lines = customized.filter(({ properties }) => properties[LINE] === line);
-      if (!lines.length) return;
+      if (!lines.length) return null;
       if (groups.length === 1) return groups[0];
       const [own] = (await api.private<{ groups: DesiredGroup[] }>('cart-state', { lines }, signal)).groups;
       const key = own && desiredGroupKey(own, false, false);

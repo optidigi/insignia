@@ -61,6 +61,9 @@ const [frontTee, backTee, mug]: [Item, Item, Item] = [
 const EDIT = 'insignia-cart-edit button';
 const button = (page: Page) => page.getByRole('button', { name: /^(Edit|Review) customized items$/ });
 
+/** Shopify's own key of a cart line: its variant and a checksum. */
+const lineKey = ({ variant = 222, line }: Item, index: number) =>
+  `${variant}:${String(line ?? index).padStart(32, 'a')}`;
 /** A shop with a cart; the test draws the theme's rows (`draw`), and changes the cart (`change`). */
 async function shop(t: TestContext, options: { items: Item[]; path?: string; phone?: boolean; expired?: boolean }) {
   const server = await createStorefrontTestServer({
@@ -88,7 +91,7 @@ async function shop(t: TestContext, options: { items: Item[]; path?: string; pho
   );
   const cartLines = () =>
     items.map((item, index) => ({
-      key: `line-${index}`,
+      key: lineKey(item, index),
       product_id: item.variant === 900 ? 9 : 111,
       variant_id: item.variant ?? 222,
       quantity: item.quantity ?? 1,
@@ -177,6 +180,10 @@ async function shop(t: TestContext, options: { items: Item[]; path?: string; pho
         },
         { selector, html: rows(shown) },
       ),
+    /** The cart changes in another tab: this page hears nothing. */
+    elsewhere: (next: Item[]) => {
+      items = next;
+    },
     change: async (next: Item[]) => {
       items = next;
       await page.evaluate(() => fetch('/cart/change.js', { method: 'POST', body: '{}' }).then((r) => r.text()));
@@ -387,6 +394,101 @@ test('one customization in five sizes has five links that open the same one', as
     assert.equal(await designer(page).getByText('Designs in your cart').count(), 0, 'there is one design');
     await closeDesigner(page);
   }
+});
+
+for (const [change, next] of [
+  ['priced again', [{ ...frontTee, line: 4 }, { ...backTee, line: 5 }, mug]],
+  ['without that item', [frontTee, mug]],
+  ['emptied', []],
+] as [string, Item[]][])
+  test(`a link never opens another design: a cart ${change} in another tab loads the page again`, async (t) => {
+    for (const openedBefore of [false, true]) {
+      const items = [frontTee, backTee, mug];
+      const cart = await shop(t, { items });
+      const { page } = cart;
+      await cart.start(cartPage(items));
+      const link = page.locator(EDIT).nth(1);
+      if (openedBefore) {
+        await link.click();
+        assert.equal(await openDesign(page), 'back');
+        await closeDesigner(page);
+      }
+      await link.waitFor();
+      cart.elsewhere(next);
+      const outcome = Promise.race([
+        page.waitForEvent('load', { timeout: 20_000 }).then(() => 'loaded again'),
+        designer(page)
+          .locator('.app')
+          .waitFor({ timeout: 20_000 })
+          .then(() => 'a Designer'),
+      ]);
+      await link.click();
+      assert.equal(await outcome, 'loaded again', openedBefore ? 'opened before' : 'first opening');
+      assert.equal(new URL(page.url()).pathname, '/cart');
+    }
+  });
+
+/** Rows that name their cart line, as Dawn (`key`), Horizon (`number`) and themes with a plain remove link do. */
+const namedRows = (shown: { item: Item; at: number; says?: number }[], evidence: 'key' | 'number' | 'link' | 'none') =>
+  `<table>${shown
+    .map(({ item, at, says = at }) => {
+      const { title, variant = 222 } = item;
+      const proof = {
+        key: `<input name="updates[]" data-quantity-line-key="${lineKey(item, says)}" data-index="${says + 1}">`,
+        number: `<input name="updates[]" data-cart-line="${says + 1}">`,
+        link: `<a href="/cart/change?line=${says + 1}&amp;quantity=0">Remove</a>`,
+        none: '',
+      }[evidence];
+      return `<tr><td><a href="/products/x?variant=${variant}">${title}</a></td><td>${proof}</td></tr>`;
+    })
+    .join('')}</table>`;
+
+test("a row's own line decides its link, and a row that contradicts the cart leaves the one button", async (t) => {
+  const items = [frontTee, backTee, mug];
+  const all = items.map((item, at) => ({ item, at }));
+  const cart = await shop(t, { items });
+  const { page } = cart;
+  await cart.start(
+    '<cart-items id="lines"></cart-items><div class="cart__ctas"><button name="checkout">Check out</button></div>',
+  );
+  const draw = (html: string) =>
+    page.evaluate((html) => {
+      const list = document.querySelector('#lines');
+      if (list) list.innerHTML = html;
+    }, html);
+  const shown = async () => ({ links: await page.locator(EDIT).count(), buttons: await button(page).count() });
+  for (const evidence of ['key', 'number', 'link'] as const) {
+    await draw(namedRows([...all].reverse(), evidence));
+    await eventually(shown, { links: 2, buttons: 0 }, `${evidence}: listed in reverse`);
+    await page.locator(EDIT).nth(0).click();
+    assert.equal(await openDesign(page), 'back', `${evidence}: listed in reverse`);
+    await closeDesigner(page);
+    // The row for the front design is left out: the back one has its link, the other the button.
+    await draw(namedRows(all.slice(1), evidence));
+    await eventually(shown, { links: 1, buttons: 1 }, `${evidence}: a row left out`);
+    await page.locator(EDIT).click();
+    assert.equal(await openDesign(page), 'back', `${evidence}: a row left out`);
+    await closeDesigner(page);
+    // One row names a line that isn't in the cart, or is another variant's.
+    for (const says of [7, 2]) {
+      await draw(
+        namedRows(
+          [
+            { item: frontTee, at: 0 },
+            { item: backTee, at: 1, says },
+            { item: mug, at: 2 },
+          ],
+          evidence,
+        ),
+      );
+      await eventually(shown, { links: 0, buttons: 1 }, `${evidence}: contradicts the cart`);
+    }
+  }
+  // Without a line of their own, rows in another order than the cart are not certain.
+  await draw(namedRows([...all].reverse(), 'none'));
+  await eventually(shown, { links: 0, buttons: 1 }, 'reverse without evidence');
+  await draw(namedRows(all, 'none'));
+  await eventually(shown, { links: 2, buttons: 0 });
 });
 
 /** How the themes hold the keyboard focus in their slide-out cart, after their own code (Dawn 15, Horizon). */

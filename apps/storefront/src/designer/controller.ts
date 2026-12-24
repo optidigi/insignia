@@ -401,7 +401,9 @@ export async function mountLiveDesigner(input: {
         ? {
             // The theme may have changed the cart without a reload since the Designer was last shown (#397).
             async reopen(signal: AbortSignal) {
-              await followCart(await live.observe(signal));
+              const observed = await live.observe(signal);
+              if (input.line) await lineGroup(input.line, live, observed, signal);
+              await followCart(observed);
             },
           }
         : {}),
@@ -453,14 +455,30 @@ export async function mountLiveDesigner(input: {
       else pending.destroy();
     }
   }
+  /**
+   * The design of the cart line the buyer chose, never another one. The cart can have changed in another tab: the page
+   * then loads again, so its rows and their links are the cart's own.
+   */
+  async function lineGroup(
+    line: string,
+    live: DesignerRecord['live'],
+    observed: Awaited<ReturnType<DesignerRecord['live']['observe']>>,
+    signal?: AbortSignal,
+  ) {
+    const group = await live.designOf(line, observed, signal);
+    if (group !== null) return group;
+    signal?.throwIfAborted();
+    if (current()) location.reload();
+    return new Promise<never>(() => {});
+  }
   /** The design the buyer asked for. */
   async function ownedGroup(probe: DesignerRecord['live'], signal?: AbortSignal) {
     const observed = await probe.observe(signal);
-    const chosen = input.line ? await probe.designOf(input.line, observed, signal) : undefined;
-    if (chosen) lineDesign = desiredGroupKey(chosen, false, false);
-    const group =
-      chosen ?? observed.groups.find((group) => group.productId === input.source.productId) ?? observed.groups[0];
+    const group = input.line
+      ? await lineGroup(input.line, probe, observed, signal)
+      : (observed.groups.find((group) => group.productId === input.source.productId) ?? observed.groups[0]);
     if (!group) throw new Error('Customized cart group unavailable');
+    if (input.line) lineDesign = desiredGroupKey(group, false, false);
     return group;
   }
   async function showOwned(signal = lifetime.signal) {

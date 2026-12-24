@@ -106,13 +106,43 @@ export function createCartRows(input: {
   }
 
   /**
-   * Only cart order and variant are used: within one cart container the titled links to a variant map to that variant's
-   * cart lines in order. When the theme shows a different number of rows, a variant is marked only if all its lines are
-   * customized. A line says where its design is (`Customized: Front`) only when the row is certainly that line's: a
-   * wrong position is worse than none. So a row drawn while the cart is read again (`current` is false) stays
-   * `Customized`, and with a different number of rows unless every line says the same. More rows than lines can include
-   * one just removed. The link needs the same certainty. While the cart is read again a row the theme left alone keeps
-   * its link, and a new row keeps the link's space free.
+   * The cart line a theme's row names itself, by the line's key (Dawn, Horizon) or its number in the cart (`line=` in a
+   * remove link, the quantity field). `null` when that isn't one line of the row's variant, `undefined` when the row
+   * names none.
+   */
+  function namedLine(title: Element, variant: string, titles: Element[], items: CartJsLine[]) {
+    for (let row = title.parentElement; row && !row.matches(input.containers); row = row.parentElement) {
+      const own = row;
+      if (titles.some((other) => other !== title && own.contains(other))) return;
+      const html = own.outerHTML;
+      const keys = [...html.matchAll(/\b(\d+)(?::|%3A)([0-9a-f]{32})\b/gi)].filter(([, id]) => id === variant);
+      const numbers = [
+        ...[...html.matchAll(/[?&;]line=(\d+)/g)].map(([, number]) => number),
+        ...[...own.querySelectorAll<HTMLElement>('[data-cart-line], [name="updates[]"][data-index]')].map(
+          ({ dataset }) => dataset.cartLine ?? dataset.index,
+        ),
+      ];
+      const found = [
+        ...keys.map(([, id, sum]) => items.find(({ key }) => key === `${id}:${sum}`)),
+        ...numbers.map((number) => items[Number(number) - 1]),
+      ];
+      if (!found.length) continue;
+      const [line] = found;
+      return line && String(line.variant_id) === variant && found.every((other) => other === line) ? line : null;
+    }
+    return;
+  }
+
+  /**
+   * A row that names its cart line (`namedLine`) is that line's. When one contradicts the cart, no row of its
+   * container is certain. Other rows go by cart order and variant: within one cart container the titled links to a
+   * variant map to that variant's cart lines in order, unless the container lists its variants in another order. When
+   * the theme shows a different number of rows, a variant is marked only if all its lines are customized. A line says
+   * where its design is (`Customized: Front`) only when the row is certainly that line's: a wrong position is worse
+   * than none. So a row drawn while the cart is read again (`current` is false) stays `Customized`, and with a
+   * different number of rows unless every line says the same. More rows than lines can include one just removed. The
+   * link needs the same certainty. While the cart is read again a row the theme left alone keeps its link, and a new
+   * row keeps the link's space free.
    *
    * No signed content is shown, and lines the theme does not link are left unmarked. Returns whether every customized
    * line has a link on the page itself: one in a slide-out cart may be out of sight.
@@ -128,33 +158,53 @@ export function createCartRows(input: {
       }
       for (const container of containers) {
         const rows = new Map<string, HTMLAnchorElement[]>();
+        const variants: string[] = [];
         for (const link of container.querySelectorAll<HTMLAnchorElement>('a[href*="variant="]')) {
           // Image links repeat the title link without text; nested containers are handled on their own.
           if (link.closest(input.containers) !== container || !link.textContent?.trim()) continue;
           const variant = new URL(link.href, location.href).searchParams.get('variant');
-          if (variant) rows.set(variant, [...(rows.get(variant) ?? []), link]);
+          if (!variant) continue;
+          rows.set(variant, [...(rows.get(variant) ?? []), link]);
+          variants.push(variant);
         }
+        const titles = [...rows.values()].flat();
+        const named = new Map<Element, CartJsLine | null | undefined>();
+        // While the cart is read again, `items` is older than the rows can be.
+        if (current)
+          for (const [variant, anchors] of rows)
+            for (const anchor of anchors) named.set(anchor, namedLine(anchor, variant, titles, items));
+        const contradicted = [...named.values()].includes(null);
+        let at = 0;
+        const ordered = variants.every((variant) => {
+          at = items.findIndex((line, index) => index >= at && String(line.variant_id) === variant);
+          return at >= 0;
+        });
         for (const [variant, anchors] of rows) {
           const lines = items.filter((line) => String(line.variant_id) === variant);
           if (!lines.some(isCustomized)) continue;
-          const matched = anchors.length === lines.length;
+          const matched =
+            anchors.length === lines.length &&
+            (!current ||
+              (!contradicted &&
+                ordered &&
+                anchors.every((anchor, index) => (named.get(anchor) ?? lines[index]) === lines[index])));
           const allCustomized = lines.every(isCustomized);
           const same = (value: (line: CartJsLine) => unknown) =>
-            matched || (anchors.length < lines.length && new Set(lines.map(value)).size === 1);
+            matched || (!contradicted && anchors.length <= lines.length && new Set(lines.map(value)).size === 1);
           const labelled = current && same(shownLabel);
           const linked = current && same(carrierOf);
           anchors.forEach((anchor, index) => {
-            const line = matched
-              ? lines[index]
-              : allCustomized
-                ? (lines.find(input.needsReview) ?? lines[0])
-                : undefined;
+            const own = contradicted ? undefined : named.get(anchor);
+            const line =
+              own ?? (matched ? lines[index] : allCustomized ? (lines.find(input.needsReview) ?? lines[0]) : undefined);
             if (!line || !isCustomized(line)) return;
             texts.set(
               anchor,
-              input.needsReview(line) ? input.labels.review : (labelled && shownLabel(line)) || input.labels.customized,
+              input.needsReview(line)
+                ? input.labels.review
+                : ((own || labelled) && shownLabel(line)) || input.labels.customized,
             );
-            if (!current || (linked && carrierOf(line))) edits.set(anchor, current ? line : undefined);
+            if (!current || ((own || linked) && carrierOf(line))) edits.set(anchor, current ? line : undefined);
           });
         }
       }
