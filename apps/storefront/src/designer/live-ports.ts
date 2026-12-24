@@ -209,6 +209,8 @@ export function createLiveDesignerPorts(input: {
   /** The server keeps a declined acceptance under its key: the next one for the same request needs its own. */
   const acceptanceKeys = new Map<string, string>();
   const prepared = new Map<string, Prepared>();
+  /** The review whose Add Shopify refused. The buyer still sees its prices, so the same ones need no second look. */
+  const refused = new Map<string, Prepared>();
   const reviewSelections = new Map<string, DesiredGroup>();
   /** The designs last named by `cartDesigns`, by the same IDs. */
   const cartSelections = new Map<string, DesiredGroup>();
@@ -381,8 +383,9 @@ export function createLiveDesignerPorts(input: {
       // Show every owned group even if one cannot currently be repriced; unknown amounts stay unavailable.
       // Re-proposing an expired, displayed design keeps its total visible until the fresh proposal arrives.
       const displayed = prepared.get(request.idempotencyKey);
-      const refreshingDisplayed =
-        displayed?.signature === signature(request) && Date.parse(displayed.proposal.expiresAt) <= Date.now();
+      const refreshingDisplayed = displayed
+        ? displayed.signature === signature(request) && Date.parse(displayed.proposal.expiresAt) <= Date.now()
+        : refused.get(request.idempotencyKey)?.signature === signature(request);
       reviewSelections.clear();
       const group = currentGroup(request.design, request.configId);
       const exponent = currencyExponent(source.shopCurrency ?? '');
@@ -577,7 +580,8 @@ export function createLiveDesignerPorts(input: {
         let review = prepared.get(request.idempotencyKey);
         let accepted = acceptedAttempts.get(request.idempotencyKey);
         if (!accepted) {
-          const displayedHash = review?.signature === signature(request) ? review.proposal.hash : undefined;
+          const displayed = review ?? refused.get(request.idempotencyKey);
+          const displayedHash = displayed?.signature === signature(request) ? displayed.proposal.hash : undefined;
           if (
             !review ||
             review.signature !== signature(request) ||
@@ -586,7 +590,7 @@ export function createLiveDesignerPorts(input: {
             request.onPreparing?.();
             const presentation = await prepare(request);
             const fresh = prepared.get(request.idempotencyKey);
-            // An expired proposal for the displayed design is replaced in the same click only when the
+            // An expired or refused proposal for the displayed design is replaced in the same click only when the
             // fresh material hash equals the displayed one: that is the same reviewed terms (owner, 10 Nov 2026).
             if (
               !displayedHash ||
@@ -678,6 +682,8 @@ export function createLiveDesignerPorts(input: {
           ) {
             // Never reapply this accepted set: the baseline is stale, its outcome unknown or Shopify refused it.
             acceptedAttempts.delete(request.idempotencyKey);
+            if (reason === 'rejected' && review) refused.set(request.idempotencyKey, review);
+            else refused.delete(request.idempotencyKey);
             prepared.delete(request.idempotencyKey);
             issuanceAttempted.delete(request.idempotencyKey);
             issuedSignatures.delete(request.idempotencyKey);

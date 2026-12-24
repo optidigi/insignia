@@ -334,16 +334,18 @@ test('a sold-out add followed by two bot-checked cart reads is a stock refusal; 
       'null',
       'no write is left pending in this tab',
     );
-    restock();
-    // After a refusal the accepted set is dropped: the first Add prepares a fresh review, the next one adds it.
+    // The accepted set is dropped, not the prices the buyer saw: Add asks Shopify again and gets the same answer.
     await addToCart(ui).focus();
     await page.keyboard.press('Enter');
-    await ui.getByText('€61.00', { exact: true }).filter({ visible: true }).first().waitFor();
-    assert.equal(addCalls(), 1);
+    for (const end = Date.now() + 10_000; addCalls() < 2 && Date.now() < end; ) await page.waitForTimeout(50);
+    assert.equal(addCalls(), 2);
+    await assertStockRefusal(page, ui);
+    assert.equal(await ui.getByText('We updated your review.').filter({ visible: true }).count(), 0);
+    restock();
     await addToCart(ui).focus();
     await page.keyboard.press('Enter');
     await page.waitForURL('**/cart', { timeout: 15_000 });
-    assert.equal(addCalls(), 2, 'the next Add to cart dispatches the add again');
+    assert.equal(addCalls(), 3, 'one press adds it once there is stock');
     // Back from the cart returns to the product page itself; the Designer left no step of its own.
     await page.goBack();
     assert.equal(new URL(page.url()).pathname, '/');

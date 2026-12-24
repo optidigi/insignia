@@ -18,6 +18,8 @@ type Hooks = {
   buckets?(set: number): { variantId: string; quantity: number; properties: Record<string, string> }[];
   /** Lines already in the buyer's cart. */
   initial?: AjaxItem[];
+  /** The hash of the reviewed terms, by proposal (one hash for all by default). */
+  hash?(proposal: number): string;
   /** Answers the cart-state read itself (an outage). */
   onCartState?(): Response | undefined;
   /** Buys for a company whose cart also holds a cap that it can't have customized. */
@@ -104,7 +106,7 @@ function fixture(hooks: Hooks = {}) {
         proposedGroups = JSON.parse(String(init.body)).groups;
         return Response.json({
           proposalId,
-          hash: 'b'.repeat(64),
+          hash: hooks.hash?.(proposed.length) ?? 'b'.repeat(64),
           expiresAt: new Date(Date.now() + 300_000).toISOString(),
           currency: 'USD',
           exponent: 2,
@@ -390,7 +392,7 @@ test('a cart that could not be checked is no item that must go: nothing is remov
 const refusal = (description: string) =>
   Response.json({ status: 422, message: 'Cart Error', description }, { status: 422 });
 
-test("a stock refusal shows Shopify's explanation, keeps no cached set and the next Add re-reviews (B2)", async () => {
+test("a stock refusal shows Shopify's explanation, and the next Add asks for a new set at the same prices (B2)", async () => {
   let refuse = true;
   const app = fixture({
     onAjaxWrite: (path) => (refuse && path.endsWith('/cart/add.js') ? refusal('Only 0 left in stock.') : undefined),
@@ -401,17 +403,42 @@ test("a stock refusal shows Shopify's explanation, keeps no cached set and the n
     (error: { cartRejected?: boolean; stock?: boolean; detail?: string }) =>
       error.cartRejected === true && error.stock === true && error.detail === 'Only 0 left in stock.',
   );
+  // Pressed again with the same prices: the same answer, not "We updated your review".
+  await assert.rejects(
+    withWindow(() => app.live.ports.cart.commit(app.request)),
+    (error: { cartRejected?: boolean; stock?: boolean; reviewRequired?: boolean }) =>
+      error.cartRejected === true && error.stock === true && !error.reviewRequired,
+  );
+  assert.equal(app.proposed.length, 2, 'the refused set is not reapplied');
+  refuse = false;
+  const receipt = await withWindow(() => app.live.ports.cart.commit(app.request));
+  assert.equal((receipt as CartReceipt).kind, 'applied');
+  assert.deepEqual(app.accepted, app.proposed, 'each press accepts its own offer');
+});
+
+test('after a stock refusal, new prices are shown before anything is added', async () => {
+  let refuse = true;
+  const app = fixture({
+    hash: (proposal) => (proposal === 1 ? 'b' : 'c').repeat(64),
+    onAjaxWrite: (path) => (refuse && path.endsWith('/cart/add.js') ? refusal('Only 0 left in stock.') : undefined),
+  });
+  await app.live.ports.review!.prepare(app.request);
+  await assert.rejects(
+    withWindow(() => app.live.ports.cart.commit(app.request)),
+    (error: { cartRejected?: boolean }) => error.cartRejected === true,
+  );
   refuse = false;
   await assert.rejects(
     withWindow(() => app.live.ports.cart.commit(app.request)),
     reviewRequired,
   );
-  assert.equal(app.proposed.length, 2, 'the refused set is not reapplied');
+  assert.equal(app.accepted.length, 1);
+  assert.deepEqual(app.customized(), []);
   const receipt = await withWindow(() => app.live.ports.cart.commit(app.request));
   assert.equal((receipt as CartReceipt).kind, 'applied');
 });
 
-test('after a partially refused add the cart holds one set again, so the next Add can still review it (B1)', async () => {
+test('after a partially refused add the cart holds one set again, so the next Add works (B1)', async () => {
   // Shopify adds the retained 101 line of the new set, then refuses the new 102 line.
   let refuse = true;
   const retained = (set: number) =>
@@ -457,10 +484,6 @@ test('after a partially refused add the cart holds one set again, so the next Ad
     'the buyer keeps exactly the lines they had',
   );
   refuse = false;
-  await assert.rejects(
-    withWindow(() => app.live.ports.cart.commit(app.request)),
-    reviewRequired,
-  );
   const receipt = await withWindow(() => app.live.ports.cart.commit(app.request));
   assert.equal((receipt as CartReceipt).kind, 'applied');
 });
