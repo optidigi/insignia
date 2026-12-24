@@ -6,7 +6,7 @@ import {
   createAdminTranslator,
 } from '@insignia/ui-localization/admin';
 import { formatMoney } from '@insignia/ui-localization/money';
-import { fitSize } from '@insignia/visualizer/fit';
+import { centimetres, fitSize } from '@insignia/visualizer/fit';
 import { formatOrderEditedDate } from './purchase-presentation.ts';
 import { amountRefunded, nothingToMake, refundsSettled } from './purchase-remaining.ts';
 
@@ -14,31 +14,18 @@ const english = createAdminTranslator('en');
 
 export type ExportMessage = Extract<AdminMessage, { key: `exports:${string}` }>;
 
-/** Display-only: configured physical sizes read as whole millimetres; stored and print geometry keep full precision. */
-export function formatProductionMillimetres(value: number, locale: string): string {
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value);
-}
-
 /**
- * The sheet's lines about real sizes: the print area and the artwork fitted into it. Real sizes only where the merchant
- * measured the image; the preview shows the relative ones.
+ * The size to print: the artwork fitted into the print area, in centimetres to the millimetre, as in the editor. Stored
+ * and print geometry keep full precision. Null where the merchant didn't measure the photo.
  */
-export function productionSizeLines(
+export function productionArtworkSize(
   step: { physicalMm?: { width: number; height: number } } | undefined,
   artworkRatio: number | undefined,
   { t, formatLocale }: Pick<AdminLocaleSnapshot, 't' | 'formatLocale'>,
-): string[] {
-  if (!step) return [];
-  const area = step.physicalMm;
-  if (!area) return [t('exports:productionSheet.pdf.noSize')];
-  const millimetres = (size: { width: number; height: number }) => ({
-    width: formatProductionMillimetres(size.width, formatLocale),
-    height: formatProductionMillimetres(size.height, formatLocale),
-  });
-  return [
-    t('exports:productionSheet.pdf.printArea', millimetres(area)),
-    ...(artworkRatio ? [t('exports:productionSheet.pdf.artworkSize', millimetres(fitSize(area, artworkRatio)))] : []),
-  ];
+): string | null {
+  if (!step?.physicalMm || !artworkRatio) return null;
+  const size = centimetres(fitSize(step.physicalMm, artworkRatio), formatLocale);
+  return size && t('exports:productionSheet.pdf.artworkSize', { size });
 }
 
 export type ProductionSheetErrorCode =

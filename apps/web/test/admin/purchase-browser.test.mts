@@ -62,6 +62,38 @@ async function fixture(t: TestContext, env: Record<string, string> = {}) {
 function orderBadges(page: Page) {
   return page.locator('.purchase-detail-primary .admin-record-id s-badge');
 }
+type Drawn = { text: string; x: number; y: number; width: number; size: number; bold: boolean };
+/** The text on each page of the sheets, also after a product moved up under the one before it. */
+async function sheetTexts(page: Page) {
+  await page.addInitScript(() => {
+    const canvases = new Map<HTMLCanvasElement, Drawn[]>();
+    Object.assign(window, { canvases });
+    const on = (canvas: HTMLCanvasElement) => {
+      const texts = canvases.get(canvas) ?? [];
+      canvases.set(canvas, texts);
+      return texts;
+    };
+    const { fillText, drawImage } = CanvasRenderingContext2D.prototype;
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y) {
+      const size = Number(this.font.match(/([\d.]+)px/)?.[1]);
+      const bold = this.font.startsWith('bold') || Number.parseInt(this.font, 10) >= 700;
+      on(this.canvas).push({ text, x, y, width: this.measureText(text).width, size, bold });
+      fillText.call(this, text, x, y);
+    };
+    CanvasRenderingContext2D.prototype.drawImage = function (...args: unknown[]) {
+      const [source, , from, , height, , to] = args as [unknown, ...number[]];
+      if (source instanceof HTMLCanvasElement && from !== undefined && height !== undefined && to !== undefined) {
+        const moved = on(source).filter(({ y }) => y > from && y <= from + height + 2);
+        on(this.canvas).push(...moved.map((text) => ({ ...text, y: text.y - from + to })));
+        canvases.delete(source);
+      }
+      Reflect.apply(drawImage, this, args);
+    };
+  });
+  return () =>
+    page.evaluate(() => [...(window as unknown as { canvases: Map<HTMLCanvasElement, Drawn[]> }).canvases.values()]);
+}
+
 function exportActions(page: Page) {
   return page.locator('s-button').filter({ hasText: /^(Production sheet|Download artwork)$/ });
 }
@@ -963,12 +995,15 @@ test('the production sheet names a product without variants and keeps several va
   await page.getByRole('button', { name: 'Download PDF', exact: true }).waitFor();
   const drawn = await page.evaluate(() => (window as unknown as { drawn: string[] }).drawn);
 
-  const rows = (from: number) => drawn.slice(drawn.indexOf('Product variant', from) + 2);
-  const mugRows = rows(drawn.indexOf('Plain mug'));
-  assert.equal(mugRows[0], 'Plain mug', 'the row of a product without variants is named, not left empty');
   assert.deepEqual(
-    drawn.filter((text) => text.includes('Black / M') && text.includes('Black / L')),
-    ['Black / M · Black / L'],
+    drawn.filter((text) => /^(Black|White)/.test(text)),
+    ['Black / M', 'Black / L', 'White / M', 'Black', 'White'],
+    'a row for each variant, then the colours each photo is for',
+  );
+  assert.equal(
+    drawn.filter((text) => text.includes('Plain mug')).length,
+    1,
+    'a product without variants is named once, at the top',
   );
 });
 
@@ -1106,15 +1141,18 @@ test('refunded items are marked and left out of what is still to make, on the or
   await pdf.waitFor();
   const drawn = await page.evaluate(() => (window as unknown as { drawn: string[] }).drawn);
   const row = (name: string) => drawn.slice(drawn.indexOf(name), drawn.indexOf(name) + 3);
-  assert.deepEqual(row('Blue / M'), ['Blue / M', '2', '1 refunded or removed']);
-  assert.deepEqual(row('Blue / L'), ['Blue / L', '0', '2 refunded or removed']);
-  assert.equal(drawn[drawn.indexOf('Design total') + 1], '2');
+  assert.deepEqual(row('1. Purchased shirt'), ['1. Purchased shirt', 'items', '2']);
+  assert.deepEqual(row('Blue / M'), ['Blue / M', '1 refunded or removed', '2']);
+  assert.deepEqual(row('Blue / L'), ['Blue / L', '2 refunded or removed', '0']);
+  assert.deepEqual(row('2. Plain mug'), ['2. Plain mug', 'items', '0']);
   assert.equal(drawn.filter((text) => text === 'Refunded or removed: don’t make').length, 1, 'only on the mug');
-  assert.ok(drawn.includes('Print area: max. 100 × 100 mm'));
-  assert.ok(drawn.includes('Artwork size: 100 × 50 mm'));
-  assert.ok(drawn.includes('Plain mug'));
-  assert.equal(drawn.filter((text) => /\d mm$/.test(text)).length, 4, 'two sizes on each side of the shirt only');
-  const unmeasured = drawn.filter((text) => text === 'No size: the photo wasn’t measured').length;
+  // The logo is twice as wide as high, in an area of 10 by 10 centimetres.
+  assert.deepEqual(
+    drawn.filter((text) => /\d cm$/.test(text)),
+    ['10 × 5 cm', '10 × 5 cm'],
+    'the size to print on each side of the shirt',
+  );
+  const unmeasured = drawn.filter((text) => text === 'Not measured. Check the size.').length;
   assert.equal(unmeasured, 2, 'on each side of the mug only');
   await page.keyboard.press('Escape');
 
@@ -1132,25 +1170,22 @@ test('refunded items are marked and left out of what is still to make, on the or
 });
 
 test('an edited order asks for a new sheet with Shopify’s counts; without them it shows no number and makes no sheet', {
-  timeout: 30000,
+  timeout: 45000,
 }, async (t) => {
   const { page, base, orders } = await openExports(t, 1);
   const order = required(orders[0]);
+  // Enough designs for a second page.
+  for (let index = 2; index < 8; index++) {
+    order.lines.push({ ...required(order.lines[1]), orderLineId: `line${index + 1}` });
+    order.groups.push({ ...required(order.groups[1]), index });
+  }
   const count = (quantity: number) => {
     order.lines = order.lines.map((line) => ({ ...line, quantity }));
     for (const group of order.groups) group.variants = group.variants.map((variant) => ({ ...variant, quantity }));
   };
   count(6);
   Object.assign(order, { financialStatus: 'PAID', orderEditedAt: '2026-10-21T10:00:00.000Z' });
-  await page.addInitScript(() => {
-    const drawn: string[] = [];
-    Object.assign(window, { drawn });
-    const fillText = CanvasRenderingContext2D.prototype.fillText;
-    CanvasRenderingContext2D.prototype.fillText = function (...args) {
-      drawn.push(args[0]);
-      fillText.apply(this, args);
-    };
-  });
+  const sheets = await sheetTexts(page);
   await page.goto(`${base}/admin/orders/${id}`);
   const banner = page.locator('s-banner[heading="Order edited Oct 21, 2026"]');
   await banner.getByText('Print a new production sheet.', { exact: true }).waitFor();
@@ -1165,11 +1200,13 @@ test('an edited order asks for a new sheet with Shopify’s counts; without them
         (document.getElementById(button.commandFor) as HTMLElementTagNameMap['s-modal']).showOverlay(),
       );
   await open();
-  await sheet.getByRole('button', { name: 'Download PDF', exact: true }).waitFor();
-  const drawn = await page.evaluate(() => (window as unknown as { drawn: string[] }).drawn);
-  const pages = drawn.filter((text) => /Page \d/.test(text)).length;
-  assert.ok(pages >= order.groups.length);
-  assert.equal(drawn.filter((text) => text === 'Order edited Oct 21, 2026').length, pages, 'on every page');
+  await sheet.getByRole('button', { name: 'Download PDF', exact: true }).waitFor({ timeout: 15000 });
+  const pages = await sheets();
+  assert.ok(pages.length > 1);
+  assert.ok(
+    pages.every((drawn) => drawn.some(({ text }) => text === 'Order edited Oct 21, 2026')),
+    'on every page',
+  );
   await page.keyboard.press('Escape');
 
   count(10);
@@ -1300,13 +1337,13 @@ async function openExports(t: TestContext, count: number) {
       : r.fulfill({ status: 403, headers: { 'Access-Control-Allow-Origin': '*' } }),
   );
   await page.addInitScript(() => {
-    const pages = new Set<string>();
+    const pages = new Map<string, Blob>();
     Object.assign(window, { pages });
     const create = URL.createObjectURL.bind(URL);
     const revoke = URL.revokeObjectURL.bind(URL);
     URL.createObjectURL = (source) => {
       const url = create(source);
-      if (source instanceof Blob && source.type === 'image/png') pages.add(url);
+      if (source instanceof Blob && source.type === 'image/png') pages.set(url, source);
       return url;
     };
     URL.revokeObjectURL = (url) => {
@@ -1330,7 +1367,7 @@ async function openExports(t: TestContext, count: number) {
         ),
     pdf: page.getByRole('button', { name: 'Download PDF', exact: true }),
     /** Page pictures the browser still holds. */
-    held: () => page.evaluate(() => (window as unknown as { pages: Set<string> }).pages.size),
+    held: () => page.evaluate(() => (window as unknown as { pages: Map<string, Blob> }).pages.size),
     download: async (name: string) => {
       const downloaded = page.waitForEvent('download', { timeout: 30000 });
       await page.getByRole('button', { name, exact: true }).click();
@@ -1351,9 +1388,16 @@ test('a finished production sheet stays until the window closes, past the end of
   await open('Production sheet');
   await pdf.waitFor();
   const reads = storage.logoReads;
-  assert.equal(await held(), 2, 'one page for each design');
+  assert.equal(await held(), 1, 'two short products share a page');
+  // The bytes of the page's picture.
+  const picture = () =>
+    page.evaluate(async () => {
+      const [blob] = (window as unknown as { pages: Map<string, Blob> }).pages.values();
+      return Array.from(new Uint8Array((await blob?.arrayBuffer()) ?? [])).join();
+    });
+  const first = await picture();
   await advance(30 * 60000);
-  assert.equal(pdfPages(await download('Download PDF')), 2);
+  assert.equal(pdfPages(await download('Download PDF')), 1);
   assert.equal(storage.logoReads, reads, 'no logo is read again');
   await close();
   assert.equal(await held(), 0);
@@ -1362,6 +1406,7 @@ test('a finished production sheet stays until the window closes, past the end of
   await open('Production sheet');
   await pdf.waitFor();
   assert.ok(storage.logoReads > reads);
+  assert.equal((await picture()) === first, true, 'the same order gives the same sheet');
   const placement = required(required(orders[0]?.groups[0]).placements[0]);
   const asset = placement.currentAssetId;
   placement.currentAssetId = '1829a06c-e8c5-40aa-9167-4fb47e443231';
@@ -1474,6 +1519,133 @@ test('sheets for 20 orders finish after a slow preparation and stay for 30 minut
   await pdf.click();
   await page.getByText('#1005 changed', { exact: false }).filter({ visible: true }).waitFor();
   assert.equal(await held(), 0);
+});
+
+test('the sheets of 20 made-up orders keep every name and count, with nothing off the page or over other text', {
+  timeout: 90000,
+}, async (t) => {
+  const { page, base, orders, pdf, held } = await openExports(t, 20);
+  // The same orders on every run.
+  let seed = 1319;
+  const upTo = (max: number) => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return Math.floor((seed / 2147483648) * max);
+  };
+  const one = <T,>(values: readonly T[]) => required(values[upTo(values.length)]);
+  const options = [
+    'Navy',
+    'S',
+    '2XL',
+    '330 ml',
+    'Heather grey melange',
+    '116 cm (5-6 years)',
+    'Lebensmittelgeeignetespezialbeschichtungen',
+    '深蓝色',
+    'أزرق داكن',
+    'W'.repeat(70),
+  ];
+  const sides = ['Front', 'Seitenansicht links mit Blick auf die innere Brusttasche oben'];
+  const titles = ['Mug', 'Emaillierte Campingtasse mit Edelstahlrand, Deckel und Geschenkverpackung für die Familie'];
+  // Without spaces, because a long text is wrapped; # ends a count.
+  const expected = { counts: [] as string[], texts: [] as string[] };
+  const plain = (...values: string[]) => values.join('').replace(/\s/g, '');
+  for (const order of orders) {
+    const line = required(order.lines[0]);
+    const group = required(order.groups[0]);
+    const placement = required(group.placements[0]);
+    order.lines = [];
+    order.groups = Array.from({ length: one([1, 1, 2, 3, 6]) }, (_, index) => {
+      const productId = String(900 + index);
+      const title = one(titles);
+      const variants = Array.from({ length: one([1, 2, 3, 8, 9, 20, 32]) }, (_, variant) => {
+        const quantity = one([1, 2, 24, 1250, 10000]);
+        const refundedQuantity = upTo(8) === 0 ? 1 + upTo(quantity) : 0;
+        const variantTitle = `${one(options)} / ${one(options)} ${variant + 1}`;
+        const left = (quantity - refundedQuantity).toLocaleString('en');
+        const refunded = refundedQuantity ? `${refundedQuantity.toLocaleString('en')} refunded or removed` : '';
+        expected.counts.push(left);
+        expected.texts.push(plain(variantTitle, refunded, left, '#'));
+        const counts = { variantId: String(variant + 1), quantity, ...(refundedQuantity && { refundedQuantity }) };
+        order.lines.push({
+          ...line,
+          ...counts,
+          orderLineId: `line${index}-${variant}`,
+          productId,
+          title,
+          variantTitle,
+        });
+        return counts;
+      });
+      const views = Array.from({ length: one([1, 1, 2, 4]) }, (_, view) => ({
+        id: `view${view}`,
+        image: { revisionId: `photo-${productId}`, width: 100, height: 100 },
+        variantImages: [],
+        placements: Array.from({ length: one([1, 1, 2, 8]) }, (_, area) => ({
+          id: `area${view}-${area}`,
+          rect: { centerX: 0.2 + upTo(6) / 10, centerY: 0.2 + upTo(6) / 10, width: 0.3, height: 0.2 },
+        })),
+      }));
+      const areas = views.flatMap((view) => view.placements);
+      const names = views.map((view) => [view.id, one(sides)] as const);
+      expected.texts.push(...names.map(([, name]) => plain(name)));
+      const total = variants.reduce((sum, { quantity, refundedQuantity = 0 }) => sum + quantity - refundedQuantity, 0);
+      expected.texts.push(plain(title, total === 1 ? 'item' : 'items', total.toLocaleString('en'), '#'));
+      return {
+        ...group,
+        index,
+        productId,
+        variants,
+        placements: areas.map(({ id }) => ({ ...placement, id, stepId: one(['small', 'unmeasured']) })),
+        geometry: readGeometry({
+          version: 'm5-geometry-v1',
+          views,
+          steps: [
+            { id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 85.5, height: 1200 } },
+            { id: 'unmeasured', widthFraction: 1, heightFraction: 1 },
+          ],
+        }),
+        presentation: {
+          version: 'm5-presentation-v1' as const,
+          labels: { placements: {}, methods: {}, steps: {}, views: Object.fromEntries(names) },
+        },
+      };
+    });
+  }
+  const sheets = await sheetTexts(page);
+  await page.goto(`${base}/admin/orders`);
+  await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().check();
+  await page.getByRole('button', { name: 'Production sheets', exact: true }).press('Enter');
+  await pdf.waitFor({ timeout: 80000 });
+  const pages = await sheets();
+  const wrong: string[] = [];
+  for (const [index, drawn] of pages.entries()) {
+    for (const { text, x, y, width } of drawn)
+      if (x < 62 || x + width > 1178 || y > 1710) wrong.push(`${index + 1}: "${text}" is off the page`);
+    // The placement numbers lie on the photo; the renderer keeps those apart itself.
+    const texts = drawn.filter(({ text }) => !/^P\d+$/.test(text));
+    for (const [position, a] of texts.entries())
+      for (const b of texts.slice(position + 1))
+        if (
+          a.x + a.width - 1 > b.x &&
+          b.x + b.width - 1 > a.x &&
+          a.y - 1 > b.y - b.size * 0.72 &&
+          b.y - 1 > a.y - a.size * 0.72
+        )
+          wrong.push(`${index + 1}: "${a.text}" lies over "${b.text}"`);
+  }
+  const all = pages.flat();
+  const counts = all.filter(({ bold, size }) => bold && size === 25).map(({ text }) => text);
+  const text = plain(
+    ...all.map((drawn) => (drawn.bold && /^[\d,]+$/.test(drawn.text) ? `${drawn.text}#` : drawn.text)),
+  );
+  assert.deepEqual(wrong.slice(0, 5), []);
+  assert.equal(pages.length, await held(), 'every page that was drawn is in the sheet');
+  assert.deepEqual(counts.sort(), expected.counts.sort());
+  // Each count beside its own variant, each total beside its own product, and every side by its name.
+  assert.deepEqual(
+    expected.texts.filter((expected) => !text.includes(expected)),
+    [],
+  );
 });
 
 test('a fully refunded design without artwork asks for none, and a folded product counts what is left', {
