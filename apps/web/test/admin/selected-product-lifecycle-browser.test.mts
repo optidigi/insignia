@@ -391,7 +391,7 @@ test('a CAS conflict preserves local edits and requires explicit reload of the w
   await f.open();
   await editName(f.page, 'My losing local name');
   assert.equal((await acknowledgedSave(f.page)).status(), 409);
-  await f.page.getByRole('button', { name: 'Reload current draft', exact: true }).waitFor();
+  await f.page.getByRole('button', { name: 'Discard changes and reload', exact: true }).waitFor();
   // #506: one explanation of the conflict, not the unconfirmed-request wording without a Retry.
   await settleFrame(f.page);
   const body = await f.page.locator('body').innerText();
@@ -402,7 +402,7 @@ test('a CAS conflict preserves local edits and requires explicit reload of the w
   assert.equal(reads, 0, 'Conflict must not silently replace an unsaved edit');
   assert.equal(await storedIntent(f.page), null);
   assert.equal(f.reconciliations.length, 1, 'Known rejection is fenced without replacing the losing local edit');
-  await f.page.getByRole('button', { name: 'Reload current draft', exact: true }).click();
+  await f.page.getByRole('button', { name: 'Discard changes and reload', exact: true }).click();
   await f.page.getByRole('textbox', { name: /^Placement name/ }).waitFor();
   assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'Winning saved name');
   assert.equal(reads, 1);
@@ -432,9 +432,16 @@ test('a draft saved elsewhere is explained as such before the first local save (
   assert.equal((await f.page.locator('body').innerText()).includes('Retry the original request'), false);
   assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'Unsaved local name');
   assert.equal(f.mutations.length, 0);
-  await f.page.getByRole('button', { name: 'Reload current draft', exact: true }).click();
+  // The button says it: neither the browser nor Shopify's save bar asks again.
+  let asked = 0;
+  f.page.on('dialog', (dialog) => {
+    asked++;
+    void dialog.accept();
+  });
+  await f.page.getByRole('button', { name: 'Discard changes and reload', exact: true }).click();
   await f.page.getByRole('textbox', { name: /^Placement name/ }).waitFor();
   assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'Saved in another tab');
+  assert.equal(asked, 0);
 });
 
 for (const denied of [401, 403])
@@ -993,7 +1000,7 @@ for (const readback of ['failed', 'stale'] as const)
     await f.open();
     await editName(f.page, 'Save is acknowledged, read is unverified');
     await acknowledgedSave(f.page);
-    await f.page.getByRole('button', { name: 'Reload current draft', exact: true }).waitFor();
+    await f.page.getByRole('button', { name: 'Discard changes and reload', exact: true }).waitFor();
     assert.equal(await storedIntent(f.page), null, 'Known committed save is not another pending mutation');
     if (readback === 'failed') {
       // #965: the save may have committed, so the banner claims neither outcome; it offers the reload, not a retry.

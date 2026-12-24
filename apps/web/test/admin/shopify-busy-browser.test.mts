@@ -214,7 +214,10 @@ for (const step of ['save', 'publish'] as const) {
     await f.passWaits(f.error);
     assert.equal(f.sent[step], 3);
     assert.equal(f.recorded(), 0);
-    assert.equal(await f.page.getByRole('button', { name: /^(Retry|Reload current draft)$/ }).count(), 0);
+    assert.equal(
+      await f.page.getByRole('button', { name: /^(Retry|Reload current draft|Discard changes and reload)$/ }).count(),
+      0,
+    );
     // A draft that was saved before the publish found Shopify busy no longer counts as unsaved.
     assert.equal(await saveBarShown(f.page), step === 'save');
     await f.confirm.click();
@@ -231,7 +234,10 @@ test('a save that finds Shopify busy keeps the edits, and Save works again', { t
   await hostSave(f.page);
   await f.passWaits(f.page.getByText(busyText, { exact: true }));
   assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'Left chest');
-  assert.equal(await f.page.getByRole('button', { name: /^(Retry|Reload current draft)$/ }).count(), 0);
+  assert.equal(
+    await f.page.getByRole('button', { name: /^(Retry|Reload current draft|Discard changes and reload)$/ }).count(),
+    0,
+  );
   await hostSave(f.page);
   await f.page.getByText(busyText, { exact: true }).waitFor({ state: 'detached' });
   await f.page.waitForFunction(() => window.saveBarEvents.at(-1)?.[0] === 'hide');

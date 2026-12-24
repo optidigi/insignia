@@ -47,6 +47,34 @@ test('a saved method shows as Shopify’s own message, a problem as a red notice
   }
 });
 
+test('a delete that fails closes its dialog and shows the notice, and the method stays', {
+  timeout: 60000,
+}, async (t) => {
+  const f = await methodsFixture(t);
+  await f.page.route(/\/api\/admin\/methods\/[^/?]+(?:\?.*)?$/, (route) =>
+    route.request().method() === 'DELETE'
+      ? route.fulfill({ status: 422, json: { error: 'Not stored' } })
+      : route.fallback(),
+  );
+  await f.page.setViewportSize({ width: 1280, height: 500 });
+  await f.open(`/admin/methods/${methodId}`);
+  await f.page.getByRole('textbox', { name: /^Method name/ }).waitFor();
+  await f.page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await f.page
+    .locator('s-menu#method-detail-actions s-button[tone="critical"]')
+    .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
+  const dialog = f.page.locator('s-modal').filter({ hasText: 'Delete Printing?' });
+  await dialog.getByRole('button', { name: 'Delete method', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  const notice = f.page.locator('[role="status"]').filter({ hasText: failure });
+  await notice.waitFor();
+  await f.page.waitForFunction(() => scrollY < 40);
+  const box = await notice.boundingBox();
+  assert.ok(box && box.y >= 0 && box.y + box.height <= 500, 'in view');
+  await f.open('/admin/methods');
+  await f.page.getByRole('link', { name: 'Printing', exact: true }).waitFor();
+});
+
 test('zoom, help and the ruler stand together at the bottom right of the canvas', { timeout: 60000 }, async (t) => {
   const f = await fixture(t);
   for (const width of [320, 800, 1280]) {

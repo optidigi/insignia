@@ -31,7 +31,7 @@ async function methods(t: TestContext, path: string, empty = false) {
   await f.open(path);
   return { ...f, pass };
 }
-/** Asks to delete the open method; the answer is lost, and Cancel closes the dialog. */
+/** Asks to delete the open method; the answer is lost, and the dialog closes. */
 async function loseDelete(f: Awaited<ReturnType<typeof methods>>, arrives: boolean) {
   f.lose(arrives);
   await click(f.page, 's-menu#method-detail-actions s-button[tone="critical"]');
@@ -39,7 +39,6 @@ async function loseDelete(f: Awaited<ReturnType<typeof methods>>, arrives: boole
   await modal.getByRole('button', { name: 'Delete method', exact: true }).click();
   await f.pass(notSettled(f.page, arrives));
   await idle(f.page);
-  await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
   await modal.waitFor({ state: 'hidden' });
 }
 
