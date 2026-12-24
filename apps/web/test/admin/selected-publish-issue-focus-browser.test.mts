@@ -217,7 +217,7 @@ test('a movement area being edited is kept when a photo or measurement button is
   const refusal = f.page
     .locator('.placement-notice')
     .getByText('Finish or cancel the movement area edit before changing selection.', { exact: true });
-  await f.page.getByRole('button', { name: 'Set movement area', exact: true }).click();
+  await f.page.locator('#placement-properties').getByRole('button', { name: 'Set movement area', exact: true }).click();
   await editing.waitFor();
   const buttons = [
     f.page.locator('[data-product-photo-removed]').getByRole('button', { name: 'Choose image', exact: true }),
@@ -225,7 +225,11 @@ test('a movement area being edited is kept when a photo or measurement button is
   ];
   const kept: boolean[] = [];
   for (const button of buttons) {
-    if (!(await editing.count())) await f.page.getByRole('button', { name: 'Set movement area', exact: true }).click();
+    if (!(await editing.count()))
+      await f.page
+        .locator('#placement-properties')
+        .getByRole('button', { name: 'Set movement area', exact: true })
+        .click();
     await editing.waitFor();
     await button.click();
     await f.page.waitForTimeout(200);

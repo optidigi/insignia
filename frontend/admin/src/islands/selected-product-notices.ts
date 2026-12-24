@@ -4,7 +4,11 @@ import { getVariantPhotoGroups } from '../placement/placement-variant-photos.mts
 import type { PlacementProduct, PlacementValidationError } from '../placement/placement-workflow-model.mts';
 import type { useAdminLocale } from '../shared/admin-i18n.js';
 import { publishIssueStep } from './publish-issue-step.ts';
-import type { PlacementPublicationIssue, PlacementPublicationReason } from './selected-product-publication.ts';
+import type {
+  OutlineProblem,
+  PlacementPublicationIssue,
+  PlacementPublicationReason,
+} from './selected-product-publication.ts';
 
 export type PlacementIssueReason = PlacementPublicationReason | PlacementValidationError | 'geometry-input-required';
 type Translate = ReturnType<typeof useAdminLocale>['t'];
@@ -280,7 +284,7 @@ export function placementNoticeText(
   }
 }
 
-/** What to do about a publish issue, in a few words: the button that opens its setting, and the line in the outline. */
+/** What to do about a publish issue, in a few words: the button that opens its setting, and the mark in the outline. */
 export function publicationIssueAction(issue: PlacementPublicationIssue, t: Translate): string {
   const { key } = issue;
   const step = publishIssueStep(issue);
@@ -325,4 +329,32 @@ export function publicationIssueAction(issue: PlacementPublicationIssue, t: Tran
         ? 'editor:placementWorkflowPreview.publicationActions.reviewView'
         : 'editor:placementWorkflowPreview.publicationActions.reviewSetup',
   );
+}
+
+/** The words of one problem at the mark in the outline: what to do, or for something broken what is wrong. */
+export function outlineProblemText(problem: OutlineProblem, t: Translate, locale: string): string {
+  if (problem.kind === 'issue') {
+    if (problem.broken)
+      switch (problem.issue.reason) {
+        case 'image-unavailable':
+          return t('editor:placementWorkflowPreview.outlineProblems.imageMissing');
+        case 'method-review-required':
+          return t('editor:placementWorkflowPreview.outlineProblems.methodDeleted');
+        case 'method-unavailable':
+          return t('editor:placementWorkflowPreview.outlineProblems.methodUnavailable');
+        case 'movement-area-invalid':
+          return t('editor:placementWorkflowPreview.outlineProblems.movementAreaDoesNotFit');
+        case 'alignment-review':
+          return t('editor:placementWorkflowPreview.outlineProblems.alignmentNotChecked');
+      }
+    return publicationIssueAction(problem.issue, t);
+  }
+  const values = { count: problem.count, formattedCount: new Intl.NumberFormat(locale).format(problem.count) };
+  if (problem.kind === 'placements')
+    return problem.broken
+      ? t('editor:placementWorkflowPreview.outlineProblems.placementsBroken', values)
+      : t('editor:placementWorkflowPreview.outlineProblems.placementsToFinish', values);
+  if (problem.state === 'missing') return t('editor:placementWorkflowPreview.outlineProblems.photosMissing', values);
+  if (problem.state === 'check') return t('editor:placementWorkflowPreview.outlineProblems.photosToCheck', values);
+  return t('editor:placementWorkflowPreview.outlineProblems.photosToAdd', values);
 }

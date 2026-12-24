@@ -765,7 +765,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.checkAppearanceOnView': { appearanceName: string; viewName: string };
   'editor:placementWorkflowPreview.checkArtworkAndMovementAreas': object;
   'editor:placementWorkflowPreview.checkArtworkAreas': object;
-  'editor:placementWorkflowPreview.chooseAMethodBeforeOfferingThisPlacement': object;
   'editor:placementWorkflowPreview.chooseAnImageForThisView': object;
   'editor:placementWorkflowPreview.chooseAnImageForThisViewBeforeSettingAMovementArea': object;
   'editor:placementWorkflowPreview.chooseAProductPhotoToGetStarted': object;
@@ -953,6 +952,16 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.notOffered': object;
   'editor:placementWorkflowPreview.noViewsOrPlacementsFound': object;
   'editor:placementWorkflowPreview.outlineActions': object;
+  'editor:placementWorkflowPreview.outlineProblems.alignmentNotChecked': object;
+  'editor:placementWorkflowPreview.outlineProblems.imageMissing': object;
+  'editor:placementWorkflowPreview.outlineProblems.methodDeleted': object;
+  'editor:placementWorkflowPreview.outlineProblems.methodUnavailable': object;
+  'editor:placementWorkflowPreview.outlineProblems.movementAreaDoesNotFit': object;
+  'editor:placementWorkflowPreview.outlineProblems.photosMissing': { count: number; formattedCount: string };
+  'editor:placementWorkflowPreview.outlineProblems.photosToAdd': { count: number; formattedCount: string };
+  'editor:placementWorkflowPreview.outlineProblems.photosToCheck': { count: number; formattedCount: string };
+  'editor:placementWorkflowPreview.outlineProblems.placementsBroken': { count: number; formattedCount: string };
+  'editor:placementWorkflowPreview.outlineProblems.placementsToFinish': { count: number; formattedCount: string };
   'editor:placementWorkflowPreview.outlineSummary': { placements: string; views: string };
   'editor:placementWorkflowPreview.perItemAtThisPlacementLeaveBlankToExcludeASizeEnter0ForFree': object;
   'editor:placementWorkflowPreview.perLocationPerItem': object;

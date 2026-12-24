@@ -107,7 +107,7 @@ async function buildFirstSetup(page: Page) {
   await picker.getByRole('button', { name: 'Add view', exact: true }).click();
   await picker.waitFor({ state: 'detached' });
   await page.getByRole('button', { name: 'Add placement', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Choose methods', exact: true }).click();
+  await page.locator('#placement-properties').getByRole('button', { name: 'Choose methods', exact: true }).click();
   const manager = page.locator('s-modal[data-method-dialog]').filter({ has: page.locator('.pm-manager') });
   await manager.getByRole('checkbox', { name: 'Printing', exact: true }).check();
   await manager.getByRole('button', { name: 'Done', exact: true }).click();

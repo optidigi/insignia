@@ -359,7 +359,10 @@ test('T3b-2: a published product photo that is gone from the product in Shopify 
     'A product photo this setup uses was changed or removed in Shopify. Choose a new photo and publish. Until then, shoppers still see the old photo.',
   );
   // The outline and the publish review name the same problem.
-  assert.equal((await f.page.locator('.placement-outline-issue.is-broken').innerText()).trim(), 'Choose image');
+  await f.page
+    .locator('.placement-outline-mark[data-broken="true"]')
+    .getByRole('button', { name: 'Image missing', exact: true })
+    .waitFor();
   await clickPublish(f);
   const review = f.page.locator('s-modal').filter({ hasText: 'Finish setup' });
   await review.getByText('Front: Choose a working product image.').waitFor();
@@ -482,31 +485,36 @@ test('an image can be published without measuring it; its settings offer it as o
   assert.equal(await offer.count(), 0);
 });
 
-test('the outline says in words what a new placement still needs, and warns only about what stopped working', {
+test('the outline marks what a new placement still needs in grey, and only what stopped working in red', {
   timeout: 30000,
 }, async (t) => {
   const value = structuredClone(draft);
   const f = await fixture(t, { initialDraft: MerchantDraftSchema.parse(value) });
   await f.open();
   const outline = f.page.locator('#placement-outline');
-  const lines = outline.locator('.placement-outline-issue');
-  assert.equal(await lines.count(), 0);
+  const marks = outline.locator('.placement-outline-mark');
+  assert.equal(await marks.count(), 0);
   await outline.getByRole('button', { name: 'Add placement', exact: true }).click();
-  // Part of the row's name, so a screen reader and a touch screen get it as well.
-  await outline.getByRole('button', { name: /^Placement 1 Choose methods$/ }).waitFor();
-  assert.equal(await outline.locator('s-icon[type="alert-circle"]').count(), 0);
+  await outline
+    .locator('.placement-outline-mark[data-broken="false"]')
+    .getByRole('button', { name: 'Choose methods', exact: true })
+    .waitFor();
+  assert.equal(await f.page.locator('.placement-heading-problem').innerText(), 'Choose methods');
+  assert.equal(await outline.locator('s-icon[tone="critical"]').count(), 0);
 
   const front = required(required(value.selectedSetup).product.views[0]);
   front.needsAlignmentReview = true;
   const changed = await fixture(t, { initialDraft: MerchantDraftSchema.parse(value) });
+  const mark = (broken: boolean, name: string) =>
+    changed.page
+      .locator(`.placement-outline-mark[data-broken="${broken}"]`)
+      .getByRole('button', { name, exact: true })
+      .waitFor();
   // Never published: the check is just the next step.
   await changed.open();
-  assert.equal((await changed.page.locator('.placement-outline-issue').innerText()).trim(), 'Review alignment');
-  assert.equal(await changed.page.locator('.placement-outline-issue.is-broken').count(), 0);
+  await mark(false, 'Review alignment');
   // Shoppers see this view.
   await serveLive(changed, MerchantDraftSchema.parse(value));
   await changed.open();
-  const warning = changed.page.locator('.placement-outline-issue.is-broken');
-  assert.equal((await warning.innerText()).trim(), 'Review alignment');
-  assert.equal(await warning.locator('s-icon[type="alert-circle"]').count(), 1);
+  await mark(true, 'Alignment not checked');
 });
