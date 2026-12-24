@@ -90,8 +90,7 @@ Placement `x`, `y` and `width` are percentages of the square preview image, not 
 | One size | One labelled quantity field |
 | Many sizes | Wrapping grid with unavailable variants disabled |
 | One view | No view selector |
-| Two or three views | Segmented view buttons |
-| Four or more views | View dropdown |
+| Two or more views | One row of view buttons that slides sideways when the names don’t fit |
 | One remaining placement | Add directly without a redundant chooser |
 | Multiple remaining placements | Grouped by view, with configured labels, derived thumbnails and prices |
 | More than eight configured placements | Search and view filter; only the results scroll, keeping controls visible |

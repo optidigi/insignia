@@ -75,6 +75,22 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+.review-artwork-cost {
+  flex-wrap: nowrap;
+}
+.review-artwork-cost bdi {
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.review-artwork-cost strong + bdi {
+  font-size: 14px;
+  font-weight: 500;
+}
+.review-artwork-cost span + bdi {
+  font-size: 12px;
+  color: var(--muted);
+}
 .review-artwork-filename {
   display: block;
   min-width: 0;

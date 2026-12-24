@@ -57,7 +57,13 @@ import { blurryPlacements, printQualityAnnouncement, printQualityMessage } from 
 import { printedSizeText, useChangedPrintedSize } from './printed-size';
 import { QuantityEntry } from './quantity-entry';
 import { quantityLayout } from './quantity-layout';
-import { type DesignerQuoteReview, openDesignReview, quoteReviewBreakdown, reviewMoney } from './quote-review';
+import {
+  type DesignerQuoteReview,
+  openDesignReview,
+  pricedQuantity,
+  quoteReviewBreakdown,
+  reviewMoney,
+} from './quote-review';
 import { ReviewPanel } from './review-panel';
 import { type CartReceipt, createDesignerRuntime, type DesignerPorts, designerIntentKey } from './runtime';
 import { ThemeControl } from './theme';
@@ -172,6 +178,11 @@ function wrapTab(event: KeyboardEvent, root: HTMLElement) {
     event.preventDefault();
     (event.shiftKey ? last : first).focus();
   }
+}
+
+function centerViewTab(tab: HTMLElement | null) {
+  const row = tab?.parentElement;
+  if (row) row.scrollLeft = tab.offsetLeft - (row.clientWidth - tab.offsetWidth) / 2;
 }
 
 /** What the reducer may accept, derived from the host's current configuration. */
@@ -443,6 +454,23 @@ function DesignerSession({
     () => !accordionExample && window.matchMedia('(max-width:780px)').matches,
   );
   const [previewExpanded, setPreviewExpanded] = useState(false);
+  const viewTabsRef = useRef<HTMLDivElement>(null);
+  // The chosen side stays in sight, also when another control chooses it or the row gets narrower.
+  useLayoutEffect(() => {
+    const row = viewTabsRef.current;
+    if (!row) return;
+    const show = () => centerViewTab(row.querySelector<HTMLElement>('[aria-pressed="true"]'));
+    show();
+    let width = row.clientWidth;
+    const observer = new ResizeObserver(() => {
+      // Its first call reports the same width: the keyboard may have moved the row since.
+      if (row.clientWidth === width) return;
+      width = row.clientWidth;
+      show();
+    });
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [view, isOpen]);
   const summaryRef = useRef<HTMLElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const appRef = useRef<HTMLDivElement>(null);
@@ -1230,6 +1258,7 @@ function DesignerSession({
   // The footer keeps the open design's own items and total, as on the earlier steps; the cart's total is a line below.
   const designReview = quoteReview && openDesignReview(quoteReview, qty);
   const quoteBreakdown = step === 2 && !quoteStatus ? quoteReviewBreakdown(designReview) : undefined;
+  const printQuantity = quoteBreakdown && pricedQuantity(designReview, qty, prints.map(printPrice));
   const cartTotal =
     step === 2 &&
     !quoteStatus &&
@@ -1417,52 +1446,27 @@ function DesignerSession({
           >
             <div className="preview-toolbar">
               {views.length > 1 && (
-                <>
-                  <label className={`view-select${views.length <= 3 ? ' narrow-view-select' : ''}`}>
-                    <span className="sr-only">{t('customer:chrome.productView')}</span>
-                    <select
-                      name="garment-view"
-                      title={views.find((candidate) => candidate.id === view)?.label}
-                      value={view}
-                      onChange={(event) => {
-                        dispatch({
-                          type: 'view-selected',
-                          view: event.currentTarget.value,
-                        });
+                // biome-ignore lint/a11y/useSemanticElements: A fieldset scrolls an inner box, which hides the shadow at its edges.
+                <div role="group" className="view-tabs" aria-label={t('customer:chrome.productView')} ref={viewTabsRef}>
+                  {views.map((v) => (
+                    <button
+                      type="button"
+                      key={v.id}
+                      title={v.label}
+                      aria-pressed={view === v.id}
+                      onFocus={(event) => {
+                        // Only for the keyboard: a row that moves under a finger or mouse loses the tap.
+                        if (event.currentTarget.matches(':focus-visible')) centerViewTab(event.currentTarget);
+                      }}
+                      onClick={() => {
+                        dispatch({ type: 'view-selected', view: v.id });
                         setFocusPrint(false);
                       }}
                     >
-                      {views.map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {v.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {views.length <= 3 && (
-                    <fieldset
-                      className="view-tabs"
-                      aria-label={t('customer:chrome.productView')}
-                      style={{
-                        gridTemplateColumns: `repeat(${Math.min(3, views.length)}, minmax(0, 1fr))`,
-                      }}
-                    >
-                      {views.map((v) => (
-                        <button
-                          type="button"
-                          key={v.id}
-                          aria-pressed={view === v.id}
-                          onClick={() => {
-                            dispatch({ type: 'view-selected', view: v.id });
-                            setFocusPrint(false);
-                          }}
-                        >
-                          {v.label}
-                        </button>
-                      ))}
-                    </fieldset>
-                  )}
-                </>
+                      <span>{v.label}</span>
+                    </button>
+                  ))}
+                </div>
               )}
               <div className="preview-options">
                 {focused && (
@@ -2153,6 +2157,7 @@ function DesignerSession({
                 <ReviewPanel
                   {...(quoteStatus ? { quoteStatus } : {})}
                   productionChoices={workflow.productionChoices}
+                  {...(printQuantity ? { printQuantity } : {})}
                   {...(quoteReview ? { quoteReview } : {})}
                   {...(onSelectQuoteGroup
                     ? {

@@ -49,7 +49,13 @@ interface LocalizationTestApi {
   resolveUpload(index: number): void;
 }
 
-const movable = new URLSearchParams(location.search).has('movable');
+const parameters = new URLSearchParams(location.search);
+const movable = parameters.has('movable');
+/** Further prints for Review, each with its price in minor units. */
+const extraPrints = parameters.getAll('print').map((value) => {
+  const [name = '', price = ''] = value.split('|');
+  return { name, price: Number(price) };
+});
 const config = configSchema.parse({
   id: 'localization-fixture',
   name: 'Localization fixture',
@@ -58,7 +64,7 @@ const config = configSchema.parse({
   productName: 'Fixture shirt',
   productDescription: 'A simple fixture product.',
   basePrice: 1000,
-  currency: 'EUR',
+  currency: parameters.get('currency') ?? 'EUR',
   locale: 'en-NL',
   garment: 'tshirt',
   preview: 'illustration',
@@ -81,6 +87,18 @@ const config = configSchema.parse({
       sizePrices: [100],
       methodIds: ['screen'],
     },
+    ...extraPrints.map(({ name, price }, index) => ({
+      id: `extra-print-${index}`,
+      name,
+      view: 'front',
+      x: 50,
+      y: 45,
+      width: 20,
+      price,
+      dimensions: [10],
+      sizePrices: [0],
+      methodIds: ['screen'],
+    })),
   ],
   methods: [{ id: 'screen', label: 'Screen printing', description: 'Vivid colors and fine detail', surcharge: 0 }],
 });
@@ -91,12 +109,10 @@ const artwork: Artwork = {
   width: 10,
   height: 10,
 };
-const initialPrints: Print[] = [
-  {
-    ...createProductModel(config).initialPrint('front-print'),
-    artworkId: artwork.id,
-  },
-];
+const initialPrints: Print[] = config.positions.map(({ id }) => ({
+  ...createProductModel(config).initialPrint(id),
+  artworkId: artwork.id,
+}));
 
 function CustomerLocalizationFixture() {
   const [locale, setLocale] = useState('en');
