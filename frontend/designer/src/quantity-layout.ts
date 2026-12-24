@@ -4,6 +4,7 @@ export interface QuantityCell {
   rowId: string;
   sizeId: string;
   available: boolean;
+  soldOut?: boolean;
 }
 export interface QuantityLayout {
   kind: 'single' | 'compact' | 'grid' | 'list';
@@ -19,7 +20,17 @@ export function quantityLayout(config: ProductConfig): QuantityLayout {
   const cells = config.colors.flatMap((row) =>
     config.sizes.flatMap((size) => {
       const cell = exact?.get(`${row.id}:${size.id}`);
-      if (exact !== undefined) return cell ? [{ rowId: row.id, sizeId: size.id, available: cell.available }] : [];
+      if (exact !== undefined)
+        return cell
+          ? [
+              {
+                rowId: row.id,
+                sizeId: size.id,
+                available: cell.available,
+                ...(cell.soldOut ? { soldOut: true } : {}),
+              },
+            ]
+          : [];
       // Legacy fixtures establish availability, not the existence of unavailable tuples.
       return row.availableSizeIds.includes(size.id) || config.colors.length * config.sizes.length === 1
         ? [{ rowId: row.id, sizeId: size.id, available: row.availableSizeIds.includes(size.id) }]

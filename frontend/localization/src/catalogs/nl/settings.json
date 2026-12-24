@@ -429,6 +429,7 @@
       "customer_quantities_searchOptions": "Opties zoeken",
       "customer_quantities_unavailableForSelection": "Niet beschikbaar voor selectie",
       "customer_quantities_notOffered": "Niet beschikbaar",
+      "customer_quantities_soldOut": "Uitverkocht",
       "customer_quantities_noMatchingOptions": "Geen overeenkomende opties",
       "customer_quantities_addOption": "Optie toevoegen",
       "customer_quantities_noOptionsAvailable": "Geen opties beschikbaar",

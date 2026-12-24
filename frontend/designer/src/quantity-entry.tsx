@@ -304,7 +304,9 @@ export function QuantityEntry({
                 {cell.available ? (
                   field(cell, null, true)
                 ) : (
-                  <span className="quantity-unavailable">{t('customer:chrome.unavailable')}</span>
+                  <span className="quantity-unavailable">
+                    {t(cell.soldOut ? 'customer:quantities.soldOut' : 'customer:chrome.unavailable')}
+                  </span>
                 )}
               </div>
             );
@@ -363,7 +365,12 @@ export function QuantityEntry({
                 <div className={layout.kind === 'list' ? 'quantity-choice-list' : 'quantity-grid'}>
                   {visibleSizes.map((size) => {
                     const cell = cells.get(`${row.id}:${size.id}`);
-                    return cell ? (
+                    return cell?.soldOut ? (
+                      <div className="quantity-sold-out" key={`${row.id}:${size.id}`}>
+                        <span>{size.label}</span>
+                        <span>{t('customer:quantities.soldOut')}</span>
+                      </div>
+                    ) : cell ? (
                       field(cell, size.label, false)
                     ) : (
                       <div className="quantity-missing" key={`${row.id}:${size.id}`}>

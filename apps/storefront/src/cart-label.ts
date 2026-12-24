@@ -29,6 +29,15 @@ export function cartLabel(heading: string, placements: readonly string[]): strin
   return;
 }
 
+/** A design's placements as the shopper sees them, in the product's order. One that no longer exists has no name. */
+export function placementNames(
+  design: { placements: readonly { placementId: string }[] },
+  placements: readonly { id: string; label: string }[],
+): string[] {
+  const chosen = new Set(design.placements.map(({ placementId }) => placementId));
+  return placements.flatMap(({ id, label }) => (chosen.has(id) && clean(label)) || []);
+}
+
 /** A cart line's label that is worth writing again; the shopper may have put anything there. */
 export const keptLabel = (value: unknown): string | undefined =>
   typeof value === 'string' && value && labelFits(value) ? value : undefined;
@@ -52,12 +61,7 @@ export function labelledBuckets(
   const result: CartBucket[] = [];
   for (const { selection } of proposal?.groups ?? []) {
     if (!selection) return [...buckets];
-    const chosen = new Set(selection.design.placements.map(({ placementId }) => placementId));
-    const names = (placements.get(selection.productId) ?? []).filter(({ id }) => chosen.has(id));
-    const label = cartLabel(
-      heading,
-      names.map(({ label }) => label),
-    );
+    const label = cartLabel(heading, placementNames(selection.design, placements.get(selection.productId) ?? []));
     for (const { variantId, quantity } of selection.variants)
       for (let left = quantity; left > 0; ) {
         const bucket = buckets[result.length];

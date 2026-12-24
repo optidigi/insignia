@@ -133,6 +133,7 @@
     "searchOptions": "Rechercher des options",
     "unavailableForSelection": "Indisponible pour cette sélection",
     "notOffered": "Non proposé",
+    "soldOut": "Épuisé",
     "noMatchingOptions": "Aucune option correspondante",
     "addOption": "+ Ajouter une option",
     "noOptionsAvailable": "Aucune option n’est disponible pour le moment."

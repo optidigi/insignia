@@ -413,7 +413,8 @@
   font-size: 13px;
   margin: 16px 0;
 }
-.quantity-missing {
+.quantity-missing,
+.quantity-sold-out {
   display: grid;
   grid-template-rows: minmax(34px, auto) 44px;
   text-align: center;
@@ -421,6 +422,49 @@
   font-size: 12px;
   align-items: center;
   overflow-wrap: anywhere;
+}
+.quantity-sold-out {
+  grid-template-rows: minmax(34px, auto) minmax(44px, auto);
+  align-items: stretch;
+}
+.quantity-sold-out > span {
+  display: grid;
+  place-content: center;
+  min-width: 0;
+}
+.quantity-sold-out > span:first-child {
+  padding-bottom: 6px;
+}
+.quantity-sold-out > span:last-child {
+  padding: 4px 2px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-disabled);
+  color: var(--text-detail);
+  hyphens: auto;
+}
+/* Six boxes beside each other are too narrow for these words in Dutch and German. */
+@media (min-width: 421px) {
+  .quantity-entry:has(.quantity-sold-out) .quantity-grid {
+    grid-template-columns: repeat(auto-fill, minmax(max(78px, (100% - 35px) / 6.01), 1fr));
+  }
+}
+.quantity-choice-list .quantity-sold-out {
+  grid-template-columns: minmax(0, 1fr) 88px;
+  grid-template-rows: minmax(44px, auto);
+  gap: 12px;
+  padding: 10px 0;
+}
+.quantity-choice-list .quantity-sold-out > span:first-child {
+  place-content: center start;
+  padding: 0;
+  font-size: 13px;
+  text-align: start;
+}
+.quantity-choice-list .quantity-sold-out + .quantity-field,
+.quantity-choice-list .quantity-field + .quantity-sold-out,
+.quantity-choice-list .quantity-sold-out + .quantity-sold-out {
+  border-top: 1px solid var(--line);
 }
 .quantity-choice-list .quantity-missing {
   grid-template-columns: minmax(0, 1fr) 88px;

@@ -11,7 +11,8 @@ export type DesignerQuoteReview = {
   currentGroupId?: string;
   /**
    * `label` is the product's title; without one the Designer words a fallback in its current language (#424).
-   * `detail` names the garments of a design of the current product, so same-product designs differ (#503).
+   * `detail` tells designs apart: the garments of the current product's designs (#503), and the placements of a product
+   * that is there more than once.
    */
   groups: {
     id: string;
