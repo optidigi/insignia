@@ -1,5 +1,5 @@
 import { type ComponentChildren, createContext } from 'preact';
-import { useContext } from 'preact/hooks';
+import { useContext, useEffect, useRef } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 
 type Children = { children: ComponentChildren };
@@ -56,6 +56,11 @@ export default function AdminResourceTable({
   blocks?: boolean;
 }) {
   const { t } = useAdminLocale();
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // iOS shows the pressed state of a block only when something listens for touches.
+    if (blocks) root.current?.addEventListener('touchstart', () => {}, { passive: true });
+  }, [blocks]);
   return (
     <div
       data-resource-table
@@ -63,8 +68,7 @@ export default function AdminResourceTable({
       data-selection-active={selectionActive || undefined}
       data-pinned-primary={pinPrimaryColumn || undefined}
       data-blocks={blocks || undefined}
-      // iOS shows the pressed state of a block only when something listens for touches.
-      onTouchStart={blocks ? () => {} : undefined}
+      ref={root}
     >
       {selection && (
         <div class="resource-table-selection" aria-hidden={!selectionActive} inert={!selectionActive}>
@@ -152,45 +156,17 @@ export function ResourceTableCell({
     </td>
   );
 }
-/** The checkbox of a row. In a block the space around it selects too, so a finger can't miss it. */
-export function ResourceTableRowCheckbox({
-  id,
-  label,
-  checked,
-  disabled = false,
-  onChange,
-}: {
-  id?: string;
-  label: string;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: the checkbox inside is the control; this only widens its tap area.
-    // biome-ignore lint/a11y/useKeyWithClickEvents: the checkbox inside handles the keyboard.
-    <div
-      class="resource-table-check"
-      onClick={(event) => {
-        event.stopPropagation();
-        if (event.target === event.currentTarget && !disabled) onChange(!checked);
-      }}
-    >
-      <s-checkbox
-        id={id}
-        accessibilityLabel={label}
-        checked={checked}
-        disabled={disabled}
-        onChange={(event) => onChange(event.currentTarget.checked)}
-      />
-    </div>
-  );
-}
 export function ResourceTableRow({
   children,
   clickDelegate,
   selected = false,
-}: Children & { clickDelegate?: string; selected?: boolean }) {
+  onSelect,
+}: Children & {
+  clickDelegate?: string;
+  selected?: boolean;
+  /** Selects or clears the row: in a block the space around the checkbox does so too, so a finger can't miss it. */
+  onSelect?: () => void;
+}) {
   function open(event: MouseEvent & { currentTarget: HTMLTableRowElement }) {
     if (!clickDelegate || event.defaultPrevented || event.button !== 0) return;
     // A checkbox, menu or link owns its own interaction, including modifier clicks.
@@ -206,6 +182,7 @@ export function ResourceTableRow({
         )
     )
       return;
+    if (event.target instanceof Element && event.target.closest('.resource-table-check')) return onSelect?.();
     const link = event.currentTarget.ownerDocument.getElementById(clickDelegate);
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     link?.click();

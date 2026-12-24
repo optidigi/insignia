@@ -8,7 +8,6 @@ import AdminResourceTable, {
   ResourceTableHead,
   ResourceTableHeader,
   ResourceTableRow,
-  ResourceTableRowCheckbox,
 } from '../components/AdminResourceTable';
 import AdminValueSummary from '../components/AdminValueSummary';
 import CustomerPreviewFix from '../components/CustomerPreviewFix';
@@ -704,28 +703,36 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                     ? shopifyStatusLabels[status]
                     : t('products:shopifyStatus.unknown');
                 if (!id) return null;
+                const select = (checked: boolean) =>
+                  changeSelection(
+                    checked
+                      ? [...selectedIds, product.id]
+                      : selectedIds.filter((selectedId) => selectedId !== product.id),
+                  );
                 return (
                   <ResourceTableRow
                     key={product.id}
                     clickDelegate={`product-${id}`}
                     selected={selectedIds.includes(product.id)}
+                    onSelect={() => select(!selectedIds.includes(product.id))}
                   >
                     <ResourceTableCell>
                       <AdminResourceName text={product.title}>
                         {({ textRef, interestFor, tooltip }) => (
                           <>
                             <div class="product-resource-identity">
-                              <ResourceTableRowCheckbox
-                                label={t('products:actions.selectProduct', { productName: product.title })}
-                                checked={selectedIds.includes(product.id)}
-                                onChange={(checked) =>
-                                  changeSelection(
-                                    checked
-                                      ? [...selectedIds, product.id]
-                                      : selectedIds.filter((selectedId) => selectedId !== product.id),
-                                  )
-                                }
-                              />
+                              <div class="resource-table-check">
+                                <s-checkbox
+                                  accessibilityLabel={t('products:actions.selectProduct', {
+                                    productName: product.title,
+                                  })}
+                                  checked={selectedIds.includes(product.id)}
+                                  onChange={(event) => {
+                                    event.stopPropagation();
+                                    select(event.currentTarget.checked);
+                                  }}
+                                />
+                              </div>
                               <div class="product-resource-thumbnail">
                                 {product.imageUrl ? (
                                   <s-thumbnail src={product.imageUrl} size="small" alt="" />
@@ -798,7 +805,9 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                         emptyLabel={t('products:summary.noneConfigured')}
                       />
                       {!!product.configurationSummary?.methods?.length && (
-                        <span class="product-block-methods">{product.configurationSummary.methods.join(', ')}</span>
+                        <div class="product-block-methods">
+                          <s-text>{product.configurationSummary.methods.join(', ')}</s-text>
+                        </div>
                       )}
                     </ResourceTableCell>
                     <ResourceTableCell column="locations">

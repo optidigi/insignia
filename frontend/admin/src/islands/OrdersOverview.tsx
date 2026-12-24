@@ -9,7 +9,6 @@ import AdminResourceTable, {
   ResourceTableHead,
   ResourceTableHeader,
   ResourceTableRow,
-  ResourceTableRowCheckbox,
 } from '../components/AdminResourceTable';
 import AdminValueSummary from '../components/AdminValueSummary';
 import ArtworkArchiveDownload from '../components/ArtworkArchiveDownload';
@@ -642,21 +641,32 @@ function OrdersOverview({
                         key={item.purchaseId}
                         clickDelegate={`order-${item.purchaseId}`}
                         selected={selectedIds.includes(item.purchaseId)}
+                        onSelect={() => {
+                          if (!busy && status === 'ready')
+                            dispatch({
+                              type: 'row-selection-changed',
+                              id: item.purchaseId,
+                              checked: !selectedIds.includes(item.purchaseId),
+                            });
+                        }}
                       >
                         <ResourceTableCell>
                           <div class="admin-record-id">
                             <div class="order-identity">
-                              <ResourceTableRowCheckbox
-                                id={`select-order-${item.purchaseId}`}
-                                label={t('orders:actions.selectOrder', {
-                                  orderLabel: orderReference(item.orderName, item.orderId, t),
-                                })}
-                                checked={selectedIds.includes(item.purchaseId)}
-                                disabled={busy || status !== 'ready'}
-                                onChange={(checked) =>
-                                  dispatch({ type: 'row-selection-changed', id: item.purchaseId, checked })
-                                }
-                              />
+                              <div class="resource-table-check">
+                                <s-checkbox
+                                  id={`select-order-${item.purchaseId}`}
+                                  accessibilityLabel={t('orders:actions.selectOrder', {
+                                    orderLabel: orderReference(item.orderName, item.orderId, t),
+                                  })}
+                                  checked={selectedIds.includes(item.purchaseId)}
+                                  disabled={busy || status !== 'ready'}
+                                  onChange={(event) => {
+                                    const checked = event.currentTarget.checked;
+                                    dispatch({ type: 'row-selection-changed', id: item.purchaseId, checked });
+                                  }}
+                                />
+                              </div>
                               <div class="order-identity-facts">
                                 <AdminResourceName text={orderReference(item.orderName, item.orderId, t)}>
                                   {({ textRef, interestFor, tooltip }) => (
