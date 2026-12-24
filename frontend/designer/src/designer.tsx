@@ -2113,6 +2113,8 @@ function DesignerSession({
                   artworks={artworks}
                   quantities={quantities}
                   colorRows={colorRows}
+                  color={color}
+                  onSelectColor={(id) => dispatch({ type: 'quantity-focused', color: id })}
                   onEditArtwork={(id) => {
                     selectPosition(id);
                     dispatch({ type: 'step-selected', step: 0 });
