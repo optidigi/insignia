@@ -18,6 +18,7 @@ import {
 import { readBuyerSession, sharedBuyerStorage } from '../buyer-session';
 import { type CartSnapshot, createAjaxCartAdapter } from '../cart';
 import { labelledBuckets } from '../cart-label';
+import { LINE } from '../cart-line';
 import { createSelectedDesignCustody } from './design-custody';
 import { createDraftAutosave } from './draft-autosave';
 import { desiredGroupKey } from './group-key';
@@ -954,6 +955,19 @@ export function createLiveDesignerPorts(input: {
     discardDrafts,
     prepareRemoval,
     confirmRemoval,
+    /** The observed design one signed line belongs to: the server names it for that line alone. */
+    async designOf(
+      line: string,
+      { cart: { customized }, groups }: Awaited<ReturnType<typeof observe>>,
+      signal?: AbortSignal,
+    ) {
+      const lines = customized.filter(({ properties }) => properties[LINE] === line);
+      if (!lines.length) return;
+      if (groups.length === 1) return groups[0];
+      const [own] = (await api.private<{ groups: DesiredGroup[] }>('cart-state', { lines }, signal)).groups;
+      const key = own && desiredGroupKey(own, false, false);
+      return groups.find((group) => desiredGroupKey(group, false, false) === key);
+    },
     selectionFor: (id: string) => reviewSelections.get(id) ?? cartSelections.get(id),
     /** The observed cart's designs, to open another one than `current`. */
     async cartDesigns({ groups, labels }: Awaited<ReturnType<typeof observe>>, current: DesiredGroup) {

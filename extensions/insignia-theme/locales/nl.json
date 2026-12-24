@@ -12,7 +12,8 @@
       "unsupported_message": "Personaliseren is niet beschikbaar voor je land of valuta. Controleer je gepersonaliseerde artikelen om ze te verwijderen voordat je afrekent.",
       "renew_failed_message": "De prijzen konden niet worden vernieuwd. Controleer je gepersonaliseerde artikelen voordat je afrekent.",
       "line_label": "Gepersonaliseerd",
-      "line_review_label": "Gepersonaliseerd · controleren"
+      "line_review_label": "Gepersonaliseerd · controleren",
+      "line_edit_label": "Personalisatie bewerken"
     }
   }
 }

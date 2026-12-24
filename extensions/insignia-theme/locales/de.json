@@ -12,7 +12,8 @@
       "unsupported_message": "Die Personalisierung ist für Ihr Land oder Ihre Währung nicht verfügbar. Prüfen Sie Ihre personalisierten Artikel, um sie vor dem Checkout zu entfernen.",
       "renew_failed_message": "Die Preise konnten nicht erneuert werden. Prüfen Sie Ihre personalisierten Artikel vor dem Checkout.",
       "line_label": "Personalisiert",
-      "line_review_label": "Personalisiert · Prüfung erforderlich"
+      "line_review_label": "Personalisiert · Prüfung erforderlich",
+      "line_edit_label": "Personalisierung bearbeiten"
     }
   }
 }
