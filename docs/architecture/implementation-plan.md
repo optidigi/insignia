@@ -595,8 +595,11 @@ never take the last one. The store owner can choose before a scheduled change ta
 Shopify says no longer exists, or that is already marked deleted in Shopify (§6.5.1), holds no place: the
 next publish that needs it takes it over and marks that product in the same transaction
 ([#945](https://github.com/Optidigi/insignia/issues/945)), and without a choice the next best seller gets
-it. A failed product read keeps the place, and the stored setup and its history are kept. Published setups
-of products marked deleted do not count as published products, so a Free store whose only
+it. A product whose customization was taken off holds no place either, as soon as nothing of it is running: it
+keeps its place while a publish or take-off of it runs, waits for support or puts it back on sale
+([#1357](https://github.com/Optidigi/insignia/issues/1357)). This is worked out on every read, not stored.
+Published again, it needs a free place like any other product. A failed product read keeps the place, and
+the stored setup and its history are kept. Published setups of products marked deleted do not count as published products, so a Free store whose only
 published products were deleted publishes without choosing first. Publishing another
 product while every place is taken is refused with its own reason (`FREE_PRODUCT_TAKEN`, a name from when only
 Free had a limit), not the generic plan refusal.

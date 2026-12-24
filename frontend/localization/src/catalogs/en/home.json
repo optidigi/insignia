@@ -187,7 +187,7 @@
     "planEnding": {
       "headingDate": "Your plan ends on {{date}}",
       "heading": "Your plan won’t renew",
-      "description": "When it ends, customers can’t buy your published products and you can’t publish products. Choose a plan again to keep selling them."
+      "description": "After that, your customizable products are unavailable to customers."
     },
     "storePreparing_one": "Your store is still being set up for product customization: Shopify needs some time to start Insignia in your cart and checkout. You can publish products from {{time}}.",
     "storePreparing_other": "Your store is still being set up for product customization: Shopify needs some time to start Insignia in your cart and checkout. You can publish products from {{time}}."

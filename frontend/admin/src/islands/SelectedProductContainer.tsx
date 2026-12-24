@@ -624,7 +624,10 @@ function SelectedProductContainer({
   const detail = view?.config ? publicationDetailText(view.config, t) : null;
   const place = usePlanPlace({
     productId,
-    activeRevision: view ? (view.config?.publication.activeRevisionId ?? null) : undefined,
+    activeRevision:
+      view && !(takingOff && state !== 'ABANDONED_RESTORED')
+        ? (view.config?.publication.activeRevisionId ?? null)
+        : undefined,
     billing,
   });
   /** Whether the last read of the product says the plan is full; undefined until it is read. */
@@ -834,7 +837,6 @@ function SelectedProductContainer({
             setFollowUntil(Date.now() + PUBLICATION_FOLLOW_MS);
             requestStatusCheck((count) => count + 1);
           },
-          holdsPlace: place.included,
           ...(planFullAhead
             ? {
                 planFull: {
@@ -1361,7 +1363,6 @@ function SelectedProductContainer({
       {initial && adapter ? <PlacementEditor initial={initial} adapter={adapter} /> : loadFailure}
       {takeOff === 'asking' && (
         <TakeOffCustomizationDialog
-          holdsPlace={place.included}
           onClose={() => setTakeOff((previous) => (previous === 'asking' ? 'idle' : previous))}
           onConfirm={() => void takeOffCustomization()}
         />

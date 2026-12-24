@@ -550,7 +550,7 @@ for (const ending of [
         assert.equal(off.publication.takingOff, undefined);
         assert.equal(off.draftVersion, '2');
         assert.equal(required(MerchantDraftSchema.parse(off.draft).labels?.placements).front, 'Newer name');
-        assert.deepEqual(await included(), [productId], 'Only the store owner chooses another free product');
+        assert.deepEqual(await included(), [], 'Its place is free as soon as the take-off is done');
         assert.equal(await effective(), null);
         assert.equal(await core.configs.hasPublished(shopId), false);
         assert.deepEqual(await core.configs.getValidatedPublishedRevision(shopId, revisionId), original);

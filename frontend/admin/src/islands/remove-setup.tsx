@@ -53,13 +53,10 @@ export function RemovalResult({ total, notRemoved }: { total: number; notRemoved
 
 export default function RemoveSetupDialog({
   products,
-  holdsPlace,
   onClose,
   onFinished,
 }: {
   products: readonly SetupToRemove[];
-  /** The name of one of these that has a place in a limited plan: removing its setup doesn't change that. */
-  holdsPlace?: string | undefined;
   onClose(): void;
   /** Also after the merchant closed the dialog meanwhile, which stops the removal. */
   onFinished(notRemoved: SetupNotRemoved[]): void;
@@ -154,13 +151,6 @@ export default function RemoveSetupDialog({
             {t('products:removeSetup.orders')}
             {live > 0 && ` ${t('products:removeSetup.carts')}`}
           </s-paragraph>
-          {holdsPlace && (
-            <s-paragraph>
-              {many
-                ? t('products:planProducts.keepsNamed', { productName: holdsPlace })
-                : t('products:planProducts.keeps')}
-            </s-paragraph>
-          )}
         </s-stack>
       )}
     </Dialog>

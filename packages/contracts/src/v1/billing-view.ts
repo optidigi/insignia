@@ -17,7 +17,7 @@ const includedPlan = z.strictObject({
   outside: z.number().int().nonnegative(),
   /** The store owner chose them; otherwise they are the best sellers. */
   chosen: z.boolean(),
-  /** A chosen product was deleted in Shopify since, so there is a place to choose for. */
+  /** A chosen product was deleted in Shopify since, or its customization taken off: there is a place to choose for. */
   deleted: z.boolean(),
 });
 

@@ -187,7 +187,7 @@
     "planEnding": {
       "headingDate": "Ihr Tarif endet am {{date}}",
       "heading": "Ihr Tarif wird nicht verlängert",
-      "description": "Wenn er endet, kann die Kundschaft Ihre veröffentlichten Produkte nicht mehr kaufen, und Sie können keine Produkte veröffentlichen. Wählen Sie erneut einen Tarif aus, um weiter zu verkaufen."
+      "description": "Danach sind Ihre personalisierbaren Produkte für die Kundschaft nicht verfügbar."
     },
     "storePreparing_one": "Ihr Shop wird noch für Produktanpassungen eingerichtet: Shopify braucht etwas Zeit, um Insignia in Warenkorb und Checkout zu starten. Sie können ab {{time}} Produkte veröffentlichen.",
     "storePreparing_other": "Ihr Shop wird noch für Produktanpassungen eingerichtet: Shopify braucht etwas Zeit, um Insignia in Warenkorb und Checkout zu starten. Sie können ab {{time}} Produkte veröffentlichen."

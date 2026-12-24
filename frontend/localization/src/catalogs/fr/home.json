@@ -188,7 +188,7 @@
     "planEnding": {
       "headingDate": "Votre forfait se termine le {{date}}",
       "heading": "Votre forfait ne sera pas renouvelé",
-      "description": "Ensuite, les clients ne pourront plus acheter vos produits publiés et vous ne pourrez plus publier de produits. Choisissez à nouveau un forfait pour continuer à vendre."
+      "description": "Ensuite, vos produits personnalisables ne seront plus disponibles pour les clients."
     },
     "storePreparing_one": "Votre boutique est encore en cours de préparation pour la personnalisation : Shopify a besoin d’un peu de temps pour démarrer Insignia dans le panier et le paiement. Vous pourrez publier des produits à partir de {{time}}.",
     "storePreparing_many": "Votre boutique est encore en cours de préparation pour la personnalisation. Vous pourrez publier des produits à partir de {{time}}.",

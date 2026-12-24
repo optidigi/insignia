@@ -12,8 +12,10 @@ import { type MerchantDraft, MerchantDraftSchema, PublishedConfigSchema } from '
 import type { DurableTransaction } from '@insignia/database';
 import {
   CONFIG_DRAFT_STORAGE_VERSION,
+  type CurrentPublication,
   type DurableCore,
   PublicationAnchorConflictError,
+  publicationSettled,
   sha256CanonicalJson,
 } from '@insignia/database';
 import { parseSignedMinor, validateLeanConfig, validatePublishedConfig } from '@insignia/domain';
@@ -175,21 +177,10 @@ const targetOccupied = (error: unknown) =>
  * clock alone) has stopped: it is abandoned (shown as ABANDONED_RESTORED, its key no longer resumes
  * it) and the next publish supersedes it. Without this, losing the original request's key (a closed
  * tab, another device) would leave the product unpublishable. */
-type CurrentPublication = Awaited<ReturnType<DurableCore['configs']['getCurrentPublication']>>;
-const unpreparedAbandoned = (progress: CurrentPublication) => progress?.unpreparedLapsed === true;
+const unpreparedAbandoned = (progress: CurrentPublication | null) => progress?.unpreparedLapsed === true;
 
 /** Its cart transform skips them, and a required product couldn't be bought plain either. */
 const GIFT_CARD_UNSUPPORTED = 'Shopify does not support customizing gift cards.';
-
-function publicationSettled(progress: CurrentPublication) {
-  return (
-    !progress ||
-    unpreparedAbandoned(progress) ||
-    (progress.phase === 'active' &&
-      progress.reconciliationKind !== 'OPERATOR_HOLD' &&
-      (progress.activationKind === null || progress.activationKind === 'RESTORED'))
-  );
-}
 
 /** The draft a new configuration starts with. */
 function initialDraft(shopCurrency: string): MerchantDraft {

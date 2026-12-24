@@ -1,7 +1,14 @@
 import { MAX_INCLUDED_PRODUCTS } from '@insignia/contracts';
 import { type Kysely, sql } from 'kysely';
 import { type Database, type DatabaseExecutor, withTransaction } from '../client/database.js';
-import { bestSellingPublished, configuredAmong, type PublishedProduct, publishedOutside } from './config-summary.js';
+import {
+  bestSellingPublished,
+  configuredAmong,
+  customizationOff,
+  type PublishedProduct,
+  publishedOutside,
+} from './config-summary.js';
+import { publicationOpen } from './current-publication.js';
 import { markShopifyProductDeleted } from './product-presence.js';
 import { createTenantRepository } from './tenant.js';
 
@@ -13,12 +20,13 @@ import { createTenantRepository } from './tenant.js';
  * - The owner's choice stays as it is; only a publish fills a free place in it.
  * - Without one, the first publishes take the places. When published products are left over while there is room, or were
  *   published after the choice (so on a bigger plan), the best sellers get the places. That is stored, once.
- * - A product deleted in Shopify holds no place.
+ * - A product deleted in Shopify holds no place, and neither does one whose customization was taken off (#1357). It
+ *   keeps its place while a publish or take-off of it is running.
  */
 export type IncludedProducts = {
   productIds: string[];
-  /** Stored products that Shopify deleted since. */
-  deletedIds: string[];
+  /** Stored products that no longer hold their place: deleted in Shopify, or customization taken off. */
+  freedIds: string[];
   /** The store owner chose them. */
   chosen: boolean;
 };
@@ -34,6 +42,15 @@ const PRODUCT = /^[1-9][0-9]{0,19}$/;
 function assertPlaces(places: number) {
   if (!Number.isInteger(places) || places < 1 || places > MAX_INCLUDED_PRODUCTS)
     throw new TypeError('Invalid number of included products');
+}
+
+/** Those whose customization was taken off, with nothing of them running. First what runs, then what sells: a publish
+ * that ends in between never frees its product's place, and a new one waits for the shop's lock. */
+async function takenOff(db: DatabaseExecutor, shopId: string, productIds: readonly string[]): Promise<string[]> {
+  const idle: string[] = [];
+  for (const { productId, configId } of await customizationOff(db, shopId, productIds))
+    if (!(await publicationOpen(db, shopId, configId))) idle.push(productId);
+  return (await customizationOff(db, shopId, idle)).map(({ productId }) => productId);
 }
 
 async function readState(db: DatabaseExecutor, scope: IncludedProductsScope, places: number): Promise<State> {
@@ -59,8 +76,10 @@ async function readState(db: DatabaseExecutor, scope: IncludedProductsScope, pla
         ).rows.map((row) => row.product_id)
       : [],
   );
-  const productIds = products.filter((id) => !deleted.has(id));
-  const state = { productIds, deletedIds: [...deleted], chosen: entry?.chosen ?? false, version };
+  const present = products.filter((id) => !deleted.has(id));
+  const off = new Set(await takenOff(db, scope.shopId, present));
+  const productIds = present.filter((id) => !off.has(id));
+  const state = { productIds, freedIds: [...deleted, ...off], chosen: entry?.chosen ?? false, version };
   const outside = (since: string | null) => publishedOutside(db, scope.shopId, products, since);
   let settle: State['settle'] = null;
   if (!state.chosen) {
@@ -98,7 +117,7 @@ async function store(
       included_products=(CASE WHEN included_products_generation=${generation} THEN included_products ELSE '{}'::jsonb END)||${entry},
       included_products_generation=${generation}, updated_at=clock_timestamp()${older}
     WHERE shop_id=${scope.shopId}`.execute(tx);
-  return { productIds: [...productIds], deletedIds: [], chosen };
+  return { productIds: [...productIds], freedIds: [], chosen };
 }
 
 /** The products when the automatic choice is due: the stored ones that stay, then the best sellers. */
@@ -107,7 +126,7 @@ async function withBestSellers(db: DatabaseExecutor, scope: IncludedProductsScop
   const added = await bestSellingPublished(db, scope.shopId, { except: kept, limit: places - kept.length });
   return [...kept, ...added.map(({ productId }) => productId)];
 }
-const answer = ({ productIds, deletedIds, chosen }: State): IncludedProducts => ({ productIds, deletedIds, chosen });
+const answer = ({ productIds, freedIds, chosen }: State): IncludedProducts => ({ productIds, freedIds, chosen });
 
 /** The included products now; stores the automatic choice when it is due. Under the shop's lock. */
 async function settle(tx: DatabaseExecutor, scope: IncludedProductsScope, places: number): Promise<IncludedProducts> {
@@ -125,7 +144,7 @@ export function createIncludedProductsRepository(db: Kysely<Database>) {
       return withTransaction(db, async (tx) => {
         // An installation that ended meanwhile includes nothing.
         if (!(await createTenantRepository(tx).lockActiveAuthorizationScope(scope)))
-          return { productIds: [], deletedIds: [], chosen: false };
+          return { productIds: [], freedIds: [], chosen: false };
         return settle(tx, scope, places);
       });
     },
@@ -134,7 +153,7 @@ export function createIncludedProductsRepository(db: Kysely<Database>) {
       const state = await readState(tx, scope, places);
       const { version } = state;
       return state.settle
-        ? { productIds: await withBestSellers(tx, scope, places, state), deletedIds: [], chosen: false, version }
+        ? { productIds: await withBestSellers(tx, scope, places, state), freedIds: [], chosen: false, version }
         : { ...answer(state), version };
     },
     /** Every published product, best sellers first. */
@@ -182,9 +201,8 @@ export async function chooseIncludedProducts(
   // The same choice sent again, after its answer got lost.
   if (
     stored.chosen &&
-    !stored.deletedIds.length &&
-    stored.productIds.length === productIds.length &&
-    productIds.every((id) => stored.productIds.includes(id))
+    stored.productIds.length + stored.freedIds.length === productIds.length &&
+    [...stored.productIds, ...stored.freedIds].every((id) => productIds.includes(id))
   )
     return 'chosen';
   if (stored.version !== version) return 'changed';

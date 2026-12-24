@@ -174,8 +174,6 @@ export interface ProductEditorAdapter {
   live?: boolean;
   /** Reads the publication again, after something else changed it. */
   recheckPublication?(): void;
-  /** The plan includes a limited number of products, and this is one of them. */
-  holdsPlace?: boolean;
   /** Every product the plan includes is in use, so publishing this one is refused. */
   planFull?: {
     /** How many products the plan includes; all are in use. Undefined while Billing isn't read. */
@@ -3551,7 +3549,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           products={[
             { id: product.id, title: product.title, draftVersion: String(adapter.revision()), live: !!adapter.live },
           ]}
-          holdsPlace={adapter.holdsPlace ? product.title : undefined}
           onClose={() => setRemovingSetup(false)}
           onFinished={(notRemoved) => {
             if (notRemoved.length) return adapter.recheckPublication?.();
