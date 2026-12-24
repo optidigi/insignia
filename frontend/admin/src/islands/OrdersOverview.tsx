@@ -627,6 +627,7 @@ function OrdersOverview({
                     {visibleColumns.map((key) => (
                       <ResourceTableHeader
                         key={key}
+                        column={key}
                         format={key === 'total' ? 'currency' : key === 'items' ? 'numeric' : 'base'}
                       >
                         {orderLabels[key]}

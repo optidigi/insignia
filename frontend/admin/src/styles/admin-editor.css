@@ -871,6 +871,13 @@ s-drop-zone:not(:defined) {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+/* On a phone the artwork status comes first; the shipping status needs the wider table. */
+@media (max-width: 760px) {
+  .admin-resource-table [data-column="fulfillment"],
+  #orders-display [data-column="fulfillment"] {
+    display: none;
+  }
+}
 .admin-resource-table td[data-column="date"] {
   white-space: nowrap;
 }

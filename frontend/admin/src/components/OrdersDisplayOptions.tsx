@@ -84,7 +84,13 @@ export default function OrdersDisplayOptions({
                   const label = labels[column];
                   const shown = shownColumns.includes(column);
                   return (
-                    <s-grid key={column} gridTemplateColumns="minmax(0, 1fr) auto" alignItems="center" gap="small">
+                    <s-grid
+                      key={column}
+                      data-column={column}
+                      gridTemplateColumns="minmax(0, 1fr) auto"
+                      alignItems="center"
+                      gap="small"
+                    >
                       <s-text color={shown ? 'base' : 'subdued'}>{label}</s-text>
                       <s-button
                         variant="tertiary"

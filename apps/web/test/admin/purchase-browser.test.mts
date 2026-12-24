@@ -2098,9 +2098,17 @@ test('the orders list shows Shopify’s shipping status, in a column staff can h
   // Without an answer the cell is empty: no badge and no word.
   assert.deepEqual(await cells.allInnerTexts(), [...Object.values(words), '']);
   assert.equal(await cells.locator('s-badge').count(), statuses.length - 1);
+  // On a phone it leaves its place to the artwork status, and offers no switch for a column that isn't there.
   await page.setViewportSize({ width: 390, height: 844 });
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await cells.first().waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('th[data-column="fulfillment"]:visible').count(), 0);
+  assert.equal(await page.locator('td[data-column="artwork"]:visible').count(), statuses.length);
+  await page.getByRole('button', { name: 'Display options', exact: true }).click();
+  await page.getByRole('button', { name: 'Hide Artwork status', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Hide Fulfillment status', exact: true }).count(), 0);
+  await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 1280, height: 844 });
+  await cells.first().waitFor();
   await page.getByRole('button', { name: 'Display options', exact: true }).click();
   await page.getByRole('button', { name: 'Hide Fulfillment status', exact: true }).click();
   await cells.first().waitFor({ state: 'hidden' });
