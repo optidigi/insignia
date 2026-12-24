@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import vectors from '../../../packages/cart-authorization/fixtures/cart-line-v3.json' with { type: 'json' };
+import { type FunctionInput, wire } from '../../../scripts/functions/runtime.mts';
 import { createAjaxCartAdapter } from '../src/cart.ts';
 import { cartLabel, withLabel } from '../src/cart-label.ts';
 import { type AjaxItem, fetchBody, jsonRecord, record, requestUrl, required, text } from './support.mts';
@@ -108,7 +109,7 @@ test('Ajax v3 line carriers satisfy actual production Functions at any quantity;
       const extension = join(root, `extensions/insignia-cart-${target}`);
       async function invoke(value: unknown) {
         const path = join(directory, `${target}.json`);
-        await writeFile(path, JSON.stringify(value));
+        await writeFile(path, JSON.stringify(wire(target, value as FunctionInput)));
         const run = spawnSync(
           required(runner),
           [

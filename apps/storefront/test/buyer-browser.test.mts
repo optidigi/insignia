@@ -94,11 +94,10 @@ async function addDeferred(ui: FrameLocator, label?: string, remaining = 1) {
       .getByRole('button', { name: new RegExp(`^${label}`) })
       .click();
   }
-  const card = label ? positionCard(ui, label) : ui.locator('article.print-card').first();
-  const heading = card.locator('.print-card-heading');
-  if ((await heading.getAttribute('aria-expanded')) === 'false') await heading.click();
-  await card.locator('.artwork-choice').click();
-  await ui.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
+  await ui
+    .getByRole('dialog', { name: label ? `Artwork for ${label}` : /^Artwork for / })
+    .getByRole('button', { name: 'Provide artwork later', exact: true })
+    .click();
 }
 test('buyer reviews the full retained cart and opens the locale native cart only after verified application', async () => {
   const server = await createServer({
@@ -2072,7 +2071,6 @@ for (const engine of [chromium, firefox])
             throw Error('Unexpected artwork operation');
           });
           await ui.getByRole('button', { name: 'Add artwork', exact: true }).click();
-          await ui.getByRole('button', { name: 'Choose artwork', exact: true }).click();
           await ui.locator('input[type=file]').setInputFiles({
             name: 'progress.png',
             mimeType: 'image/png',
@@ -2150,7 +2148,6 @@ test('#349, #445: four rejected uploads, then a valid PNG is checked and applied
       'base64',
     );
     await ui.getByRole('button', { name: 'Add artwork', exact: true }).click();
-    await ui.getByRole('button', { name: 'Choose artwork', exact: true }).click();
     const input = ui.locator('input[type=file]');
     for (const [file, message] of [
       [
@@ -2211,7 +2208,6 @@ test('#349: an artwork check that never finishes ends with a retryable message',
       throw Error('Unexpected artwork operation');
     });
     await ui.getByRole('button', { name: 'Add artwork', exact: true }).click();
-    await ui.getByRole('button', { name: 'Choose artwork', exact: true }).click();
     await ui.locator('input[type=file]').setInputFiles({
       name: 'logo.png',
       mimeType: 'image/png',
@@ -2349,7 +2345,6 @@ async function withUploadedArtwork(
       });
     });
     await ui.getByRole('button', { name: 'Add artwork', exact: true }).click();
-    await ui.getByRole('button', { name: 'Choose artwork', exact: true }).click();
     await ui.locator('input[type=file]').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: png });
     const placed = ui.locator('.inline-artwork img[src^="https://preview.example/artwork-"]');
     await placed.waitFor({ timeout: 10_000 });
@@ -2543,8 +2538,6 @@ for (const engine of [chromium, firefox]) {
         config,
         async ({ page, ui, trigger, privateRequests }) => {
           await ui.getByRole('button', { name: 'Add artwork', exact: true }).click();
-          const opener = positionCard(ui, 'Front').locator('.artwork-choice');
-          await opener.click();
           const zone = ui.locator('.upload-zone');
           await zone.evaluate((element) => {
             const native = window.requestAnimationFrame.bind(window);
@@ -2597,10 +2590,9 @@ for (const engine of [chromium, firefox]) {
           assert.equal(await focused(), 'Close dialog');
           await page.keyboard.press('Escape');
           await dialog.waitFor({ state: 'detached' });
-          await positionCard(ui, 'Front').locator('.artwork-choice:focus').waitFor();
-          assert.equal(await opener.evaluate((element) => document.activeElement === element), true);
+          await positionCard(ui, 'Front').locator('.print-card-heading:focus').waitFor();
           assert.equal(privateRequests(), 0);
-          await opener.click();
+          await positionCard(ui, 'Front').locator('.artwork-choice').click();
           await ui.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
           await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
           const quantity = ui.locator('input[inputmode=numeric]:enabled').first();
@@ -2626,7 +2618,6 @@ test('selected mobile artwork dialog rejects unsupported files locally and real 
     cfg,
     async ({ page, ui, privateRequests }) => {
       await ui.getByRole('button', { name: 'Add artwork', exact: true }).click();
-      await ui.locator('.artwork-choice').click();
       await ui.locator('.upload-zone').evaluate((element) => {
         const transfer = new DataTransfer();
         transfer.items.add(new File(['unsupported'], 'notes.txt', { type: 'text/plain' }));

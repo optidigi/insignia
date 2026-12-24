@@ -26,6 +26,7 @@ import {
   type Target,
   targetPaths,
   text,
+  wire,
 } from './runtime.mts';
 export function makeInput(target: Target, entry: ReplayCase): FunctionInput {
   const input = fixture(target),
@@ -192,10 +193,10 @@ export function productionVectors(runner: string) {
       case: name,
       expectedOperations: expectedCount,
       actualOperations: actualCount,
-      inputBytes: compact(payload).length,
+      inputBytes: compact(wire(target, payload)).length,
       outputBytes,
       transformOutputUpperBytes: target === 'transform' ? upper : null,
-      inputSha256: hash(compact(payload)),
+      inputSha256: hash(compact(wire(target, payload))),
       outputSha256: hash(compact(output)),
       instructions: result.instructions,
       linearMemoryKiB: result.memoryUsage,

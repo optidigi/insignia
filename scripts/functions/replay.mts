@@ -18,10 +18,13 @@ import {
   type Target,
   targetPaths,
   text,
+  wire,
 } from './runtime.mts';
 
 /** Shopify's instruction limit for a cart of up to 200 lines. */
 const MAX_INSTRUCTIONS = 11_000_000;
+/** Shopify's input limit for the same cart: 128 kB. Over it, the Function doesn't run. */
+const MAX_INPUT_BYTES = 128_000;
 /** `MAX_LABELLED_LINES` in crates/cart-authorization/src/capacity.rs. */
 const MAX_LABELLED_LINES = 24;
 export type SemanticCase = {
@@ -53,6 +56,8 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
     prices?: string[],
     labels?: (string | null)[],
   ) {
+    const inputBytes = compact(wire(target, payload)).length;
+    assert(inputBytes <= MAX_INPUT_BYTES, `${target}/${name} has ${inputBytes} bytes of input`);
     const result = invoke(target, payload, runner, join(targetPaths(target).extension, 'target')),
       operations = result.output.operations;
     assert.equal(operations.length, expected, `${target}/${name}`);
@@ -78,7 +83,7 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
     records.push({
       case: name,
       operations: operations.length,
-      inputBytes: compact(payload).length,
+      inputBytes,
       outputJsonBytes: compact(result.output).length,
       instructions: result.instructions,
       memoryUsage: result.memoryUsage,
@@ -193,10 +198,15 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
   // 23 December 2026).
   const managed = fixture(target, '32-signed-168-managed');
   check('32-plus-168-managed', managed, transform ? 32 : 0);
-  // The same cart when the 168 other products must be customized. Validation reads every design first when they come last.
+  // The same cart when the 168 other products must be customized, are subscriptions and have different titles of 120
+  // letters, for which Validation still has room (CART-LINE-V3.md, Product names).
   const plainRequired = structuredClone(managed);
-  for (const line of plainRequired.cart.lines)
-    if (!line.line) line.merchandise.product.policy = { value: `${'1'.repeat(32)}:1:required` };
+  for (const [index, line] of plainRequired.cart.lines.entries()) {
+    if (!transform) line.merchandise.product.title = String(index).padStart(120, 'x');
+    if (line.line) continue;
+    line.merchandise.product.policy = { value: `${'1'.repeat(32)}:1:required` };
+    line.sellingPlanAllocation = { sellingPlan: { id: 'gid://shopify/SellingPlan/12345678901' } };
+  }
   check('32-plus-168-required', plainRequired, transform ? 32 : 1);
   plainRequired.cart.lines.reverse();
   check('168-required-plus-32', plainRequired, transform ? 32 : 1);

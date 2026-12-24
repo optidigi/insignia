@@ -43,8 +43,8 @@ const targetModules = (transform: string, validation: string) => ({
 });
 /** The Wasm the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI Functions suite) fails
  * when the rebuilt Wasm differs. Change it only with a reviewed new build. In this one a plain product no longer takes
- * the price from the designs beside it (#1295); only Transform differs from the build below. No app version runs it yet,
- * so it names no source commit. */
+ * the price from the designs beside it, and Validation's message names it, with a new input query (#1295). No app version
+ * runs it yet, so it names no source commit. */
 export const CURRENT_FUNCTION_BUILD = {
   /** Its extensions' `api_version`. */
   apiVersion: '2026-10' as const,
@@ -53,8 +53,8 @@ export const CURRENT_FUNCTION_BUILD = {
     wasmSha256: 'eeae0ad1ca4929b8a19ce651f5799c1f330ce1bbd4992f6b7843a9edd9fe8b44',
   },
   validation: {
-    inputQuerySha256: 'a2adb4d16d6be035cec3bf3f3891274660210e3492093af13bff3ae3dd91f208',
-    wasmSha256: '89df9ffa827a79a183ec8ac43921a6638e0bbe4c489eaef336b8bc14e595ab5b',
+    inputQuerySha256: '4b2b302de40ce9f5168eeed3dec4eff75f485148124925f38d51f62750c77ed5',
+    wasmSha256: '3de5a3e6046d78837193bb0739579551baa62aed911dd108359fc9e6608ebb9c',
   },
 };
 /** Reads header flags 3: a set signed at a company's own garment prices, for its Shopify location only (#1228,

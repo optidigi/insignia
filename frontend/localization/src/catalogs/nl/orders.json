@@ -92,6 +92,7 @@
       "date": "Datum",
       "total": "Totaal",
       "payment": "Betaalstatus",
+      "fulfillment": "Fulfilmentstatus",
       "artwork": "Ontwerpstatus",
       "methods": "Decoratiemethoden",
       "items": "Gepersonaliseerde artikelen"
@@ -107,6 +108,19 @@
     "pending": "In behandeling",
     "expired": "Verlopen",
     "unknown": "Onbekend"
+  },
+  "fulfillment": {
+    "fulfilled": "Afgehandeld",
+    "notRequired": "Niet vereist",
+    "inProgress": "In uitvoering",
+    "onHold": "Gepauzeerd",
+    "open": "Open",
+    "partiallyFulfilled": "Gedeeltelijk afgehandeld",
+    "pendingFulfillment": "Afhandeling in behandeling",
+    "requestDeclined": "Verzoek geweigerd",
+    "restocked": "Teruggeplaatst in voorraad",
+    "scheduled": "Gepland",
+    "unfulfilled": "Openstaand"
   },
   "badges": {
     "test": "Test",
