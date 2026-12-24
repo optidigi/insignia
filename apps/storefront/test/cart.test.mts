@@ -1338,8 +1338,7 @@ test('the stock fallback replaces the half of a split line it paired, and remove
  * of the units, with new keys; a write that changes the quantity merges and splits it again. Every part keeps the
  * signed line's properties, so the cart holds more lines than the adapter added.
  */
-function buyTwoGetOne(initial: AjaxItem[]) {
-  const remote = provider(initial);
+function buyTwoGetOne(initial: AjaxItem[], remote = provider(initial)) {
   let generation = 0;
   const split = () => {
     generation++;
@@ -1368,8 +1367,9 @@ function buyTwoGetOne(initial: AjaxItem[]) {
   split();
   const fetchImpl: typeof fetch = async (input, init = {}) => {
     const response = await remote.fetchImpl(input, init);
-    if (init.method !== 'POST' || !response.ok) return response;
+    if (init.method !== 'POST') return response;
     split();
+    if (!response.ok) return response;
     return Response.json({ items: remote.items, attributes: {}, currency: 'EUR' });
   };
   return {
@@ -1489,6 +1489,138 @@ test('when the in-place replacement is refused too, every swapped line gets its 
   assert.deepEqual(customizedOf(remote.items), customizedOf([line42, line43]));
   assert.equal(journal.state, null);
   assert.equal(journal.flag, false);
+});
+
+/**
+ * Shopify's stock answers as measured on the staging test store on 24 December 2026 (stock 49, plain product):
+ * - `cart/change.js` above the stock answers 422 and still writes: the new properties, at the quantity that is left;
+ * - `cart/add.js` above the stock answers 422 and keeps what is left;
+ * - `cart/update.js` does not look at the stock: it answers 200 with the whole quantity;
+ * - a line changed to the properties of another line joins it, and their quantities add up.
+ */
+function clamping(initial: AjaxItem[], stock: Record<string, number>) {
+  let n = 0;
+  return provider(initial, ({ url, body, items }) => {
+    /** What `variant` may still take beside every line but `except`. */
+    const left = (variant: string, except?: AjaxItem) =>
+      (stock[variant] ?? Infinity) -
+      items
+        .filter((item) => item !== except && String(item.variant_id) === variant)
+        .reduce((sum, item) => sum + item.quantity, 0);
+    const refuse = (added: number) => {
+      const description =
+        added > 0
+          ? `Only ${added} items were added to your cart due to availability.`
+          : 'The maximum quantity of this item is already in your cart.';
+      return Response.json({ status: 422, message: description, description }, { status: 422 });
+    };
+    if (url.endsWith('cart/add.js'))
+      for (const { id, quantity, properties } of required(body.items)) {
+        const kept = Math.min(quantity, Math.max(0, left(String(id))));
+        if (kept)
+          items.push({
+            key: `${id}:kept-${n++}`,
+            variant_id: Number(id),
+            quantity: kept,
+            properties: { ...properties },
+          });
+        if (kept < quantity) return refuse(kept);
+      }
+    if (url.endsWith('cart/change.js')) {
+      const line = required(items.find((item) => item.key === body.id));
+      const before = line.quantity;
+      const asked = required(body.quantity);
+      const kept = Math.min(asked, left(String(line.variant_id), line));
+      Object.assign(line, {
+        key: `${line.variant_id}:kept-${n++}`,
+        quantity: kept,
+        properties: { ...body.properties },
+      });
+      const twin = items.find(
+        (item) =>
+          item !== line &&
+          item.variant_id === line.variant_id &&
+          JSON.stringify(item.properties) === JSON.stringify(line.properties),
+      );
+      if (twin) {
+        twin.quantity += kept;
+        items.splice(items.indexOf(line), 1);
+      }
+      if (kept < asked) return refuse(kept - before);
+    }
+    return url.endsWith('cart/add.js') || url.endsWith('cart/change.js')
+      ? Response.json({ items, attributes: {}, currency: 'EUR' })
+      : undefined;
+  });
+}
+const only42 = (quantity: number): CartBucket[] => [
+  { variantId: '42', quantity, properties: { [LINE]: required(b42) } },
+];
+
+test('a 422 on an in-place replacement that Shopify still wrote is undone: the old carrier, quantity and label return', async () => {
+  for (const [name, start, next] of [
+    ['one line', [line42], only42(900)],
+    ['the first of two replaced, the second refused', [line42, line43], setB(2, 900)],
+    ['both refused', [line42, line43], setB(900, 900)],
+    ['a design that was not in the cart beside it', [line43], setB(900, 900)],
+  ] as const) {
+    const journal = memoryJournal();
+    const initial = [ordinary, ...start.map((line) => withLabel(line, `Old: ${line.variant_id}`))];
+    const remote = clamping(initial, { '42': 49, '43': 49 });
+    const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
+    const before = await cart.read();
+    const result = await cart.apply(
+      next.map((bucket) => withLabel(bucket, `New: ${bucket.variantId}`)),
+      { expectedFingerprint: before.fingerprint },
+    );
+    assert.equal(result.reason, 'rejected', name);
+    assert.equal(result.refusal, 422, name);
+    assert.equal(result.undone, 'stock', `${name}: our own stock message, not "Only 46 items were added"`);
+    assert.equal(result.detail, undefined, name);
+    assert.deepEqual(customizedOf(remote.items), customizedOf([...start]), name);
+    assert.deepEqual(labelsOf(remote.items), labelsOf(initial), name);
+    assert.equal(journal.state, null, name);
+    assert.equal(journal.flag, false, name);
+  }
+});
+
+test('a cart above the stock gets its old quantity back, although Shopify clamps the undo as well', async () => {
+  const journal = memoryJournal();
+  // The stock dropped to 2 after the buyer added 3: every change.js on the line answers 422 and leaves 2.
+  const remote = clamping([line42, line43], { '42': 2, '43': 49 });
+  const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
+  const before = await cart.read();
+  const result = await cart.apply(setB(3, 2), { expectedFingerprint: before.fingerprint });
+  assert.equal(result.reason, 'rejected');
+  assert.equal(result.undone, 'stock');
+  assert.deepEqual(customizedOf(remote.items), customizedOf([line42, line43]));
+  assert.equal(journal.state, null);
+});
+
+test('replaced lines that a discount splits are put back whole', async () => {
+  for (const [name, q42, q43] of [
+    ['the split line is refused', 900, 3],
+    ['the split line is replaced, then the other is refused', 6, 900],
+  ] as const) {
+    const journal = memoryJournal();
+    const start = [ordinary, { ...line42, quantity: 7 }, line43];
+    const remote = buyTwoGetOne(start, clamping(start, { '42': 13, '43': 5 }));
+    const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
+    const before = await cart.read();
+    const result = await cart.apply(setB(q42, q43), { expectedFingerprint: before.fingerprint });
+    assert.equal(result.reason, 'rejected', name);
+    assert.equal(result.undone, 'stock', name);
+    assert.deepEqual(
+      customizedOf(remote.items),
+      [
+        [42, 5, a42],
+        [42, 2, a42],
+        [43, 3, a43],
+      ],
+      name,
+    );
+    assert.equal(journal.state, null, name);
+  }
 });
 
 const LABEL = '_customized_label';
