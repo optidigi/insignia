@@ -247,7 +247,8 @@
     outline-offset: -3px;
   }
   .size-options button:focus-visible,
-  .color-option:focus-visible {
+  .color-option:focus-visible,
+  .review-option-button:focus-visible {
     outline: 3px solid Highlight;
     outline-offset: 3px;
   }
