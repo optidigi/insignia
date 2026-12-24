@@ -54,6 +54,10 @@ const usesMethod = (value: ReturnType<typeof sql>, methodId: string) => sql`EXIS
     CASE WHEN jsonb_typeof(${value}#>'{selectedSetup,methodBindings}')='object'
       THEN ${value}#>'{selectedSetup,methodBindings}' ELSE '{}'::jsonb END) b WHERE b.value->>'catalogMethodId'=${methodId})`;
 
+/** Also a copy from before #1399, which has the method without a link. */
+const offersMethod = (value: ReturnType<typeof sql>, methodId: string) => sql`(${usesMethod(value, methodId)}
+    OR ${value}#>'{selectedSetup,product,methods}' @> ${JSON.stringify([{ id: methodId }])}::jsonb)`;
+
 /** Of product config `c` in shop `s`: the live version `l`, the latest request `q`, and whether something still runs. */
 const STATE = sql`LEFT JOIN LATERAL (SELECT o.revision_id, o.operation_sequence FROM publication_operations o
       WHERE o.shop_id=c.shop_id AND o.config_id=c.config_id AND o.operation_id=c.effective_operation_id
@@ -92,7 +96,7 @@ async function products(
         'configId' in filter
           ? sql`c.config_id=${filter.configId}`
           : sql`EXISTS (SELECT 1 FROM config_revision_presentation p WHERE p.shop_id=c.shop_id
-              AND p.revision_id IN (v.live,v.next) AND ${usesMethod(sql`p.presentation_value`, filter.methodId)})`
+              AND p.revision_id IN (v.live,v.next) AND ${offersMethod(sql`p.presentation_value`, filter.methodId)})`
       }
     ORDER BY c.config_id ${lock ? sql`FOR UPDATE OF c` : sql``}`.execute(db);
   return rows.rows.map((row) => ({

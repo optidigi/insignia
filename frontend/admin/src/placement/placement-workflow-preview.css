@@ -419,6 +419,19 @@
   background: white;
   overflow: hidden;
 }
+/* The measuring text has a row of its own; everything else in the canvas lies over the photo's area. */
+.placement-workflow .placement-canvas-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.placement-workflow .placement-canvas-area {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
 .placement-workflow .placement-canvas {
   background-color: #f1f2f4;
   background-image: radial-gradient(circle at 1px 1px, rgb(97 106 119 / 22%) 0.75px, transparent 1px);
@@ -1702,23 +1715,36 @@
   position: relative;
 }
 .placement-workflow .placement-canvas-measure-prompt {
-  position: absolute;
-  inset-block-start: 12px;
-  inset-inline: 12px;
-  width: fit-content;
-  max-width: calc(100% - 24px);
-  margin-inline: auto;
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 8px 6px 12px;
-  border: 1px solid var(--placement-line);
-  border-radius: 10px;
+  min-height: 28px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--placement-line);
   background: white;
-  box-shadow: 0 2px 6px rgb(0 0 0 / 8%);
-  z-index: 5;
   font-size: 12px;
   line-height: 18px;
+}
+.placement-workflow .placement-measure-prompt-text {
+  flex: 1;
+  display: grid;
+  align-items: center;
+}
+.placement-workflow .placement-measure-prompt-text > * {
+  grid-area: 1 / 1;
+}
+.placement-workflow .placement-measure-prompt-text > [data-text]::after {
+  content: attr(data-text);
+  visibility: hidden;
+}
+.placement-workflow .placement-measure-prompt-actions {
+  flex: none;
+  display: flex;
+  gap: 8px;
+}
+.placement-workflow .placement-measure-prompt-actions.is-done {
+  visibility: hidden;
 }
 
 .placement-workflow .placement-ruler-glyph {
@@ -1780,11 +1806,12 @@
 }
 @media (max-width: 600px) {
   .placement-workflow .placement-canvas-measure-prompt {
-    display: grid;
-    grid-template-columns: 1fr auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
   }
-  .placement-workflow .placement-canvas-measure-prompt > span {
-    grid-column: 1 / -1;
+  .placement-workflow .placement-measure-prompt-actions {
+    justify-content: space-between;
   }
 }
 
@@ -1935,8 +1962,7 @@
 }
 
 /* On a small screen the measuring form follows below the canvas, since over it the form covers the line. Measuring
-   leaves room for the form from the start, so the canvas keeps its height when the form appears. The canvas's own
-   overlays stay on the first row, which contains them. */
+   leaves room for the form from the start, so the canvas keeps its height when the form appears. */
 @media (max-width: 800px) {
   .placement-workflow
     .placement-workspace.is-expanded:has(.placement-canvas-measure-prompt, .placement-measure-controls) {
@@ -1948,14 +1974,12 @@
   }
   .placement-workflow .placement-canvas-component:has(> .placement-measure-controls) {
     flex: none;
-    display: grid;
-    grid-template: var(--placement-canvas-row, calc(var(--placement-pinned-canvas) - 56px)) auto / minmax(0, 1fr);
   }
-  .placement-workflow .placement-canvas-component:has(> .placement-measure-controls) > * {
-    grid-area: 1 / 1 / 2 / 2;
+  .placement-workflow .placement-canvas-component:has(> .placement-measure-controls) > .placement-canvas-stage {
+    flex: none;
+    height: var(--placement-canvas-row, calc(var(--placement-pinned-canvas) - 56px));
   }
   .placement-workflow .placement-canvas-component > .placement-measure-controls {
-    grid-area: 2 / 1;
     position: static;
     box-sizing: border-box;
     width: auto;

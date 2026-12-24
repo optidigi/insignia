@@ -22,6 +22,9 @@
   align-items: start;
 }
 .method-notice {
+  outline: none;
+}
+.method-notice.is-detail {
   max-width: 1120px;
   margin-inline: auto;
 }

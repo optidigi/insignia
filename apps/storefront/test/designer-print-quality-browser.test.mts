@@ -3,10 +3,11 @@ import { test } from 'node:test';
 import { chromium, type FrameLocator, firefox } from 'playwright';
 import { designerProduct, designerScripts, openShop, placedLogo } from './designer-support.mts';
 
-const said = 'This image may print blurry at this size. Use an image with more pixels or choose a smaller size.';
-const largerOnlySaid = 'This image may print blurry at this size. Use an image with more pixels.';
-const note = `${said} At this size, you need at least 788 × 788 pixels.`;
-const largerOnly = `${largerOnlySaid} At this size, you need at least 394 × 394 pixels.`;
+const label = 'Low resolution';
+const note = (edge: number) =>
+  `This image may look blurry when printed. For a sharp print, use at least ${edge} × ${edge} pixels.`;
+const shownNote = (edge: number) => `${label}\n${note(edge)}`;
+const said = (edge: number) => `${label}. Chest: ${note(edge)}`;
 // A 500 pixel square is sharp enough 10 cm wide (127 pixels per inch) and not 20 cm wide (64).
 const product = {
   ...designerProduct,
@@ -72,8 +73,8 @@ for (const engine of [chromium, firefox])
     assert.equal(await shown.count(), 0, 'sharp enough at the small size');
 
     await ui.getByRole('button', { name: /20 cm/ }).click();
-    assert.equal(await shown.innerText(), note);
-    assert.deepEqual(await heard(ui), [`Chest: ${said}`]);
+    assert.equal((await shown.innerText()).replace(/\n+/g, '\n'), shownNote(788));
+    assert.deepEqual(await heard(ui), [said(788)]);
     const box = await shown.boundingBox();
     assert.ok(box && box.x >= 0 && box.x + box.width <= 390, 'the note fits a phone');
 
@@ -86,17 +87,20 @@ for (const engine of [chromium, firefox])
     // Another image that is too small too reads the same, and is said again.
     await ui.locator('.artwork-choice').click();
     await ui.getByRole('button', { name: 'Small.png', exact: true }).click();
-    assert.deepEqual(await heard(ui), [`Chest: ${said}`]);
+    assert.deepEqual(await heard(ui), [said(788)]);
     await ui.getByRole('button', { name: /10 cm/ }).click();
     await ui.getByRole('button', { name: /20 cm/ }).click();
-    // At the smallest size only more pixels help.
-    assert.deepEqual(await heard(ui), [`Chest: ${largerOnlySaid}`, `Chest: ${said}`]);
+    // Another size needs other pixels.
+    assert.deepEqual(await heard(ui), [said(394), said(788)]);
     await ui.getByRole('button', { name: /10 cm/ }).click();
-    assert.equal(await shown.innerText(), largerOnly);
+    assert.equal((await shown.innerText()).replace(/\n+/g, '\n'), shownNote(394));
 
     await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
     await ui.getByRole('textbox', { name: 'White Small quantity' }).fill('1');
     await ui.locator('.panel-footer .primary-button').click();
     await ui.getByRole('region', { name: 'Review', exact: true }).waitFor();
-    assert.deepEqual(await shown.allInnerTexts(), [`Chest: ${largerOnly}`]);
+    assert.deepEqual(
+      (await shown.allInnerTexts()).map((text) => text.replace(/\n+/g, '\n')),
+      [`${label}\nChest: ${note(394)}`],
+    );
   });

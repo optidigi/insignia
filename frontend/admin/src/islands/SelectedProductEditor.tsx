@@ -112,6 +112,7 @@ import { publishIssueStep } from './publish-issue-step.ts';
 import RemoveSetupDialog from './remove-setup.tsx';
 import type { PlacementMethodCatalog } from './selected-method-choices.ts';
 import { importPlacementMethods } from './selected-method-choices.ts';
+import { canonicalBindingPrices } from './selected-product-bindings.ts';
 import {
   outlineProblemText,
   type PlacementIssueReason,
@@ -175,6 +176,8 @@ export interface ProductEditorAdapter {
   removable?: boolean;
   /** Its customization is in effect in the store, so removing the setup takes that off first. */
   live?: boolean;
+  /** The merchant already chose to leave the changes on this page. */
+  leaving?(): boolean;
   /** Reads the publication again, after something else changed it. */
   recheckPublication?(): void;
   /** Every product the plan includes is in use, so publishing this one is refused. */
@@ -1343,7 +1346,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     document.documentElement.dataset.adminContentReady = 'true';
     document.dispatchEvent(new Event('insignia:admin-ready'));
     const unload = (event: BeforeUnloadEvent) => {
-      if (dirtyRef.current) event.preventDefault();
+      if (dirtyRef.current && !adapter.leaving?.()) event.preventDefault();
     };
     const navigate = (event: MouseEvent) => {
       if (
@@ -1466,6 +1469,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       type: 'copy-setup-opened',
       id: uid(),
       source: structuredClone(canonicalPlacementDecimals(candidate, adapter.currency)),
+      links: canonicalBindingPrices(adapter.getBindings?.() ?? {}, adapter.currency),
     });
   }
   /**
@@ -3744,6 +3748,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       {copyingSetup && dialog.kind === 'copy-setup' && (
         <PlacementSetupCopyDialog
           source={copyingSetup}
+          sourceLinks={dialog.links}
           ports={adapter.copyPorts}
           onClose={() => dispatchDialog({ type: 'dialog-closed', id: dialog.id })}
         />

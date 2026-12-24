@@ -52,4 +52,17 @@ test('terminal failed publication releases draft editing and never reports the p
     'Draft remains editable after failure',
   );
   assert.equal(f.mutations.filter((entry) => entry.method === 'PUT').length, 1);
+  // This button doesn't say that it discards, so the page still asks before the edit is lost.
+  const asked = new Promise<string>((resolve) =>
+    f.page.once('dialog', (dialog) => {
+      resolve(dialog.type());
+      void dialog.dismiss();
+    }),
+  );
+  await f.page.getByRole('button', { name: 'Reload current draft', exact: true }).first().click();
+  assert.equal(await asked, 'beforeunload');
+  assert.equal(
+    await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(),
+    'Draft remains editable after failure',
+  );
 });

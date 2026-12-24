@@ -34,6 +34,11 @@ export const PurchasePlacementSchema = z.strictObject({
   currentAssetId: id.nullable(),
   currentExpiresAt: date.nullable(),
   expired: z.boolean(),
+  /**
+   * The current file's own size, never of a vector file. Only in an answer to `pixels=1`: a page from before this
+   * refuses an unknown field.
+   */
+  pixels: z.strictObject({ width: z.number().int().positive(), height: z.number().int().positive() }).optional(),
 });
 export const PurchaseGroupSchema = z.strictObject({
   index: z.number().int().nonnegative(),

@@ -15,7 +15,7 @@ const PIXEL = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGO4IycHAALyARlzRAvLAAAAAElFTkSuQmCC',
   'base64',
 );
-type Print = { name?: string; missing?: boolean; unmeasured?: boolean; y?: number };
+type Print = { name?: string; missing?: boolean; unmeasured?: boolean; y?: number; pixels?: number };
 type Product = {
   title: string;
   /** A name and a quantity; without a name the product has no variants. */
@@ -54,12 +54,13 @@ function order(products: Product[], change: Partial<PurchaseView> = {}): Purchas
       variants: variants.map(([, quantity], index) => ({ variantId: String(index + 1), quantity })),
       placements: required(areas[product])
         .flat()
-        .map(({ id: area, missing, unmeasured }) => ({
+        .map(({ id: area, missing, unmeasured, pixels }) => ({
           ...placement,
           id: area,
           stepId: unmeasured ? 'unmeasured' : 'measured',
           currentAssetId: missing ? null : ASSET,
           currentExpiresAt: missing ? null : expiresAt,
+          ...(pixels && { pixels: { width: pixels, height: pixels } }),
         })),
       geometry: readGeometry({
         version: 'm5-geometry-v1',
@@ -103,11 +104,11 @@ async function printer(t: TestContext) {
   const shown = order([mug]);
   let current = shown;
   // As the server: the order note only for who asks for it. The order page itself doesn't, and keeps one order.
-  await page.route(`**/api/purchases/v1/${id}{,?note=1}`, (route) => {
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => {
     const { search } = new URL(route.request().url());
     asked.push(search);
     const { orderNote: _note, ...page } = shown;
-    return route.fulfill({ json: search ? current : page });
+    return route.fulfill({ json: search.includes('note=1') ? current : page });
   });
   await page.route(`**/api/purchases/v1/${id}/artwork/*/preview*`, (route) =>
     route.fulfill({
@@ -377,6 +378,25 @@ test('long names stay on the page and apart', { timeout: 60000 }, async (t) => {
   assert.ok(all.includes(`#${'W'.repeat(60)}`), 'an order name that is cut at the top stands in full below');
 });
 
+test('a too small image is named under its size, without a hold', { timeout: 60000 }, async (t) => {
+  const { print } = await printer(t);
+  const note = 'Low resolution';
+  // The image prints 8.55 cm wide: 243 pixels are 72 per inch, 337 are 100.
+  const prints = [{ pixels: 242 }, { pixels: 243 }, { pixels: 40, unmeasured: true }, {}];
+  const [drawn] = await print(order([{ ...mug, sides: [['Front', prints]] }]));
+  const all = words(required(drawn));
+  assert.equal(all.filter((text) => text === note).length, 1);
+  const from = all.indexOf(note);
+  assert.equal(all[from - 1], '8.6 × 8.6 cm');
+  assert.match(all.slice(from + 1, from + 4).join(' '), /^242 × 242 px\. For a sharp print: at least 337 × 337 px\./);
+  assert.equal(
+    all.some((text) => text.startsWith('Hold')),
+    false,
+  );
+  const missing = await print(order([{ ...mug, sides: [['Front', [{ pixels: 40, missing: true }]]] }]));
+  assert.equal(words(required(missing[0])).includes(note), false, 'no file, no label');
+});
+
 test('the order note stands once, in its box, as the customer typed it', { timeout: 90000 }, async (t) => {
   const { print, asked } = await printer(t);
   const noted = async (orderNote: string) => note(required((await print(order([mug], { orderNote })))[0]));
@@ -393,7 +413,7 @@ test('the order note stands once, in its box, as the customer typed it', { timeo
   assert.deepEqual(words(first).slice(2, 7), [hold, 'Order note', 'Needed for Friday.', 'Call us first.', '1. Mug']);
   assert.equal(find(first, hold).color, '#ffffff');
   assert.deepEqual(words(second).slice(2, 4), [hold, '2. Mug'], 'the note is on the first page only');
-  assert.deepEqual([...new Set(asked)].sort(), ['', '?note=1']);
+  assert.deepEqual([...new Set(asked)].sort(), ['?note=1&pixels=1', '?pixels=1']);
 
   assert.equal((await print(order([mug], { orderNote: ' \n ' }))).flatMap(words).includes('Order note'), false);
   const unread = 'Order note not loaded. Check Shopify.';
@@ -444,5 +464,5 @@ test('a changed order note refuses the download; a note that can’t be read doe
   assert.match((await downloaded).suggestedFilename(), /1048\.pdf$/);
   change({ ...printed, orderNote: 'Red ribbon' });
   await pdf.click();
-  await page.getByText('The order changed. Retry to prepare the latest sheet.', { exact: true }).waitFor();
+  await page.getByText('The order changed. Try again to prepare the latest sheet.', { exact: true }).waitFor();
 });

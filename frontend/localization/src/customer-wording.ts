@@ -278,6 +278,8 @@ function inspectLocale(locale: unknown): { canonical: string | null; issue: Cust
 
 /** Texts that no longer exist. A shop's saved wording may still have them: they are left out, and the rest stays valid. */
 const retiredKeys: ReadonlySet<string> = new Set([
+  'customer:artwork.printQuality',
+  'customer:artwork.printQualityLargerImage',
   'customer:recovery.cartReviewRequired',
   'customer:recovery.notCustomizableNowCheckOut',
   'customer:recovery.reopenFromCart',

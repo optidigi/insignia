@@ -58,20 +58,6 @@ export const CURRENT_FUNCTION_BUILD = {
     wasmSha256: '4d04e8e565df16365c66cf564834be2c72207768705720c03017ee90d8f85497',
   },
 };
-/** A plain product no longer takes the price from the designs beside it, and Validation's message names it, with a new
- * input query (#1295). Merged as aa356e16 (#1327); Staging 22 is the first release that ships it. */
-const PLAIN_PRODUCT_BUILD = {
-  sourceCommit: 'aa356e16eaf871fa94bbf539a9838a3dc6dda9c2',
-  apiVersion: '2026-10' as const,
-  transform: {
-    inputQuerySha256: 'b2839750c8c3c5eb324abe77b89a276aea0f96d852e09d2b8e6be5d79f1e3520',
-    wasmSha256: 'eeae0ad1ca4929b8a19ce651f5799c1f330ce1bbd4992f6b7843a9edd9fe8b44',
-  },
-  validation: {
-    inputQuerySha256: '4b2b302de40ce9f5168eeed3dec4eff75f485148124925f38d51f62750c77ed5',
-    wasmSha256: '3de5a3e6046d78837193bb0739579551baa62aed911dd108359fc9e6608ebb9c',
-  },
-};
 /** Reads header flags 3: a set signed at a company's own garment prices, for its Shopify location only (#1228,
  * docs/architecture/CART-LINE-V3.md). Both input queries ask for that location. Merged as 34019d1b (#1259); Staging 19 is
  * the first release that ships it. */
@@ -122,13 +108,6 @@ const functionBuilds = [
     functions: {
       ...CURRENT_FUNCTION_BUILD,
       targetModules: targetModules('ebf7d20b-a1a5-488f-9e80-9bbe85f6a87f', '776e9be4-a128-444c-b8bd-a1f2c45858a6'),
-    },
-  },
-  {
-    app: SHOPIFY_APPS.staging,
-    functions: {
-      ...PLAIN_PRODUCT_BUILD,
-      targetModules: targetModules('ebf7d20b-a1a5-488f-9e80-9bbe85f6a87f', '802108e5-2898-49bc-be61-665f1a422918'),
     },
   },
 ];

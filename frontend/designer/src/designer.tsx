@@ -55,6 +55,7 @@ import {
 } from './position-geometry';
 import { PositionPicker } from './position-picker';
 import { blurryPlacements, printQualityAnnouncement, printQualityMessage } from './print-quality';
+import { PrintQualityNote } from './print-quality-note';
 import { printedSizeText, useChangedPrintedSize } from './printed-size';
 import { QuantityEntry } from './quantity-entry';
 import { quantityLayout } from './quantity-layout';
@@ -448,7 +449,7 @@ function DesignerSession({
             : recovery.reason === 'product-changed'
               ? t('customer:recovery.productChanged')
               : t(`customer:recovery.${recovery.reason === 'artwork-restored' ? 'artworkRestored' : 'itemsRestored'}`);
-  const blurry = blurryPlacements(prints, artworks, positionFor, isCombinationAvailable);
+  const blurry = blurryPlacements(prints, artworks, positionFor);
   const printedSizes = Object.fromEntries(
     prints.map((print) => [
       print.id,
@@ -1301,7 +1302,7 @@ function DesignerSession({
         ? commitFailureView(workflow.commit, formatLocale)
         : undefined;
   const quoteStatus =
-    ports.review && (!editing || unappliedDraft) && (!runtime.prepared || quoteReview?.totalMinor === undefined)
+    ports.review && (!editing || unappliedDraft) && (!runtime.priced || quoteReview?.totalMinor === undefined)
       ? failureView
         ? 'unavailable'
         : quoteExpired
@@ -2054,13 +2055,11 @@ function DesignerSession({
                                 </div>
                               </fieldset>
                             )}
-                            {blurry
-                              .filter((placement) => placement.id === p.id)
-                              .map((placement) => (
-                                <p className="print-quality-note" key={placement.id}>
-                                  {printQualityMessage(placement, { t, formatLocale })}
-                                </p>
-                              ))}
+                            <PrintQualityNote
+                              notes={blurry
+                                .filter((placement) => placement.id === p.id)
+                                .map((placement) => printQualityMessage(placement, { t, formatLocale }))}
+                            />
                             {pos.methodIds.length === 1 ? (
                               <div className="fixed-method-detail">
                                 {methodFor(p.method).description ? (
@@ -2432,7 +2431,7 @@ function DesignerSession({
           </section>
         </main>
         <LiveMessage event={recovery} text={notice} />
-        {/* Said again for another image, and for another size only when that changes the advice. */}
+        {/* Said again for another image, and for another size that needs other pixels. */}
         <LiveMessage
           event={blurry.map((placement) => placement.artworkId).join()}
           text={printQualityAnnouncement(blurry, { t, formatLocale })}

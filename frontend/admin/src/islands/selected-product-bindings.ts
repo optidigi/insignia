@@ -120,6 +120,28 @@ export function canonicalBindingPrices(bindings: ProductMethodBindings, currency
   );
 }
 
+/**
+ * The links the server takes for a copy. A method that is gone from the library is copied without its link, so nobody is
+ * asked to keep or remove it; a link the target had already stays. A price in another currency than the shop's can't be
+ * followed, so it becomes the product's own.
+ */
+export function copyableBindings(
+  bindings: ProductMethodBindings,
+  target: ProductMethodBindings,
+  catalog: { methods: readonly VersionedMethodConfiguration[]; currency?: string | undefined },
+): ProductMethodBindings {
+  return Object.fromEntries(
+    Object.entries(bindings).flatMap(([methodId, binding]) => {
+      const method = catalog.methods.find((entry) => entry.configuration.id === binding.catalogMethodId);
+      if (!target[methodId] && (!method || binding.review?.reason === 'deleted')) return [];
+      if (method?.configuration.pricing !== 'fixed' || method.currency === catalog.currency)
+        return [[methodId, binding]];
+      const prices = Object.entries(binding.prices).map(([key, { value }]) => [key, { source: 'product', value }]);
+      return [[methodId, { ...binding, prices: Object.fromEntries(prices) }]];
+    }),
+  );
+}
+
 export function overrideProductPrice(
   bindings: ProductMethodBindings,
   placementId: string,

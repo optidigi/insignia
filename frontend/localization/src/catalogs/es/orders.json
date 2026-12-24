@@ -222,6 +222,8 @@
         "needed": "Falta el diseño"
       },
       "sizeUnavailable": "Tamaño del diseño no disponible",
+      "lowResolution": "Baja resolución",
+      "lowResolutionPixels": "{{width}} × {{height}} px. Para una impresión nítida: al menos {{neededWidth}} × {{neededHeight}} px.",
       "preview": "Previsualizar diseño",
       "download": "Descargar archivo",
       "replace": "Reemplazar diseño",

@@ -1,4 +1,5 @@
 /** Local Methods presentation helpers; not production catalog commands. */
+import { uniqueCopyName } from '../shared/copy-name.mts';
 import {
   type MethodConfiguration,
   type MethodProduct,
@@ -13,21 +14,16 @@ export function duplicateConfiguration(
   methods: readonly MethodConfiguration[],
   id: string,
 ): MethodConfiguration {
-  const names = new Set(methods.map((method) => method.name.trim().toLocaleLowerCase()));
-  let index = 1;
-  let name: string;
-  do {
-    const suffix = index === 1 ? ' (copy)' : ` (copy ${index})`;
-    name = `${source.name
-      .trim()
-      .slice(0, 80 - suffix.length)
-      .trimEnd()}${suffix}`;
-    index++;
-  } while (names.has(name.toLocaleLowerCase()));
   return {
     ...source,
     id,
-    name,
+    name: uniqueCopyName(
+      source.name,
+      methods.map((method) => method.name),
+      80,
+      true,
+      'Method',
+    ),
     // A copy starts without the source's legacy assignment values.
     assignment: 'manual',
     productIds: [],

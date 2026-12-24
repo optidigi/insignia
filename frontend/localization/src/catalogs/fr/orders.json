@@ -222,6 +222,8 @@
         "needed": "Visuel requis"
       },
       "sizeUnavailable": "Taille indisponible",
+      "lowResolution": "Basse résolution",
+      "lowResolutionPixels": "{{width}} × {{height}} px. Pour une impression nette : au moins {{neededWidth}} × {{neededHeight}} px.",
       "preview": "Prévisualiser le visuel",
       "download": "Télécharger le fichier",
       "replace": "Remplacer le visuel",

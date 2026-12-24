@@ -169,7 +169,7 @@ test("the browser's own undo in a measuring point restores the exact point", { t
   const f = await fixture(t, { initialDraft });
   await f.open();
   await f.page.getByRole('button', { name: 'Measure image', exact: true }).click();
-  await f.page.getByText('Enter point coordinates').first().click();
+  await f.page.locator('.placement-measure-controls').getByText('Enter point coordinates').click();
   const point = f.page.locator('s-text-field[name="measurement-a-x"]').getByRole('textbox');
   assert.equal(await point.inputValue(), '43.2');
   await point.click();
@@ -375,8 +375,7 @@ test('beside a small canvas the measuring form follows below it, and the measure
     await f.page.locator('.placement-canvas-ruler').getByRole('button').click();
     await f.page.locator('.placement-canvas-measure-prompt').waitFor();
     const before = required(await canvas.boundingBox());
-    for (const x of [0.35, 0.65])
-      await f.page.mouse.click(before.x + before.width * x, before.y + before.height * 0.75);
+    for (const x of [0.35, 0.65]) await f.page.mouse.click(before.x + before.width * x, before.y + before.height * 0.5);
     const form = f.page.locator('.placement-measure-controls');
     await form.waitFor();
     const [stage, controls] = [required(await canvas.boundingBox()), required(await form.boundingBox())];
@@ -388,6 +387,50 @@ test('beside a small canvas the measuring form follows below it, and the measure
     const apply = form.getByRole('button', { name: 'Apply', exact: true });
     await apply.scrollIntoViewIfNeeded();
     await apply.click();
+    await form.waitFor({ state: 'detached' });
+  }
+});
+
+test('a dragged line is finished on release, and the text stands above the photo', { timeout: 60000 }, async (t) => {
+  for (const [width, height] of [
+    [1280, 800],
+    [320, 700],
+  ] as const) {
+    const f = await fixture(t, { initialDraft: twoViewDraft() });
+    await f.page.setViewportSize({ width, height });
+    await f.open();
+    await f.page.locator('.placement-canvas-ruler').getByRole('button').click();
+    const prompt = f.page.locator('.placement-canvas-measure-prompt');
+    await prompt.waitFor();
+    const canvas = f.page.locator('.placement-canvas-scroll');
+    const box = required(await canvas.boundingBox());
+    const text = required(await prompt.boundingBox());
+    assert.ok(text.y + text.height <= box.y + 1, `${width}: nothing over the photo`);
+    const at = (x: number, y: number) => [box.x + box.width * x, box.y + box.height * y] as const;
+    const form = f.page.locator('.placement-measure-controls');
+    // A click with an unsteady hand is a first point, not a line.
+    await f.page.mouse.move(...at(0.4, 0.3));
+    await f.page.mouse.down();
+    await f.page.mouse.move(at(0.4, 0.3)[0] + 3, at(0.4, 0.3)[1]);
+    await f.page.mouse.up();
+    await prompt.getByText('Choose the end', { exact: false }).waitFor();
+    assert.equal(await form.count(), 0);
+    await f.page.keyboard.press('Escape');
+    await prompt.waitFor({ state: 'detached' });
+
+    await f.page.locator('.placement-canvas-ruler').getByRole('button').click();
+    await prompt.waitFor();
+    await f.page.mouse.move(...at(0.4, 0.3));
+    await f.page.mouse.down();
+    await f.page.mouse.move(...at(0.5, 0.35), { steps: 4 });
+    await prompt.getByText('Choose the end', { exact: false }).waitFor();
+    assert.deepEqual(await canvas.boundingBox(), box, `${width}: the photo stays still during the drag`);
+    assert.equal(await form.count(), 0, 'the form waits for the release');
+    await f.page.mouse.move(...at(0.6, 0.4), { steps: 4 });
+    await f.page.mouse.up();
+    await form.waitFor();
+    await setField(f, 'reference-length', '40');
+    await form.getByRole('button', { name: 'Apply', exact: true }).click();
     await form.waitFor({ state: 'detached' });
   }
 });

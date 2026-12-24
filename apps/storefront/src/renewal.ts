@@ -67,12 +67,20 @@ type StandingInput = RenewalInput & {
   /** Passed in by the theme's startup code, which holds it already: importing it here would split that code. */
   signedLine: typeof signedLine;
 };
+const goneLines = ({ baseline, state }: Awaited<ReturnType<typeof readRenewal>>) =>
+  baseline.customized.filter(({ key }) => state?.items?.find((item) => item.key === key)?.state === 'gone');
+/** Whether the server says that the item of this signed line can't be ordered anymore; without one, that none can. */
+export async function isLineGone(input: RenewalInput, line?: string): Promise<boolean> {
+  const read = await readRenewal(input);
+  const asked = read.baseline.customized.filter(({ properties }) => !line || properties[LINE] === line);
+  const gone = goneLines(read);
+  return asked.length > 0 && asked.every((item) => gone.includes(item));
+}
 async function readStanding(input: StandingInput) {
   if (input.session) {
-    const { cart, baseline, state } = await readRenewal(input);
-    const gone = baseline.customized.filter(
-      ({ key }) => state?.items?.find((item) => item.key === key)?.state === 'gone',
-    );
+    const renewal = await readRenewal(input);
+    const { cart, baseline, state } = renewal;
+    const gone = goneLines(renewal);
     // Renew is offered only to the session that owns the set, when only its days are over (#340).
     return {
       cart,

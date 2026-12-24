@@ -32,8 +32,8 @@ export type CartApplication = {
   /** The HTTP status of the refusal behind `rejected` (422 is Shopify's stock/limit refusal). */
   refusal?: number;
   /**
-   * Set when `rejected` came with compensation that removed lines this application had added, so Shopify's own
-   * words would misdescribe the cart. `stock`: a 422 add that landed in part ("Only 50 items were added") and was
+   * Set when `rejected` came with compensation that undid what this application had written, so Shopify's own
+   * words would misdescribe the cart. `stock`: a 422 that landed in part ("Only 50 items were added") and was
    * undone; `unconfirmed`: the add was accepted but the witness read failed, so the lines were undone. `detail` is
    * then withheld.
    */
@@ -572,6 +572,11 @@ export function createAjaxCartAdapter({
         line.variantId === bucket.variantId &&
         line.sellingPlan === null &&
         JSON.stringify(line.properties) === JSON.stringify(bucket.properties);
+      const same = (a: CartLine, b: CartLine) =>
+        a.variantId === b.variantId &&
+        a.sellingPlan === b.sellingPlan &&
+        JSON.stringify(a.properties) === JSON.stringify(b.properties);
+      const total = (lines: CartLine[]) => lines.reduce((sum, line) => sum + line.quantity, 0);
       const keptLine = (bucket: CartBucket) => start.customized.find((line) => sameLine(line, bucket));
       /** The bucket a line already carries: every part of a split line belongs to it. */
       const keptBucket = (line: CartLine) => desired.find((bucket) => sameLine(line, bucket));
@@ -622,8 +627,12 @@ export function createAjaxCartAdapter({
       };
       /** Buckets this application sends with add.js; only their lines are ever removed by compensation. */
       let created: CartBucket[] = additions;
-      /** Old lines replaced in place by the stock fallback, newest last. */
-      const swapped: { line: CartLine; bucket: CartBucket }[] = [];
+      /**
+       * Old lines the stock fallback replaces in place, newest last. A line is listed before its write: above the
+       * stock, `cart/change.js` answers 422 and still writes the new properties at the quantity that is left (staging,
+       * 24 December 2026). `accepted`: Shopify answered that write with a 200.
+       */
+      const swapped: { line: CartLine; bucket: CartBucket; accepted: boolean }[] = [];
       // After a definite failure, undo this application's own writes (B1): swapped lines get their old carrier
       // back, then the lines it added go in one write. If any swapped line cannot be restored, nothing is removed
       // (B3). Only a cart whose customized lines are back at the start settles the intent here. Anything else stays
@@ -641,6 +650,8 @@ export function createAjaxCartAdapter({
         let removedAdded = false;
         /** Compensation gave swapped lines their old carrier back. */
         let restoredSwaps = false;
+        /** One of them came from a refused write. */
+        let restoredRefused = false;
         /** A compensating write went unanswered (no 4xx): its effect may still land. */
         let unanswered = false;
         const write = (path: string, body: unknown) =>
@@ -651,31 +662,41 @@ export function createAjaxCartAdapter({
           });
         try {
           let now = await readNow();
-          let lost = false;
-          for (const { line, bucket } of swapped.reverse()) {
+          for (const { line, bucket, accepted } of swapped.reverse()) {
             const replaced = now.customized.find((candidate) => sameLine(candidate, bucket));
-            if (!replaced) {
-              lost = true;
-              continue;
+            if (!replaced) continue; // Its write changed nothing, or the line is gone (checked below).
+            try {
+              now = snapshot(
+                await write('cart/change.js', {
+                  id: replaced.key,
+                  quantity: line.quantity,
+                  properties: written(line.properties),
+                }),
+              );
+            } catch (error) {
+              // This write is held to the stock as well, and lands in the same way.
+              if (refusal(error).status !== 422) throw error;
+              now = await readNow();
             }
-            now = snapshot(
-              await write('cart/change.js', {
-                id: replaced.key,
-                quantity: line.quantity,
-                properties: written(line.properties),
-              }),
-            );
+            restoredSwaps = true;
+            if (!accepted) restoredRefused = true;
           }
-          restoredSwaps = swapped.length > 0 && !lost;
-          swapped.length = 0;
-          if (lost) throw new Error('A swapped line could not be restored');
+          const updates = new Map<string, number>();
+          for (const { line, bucket } of swapped) {
+            const parts = now.customized.filter((candidate) => same(candidate, line));
+            if (!parts.length) throw new Error('A swapped line could not be restored');
+            // What a discount split off the new line goes, and the old line gets its whole quantity: `cart/update.js`
+            // does not look at the stock.
+            for (const part of now.customized) if (sameLine(part, bucket)) updates.set(part.key, 0);
+            const quantity = total(start.customized.filter((candidate) => same(candidate, line)));
+            if (total(parts) !== quantity)
+              for (const [index, part] of parts.entries()) updates.set(part.key, index ? 0 : quantity);
+          }
           const added = now.customized.filter(
             (line) => !startKeys.has(line.key) && created.some((bucket) => sameLine(line, bucket)),
           );
-          if (added.length)
-            now = snapshot(
-              await write('cart/update.js', { updates: Object.fromEntries(added.map((line) => [line.key, 0])) }),
-            );
+          for (const line of added) updates.set(line.key, 0);
+          if (updates.size) now = snapshot(await write('cart/update.js', { updates: Object.fromEntries(updates) }));
           removedAdded = added.length > 0;
           current = now;
           restored = normalized(now.customized) === normalized(start.customized);
@@ -697,7 +718,7 @@ export function createAjaxCartAdapter({
               ? removedAdded || restoredSwaps
                 ? 'unconfirmed'
                 : undefined
-              : removedAdded && refused?.status === 422
+              : (removedAdded || restoredRefused) && refused?.status === 422
                 ? 'stock'
                 : undefined;
         const undone = fresh ?? (reason === 'rejected' ? earlierUndone : undefined);
@@ -757,6 +778,8 @@ export function createAjaxCartAdapter({
             for (const pair of pairs) {
               const id = keysIn(latest)(pair.line);
               if (!id) return failed('vector_mismatch');
+              const swap = { ...pair, accepted: false };
+              swapped.push(swap);
               latest = snapshot(
                 await request('cart/change.js', {
                   id,
@@ -764,7 +787,7 @@ export function createAjaxCartAdapter({
                   properties: written(pair.bucket.properties),
                 }),
               );
-              swapped.push(pair);
+              swap.accepted = true;
             }
             if (rest.length) await request('cart/add.js', items(rest));
           } catch (error) {
@@ -788,10 +811,6 @@ export function createAjaxCartAdapter({
       // Lines are named by their keys in the witness, which may differ from their keys before the add, and a discount
       // may have split or merged them since: every witness line of a removed line's variant, plan and properties goes.
       const witness = current;
-      const same = (a: CartLine, b: CartLine) =>
-        a.variantId === b.variantId &&
-        a.sellingPlan === b.sellingPlan &&
-        JSON.stringify(a.properties) === JSON.stringify(b.properties);
       const changes: (readonly [string, number])[] = witness.customized
         .filter((line) => removals.some((removed) => same(line, removed)))
         .map((line) => [line.key, 0] as const);
@@ -800,7 +819,7 @@ export function createAjaxCartAdapter({
       for (const bucket of desired.filter((value) => keptLine(value))) {
         const parts = witness.customized.filter((line) => sameLine(line, bucket));
         if (!parts.length) return failed('vector_mismatch');
-        if (parts.reduce((sum, line) => sum + line.quantity, 0) !== bucket.quantity)
+        if (total(parts) !== bucket.quantity)
           changes.push(...parts.map((line, index) => [line.key, index ? 0 : bucket.quantity] as const));
       }
       const updates = Object.fromEntries(changes);

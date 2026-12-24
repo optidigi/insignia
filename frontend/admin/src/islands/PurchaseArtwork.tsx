@@ -5,6 +5,7 @@ import {
   PurchaseViewSchema,
 } from '@insignia/contracts';
 import { formatExactCount } from '@insignia/ui-localization/core';
+import type { GeometryV1 } from '@insignia/ui-visualizer/geometry';
 import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
 import AdminDisclosure from '../components/AdminDisclosure';
 import AdminSkeleton from '../components/AdminSkeleton';
@@ -27,8 +28,7 @@ import { artworkDownloadPath, artworkPlace } from '../shared/artwork-file-name.t
 import { artworkStatus, needsReview } from '../shared/artwork-status';
 import { ordersReturnPath } from '../shared/orders-return-path';
 import { startOriginalArtworkDownload } from '../shared/original-artwork-download';
-import { paymentStatusLabel } from '../shared/payment-status-label.ts';
-import { productionSheetIdentity } from '../shared/production-sheet';
+import { lowResolutionPixels, productionSheetIdentity } from '../shared/production-sheet';
 import { artworkDeletionWarning, formatOrderEditedDate, formatShopDateTime } from '../shared/purchase-presentation.ts';
 import { nothingToMake, quantitiesOutdated } from '../shared/purchase-remaining.ts';
 import { artworkRemoved, keepKnownNames } from '../shared/purchase-update.ts';
@@ -220,7 +220,7 @@ function Placement({
     dispatchAttachment({ type: 'operation-started', identity, request, operation: 'attach' });
     try {
       const result = PurchaseViewSchema.parse(
-        await authenticatedJson(`${endpoint(purchase.purchaseId)}/artwork`, {
+        await authenticatedJson(`${endpoint(purchase.purchaseId)}/artwork?pixels=1`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -255,9 +255,12 @@ function Placement({
     t('orders:purchaseArtwork.placement.fallback', {
       formattedNumber: new Intl.NumberFormat(formatLocale).format(group.placements.indexOf(placement) + 1),
     });
+  const step = (group.geometry as GeometryV1 | null)?.steps?.find(({ id }) => id === placement.stepId);
+  const low = assetUsable && lowResolutionPixels(step, placement.pixels, { t, formatLocale });
   const canAttach =
     purchase.canUploadArtwork === true &&
     purchase.lines.length > 0 &&
+    !nothingToMake(group.variants) &&
     purchase.artworkState !== 'ARTWORK_LOCKED' &&
     !purchase.artworkEvents.some((event) => event.kind === 'LOCK') &&
     Date.parse(group.payloadExpiresAt) > Date.now();
@@ -295,12 +298,14 @@ function Placement({
                         : t('orders:purchaseArtwork.placement.status.needed')}
                   </s-badge>
                 )}
+                {low && <s-badge tone="caution">{t('orders:purchaseArtwork.placement.lowResolution')}</s-badge>}
               </s-stack>
               <s-text color="subdued">
                 {group.presentation?.labels.methods?.[placement.methodId] ?? t('orders:summary.methodUnavailable')} ·{' '}
                 {group.presentation?.labels.steps?.[placement.stepId] ??
                   t('orders:purchaseArtwork.placement.sizeUnavailable')}
               </s-text>
+              {low && <s-text color="subdued">{low}</s-text>}
             </s-stack>
             <div class="purchase-placement-actions">
               {assetUsable && !retentionExpired && (
@@ -549,7 +554,11 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
     failedReads.current = 0;
     waiting.current = null;
     if (!before) return next;
-    if (productionSheetIdentity(next) === productionSheetIdentity(before)) return before;
+    // The first answer can come from a server from before the pixels; they alone are then news too.
+    const measured = (order: PurchaseView) =>
+      order.groups.some((group) => group.placements.some((item) => item.pixels));
+    if (productionSheetIdentity(next) === productionSheetIdentity(before) && (measured(before) || !measured(next)))
+      return before;
     if (!somethingOpen() || artworkRemoved(before, next)) return next;
     waiting.current = next;
     return before;
@@ -564,7 +573,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
     if (!silent) dispatchRead({ type: 'read-started', request: generation, clear });
     try {
       const value = PurchaseViewSchema.parse(
-        await authenticatedJson(endpoint(purchaseId), { signal: controller.signal }),
+        await authenticatedJson(`${endpoint(purchaseId)}?pixels=1`, { signal: controller.signal }),
       );
       if (value.purchaseId !== purchaseId) throw new Error('Purchase identity changed');
       if (generation !== current.current || controller.signal.aborted) return;
@@ -983,7 +992,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
           <div slot="aside" class="purchase-detail-support">
             <s-section heading={t('orders:purchaseArtwork.payment.heading')}>
               <s-badge slot="graphic" icon="receipt" size="large" />
-              <s-badge slot="supplemental">{paymentStatusLabel(purchase.financialStatus, t)}</s-badge>
+              <PaymentStatusBadge status={purchase.financialStatus} slot="supplemental" />
               <s-box padding="base">
                 <div class="admin-record-id">
                   <s-stack gap="base">

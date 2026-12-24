@@ -1963,6 +1963,13 @@ export interface AdminMessageTable {
   'orders:purchaseArtwork.placement.deleteSoon': { date: string };
   'orders:purchaseArtwork.placement.download': object;
   'orders:purchaseArtwork.placement.fallback': { formattedNumber: string };
+  'orders:purchaseArtwork.placement.lowResolution': object;
+  'orders:purchaseArtwork.placement.lowResolutionPixels': {
+    height: string;
+    neededHeight: string;
+    neededWidth: string;
+    width: string;
+  };
   'orders:purchaseArtwork.placement.originalArtwork': object;
   'orders:purchaseArtwork.placement.preview': object;
   'orders:purchaseArtwork.placement.previewAlt': { placementName: string };
@@ -2388,13 +2395,12 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_artwork_inspectionRejected': object;
   'settings:translations.fields.customer_artwork_keepUploading': object;
   'settings:translations.fields.customer_artwork_loadingPreviews': object;
+  'settings:translations.fields.customer_artwork_lowResolution': object;
   'settings:translations.fields.customer_artwork_method': object;
   'settings:translations.fields.customer_artwork_openingFile': object;
   'settings:translations.fields.customer_artwork_optionsAvailable': object;
   'settings:translations.fields.customer_artwork_or': object;
   'settings:translations.fields.customer_artwork_placementMessage': object;
-  'settings:translations.fields.customer_artwork_printQuality': object;
-  'settings:translations.fields.customer_artwork_printQualityLargerImage': object;
   'settings:translations.fields.customer_artwork_printQualityPixels': object;
   'settings:translations.fields.customer_artwork_processingFailed': object;
   'settings:translations.fields.customer_artwork_processingFile': object;
@@ -2797,13 +2803,12 @@ export interface CustomerMessageTable {
   'customer:artwork.inspectionRejected': object;
   'customer:artwork.keepUploading': object;
   'customer:artwork.loadingPreviews': object;
+  'customer:artwork.lowResolution': object;
   'customer:artwork.method': object;
   'customer:artwork.openingFile': object;
   'customer:artwork.optionsAvailable': object;
   'customer:artwork.or': object;
   'customer:artwork.placementMessage': { message: string; positionName: string };
-  'customer:artwork.printQuality': object;
-  'customer:artwork.printQualityLargerImage': object;
   'customer:artwork.printQualityPixels': { height: string; width: string };
   'customer:artwork.processingFailed': object;
   'customer:artwork.processingFile': object;

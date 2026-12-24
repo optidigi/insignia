@@ -221,7 +221,7 @@ async function purchase(t: TestContext, options: { deferred?: boolean } = {}) {
         ...(data === undefined ? {} : { body: JSON.stringify(data) }),
       }),
       services,
-      route,
+      route.split('?')[0],
     );
   return {
     ...f,
@@ -468,11 +468,14 @@ test('merchant HTTP rejects forged tenant/body/origin and foreign asset; verifie
   const scope: ArtworkScope = { shopId: f.shopId, installationGeneration: '1', kind: 'merchant' };
   const assetId = await usableArtwork(f.core, scope, 'a'.repeat(64));
   const command = { expectedVersion: 0, groupIndex: 0, placementId: 'front', assetId };
-  const attached = await f.http(`${result.purchaseId}/artwork`, command);
+  const attached = await f.http(`${result.purchaseId}/artwork?pixels=1`, command);
   assert.equal(attached.status, 200, await attached.clone().text());
   const view = PurchaseViewSchema.parse(await attached.json());
   assert.equal(view.artworkVersion, 1);
   assert.equal(required(required(view.groups[0]).placements[0]).currentAssetId, assetId);
+  // The size of the new file, only for a page that asks.
+  assert.deepEqual(required(required(view.groups[0]).placements[0]).pixels, { width: 1, height: 1 });
+  assert.equal((await (await f.http(result.purchaseId)).text()).includes('"pixels"'), false);
   assert.equal(
     record(required(required(view.groups[0]).placements[0]).originalArtwork).revisionId,
     required(f.group.design.placements[0]).artwork.revisionId,
