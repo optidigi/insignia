@@ -194,13 +194,18 @@ export function createSelectedDesignCustody(input: {
     /** The design is in the cart now (or abandoned): it is no longer the product's unfinished design. */
     forgetLatest,
     async restore(group: BuyerDesiredGroup, signal?: AbortSignal, onHint?: (id: string) => void) {
-      const id = input.storage.getItem(await key(group));
+      const pointer = await key(group);
+      const id = input.storage.getItem(pointer);
       if (!id) return null;
       // Track advisory custody even when its scoped read later enters repair.
       // This does not establish ownership or authorize deleting server data.
       onHint?.(id);
       const saved = await read(id, signal);
-      if (!saved) return null;
+      if (!saved) {
+        // Left by a save that never arrived: the next draft of this cart line needs its place.
+        attempt(() => input.storage.setItem(pointer, ''));
+        return null;
+      }
       // Without a recorded base (an older draft) the draft keeps its quantities, as before. Only the
       // current quantities are compared: a draft at 4 on base 2 still wins after the cart goes
       // 2 -> 3 -> 2, since the cart again holds what the draft's edit started from. That is intended.

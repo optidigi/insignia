@@ -513,8 +513,10 @@ test('a design is findable before its save is answered, and tab storage that is 
 test('a save that fails hides no other design and keeps the quantities the draft is based on', async () => {
   const at = (quantity: number): DesiredGroup => ({ ...group, variants: [{ variantId: '101', quantity }] });
   const other = '22222222-2222-4222-8222-222222222222';
+  const third = '33333333-3333-4333-8333-333333333333';
   const server = new Map<string, { id: string; version: number; value: unknown }>();
   let fails = false;
+  let answers = true;
   const tab = memoryStorage();
   const shared = memoryStorage();
   const open = (storage = memoryStorage()) =>
@@ -534,7 +536,7 @@ test('a save that fails hides no other design and keeps the quantities the draft
           if (fails) throw new Error('offline');
           const next = { id: draft, version: Number(body.expectedVersion) + 1, value: body.group };
           server.set(draft, next);
-          return next as T;
+          return answers ? (next as T) : new Promise<T>(() => {});
         },
       },
     });
@@ -543,7 +545,18 @@ test('a save that fails hides no other design and keeps the quantities the draft
   await assert.rejects(open().save(other, at(2), undefined));
   assert.equal((await open().latest('11'))?.id, id, 'the saved design is still offered');
 
+  // A cart line's first save failed. After a reload the next draft must be findable, also before its answer.
+  const line = memoryStorage();
+  await assert.rejects(open(line).save(other, at(2), at(1)));
+  const reloaded = open(line);
+  assert.equal(await reloaded.restore(at(1)), null);
   fails = false;
+  answers = false;
+  void reloaded.save(third, at(2), at(1));
+  while (!server.has(third)) await new Promise((resolve) => setTimeout(resolve, 5));
+  answers = true;
+  assert.equal((await open(line).restore(at(1)))?.id, third, 'the draft the server has is found');
+
   await open(tab).save(id, at(4), at(2));
   const reopened = open(tab);
   assert.equal((await reopened.restore(at(3)))?.cartQuantitiesChanged, true);
