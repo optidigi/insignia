@@ -295,7 +295,7 @@
     "impossible": "Vous ne pouvez pas personnaliser cet article pour le moment",
     "impossibleMarket": "Non disponible pour votre pays ou votre devise.",
     "impossibleCompany": "Non disponible pour votre entreprise. Contactez la boutique pour commander.",
-    "itemGone": "Cet article ne peut plus être commandé.",
+    "itemGone": "Cet article ne peut plus être commandé. Retirez-le de votre panier.",
     "cantEdit": "Vous ne pouvez pas modifier cet article",
     "otherSession": "Retirez-le et ajoutez-en un nouveau."
   },

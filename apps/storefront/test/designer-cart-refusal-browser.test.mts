@@ -291,6 +291,9 @@ async function assertStockRefusal(page: Page, ui: FrameLocator) {
     'nothing to remove is offered',
   );
   assert.equal(new URL(page.url()).pathname, '/');
+  // The prices are still those the buyer saw.
+  assert.ok(await ui.getByText('€61.00', { exact: true }).filter({ visible: true }).count());
+  assert.equal(await ui.getByText('Unavailable', { exact: true }).filter({ visible: true }).count(), 0);
 }
 
 test('a Shopify product-page stock hint appears before artwork and leaves unobserved variants selectable', async () => {

@@ -1,12 +1,14 @@
 import type { BuyerConfig } from './buyer.ts';
+import { adoptTabSession, readBuyerSession, sharedBuyerStorage } from './buyer-session.ts';
 
 /** The part of the `insignia-buyer` element (element.tsx) this needs. */
-type Buyer = HTMLElement & { undoLeftOut?: () => void };
+type Buyer = HTMLElement & { undoLeftOut?: () => void; line?: string };
 
 /**
  * Settles as `read` does. A NOT_IN_PLAN refusal (#1332) turns the buttons of the product that are on the page now to
  * "Unavailable"; a good answer turns them back. Any other failure says nothing about the plan and changes nothing.
- * Nothing is stored: a button the theme draws later, or after a reload, asks again.
+ * Nothing is stored: a button the theme draws later, or after a reload, asks again. Where a cart item was to be
+ * edited, a closed product (NOT_FOUND) says whether that item has to leave the cart (#1387).
  */
 export async function noteAnswer(element: Buyer, read: Promise<BuyerConfig>): Promise<BuyerConfig> {
   const id = element.getAttribute('product-id');
@@ -23,7 +25,34 @@ export async function noteAnswer(element: Buyer, read: Promise<BuyerConfig>): Pr
       for (const buyer of buttons()) leaveOut(buyer);
       announce(element);
     }
+    if ((error as { code?: unknown } | null)?.code === 'NOT_FOUND' && element.hasAttribute('repair'))
+      throw (await Promise.race([isItemGone(element), new Promise<false>((no) => setTimeout(no, 4000, false))]))
+        ? Object.assign(new Error('Customization refused'), { code: 'ITEM_GONE' })
+        : error;
     throw error;
+  }
+}
+
+/** Certain only by the server's own word: a product that is being published again is closed too, and its items stay. */
+async function isItemGone(element: Buyer): Promise<boolean> {
+  const proxyBase = element.getAttribute('proxy-base') ?? '/apps/insignia';
+  const storage = sharedBuyerStorage();
+  if (!(readBuyerSession(storage, proxyBase) ?? adoptTabSession(storage, proxyBase))) return false;
+  try {
+    const { isLineGone } = await import('./renewal.ts');
+    return await isLineGone(
+      {
+        proxyBase,
+        cartRoot: element.getAttribute('cart-root') ?? '/',
+        productId: element.getAttribute('product-id') ?? '',
+        country: element.getAttribute('country') ?? '',
+        marketId: element.getAttribute('market-id') ?? '',
+        storage: sessionStorage,
+      },
+      element.line,
+    );
+  } catch {
+    return false;
   }
 }
 

@@ -89,7 +89,7 @@ async function shop(t: TestContext, options: { items: Item[]; path?: string; pho
   let failing = false;
   /** Items whose product's customization the merchant took off; the server answers per line then. */
   let off: Item[] | undefined;
-  let silent = false;
+  let silent: boolean | 'forever' = false;
   let asked = 0;
   const today = Math.floor(Date.now() / 86_400_000);
   const signed = (set: number, validThroughDay: number) =>
@@ -139,6 +139,7 @@ async function shop(t: TestContext, options: { items: Item[]; path?: string; pho
       });
     if (path.endsWith('/cart-state')) {
       asked++;
+      if (silent === 'forever') return;
       if (silent) return route.fulfill({ status: 503, json: { code: 'BUSY', message: 'Later', requestId: 'r' } });
       if (off) {
         const { lines } = route.request().postDataJSON() as { lines: { key: string }[] };
@@ -249,7 +250,7 @@ async function shop(t: TestContext, options: { items: Item[]; path?: string; pho
       off = taken;
     },
     /** The server answers no question about the cart. */
-    silence: (value: boolean) => {
+    silence: (value: boolean | 'forever') => {
       silent = value;
     },
     /** How often the page asked the server about its cart. */
@@ -550,6 +551,40 @@ test('a page shown again after checkout asks anew, and a cart that is fine or ge
   await page.waitForTimeout(300);
   assert.equal(cart.asked(), 3, 'no answer is not asked for again');
   assert.equal(cart.titles().length, 2, 'and removes nothing');
+});
+
+test('the box behind Edit customization says that an item must leave the cart only when that is certain (#1387)', async (t) => {
+  const items = [frontTee, backTee, mug];
+  const closed = ['You can’t customize this right now', 'Customization is closed for this product.', 'Close'];
+  const gone = ['You can’t edit this item', 'This item can’t be ordered anymore. Remove it from your cart.', 'Close'];
+  for (const { session = true, off = items, silent = false, expected } of [
+    { expected: gone },
+    // Being published again: the item stays good.
+    { off: [], expected: closed },
+    { off: [backTee], expected: closed },
+    { silent: true, expected: closed },
+    { silent: 'forever' as const, expected: closed },
+    { session: false, expected: closed },
+  ]) {
+    // A slide-out cart: only the cart page asks about its items beforehand.
+    const cart = await shop(t, { items, session, path: '/blogs/news' });
+    const { page } = cart;
+    cart.takeOff(off);
+    cart.silence(silent);
+    await page.route('**/apps/insignia/v1/config?**', (route) =>
+      route.fulfill({ status: 404, json: { code: 'NOT_FOUND', message: 'Not found', requestId: 'r' } }),
+    );
+    await cart.start(cartPage(items, 'cart-drawer-items'));
+    await page.locator(EDIT).first().click();
+    const box = page.locator('dialog[open]');
+    await box.getByText(expected[1] ?? '', { exact: true }).waitFor();
+    assert.equal(await box.getByRole('heading').innerText(), expected[0]);
+    assert.deepEqual(await box.getByRole('button').allInnerTexts(), [expected[2]]);
+    assert.equal(cart.asked(), session ? 1 : 0);
+    assert.equal(cart.titles().length, 3, 'nothing leaves by itself');
+    if (expected === gone && process.env.OUT) await page.screenshot({ path: `${process.env.OUT}/box.png` });
+    await page.close();
+  }
 });
 
 test('a cart is not asked about without a session, without a customized item or on another page (#1387)', async (t) => {

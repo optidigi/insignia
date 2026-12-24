@@ -33,8 +33,12 @@ test('is the size on the production sheet, apart from rounding', () => {
         .match(/[\d.]+/g)
         ?.map(Number);
       assert.ok(shown?.[0] !== undefined && shown[1] !== undefined);
-      assert.ok(Math.abs(shown[0] * 10 - sheet.width) <= 2.5 + 1e-6, `${shown[0]} cm, sheet ${sheet.width} mm`);
-      assert.ok(Math.abs(shown[1] * 10 - sheet.height) <= 2.5 + 1e-6, `${shown[1]} cm, sheet ${sheet.height} mm`);
+      // A side as large as the area is rounded down with it, any other to the nearest half centimetre.
+      for (const [side, mm, area] of [
+        [shown[0] * 10, sheet.width, width],
+        [shown[1] * 10, sheet.height, height],
+      ] as const)
+        assert.ok(Math.abs(side - mm) <= (area - mm < 2.5 ? 5 : 2.5) + 1e-6, `${side} mm, sheet ${mm} mm`);
     }
 });
 
@@ -42,6 +46,18 @@ test('without artwork it is the largest possible size, never rounded up', () => 
   const text = (width: number, height: number) => printedSizeText(position(width, height), 0, undefined, locale());
   assert.equal(text(300, 240), 'Up to 30 × 24 cm');
   assert.equal(text(299.999, 244.9), 'Up to 30 × 24 cm');
+});
+
+test('the placed artwork never shows more than "Up to" did, on either side', () => {
+  const art = { width: 1000, height: 1000 };
+  for (const [area, most, placed] of [
+    [position(284, 284), 'Up to 28 × 28 cm', '28 × 28 cm'],
+    [position(284, 400), 'Up to 28 × 40 cm', '28 × 28.5 cm'],
+    [position(400, 284), 'Up to 40 × 28 cm', '28.5 × 28 cm'],
+  ] as const) {
+    assert.equal(printedSizeText(area, 0, undefined, locale()), most);
+    assert.equal(printedSizeText(area, 0, art, locale()), placed);
+  }
 });
 
 test('shows nothing unless the real size is known', () => {

@@ -2446,6 +2446,24 @@ test('a failed silent refresh shows the existing preparation retry state', async
   assert.equal(app.state.commit.kind === 'failed' && app.state.commit.preparation, true);
 });
 
+test('too little stock or a full cart is no longer said once a quantity changes', () => {
+  const failed = (cause: 'cart-undone-stock' | 'cart-rejected-stock' | 'capacity' | 'cart-busy') =>
+    ({ ...ready(), step: 1, commit: { kind: 'failed', cause, preparation: false } }) as DesignerState;
+  const entered = { type: 'quantity-entered', color: 'white', size: 's', value: 1 } as const;
+  for (const cause of ['cart-undone-stock', 'cart-rejected-stock', 'capacity'] as const) {
+    assert.deepEqual(designerReducer(failed(cause), entered).commit, { kind: 'idle' }, cause);
+    assert.deepEqual(designerReducer(failed(cause), { type: 'quantity-removed', key: 'white:s' }).commit, {
+      kind: 'idle',
+    });
+    assert.equal(designerReducer(failed(cause), { type: 'step-selected', step: 1 }).commit.kind, 'failed');
+  }
+  // The product page's quantity moves along to another colour.
+  const moved = { ...failed('cart-rejected-stock'), productPage: { color: 'white', size: 's', quantity: 1 } };
+  const starting = { ...moved, startingQuantities: moved.quantities, colorRows: ['white'], baseline: null };
+  assert.deepEqual(designerReducer(starting, { type: 'color-selected', color: 'black' }).commit, { kind: 'idle' });
+  assert.equal(designerReducer(failed('cart-busy'), entered).commit.kind, 'failed', 'a quantity changes nothing there');
+});
+
 test('reducer: refreshing is cancellable and only its own request can fail it', () => {
   const state = designerReducer(ready(), { type: 'step-selected', step: 2 });
   const design = { id: 'design', prints: state.prints, quantities: state.quantities };
@@ -2731,6 +2749,20 @@ test('a new design starts with the product page variant and quantity, which are 
   assert.deepEqual(designerReducer(edited, hint('white', 's', 1)).quantities, { 'black:s': 4 });
   // Without artwork nothing is saved and this page keeps it: Close doesn't ask (#1321).
   assert.equal(designerReducer(edited, { type: 'close-requested' }).open, false);
+
+  // The page's answer can come after artwork was added. Its quantity still counts, in the colour the design shows.
+  const print = { ...ready().prints[0]!, id: 'front' };
+  const early = { ...createDesignerState(input), prints: [print] };
+  for (const step of [0, 1] as const) {
+    const late = designerReducer({ ...early, step }, hint('white', 'm', 3));
+    assert.deepEqual([late.color, late.quantities, late.prints], ['white', { 'white:m': 3 }, [print]]);
+  }
+  const other = designerReducer(early, hint('black', 's', 2));
+  assert.deepEqual([other.color, other.colorRows, other.quantities], ['white', ['white'], { 'white:s': 2 }]);
+  const own = designerReducer(early, { type: 'quantity-entered', color: 'white', size: 's', value: 4 });
+  assert.deepEqual(designerReducer(own, hint('white', 's', 1)).quantities, { 'white:s': 4 }, 'the buyer chose it');
+  const reviewing = { ...designerReducer(early, hint('white', 's', 2)), step: 2 as const };
+  assert.deepEqual(designerReducer(reviewing, hint('white', 's', 5)).quantities, { 'white:s': 2 }, 'not in Review');
 
   // A resumed design keeps its own quantities; starting over uses the page's.
   const offered = createDesignerState({

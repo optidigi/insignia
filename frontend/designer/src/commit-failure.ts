@@ -104,6 +104,10 @@ export function commitFailure(
   }
 }
 
+/** Another quantity can solve it. */
+export const isQuantityFailure = ({ cause }: CommitFailure) =>
+  ['cart-undone-stock', 'cart-rejected', 'cart-rejected-stock', 'capacity', 'cart-lines'].includes(cause);
+
 /** Whole minutes, rounded up. */
 const minutes = (seconds: number) => Math.ceil(seconds / 60);
 

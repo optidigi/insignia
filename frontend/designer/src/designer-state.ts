@@ -1,4 +1,4 @@
-import type { CommitFailure } from './commit-failure';
+import { type CommitFailure, isQuantityFailure } from './commit-failure';
 import type { ProductConfig } from './config';
 import {
   type Artwork,
@@ -544,11 +544,15 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
       return { ...state, view: event.view };
     case 'color-selected':
       // Another colour replaces the one from the product page, instead of being ordered beside it.
-      return hasStartingQuantities(state) ? startFromProductPage(state, event.color) : selectColor(state, event.color);
+      return hasStartingQuantities(state)
+        ? startFromProductPage(withoutQuantityFailure(state), event.color)
+        : selectColor(state, event.color);
     case 'product-page-selection-hinted': {
       const { color, size, quantity } = event;
       const hinted = { ...state, productPage: { color, size, quantity } };
-      return isUntouchedDesign(state) ? startFromProductPage(hinted) : hinted;
+      if (isUntouchedDesign(state)) return startFromProductPage(hinted);
+      // The page can answer after the buyer began: its quantity still counts, in the colour the design shows.
+      return state.step < 2 && hasUntouchedQuantities(state) ? startFromProductPage(hinted, state.color) : hinted;
     }
     case 'color-added':
       if (!state.rules.colorIds.includes(event.color)) return state;
@@ -559,13 +563,13 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
         recovery: clearMatchingColorRecovery(state.recovery, event.color),
       };
     case 'color-row-removed':
-      return removeColorRow(state, event.color, event.name, event.nameSource);
+      return withoutQuantityFailure(removeColorRow(state, event.color, event.name, event.nameSource));
     case 'quantity-entered': {
       if (!isAvailableSize(state, event.color, event.size)) return state;
       // Invalid drafts remain ineligible. The input boundary sends zero only for a deliberate empty field.
       const value = event.value;
       return {
-        ...state,
+        ...withoutQuantityFailure(state),
         color: event.color,
         colorRows: state.colorRows.includes(event.color) ? state.colorRows : [...state.colorRows, event.color],
         recovery: clearMatchingColorRecovery(state.recovery, event.color),
@@ -582,7 +586,7 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
     case 'quantity-removed':
       return Object.hasOwn(state.quantities, event.key)
         ? {
-            ...state,
+            ...withoutQuantityFailure(state),
             quantities: Object.fromEntries(Object.entries(state.quantities).filter(([key]) => key !== event.key)),
           }
         : state;
@@ -867,15 +871,21 @@ function showOrderedColor(state: DesignerState): DesignerState {
   return { ...state, color };
 }
 
+/** A new design whose quantities the buyer has not changed. */
+function hasUntouchedQuantities(state: DesignerState): boolean {
+  return (
+    quantitySignature(state.quantities) === quantitySignature(state.startingQuantities ?? {}) &&
+    state.colorRows.length === 1 &&
+    state.editing === null &&
+    state.baseline === null
+  );
+}
 /** Nothing chosen yet beyond the colour: no artwork, changed quantity, cart line, resumed draft or open decision. */
 function isUntouchedDesign(state: DesignerState): boolean {
   return (
     state.step === 0 &&
     state.prints.length === 0 &&
-    quantitySignature(state.quantities) === quantitySignature(state.startingQuantities ?? {}) &&
-    state.colorRows.length === 1 &&
-    state.editing === null &&
-    state.baseline === null &&
+    hasUntouchedQuantities(state) &&
     state.modal.kind === 'closed' &&
     state.commit.kind === 'idle'
   );
@@ -1013,6 +1023,13 @@ function restorePosition(state: DesignerState): DesignerState {
   if (state.prints.some((entry) => entry.id === print.id)) return { ...state, recovery: noRecovery };
   const selected = selectPosition({ ...state, prints: [...state.prints, copyPrint(print)] }, print.id);
   return setRecoveryMessage(selected, 'artwork-restored');
+}
+
+/** Too little stock or a full cart was said of the quantities as they were; other ones may fit. */
+function withoutQuantityFailure(state: DesignerState): DesignerState {
+  return state.commit.kind === 'failed' && isQuantityFailure(state.commit)
+    ? { ...state, commit: { kind: 'idle' } }
+    : state;
 }
 
 function removeColorRow(
