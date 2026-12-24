@@ -114,12 +114,16 @@ export function createPurchaseServices(input: {
     for (const { lineId, quantity } of counted.flatMap((refund) => refund.lines))
       refunded.set(lineId, (refunded.get(lineId) ?? 0) + quantity);
     let presentation: import('@insignia/shopify').OrderPresentation | null = null;
+    /** Shopify answered without this order: it returns none older than 60 days to this app. */
+    let notReturned = false;
     const fulfillmentStatus = summaries?.[purchase.orderId]?.fulfillmentStatus;
     if (summaries)
       presentation = { orderName: summaries[purchase.orderId]?.name ?? null, edited: false, editedAt: null, lines: [] };
     if (!summaries && actor.canReadOrders && actor.expiresAtMs > now().getTime()) {
       try {
-        presentation = (await input.orderPresentation?.(actor, { orderId: purchase.orderId, lines })) ?? null;
+        const answer = await input.orderPresentation?.(actor, { orderId: purchase.orderId, lines });
+        notReturned = answer === null;
+        presentation = answer ?? null;
       } catch {
         /* Optional labels never hide durable purchase/artwork. */
       }
@@ -132,11 +136,12 @@ export function createPurchaseServices(input: {
       Math.max(Date.parse(newest.sourceUpdatedAt), Date.parse(newest.observedAt)) >=
         Date.parse(presentation.editedAt) &&
       purchase.bindings.every((binding) => !binding.designPayload || orderedGroupVariants(binding));
-    // A sheet needs Shopify's own word on what is left to make, now. The list makes no sheets and shows what was stored.
+    // A sheet needs Shopify's own word on what is left to make, now; only an order it no longer returns, without a known
+    // edit, keeps the stored counts. The list makes no sheets and shows what was stored.
     const quantitiesUnread =
       !summaries &&
       lines.length > 0 &&
-      (edited || !newest?.exception) &&
+      (edited || (!newest?.exception && !notReturned)) &&
       (lines.some(({ orderLineId }) => typeof live.get(orderLineId) !== 'number') ||
         (edited ? !editChecked : presentation?.edited !== false));
     const editedQuantities = !edited

@@ -594,6 +594,13 @@ test('an order without a stored edit gets a sheet only when Shopify confirms its
   for (const result of [unchecked, failed])
     assert.throws(() => assertProductionSheetAvailable(result, Date.parse(at(22))), /Couldn’t read this order/);
 
+  // Shopify answered, but no longer returns this order (older than 60 days): the stored counts stay, and a known edit
+  // still needs Shopify's.
+  const old = await read(async () => null);
+  assert.deepEqual([old.orderEditedAt, old.quantitiesUnread], [undefined, undefined]);
+  assertProductionSheetAvailable(old, Date.parse(at(22)));
+  assert.equal((await read(async () => null, 'ORDER_EDITED')).quantitiesUnread, true);
+
   const review = await read(answer(at(21), counts), 'UNSUPPORTED_ORDER_EDIT');
   assert.deepEqual(review.exceptions, ['UNSUPPORTED_ORDER_EDIT']);
   assert.throws(() => assertProductionSheetAvailable(review, Date.parse(at(22))), /need verification/);
