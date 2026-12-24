@@ -100,6 +100,18 @@ export async function publishedOutside(
   `.execute(db);
   return result.rows[0]?.found === true;
 }
+/** Database-only: whether a product outside `productIds` is still in effect, also while its take-off runs. */
+export async function inEffectOutside(
+  db: DatabaseExecutor,
+  shopId: string,
+  productIds: readonly string[],
+): Promise<boolean> {
+  const result = await sql<{ found: boolean }>`
+    SELECT EXISTS (SELECT 1 ${publishedConfigs} WHERE c.shop_id=${shopId} AND c.shopify_deleted_at IS NULL
+      AND c.external_product_id<>ALL(${[...productIds]}::text[]) AND ${inEffect}) AS found
+  `.execute(db);
+  return result.rows[0]?.found === true;
+}
 /** A published product with its orders of the last 30 days. */
 export type PublishedProduct = { productId: string; orders: number };
 /**

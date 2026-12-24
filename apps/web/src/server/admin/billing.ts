@@ -50,6 +50,8 @@ export function createMerchantBillingReader(ports: {
       places: number,
       inForce: boolean,
     ): Promise<{ productIds: readonly string[]; freedIds: readonly string[]; chosen: boolean }>;
+    /** This plan was seen in force at this moment: when every product fits it, earlier choices are over. */
+    endChoices(actor: AdminActor, places: number | null, seenAt: string): Promise<void>;
     /** Every published product's number. */
     published(actor: AdminActor): Promise<readonly string[]>;
   };
@@ -57,10 +59,20 @@ export function createMerchantBillingReader(ports: {
 }): (actor: AdminActor) => Promise<BillingView> {
   async function includedView(
     actor: AdminActor,
-    plan: { noPlan: boolean; current: number | null; next: { places: number | null; startsAt: string } },
+    plan: {
+      noPlan: boolean;
+      current: number | null;
+      next: { places: number | null; startsAt: string };
+      /** When this plan was seen, unless a smaller or unknown one may follow it. */
+      stays: string | null;
+    },
   ): Promise<BillingView['includedProducts']> {
     const { products } = ports;
-    if (!products || (!plan.noPlan && plan.current === null && plan.next.places === null)) return undefined;
+    if (!products) return undefined;
+    if (!plan.noPlan && plan.current === null && plan.next.places === null) {
+      if (plan.stays) await products.endChoices(actor, null, plan.stays);
+      return undefined;
+    }
     const published = await products.published(actor);
     const limited = async (places: number | null, inForce: boolean) => {
       if (places === null) return null;
@@ -69,6 +81,7 @@ export function createMerchantBillingReader(ports: {
       return { places, productIds: [...productIds], outside, chosen, deleted: freedIds.length > 0 };
     };
     const current = await limited(plan.current, true);
+    if (current?.outside === 0 && plan.stays) await products.endChoices(actor, current.places, plan.stays);
     const next = await limited(plan.next.places, false);
     return {
       published: published.length,
@@ -123,6 +136,10 @@ export function createMerchantBillingReader(ports: {
         recognized && nextPolicy && startsAt
           ? { places: planIncludedProducts(nextPolicy), startsAt }
           : { places: null, startsAt: '' },
+      stays:
+        recognized && (!pending || (nextPolicy && planIncludedProducts(nextPolicy) === null))
+          ? (snapshot?.observedAt ?? null)
+          : null,
     });
     const timeZone = ports.timeZone?.(actor);
     const recurringPrice =

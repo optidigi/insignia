@@ -218,6 +218,60 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     });
   });
 
+  test('a choice ends once a plan is in force that every product fits, and the next smaller plan asks again', async () => {
+    const scope = await shop();
+    const other = await shop();
+    const over = (target: Scope, ago = 0) =>
+      core.includedProducts.endChoices(target, null, new Date(Date.now() - ago).toISOString());
+    await over(scope);
+    await publish(scope, ['41', '42', '43'], "clock_timestamp()-interval '1 hour'");
+    await choose(scope, 1, ['42']);
+    await choose(scope, 2, ['41', '42']);
+    await publish(other, ['41', '42']);
+    await choose(other, 1, ['41']);
+    const chosen = async (places: number, target = scope) => {
+      const { productIds, chosen } = await core.includedProducts.read(target, places);
+      return [productIds, chosen];
+    };
+    // An answer about the plan from before the choice says nothing about it.
+    await over(scope, 60_000);
+    expect(await chosen(1)).toEqual([['42'], true]);
+    const version = await seen(scope, 1);
+    await over(scope);
+    // The same products, but nobody chose them for a later plan. The Free product of an older image stays, too.
+    expect(await chosen(1)).toEqual([['42'], false]);
+    expect(await chosen(2)).toEqual([['41', '42'], false]);
+    expect(await seen(scope, 1)).toBe(version);
+    expect(await freeProduct(scope)).toBe('42');
+    expect(await chosen(1, other)).toEqual([['41'], true]);
+    // The choice for that later plan counts again.
+    await choose(scope, 1, ['43']);
+    expect(await chosen(1)).toEqual([['43'], true]);
+  });
+
+  test('a choice of an older image ends in the same way', async () => {
+    const scope = await shop();
+    await publish(scope, ['91', '92'], "clock_timestamp()-interval '1 hour'");
+    await olderImageChooses(scope, '92');
+    await core.includedProducts.endChoices(scope, null, new Date(Date.now() + 1000).toISOString());
+    expect(await core.includedProducts.read(scope, 1)).toEqual({ productIds: ['92'], freedIds: [], chosen: false });
+    expect(await freeProduct(scope)).toBe('92');
+  });
+
+  test('a choice stays while a product outside it is being taken off, because that can be undone', async () => {
+    const scope = await shop();
+    const seenNow = () => core.includedProducts.endChoices(scope, 1, new Date().toISOString());
+    await publish(scope, ['41', '42']);
+    await choose(scope, 1, ['41']);
+    await command(scope, '42', 'optional', 'working');
+    expect(await core.includedProducts.published(scope.shopId)).toEqual([{ productId: '41', orders: 0 }]);
+    await seenNow();
+    expect((await core.includedProducts.read(scope, 1)).chosen).toBe(true);
+    await command(scope, '42', 'optional', 'done');
+    await seenNow();
+    expect(await core.includedProducts.read(scope, 1)).toEqual({ productIds: ['41'], freedIds: [], chosen: false });
+  });
+
   test('a choice is saved only over the one that was seen', async () => {
     const scope = await shop();
     await publish(scope, ['151', '152', '153', '154']);
