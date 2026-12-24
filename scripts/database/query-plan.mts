@@ -14,7 +14,16 @@ const { Pool }: typeof import('pg') = require('pg');
 const { createDurableCore, revisionContentHash } = await import('../../packages/database/dist/index.js');
 const connectionString = process.env.DATABASE_URL;
 assert(connectionString, 'disposable DATABASE_URL required');
-const setup = new Pool({ connectionString });
+// Each statement takes seconds. Twice in CI one never ended and the job stopped after 20 minutes without a word
+// (24 December 2026): this way it fails within minutes and names the statement.
+const setup = new Pool({ connectionString, statement_timeout: 120_000 });
+{
+  const query = setup.query.bind(setup) as (text: string, values?: unknown[]) => Promise<never>;
+  setup.query = ((sql: string, values?: unknown[]) =>
+    query(sql, values).catch((error: unknown) => {
+      throw new Error(`Statement failed: ${sql.slice(0, 120)}`, { cause: error });
+    })) as typeof setup.query;
+}
 const version = required(
   (await setup.query<{ server_version_num: string }>('SHOW server_version_num')).rows[0],
 ).server_version_num;
