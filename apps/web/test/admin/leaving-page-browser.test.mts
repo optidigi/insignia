@@ -9,10 +9,14 @@ import { editName, fixture, hostSave, storedIntent, unsettledSave } from './supp
 type Cancelled = 'fetch' | 'token';
 const next = '/admin/settings/billing';
 
-/** Opens `path` with its reads or their session tokens unanswered. `cancel` fails the reads; tokens fail on leaving. */
+/**
+ * Opens `path` with its reads or their session tokens unanswered. `cancel` fails the reads, also one that the page only
+ * starts after it; tokens fail on leaving.
+ */
 async function openWaiting(t: TestContext, path: string, kind: Cancelled) {
   const f = await fixture(t);
   const reads: Route[] = [];
+  let cancelled = false;
   if (kind === 'token')
     await f.page.addInitScript(() => {
       const waiting: ((error: Error) => void)[] = [];
@@ -25,13 +29,16 @@ async function openWaiting(t: TestContext, path: string, kind: Cancelled) {
         }, 50),
       );
     });
-  else await f.page.route('**/api/**', (route) => void reads.push(route));
+  else await f.page.route('**/api/**', (route) => (cancelled ? route.abort('aborted') : void reads.push(route)));
   await f.page.goto(`${f.base}${path}?locale=en`);
   if (kind === 'token') await f.page.waitForFunction(() => Reflect.get(window, 'waitingTokens')() > 0);
   else while (!reads.length) await f.page.waitForTimeout(20);
   return {
     ...f,
-    cancel: () => Promise.all(reads.splice(0).map((route) => route.abort('aborted'))),
+    cancel: () => {
+      cancelled = true;
+      return Promise.all(reads.splice(0).map((route) => route.abort('aborted')));
+    },
   };
 }
 /** Starts a navigation whose answer is held, as on a slow connection. */
