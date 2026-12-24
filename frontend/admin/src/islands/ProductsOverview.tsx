@@ -3,6 +3,7 @@ import AdminActionChip from '../components/AdminActionChip';
 import AdminIndexToolbar, { AdminFilterChip } from '../components/AdminIndexToolbar';
 import AdminResourceName from '../components/AdminResourceName';
 import AdminResourceTable, {
+  clearedSelectionControl,
   ResourceTableBody,
   ResourceTableCell,
   ResourceTableHead,
@@ -249,7 +250,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   useLayoutEffect(() => {
     if (!focusSelection.current) return;
     focusSelection.current = false;
-    (selected.length > 0 ? bulkSelectionControl.current : selectionControl.current)?.focus();
+    (selected.length > 0 ? bulkSelectionControl.current : clearedSelectionControl(selectionControl.current))?.focus();
   }, [selected.length]);
   function clearSelectionAndFocus() {
     focusSelection.current = true;
@@ -620,6 +621,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
         {page && (page.products.length > 0 || cursors.length > 1 || !!page.nextCursor) && (
           <AdminResourceTable
             pinPrimaryColumn
+            blocks
             label={t('products:table.columns')}
             selection={selectionBar}
             selectionActive={selected.length > 0}
@@ -663,29 +665,36 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                     ? shopifyStatusLabels[status]
                     : t('products:shopifyStatus.unknown');
                 if (!id) return null;
+                const select = (checked: boolean) =>
+                  changeSelection(
+                    checked
+                      ? [...selectedIds, product.id]
+                      : selectedIds.filter((selectedId) => selectedId !== product.id),
+                  );
                 return (
                   <ResourceTableRow
                     key={product.id}
                     clickDelegate={`product-${id}`}
                     selected={selectedIds.includes(product.id)}
+                    onSelect={() => select(!selectedIds.includes(product.id))}
                   >
                     <ResourceTableCell>
                       <AdminResourceName text={product.title}>
                         {({ textRef, interestFor, tooltip }) => (
                           <>
                             <div class="product-resource-identity">
-                              <s-checkbox
-                                accessibilityLabel={t('products:actions.selectProduct', { productName: product.title })}
-                                checked={selectedIds.includes(product.id)}
-                                onChange={(event) => {
-                                  event.stopPropagation();
-                                  changeSelection(
-                                    event.currentTarget.checked
-                                      ? [...selectedIds, product.id]
-                                      : selectedIds.filter((selectedId) => selectedId !== product.id),
-                                  );
-                                }}
-                              />
+                              <div class="resource-table-check">
+                                <s-checkbox
+                                  accessibilityLabel={t('products:actions.selectProduct', {
+                                    productName: product.title,
+                                  })}
+                                  checked={selectedIds.includes(product.id)}
+                                  onChange={(event) => {
+                                    event.stopPropagation();
+                                    select(event.currentTarget.checked);
+                                  }}
+                                />
+                              </div>
                               <div class="product-resource-thumbnail">
                                 {product.imageUrl ? (
                                   <s-thumbnail src={product.imageUrl} size="small" alt="" />
@@ -719,8 +728,8 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                         )}
                       </AdminResourceName>
                     </ResourceTableCell>
-                    <ResourceTableCell>
-                      <s-stack gap="small-200" alignItems="start">
+                    <ResourceTableCell column="status">
+                      <div class="product-status">
                         {configuration === 'unavailable' ? (
                           <s-text color="subdued">{configurationLabels.unavailable}</s-text>
                         ) : planState ? (
@@ -748,11 +757,13 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                             <s-tooltip id={`product-hidden-${id}`}>{t('products:shopifyStatus.hidden')}</s-tooltip>
                           </>
                         ) : (
-                          <s-text color="subdued">{shopifyStatus}</s-text>
+                          <s-text color="subdued" data-product-active={status === 'ACTIVE' || undefined}>
+                            {shopifyStatus}
+                          </s-text>
                         )}
-                      </s-stack>
+                      </div>
                     </ResourceTableCell>
-                    <ResourceTableCell>
+                    <ResourceTableCell column="methods">
                       <AdminValueSummary
                         id={`product-methods-${id}`}
                         label={t('products:summary.methods')}
@@ -761,8 +772,13 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                         values={product.configurationSummary?.methods ?? null}
                         emptyLabel={t('products:summary.noneConfigured')}
                       />
+                      {!!product.configurationSummary?.methods?.length && (
+                        <div class="product-block-methods">
+                          <s-text>{product.configurationSummary.methods.join(', ')}</s-text>
+                        </div>
+                      )}
                     </ResourceTableCell>
-                    <ResourceTableCell>
+                    <ResourceTableCell column="locations">
                       <AdminValueSummary
                         id={`product-locations-${id}`}
                         label={t('products:summary.printLocations')}
@@ -772,7 +788,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                         emptyLabel={t('products:summary.noneConfigured')}
                       />
                     </ResourceTableCell>
-                    <ResourceTableCell format="numeric">
+                    <ResourceTableCell column="variants" format="numeric">
                       <s-number>
                         {numberFormat.format(variantCount.count)}
                         {variantCount.atLeast ? '+' : ''}

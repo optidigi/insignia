@@ -26,8 +26,10 @@ export type BuyerRejectionCode =
  * of the 32-line / 10,000-garment signed set (#335).
  * SESSION_QUOTA: RATE_LIMITED because a lifetime quota of the buyer session (drafts, proposals, cart
  * applications) is exhausted; no retry succeeds until the session expires (#371).
+ * NOT_IN_PLAN: ENTITLEMENT_DENIED because Shopify said moments ago that the shop has no plan, or has one that
+ * leaves this product out (#1332). Without it the refusal isn't certain, and the storefront keeps its button.
  */
-export type BuyerRejectionReason = 'NOT_OWNED' | 'NOT_OWNED_EXPIRED' | 'CART_LINES' | 'SESSION_QUOTA';
+export type BuyerRejectionReason = 'NOT_OWNED' | 'NOT_OWNED_EXPIRED' | 'CART_LINES' | 'SESSION_QUOTA' | 'NOT_IN_PLAN';
 
 /**
  * Which check refused an UNSUPPORTED_MARKET, for the operator log only (never the response). Finite; mirrored

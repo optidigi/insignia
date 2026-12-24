@@ -373,6 +373,7 @@
       "customer_artwork_printQualityLargerImage": "Melding over afdrukkwaliteit zonder kleiner formaat",
       "customer_artwork_printQualityPixels": "Benodigde pixels voor een scherpe afdruk",
       "customer_artwork_placementMessage": "Naam van de plaatsing vóór een melding",
+      "customer_artwork_upToSize": "Grootst mogelijke printformaat",
       "customer_artwork_emptyTitle": "Lege titel",
       "customer_artwork_emptyDescription": "Lege beschrijving",
       "customer_artwork_addArtwork": "Ontwerp toevoegen",

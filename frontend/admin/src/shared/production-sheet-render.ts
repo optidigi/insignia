@@ -11,12 +11,12 @@ import { authenticatedJson } from './admin-request.js';
 import {
   assertProductionSheetAvailable,
   type ExportMessage,
-  formatProductionMillimetres,
   ProductionSheetError,
   type ProductionWarning,
   productionArtworkAvailable,
   productionOrderWarnings,
   productionSheetOrderMessage,
+  productionSizeLines,
 } from './production-sheet.js';
 import { purchasedVariantLabel } from './purchase-presentation.ts';
 import { nothingToMake, remainingQuantity, remainingTotal } from './purchase-remaining.ts';
@@ -639,10 +639,6 @@ export async function renderProductionSheet(
           group.presentation?.labels.steps?.[placement.stepId] ??
           localization.t('exports:productionSheet.pdf.sizeUnavailable');
         const size = geometry?.steps.find((entry) => entry.id === placement.stepId);
-        const physical = size?.physicalMm;
-        const ratio = artwork.get(placement.id)?.ratio;
-        // The artwork fills the print area as far as its proportions allow, as in the preview.
-        const artworkWidth = physical && ratio ? Math.min(physical.width, physical.height * ratio) : null;
         return [
           { value: label, size: 24, weight: 650 },
           {
@@ -655,33 +651,11 @@ export async function renderProductionSheet(
             size: 21,
             weight: 400,
           },
-          // Real sizes only where the merchant measured the image; the preview shows the relative ones.
-          ...(physical
-            ? [
-                {
-                  value: localization.t('exports:productionSheet.pdf.printArea', {
-                    width: formatProductionMillimetres(physical.width, localization.formatLocale),
-                    height: formatProductionMillimetres(physical.height, localization.formatLocale),
-                  }),
-                  size: 20,
-                  weight: 400,
-                },
-              ]
-            : size
-              ? [{ value: localization.t('exports:productionSheet.pdf.noSize'), size: 20, weight: 400 }]
-              : []),
-          ...(artworkWidth && ratio
-            ? [
-                {
-                  value: localization.t('exports:productionSheet.pdf.artworkSize', {
-                    width: formatProductionMillimetres(artworkWidth, localization.formatLocale),
-                    height: formatProductionMillimetres(artworkWidth / ratio, localization.formatLocale),
-                  }),
-                  size: 20,
-                  weight: 400,
-                },
-              ]
-            : []),
+          ...productionSizeLines(size, artwork.get(placement.id)?.ratio, localization).map((value) => ({
+            value,
+            size: 20,
+            weight: 400,
+          })),
           ...(!artwork.has(placement.id) && !nothingToMake(group.variants)
             ? [{ value: localization.t('exports:productionSheet.pdf.artworkNeeded'), size: 21, weight: 650 }]
             : []),

@@ -1540,6 +1540,9 @@ export interface AdminMessageTable {
   'home:notice.planRestriction.description': object;
   'home:notice.planRestriction.heading': object;
   'home:notice.storePreparing': { count: number; time: string };
+  'home:notice.themeOff.action': object;
+  'home:notice.themeOff.description': object;
+  'home:notice.themeOff.heading': object;
   'home:orders.customizedProduct': object;
   'home:orders.emptyBody': object;
   'home:orders.emptyHeading': object;
@@ -2421,6 +2424,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_artwork_uploadReadFailed': object;
   'settings:translations.fields.customer_artwork_uploadTooLarge': object;
   'settings:translations.fields.customer_artwork_uploadUnsupportedType': object;
+  'settings:translations.fields.customer_artwork_upToSize': object;
   'settings:translations.fields.customer_artwork_width': object;
   'settings:translations.fields.customer_artwork_yourArtwork': object;
   'settings:translations.fields.customer_chrome_added': object;
@@ -2829,6 +2833,7 @@ export interface CustomerMessageTable {
   'customer:artwork.uploadReadFailed': object;
   'customer:artwork.uploadTooLarge': { maxSizeMb: number };
   'customer:artwork.uploadUnsupportedType': object;
+  'customer:artwork.upToSize': { size: string };
   'customer:artwork.width': object;
   'customer:artwork.yourArtwork': object;
   'customer:chrome.added': object;

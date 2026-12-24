@@ -99,6 +99,7 @@ async function renderTheme(
     : {
         'insignia.customise': "Customise it's",
         'insignia.sold_out': 'Sold out & gone',
+        'insignia.unavailable': "Isn't available",
         'insignia.cart_review.label': 'Review customized items',
         'insignia.cart_review.edit_label': 'Edit customized items',
         'insignia.cart_review.message': 'Customized items changed & need review.',
@@ -187,6 +188,10 @@ test('rendered theme Liquid retains valid attributes and native Customise placem
   assert.equal(await page.locator('insignia-buyer[data-insignia-auto]').getAttribute('unavailable-variant-ids'), '102');
   assert.equal(await integration.getAttribute('trigger-label'), 'Customise & draw');
   assert.equal(await page.locator('insignia-buyer[data-insignia-auto]').getAttribute('line-label'), 'Customized');
+  assert.equal(
+    await page.locator('insignia-buyer[data-insignia-auto]').getAttribute('unavailable-label'),
+    "Isn't available",
+  );
   assert.equal(await integration.getAttribute('known-required'), '');
   await page.getByRole('button', { name: 'Customise & draw', exact: true }).waitFor();
   assert.equal(await page.locator('button[name=add]').isVisible(), false);
@@ -205,6 +210,10 @@ test('rendered manual block remains available for required publications despite 
     html,
   );
   assert.equal(await page.locator('insignia-buyer:not([data-insignia-auto])').count(), 1);
+  assert.equal(
+    await page.locator('insignia-buyer:not([data-insignia-auto])').getAttribute('unavailable-label'),
+    "Isn't available",
+  );
   assert.equal(
     await page.locator('insignia-buyer:not([data-insignia-auto])').getAttribute('unavailable-variant-ids'),
     '102',

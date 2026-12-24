@@ -176,11 +176,12 @@ export function buyerResponseIssuanceGuard(body: unknown) {
 export function createBuyerServices(input: {
   core: DurableCore;
   guest: GuestAuthority;
-  presentationAccess?(scope: {
-    shopId: string;
-    installationGeneration: string;
-    productId: string;
-  }): Promise<{ allowed: boolean; allowsDeferredArtwork: boolean }>;
+  presentationAccess?(scope: { shopId: string; installationGeneration: string; productId: string }): Promise<{
+    allowed: boolean;
+    /** Not allowed, and certainly because of the plan: the shop's button may say "Unavailable" (#1332). */
+    notInPlan?: boolean;
+    allowsDeferredArtwork: boolean;
+  }>;
   ports(scope: ArtworkScope): BuyerQuotePorts;
   catalog(
     scope: { shopId: string; installationGeneration: string },
@@ -530,7 +531,11 @@ export function createBuyerServices(input: {
       // 30 s per exact revision and country; proposal and acceptance re-check and re-price.
       const access = await input.presentationAccess?.(scope);
       if (access && !access.allowed)
-        throw new BuyerRejectedError('ENTITLEMENT_DENIED', 'This product is unavailable for new customization');
+        throw new BuyerRejectedError(
+          'ENTITLEMENT_DENIED',
+          'This product is unavailable for new customization',
+          access.notInPlan ? 'NOT_IN_PLAN' : undefined,
+        );
       const allowsDeferredArtwork = access?.allowsDeferredArtwork !== false;
       const loaded = await configCache.read(
         scope.shopId,

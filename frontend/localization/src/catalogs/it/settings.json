@@ -346,6 +346,7 @@
       "customer_artwork_printQualityLargerImage": "Avviso sulla qualità di stampa senza dimensioni più piccole",
       "customer_artwork_printQualityPixels": "Pixel necessari per una stampa nitida",
       "customer_artwork_placementMessage": "Nome della posizione prima di un messaggio",
+      "customer_artwork_upToSize": "Dimensione di stampa massima",
       "customer_artwork_emptyTitle": "Titolo quando non ci sono elementi",
       "customer_artwork_emptyDescription": "Testo quando non ci sono elementi",
       "customer_artwork_addArtwork": "Aggiungi grafica",

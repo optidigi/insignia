@@ -508,11 +508,20 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
           maxAgeMs: LAST_GOOD_ANSWER_MS,
         });
         const places = access.includedProducts;
+        const planned = access.qualifyingUsageDisposition === 'NOT_METERED';
+        const allowed =
+          planned &&
+          (places === null ||
+            (await input.core.includedProducts.read(scope, places)).productIds.includes(scope.productId));
         return {
-          allowed:
-            access.qualifyingUsageDisposition === 'NOT_METERED' &&
-            (places === null ||
-              (await input.core.includedProducts.read(scope, places)).productIds.includes(scope.productId)),
+          allowed,
+          // Certain only with a recent answer: an older one (#1305) may miss a bigger plan. An active plan that
+          // isn't recognized is no answer about this product.
+          notInPlan:
+            !allowed &&
+            access.freshness === 'fresh' &&
+            (planned || !access.active) &&
+            +clock() - Date.parse(bound.observedAt) <= input.entitlementPolicy.maxAgeMs,
           allowsDeferredArtwork: !tieredCatalog || access.features.includes('m5.logo-later'),
         };
       },

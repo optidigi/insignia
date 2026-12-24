@@ -145,6 +145,8 @@ export type MerchantHomeModel =
       orders: HomeOrdersPanel;
       setup?: HomeSetup;
       notice?: HomeNotice;
+      /** Insignia is off in the live theme after the first day: where to turn it on. */
+      themeOff?: HomeSetupTask['action'];
       statistics?: HomeStatistics;
       guidance?: HomeGuidance;
       /** A new store's checkout Functions are in their wait (spec §6.2): when a publish can succeed. */

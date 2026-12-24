@@ -1,3 +1,5 @@
+import { fitSize } from './fit.js';
+
 /** Browser-safe M5 sidecar. IDs bridge to M2 PublishedConfig; no Konva or URLs are persisted. */
 export const GEOMETRY_VERSION = 'm5-geometry-v1' as const;
 /** Most variants of one product, so also most variant photos of a view and variant positions of a placement. */
@@ -275,8 +277,7 @@ export function renderedToNormalized(rect: PixelRect, content: PixelRect): Norma
 
 function fitAspect(bounds: PixelRect, aspectRatio: number): PixelRect {
   if (!positive(aspectRatio)) throw new Error('invalid artwork aspect ratio');
-  const width = Math.min(bounds.width, bounds.height * aspectRatio);
-  const height = width / aspectRatio;
+  const { width, height } = fitSize(bounds, aspectRatio);
   return { x: bounds.x + (bounds.width - width) / 2, y: bounds.y + (bounds.height - height) / 2, width, height };
 }
 

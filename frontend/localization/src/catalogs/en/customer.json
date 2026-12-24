@@ -48,6 +48,7 @@
     "printQualityLargerImage": "This image may print blurry at this size. Use an image with more pixels.",
     "printQualityPixels": "At this size, you need at least {{width}} × {{height}} pixels.",
     "placementMessage": "{{positionName}}: {{message}}",
+    "upToSize": "Up to {{size}}",
     "emptyTitle": "Add your artwork",
     "emptyDescription": "Choose where your artwork goes.",
     "addArtwork": "Add artwork",

@@ -48,6 +48,7 @@
     "printQualityLargerImage": "Deze afbeelding kan op dit formaat onscherp worden gedrukt. Gebruik een afbeelding met meer pixels.",
     "printQualityPixels": "Voor dit formaat heb je minimaal {{width}} × {{height}} pixels nodig.",
     "placementMessage": "{{positionName}}: {{message}}",
+    "upToSize": "Maximaal {{size}}",
     "emptyTitle": "Voeg je ontwerp toe",
     "emptyDescription": "Kies waar je ontwerp komt.",
     "addArtwork": "Ontwerp toevoegen",

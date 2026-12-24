@@ -4,6 +4,7 @@ import AdminActionChip from '../components/AdminActionChip';
 import AdminIndexToolbar, { AdminFilterChip } from '../components/AdminIndexToolbar';
 import AdminResourceName from '../components/AdminResourceName';
 import AdminResourceTable, {
+  clearedSelectionControl,
   ResourceTableBody,
   ResourceTableCell,
   ResourceTableHead,
@@ -311,7 +312,9 @@ function OrdersOverview({
   useLayoutEffect(() => {
     if (restoreSelectionFocus.current) {
       // Focus the visible header control after the selection layer changes.
-      const target = selectionActive ? mobileSelectionControl.current : selectionControl.current;
+      const target = selectionActive
+        ? mobileSelectionControl.current
+        : clearedSelectionControl(selectionControl.current);
       target?.focus({ preventScroll: true });
       restoreSelectionFocus.current = false;
     }
@@ -591,6 +594,7 @@ function OrdersOverview({
               <>
                 <AdminResourceTable
                   pinPrimaryColumn
+                  blocks
                   label={t('orders:pageTitle')}
                   selection={selectionBar}
                   selectionActive={selectionActive}
@@ -640,28 +644,33 @@ function OrdersOverview({
                         key={item.purchaseId}
                         clickDelegate={`order-${item.purchaseId}`}
                         selected={selectedIds.includes(item.purchaseId)}
+                        onSelect={() => {
+                          if (!busy && status === 'ready')
+                            dispatch({
+                              type: 'row-selection-changed',
+                              id: item.purchaseId,
+                              checked: !selectedIds.includes(item.purchaseId),
+                            });
+                        }}
                       >
                         <ResourceTableCell>
                           <div class="admin-record-id">
-                            <s-grid
-                              gridTemplateColumns="20px minmax(0, 1fr)"
-                              minInlineSize="100px"
-                              gap="small"
-                              alignItems="center"
-                            >
-                              <s-checkbox
-                                id={`select-order-${item.purchaseId}`}
-                                accessibilityLabel={t('orders:actions.selectOrder', {
-                                  orderLabel: orderReference(item.orderName, item.orderId, t),
-                                })}
-                                checked={selectedIds.includes(item.purchaseId)}
-                                disabled={busy || status !== 'ready'}
-                                onChange={(event) => {
-                                  const checked = event.currentTarget.checked;
-                                  dispatch({ type: 'row-selection-changed', id: item.purchaseId, checked });
-                                }}
-                              />
-                              <s-stack direction="inline" gap="small" alignItems="center">
+                            <div class="order-identity">
+                              <div class="resource-table-check">
+                                <s-checkbox
+                                  id={`select-order-${item.purchaseId}`}
+                                  accessibilityLabel={t('orders:actions.selectOrder', {
+                                    orderLabel: orderReference(item.orderName, item.orderId, t),
+                                  })}
+                                  checked={selectedIds.includes(item.purchaseId)}
+                                  disabled={busy || status !== 'ready'}
+                                  onChange={(event) => {
+                                    const checked = event.currentTarget.checked;
+                                    dispatch({ type: 'row-selection-changed', id: item.purchaseId, checked });
+                                  }}
+                                />
+                              </div>
+                              <div class="order-identity-facts">
                                 <AdminResourceName text={orderReference(item.orderName, item.orderId, t)}>
                                   {({ textRef, interestFor, tooltip }) => (
                                     <>
@@ -680,15 +689,25 @@ function OrdersOverview({
                                     </>
                                   )}
                                 </AdminResourceName>
-                                {item.isTest === true && <s-badge>{t('orders:badges.test')}</s-badge>}
-                                {item.cancelledAt && <s-badge>{t('orders:badges.cancelled')}</s-badge>}
-                                {needsReview(item) && (
-                                  <s-badge tone="warning" data-order-review>
-                                    {t('orders:badges.needsReview')}
-                                  </s-badge>
+                                {item.isTest === true && (
+                                  <div class="order-label">
+                                    <s-badge>{t('orders:badges.test')}</s-badge>
+                                  </div>
                                 )}
-                              </s-stack>
-                            </s-grid>
+                                {item.cancelledAt && (
+                                  <div class="order-label">
+                                    <s-badge>{t('orders:badges.cancelled')}</s-badge>
+                                  </div>
+                                )}
+                                {needsReview(item) && (
+                                  <div class="order-label">
+                                    <s-badge tone="warning" data-order-review>
+                                      {t('orders:badges.needsReview')}
+                                    </s-badge>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
                           </div>
                         </ResourceTableCell>
                         {visibleColumns.map((key) => {
