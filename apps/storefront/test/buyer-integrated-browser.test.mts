@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { chromium, type Page } from 'playwright';
+import { chromium } from 'playwright';
 import type { Connect } from 'vite';
 import { handleBuyerRequest } from '../../web/src/server/buyer/http.ts';
 import { fixture } from '../../web/test/support/buyer-fixture.mts';
@@ -266,65 +266,6 @@ for (const { country, currency, unit, total: price } of [
     assert.deepEqual(store.signed(), [[currency, country, unit, 3]]);
     assert.equal(store.state.items.length, 2, 'the ordinary line stays');
     assert.deepEqual([...new Set(store.state.markets)], ['42'], 'every read names the Market');
-  });
-
-  for (const removal of ['Review removing this customization', 'Review removing all customized items'])
-    test(`after a switch to ${currency} the repair view removes: ${removal}`, needsDatabase, async (t) => {
-      const store = await openStore(t);
-      const { page, frame } = store;
-      await store.design('NL');
-      await store.total('€90.00');
-      await store.add();
-      await withoutTheseChoices(page);
-      await store.visit('insignia-cart-repair', country);
-      await page.getByRole('button', { name: 'Review customized items' }).click();
-      await frame.getByRole('button', { name: removal, exact: true }).click();
-      await frame.getByRole('button', { name: 'Confirm cart update', exact: true }).click();
-      await page.waitForURL('**/cart');
-      assert.deepEqual(
-        store.state.items.map((item) => item.key),
-        ['ordinary'],
-      );
-    });
-
-  test(
-    `after a switch to ${currency} the repair view removes one design and signs the other again`,
-    needsDatabase,
-    async (t) => {
-      const store = await openStore(t);
-      const { page, frame } = store;
-      await store.design('NL');
-      await store.add();
-      await store.design('NL', 2);
-      await store.add();
-      assert.deepEqual(
-        store
-          .signed()
-          .map((line) => line[3])
-          .sort(),
-        [2, 3],
-      );
-      await withoutTheseChoices(page);
-      await store.visit('insignia-cart-repair', country);
-      await page.getByRole('button', { name: 'Review customized items' }).click();
-      await frame.getByRole('button', { name: 'Review removing this customization', exact: true }).click();
-      await frame.getByRole('heading', { name: 'To be removed', exact: true }).waitFor();
-      // Either design may be the one the shopper opened: the other one stays.
-      const removed = /([23]) items$/.exec(await frame.getByRole('listitem').innerText())?.[1];
-      assert.ok(removed);
-      await frame.getByRole('button', { name: 'Confirm cart update', exact: true }).click();
-      await page.waitForURL('**/cart');
-      assert.deepEqual(store.signed(), [[currency, country, unit, 5 - Number(removed)]]);
-      assert.equal(store.state.items.length, 2, 'the ordinary line stays');
-    },
-  );
-}
-
-/** The opened design has a choice that its product no longer offers: only the repair view can open. */
-async function withoutTheseChoices(page: Page) {
-  await page.route('**/v1/designs/*/restore', async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: { ...(await response.json()), compatibility: 'choice-unavailable' } });
   });
 }
 

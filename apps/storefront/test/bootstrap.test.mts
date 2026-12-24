@@ -297,7 +297,7 @@ test('unlocked storefront loads buyer controls through its cookie-gated proxy an
           {
             type: 'insignia:designer:repair',
             channel: 'wrong-nonce',
-            repair: { cause: 'review-required', canRemoveAll: true },
+            repair: true,
             probe: 'wrong-frame-channel',
           },
           location.origin,

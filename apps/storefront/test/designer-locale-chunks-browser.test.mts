@@ -45,7 +45,7 @@ test('a buyer fetches only their own Designer language, with the open path, and 
   );
   // A language's copy is in its own chunk and nowhere else, so another buyer never downloads it.
   for (const language of ['nl', 'de']) {
-    const copy = createCustomerTranslator(language).t('customer:recovery.unavailableHelp');
+    const copy = createCustomerTranslator(language).t('customer:recovery.unresolvedWriteHelp');
     const holders: string[] = [];
     for (const file of files) if ((await readFile(join(directory, file), 'utf8')).includes(copy)) holders.push(file);
     assert.deepEqual(holders, [chunks.get(language)], `${language} copy`);

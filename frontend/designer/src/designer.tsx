@@ -18,6 +18,7 @@ import {
   type DesignerEvent,
   type DesignerState,
   designerReducer,
+  followProduct,
   hasDraftChanges,
   hasStartingQuantities,
   hasUnappliedDraft,
@@ -125,6 +126,8 @@ export interface DesignerProps {
   onDraftDiscarded?: () => void;
   /** An earlier unfinished design could not be restored and was discarded; the clean Designer says so. */
   draftUnavailable?: boolean;
+  /** The product no longer offers all of the design opened from the cart: `initialDesign` is what is left. */
+  productChanged?: boolean;
   /** The merchant's draft shown in the store: nothing can be ordered or kept, so closing never asks. */
   previewOnly?: boolean;
   /** Active Shopify page language; missing context falls back to browser language, then English. */
@@ -195,6 +198,7 @@ function centerViewTab(tab: HTMLElement | null) {
 /** What the reducer may accept, derived from the host's current configuration. */
 function designerRules(config: ProductConfig): DesignerState['rules'] {
   return {
+    product: config,
     positions: config.positions,
     ...(config.productionOptions
       ? {
@@ -262,6 +266,7 @@ function DesignerSession({
   resumeDraft,
   onDraftDiscarded,
   draftUnavailable = false,
+  productChanged = false,
   previewOnly = false,
   allowUnload = false,
   renderClosed,
@@ -334,7 +339,7 @@ function DesignerSession({
   if (!firstPosition || !firstColor || !firstView) throw new Error('product-options-empty');
   // The configuration owns availability: each quote preparation refreshes it, so the rules are never kept from mount.
   const rules = useMemo(() => designerRules(sourceConfig), [sourceConfig]);
-  const withRules = (state: DesignerState) => (state.rules === rules ? state : { ...state, rules });
+  const withRules = (state: DesignerState) => followProduct(state, rules);
   const [reduced, dispatch] = useReducer<DesignerState, DesignerEvent, CreateDesignerStateInput>(
     (state, event) => designerReducer(withRules(state), event),
     {
@@ -351,6 +356,7 @@ function DesignerSession({
       ...(initialBaseline ? { initialBaseline } : {}),
       ...(resumeDraft ? { resumeDraft } : {}),
       ...(draftUnavailable ? { draftUnavailable } : {}),
+      ...(productChanged ? { productChanged } : {}),
     },
     createDesignerState,
   );
@@ -388,6 +394,8 @@ function DesignerSession({
   } = model;
   // The base price is the cheapest variant's (live-config.ts), so the per-item price is a "from" price when they differ.
   const variantPricesDiffer = new Set(Object.values(config.variantBasePrices ?? {})).size > 1;
+  const lasting =
+    recovery.kind === 'message' && (recovery.reason === 'draft-unavailable' || recovery.reason === 'product-changed');
   // T5-5: Add to cart showed refreshed terms instead of adding them.
   const reviewUpdated = step === 2 && workflow.commit.kind === 'idle' && !!workflow.commit.reviewUpdated;
   const quantityRowIds =
@@ -437,7 +445,9 @@ function DesignerSession({
             })
           : recovery.reason === 'draft-unavailable'
             ? t('customer:recovery.draftUnavailable')
-            : t(`customer:recovery.${recovery.reason === 'artwork-restored' ? 'artworkRestored' : 'itemsRestored'}`);
+            : recovery.reason === 'product-changed'
+              ? t('customer:recovery.productChanged')
+              : t(`customer:recovery.${recovery.reason === 'artwork-restored' ? 'artworkRestored' : 'itemsRestored'}`);
   const blurry = blurryPlacements(prints, artworks, positionFor, isCombinationAvailable);
   const printedSizes = Object.fromEntries(
     prints.map((print) => [
@@ -460,6 +470,32 @@ function DesignerSession({
           quantities: recovery.quantities,
         }
       : null;
+  // On a phone the notice stands on the footer, so that it never covers the price.
+  const hasFooter = !artworkOnly && (prints.length > 0 || step > 0);
+  const toast = notice && (
+    <div className="toast">
+      {lasting ? <IconAlertTriangle size={18} /> : <IconCheck size={18} />}
+      {notice}
+      {(removed || removedColor) && (
+        <button
+          type="button"
+          onClick={() => {
+            dispatch({ type: 'recovery-undone' });
+            window.requestAnimationFrame(() => panelRef.current?.focus());
+          }}
+        >
+          {t('customer:recovery.undo')}
+        </button>
+      )}
+      <button
+        type="button"
+        aria-label={t('customer:recovery.dismissNotification')}
+        onClick={() => dispatch({ type: 'recovery-dismissed' })}
+      >
+        <IconX size={16} />
+      </button>
+    </div>
+  );
   const [focusPrint, setFocusPrint] = useState(
     () => !accordionExample && window.matchMedia('(max-width:780px)').matches,
   );
@@ -695,9 +731,6 @@ function DesignerSession({
     }, 0);
   }
   const unit = unitPrice(prints);
-  // Not used for its value: positionFor throws when a refreshed configuration no longer has the active position.
-  // The render has always stopped there; dropping the call would change that until the case is handled on purpose.
-  positionFor(active);
   function positioningColorIds(): ColorId[] {
     const ordered = colorRows.filter((id) => colorQuantity(id) > 0);
     return [...new Set(step === 0 || !ordered.length ? [color, ...ordered] : ordered)];
@@ -905,8 +938,8 @@ function DesignerSession({
     });
   }
   useEffect(() => {
-    // A design the buyer lost stays explained until dismissed; undo and restore confirmations expire.
-    if (recovery.kind === 'none' || (recovery.kind === 'message' && recovery.reason === 'draft-unavailable')) return;
+    // What the buyer lost or has to check stays explained until dismissed; undo and restore confirmations expire.
+    if (recovery.kind === 'none' || lasting) return;
     const token = recovery.token;
     const timer = window.setTimeout(() => {
       dispatch({ type: 'recovery-expired', token });
@@ -2243,8 +2276,9 @@ function DesignerSession({
                 </p>
               )}
             </section>
-            {!artworkOnly && (prints.length > 0 || step > 0) && (
+            {hasFooter && (
               <footer className="panel-footer">
+                {toast}
                 <LiveMessage
                   event={workflow.commit}
                   text={
@@ -2414,34 +2448,7 @@ function DesignerSession({
               : ''
           }
         />
-        {notice && (
-          <div className="toast">
-            {recovery.kind === 'message' && recovery.reason === 'draft-unavailable' ? (
-              <IconAlertTriangle size={18} />
-            ) : (
-              <IconCheck size={18} />
-            )}
-            {notice}
-            {(removed || removedColor) && (
-              <button
-                type="button"
-                onClick={() => {
-                  dispatch({ type: 'recovery-undone' });
-                  window.requestAnimationFrame(() => panelRef.current?.focus());
-                }}
-              >
-                {t('customer:recovery.undo')}
-              </button>
-            )}
-            <button
-              type="button"
-              aria-label={t('customer:recovery.dismissNotification')}
-              onClick={() => dispatch({ type: 'recovery-dismissed' })}
-            >
-              <IconX size={16} />
-            </button>
-          </div>
-        )}
+        {!hasFooter && toast}
         {modalKind && (
           // biome-ignore lint/a11y/useKeyWithClickEvents: Escape and the close button use the same dismissal path as the backdrop.
           <dialog

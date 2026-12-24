@@ -1,4 +1,5 @@
 import type { CommitFailure } from './commit-failure';
+import type { ProductConfig } from './config';
 import {
   type Artwork,
   type ColorId,
@@ -75,11 +76,16 @@ export type RecoveryState =
   | {
       kind: 'message';
       token: number;
-      /** `draft-unavailable`: the earlier unfinished design could not be restored and was discarded (#347). */
-      reason: 'artwork-restored' | 'items-restored' | 'draft-unavailable';
+      /**
+       * `draft-unavailable`: the earlier unfinished design could not be restored and was discarded (#347).
+       * `product-changed`: the product changed something of this design, or its price (#1301).
+       */
+      reason: 'artwork-restored' | 'items-restored' | 'draft-unavailable' | 'product-changed';
     };
 
 interface DesignerRules {
+  /** What these rules come from; with it, a design moves along when the product changes (`followProduct`). */
+  product?: ProductConfig;
   positions: readonly Position[];
   colorIds: readonly ColorId[];
   sizeIds: readonly string[];
@@ -155,6 +161,8 @@ export interface CreateDesignerStateInput {
   resumeDraft?: Design;
   /** The earlier unfinished design could not be restored (its choices are no longer offered): say so once. */
   draftUnavailable?: boolean;
+  /** The product no longer offers all of `initialDesign`: it holds what is left, and the shopper is told. */
+  productChanged?: boolean;
 }
 
 export type DesignerEvent =
@@ -286,7 +294,177 @@ export function createDesignerState(input: CreateDesignerStateInput): DesignerSt
     };
   const loaded = input.initialDesign ? loadCartDesign(initial, input.initialDesign) : initial;
   const state = input.initialBaseline ? { ...loaded, baseline: copyDesign(input.initialBaseline) } : loaded;
+  if (input.productChanged) return setRecoveryMessage(state, 'product-changed');
   return input.draftUnavailable ? setRecoveryMessage(state, 'draft-unavailable') : state;
+}
+
+type Choices = Pick<DesignerState, 'prints' | 'quantities' | 'productionChoices'>;
+
+/** What `to` still offers of choices made under `from`. Sizes and variants are matched by their own IDs. */
+function fitChoices(choices: Choices, from: DesignerRules, to: DesignerRules) {
+  let artworkLost = false;
+  let itemsLost = false;
+  const prints = choices.prints.flatMap((print) => {
+    const position = to.positions.find((entry) => entry.id === print.id);
+    const sizeId = from.positions.find((entry) => entry.id === print.id)?.sizeIds?.[print.size];
+    const size = sizeId === undefined ? print.size : (position?.sizeIds?.indexOf(sizeId) ?? -1);
+    const next = { ...copyPrint(print), size };
+    if (
+      !position ||
+      !isAllowedPrint({ rules: to }, next) ||
+      (print.artworkId === 'later' && !to.deferablePositions.includes(print.id))
+    ) {
+      artworkLost = true;
+      return [];
+    }
+    // Its place was the shopper's own; on this side artwork can't be moved anymore.
+    if (print.position && !position.movementArea) {
+      artworkLost = true;
+      next.position = undefined;
+    }
+    return [next];
+  });
+  const quantities = Object.fromEntries(
+    Object.entries(choices.quantities).flatMap(([key, value]) => {
+      const next = fitCell(key, from, to);
+      if (!next && value) itemsLost = true;
+      return next ? [[next, value]] : [];
+    }),
+  );
+  const productionChoices = Object.fromEntries(
+    Object.entries(choices.productionChoices).filter(([id, value]) =>
+      to.productionOptions?.some((option) => option.id === id && option.valueIds.includes(value)),
+    ),
+  );
+  return { choices: { prints, quantities, productionChoices }, artworkLost, itemsLost };
+}
+
+/** The quantity field of the same variant under `to`. */
+function fitCell(key: string, from: DesignerRules, to: DesignerRules): string | undefined {
+  const variantId = from.variantMatrix?.find((cell) => `${cell.rowId}:${cell.columnId}` === key)?.variantId;
+  if (variantId !== undefined && to.variantMatrix) {
+    const cell = to.variantMatrix.find((entry) => entry.variantId === variantId);
+    return cell && `${cell.rowId}:${cell.columnId}`;
+  }
+  return to.colorIds.some((color) => to.sizeIds.some((size) => `${color}:${size}` === key)) ? key : undefined;
+}
+
+/** What the shopper sees of their own choices: names, sizes, prices and stock. Nothing else is worth a message. */
+function ownTerms({ prints, quantities, productionChoices }: Choices, product: ProductConfig) {
+  return JSON.stringify([
+    prints.map(({ id, method: methodId, size }) => {
+      const position = product.positions.find((entry) => entry.id === id);
+      const method = product.methods.find((entry) => entry.id === methodId);
+      return [
+        position?.name,
+        position?.sizeLabels?.[size],
+        position?.dimensions[size],
+        position?.printAreasMm?.[size],
+        position?.sizeBounds?.[size],
+        method?.defaultLabel ?? method?.label,
+        position?.methodSizePrices?.[methodId]?.[size] ??
+          (position?.price ?? 0) + (position?.sizePrices[size] ?? 0) + (method?.surcharge ?? 0),
+      ];
+    }),
+    (product.variantMatrix ?? []).flatMap(({ rowId, columnId, variantId, available }) =>
+      quantities[`${rowId}:${columnId}`]
+        ? [[variantId, available, product.variantBasePrices?.[variantId] ?? product.basePrice]]
+        : [],
+    ),
+    (product.productionOptions ?? []).map((option) => [
+      option.label,
+      option.values.find((value) => value.id === productionChoices[option.id])?.label,
+    ]),
+  ]);
+}
+
+/**
+ * The product may change under an open design (#1301): the design keeps every choice the product still offers. One it
+ * doesn't is left out, never exchanged for another, and the shopper is taken back to the step where it is missing.
+ */
+export function followProduct(state: DesignerState, rules: DesignerRules): DesignerState {
+  const from = state.rules;
+  if (from === rules) return state;
+  const { product: before } = from;
+  const { product } = rules;
+  if (!before || !product || before === product) return { ...state, rules };
+  const { choices, artworkLost, itemsLost } = fitChoices(state, from, rules);
+  const next: DesignerState = { ...state, rules, ...choices };
+  const choiceMissing = isProductionChoicesValid(state) && !isProductionChoicesValid(next);
+  const rowOf = (row: ColorId) => {
+    if (rules.colorIds.includes(row)) return row;
+    const variants = from.variantMatrix?.filter((cell) => cell.rowId === row).map((cell) => cell.variantId);
+    return rules.variantMatrix?.find((cell) => variants?.includes(cell.variantId))?.rowId;
+  };
+  const rows = [
+    ...new Set([
+      ...state.colorRows.flatMap((row) => rowOf(row) ?? []),
+      ...rules.colorIds.filter((row) => rules.sizeIds.some((size) => !!choices.quantities[`${row}:${size}`])),
+    ]),
+  ];
+  const color = rowOf(state.color) ?? rows[0] ?? rules.colorIds[0] ?? state.color;
+  const offers = (id: PositionId) => rules.positions.some((position) => position.id === id);
+  // The place that is empty now, where the product still has it.
+  const missing = artworkLost
+    ? state.prints.find((print) => offers(print.id) && !choices.prints.some(({ id }) => id === print.id))?.id
+    : undefined;
+  const active =
+    missing ??
+    (offers(state.active) ? state.active : (choices.prints[0]?.id ?? rules.positions[0]?.id ?? state.active));
+  const keepsView = !missing && product.views.some((view) => view.id === state.view);
+  const { modal, recovery, productPage, startingQuantities, baseline } = state;
+  const closes =
+    ('positionId' in modal && !choices.prints.some(({ id }) => id === modal.positionId)) ||
+    (modal.kind === 'positions' && !product.views.some((view) => view.id === modal.view));
+  const step = Math.min(state.step, artworkLost ? 0 : itemsLost || choiceMissing ? 1 : 2) as DesignerStep;
+  const followed: DesignerState = {
+    ...next,
+    step,
+    attemptedStep: step === state.step ? state.attemptedStep : null,
+    color,
+    colorRows: rows.length ? rows : [color],
+    active,
+    expanded: choices.prints.some(({ id }) => id === state.expanded) ? state.expanded : null,
+    view: keepsView ? state.view : (rules.positions.find(({ id }) => id === active)?.view ?? state.view),
+    positionUndo: before.id === product.id ? state.positionUndo : {},
+    productPage:
+      productPage &&
+      fitCell(`${productPage.color}:${productPage.size}`, from, rules) === `${productPage.color}:${productPage.size}`
+        ? productPage
+        : null,
+    startingQuantities:
+      startingQuantities &&
+      fitChoices({ ...next, prints: [], quantities: startingQuantities }, from, rules).choices.quantities,
+    baseline: baseline && fitBaseline(baseline, from, rules),
+    recovery:
+      (recovery.kind === 'removed-position' &&
+        !fitChoices({ ...next, prints: [recovery.print] }, from, rules).choices.prints.length) ||
+      (recovery.kind === 'removed-color' && !rules.colorIds.includes(recovery.color))
+        ? noRecovery
+        : recovery,
+    ...(closes ? { modal: closedModal, upload: noUpload } : {}),
+  };
+  const changed = artworkLost || itemsLost || choiceMissing || ownTerms(state, before) !== ownTerms(choices, product);
+  if (!changed || state.completion) return followed;
+  // Its line already says to check the price.
+  const commit: DesignerState['commit'] = followed.commit.kind === 'idle' ? { kind: 'idle' } : followed.commit;
+  return setRecoveryMessage({ ...followed, commit }, 'product-changed');
+}
+
+/** The cart's own version of the design, with what the product still offers of it. */
+function fitBaseline(baseline: Design, from: DesignerRules, to: DesignerRules): Design {
+  const productionChoices = Object.fromEntries(
+    (baseline.options ?? []).map((option) => [option.optionId, option.valueId]),
+  );
+  const { choices } = fitChoices({ ...baseline, productionChoices }, from, to);
+  return {
+    ...copyDesign(baseline),
+    prints: choices.prints,
+    quantities: choices.quantities,
+    ...(baseline.options
+      ? { options: baseline.options.filter((option) => option.optionId in choices.productionChoices) }
+      : {}),
+  };
 }
 
 export function designerReducer(state: DesignerState, event: DesignerEvent): DesignerState {
@@ -490,7 +668,14 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
         state.commit.kind === 'preparing' ||
         state.commit.kind === 'refreshing') &&
         state.commit.requestId === event.requestId
-        ? { ...state, commit: { kind: 'failed', ...event.failure } }
+        ? {
+            ...state,
+            // No price can be prepared for a design that misses a new option: its step asks for it.
+            commit:
+              'preparation' in event.failure && event.failure.preparation && !isProductionChoicesValid(state)
+                ? { kind: 'idle' }
+                : { kind: 'failed', ...event.failure },
+          }
         : state;
     case 'cart-commit-retry-ready':
       return state.commit.kind === 'failed' && 'waiting' in state.commit && state.commit.waiting
@@ -503,7 +688,13 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
     case 'cart-review-renewed':
       return (state.commit.kind === 'pending' || state.commit.kind === 'preparing') &&
         state.commit.requestId === event.requestId
-        ? { ...state, commit: { kind: 'idle', reviewUpdated: true } }
+        ? {
+            ...state,
+            commit:
+              state.recovery.kind === 'message' && state.recovery.reason === 'product-changed'
+                ? { kind: 'idle' }
+                : { kind: 'idle', reviewUpdated: true },
+          }
         : state;
     case 'product-design-edit-requested':
       return requestProductDesignEdit(state, event.design);
@@ -1095,7 +1286,7 @@ function isOpenUploadTarget(state: DesignerState, target: PositionId): boolean {
 
 function setRecoveryMessage(
   state: DesignerState,
-  reason: 'artwork-restored' | 'items-restored' | 'draft-unavailable',
+  reason: Extract<RecoveryState, { kind: 'message' }>['reason'],
 ): DesignerState {
   const token = state.recoveryVersion + 1;
   return {
@@ -1122,7 +1313,7 @@ function isAvailableSize(state: DesignerState, color: ColorId, size: string): bo
   return state.rules.availableSizes[color]?.includes(size) ?? false;
 }
 
-function isAllowedPrint(state: DesignerState, print: Print): boolean {
+function isAllowedPrint(state: Pick<DesignerState, 'rules'>, print: Print): boolean {
   const position = state.rules.positions.find((entry) => entry.id === print.id);
   if (
     !position ||

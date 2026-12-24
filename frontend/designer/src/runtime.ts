@@ -67,6 +67,8 @@ export interface CartRequest {
   /** Separate from UI request identity; a connected adapter must preserve it on transport retries. */
   idempotencyKey: string;
   design: Design;
+  /** The configuration (`ProductConfig.id`) whose choices `design` names: the host may know a newer one already. */
+  configId?: string;
   artworks: readonly Artwork[];
   operation: 'added' | 'updated';
   signal: AbortSignal;
@@ -106,7 +108,7 @@ export interface DesignerPorts {
    * review and cart requests of this design use.
    */
   draft?: {
-    changed(design: Design): void;
+    changed(design: Design, configId?: string): void;
     /**
      * A design reported earlier is empty again, or back at its starting state (a cart line undone to the cart): what
      * was saved is no longer the buyer's design.
@@ -260,6 +262,7 @@ export function createDesignerRuntime(
       requestId,
       idempotencyKey: attempt.idempotencyKey,
       design,
+      ...(state.rules.product ? { configId: state.rules.product.id } : {}),
       artworks: state.artworks.map((artwork) => ({ ...artwork })),
       operation: state.editing ? 'updated' : 'added',
       signal: controller.signal,
@@ -350,7 +353,7 @@ export function createDesignerRuntime(
       const key = JSON.stringify(design);
       if (reported?.id === id && reported.key === key) return;
       reported = { id, key };
-      ports.draft.changed(design);
+      ports.draft.changed(design, state.rules.product?.id);
     },
     /** The buyer starts another design: it gets its own draft. */
     startNewDesign() {

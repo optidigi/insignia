@@ -5,7 +5,6 @@ import { portFailure } from '../../../frontend/designer/src/port-failure.ts';
 import type { DesignerQuoteReview } from '../../../frontend/designer/src/quote-review.ts';
 import type { CartReceipt, CartRequest } from '../../../frontend/designer/src/runtime.ts';
 import type { DesiredGroup } from '../src/buyer.ts';
-import { type RepairState, repairOffers } from '../src/designer/repair-state.ts';
 import { shirtConfig } from './buyer-configs.mts';
 import { createLiveDesignerPorts, designerAlias } from './live-ports.mts';
 import { type AjaxBody, type AjaxItem, fetchBody, lineCarriers, requestUrl, v3Carrier } from './support.mts';
@@ -45,8 +44,7 @@ function fixture(hooks: Hooks = {}) {
   let items: AjaxItem[] = structuredClone(hooks.initial ?? []);
   const proposed: string[] = [];
   const accepted: string[] = [];
-  const needsReview: boolean[] = [];
-  const repairs: RepairState[] = [];
+  const unresolved: CartRequest[] = [];
   const reviews: DesignerQuoteReview[] = [];
   let proposedGroups: DesiredGroup[] = [];
   const live = createLiveDesignerPorts({
@@ -61,10 +59,7 @@ function fixture(hooks: Hooks = {}) {
     storeName: 'Store',
     storage: { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => void values.set(key, value) },
     onReview: (review) => void reviews.push(review),
-    onNeedsReview: (state) => {
-      repairs.push(state);
-      needsReview.push(repairOffers(state, 'remove-all'));
-    },
+    onUnresolvedWrite: (request) => void unresolved.push(request),
     fetchImpl: async (url, init = {}) => {
       const path = new URL(requestUrl(url), 'https://fixture.test').pathname;
       const body = fetchBody(init);
@@ -199,13 +194,9 @@ function fixture(hooks: Hooks = {}) {
     request,
     proposed,
     accepted,
-    needsReview,
-    repairs,
+    unresolved,
     reviews,
     groups: () => proposedGroups,
-    inCart(...groups: DesiredGroup[]) {
-      proposedGroups = groups;
-    },
     get items() {
       return items;
     },
@@ -278,7 +269,7 @@ test('an unknown cart outcome offers repair in the Designer even with no customi
   });
   await app.live.ports.review!.prepare(app.request);
   await assert.rejects(withWindow(() => app.live.ports.cart.commit(app.request)));
-  assert.deepEqual(app.needsReview, [true], 'repair (remove all) is offered although no customized line is visible');
+  assert.equal(app.unresolved.length, 1, 'repair (remove all) is offered although no customized line is visible');
   interrupt = false;
   // The buyer confirms the repair; the tab is no longer blocked.
   await app.live.prepareRemoval();
@@ -312,7 +303,7 @@ test('a tab holding four tombstones or a legacy one can Add again after the buye
     });
     await app.live.ports.review!.prepare(app.request);
     await assert.rejects(withWindow(() => app.live.ports.cart.commit(app.request)));
-    assert.deepEqual(app.needsReview, [true], 'the blocked tab offers the repair');
+    assert.equal(app.unresolved.length, 1, 'the blocked tab offers the repair');
     await app.live.prepareRemoval();
     await withWindow(() => app.live.confirmRemoval());
     await assert.rejects(
@@ -357,7 +348,7 @@ test('a server from before the answer per item that refuses the cart removes not
     return true;
   });
   await assert.rejects(app.live.ports.cart.commit(app.request));
-  assert.deepEqual(app.repairs, []);
+  assert.deepEqual(app.unresolved, []);
   assert.equal(app.proposed.length, 0);
   assert.equal(app.items.length, 2);
 });
@@ -370,21 +361,11 @@ for (const company of ['volume-price', 'outside-catalog'] as const)
         { key: 'line-a', variant_id: 303, quantity: 1, properties: { _insignia_line_v3: v3Carrier('303', 8) } },
       ],
     });
-    const named = (error: unknown) => {
-      assert.deepEqual(portFailure(error), { code: 'COMPANY_BUYER', item: 'Cap' });
-      return true;
-    };
     await app.live.ports.review!.prepare(app.request);
     assert.deepEqual(
       app.groups().map(({ productId }) => productId),
       ['111'],
     );
-    // Removing the shirt would sign the cap again; removing the cap doesn't.
-    const shirt = { ...cap, productId: '111', variants: [{ variantId: '101', quantity: 1 }] };
-    app.inCart(shirt);
-    await assert.rejects(app.live.prepareRemoval(shirt), named);
-    assert.equal(app.proposed.length, 1);
-    assert.equal((await app.live.prepareRemoval(cap)).totalMinor, '1500');
   });
 
 test('a cart that could not be checked is no item that must go: nothing is removed and another try works (#1301)', async () => {
@@ -399,7 +380,7 @@ test('a cart that could not be checked is no item that must go: nothing is remov
     () => app.live.ports.cart.commit(app.request),
   ])
     await assert.rejects(attempt, (error) => portFailure(error).code === 'UNAVAILABLE');
-  assert.deepEqual(app.repairs, []);
+  assert.deepEqual(app.unresolved, []);
   assert.equal(app.items.length, 1);
   down = false;
   await app.live.ports.review!.prepare(app.request);

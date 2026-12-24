@@ -1638,6 +1638,15 @@ button svg {
     bottom: calc(122px + env(safe-area-inset-bottom));
   }
 }
+@media (max-width: 780px) and (min-height: 641px) {
+  .panel-footer {
+    position: relative;
+  }
+  .panel-footer > .toast {
+    position: absolute;
+    bottom: calc(100% + 12px);
+  }
+}
 @media (max-width: 380px) {
   .app-header {
     padding-inline: 12px;

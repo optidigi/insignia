@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import type { DesignerQuoteReview } from '../../../frontend/designer/src/quote-review.ts';
 import type { CartReceipt, CartRequest } from '../../../frontend/designer/src/runtime.ts';
 import type { BuyerConfig, DesiredGroup } from '../src/buyer.ts';
-import type { RepairState } from '../src/designer/repair-state.ts';
 import { shirtConfig } from './buyer-configs.mts';
 import { createLiveDesignerPorts, designerAlias } from './live-ports.mts';
 import { type AjaxItem, fetchBody, lineCarriers, requestUrl, v3Carrier } from './support.mts';
@@ -77,7 +76,7 @@ function shop(
   const asked: string[] = [];
   const proposed: DesiredGroup[][] = [];
   const reviews: DesignerQuoteReview[] = [];
-  const repairs: RepairState[] = [];
+  const repairs: CartRequest[] = [];
   const followed: number[] = [];
   const writes: string[] = [];
   const source = product(OWN);
@@ -92,7 +91,7 @@ function shop(
     storeName: 'Store',
     storage: { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => void values.set(key, value) },
     onReview: (review) => void reviews.push(review),
-    onNeedsReview: (state) => void repairs.push(state),
+    onUnresolvedWrite: (request) => void repairs.push(request),
     onCartLine: ({ groups }) =>
       void followed.push(groups.find(({ productId }) => productId === OWN)?.variants[0]?.quantity ?? 0),
     fetchImpl: async (url, init = {}) => {
@@ -401,26 +400,17 @@ test('an edited item replaces its own line, and a quantity changed in the cart i
   assert.equal(app.removed(), null, 'its own line is replaced, not removed');
 });
 
-test('taking an own item out lists the items that can’t stay beside the rest', async () => {
-  const app = shop(
-    [
-      { product: OWN, quantity: 1 },
-      { product: '222', quantity: 2 },
-      { product: '333', quantity: 3, state: 'named' },
-      { product: '444', quantity: 4, state: 'gone' },
-    ],
-    { editing: true },
-  );
-  const review = await app.live.prepareRemoval(groupOf({ product: OWN, quantity: 1 }));
-  assert.deepEqual(
-    review.removed?.map(({ quantity }) => quantity),
-    [1, 3],
-    'the own item and the one that can still be ordered',
-  );
-  assert.deepEqual(app.writes, [], 'nothing leaves before the press');
-  await withWindow(() => app.live.confirmRemoval());
-  assert.deepEqual(app.customized(), ['2221×2']);
-  assert.deepEqual(app.ordinary(), ORDINARY);
+test('what left is written down as well when the product was published again before the press', async () => {
+  let revisionId = product(OWN).revisionId;
+  const app = shop([{ product: '222', quantity: 1, state: 'named' }], {
+    config: (id) => (id === OWN ? product(OWN, { revisionId }) : product(id)),
+  });
+  await app.review();
+  revisionId = 'published-again';
+  await app.review();
+  assert.equal(app.removed(), null);
+  assert.equal((await app.add()).kind, 'applied');
+  assert.deepEqual(app.removed(), [1, 'Product 222']);
 });
 
 test('what leaves is what the cart says at the press, not at the review', async () => {
