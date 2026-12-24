@@ -335,7 +335,7 @@
   "close": {
     "title": "Chiudere senza aggiungere al carrello?",
     "titleFromCart": "Chiudere senza aggiornare il carrello?",
-    "help": "La tua personalizzazione resta in questo browser per un massimo di 7 giorni.",
+    "help": "La tua personalizzazione resta salvata in questo browser fino a 7 giorni.",
     "keepEditing": "Continua a personalizzare",
     "leave": "Chiudi"
   },

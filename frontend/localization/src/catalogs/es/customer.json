@@ -335,7 +335,7 @@
   "close": {
     "title": "¿Cerrar sin añadir al carrito?",
     "titleFromCart": "¿Cerrar sin actualizar el carrito?",
-    "help": "Tu personalización se conserva en este navegador durante un máximo de 7 días.",
+    "help": "Tu personalización se guarda en este navegador hasta 7 días.",
     "keepEditing": "Seguir personalizando",
     "leave": "Cerrar"
   },

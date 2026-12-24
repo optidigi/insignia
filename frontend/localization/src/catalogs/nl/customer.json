@@ -326,9 +326,9 @@
     "startNew": "Een nieuw ontwerp starten"
   },
   "close": {
-    "title": "Sluiten zonder toe te voegen aan je winkelwagen?",
-    "titleFromCart": "Sluiten zonder je winkelwagen bij te werken?",
-    "help": "Je personalisatie blijft maximaal 7 dagen in deze browser bewaard.",
+    "title": "Sluiten zonder toe te voegen aan winkelwagen?",
+    "titleFromCart": "Sluiten zonder winkelwagen bij te werken?",
+    "help": "Je personalisatie blijft maximaal 7 dagen bewaard in deze browser.",
     "keepEditing": "Verder personaliseren",
     "leave": "Sluiten"
   },

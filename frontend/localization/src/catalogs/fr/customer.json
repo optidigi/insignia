@@ -335,7 +335,7 @@
   "close": {
     "title": "Fermer sans ajouter au panier ?",
     "titleFromCart": "Fermer sans mettre à jour le panier ?",
-    "help": "Votre personnalisation reste enregistrée dans ce navigateur pendant 7 jours maximum.",
+    "help": "Votre personnalisation est conservée dans ce navigateur pendant 7 jours maximum.",
     "keepEditing": "Continuer la personnalisation",
     "leave": "Fermer"
   },
