@@ -422,7 +422,7 @@ test('an edited method price says how many products it changes at once, and noth
     {
       livePrices: { changed: 1, own: 0 },
       locale: 'nl',
-      lines: [/^Opslaan wijzigt deze prijs meteen voor 1 product\.$/],
+      lines: [/^Geldt voor 1 product zodra je opslaat\.$/],
     },
     { livePrices: { changed: 0, own: 2 }, locale: 'en', lines: [] },
   ];
@@ -444,7 +444,7 @@ test('an edited method price says how many products it changes at once, and noth
     await f.page.waitForFunction(() => !document.querySelector('.method-price-field s-paragraph'));
     if (livePrices.changed !== 40) continue;
     await price.fill('7.35');
-    await field.getByText(/^Saving changes/).waitFor();
+    await field.getByText(/^Applies to/).waitFor();
     assert.equal((await saveMethod(f.page)).status(), 200);
     await f.page.getByText('Method saved.', { exact: true }).waitFor();
     await f.page.waitForFunction(() => !document.querySelector('.method-price-field s-paragraph'));
