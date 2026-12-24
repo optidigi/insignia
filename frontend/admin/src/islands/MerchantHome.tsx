@@ -281,9 +281,7 @@ function SetupGuide({ setup, compact = false }: { setup: HomeSetup; compact?: bo
 function OrderBadge({ status }: { status: NonNullable<HomeOrder['status']> }) {
   const { t } = useAdminLocale();
   return (
-    <s-badge tone={status === 'artwork-ready' ? 'success' : status === 'artwork-needed' ? 'caution' : 'auto'}>
-      {t(`home:orders.statuses.${status}`)}
-    </s-badge>
+    <s-badge tone={status === 'artwork-needed' ? 'caution' : 'auto'}>{t(`home:orders.statuses.${status}`)}</s-badge>
   );
 }
 

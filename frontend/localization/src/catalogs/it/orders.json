@@ -299,7 +299,7 @@
       "firstFullyPaid": "Data del primo pagamento completo",
       "notRecorded": "Non registrato",
       "refundRecords": "Rimborsi registrati",
-      "settlementNote": "Questi dati non confermano che i fondi siano stati accreditati. Controlla l'accredito del pagamento in Shopify.",
+      "settlementNote": "Alcuni rimborsi potrebbero essere ancora in sospeso. Controlla in Shopify.",
       "refundDetails": "Dettagli del rimborso",
       "purchasedItem": "Articolo acquistato",
       "refundLine": "{{itemName}}: quantità registrata per il rimborso {{formattedQuantity}}, importo {{amount}}"

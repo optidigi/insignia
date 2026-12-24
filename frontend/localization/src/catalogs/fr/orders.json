@@ -299,7 +299,7 @@
       "firstFullyPaid": "Date du premier paiement intégral",
       "notRecorded": "Non enregistré",
       "refundRecords": "Remboursements enregistrés",
-      "settlementNote": "Ces enregistrements ne confirment pas que les fonds ont été versés. Vérifiez le règlement du paiement dans Shopify.",
+      "settlementNote": "Des remboursements peuvent être encore en attente. Vérifiez dans Shopify.",
       "refundDetails": "Détails du remboursement",
       "purchasedItem": "Article acheté",
       "refundLine": "{{itemName}} : remboursement enregistré pour une quantité de {{formattedQuantity}}, montant {{amount}}"

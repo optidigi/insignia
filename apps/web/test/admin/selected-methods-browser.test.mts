@@ -207,12 +207,13 @@ test('a delayed Method save fences stale host actions and injected input from re
   assert.equal(await f.page.locator('s-modal[data-method-dialog]').count(), 0);
 });
 
-test('every library Method is shown as available on all products, without an assignment step', {
+test('the method page says a library Method is available on all products, without an assignment step', {
   timeout: 20000,
 }, async (t) => {
   const f = await methodsFixture(t);
   await f.open();
-  await f.page.getByText('Available on all products', { exact: true }).first().waitFor();
+  await f.page.getByText('1 product', { exact: true }).first().waitFor();
+  assert.equal(await f.page.getByText('Available on all products').count(), 0);
   assert.equal(await f.page.getByRole('combobox', { name: 'Assignment', exact: true }).count(), 0);
   await f.page.getByRole('link', { name: 'Printing', exact: true }).click();
   await f.page.getByRole('textbox', { name: /^Method name/ }).waitFor();

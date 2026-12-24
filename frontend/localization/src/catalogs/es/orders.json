@@ -299,7 +299,7 @@
       "firstFullyPaid": "Fecha del primer pago íntegro",
       "notRecorded": "No registrado",
       "refundRecords": "Registros de reembolso",
-      "settlementNote": "Estos registros no confirman que los fondos se hayan liquidado. Comprueba la liquidación del pago en Shopify.",
+      "settlementNote": "Puede que algunos reembolsos sigan pendientes. Compruébalo en Shopify.",
       "refundDetails": "Detalles del reembolso",
       "purchasedItem": "Artículo comprado",
       "refundLine": "{{itemName}}: {{formattedQuantity}} unidades registradas para el reembolso; {{amount}}"

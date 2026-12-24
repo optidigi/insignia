@@ -60,8 +60,7 @@
       "pageRange": "{{first}}–{{last}} of {{formattedCount}} methods",
       "limit": "Limit of {{formattedCount}} methods reached. Delete a method before creating another.",
       "more_one": "And {{formattedCount}} more method.",
-      "more_other": "And {{formattedCount}} more methods.",
-      "allProductsAvailable": "Available on all products"
+      "more_other": "And {{formattedCount}} more methods."
     },
     "setup": {
       "notUsed": "Not used yet"

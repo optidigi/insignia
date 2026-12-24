@@ -858,11 +858,7 @@ test('Shopify refund records describe requested facts without claiming settled p
   await page.goto(`${base}/admin/orders/${id}`);
   await page.getByRole('heading', { name: 'Refund records', exact: true }).waitFor();
   await page.getByText('Test', { exact: true }).waitFor();
-  await page
-    .getByText('These records do not confirm settled funds. Check payment settlement in Shopify.', {
-      exact: true,
-    })
-    .waitFor();
+  await page.getByText('Refunds may still be pending. Check Shopify.', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Show Refund details', exact: true }).click();
   await page.getByText('Purchased shirt: 1 recorded for refund, USD 45.00', { exact: true }).waitFor();
   assert.equal(await page.getByText(/1 refunded/).count(), 0);
@@ -874,9 +870,12 @@ test('Shopify refund records describe requested facts without claiming settled p
   await refreshPurchase(page);
   await page.getByText('USD 5.00', { exact: true }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Show Refund details', exact: true }).count(), 0);
-  current = { ...current, isTest: null };
+  // An order edit that removes an item leaves a refund record without money.
+  current = { ...current, isTest: null, refunds: current.refunds.map((refund) => ({ ...refund, amountMinor: '0' })) };
   await refreshPurchase(page);
   await page.getByText('Test', { exact: true }).waitFor({ state: 'hidden' });
+  assert.equal(await page.getByText('Refund records', { exact: true }).count(), 0);
+  assert.equal(await page.getByText('USD 0.00', { exact: true }).count(), 0);
   assert.equal(await page.getByText('Test', { exact: true }).count(), 0);
 });
 
@@ -2660,6 +2659,9 @@ test('the orders list shows Shopify’s shipping status, in a column staff can h
           orderId: `gid://shopify/Order/${n + 1}`,
           orderName: `#${1001 + n}`,
           ...(fulfillmentStatus && { fulfillmentStatus }),
+          originalTotalMinor: '9000',
+          ...(!n && { currentTotalMinor: '2110' }),
+          financialStatus: ['PAID', 'PARTIALLY_PAID', 'PARTIALLY_REFUNDED'][n % 3] as string,
         })),
         nextCursor: null,
       },
@@ -2671,6 +2673,24 @@ test('the orders list shows Shopify’s shipping status, in a column staff can h
   // Without an answer the cell is empty: no badge and no word.
   assert.deepEqual(await cells.allInnerTexts(), [...Object.values(words), '']);
   assert.equal(await cells.locator('s-badge').count(), statuses.length - 1);
+  // The badges that a real order list of Shopify was seen to have.
+  const badge = (column: string, text: string) =>
+    page
+      .locator(`td[data-column="${column}"]:visible s-badge`)
+      .filter({ hasText: new RegExp(`^${text}$`) })
+      .first()
+      .evaluate((node: Element & { icon?: string; tone?: string }) => [node.icon, node.tone]);
+  assert.deepEqual(await badge('fulfillment', 'Fulfilled'), ['enabled', 'auto']);
+  assert.deepEqual(await badge('fulfillment', 'Partially fulfilled'), ['in-progress', 'warning']);
+  assert.deepEqual(await badge('fulfillment', 'In progress'), ['in-progress', 'info']);
+  assert.deepEqual(await badge('fulfillment', 'On hold'), ['incomplete', 'warning']);
+  assert.deepEqual(await badge('fulfillment', 'Unfulfilled'), ['incomplete', 'caution']);
+  assert.deepEqual(await badge('payment', 'Paid'), ['enabled', 'auto']);
+  assert.deepEqual(await badge('payment', 'Partially paid'), ['in-progress', 'warning']);
+  assert.deepEqual(await badge('payment', 'Partially refunded'), ['in-progress', 'auto']);
+  // Shopify's total after an order edit; without an answer the recorded one.
+  const totals = page.locator('td[data-column="total"]:visible');
+  assert.deepEqual((await totals.allInnerTexts()).slice(0, 2), ['USD\u00a021.10', 'USD\u00a090.00']);
   // On a phone it is one of the labels, and an order without an answer leaves no gap.
   await page.setViewportSize({ width: 390, height: 844 });
   await cells.last().waitFor();

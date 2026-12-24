@@ -1616,7 +1616,6 @@ export interface AdminMessageTable {
   'methods:index.columns.pricing': object;
   'methods:index.columns.productSetup': object;
   'methods:index.columns.productsUsing': object;
-  'methods:index.counts.allProductsAvailable': object;
   'methods:index.counts.limit': { formattedCount: string };
   'methods:index.counts.more': { count: number; formattedCount: string };
   'methods:index.counts.needsSetup': { count: number; formattedCount: string };

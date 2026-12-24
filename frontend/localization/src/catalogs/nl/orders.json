@@ -91,7 +91,7 @@
       "order": "Bestelling",
       "date": "Datum",
       "total": "Totaal",
-      "payment": "Betaalstatus",
+      "payment": "Betalingsstatus",
       "fulfillment": "Fulfilmentstatus",
       "artwork": "Ontwerpstatus",
       "methods": "Decoratiemethoden",
@@ -112,7 +112,7 @@
   "fulfillment": {
     "fulfilled": "Afgehandeld",
     "notRequired": "Niet vereist",
-    "inProgress": "In uitvoering",
+    "inProgress": "Wordt verwerkt",
     "onHold": "Gepauzeerd",
     "open": "Open",
     "partiallyFulfilled": "Gedeeltelijk afgehandeld",
@@ -292,7 +292,7 @@
       "firstFullyPaid": "Datum eerste volledige betaling",
       "notRecorded": "Niet geregistreerd",
       "refundRecords": "Terugbetalingsregistraties",
-      "settlementNote": "Deze registraties bevestigen niet dat het geld is vereffend. Controleer de betalingsvereffening in Shopify.",
+      "settlementNote": "Terugbetalingen kunnen nog in behandeling zijn. Controleer dit in Shopify.",
       "refundDetails": "Gegevens over terugbetalingen",
       "purchasedItem": "Gekocht artikel",
       "refundLine": "{{itemName}}: {{formattedQuantity}} stuks geregistreerd voor terugbetaling, {{amount}}"

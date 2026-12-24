@@ -60,8 +60,7 @@
       "pageRange": "{{first}}–{{last}} von {{formattedCount}} Verfahren",
       "limit": "Limit von {{formattedCount}} Verfahren erreicht. Löschen Sie ein Verfahren, bevor Sie ein weiteres erstellen.",
       "more_one": "Und {{formattedCount}} weiteres Verfahren.",
-      "more_other": "Und {{formattedCount}} weitere Verfahren.",
-      "allProductsAvailable": "Für alle Produkte verfügbar"
+      "more_other": "Und {{formattedCount}} weitere Verfahren."
     },
     "setup": {
       "notUsed": "Noch nicht verwendet"

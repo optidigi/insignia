@@ -65,8 +65,7 @@
       "limit": "Limite di {{formattedCount}} tecniche raggiunto. Elimina una tecnica prima di crearne un'altra.",
       "more_one": "E un'altra tecnica ({{formattedCount}}).",
       "more_many": "E altre {{formattedCount}} tecniche.",
-      "more_other": "E altre {{formattedCount}} tecniche.",
-      "allProductsAvailable": "Disponibile per tutti i prodotti"
+      "more_other": "E altre {{formattedCount}} tecniche."
     },
     "setup": {
       "notUsed": "Non ancora usata"

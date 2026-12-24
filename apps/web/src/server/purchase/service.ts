@@ -122,7 +122,7 @@ export function createPurchaseServices(input: {
     let presentation: import('@insignia/shopify').OrderPresentation | null = null;
     /** Shopify answered without this order: it returns none older than 60 days to this app. */
     let notReturned = false;
-    const fulfillmentStatus = summaries?.[purchase.orderId]?.fulfillmentStatus;
+    const { fulfillmentStatus, currentTotal } = summaries?.[purchase.orderId] ?? {};
     if (summaries)
       presentation = { orderName: summaries[purchase.orderId]?.name ?? null, edited: false, editedAt: null, lines: [] };
     if (!summaries && actor.canReadOrders && actor.expiresAtMs > now().getTime()) {
@@ -307,6 +307,7 @@ export function createPurchaseServices(input: {
       currency: purchase.currency,
       exponent,
       originalTotalMinor: purchase.originalTotalMinor,
+      ...(currentTotal?.currency === purchase.currency && { currentTotalMinor: currentTotal.minor }),
       firstPaidAt: purchase.firstPaidAt,
       financialStatus: newest?.financialStatus ?? 'UNKNOWN',
       ...(fulfillmentStatus && { fulfillmentStatus }),

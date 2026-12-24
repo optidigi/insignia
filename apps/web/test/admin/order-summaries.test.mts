@@ -11,6 +11,42 @@ const { orderSummaries } = createOrderPresentation({
   grant: () => ({ accessToken: 'synthetic' }) as never,
 });
 
+test('the same call gives the total after order edits; one that cannot be read is left out', async (t) => {
+  const money = (amount: unknown, currencyCode: unknown) => ({ presentmentMoney: { amount, currencyCode } });
+  const totals: unknown[] = [
+    money('2110.0', 'EUR'),
+    money('1500.0', 'JPY'),
+    money('0.0', 'EUR'),
+    money('10.005', 'EUR'),
+    money('-1.0', 'EUR'),
+    money('1.0', 'XXX'),
+    { presentmentMoney: null },
+    null,
+    undefined,
+  ];
+  let query = '';
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => {
+    query = String(init?.body);
+    return Response.json({
+      data: { nodes: totals.map((currentTotalPriceSet, n) => ({ id: gid(n + 1), name: null, currentTotalPriceSet })) },
+    });
+  });
+  const summaries = await orderSummaries(
+    actor,
+    totals.map((_, n) => gid(n + 1)),
+  );
+  assert.match(query, /currentTotalPriceSet \{ presentmentMoney/);
+  assert.deepEqual(
+    totals.map((_, n) => summaries[gid(n + 1)]?.currentTotal),
+    [
+      { minor: '211000', currency: 'EUR' },
+      { minor: '1500', currency: 'JPY' },
+      { minor: '0', currency: 'EUR' },
+      ...Array(6).fill(undefined),
+    ],
+  );
+});
+
 test('one Shopify call gives the names and shipping statuses; an unknown status is left out (#1306)', async (t) => {
   // Every status of Shopify's OrderDisplayFulfillmentStatus (Admin API 2026-10), then answers this version can't show.
   const known = OrderFulfillmentStatusSchema.options;

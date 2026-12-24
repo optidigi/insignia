@@ -25,8 +25,14 @@ export default function FulfillmentStatusBadge({ status }: { status: OrderFulfil
         {labels[status]}
       </s-badge>
     );
+  if (status === 'IN_PROGRESS')
+    return (
+      <s-badge icon="in-progress" tone="info">
+        {labels[status]}
+      </s-badge>
+    );
   return (
-    <s-badge icon="incomplete" tone="caution">
+    <s-badge icon="incomplete" tone={status === 'ON_HOLD' ? 'warning' : 'caution'}>
       {labels[status]}
     </s-badge>
   );

@@ -145,7 +145,8 @@ test('purchase listing batches optional order names once and never performs per-
     orderSummaries: async (_actor, ids) => {
       batches++;
       assert.deepEqual(ids, [record.orderId, record.orderId]);
-      return { [record.orderId]: { name: '#1001', fulfillmentStatus: 'PARTIALLY_FULFILLED' as const } };
+      const currentTotal = { minor: '250', currency: batches === 1 ? record.currency : 'XYZ' };
+      return { [record.orderId]: { name: '#1001', fulfillmentStatus: 'PARTIALLY_FULFILLED' as const, currentTotal } };
     },
     orderPresentation: async () => {
       throw Error('No per-row lookup');
@@ -161,7 +162,14 @@ test('purchase listing batches optional order names once and never performs per-
       ['#1001', 'PARTIALLY_FULFILLED'],
     ],
   );
-  // Shopify busy or no answer (#1306): the same list, without names and shipping statuses.
+  // Shopify's total after an order edit, only in the currency the order was recorded in.
+  const totals = (list: typeof result) => list.items.map((item) => [item.originalTotalMinor, item.currentTotalMinor]);
+  assert.deepEqual(totals(result), [
+    ['100', '250'],
+    ['100', '250'],
+  ]);
+  assert.deepEqual(totals(await services.list(actor, { limit: 10, before: null }))[0], ['100', undefined]);
+  // Shopify busy or no answer (#1306): the same list, without names, shipping statuses and current totals.
   const busy = createPurchaseServices({
     core: coreFixture({ purchases: { listPage: async () => ({ purchases: [record], nextCursor: null }) } }),
     appOrigin: 'https://insignia.example',
@@ -173,6 +181,7 @@ test('purchase listing batches optional order names once and never performs per-
   const [item] = (await busy.list(actor, { limit: 10, before: null })).items;
   assert.equal(required(item).orderName, null);
   assert.equal('fulfillmentStatus' in required(item), false);
+  assert.equal('currentTotalMinor' in required(item), false);
 });
 
 test('expiry or installation/grant loss during optional label reads cannot return private purchase data', async () => {
