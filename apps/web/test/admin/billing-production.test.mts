@@ -208,8 +208,8 @@ test('#1332: billing says which products the plans keep for sale, from stored fa
           return stored;
         },
         published: async () => published,
-        timeZone: () => 'Europe/Amsterdam',
       },
+      timeZone: () => 'Europe/Amsterdam',
     })(by);
   const three = { places: 3, productIds: ['1', '2', '3'], outside: 57, chosen: false, deleted: false };
   const now = await view('three', null);
@@ -217,10 +217,10 @@ test('#1332: billing says which products the plans keep for sale, from stored fa
   assert.deepEqual(now.includedProducts, {
     published: 60,
     canChoose: false,
-    timeZone: 'Europe/Amsterdam',
     current: three,
     next: null,
   });
+  assert.equal(now.timeZone, 'Europe/Amsterdam');
   assert.deepEqual(BillingViewSchema.parse(now), now);
   // A smaller plan starts when the trial or the billing period ends, monthly or yearly.
   stored = { ...stored, chosen: true };
@@ -251,14 +251,14 @@ test('#1332: billing says which products the plans keep for sale, from stored fa
     [3, true],
   ]);
   // No limit now or next: nothing is read and nothing is said.
-  assert.equal('includedProducts' in (await view('open', 'insignia-pro')), false);
+  const open = await view('open', 'insignia-pro');
+  assert.deepEqual(['includedProducts' in open, open.timeZone], [false, 'Europe/Amsterdam']);
   // No plan: only how many products can't be bought. No answer from Shopify is never "no plan".
   const none = await view('three', 'three', { active: false, items: [], trialEndsAt: null, currentBillingCycle: null });
   assert.equal(none.status, 'inactive');
   assert.deepEqual(none.includedProducts, {
     published: 60,
     canChoose: false,
-    timeZone: 'Europe/Amsterdam',
     current: null,
     next: null,
   });
@@ -486,8 +486,8 @@ test('every billing projection satisfies the shared browser contract', async () 
     products: {
       included: async () => ({ productIds: ['9'], freedIds: [], chosen: true }),
       published: async () => ['8', '9'],
-      timeZone: () => null,
     },
+    timeZone: () => null,
   });
   const failed = createMerchantBillingReader({
     appId: 'gid://shopify/App/2',

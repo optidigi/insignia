@@ -198,7 +198,6 @@ function ensureBrowser() {
 const includes = (...productIds: string[]): BillingView['includedProducts'] => ({
   published: productIds.length + 1,
   canChoose: true,
-  timeZone: 'UTC',
   current: { places: productIds.length, productIds, outside: 1, chosen: true, deleted: false },
   next: null,
 });

@@ -312,16 +312,18 @@ export default function SelectedMethods({
     };
   }, []);
   /** `busy`: Shopify was throttling and nothing happened; the same save can simply be tried again. */
-  async function persistMethods(next: MethodConfiguration[]): Promise<MethodConfiguration[] | 'busy' | 'failed'> {
+  async function persistMethods(
+    next: MethodConfiguration[],
+  ): Promise<MethodConfiguration[] | 'busy' | 'unanswered' | 'failed'> {
     if (writing.current || readOnly) return 'failed';
     writing.current = true;
     setPending(true);
     try {
       return await persist(next);
     } catch (error) {
-      const throttled = isShopifyBusy(error);
-      setNotice({ kind: throttled ? 'busy' : isUnansweredRequest(error) ? 'unanswered' : 'storage-failure' });
-      return throttled ? 'busy' : 'failed';
+      const reason = isShopifyBusy(error) ? 'busy' : isUnansweredRequest(error) ? 'unanswered' : 'failed';
+      setNotice({ kind: reason === 'failed' ? 'storage-failure' : reason });
+      return reason;
     } finally {
       writing.current = false;
       setPending(false);
@@ -459,7 +461,7 @@ export default function SelectedMethods({
       sendWorkflow({
         type: 'duplicate-failed',
         id: dialog.id,
-        reason: outcome === 'busy' ? 'busy' : 'storage-failure',
+        reason: outcome === 'failed' ? 'storage-failure' : outcome,
       });
       return;
     }
@@ -1033,9 +1035,11 @@ export default function SelectedMethods({
                   ? t('methods:workflow.copy.duplicateNameError')
                   : duplicateError === 'busy'
                     ? t('admin-shell:errors.shopifyBusy')
-                    : duplicateError === 'storage-failure'
-                      ? t('methods:workflow.copy.duplicateStorageError')
-                      : ''
+                    : duplicateError === 'unanswered'
+                      ? t('methods:workflow.notices.unanswered')
+                      : duplicateError === 'storage-failure'
+                        ? t('methods:workflow.copy.duplicateStorageError')
+                        : ''
               }
               onInput={(event) =>
                 sendWorkflow({

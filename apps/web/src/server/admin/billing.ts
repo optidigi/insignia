@@ -52,8 +52,8 @@ export function createMerchantBillingReader(ports: {
     ): Promise<{ productIds: readonly string[]; freedIds: readonly string[]; chosen: boolean }>;
     /** Every published product's number. */
     published(actor: AdminActor): Promise<readonly string[]>;
-    timeZone(actor: AdminActor): string | null;
   };
+  timeZone?(actor: AdminActor): string | null;
 }): (actor: AdminActor) => Promise<BillingView> {
   async function includedView(
     actor: AdminActor,
@@ -73,7 +73,6 @@ export function createMerchantBillingReader(ports: {
     return {
       published: published.length,
       canChoose: actor.isAccountOwner === true && actor.canEdit,
-      timeZone: products.timeZone(actor),
       current,
       next: next && { ...next, startsAt: plan.next.startsAt },
     };
@@ -125,6 +124,7 @@ export function createMerchantBillingReader(ports: {
           ? { places: planIncludedProducts(nextPolicy), startsAt }
           : { places: null, startsAt: '' },
     });
+    const timeZone = ports.timeZone?.(actor);
     const recurringPrice =
       item?.price.kind === 'flat' && billingPeriod
         ? { amount: item.price.amount, currency: item.price.currency, billingPeriod }
@@ -142,6 +142,7 @@ export function createMerchantBillingReader(ports: {
       observedAt: fresh ? (snapshot?.observedAt ?? null) : null,
       trialEndsAt: recognized && projection.trial ? (snapshot?.trialEndsAt ?? null) : null,
       currentCycle: recognized ? (snapshot?.currentBillingCycle ?? null) : null,
+      ...(timeZone && { timeZone }),
       scheduledCancellation: fresh && projection.scheduledCancellation,
       pendingChange: fresh && projection.pendingProviderUpdate !== null,
       newActionsAllowed: recognized && projection.qualifyingUsageDisposition === 'NOT_METERED',
