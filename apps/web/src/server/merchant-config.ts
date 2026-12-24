@@ -68,9 +68,10 @@ type Outcome =
 export type Eligibility = {
   allowed: boolean;
   reason: string | null;
-  singleProduct?: boolean;
-  /** Free only: the chosen product number Shopify no longer has, which this publish may replace (#945). */
-  staleFreeProduct?: string;
+  /** Only on a plan with a limited number of products: that number. The publish then takes a place (#1332). */
+  places?: number;
+  /** Included product numbers Shopify no longer has, whose place this publish may take (#945). */
+  goneProducts?: string[];
   /** The refusal's code; omitted means the generic plan refusal. */
   code?: Extract<PublishEligibilityCode, 'PLAN_FEATURE_REQUIRED' | 'LOGO_LATER_PLAN_REQUIRED' | 'FREE_PRODUCT_TAKEN'>;
   /** FREE_PRODUCT_TAKEN only: the title of the product holding Free, when its read gave one. */
@@ -480,12 +481,8 @@ export function createMerchantConfigService(input: {
   eligibility(actor: Actor, draft: MerchantDraft, productId: string): Promise<Eligibility>;
   /** The editor read's first half of `eligibility` (#713): the actor-only reads (the Partner subscription),
    * started alongside the read's other reads. The returned decision makes the same choice `eligibility`
-   * would for that draft. `ahead` names the product of its first decision, whose Free reads may then start
-   * alongside the subscription read; every later decision reads them itself. */
-  readEligibility(
-    actor: Actor,
-    ahead?: { productId: string },
-  ): Promise<(draft: MerchantDraft, productId: string) => Promise<Eligibility>>;
+   * would for that draft. */
+  readEligibility(actor: Actor): Promise<(draft: MerchantDraft, productId: string) => Promise<Eligibility>>;
   /** Internal preparation on an eligible new publish command only. Reads, saves
    * and durable-request replay must never initialize technical resources.
    * `resend`: preparation needs the session token itself (first signing key) and the request's token
@@ -715,7 +712,7 @@ export function createMerchantConfigService(input: {
     // leave it unused; every other draft never reads the subscription, as before #713.
     const decideEligibility =
       'draft' in checked && checked.draft.mode === 'required'
-        ? settle(configStage('partner-read', () => input.readEligibility(actor, { productId })))
+        ? settle(configStage('partner-read', () => input.readEligibility(actor)))
         : null;
     const selectedRead = MerchantDraftSchema.safeParse(config.draftValue);
     const databaseReads = settle(
@@ -877,13 +874,13 @@ export function createMerchantConfigService(input: {
       .then(() => prepare(actor))
       .catch(() => undefined);
   }
-  /** Whether the plan lets one publish request publish a draft. An allowed paid plan is reused for that same draft
-   * within PUBLICATION_ELIGIBILITY_REUSE_MS of the read it was decided on; a refusal or Free is decided again. */
+  /** Whether the plan lets one publish request publish a draft. An allowed plan without a limit is reused for that
+   * same draft within PUBLICATION_ELIGIBILITY_REUSE_MS of the read it was decided on; any other answer is decided again. */
   function publishEligibility(actor: Actor, productId: string) {
     const allowed = new Map<string, number>();
     /** #656 O4: the Partner read behind this request's pre-command decision, kept only when that decision
-     * allowed a paid plan. Set only for a new command (a replay or resend makes no pre-command decision), so
-     * only that command's post-command decisions use it, within the reuse window from when the read started. */
+     * allowed a plan without a limit. Set only for a new command (a replay or resend makes no pre-command decision),
+     * so only that command's post-command decisions use it, within the reuse window from when the read started. */
     let commandSubscription: SubscriptionRead | null = null;
     /** `precommand`: only the pre-command decision passes it, with `early`, the subscription read started with
      * the request's staff exchange (#656 O3); it reads again if that read failed. */
@@ -916,8 +913,8 @@ export function createMerchantConfigService(input: {
       }).catch(
         (): Awaited<ReturnType<typeof input.eligibility>> => ({ allowed: false, reason: 'Entitlement unavailable' }),
       );
-      // Free also depends on the merchant's current local product choice.
-      const lasting = result.allowed && !result.singleProduct;
+      // A plan with a limited number of products also depends on the current choice.
+      const lasting = result.allowed && result.places === undefined;
       if (lasting) allowed.set(key, checkedAt);
       else allowed.delete(key);
       if (precommand) commandSubscription = lasting ? (subscription as SubscriptionRead | null) : null;
@@ -1217,28 +1214,18 @@ export function createMerchantConfigService(input: {
           const geometry = draft.geometry as GeometryV1;
           if (geometry.views.length === 0 || draft.placements.length === 0 || draft.methods.length === 0)
             return 'invalid';
-          if (eligibility.singleProduct) {
-            const selected = await core.preferences.readFreeProduct(
-              actor.tenantShopId,
-              actor.installationGeneration,
+          // Decided again under the shop's lock: two publishes at once never both take the last place.
+          if (
+            eligibility.places !== undefined &&
+            (await core.includedProducts.take(
               tx,
-            );
-            const numericProductId = productNumber(productId);
-            // #945: a choice the decision found deleted in Shopify is replaced; any other choice still holds.
-            const replaceable = selected === null || selected === eligibility.staleFreeProduct;
-            if (selected !== numericProductId && !replaceable) return 'free-product';
-            // The replaced choice is gone from Shopify: its stored setup is marked, never removed, so live
-            // reads (the Home checklist, method changes) skip it from now on.
-            if (selected !== null && selected !== numericProductId)
-              await core.configs.markShopifyDeleted(tx, actor.tenantShopId, selected);
-            if (selected !== numericProductId)
-              await core.preferences.chooseFreeProduct(
-                tx,
-                actor.tenantShopId,
-                actor.installationGeneration,
-                numericProductId,
-              );
-          }
+              { shopId: actor.tenantShopId, installationGeneration: actor.installationGeneration },
+              eligibility.places,
+              productNumber(productId),
+              eligibility.goneProducts,
+            )) === 'full'
+          )
+            return 'free-product';
           const revisionId = randomUUID();
           const published = draftPublished(draft, actor, productId, revisionId);
           const { revisionContentHash: _discard, ...content } = published;

@@ -11,7 +11,7 @@ import type { Eligibility } from '../merchant-config.js';
 import { createMerchantBillingReader } from './billing.js';
 import type { AdminActor, AdminServices } from './contracts.js';
 import type { MerchantCatalog } from './merchant-catalog.ts';
-import { eligibilityDecisions, type FeatureRules, freeProductHolderRead } from './publication-features.ts';
+import { type FeatureRules, includedHoldersRead, publicationEligibility } from './publication-features.ts';
 import type { StaffSessions } from './staff-session.ts';
 
 export function featurePolicy(
@@ -39,7 +39,8 @@ type Commerce = {
   partner: ReturnType<typeof createActiveSubscriptionClient>;
 };
 
-/** What a store's Shopify subscription lets it do: the plan it sees, what it may publish and its one Free product. */
+/** What a store's Shopify subscription lets it do: the plan it sees, what it may publish and which products its plan
+ * includes. */
 export function createMerchantEntitlement({
   core,
   sessions: { active, grant },
@@ -49,11 +50,15 @@ export function createMerchantEntitlement({
 }: {
   core: DurableCore;
   sessions: Pick<StaffSessions, 'active' | 'grant'>;
-  catalog: Pick<MerchantCatalog, 'identity'>;
+  catalog: Pick<MerchantCatalog, 'identity' | 'presence'>;
   /** Null when the app has no plan policy or Partner access: nothing may publish and no plan is shown. */
   commerce: Commerce | null;
   now: () => Date;
 }) {
+  const shopScope = (actor: AdminActor) => ({
+    shopId: actor.tenantShopId,
+    installationGeneration: actor.installationGeneration,
+  });
   async function subscription(actor: AdminActor, { partner, appId }: Commerce) {
     const raw = await partner.read({ appId, shopId: actor.shopId });
     const { tenantShopId, installationGeneration } = await bindProviderSubscription(
@@ -74,9 +79,10 @@ export function createMerchantEntitlement({
         appHandle: configured.appHandle,
         policy: configured.policy.catalog,
         now,
-        readFreeProduct: (actor) => core.preferences.readFreeProduct(actor.tenantShopId, actor.installationGeneration),
-        readFreeProductDeleted: (actor, productNumber) =>
-          core.configs.isShopifyDeleted(actor.tenantShopId, productNumber),
+        readIncluded: (actor, places, inForce) =>
+          inForce
+            ? core.includedProducts.read(shopScope(actor), places)
+            : core.includedProducts.stored(shopScope(actor), places),
         async current(actor) {
           await active(actor);
           grant(actor);
@@ -88,22 +94,12 @@ export function createMerchantEntitlement({
    * the subscription read alongside its other reads). */
   async function readEligibility(
     actor: AdminActor,
-    ahead?: { productId: string },
   ): Promise<(draft: MerchantDraft, productId: string) => Promise<Eligibility>> {
     if (!configured) return async () => ({ allowed: false, reason: 'Publication policy is not configured' });
     await active(actor);
-    // The editor's Free database reads overlap the subscription read below (`eligibilityDecisions`).
-    const decide = eligibilityDecisions(
-      {
-        freeProduct: () => core.preferences.readFreeProduct(actor.tenantShopId, actor.installationGeneration),
-        hasPublished: () => core.configs.hasPublished(actor.tenantShopId),
-        // #945: a chosen product already marked deleted in Shopify answers without the identity read.
-        freeProductHolder: freeProductHolderRead(
-          (productId) => catalog.identity(actor, productId),
-          (productNumber) => core.configs.isShopifyDeleted(actor.tenantShopId, productNumber),
-        ),
-      },
-      ahead,
+    const holders = includedHoldersRead(
+      (productId) => catalog.identity(actor, productId),
+      (productNumbers) => catalog.presence(actor, productNumbers),
     );
     const bound = await subscription(actor, configured);
     return async (draft, productId) => {
@@ -114,10 +110,18 @@ export function createMerchantEntitlement({
         installationGeneration: actor.installationGeneration,
         now: now(),
       });
-      return decide({ entitlement, rules: configured.policy.features, draft, productId });
+      return publicationEligibility({
+        entitlement,
+        rules: configured.policy.features,
+        draft,
+        productId,
+        included: (places) => core.includedProducts.read(shopScope(actor), places),
+        holders,
+      });
     };
   }
-  /** Chooses the one product a Free store may publish, if the choice is still the one the merchant saw. */
+  /** Chooses the one product of a plan that includes one, now or from its next period, if the choice is still the one
+   * the merchant saw. */
   const chooseFreeProduct: NonNullable<AdminServices['configs']['chooseFreeProduct']> = async (
     actor,
     productId,
@@ -125,8 +129,7 @@ export function createMerchantEntitlement({
   ) => {
     if (!actor.isAccountOwner || !actor.canEdit || !billing) return 'denied';
     const view = await billing(actor);
-    if (!view.newActionsAllowed || (view.plan?.name !== 'Insignia Free' && view.pendingPlan?.name !== 'Insignia Free'))
-      return 'denied';
+    if (!view.newActionsAllowed || view.freeProductId === undefined) return 'denied';
     const numeric = /^gid:\/\/shopify\/Product\/([1-9][0-9]{0,19})$/.exec(productId)?.[1];
     if (!numeric) return 'missing';
     return core.transactions.run(async (tx) => {
@@ -143,10 +146,10 @@ export function createMerchantEntitlement({
         return 'denied';
       const config = await core.configs.getByProductForUpdate(tx, actor.tenantShopId, numeric);
       if (!config) return 'missing';
-      const current = await core.preferences.readFreeProduct(actor.tenantShopId, actor.installationGeneration, tx);
-      if (current === numeric) return 'selected';
-      if (current !== expectedProductId) return 'conflict';
-      await core.preferences.chooseFreeProduct(tx, actor.tenantShopId, actor.installationGeneration, numeric);
+      const stored = await core.includedProducts.stored(shopScope(actor), 1, tx);
+      const current = stored?.productIds[0] ?? stored?.deletedIds[0] ?? null;
+      if (current !== numeric && current !== expectedProductId) return 'conflict';
+      await core.includedProducts.choose(tx, shopScope(actor), 1, [numeric]);
       return 'selected';
     });
   };

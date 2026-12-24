@@ -48,6 +48,65 @@ export async function hasPublishedConfig(db: DatabaseExecutor, shopId: string): 
   `.execute(db);
   return result.rows[0]?.published === true;
 }
+/** The same rows as `configsWithPublication` for a shop's published products, looked up one by one by key inside the one
+ * query. As a plain join PostgreSQL can compare every setup with every publication of a shop: 4 seconds for 800
+ * products, against 50 milliseconds this way. */
+const publishedConfigs = sql`FROM product_configs c JOIN shops s ON s.shop_id=c.shop_id
+    CROSS JOIN LATERAL (SELECT operation_id,status,installation_generation,revision_id,operation_sequence,
+        observed_projection,expected_projection,observed_projection_digest,expected_projection_digest
+      FROM publication_operations o
+      WHERE o.shop_id=c.shop_id AND o.config_id=c.config_id AND o.operation_id=c.effective_operation_id OFFSET 0) p`;
+/** Database-only: whether a product outside `productIds` is published; with `since`, only one published after it. */
+export async function publishedOutside(
+  db: DatabaseExecutor,
+  shopId: string,
+  productIds: readonly string[],
+  since: string | null,
+): Promise<boolean> {
+  const result = await sql<{ found: boolean }>`
+    SELECT EXISTS (SELECT 1 ${publishedConfigs}
+      WHERE c.shop_id=${shopId} AND c.shopify_deleted_at IS NULL AND c.external_product_id<>ALL(${[...productIds]}::text[])
+        AND ${publishedProjection} ${
+          since === null
+            ? sql``
+            : sql`AND (SELECT r.created_at FROM config_revisions r
+                WHERE r.shop_id=c.shop_id AND r.revision_id=c.effective_revision_id)>${since}::timestamptz`
+        }) AS found
+  `.execute(db);
+  return result.rows[0]?.found === true;
+}
+/**
+ * Database-only, one query for any number of products: published products, best sellers first. Most orders in the last
+ * 30 days (test orders count, cancelled ones don't), then most items, then published first, then product number.
+ */
+export async function bestSellingPublished(
+  db: DatabaseExecutor,
+  shopId: string,
+  input: { except: readonly string[]; limit: number },
+): Promise<string[]> {
+  const rows = await sql<{ product_id: string }>`
+    WITH sold AS (
+      SELECT replace(l.product_id,'gid://shopify/Product/','') AS product_id,
+        count(DISTINCT l.purchase_id) AS orders, sum(l.quantity) AS items
+      FROM purchase_orders o JOIN purchase_lines l ON l.purchase_id=o.purchase_id
+      WHERE o.shop_id=${shopId} AND o.order_created_at>clock_timestamp()-interval '30 days'
+        AND (SELECT x.cancelled_at FROM purchase_observations x WHERE x.purchase_id=o.purchase_id
+          ORDER BY x.source_updated_at DESC,x.observed_at DESC,x.observation_id DESC LIMIT 1) IS NULL
+      GROUP BY 1
+    ), first_published AS (
+      SELECT config_id, min(created_at) AS at FROM config_revisions WHERE shop_id=${shopId} GROUP BY config_id
+    )
+    SELECT c.external_product_id AS product_id ${publishedConfigs}
+    LEFT JOIN sold ON sold.product_id=c.external_product_id
+    LEFT JOIN first_published f ON f.config_id=c.config_id
+    WHERE c.shop_id=${shopId} AND c.shopify_deleted_at IS NULL AND c.external_product_id<>ALL(${[...input.except]}::text[])
+      AND ${publishedProjection}
+    ORDER BY coalesce(sold.orders,0) DESC, coalesce(sold.items,0) DESC, f.at,
+      length(c.external_product_id), c.external_product_id
+    LIMIT ${input.limit}
+  `.execute(db);
+  return rows.rows.map((row) => row.product_id);
+}
 /**
  * Database-only: product numbers of the tenant's setups, newest setup first. `after` is the last product number of
  * the previous page. A product marked as deleted in Shopify (#945) and a removed setup are left out.
