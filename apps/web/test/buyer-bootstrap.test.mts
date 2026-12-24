@@ -351,7 +351,20 @@ test('bootstrap admits an explicit recurring-only policy and rejects mixed meter
     value.services,
   );
   assert.deepEqual(required(value.getComposition()).entitlementPolicy, policy);
+  // #1332: a plan's number of products, name and price are settings.
+  const limited = seam();
+  const three = {
+    ...policy,
+    plans: [{ ...policy.plans[0], includedProducts: 3, name: 'Insignia Three', monthlyAmount: '9.99' }],
+  };
+  await createBuyerBootstrap(
+    { ...environment(), INSIGNIA_M5_ENTITLEMENT_POLICY_JSON: JSON.stringify(three) },
+    limited.dependencies,
+  );
+  assert.deepEqual(required(limited.getComposition()).entitlementPolicy, three);
   for (const fields of [
+    { includedProducts: 0 },
+    { includedProducts: 3, features: ['m5.one-product'] },
     { usageHandle: 'meter' },
     { includedUsage: 100 },
     { billing: 'unknown' },

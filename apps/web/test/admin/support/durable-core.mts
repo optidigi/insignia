@@ -8,6 +8,7 @@ type Overrides = {
   uninstallPrivacy?: Partial<DurableCore['uninstallPrivacy']>;
   methodCatalog?: Partial<DurableCore['methodCatalog']>;
   preferences?: Partial<DurableCore['preferences']>;
+  includedProducts?: Partial<DurableCore['includedProducts']>;
   customerPrivacy?: Partial<DurableCore['customerPrivacy']>;
   customerArtwork?: Partial<DurableCore['customerArtwork']>;
   usageLedger?: Partial<DurableCore['usageLedger']>;
@@ -66,9 +67,14 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       read: unexpected,
       readWording: unexpected,
       save: unexpected,
-      readFreeProduct: unexpected,
-      chooseFreeProduct: unexpected,
       ...overrides.preferences,
+    },
+    includedProducts: {
+      read: unexpected,
+      stored: unexpected,
+      take: unexpected,
+      choose: unexpected,
+      ...overrides.includedProducts,
     },
     customerArtwork: {
       issue: unexpected,

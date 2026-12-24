@@ -34,7 +34,7 @@ before public readiness.
 
 ## Operator decisions in the isolated fixture
 
-The normal backup and v2 restore use application schema 99. The detached
+The normal backup and v2 restore use application schema 100. The detached
 PostgreSQL 18 operator fixture also uses that ledger, through
 `20261224000200`. Its private namespace identifies
 `insignia-shop-erasure-rehearsal-v1`. The [v3 adapter](../../test-fixtures/shop-erasure-operator/restore-exclusions.mts)

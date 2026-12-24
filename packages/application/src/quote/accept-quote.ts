@@ -61,8 +61,8 @@ export type QuoteEntitlement = {
   recognizedPolicyId: string | null;
   policyVersion: string;
   trial: boolean;
-  /** undefined means the plan does not have a single-product limit. */
-  freeProductId?: string | null;
+  /** The products a plan with a limited number includes; undefined means the plan has no limit. */
+  includedProductIds?: readonly string[];
   allowsDeferredArtwork?: boolean;
   qualifyingUsageDisposition: 'REQUIRES_EVENT_TIME' | 'WAIVE_TRIAL' | 'NOT_METERED' | 'DENY';
 };
@@ -729,8 +729,9 @@ async function prepareValidatedQuote(
   ]);
   const entitlement = settledValue(entitlementResult);
   requireEntitlement(entitlement);
-  if (entitlement.freeProductId !== undefined && products.some((id) => id !== entitlement.freeProductId))
-    throw new BuyerRejectedError('ENTITLEMENT_DENIED', 'Free plan product selection required');
+  const included = entitlement.includedProductIds;
+  if (included && products.some((id) => !included.includes(id)))
+    throw new BuyerRejectedError('ENTITLEMENT_DENIED', 'The plan does not include this product');
   if (
     entitlement.allowsDeferredArtwork === false &&
     artworkChoices(groups).some((choice) => choice.kind === 'deferred')

@@ -45,6 +45,13 @@ import { createCustomerArtworkRepository } from './repositories/customer-artwork
 import { type CustomerPrivacyRepository, createCustomerPrivacyRepository } from './repositories/customer-privacy.js';
 import { PgOutboxRepository } from './repositories/delivery/pg-outbox-repository.js';
 import {
+  chooseIncludedProducts,
+  createIncludedProductsRepository,
+  type IncludedProducts,
+  type IncludedProductsScope,
+  takeIncludedPlace,
+} from './repositories/included-products.js';
+import {
   createLeftoverProductFieldsRepository,
   type LeftoverProductFieldsRepository,
   leftoverFieldsFencedUntil,
@@ -149,13 +156,6 @@ export interface DurableCore {
     delete(transaction: DurableTransaction, shopId: string, id: string, version: string): Promise<boolean>;
   };
   readonly preferences: {
-    readFreeProduct(shopId: string, generation: string, transaction?: DurableTransaction): Promise<string | null>;
-    chooseFreeProduct(
-      transaction: DurableTransaction,
-      shopId: string,
-      generation: string,
-      productId: string,
-    ): Promise<void>;
     readWording(
       transaction: DurableTransaction,
       scope: { shopId: string; installationGeneration: string },
@@ -172,6 +172,29 @@ export interface DurableCore {
       shop: string,
       command: import('@insignia/contracts').MerchantPreferencesCommand,
     ): ReturnType<ReturnType<typeof createMerchantPreferencesRepository>['save']>;
+  };
+  /** #1332: which products a plan with a limited number of products includes. */
+  readonly includedProducts: {
+    read(scope: IncludedProductsScope, places: number): Promise<IncludedProducts>;
+    stored(
+      scope: IncludedProductsScope,
+      places: number,
+      transaction?: DurableTransaction,
+    ): Promise<IncludedProducts | null>;
+    /** Both under the shop's lock. */
+    take(
+      transaction: DurableTransaction,
+      scope: IncludedProductsScope,
+      places: number,
+      productId: string,
+      gone?: readonly string[],
+    ): Promise<'included' | 'full'>;
+    choose(
+      transaction: DurableTransaction,
+      scope: IncludedProductsScope,
+      places: number,
+      productIds: readonly string[],
+    ): Promise<void>;
   };
   readonly customerPrivacy: CustomerPrivacyRepository;
   /** #945: products/delete receipts and the presence sweep. */
@@ -701,14 +724,17 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
       delete: (tx, shopId, id, version) => createMethodCatalogRepository(resolve(tx)).delete(shopId, id, version),
     },
     preferences: {
-      readFreeProduct: (shopId, generation, tx) =>
-        createMerchantPreferencesRepository(tx ? resolve(tx) : database).readFreeProduct(shopId, generation),
-      chooseFreeProduct: (tx, shopId, generation, productId) =>
-        createMerchantPreferencesRepository(resolve(tx)).chooseFreeProduct(shopId, generation, productId),
       readWording: (tx, scope) => createMerchantPreferencesRepository(resolve(tx)).readWording(scope),
       read: (tx, shopId, shop, authority) =>
         createMerchantPreferencesRepository(resolve(tx)).read(shopId, shop, authority),
       save: (tx, shopId, shop, command) => createMerchantPreferencesRepository(resolve(tx)).save(shopId, shop, command),
+    },
+    includedProducts: {
+      read: (scope, places) => createIncludedProductsRepository(database).read(scope, places),
+      stored: (scope, places, tx) =>
+        createIncludedProductsRepository(database).stored(scope, places, tx ? resolve(tx) : database),
+      take: (tx, scope, places, productId, gone) => takeIncludedPlace(resolve(tx), scope, places, productId, gone),
+      choose: (tx, scope, places, productIds) => chooseIncludedProducts(resolve(tx), scope, places, productIds),
     },
     customerPrivacy: createCustomerPrivacyRepository(database),
     productPresence: createProductPresenceRepository(database),

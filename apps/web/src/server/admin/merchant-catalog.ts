@@ -119,6 +119,13 @@ export function createMerchantCatalog(
       await active(actor);
       return found;
     },
+    /** Which of up to 100 product numbers Shopify deleted; one read. */
+    async presence(actor: AdminActor, productNumbers: readonly string[]) {
+      await active(actor);
+      const found = await reader(actor).productPresence(actor.shopId, productNumbers);
+      await active(actor);
+      return found;
+    },
     async shopCurrency(actor: AdminActor) {
       await active(actor);
       const currency = await call(actor, () => reader(actor).shopCurrency());

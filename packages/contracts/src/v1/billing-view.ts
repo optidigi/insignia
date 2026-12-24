@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
 const plan = z.strictObject({
-  name: z.enum(['Insignia Free', 'Insignia Standard', 'Insignia Pro']),
-  monthlyAmount: z.enum(['0.00', '49.99', '69.99']),
+  name: z.string().min(1).max(60),
+  monthlyAmount: z.string().regex(/^(?:0|[1-9][0-9]{0,5})\.[0-9]{2}$/),
 });
 
 /** Browser-safe current billing observation. A display never grants new-action eligibility. */
