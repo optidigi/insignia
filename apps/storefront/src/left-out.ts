@@ -1,27 +1,26 @@
 import type { BuyerConfig } from './buyer.ts';
 
-/**
- * Products the shop's plan leaves out, by the server's answer on this page (#1332). In memory only: a reload shows
- * "Customize" again, so a bigger plan works at once. Loaded with the buyer API on intent, never with the page.
- */
-const leftOut = new Set<string>();
-const labels = new WeakMap<Element, string>();
-let observer: MutationObserver | undefined;
+/** The part of the `insignia-buyer` element (element.tsx) this needs. */
+type Buyer = HTMLElement & { undoLeftOut?: () => void };
 
 /**
- * Settles as `read` does. A NOT_IN_PLAN refusal turns every button of the product on this page to "Unavailable";
- * a good answer turns them back. Any other failure says nothing about the plan and changes nothing.
+ * Settles as `read` does. A NOT_IN_PLAN refusal (#1332) turns the buttons of the product that are on the page now to
+ * "Unavailable"; a good answer turns them back. Any other failure says nothing about the plan and changes nothing.
+ * Nothing is stored: a button the theme draws later, or after a reload, asks again.
  */
-export async function noteAnswer(element: HTMLElement, read: Promise<BuyerConfig>): Promise<BuyerConfig> {
-  const id = element.getAttribute('product-id') ?? '';
+export async function noteAnswer(element: Buyer, read: Promise<BuyerConfig>): Promise<BuyerConfig> {
+  const id = element.getAttribute('product-id');
+  const buttons = () =>
+    [...document.querySelectorAll<Buyer>('insignia-buyer:not([repair])')].filter(
+      (buyer) => buyer.getAttribute('product-id') === id,
+    );
   try {
     const source = await read;
-    if (leftOut.delete(id)) sync();
+    for (const buyer of buttons()) buyer.undoLeftOut?.();
     return source;
   } catch (error) {
     if ((error as { reason?: unknown } | null)?.reason === 'NOT_IN_PLAN' && !element.hasAttribute('repair')) {
-      leftOut.add(id);
-      sync();
+      for (const buyer of buttons()) leaveOut(buyer);
       announce(element);
     }
     throw error;
@@ -30,42 +29,23 @@ export async function noteAnswer(element: HTMLElement, read: Promise<BuyerConfig
 
 const word = (element: Element) => element.getAttribute('unavailable-label')?.trim() || 'Unavailable';
 
-/** Themes draw buttons again (a variant change, a quick view, more cards), so new ones follow until a reload. */
-function sync() {
-  for (const element of document.querySelectorAll('insignia-buyer:not([repair])')) show(element);
-  if (!leftOut.size) {
-    observer?.disconnect();
-    observer = undefined;
-  } else if (!observer) {
-    observer = new MutationObserver(sync);
-    observer.observe(document, {
-      subtree: true,
-      childList: true,
-      characterData: true,
-      attributeFilter: ['aria-disabled', 'left-out', 'product-id'],
-    });
-  }
-}
-
-/** Writes only what differs: the observer sees these writes too. `aria-disabled` keeps the keyboard focus. */
-function show(element: Element) {
+/** `aria-disabled`, as for Sold out: the button keeps the keyboard focus. */
+function leaveOut(element: Buyer) {
+  element.undoLeftOut?.();
   const button = element.querySelector(':scope > button[slot="trigger"]');
-  if (!button) return;
-  const text = [...button.childNodes].find((node): node is Text => node instanceof Text && node.data.trim() !== '');
-  if (leftOut.has(element.getAttribute('product-id') ?? '')) {
-    if (!element.hasAttribute('left-out')) element.setAttribute('left-out', '');
-    if (button.getAttribute('aria-disabled') !== 'true') button.setAttribute('aria-disabled', 'true');
-    if (text && text.data !== word(element)) {
-      labels.set(element, text.data);
-      text.data = word(element);
-    }
-  } else if (element.hasAttribute('left-out')) {
-    element.removeAttribute('left-out');
+  // Only the words change; a theme icon stays.
+  const text = [...(button?.childNodes ?? [])].find(
+    (node): node is Text => node instanceof Text && node.data.trim() !== '',
+  );
+  if (!button || !text) return;
+  const label = text.data;
+  text.data = word(element);
+  button.setAttribute('aria-disabled', 'true');
+  element.undoLeftOut = () => {
+    element.undoLeftOut = undefined;
+    text.data = label;
     if (!element.hasAttribute('sold-out')) button.removeAttribute('aria-disabled');
-    const label = labels.get(element);
-    if (text && label !== undefined && text.data === word(element)) text.data = label;
-    labels.delete(element);
-  }
+  };
 }
 
 /** A changed button name isn't read out by itself. The region exists before its text, or it isn't read either. */

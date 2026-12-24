@@ -25,9 +25,9 @@ const manual = (id = '111', attributes = '') =>
 
 async function fixture(
   t: TestContext,
-  options: { engine?: BrowserType; phone?: boolean; answers?: Record<string, Answer>; realWait?: boolean } = {},
+  options: { engine?: BrowserType; phone?: boolean; answers?: Record<string, Answer> } = {},
 ) {
-  const { engine = chromium, phone = false, answers = { '111': leftOut }, realWait = false } = options;
+  const { engine = chromium, phone = false, answers = { '111': leftOut } } = options;
   const server = await createStorefrontTestServer({
     plugins: [selectedFrameAssets()],
     server: { host: '127.0.0.1', port: 0, hmr: false },
@@ -46,23 +46,6 @@ async function fixture(
     })
   ).newPage();
   page.setDefaultTimeout(15_000);
-  // Every dialog the page ever opens, however briefly.
-  await page.addInitScript(() => {
-    const show = HTMLDialogElement.prototype.showModal;
-    HTMLDialogElement.prototype.showModal = function () {
-      document.documentElement.dataset.opened = 'yes';
-      show.call(this);
-    };
-  });
-  // The 1 second a click waits for the answer is longer here, so a busy test machine isn't a slow answer.
-  if (!realWait)
-    await page.addInitScript(() => {
-      const timer = window.setTimeout.bind(window);
-      Object.assign(window, {
-        setTimeout: (run: TimerHandler, ms?: number, ...rest: unknown[]) =>
-          timer(run, ms === 1000 ? 20_000 : ms, ...rest),
-      });
-    });
   const reads: string[] = [];
   await page.route('**/cart.js', (route) => route.fulfill({ json: { items: [] } }));
   await page.route('https://preview.example/**', (route) => route.fulfill(previewPhoto));
@@ -109,68 +92,73 @@ const turnedOff = (page: Page, count = 1) =>
     (count) => document.querySelectorAll('insignia-buyer > button[aria-disabled="true"]').length === count,
     count,
   );
-const opened = (page: Page) => page.evaluate(() => document.documentElement.dataset.opened === 'yes');
 const TODAY = "Customization isn't available for this product right now.";
 const unavailableWindow = (page: Page) => page.frameLocator('dialog:modal > iframe[srcdoc]');
 const windowShown = (page: Page) => page.locator('dialog:modal').waitFor();
 
-for (const engine of [chromium, firefox])
-  for (const phone of [false, true])
-    test(`${engine.name()}, ${phone ? 'phone' : 'wide'}: pointing at, tapping or focusing the button turns it off, without a window`, {
-      timeout: BROWSER_TEST_TIMEOUT_MS,
-    }, async (t) => {
-      const { page, reads, open } = await fixture(t, { engine, phone });
-      const button = page.locator('insignia-buyer > button');
-      const ways: Record<string, () => Promise<void>> = phone
-        ? { tap: () => button.tap() }
-        : {
-            hover: () => button.hover(),
-            click: () => button.click(),
-            keyboard: async () => {
-              await page.keyboard.press('Tab');
-              await page.keyboard.press('Enter');
-            },
-            'a click without pointing first, as a screen reader sends': () =>
-              button.evaluate((element: HTMLButtonElement) => element.click()),
-          };
-      for (const [way, act] of Object.entries(ways)) {
-        await open(manual());
-        await page.mouse.move(0, 0);
-        assert.deepEqual(await state(page), [ON], `${way}: nothing changes before it`);
-        reads.length = 0;
-        await act();
-        await turnedOff(page);
-        assert.deepEqual(await state(page), [OFF], way);
-        // It is read out, and the keyboard keeps its place.
-        await page.waitForFunction(
-          () =>
-            document.querySelector('insignia-buyer')?.shadowRoot?.querySelector('[role=status]')?.textContent ===
-            'Niet beschikbaar',
-        );
-        if (way === 'keyboard')
-          assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Niet beschikbaar');
-        // Another press does nothing and asks nothing.
-        await button.evaluate((element: HTMLButtonElement) => element.click());
-        await page.waitForTimeout(1200);
-        assert.equal(await button.getAttribute('aria-busy'), null);
-        assert.equal(await opened(page), false, `${way}: no window`);
-        assert.deepEqual(reads, ['111'], `${way}: one request, the one it already made`);
-      }
-    });
-
-test('a slow answer opens the window as today; the button turns off behind it', {
-  timeout: BROWSER_TEST_TIMEOUT_MS,
-}, async (t) => {
-  const { page } = await fixture(t, { realWait: true, answers: { '111': { ...leftOut, delay: 2500 } } });
-  await page.locator('insignia-buyer > button').click();
-  await windowShown(page);
-  assert.equal((await state(page))[0]?.startsWith('Personalise'), true);
-  await unavailableWindow(page).getByText(TODAY).waitFor();
+const press = (page: Page, index = 0) =>
+  page
+    .locator('insignia-buyer > button')
+    .nth(index)
+    .evaluate((button: HTMLButtonElement) => button.click());
+const close = async (page: Page) => {
   await unavailableWindow(page).getByRole('button', { name: 'Close', exact: true }).last().click();
   await page.locator('dialog:modal').waitFor({ state: 'detached' });
-  assert.deepEqual(await state(page), [OFF]);
-  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Niet beschikbaar');
-});
+};
+
+for (const engine of [chromium, firefox]) {
+  test(`${engine.name()}: pointing at the button or focusing it turns it off, and a click then does nothing`, {
+    timeout: BROWSER_TEST_TIMEOUT_MS,
+  }, async (t) => {
+    const { page, reads, open } = await fixture(t, { engine });
+    const button = page.locator('insignia-buyer > button');
+    for (const way of ['mouse', 'keyboard'] as const) {
+      await open(manual());
+      await page.mouse.move(0, 0);
+      assert.deepEqual(await state(page), [ON], 'nothing changes before it');
+      reads.length = 0;
+      if (way === 'mouse') await button.hover();
+      else await page.keyboard.press('Tab');
+      await turnedOff(page);
+      assert.deepEqual(await state(page), [OFF], way);
+      // It is read out, and the keyboard keeps its place.
+      await page.waitForFunction(
+        () =>
+          document.querySelector('insignia-buyer')?.shadowRoot?.querySelector('[role=status]')?.textContent ===
+          'Niet beschikbaar',
+      );
+      if (way === 'mouse') await page.mouse.down().then(() => page.mouse.up());
+      else {
+        assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Niet beschikbaar');
+        await page.keyboard.press('Enter');
+      }
+      await page.waitForTimeout(500);
+      assert.equal(await button.getAttribute('aria-busy'), null);
+      assert.equal(await page.locator('dialog:modal').count(), 0, `${way}: no window`);
+      assert.deepEqual(reads, ['111'], `${way}: only the request the button already made`);
+    }
+  });
+
+  test(`${engine.name()}, phone: a tap opens the window as today; the button is off and focused after closing it`, {
+    timeout: BROWSER_TEST_TIMEOUT_MS,
+  }, async (t) => {
+    const { page, open } = await fixture(t, { engine, phone: true, answers: { '111': { ...leftOut, delay: 1500 } } });
+    const button = page.locator('insignia-buyer > button');
+    // A real tap, and a click without a press before it, as a screen reader sends.
+    for (const act of [() => button.tap(), () => press(page)]) {
+      await open(manual());
+      await act();
+      await windowShown(page);
+      await unavailableWindow(page).getByText(TODAY).waitFor();
+      assert.deepEqual(await state(page), [OFF], 'behind the window');
+      await close(page);
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Niet beschikbaar');
+      await press(page);
+      await page.waitForTimeout(300);
+      assert.equal(await page.locator('dialog:modal').count(), 0);
+    }
+  });
+}
 
 test('only that answer turns the button off: another refusal, an outage or an older server leaves it as today', {
   timeout: BROWSER_TEST_TIMEOUT_MS,
@@ -192,31 +180,35 @@ test('only that answer turns the button off: another refusal, an outage or an ol
     await open(manual());
     await page.mouse.move(0, 0);
     await page.locator('insignia-buyer > button').click();
-    await windowShown(page);
     await unavailableWindow(page).getByText(TODAY).waitFor();
     assert.deepEqual(await state(page), [ON], name);
   }
 });
 
-test('after a reload the button is on again and a bigger plan works at once', {
+test('after a reload, or Retry in the window, a plan that includes the product works at once', {
   timeout: BROWSER_TEST_TIMEOUT_MS,
 }, async (t) => {
   const { page, answers, open } = await fixture(t);
-  await page.locator('insignia-buyer > button').click();
+  await page.locator('insignia-buyer > button').hover();
   await turnedOff(page);
   assert.equal(
     await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie])),
     '[{},{},""]',
     'nothing is stored',
   );
-  delete answers['111'];
+  await page.mouse.move(0, 0);
   await open(manual());
   assert.deepEqual(await state(page), [ON]);
-  await page.locator('insignia-buyer > button').click();
-  await page.frameLocator('dialog:modal > iframe[srcdoc]').locator('.app').waitFor();
+  await press(page);
+  await unavailableWindow(page).getByText(TODAY).waitFor();
+  assert.deepEqual(await state(page), [OFF]);
+  delete answers['111'];
+  await unavailableWindow(page).getByRole('button', { name: 'Retry', exact: true }).click();
+  await unavailableWindow(page).locator('.app').waitFor();
+  assert.deepEqual(await state(page), [ON]);
 });
 
-test('every button of the product follows: card, sticky bar, quick view and a variant change; other products do not', {
+test("the product's buttons on the page follow: product page, sticky bar and card; a button drawn later asks again", {
   timeout: BROWSER_TEST_TIMEOUT_MS,
 }, async (t) => {
   const { page, reads, open } = await fixture(t);
@@ -228,41 +220,61 @@ test('every button of the product follows: card, sticky bar, quick view and a va
     `<section id="product">${form}</section><sticky-add-to-cart data-product-id="111"><button name="add">Add</button></sticky-add-to-cart>${card('111')}${card('222')}<div id="quick"></div><insignia-theme-integration proxy-base="/apps/insignia" country="US" market-id="42" trigger-label="Personalise" unavailable-label="Niet beschikbaar"></insignia-theme-integration>`,
   );
   await page.waitForFunction(() => document.querySelectorAll('insignia-buyer').length === 4);
-  // From a card.
-  await page.locator('quick-add-component[data-product-id="111"] insignia-buyer > button').click();
+  await page.locator('quick-add-component[data-product-id="111"] insignia-buyer > button').hover();
   await turnedOff(page, 3);
   assert.deepEqual(await state(page, '[data-product-id="222"] insignia-buyer'), [ON]);
-  assert.equal(
-    await page.locator('quick-add-component[data-product-id="111"] insignia-buyer svg').count(),
-    1,
-    'the theme icon stays',
-  );
-  // A theme that draws the product again for another variant, and one that writes the old text back.
-  await page.evaluate(
-    (html) => {
-      const section = document.querySelector('#product');
-      if (section) section.innerHTML = html;
+  assert.equal(await page.locator('[data-product-id="111"] insignia-buyer svg').count(), 1, 'the theme icon stays');
+  assert.deepEqual(reads, ['111']);
+  const product = '#product insignia-buyer';
+  const corrected = async (selector: string) => {
+    assert.deepEqual(await state(page, selector), [ON], 'drawn again');
+    await page.mouse.move(0, 0);
+    await page.locator(`${selector} > button`).hover();
+    await page.locator(`${selector} > button[aria-disabled="true"]`).waitFor();
+    assert.deepEqual(await state(page, selector), [OFF]);
+  };
+  // The theme draws the product again for another variant.
+  await page.locator('#product').evaluate(
+    (section, html) => {
+      section.innerHTML = html;
     },
     form.replace('101', '102'),
   );
-  await page.waitForFunction(() => document.querySelector('#product insignia-buyer > button[aria-disabled="true"]'));
-  assert.deepEqual(await state(page, '#product insignia-buyer'), [OFF]);
-  await page.locator('#product insignia-buyer > button').evaluate((button) => {
+  await page.locator(product).waitFor({ state: 'attached' });
+  await corrected(product);
+  // It writes its own text and attributes back into the same button.
+  await page.locator(`${product} > button`).evaluate((button) => {
     button.textContent = 'Personalise';
     button.removeAttribute('aria-disabled');
   });
-  assert.deepEqual(await state(page, '#product insignia-buyer'), [OFF]);
-  // A quick view, and the same one showing another product.
+  await corrected(product);
+  // A quick view that opens, and then shows another product.
   await page.locator('#quick').evaluate((element, html) => {
     element.innerHTML = html;
   }, manual());
-  assert.deepEqual(await state(page, '#quick insignia-buyer'), [OFF]);
+  await corrected('#quick insignia-buyer');
   await page.locator('#quick insignia-buyer').evaluate((element) => element.setAttribute('product-id', '222'));
   assert.deepEqual(await state(page, '#quick insignia-buyer'), [ON]);
-  assert.equal(await opened(page), false);
-  assert.deepEqual(reads, ['111']);
   await page.locator('#quick insignia-buyer > button').click();
-  await page.frameLocator('dialog:modal > iframe[srcdoc]').locator('.app').waitFor();
+  await unavailableWindow(page).locator('.app').waitFor();
+});
+
+test('two quick taps on two cards open one window', { timeout: BROWSER_TEST_TIMEOUT_MS }, async (t) => {
+  const { page, open } = await fixture(t, {
+    phone: true,
+    answers: { '111': { json: config, delay: 700 }, '222': { json: { ...config, productId: '222' }, delay: 700 } },
+  });
+  await open(manual() + manual('222'));
+  // The window's code is loaded already, so only the answers are slow.
+  await page.evaluate(() => import('/src/designer/modal.ts' as string));
+  const second = await page.locator('insignia-buyer > button').nth(1).boundingBox();
+  assert.ok(second);
+  await page.locator('insignia-buyer > button').first().tap();
+  await page.waitForTimeout(300);
+  await page.touchscreen.tap(second.x + second.width / 2, second.y + second.height / 2);
+  await unavailableWindow(page).locator('.app').waitFor();
+  await page.waitForTimeout(1500);
+  assert.equal(await page.locator('dialog:modal').count(), 1);
 });
 
 test('cart repair of a product the plan leaves out stays as today', { timeout: BROWSER_TEST_TIMEOUT_MS }, async (t) => {
