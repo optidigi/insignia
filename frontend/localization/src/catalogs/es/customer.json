@@ -333,10 +333,11 @@
     "startNew": "Empezar una nueva personalización"
   },
   "close": {
-    "title": "¿Cerrar la personalización?",
-    "help": "Tu personalización seguirá disponible mientras esta página esté abierta. Si hay un borrador guardado, es posible que puedas retomarlo cuando vuelvas. Al cerrar, tu carrito no cambia.",
-    "keepEditing": "Seguir editando",
-    "leave": "Cerrar personalización"
+    "title": "¿Cerrar sin añadir al carrito?",
+    "titleFromCart": "¿Cerrar sin actualizar el carrito?",
+    "help": "Tu personalización se conserva en este navegador durante un máximo de 7 días.",
+    "keepEditing": "Seguir personalizando",
+    "leave": "Cerrar"
   },
   "resume": {
     "title": "¿Continuar tu personalización?",

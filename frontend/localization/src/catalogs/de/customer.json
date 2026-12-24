@@ -326,10 +326,11 @@
     "startNew": "Neues Design starten"
   },
   "close": {
-    "title": "Personalisierung schließen?",
-    "help": "Ihr Entwurf bleibt verfügbar, solange diese Seite geöffnet ist. Ein gespeicherter Entwurf kann bei Ihrer Rückkehr noch verfügbar sein. Beim Schließen bleibt Ihr Warenkorb unverändert.",
-    "keepEditing": "Weiter bearbeiten",
-    "leave": "Personalisierung schließen"
+    "title": "Schließen, ohne in den Warenkorb zu legen?",
+    "titleFromCart": "Schließen, ohne den Warenkorb zu aktualisieren?",
+    "help": "Ihre Personalisierung bleibt bis zu 7 Tage in diesem Browser gespeichert.",
+    "keepEditing": "Weiter personalisieren",
+    "leave": "Schließen"
   },
   "resume": {
     "title": "Gestaltung fortsetzen?",

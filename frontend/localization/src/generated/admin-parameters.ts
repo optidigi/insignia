@@ -2482,6 +2482,7 @@ export const adminParameterContracts = {
   'settings:translations.fields.customer_close_keepEditing': {},
   'settings:translations.fields.customer_close_leave': {},
   'settings:translations.fields.customer_close_title': {},
+  'settings:translations.fields.customer_close_titleFromCart': {},
   'settings:translations.fields.customer_files_fullFilename': {},
   'settings:translations.fields.customer_files_unnamedArtwork': {},
   'settings:translations.fields.customer_host_cancel': {},

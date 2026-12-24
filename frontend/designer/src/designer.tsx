@@ -2393,7 +2393,7 @@ function DesignerSession({
                   {modalKind === 'confirm-upload-cancel'
                     ? t('customer:artwork.cancelTitle')
                     : modalKind === 'confirm-close'
-                      ? t('customer:close.title')
+                      ? t(editing ? 'customer:close.titleFromCart' : 'customer:close.title')
                       : modalKind === 'resume-draft'
                         ? t('customer:resume.title')
                         : modalKind === 'artwork'

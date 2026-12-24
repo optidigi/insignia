@@ -11,6 +11,7 @@ export const customerWordingLabels = {
   'customer:artwork.cancelHelp': 'settings:translations.fields.customer_artwork_cancelHelp',
   'customer:artwork.keepUploading': 'settings:translations.fields.customer_artwork_keepUploading',
   'customer:close.title': 'settings:translations.fields.customer_close_title',
+  'customer:close.titleFromCart': 'settings:translations.fields.customer_close_titleFromCart',
   'customer:close.help': 'settings:translations.fields.customer_close_help',
   'customer:close.keepEditing': 'settings:translations.fields.customer_close_keepEditing',
   'customer:close.leave': 'settings:translations.fields.customer_close_leave',

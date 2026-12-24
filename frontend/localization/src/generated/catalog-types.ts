@@ -2443,6 +2443,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_close_keepEditing': object;
   'settings:translations.fields.customer_close_leave': object;
   'settings:translations.fields.customer_close_title': object;
+  'settings:translations.fields.customer_close_titleFromCart': object;
   'settings:translations.fields.customer_files_fullFilename': object;
   'settings:translations.fields.customer_files_unnamedArtwork': object;
   'settings:translations.fields.customer_host_cancel': object;
@@ -2849,6 +2850,7 @@ export interface CustomerMessageTable {
   'customer:close.keepEditing': object;
   'customer:close.leave': object;
   'customer:close.title': object;
+  'customer:close.titleFromCart': object;
   'customer:files.fullFilename': object;
   'customer:files.unnamedArtwork': object;
   'customer:host.cancel': object;

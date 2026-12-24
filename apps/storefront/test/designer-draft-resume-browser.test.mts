@@ -498,12 +498,37 @@ test('closing and reopening on the same page load restores the design without as
     const ui = await openDesigner(page);
     await buildToReview(ui);
     await ui.getByRole('button', { name: 'Close customizer', exact: true }).click();
-    await ui.getByRole('heading', { name: 'Close customization?', exact: true }).waitFor();
-    await ui.getByRole('button', { name: 'Close customization', exact: true }).click();
+    await ui.getByRole('heading', { name: 'Close without adding to cart?', exact: true }).waitFor();
+    await ui.getByRole('button', { name: 'Close', exact: true }).click();
     await page.locator('iframe:not([hidden])').waitFor({ state: 'detached' });
     const reopened = await openDesigner(page);
     await reopened.getByText('€90.00', { exact: true }).filter({ visible: true }).first().waitFor();
     assert.equal(await prompt(reopened).count(), 0);
+  });
+});
+
+test('a change made just before closing is still saved, and offered after a reload', async () => {
+  await withStorefront(async ({ openPage, drafts }) => {
+    const page = await openPage();
+    const ui = await openDesigner(page);
+    await buildToReview(ui);
+    await expectEventually(() => drafts.size === 1, 'Review saves the draft');
+    const savedQuantity = () =>
+      (required([...drafts.values()][0]).value as SavedGroup).variants.map((variant) => variant.quantity);
+    await ui.getByRole('button', { name: 'Previous step', exact: true }).last().click();
+    await ui.locator('input[inputmode=numeric]:enabled').first().fill('5');
+    await ui.getByRole('button', { name: 'Close customizer', exact: true }).click();
+    await ui.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.locator('iframe:not([hidden])').waitFor({ state: 'detached' });
+    assert.deepEqual(savedQuantity(), [3], 'closed before the change was saved');
+    await expectEventually(() => savedQuantity()[0] === 5, 'the change is saved after Close');
+    await page.reload();
+    const resumed = await openDesigner(page);
+    await prompt(resumed).waitFor();
+    await resumed.getByRole('button', { name: 'Continue', exact: true }).click();
+    await prompt(resumed).waitFor({ state: 'detached' });
+    await resumed.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+    assert.equal(await resumed.locator('input[inputmode=numeric]:enabled').first().inputValue(), '5');
   });
 });
 

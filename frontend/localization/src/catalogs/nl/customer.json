@@ -326,10 +326,11 @@
     "startNew": "Een nieuw ontwerp starten"
   },
   "close": {
-    "title": "Personalisatievenster sluiten?",
-    "help": "Je ontwerp blijft beschikbaar zolang deze pagina open is. Als je later terugkomt, is een opgeslagen concept mogelijk nog beschikbaar. Sluiten verandert je winkelwagen niet.",
-    "keepEditing": "Verder ontwerpen",
-    "leave": "Personalisatievenster sluiten"
+    "title": "Sluiten zonder toe te voegen aan je winkelwagen?",
+    "titleFromCart": "Sluiten zonder je winkelwagen bij te werken?",
+    "help": "Je personalisatie blijft maximaal 7 dagen in deze browser bewaard.",
+    "keepEditing": "Verder personaliseren",
+    "leave": "Sluiten"
   },
   "resume": {
     "title": "Verdergaan met dit ontwerp?",

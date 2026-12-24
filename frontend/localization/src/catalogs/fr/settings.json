@@ -298,6 +298,7 @@
       "customer_artwork_cancelHelp": "Explication de l’annulation de l’importation",
       "customer_artwork_keepUploading": "Bouton pour poursuivre l’importation",
       "customer_close_title": "Titre de confirmation de fermeture de la personnalisation",
+      "customer_close_titleFromCart": "Titre de confirmation de fermeture de la personnalisation, article du panier",
       "customer_close_help": "Explication de la fermeture de la personnalisation",
       "customer_close_keepEditing": "Bouton pour continuer la personnalisation",
       "customer_close_leave": "Bouton pour fermer la personnalisation",

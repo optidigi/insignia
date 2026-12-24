@@ -106,6 +106,7 @@ export const customerParameterContracts = {
   'customer:close.keepEditing': {},
   'customer:close.leave': {},
   'customer:close.title': {},
+  'customer:close.titleFromCart': {},
   'customer:files.fullFilename': {},
   'customer:files.unnamedArtwork': {},
   'customer:host.cancel': {},

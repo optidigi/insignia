@@ -76,7 +76,8 @@ test('every buyer error code crosses the frame bridge with its own copy and only
     await frame.locator('.app[data-step="0"]').waitFor();
     await frame.getByText('Artwork for Chest', { exact: true }).waitFor();
   };
-  const closeRequested = () => frame.getByRole('button', { name: 'Close customization', exact: true }).waitFor();
+  const closeRequested = () =>
+    frame.locator('.close-dialog-actions').getByRole('button', { name: 'Close', exact: true }).waitFor();
 
   // Transient: Retry (review) or Add to cart (commit) repeats the request.
   assert.deepEqual(await fail('prepare', { status: 409, code: 'BUSY', retryAfter: 2 }), {
