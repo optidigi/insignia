@@ -210,6 +210,21 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
   check('32-plus-168-required', plainRequired, transform ? 32 : 1);
   plainRequired.cart.lines.reverse();
   check('168-required-plus-32', plainRequired, transform ? 32 : 1);
+  // The same heavy cart when customization was taken off the product of one design, or of all 32 (#1387). Validation names
+  // them; Transform keeps the signed prices.
+  for (const count of [1, 32]) {
+    const off = structuredClone(plainRequired);
+    off.cart.lines.reverse();
+    for (const line of off.cart.lines.slice(0, count)) {
+      line.merchandise.product.registration = { value: `${'1'.repeat(32)}:2:ready` };
+      line.merchandise.product.policy = { value: `${'1'.repeat(32)}:2:optional` };
+    }
+    check(`32-with-${count}-off-plus-168-required`, off, transform ? 32 : 1);
+    const beside = structuredClone(managed);
+    for (const [index, line] of beside.cart.lines.slice(0, count).entries())
+      Object.assign(line.merchandise.product, structuredClone(required(off.cart.lines[index]).merchandise.product));
+    check(`32-with-${count}-off-plus-168-managed`, beside, transform ? 32 : 1);
+  }
   const otherLocation = structuredClone(managed);
   otherLocation.cart.buyerIdentity = buyerOf('1');
   check('32-plus-168-managed-other-company-location', otherLocation, rejected);

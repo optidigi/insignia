@@ -10,6 +10,8 @@ use cart_authorization::product_policy::{self, PlainPolicy};
 
 use cart_authorization::capacity;
 
+use schema::run::input::cart::lines::item::product_variant::P as Product;
+
 #[typegen("schema.graphql")]
 mod schema {
     #[query("src/cart_validations_generate_run.graphql", custom_scalar_overrides = {
@@ -21,7 +23,8 @@ mod schema {
 /// A message names this many products and counts the others (`+2`).
 const MAX_NAMED_PRODUCTS: usize = 3;
 /// Reading a title costs thousands of instructions, and a cart near the line cap comes close to Shopify's limit of 11
-/// million. Later plain lines each count as one more product, also when their title is an equal one.
+/// million. Only one of the two messages with names is shown, so only its lines are read. Later lines each count as one
+/// more product, also when their title is an equal one.
 const MAX_TITLES_READ: usize = 24;
 
 fn empty() -> schema::CartValidationsGenerateRunResult {
@@ -38,10 +41,65 @@ fn review_message(language: &str) -> &'static str {
         _ => "Your customized items need review before checkout. Return to your cart to update them.",
     }
 }
+/// The names in a message: the first three products, then how many others there are.
+struct Names<'a> {
+    first: Vec<&'a str>,
+    more: usize,
+}
+impl<'a> Names<'a> {
+    fn read(products: &[&'a Product]) -> Self {
+        let mut titles = HashSet::new();
+        let mut first = Vec::with_capacity(MAX_NAMED_PRODUCTS);
+        for product in products.iter().take(MAX_TITLES_READ) {
+            let title = product.t().as_str();
+            if titles.insert(title) && first.len() < MAX_NAMED_PRODUCTS {
+                first.push(title);
+            }
+        }
+        let more = titles.len() - first.len() + products.len().saturating_sub(MAX_TITLES_READ);
+        Self { first, more }
+    }
+    /// The title when there is one product only.
+    fn single(&self) -> Option<&'a str> {
+        match (self.first.as_slice(), self.more) {
+            ([title], 0) => Some(title),
+            _ => None,
+        }
+    }
+    fn list(&self) -> String {
+        let mut names = self.first.join(", ");
+        if self.more > 0 {
+            names.push_str(&format!(" +{}", self.more));
+        }
+        names
+    }
+}
+/// For customized items of products whose customization the merchant took off (#1387). The product itself is still sold.
+fn off_message(language: &str, names: &Names) -> String {
+    if let Some(title) = names.single() {
+        return match language {
+            "NL" => format!("{title} kan niet meer gepersonaliseerd worden besteld. Ga terug naar je winkelwagen en verwijder het."),
+            "DE" => format!("{title} kann nicht mehr personalisiert bestellt werden. Kehren Sie zu Ihrem Warenkorb zurück und entfernen Sie das Produkt."),
+            "FR" => format!("Vous ne pouvez plus commander {title} avec une personnalisation. Revenez à votre panier et retirez ce produit."),
+            "ES" => format!("Ya no puedes pedir {title} con personalización. Vuelve a tu carrito y elimina el producto."),
+            "IT" => format!("Non puoi più ordinare {title} con la personalizzazione. Torna al carrello e rimuovi il prodotto."),
+            _ => format!("{title} can't be ordered with customization anymore. Return to your cart and remove it."),
+        };
+    }
+    let names = names.list();
+    match language {
+        "NL" => format!("Deze gepersonaliseerde producten kunnen niet meer worden besteld: {names}. Ga terug naar je winkelwagen en verwijder ze."),
+        "DE" => format!("Diese personalisierten Produkte können nicht mehr bestellt werden: {names}. Kehren Sie zu Ihrem Warenkorb zurück und entfernen Sie die Produkte."),
+        "FR" => format!("Vous ne pouvez plus commander ces produits personnalisés : {names}. Revenez à votre panier et retirez-les."),
+        "ES" => format!("Ya no puedes pedir estos productos personalizados: {names}. Vuelve a tu carrito y elimínalos."),
+        "IT" => format!("Non puoi più ordinare questi prodotti personalizzati: {names}. Torna al carrello e rimuovili."),
+        _ => format!("These customized products can't be ordered anymore: {names}. Return to your cart and remove them."),
+    }
+}
 /// For products that must be customized but were added plain, for example by a "quick add" button of the theme.
-/// Reviewing can't help: such a line has no customization to update. Names the first three products and counts the rest.
-fn required_message(language: &str, titles: &[&str], more: usize) -> String {
-    if let ([title], 0) = (titles, more) {
+/// Reviewing can't help: such a line has no customization to update.
+fn required_message(language: &str, names: &Names) -> String {
+    if let Some(title) = names.single() {
         return match language {
             "NL" => format!("{title} moet eerst worden gepersonaliseerd. Ga terug naar je winkelwagen, verwijder het en personaliseer het op de productpagina."),
             "DE" => format!("{title} muss zuerst personalisiert werden. Kehren Sie zu Ihrem Warenkorb zurück, entfernen Sie das Produkt und personalisieren Sie es auf der Produktseite."),
@@ -51,10 +109,7 @@ fn required_message(language: &str, titles: &[&str], more: usize) -> String {
             _ => format!("{title} must be customized first. Return to your cart, remove it, and customize it on its product page."),
         };
     }
-    let mut names = titles.join(", ");
-    if more > 0 {
-        names.push_str(&format!(" +{more}"));
-    }
+    let names = names.list();
     match language {
         "NL" => format!("Deze producten moeten eerst worden gepersonaliseerd: {names}. Ga terug naar je winkelwagen, verwijder ze en personaliseer ze op hun productpagina's."),
         "DE" => format!("Diese Produkte müssen zuerst personalisiert werden: {names}. Kehren Sie zu Ihrem Warenkorb zurück, entfernen Sie die Produkte und personalisieren Sie sie auf ihren Produktseiten."),
@@ -141,10 +196,10 @@ fn cart_validations_generate_run(
 
     let mut lines = Vec::with_capacity(input.cart().lines().len().min(config.max_buckets as usize));
     let mut currency: Option<[u8; 3]> = None;
-    // Products that must be customized but are in the cart plain. Any other refusal comes first, so every line is read.
-    let mut required_lines = 0;
-    let mut titles = HashSet::new();
-    let mut named = Vec::with_capacity(MAX_NAMED_PRODUCTS);
+    // Customized lines of a product whose customization was taken off, and plain lines of a product that must be
+    // customized. Any other refusal comes first, so every line is read.
+    let mut off = Vec::new();
+    let mut required = Vec::new();
     for line in input.cart().lines() {
         // A leftover v2 line is no longer a valid authorization: it needs review like any invalid carrier.
         if line.legacy().is_some() {
@@ -183,13 +238,7 @@ fn cart_validations_generate_run(
         let Some(Some(carrier)) = carrier else {
             match decision.plain {
                 PlainPolicy::Required => {
-                    required_lines += 1;
-                    if required_lines <= MAX_TITLES_READ {
-                        let title = variant.p().t().as_str();
-                        if titles.insert(title) && named.len() < MAX_NAMED_PRODUCTS {
-                            named.push(title);
-                        }
-                    }
+                    required.push(variant.p());
                     continue;
                 }
                 PlainPolicy::Uncertain => return Ok(reject()),
@@ -198,8 +247,14 @@ fn cart_validations_generate_run(
                 }
             }
         };
-        if lines.len() >= usize::from(config.max_buckets) {
+        if lines.len() + off.len() >= usize::from(config.max_buckets) {
             return Ok(reject());
+        }
+        // Both product fields are complete and say so. While a publish runs, or with a field missing or unreadable, the
+        // status is `Uncertain` and the signature decides, as below. This line is refused anyway: nothing else is checked.
+        if decision.plain == PlainPolicy::Optional {
+            off.push(variant.p());
+            continue;
         }
         // Only for a customized line: on 200 lines this would cost much of Shopify's instruction limit.
         let Ok(variant_num) = parse_gid_suffix(variant.id(), "ProductVariant") else {
@@ -255,14 +310,16 @@ fn cart_validations_generate_run(
             return Ok(reject());
         }
     }
-    if named.is_empty() {
-        return Ok(empty());
+    if !off.is_empty() {
+        return Ok(reject_with(&off_message(language, &Names::read(&off))));
     }
-    Ok(reject_with(&required_message(
-        language,
-        &named,
-        titles.len() - named.len() + required_lines.saturating_sub(MAX_TITLES_READ),
-    )))
+    if !required.is_empty() {
+        return Ok(reject_with(&required_message(
+            language,
+            &Names::read(&required),
+        )));
+    }
+    Ok(empty())
 }
 
 fn main() {
@@ -957,21 +1014,233 @@ mod tests {
         }
     }
 
-    #[test]
-    fn signed_lines_survive_same_generation_policy_revision() {
-        let mut input = fixture();
-        for line in input["cart"]["lines"].as_array_mut().unwrap() {
-            line["merchandise"]["product"]["registration"]["value"] =
-                "11111111111111111111111111111111:2:ready".into();
-            line["merchandise"]["product"]["policy"]["value"] =
-                "11111111111111111111111111111111:2:optional".into();
+    const REVIEW: &str =
+        "Your customized items need review before checkout. Return to your cart to update them.";
+    fn set_product(
+        line: &mut Value,
+        title: &str,
+        registration: Option<&str>,
+        policy: Option<&str>,
+    ) {
+        let field = |rest: Option<&str>| match rest {
+            Some("bad") => json!({"value": "bad"}),
+            Some(rest) => json!({"value": format!("{}:{rest}", "1".repeat(32))}),
+            None => Value::Null,
+        };
+        line["merchandise"]["product"] =
+            json!({"title": title, "registration": field(registration), "policy": field(policy)});
+    }
+    /// Takes customization off the product of this line, as the next publish does.
+    fn take_off(line: &mut Value, title: &str) {
+        set_product(line, title, Some("2:ready"), Some("2:optional"));
+    }
+    /// Signed lines at their own prices, one per title. `off` names the ones whose customization was taken off.
+    fn signed(titles: &[&str], off: &[&str]) -> Value {
+        let mut input = named("32-signed-168-ordinary");
+        let lines = input["cart"]["lines"].as_array_mut().unwrap();
+        lines.truncate(titles.len());
+        for (line, title) in lines.iter_mut().zip(titles) {
+            if off.contains(title) {
+                take_off(line, title);
+            } else {
+                set_product(line, title, Some("1:ready"), Some("1:required"));
+            }
         }
-        assert!(accepted(input.clone()));
-        input["cart"]["lines"][0]["merchandise"]["product"]["policy"] = Value::Null;
-        assert!(accepted(input.clone()), "partial rollout");
-        input["cart"]["lines"][0]["merchandise"]["product"]["registration"]["value"] =
-            "22222222222222222222222222222222:2:ready".into();
-        assert!(!accepted(input), "old installation must not authorize");
+        input
+    }
+
+    /// Only both complete fields of one revision say that customization is off. Everything else keeps the signed price.
+    #[test]
+    fn signed_lines_survive_every_product_status_but_a_complete_off() {
+        for step in checkout_steps() {
+            for (registration, policy) in [
+                (Some("1:ready"), Some("1:required")),
+                (Some("3:ready"), Some("3:required")),
+                (None, None),
+                // Every step of a publish that takes customization off, and of one that puts it back.
+                (Some("2:pending"), Some("1:required")),
+                (Some("2:pending"), Some("2:optional")),
+                (Some("3:pending"), Some("2:optional")),
+                (Some("3:pending"), Some("3:required")),
+                // One field lost, unreadable, or of another publish.
+                (Some("2:ready"), None),
+                (None, Some("2:optional")),
+                (Some("2:ready"), Some("bad")),
+                (Some("bad"), Some("2:optional")),
+                (Some("1:ready"), Some("2:optional")),
+                (Some("2:ready"), Some("1:optional")),
+                (Some("2:ready"), Some("2:Optional")),
+                (Some("0:ready"), Some("0:optional")),
+            ] {
+                let mut input = fixture();
+                input["buyerJourney"]["step"] = step.into();
+                for changed in [1, 2] {
+                    for line in input["cart"]["lines"].as_array_mut().unwrap()[..changed].iter_mut()
+                    {
+                        set_product(line, "Mug", registration, policy);
+                    }
+                    assert!(
+                        accepted(input.clone()),
+                        "{registration:?} / {policy:?} on {changed} lines at {step}"
+                    );
+                }
+            }
+            // An old installation must not authorize, whatever its fields say.
+            let mut old = fixture();
+            old["buyerJourney"]["step"] = step.into();
+            take_off(&mut old["cart"]["lines"][0], "Mug");
+            old["cart"]["lines"][0]["merchandise"]["product"]["registration"]["value"] =
+                format!("{}:2:ready", "2".repeat(32)).into();
+            assert_eq!(message(old), REVIEW);
+        }
+    }
+
+    #[test]
+    fn customized_items_of_a_product_that_is_off_are_refused_by_name() {
+        for step in checkout_steps() {
+            for (code, one, more) in [
+                (
+                    "EN",
+                    "Trucker cap can't be ordered with customization anymore. Return to your cart and remove it.",
+                    "These customized products can't be ordered anymore: Trucker cap, Mug. Return to your cart and remove them.",
+                ),
+                (
+                    "NL",
+                    "Trucker cap kan niet meer gepersonaliseerd worden besteld. ",
+                    "Deze gepersonaliseerde producten kunnen niet meer worden besteld: Trucker cap, Mug. ",
+                ),
+                (
+                    "DE",
+                    "Trucker cap kann nicht mehr personalisiert bestellt werden. ",
+                    "Diese personalisierten Produkte können nicht mehr bestellt werden: Trucker cap, Mug. ",
+                ),
+                (
+                    "FR",
+                    "Vous ne pouvez plus commander Trucker cap avec une personnalisation. ",
+                    "Vous ne pouvez plus commander ces produits personnalisés : Trucker cap, Mug. ",
+                ),
+                (
+                    "ES",
+                    "Ya no puedes pedir Trucker cap con personalización. ",
+                    "Ya no puedes pedir estos productos personalizados: Trucker cap, Mug. ",
+                ),
+                (
+                    "IT",
+                    "Non puoi più ordinare Trucker cap con la personalizzazione. ",
+                    "Non puoi più ordinare questi prodotti personalizzati: Trucker cap, Mug. ",
+                ),
+                (
+                    "PL",
+                    "Trucker cap can't be ordered with customization anymore. ",
+                    "These customized products can't be ordered anymore: Trucker cap, Mug. ",
+                ),
+            ] {
+                // Two designs on one product are named once.
+                for (titles, start) in [
+                    (&["Trucker cap"][..], one),
+                    (&["Trucker cap", "Trucker cap", "Shirt"], one),
+                    (&["Shirt", "Trucker cap", "Mug"], more),
+                ] {
+                    let mut input = signed(titles, &["Trucker cap", "Mug"]);
+                    input["buyerJourney"]["step"] = step.into();
+                    input["localization"]["language"]["isoCode"] = code.into();
+                    let text = message(input);
+                    assert!(text.starts_with(start), "{code} at {step}: {text}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_product_that_is_off_is_sold_plain_beside_other_designs() {
+        for step in checkout_steps() {
+            let mut input = signed(&["Trucker cap", "Shirt"], &["Trucker cap"]);
+            input["buyerJourney"]["step"] = step.into();
+            assert!(!accepted(input.clone()), "{step}");
+            let mut removed = input.clone();
+            removed["cart"]["lines"].as_array_mut().unwrap().remove(0);
+            assert!(accepted(removed), "without that item at {step}");
+            let mut bought_plain = input.clone();
+            bought_plain["cart"]["lines"][0]["line"] = Value::Null;
+            assert!(accepted(bought_plain.clone()), "plain instead at {step}");
+            bought_plain["cart"]["lines"].as_array_mut().unwrap().pop();
+            assert!(accepted(bought_plain), "plain alone at {step}");
+        }
+        let mut repair = signed(&["Trucker cap"], &["Trucker cap"]);
+        repair["buyerJourney"]["step"] = "CART_INTERACTION".into();
+        assert!(accepted(repair), "the item can be removed from the cart");
+    }
+
+    #[test]
+    fn a_refusal_for_off_comes_after_any_other_and_before_customize_first() {
+        const OFF: &str = "Trucker cap can't be ordered with customization anymore. Return to your cart and remove it.";
+        let mut good = signed(&["Shirt", "Trucker cap", "Bag"], &["Trucker cap"]);
+        good["cart"]["lines"][2]["line"] = Value::Null;
+        let both = |input: &Value, expected: &str| {
+            let mut input = input.clone();
+            assert_eq!(message(input.clone()), expected);
+            input["cart"]["lines"].as_array_mut().unwrap().reverse();
+            assert_eq!(message(input), expected);
+        };
+        both(&good, OFF);
+        for (path, value) in [
+            ("/cart/lines/0/line", json!({"value": "bad"})),
+            ("/cart/lines/0/cost/subtotalAmount/amount", json!("1.00")),
+            ("/cart/lines/0/legacy", json!({"value": "old"})),
+            ("/shop/localTime/date", json!("2026-12-18")),
+            ("/cart/lines/1/line", json!({"value": null})),
+            ("/cart/lines/2/merchandise/product/policy", Value::Null),
+        ] {
+            let mut bad = good.clone();
+            *bad.pointer_mut(path).unwrap() = value;
+            both(&bad, REVIEW);
+        }
+        // Its own signature, price and last day don't matter: the item is refused anyway.
+        for (path, value) in [
+            ("/cart/lines/1/line", json!({"value": "bad"})),
+            ("/cart/lines/1/cost/subtotalAmount/amount", json!("1.00")),
+        ] {
+            let mut own = good.clone();
+            *own.pointer_mut(path).unwrap() = value;
+            both(&own, OFF);
+        }
+        let mut expired = signed(&["Trucker cap"], &["Trucker cap"]);
+        expired["shop"]["localTime"]["date"] = "2026-12-18".into();
+        both(&expired, OFF);
+    }
+
+    #[test]
+    fn items_that_are_off_are_counted_after_three_and_count_for_the_cap() {
+        let several = |names: &str| {
+            format!("These customized products can't be ordered anymore: {names}. Return to your cart and remove them.")
+        };
+        let titles = ["Mug", "Bag", "Cap", "Mug", "Pen"];
+        assert_eq!(
+            message(signed(&titles, &titles)),
+            several("Mug, Bag, Cap +1")
+        );
+        for (lines, expected) in [(25, "Mug +1"), (32, "Mug +8")] {
+            assert_eq!(
+                message(signed(&vec!["Mug"; lines], &["Mug"])),
+                several(expected)
+            );
+        }
+        // Many products that must be customized first don't use up the names.
+        let mut crowded = with_plain(3, &["Bag"; 30]);
+        take_off(&mut crowded["cart"]["lines"][2], "Mug");
+        crowded["cart"]["lines"].as_array_mut().unwrap().reverse();
+        assert_eq!(
+            message(crowded),
+            "Mug can't be ordered with customization anymore. Return to your cart and remove it."
+        );
+        // More than 32 customized lines need review, as before, wherever the ones that are off stand.
+        for off in [0..1, 32..33, 0..33] {
+            let mut full = named("33-signed-0-ordinary");
+            for line in full["cart"]["lines"].as_array_mut().unwrap()[off].iter_mut() {
+                take_off(line, "Mug");
+            }
+            assert_eq!(message(full), REVIEW);
+        }
     }
 
     #[test]
