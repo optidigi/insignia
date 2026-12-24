@@ -242,6 +242,72 @@ test('a change that the shopper cancels too late is shown', async (t) => {
   assert.deepEqual(errors, []);
 });
 
+test('a late answer about a cancelled change does not replace a newer one', async (t) => {
+  const { order, page, errors, open, choose } = await openPortal(t, browser, [
+    { title: 'Ordered T-shirt', places: [chest] },
+  ]);
+  const change = page.getByRole('button', { name: 'Change artwork', exact: true });
+  const files = page.locator('dialog[open]');
+  await open();
+  await page.locator('button.artwork-choice').first().click();
+  await choose('first.svg');
+  await files.waitFor({ state: 'detached' });
+
+  let sent = () => {};
+  const sending = new Promise<void>((resolve) => {
+    sent = resolve;
+  });
+  let read = () => {};
+  const reading = new Promise<void>((resolve) => {
+    read = resolve;
+  });
+  let cancel = () => {};
+  const cancelled = new Promise<void>((resolve) => {
+    cancel = resolve;
+  });
+  let release = () => {};
+  const newer = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let step: 'send' | 'read' | 'done' = 'send';
+  await page.route('**/api/customer-artwork/v1', async (route) => {
+    const { action } = route.request().postDataJSON();
+    if (step === 'send' && action === 'attach') {
+      step = 'read';
+      const response = await route.fetch();
+      sent();
+      await cancelled;
+      return route.fulfill({ response });
+    }
+    if (step === 'read' && action === 'view') {
+      step = 'done';
+      const response = await route.fetch();
+      read();
+      await newer;
+      return route.fulfill({ response, headers: { ...response.headers(), 'x-late': '1' } });
+    }
+    return route.continue();
+  });
+  await change.click();
+  await choose('second.svg');
+  await sending;
+  await page.getByRole('button', { name: 'Cancel upload', exact: true }).click();
+  cancel();
+  // The order is read with the second file in it, and that answer takes long.
+  await reading;
+  await choose('third.svg');
+  await files.waitFor({ state: 'detached' });
+  assert.equal(order.attached.length, 3);
+  const shown = page.locator('.print-overlay img');
+  const third = await shown.getAttribute('src');
+  const late = page.waitForResponse((response) => response.headers()['x-late'] === '1');
+  release();
+  await (await late).finished();
+  await page.waitForTimeout(300);
+  assert.equal(await shown.getAttribute('src'), third);
+  assert.deepEqual(errors, []);
+});
+
 test('choosing the artwork on screen sends it when another tab changed it meanwhile', async (t) => {
   const { order, page, errors, open, choose } = await openPortal(t, browser, [
     { title: 'Ordered T-shirt', places: [chest] },
