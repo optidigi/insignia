@@ -32,7 +32,7 @@ import { localizedDecimalText } from '../shared/decimal-input.mts';
 import { withEmbeddedContext } from '../shared/embedded-context.ts';
 import { hostToast } from '../shared/host-toast.ts';
 import { leavePage } from '../shared/leave-page.ts';
-import { scrollInPage } from '../shared/scroll-in-page.ts';
+import { scrollInPage, showAfterDialog } from '../shared/scroll-in-page.ts';
 
 const indexPath = '/admin/methods';
 const saveBarId = 'method-draft-save-bar';
@@ -501,6 +501,9 @@ export default function SelectedMethods({
     const stored = await persistMethods(next);
     if (typeof stored === 'string') {
       claimedDialogCommits.current.delete(dialog.id);
+      // The notice stands on the page, behind the dialog.
+      sendWorkflow({ type: 'removal-canceled', id: dialog.id });
+      showAfterDialog(() => noticeBox.current);
       return;
     }
     sendWorkflow({ type: 'methods-deleted', id: dialog.id, methodIds: removedIds });
@@ -595,7 +598,7 @@ export default function SelectedMethods({
           )}
           {/* Shopify's own message says that something is done; without it, the page does. */}
           {notice && !(isDone(notice) && hostToast()) && (
-            <div ref={noticeBox} class={editor ? 'method-notice' : undefined}>
+            <div ref={noticeBox} tabIndex={-1} class={`method-notice${editor ? ' is-detail' : ''}`}>
               <s-box paddingBlockEnd="base">
                 <div role="status">
                   <s-banner

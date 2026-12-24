@@ -8,6 +8,7 @@ import {
 } from '@insignia/contracts';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import { AdminNotFound } from '../components/AdminNotFound';
+import { productSaveBarId } from '../components/AdminSaveBar.tsx';
 import { previewInStore } from '../placement/placement-customer-preview.mts';
 import ChooseProductsDialog from '../plan/choose-products-dialog';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n';
@@ -24,6 +25,7 @@ import {
   configRejectionTone,
   publicationDetailText,
 } from '../shared/config-rejection';
+import { leavePage } from '../shared/leave-page.ts';
 import { planUsedText } from '../shared/plan-products.ts';
 import { productNumber } from '../shared/product-number.ts';
 import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
@@ -183,6 +185,8 @@ function SelectedProductContainer({
   const requestVersion = useRef(0);
   const activity = useRef(0);
   const editor = useRef<ProductEditorHandle | null>(null);
+  /** The merchant chose to reload without the changes on this page. */
+  const reloading = useRef(false);
   const copyPorts = useMemo(() => {
     try {
       return typeof window === 'undefined'
@@ -836,6 +840,7 @@ function SelectedProductContainer({
             !!view.config &&
             (!!view.config.publication.inEffect || !isBlankSetup(view.config.draft)),
           live: !!view.config?.publication.inEffect,
+          leaving: () => reloading.current,
           recheckPublication: () => {
             setRemovalEnded(true);
             // The server may show only some reads later that it is taking customization off.
@@ -1170,6 +1175,38 @@ function SelectedProductContainer({
   );
   if (loadFailure && !historicalReview) return loadFailure;
   if (!view || (!loadFailure && !(initial && adapter))) return null;
+  const draftNotice =
+    remote === 'unsettled'
+      ? 'editor:placementWorkflowPreview.realSaveUnsettled'
+      : view.config && (reviewInBanner || (remote === 'failed' && !view.config.publishEligibility.allowed))
+        ? 'editor:placementWorkflowPreview.realPublicationBlocked'
+        : view.config?.publication.state === 'FAILED' && !client.current?.hasPending()
+          ? 'editor:placementWorkflowPreview.realPublicationFailed'
+          : publicationProgressing
+            ? 'editor:placementWorkflowPreview.realPublicationProgress'
+            : remote === 'conflict'
+              ? 'editor:placementWorkflowPreview.realDraftConflict'
+              : // #965: the same test as the Retry button below. With nothing pending (a refused or
+                // no-effect write, or a save whose read-back failed) there is no request to retry; the
+                // banner offers the reload instead, and the outcome is not claimed either way.
+                client.current?.hasPending()
+                ? 'editor:placementWorkflowPreview.realSaveFailed'
+                : 'editor:placementWorkflowPreview.realSaveFailedNothingToRetry';
+  /** The text says that the changes on this page are lost, and so does the button; then nothing asks again. */
+  const reloadDiscards =
+    !!rejected ||
+    draftNotice === 'editor:placementWorkflowPreview.realDraftConflict' ||
+    draftNotice === 'editor:placementWorkflowPreview.realSaveFailedNothingToRetry';
+  function reloadDraft() {
+    if (!reloadDiscards) return location.reload();
+    void leavePage({
+      href: `${location.pathname}${location.search}`,
+      saveBarId: productSaveBarId,
+      disarm: () => {
+        reloading.current = true;
+      },
+    });
+  }
   return (
     // The host's notices and the editor share one viewport-high column (placement-workflow-preview.css).
     <div class="product-editor-host">
@@ -1324,27 +1361,7 @@ function SelectedProductContainer({
                     : 'critical'
             }
           >
-            {rejected && !reviewInBanner
-              ? configRejectionText(rejected, t, formatLocale)
-              : t(
-                  remote === 'unsettled'
-                    ? 'editor:placementWorkflowPreview.realSaveUnsettled'
-                    : view.config &&
-                        (reviewInBanner || (remote === 'failed' && !view.config.publishEligibility.allowed))
-                      ? 'editor:placementWorkflowPreview.realPublicationBlocked'
-                      : view.config?.publication.state === 'FAILED' && !client.current?.hasPending()
-                        ? 'editor:placementWorkflowPreview.realPublicationFailed'
-                        : publicationProgressing
-                          ? 'editor:placementWorkflowPreview.realPublicationProgress'
-                          : remote === 'conflict'
-                            ? 'editor:placementWorkflowPreview.realDraftConflict'
-                            : // #965: the same test as the Retry button below. With nothing pending (a refused or
-                              // no-effect write, or a save whose read-back failed) there is no request to retry; the
-                              // banner offers the reload instead, and the outcome is not claimed either way.
-                              client.current?.hasPending()
-                              ? 'editor:placementWorkflowPreview.realSaveFailed'
-                              : 'editor:placementWorkflowPreview.realSaveFailedNothingToRetry',
-                )}
+            {rejected && !reviewInBanner ? configRejectionText(rejected, t, formatLocale) : t(draftNotice)}
             {!rejected && detail && <s-paragraph>{detail}</s-paragraph>}
             {client.current?.hasPending() &&
               remote !== 'unsettled' &&
@@ -1353,9 +1370,9 @@ function SelectedProductContainer({
                 <s-button onClick={() => void retry()}>{t('common:actions.retry')}</s-button>
               )}
             {!client.current?.hasPending() && (!rejected || configRejectionNeedsReload(rejected)) && (
-              <s-button onClick={() => location.reload()}>
+              <s-button onClick={reloadDraft}>
                 {t(
-                  rejected
+                  reloadDiscards
                     ? 'editor:placementWorkflowPreview.configRejection.reloadAndDiscard'
                     : 'editor:placementWorkflowPreview.realReloadDraft',
                 )}

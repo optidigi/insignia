@@ -444,5 +444,5 @@ test('a changed order note refuses the download; a note that can’t be read doe
   assert.match((await downloaded).suggestedFilename(), /1048\.pdf$/);
   change({ ...printed, orderNote: 'Red ribbon' });
   await pdf.click();
-  await page.getByText('The order changed. Retry to prepare the latest sheet.', { exact: true }).waitFor();
+  await page.getByText('The order changed. Try again to prepare the latest sheet.', { exact: true }).waitFor();
 });

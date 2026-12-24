@@ -2,6 +2,13 @@
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
+
+/** Shopify's row of buttons can't wrap: one long text makes the window wider than a narrow screen, over its edge. */
+function letActionsWrap(modal: HTMLElement | null) {
+  const style = new CSSStyleSheet();
+  style.replaceSync('.footer-actions { flex-wrap: wrap; justify-content: flex-end; }');
+  modal?.shadowRoot?.adoptedStyleSheets.push(style);
+}
 export default function MethodDialog({
   heading,
   children,
@@ -42,6 +49,7 @@ export default function MethodDialog({
   const previousFocus = useRef(document.activeElement);
   useLayoutEffect(() => {
     show();
+    letActionsWrap(modal.current);
   }, []);
   useLayoutEffect(() => {
     const element = modal.current;
