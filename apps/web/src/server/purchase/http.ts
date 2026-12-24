@@ -23,7 +23,7 @@ import {
   validActor,
 } from '../admin/http.ts';
 import { artworkJsonBody } from '../artwork/body.ts';
-import { canReadPurchaseRecords } from './access.ts';
+import { canReadPrivacyRecords, canReadPurchaseRecords } from './access.ts';
 import type { PurchaseServices } from './service.ts';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -97,6 +97,7 @@ export async function handlePurchaseRequest(
     if (url.searchParams.has('shop') && url.searchParams.get('shop') !== actor.shop)
       throw new HttpError(403, 'SHOP_MISMATCH');
     if (route === 'privacy' || route.startsWith('privacy/')) {
+      if (!canReadPrivacyRecords(actor)) throw new HttpError(403, 'PERMISSION_REQUIRED');
       if (request.method !== 'GET') throw new HttpError(405, 'METHOD_NOT_ALLOWED');
       if (route === 'privacy') {
         const after = url.searchParams.get('after');
@@ -181,6 +182,8 @@ export async function handlePurchaseRequest(
     if (actor.canUploadArtwork !== true) throw new HttpError(403, 'PERMISSION_REQUIRED');
     if (!id || assetId || purpose || !['artwork', 'lock', 'reconcile'].includes(action ?? ''))
       throw new HttpError(404, 'NOT_FOUND');
+    // Staff add and replace artwork; locking it and checking the order again stay with the store owner.
+    if (action !== 'artwork' && !actor.isAccountOwner) throw new HttpError(403, 'PERMISSION_REQUIRED');
     const body = await artworkJsonBody(request);
     if (!body) throw new HttpError(400, 'INVALID_REQUEST');
     const schema =

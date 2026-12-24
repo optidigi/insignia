@@ -256,7 +256,7 @@ export default function ReadinessPermissions({
                 </div>
               </div>
               <s-paragraph color="subdued">
-                {translateUi('settings:readinessPermissions.requiresTheStoreOwnerSAccountAndShopifyOrderAccess')}
+                {translateUi('settings:readinessPermissions.requiresShopifyOrderAccess')}
               </s-paragraph>
               {ran && orderAccess === null && (
                 <s-paragraph>{translateUi('settings:readinessPermissions.unfinishedDescription')}</s-paragraph>

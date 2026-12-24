@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { type AddressInfo, createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import sharp from 'sharp';
+import { assertSafeSvg } from '../dist/artwork/svg-policy.js';
 
 // Policy and decode behavior of the inspector child itself. OS isolation is qualified in artwork-inspection.test.mts.
 const child = fileURLToPath(new URL('../dist/artwork/child.js', import.meta.url));
@@ -125,6 +129,131 @@ test('other policy failures keep the generic rejection', async () => {
   await rejected(small.subarray(0, small.length - 5), 'truncated PNG');
 });
 
+const SVG_11 = 'svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"';
+const SVG_10 = 'svg PUBLIC "-//W3C//DTD SVG 1.0//EN" "http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd"';
+const root = svg('<rect width="40" height="20" fill="red"/>').toString();
+
+test('the standard DOCTYPE line of a drawing program is accepted and the original kept (#1304)', async () => {
+  // Self-made in the style of CorelDRAW, not a real export.
+  const corel = await fixture('coreldraw-style.svg');
+  const result = await inspect(corel);
+  assert.equal(result.mimeType, 'image/svg+xml');
+  assert.equal(result.originalSha256, createHash('sha256').update(corel).digest('hex'));
+  // Everyone but the merchant's download sees this PNG, never the SVG.
+  assert.equal((await sharp(result.preview).metadata()).format, 'png');
+  // The line changes nothing about the picture.
+  const without = Buffer.from(corel.toString().replace(/<!DOCTYPE[^>]*>/, ''));
+  assert.notEqual(without.length, corel.length);
+  assert.deepEqual((await inspect(without)).preview, result.preview);
+
+  for (const [label, text] of [
+    ['SVG 1.1', `<!DOCTYPE ${SVG_11}>${root}`],
+    ['SVG 1.0', `<!DOCTYPE ${SVG_10}>${root}`],
+    ['SVG 1.0 by its date', `<!DOCTYPE ${SVG_10.replace('SVG 1.0', 'SVG 20010904')}>${root}`],
+    ['SVG 1.1 Tiny', `<!DOCTYPE ${SVG_11.replace('1.1//', '1.1 Tiny//').replace('svg11.', 'svg11-tiny.')}>${root}`],
+    ['name only', `<!DOCTYPE svg>${root}`],
+    ['line breaks, tabs and spaces', `<!DOCTYPE\r\n\t${SVG_11.replaceAll(' "', '\r\n  "')} \n>${root}`],
+    ['single quotes', `<!DOCTYPE ${SVG_11.replaceAll('"', "'")}>${root}`],
+    ['comments around the line', `<!-- a [ --><!DOCTYPE ${SVG_11}><!-- <!DOCTYPE x [ ]> -->${root}`],
+    ['UTF-8 BOM', `\uFEFF<!DOCTYPE ${SVG_11}>${root}`],
+  ] as const) {
+    const bytes = Buffer.from(text);
+    assert.doesNotThrow(() => assertSafeSvg(bytes), label);
+    assert.equal((await sharp(bytes).metadata()).format, 'svg', label);
+  }
+});
+
+test('any other DOCTYPE stays rejected (#1304)', async () => {
+  const line = `<!DOCTYPE ${SVG_11}>`;
+  const entity = '<!ENTITY x "y">';
+  const cases: Array<[string, string | Buffer]> = [
+    ['internal part', `<!DOCTYPE ${SVG_11} [${entity}]>${root}`],
+    ['empty internal part', `<!DOCTYPE ${SVG_11} []>${root}`],
+    ['internal part without spaces', `<!DOCTYPE svg[${entity}]>${root}`],
+    ['internal part after line breaks', `<!DOCTYPE ${SVG_11}\r\n\t [\n${entity}\n]\n>${root}`],
+    ['internal part after single quotes', `<!DOCTYPE ${SVG_11.replaceAll('"', "'")} [${entity}]>${root}`],
+    ['internal part never closed', `<!DOCTYPE svg [${root}`],
+    ['parameter entity', `<!DOCTYPE svg [<!ENTITY % p SYSTEM "http://www.w3.org/p.dtd"> %p;]>${root}`],
+    ['default attribute', `<!DOCTYPE svg [<!ATTLIST rect onload CDATA "alert(1)">]>${root}`],
+    ['bracket inside the public name', `<!DOCTYPE ${SVG_11.replace('SVG 1.1', 'SVG [1.1]')}>${root}`],
+    ['bracket inside the address', `<!DOCTYPE ${SVG_11.replace('svg11.dtd', '[svg11.dtd')}>${root}`],
+    ['> inside the address, then an internal part', `<!DOCTYPE svg SYSTEM "a>" [${entity}]>${root}`],
+    ['mismatched quotes', `<!DOCTYPE ${SVG_11.replace('EN"', "EN'")}>${root}`],
+    ['unclosed quote', `<!DOCTYPE ${SVG_11.slice(0, -1)}>${root}`],
+    ['lower-case keyword', `<!doctype svg>${root}`],
+    ['mixed-case keyword', `<!DocType svg [${entity}]>${root}`],
+    ['lower-case PUBLIC', `<!DOCTYPE ${SVG_11.replace('PUBLIC', 'public')}>${root}`],
+    ['other root name', `<!DOCTYPE SVG>${root}`],
+    ['HTML', `<!DOCTYPE html>${root}`],
+    ['comment inside the line', `<!DOCTYPE svg <!-- c --> >${root}`],
+    ['comment dashes inside the line', `<!DOCTYPE svg -- c -->${root}`],
+    ['other address', `<!DOCTYPE ${SVG_11.replace('www.w3.org', 'example.com')}>${root}`],
+    [
+      'address that only starts like W3C',
+      `<!DOCTYPE ${SVG_11.replace('www.w3.org', 'www.w3.org.example.com')}>${root}`,
+    ],
+    ['address with a sign-in part', `<!DOCTYPE ${SVG_11.replace('www.w3.org', 'www.w3.org@example.com')}>${root}`],
+    ['address that climbs up', `<!DOCTYPE ${SVG_11.replace('Graphics', '..')}>${root}`],
+    ['file address', `<!DOCTYPE svg SYSTEM "file:///etc/passwd">${root}`],
+    ['relative address', `<!DOCTYPE svg SYSTEM "svg11.dtd">${root}`],
+    ['public name without an address', `<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN">${root}`],
+    ['text after the address', `<!DOCTYPE ${SVG_11} x>${root}`],
+    ['second DOCTYPE', `${line}${line}${root}`],
+    ['second DOCTYPE with an internal part', `${line}<!DOCTYPE svg [${entity}]>${root}`],
+    ['DOCTYPE inside the root', svg(line)],
+    ['DOCTYPE after the root', `${root}${line}`],
+    ['DOCTYPE without a drawing', line],
+    ['unclosed DOCTYPE', `<!DOCTYPE ${SVG_11}`],
+    ['entity of the standard DTD', `${line}${svg('<title>&nbsp;</title>')}`],
+    ['namespace only from the standard DTD', `${line}<svg width="4" height="4"><rect/></svg>`],
+    ['null character in the line', `<!DOCTYPE svg\0>${root}`],
+    ['null character before an internal part', `<!DOCTYPE svg \0[${entity}]>${root}`],
+    ['non-breaking space in the line', `<!DOCTYPE\u00A0svg>${root}`],
+    ['BOM inside the line', `<!DOCTYPE \uFEFFsvg>${root}`],
+    ['very long address', `<!DOCTYPE ${SVG_11.replace('Graphics', 'a/'.repeat(1_000_000))}>${root}`],
+    ['very long run of spaces, then an internal part', `<!DOCTYPE svg${' '.repeat(2_000_000)}[${entity}]>${root}`],
+    ['UTF-16 LE', Buffer.from(`${line}${root}`, 'utf16le')],
+    ['UTF-16 LE with BOM', Buffer.from(`\uFEFF${line}${root}`, 'utf16le')],
+    ['UTF-16 BE with BOM', Buffer.from(`\uFEFF${line}${root}`, 'utf16le').swap16()],
+  ];
+  for (const [label, input] of cases)
+    assert.throws(() => assertSafeSvg(Buffer.from(input as string)), Error, `${label} must be rejected`);
+});
+
+test('drawing an SVG never opens the address in its DOCTYPE (#1304)', async () => {
+  // Straight to the image library, past the policy, with addresses that would show: a server that counts, and a local
+  // DTD that would turn the black rectangle red.
+  const directory = await mkdtemp(join(tmpdir(), 'insignia-dtd-'));
+  let connections = 0;
+  const server = createServer((socket) => {
+    connections++;
+    socket.destroy();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const { port } = server.address() as AddressInfo;
+    const dtd = join(directory, 'red.dtd');
+    await writeFile(dtd, '<!ATTLIST rect fill CDATA "red">');
+    const black = svg('<rect width="40" height="20"/>').toString();
+    const expected = await sharp(Buffer.from(black)).raw().toBuffer();
+    // The same rule inside the file does turn it red, so the DTD above would be noticed.
+    const internal = await sharp(Buffer.from(`<!DOCTYPE svg [<!ATTLIST rect fill CDATA "red">]>${black}`))
+      .raw()
+      .toBuffer();
+    assert.notDeepEqual(internal, expected);
+    for (const address of [`http://127.0.0.1:${port}/svg11.dtd`, pathToFileURL(dtd).href, dtd])
+      for (const id of ['SYSTEM', 'PUBLIC "-//W3C//DTD SVG 1.1//EN"']) {
+        const source = Buffer.from(`<!DOCTYPE svg ${id} "${address}">${black}`);
+        assert.equal((await sharp(source).metadata()).format, 'svg');
+        assert.deepEqual(await sharp(source, { density: 72 }).raw().toBuffer(), expected, `${id} ${address}`);
+      }
+    assert.equal(connections, 0);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('hostile SVG constructs remain rejected', async () => {
   const nested = Array.from(
     { length: 9 },
@@ -137,7 +266,6 @@ test('hostile SVG constructs remain rejected', async () => {
     ['external use', svg('<use href="https://example.com/a.svg#x"/>')],
     ['external image', svg('<image href="https://example.com/x.png" width="4" height="4"/>')],
     ['file image', svg('<image xlink:href="file:///etc/passwd" width="4" height="4"/>')],
-    ['DTD', Buffer.from('<!DOCTYPE svg><svg xmlns="http://www.w3.org/2000/svg"/>')],
     [
       'XXE entity',
       Buffer.from(

@@ -6,7 +6,7 @@ use cart_authorization::{
 use shopify_function::prelude::*;
 use shopify_function::Result;
 
-use cart_authorization::product_policy::{self, PlainPolicy};
+use cart_authorization::product_policy;
 
 use cart_authorization::capacity;
 
@@ -112,6 +112,7 @@ fn readable_label(label: &str) -> Option<(String, String)> {
 }
 
 /// All-or-nothing: any invalid customized line, mixed set or over-cap cart emits no price operation.
+/// A line without a carrier is skipped: Validation alone decides whether its product may be bought plain.
 #[shopify_function]
 fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Output> {
     if !input
@@ -197,6 +198,9 @@ fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Outpu
                 return Ok(empty());
             }
         }
+        let Some(Some(carrier)) = carrier else {
+            continue;
+        };
         let decision = product_policy::classify(
             variant.product().registration().map(|m| m.value().as_str()),
             variant.product().policy().map(|m| m.value().as_str()),
@@ -205,15 +209,6 @@ fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Outpu
         if !decision.signed_allowed {
             return Ok(empty());
         }
-        let Some(Some(carrier)) = carrier else {
-            if matches!(
-                decision.plain,
-                PlainPolicy::Required | PlainPolicy::Uncertain
-            ) {
-                return Ok(empty());
-            }
-            continue;
-        };
         if lines.len() >= usize::from(config.max_buckets) {
             return Ok(empty());
         }
@@ -393,6 +388,94 @@ mod tests {
         let mut input = fixture();
         input["cart"]["lines"][0]["line"]["value"] = "bad".into();
         assert_eq!(count(input), 0);
+    }
+
+    /// A line of one more product without a design, as a quick add button or another app leaves it.
+    fn plain_line(input: &Value, id: usize, registration: Value, policy: Value) -> Value {
+        let mut line = input["cart"]["lines"][0].clone();
+        line["id"] = format!("gid://shopify/CartLine/{id}").into();
+        line["line"] = Value::Null;
+        line["merchandise"]["id"] = "gid://shopify/ProductVariant/42".into();
+        line["merchandise"]["product"] = json!({"registration": registration, "policy": policy});
+        line
+    }
+    fn required_line(input: &Value, id: usize) -> Value {
+        let field = |state| json!({"value": format!("{}:1:{state}", "1".repeat(32))});
+        plain_line(input, id, field("ready"), field("required"))
+    }
+
+    /// Validation refuses the plain product itself (`a_plain_product_beside_designs_is_refused_in_any_order`).
+    #[test]
+    fn a_plain_product_leaves_every_signed_price_alone_in_any_order() {
+        let input = fixture();
+        let alone = run(input.clone());
+        assert_eq!(amounts(&alone), ["30.33", "30.34"]);
+        let field = |generation: &str, rest: &str| json!({"value": format!("{}:{rest}", generation.repeat(32))});
+        let fields = [
+            Value::Null,
+            json!({"value": "bad"}),
+            field("1", "1:ready"),
+            field("1", "2:pending"),
+            field("1", "1:required"),
+            field("1", "1:optional"),
+            field("2", "1:required"),
+        ];
+        for registration in &fields {
+            for policy in &fields {
+                for at in 0..=2 {
+                    let mut cart = input.clone();
+                    let line = plain_line(&input, 7, registration.clone(), policy.clone());
+                    cart["cart"]["lines"]
+                        .as_array_mut()
+                        .unwrap()
+                        .insert(at, line);
+                    assert_eq!(run(cart), alone, "{registration} / {policy} at {at}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_plain_product_hides_no_bad_design_line() {
+        let mut empty_carrier = fixture();
+        empty_carrier["cart"]["lines"][1]["line"]["value"] = Value::Null;
+        let mut changed = fixture();
+        changed["cart"]["lines"][1]["line"]["value"] = "bad".into();
+        let mut old_format = fixture();
+        old_format["cart"]["lines"][1]["legacy"] =
+            json!({"value": "AAEAIAAAAAAAAQAAAAEAAAAAAAAL2g"});
+        let mut second_set = fixture();
+        second_set["cart"]["lines"][1]["line"]["value"] =
+            carrier(&named("33-signed-0-ordinary"), 32).into();
+        let mut expired = fixture();
+        expired["shop"]["localTime"]["date"] = "2026-12-18".into();
+        let mut company = fixture();
+        company["cart"]["buyerIdentity"] =
+            json!({"purchasingCompany": {"location": {"id": "gid://shopify/CompanyLocation/1"}}});
+        for (name, input) in [
+            ("empty carrier", empty_carrier),
+            ("changed", changed),
+            ("old format", old_format),
+            ("second set", second_set),
+            ("expired", expired),
+            ("company", company),
+        ] {
+            for at in 0..=2 {
+                let mut cart = input.clone();
+                let line = required_line(&input, 7);
+                cart["cart"]["lines"]
+                    .as_array_mut()
+                    .unwrap()
+                    .insert(at, line);
+                assert_eq!(count(cart), 0, "{name} at {at}");
+            }
+        }
+        // The old format also counts on the plain product itself.
+        let mut cart = fixture();
+        let mut line = required_line(&cart, 7);
+        line["legacy"] = json!({"value": "AAEAIAAAAAAAAQAAAAEAAAAAAAAL2g"});
+        cart["cart"]["lines"].as_array_mut().unwrap().push(line);
+        assert_eq!(count(cart), 0);
     }
 
     #[test]
@@ -857,18 +940,16 @@ mod tests {
                     json!({"value":"22222222222222222222222222222222:1:ready"});
                 x
             },
-            {
-                // An unmarked required product cannot be bought plain beside a signed line.
-                let mut x = fixture();
-                x["cart"]["lines"][1]["line"] = Value::Null;
-                x
-            },
         ] {
             assert_eq!(count(bad), 0);
         }
         let mut last_valid_day = fixture();
         last_valid_day["shop"]["localTime"]["date"] = "2026-12-17".into();
         assert_eq!(count(last_valid_day), 2);
+        // A line that lost its design gets no price, and the other design keeps its own.
+        let mut unmarked = fixture();
+        unmarked["cart"]["lines"][1]["line"] = Value::Null;
+        assert_eq!(amounts(&run(unmarked)), ["30.33"]);
     }
 
     #[test]

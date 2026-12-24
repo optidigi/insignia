@@ -38,10 +38,12 @@ test('store preferences share guidance and live wording across staff while CAS, 
     assert.equal(initial.guidanceVersion, '0');
     assert.equal(initial.canEdit, true);
     assert.equal(initial.canReadPrivacy, false, 'Product editing is not privacy authority');
-    assert.equal((await service.read({ ...a, canReadOrders: true, canReadArtwork: false })).canReadPrivacy, false);
-    assert.equal((await service.read({ ...a, canReadOrders: false, canReadArtwork: true })).canReadPrivacy, false);
+    const owner = { ...a, isAccountOwner: true, canReadOrders: true, canReadArtwork: true };
+    assert.equal((await service.read({ ...owner, canReadArtwork: false })).canReadPrivacy, false);
+    assert.equal((await service.read({ ...owner, canReadOrders: false })).canReadPrivacy, false);
+    assert.equal((await service.read({ ...owner, isAccountOwner: false })).canReadPrivacy, false, 'Staff order access');
     assert.equal(
-      (await service.read({ ...a, canEdit: false, canReadOrders: true, canReadArtwork: true })).canReadPrivacy,
+      (await service.read({ ...owner, canEdit: false })).canReadPrivacy,
       true,
       'An authorized owner may view privacy even without product edit permission',
     );

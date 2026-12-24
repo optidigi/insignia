@@ -7,7 +7,7 @@
     "previewRenewed": "Motivvorschau erneuert.",
     "downloadPrepared": "Geschützter Download vorbereitet. Verwenden Sie „Geprüftes Original herunterladen“.",
     "expired": "Das Motiv ist abgelaufen. Laden Sie es erneut hoch.",
-    "inspectionRejected": "Das Motiv wurde bei der Prüfung abgelehnt. Wählen Sie ein unterstütztes, statisches Bild aus.",
+    "inspectionRejected": "Wir können diese Datei nicht verwenden. Speichern Sie sie als PNG und versuchen Sie es erneut.",
     "processingTimeout": "Ihr Motiv wird noch verarbeitet. Prüfen Sie es später erneut.",
     "uploadFailed": "Das Motiv konnte nicht hochgeladen werden. Versuchen Sie es erneut.",
     "resumeFailed": "Das hochgeladene Motiv ist nicht verfügbar. Versuchen Sie es später erneut.",

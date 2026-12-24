@@ -7,7 +7,7 @@
     "previewRenewed": "Aperçu du visuel actualisé.",
     "downloadPrepared": "Téléchargement privé prêt. Utilisez « Télécharger l’original vérifié ».",
     "expired": "Le visuel a expiré. Importez-le de nouveau.",
-    "inspectionRejected": "Le visuel n’a pas passé la vérification. Choisissez une image compatible non animée.",
+    "inspectionRejected": "Nous ne pouvons pas utiliser ce fichier. Enregistrez-le au format PNG et réessayez.",
     "processingTimeout": "Votre visuel est toujours en cours de traitement. Réessayez de vérifier son état.",
     "uploadFailed": "L’import du visuel n’a pas abouti. Réessayez.",
     "resumeFailed": "Le visuel importé est indisponible. Réessayez plus tard.",
