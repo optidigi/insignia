@@ -394,7 +394,7 @@ test('a draft whose photo is gone from Shopify says so too, shows no measured si
     return route.fulfill({ json: { ...read, product: { ...read.product, images, imagesTruncated: false } } });
   });
   const notice = f.page.locator('[data-product-photo-removed]');
-  const measured = f.page.locator('.placement-estimate-row, .placement-row-dimensions');
+  const measured = f.page.locator('.placement-estimate-row, .placement-row-dimensions, .placement-size-real');
   await f.open();
   await measured.first().waitFor();
   assert.equal(await notice.count(), 0);

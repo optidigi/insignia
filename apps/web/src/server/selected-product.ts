@@ -11,12 +11,7 @@ import {
   selectedPriceIdentity,
   selectedStepIdentity,
 } from '@insignia/contracts';
-import {
-  calibratedDimensions,
-  GEOMETRY_VERSION,
-  type GeometryV1,
-  validateGeometryBridge,
-} from '@insignia/visualizer/geometry';
+import { GEOMETRY_VERSION, type GeometryV1, printAreaMm, validateGeometryBridge } from '@insignia/visualizer/geometry';
 import type { CatalogProduct } from '../shared/admin-view.js';
 import type { ConfigRejectionCode, PublicationProblem, PublicationProblemCode } from '../shared/config-rejection.ts';
 
@@ -164,25 +159,17 @@ export function selectedProductDraft(setupInput: SelectedProductSetup, previous:
         if (size.name.trim()) labels.steps![id] = size.name.trim();
         // Measuring is optional. Only a current measurement of the image shown gives real sizes: nothing is kept from an
         // earlier draft, so a cleared or outdated measurement leaves none behind.
-        const dimensions =
-          view.calibration &&
-          view.calibration.imageUrl === view.imageUrl &&
-          view.calibration.imageWidth === view.imageWidth &&
-          view.calibration.imageHeight === view.imageHeight
-            ? calibratedDimensions(view.calibration, placement.rect)
-            : null;
+        const physicalMm = printAreaMm(
+          view,
+          placement.rect,
+          Number(size.widthPercent),
+          Number(size.heightPercent ?? size.widthPercent),
+        );
         geometry.steps.push({
           id,
           widthFraction: fraction,
           heightFraction,
-          ...(dimensions
-            ? {
-                physicalMm: {
-                  width: Math.round(dimensions.widthCm * 10 * fraction * 1000) / 1000,
-                  height: Math.round(dimensions.heightCm * 10 * heightFraction * 1000) / 1000,
-                },
-              }
-            : {}),
+          ...(physicalMm ? { physicalMm } : {}),
         });
         for (const methodId of placement.methodIds) {
           const decimal = priceDecimal(methodId, size);

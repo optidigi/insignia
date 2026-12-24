@@ -1,9 +1,11 @@
 /** Measuring the product image in the placement editor: the known-length form and the resulting size estimate. */
+import { centimetres } from '@insignia/visualizer/fit';
+import { printAreaMm } from '@insignia/visualizer/geometry';
 import { useRef } from 'preact/hooks';
 import { DecimalField } from '../components/DecimalField.tsx';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { percentFraction, percentText, rememberShownPercent, type ShownPercents } from '../shared/decimal-input.mts';
-import { approximatePlacementDimensions, type PlacementCalibration } from './placement-calibration.mts';
+import type { PlacementCalibration } from './placement-calibration.mts';
 import type { EditorPlacement, EditorView } from './placement-workflow-model.mts';
 import type { PlacementWorkspaceEvent, PlacementWorkspaceMode } from './placement-workflow-state.mts';
 
@@ -164,22 +166,14 @@ export function PlacementImageScale({
   placement?: EditorPlacement;
 }) {
   const { t: translateUi, formatLocale } = useAdminLocale();
-  const estimatedSize = placement ? approximatePlacementDimensions(calibration, placement.rect) : null;
+  const area = placement && printAreaMm(view, placement.rect, 100);
+  const estimatedSize = area && centimetres(area, formatLocale);
   return (
     <div class="placement-image-scale">
       <div class="placement-estimate-row">
         <s-text>
           {estimatedSize
-            ? translateUi('editor:placementWorkflowPreview.estimatedSize', {
-                width: new Intl.NumberFormat(formatLocale, {
-                  minimumFractionDigits: 1,
-                  maximumFractionDigits: 1,
-                }).format(estimatedSize.widthCm),
-                height: new Intl.NumberFormat(formatLocale, {
-                  minimumFractionDigits: 1,
-                  maximumFractionDigits: 1,
-                }).format(estimatedSize.heightCm),
-              })
+            ? translateUi('editor:placementWorkflowPreview.estimatedSize', { size: estimatedSize })
             : translateUi('editor:placementWorkflowPreview.imageMeasured')}
         </s-text>
         <s-button

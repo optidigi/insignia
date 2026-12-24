@@ -458,3 +458,34 @@ export function calibratedDimensions(
   const heightCm = (rect.height * imageHeight) / pixelsPerCm;
   return [pixelsPerCm, widthCm, heightCm].every(Number.isFinite) ? { widthCm, heightCm, pixelsPerCm } : null;
 }
+
+type Photo = { imageUrl: string; imageWidth: number; imageHeight: number };
+
+/**
+ * The real size, in millimetres, of an area at one decoration size, given as percentages of the area's width and height.
+ * Every setup is saved with it, the production sheet prints it and the editor shows it. Nothing unless the photo shown
+ * is the one that was measured.
+ */
+export function printAreaMm(
+  photo: Photo & { calibration?: (Photo & Parameters<typeof calibratedDimensions>[0]) | undefined },
+  rect: { width: number; height: number },
+  widthPercent: number,
+  heightPercent = widthPercent,
+): { width: number; height: number } | null {
+  const line = photo.calibration;
+  if (
+    !line ||
+    line.imageUrl !== photo.imageUrl ||
+    line.imageWidth !== photo.imageWidth ||
+    line.imageHeight !== photo.imageHeight ||
+    ![widthPercent, heightPercent].every((percent) => percent > 0 && percent <= 100)
+  )
+    return null;
+  const area = calibratedDimensions(line, rect);
+  return (
+    area && {
+      width: Math.round(area.widthCm * 10 * (widthPercent / 100) * 1000) / 1000,
+      height: Math.round(area.heightCm * 10 * (heightPercent / 100) * 1000) / 1000,
+    }
+  );
+}
