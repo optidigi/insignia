@@ -43,9 +43,10 @@ const targetModules = (transform: string, validation: string) => ({
 });
 /** The Wasm the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI Functions suite) fails
  * when the rebuilt Wasm differs. Change it only with a reviewed new build. In this one a plain product no longer takes
- * the price from the designs beside it, and Validation's message names it, with a new input query (#1295). No app version
- * runs it yet, so it names no source commit. */
+ * the price from the designs beside it, and Validation's message names it, with a new input query (#1295). Merged as
+ * aa356e16 (#1327); Staging 22 is the first release that ships it. */
 export const CURRENT_FUNCTION_BUILD = {
+  sourceCommit: 'aa356e16eaf871fa94bbf539a9838a3dc6dda9c2',
   /** Its extensions' `api_version`. */
   apiVersion: '2026-10' as const,
   transform: {
@@ -100,6 +101,13 @@ const functionBuilds = [
     functions: {
       ...SPLIT_LINE_BUILD,
       targetModules: targetModules('45533d90-f2ea-4aa2-9ffc-cc57cf9d032e', 'b4a9ec5e-ae07-4e46-8893-782669405f21'),
+    },
+  },
+  {
+    app: SHOPIFY_APPS.staging,
+    functions: {
+      ...CURRENT_FUNCTION_BUILD,
+      targetModules: targetModules('ebf7d20b-a1a5-488f-9e80-9bbe85f6a87f', '802108e5-2898-49bc-be61-665f1a422918'),
     },
   },
   {
