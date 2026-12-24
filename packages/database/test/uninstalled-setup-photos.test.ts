@@ -97,6 +97,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('uploaded photos of a kept pro
     await releaseEndedFiles(core.purchases);
   }
 
+  it('are read together for a setup with a photo for each of 250 variants', async () => {
+    const { shop, photo } = await shopWithSetup();
+    const ids = [photo, ...Array.from({ length: 249 }, () => randomUUID())];
+    expect((await store.getUploads(scope(shop, 1), productId, ids)).map((row) => row.assetId)).toEqual([photo]);
+  });
   it('stay with the setup through uninstalls and are usable after each reinstall, by that shop only', async () => {
     const { shop, photo, unused } = await shopWithSetup();
     const other = await shopWithSetup();

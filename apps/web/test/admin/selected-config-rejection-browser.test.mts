@@ -55,7 +55,7 @@ const actionable: [ConfigRejectionCode, Rejection, string][] = [
   [
     'SETUP_CAPACITY_EXCEEDED',
     {},
-    'This configuration exceeds the supported limits: 16 views, 32 placements, 32 methods, 64 decoration sizes, 250 variants, and 100 image or alignment overrides per view or placement.',
+    'This configuration is too large or exceeds the supported limits: 16 views, 32 placements, 32 methods, 64 decoration sizes, 250 variants, and 250 image or alignment overrides per view or placement.',
   ],
   [
     'SETUP_MEDIA_NOT_OWNED',

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MerchantDraftSchema, resolveVariantPhotoView, SelectedProductSetupSchema } from '@insignia/contracts';
 import { type GeometryV1, validateGeometry } from '@insignia/visualizer/geometry';
+import { buyerGeometry } from '../../src/server/merchant-preview/geometry.ts';
+import { publicSelectedSetup } from '../../src/server/merchant-preview/selected-public.ts';
 import { selectedProductDraft, selectedPublicationProblems } from '../../src/server/selected-product.ts';
 import { PUBLICATION_PROBLEM_CODES } from '../../src/shared/config-rejection.ts';
 
@@ -418,7 +420,7 @@ test('foreign image, unknown alignment placement and fabricated variant IDs cann
 test('qualified per-view image and per-placement alignment limits fail explicitly without truncation; shared defaults need no redundant overrides', () => {
   const value = groupedSetup();
   value.product.variantPhotos!.variants.push(
-    ...Array.from({ length: 100 }, (_, index) => ({
+    ...Array.from({ length: 250 }, (_, index) => ({
       id: `gid://shopify/ProductVariant/${300 + index}`,
       optionValues: { 'gid://shopify/ProductOption/10': 'Blue' },
     })),
@@ -435,6 +437,114 @@ test('qualified per-view image and per-placement alignment limits fail explicitl
     variantImages: [],
     placements: [{ id: 'chest', rect: { centerX: 0.5, centerY: 0.5, width: 0.2, height: 0.2 } }],
   });
+});
+
+/** A shirt by colour and size, with a photo and a position per colour, or for every variant on its own. */
+function shirt(colors: number, sizes: number, views = 1, photosPer: 'colour' | 'variant' = 'colour') {
+  const value = structuredClone(setup);
+  const [color, size] = ['gid://shopify/ProductOption/10', 'gid://shopify/ProductOption/11'];
+  const values = (name: string, count: number) =>
+    Array.from({ length: count }, (_, index) => `${name} ${index + 1}, organic cotton`);
+  const colorValues = values('Colour', colors);
+  const sizeValues = values('Size', sizes);
+  const [front] = value.product.views;
+  value.product.views = Array.from({ length: views }, (_, index) => ({
+    ...structuredClone(front!),
+    id: `view-${index}`,
+    placements: front!.placements.map((placement) => ({ ...placement, id: `${placement.id}-${index}` })),
+  }));
+  const groups =
+    photosPer === 'colour'
+      ? colorValues.map((entry) => JSON.stringify([[color, entry]]))
+      : colorValues.flatMap((entry) =>
+          sizeValues.map((other) =>
+            JSON.stringify([
+              [color, entry],
+              [size, other],
+            ]),
+          ),
+        );
+  const assignments = groups.flatMap((groupKey, group) =>
+    value.product.views.map((view, index) => {
+      const imageId = `image_${1000 + group * views + index}`;
+      value.product.images.push({
+        id: imageId,
+        url: `https://cdn.shopify.com/s/files/1/0912/3456/7890/files/organic-cotton-shirt-${imageId}.jpg?v=1766480000`,
+        width: 2048,
+        height: 2048,
+        alt: `Organic cotton shirt ${imageId}`,
+      });
+      return {
+        groupKey,
+        viewId: view.id,
+        imageId,
+        placementRects: {
+          [view.placements[0]!.id]: {
+            centerX: 0.4123456789012345,
+            centerY: 0.6,
+            width: 0.3123456789012345,
+            height: 0.25,
+          },
+        },
+      };
+    }),
+  );
+  value.product.variantPhotos = {
+    options: [
+      { id: color, name: 'Colour', values: colorValues.map((id) => ({ id, label: id })) },
+      { id: size, name: 'Size', values: sizeValues.map((id) => ({ id, label: id })) },
+    ],
+    variants: colorValues.flatMap((entry, row) =>
+      sizeValues.map((other, column) => ({
+        id: `gid://shopify/ProductVariant/${51234567890000 + row * sizes + column}`,
+        label: `${entry} / ${other}`,
+        optionValues: { [color]: entry, [size]: other },
+      })),
+    ),
+    groupingOptionIds: photosPer === 'colour' ? [color] : [color, size],
+    assignments,
+  };
+  return value;
+}
+test('14 colours in 8 sizes with a photo per colour can be saved, and so can 250 variants with one each, but not 251', () => {
+  const entries = (value: ReturnType<typeof shirt>) => {
+    const draft = selectedProductDraft(value, previous);
+    assert.deepEqual(selectedPublicationProblems(draft), []);
+    const [view] = validateGeometry(draft.geometry as GeometryV1).views;
+    return [view?.variantImages.length, view?.placements[0]?.variantOverrides?.length];
+  };
+  assert.deepEqual(entries(shirt(14, 8)), [112, 112]);
+  assert.deepEqual(entries(shirt(25, 10, 2)), [250, 250]);
+  assert.deepEqual(entries(shirt(25, 10, 1, 'variant')), [250, 250]);
+  assert.throws(() => selectedProductDraft(shirt(251, 1), previous), { code: 'SETUP_CAPACITY_EXCEEDED' });
+});
+test('a setup the storefront could not read whole is refused on save', () => {
+  // The address of a photo in storage, signed for a shopper.
+  const address = `https://${'a'.repeat(32)}.r2.cloudflarestorage.com/${'k'.repeat(180)}?${'s'.repeat(310)}`;
+  const answer = (value: ReturnType<typeof shirt>, draft: { geometry: unknown }) => {
+    const geometry = buyerGeometry(draft.geometry as GeometryV1);
+    const imageUrls = Object.fromEntries(value.product.images.map(({ id }) => [id, address]));
+    return JSON.stringify({
+      selectedSetup: publicSelectedSetup(value, geometry, imageUrls),
+      geometry,
+      imageUrls,
+      variants: value.product.variantPhotos!.variants.map(({ id, label, optionValues }) => ({
+        id: id.split('/').at(-1),
+        label,
+        available: true,
+        selectedOptions: Object.values(optionValues).map((entry) => ({ name: 'Colour', value: entry })),
+        baseUnitMinor: '1999',
+      })),
+    }).length;
+  };
+  for (const value of [shirt(14, 8), shirt(25, 10, 4), shirt(25, 10, 1, 'variant')])
+    assert.ok(answer(value, selectedProductDraft(value, previous)) < 1_048_576);
+  assert.throws(() => selectedProductDraft(shirt(25, 10, 3, 'variant'), previous), {
+    code: 'SETUP_CAPACITY_EXCEEDED',
+    message: /too large for the Designer/,
+  });
+  // Within the limit of 100 from before, a setup of about the largest size may already work, so it still saves.
+  assert.doesNotThrow(() => selectedProductDraft(shirt(10, 10, 6, 'variant'), previous));
 });
 
 test('calibration cannot use fabricated source pixel dimensions and geometry limits report their actual qualified bounds', () => {

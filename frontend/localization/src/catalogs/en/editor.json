@@ -1028,7 +1028,7 @@
     "realReviewMethods": "Review deleted methods before publication.",
     "realKeepMethod": "Keep method",
     "realRemoveMethod": "Remove method",
-    "realCapacityExceeded": "This configuration exceeds the supported limits: 16 views, 32 placements, 32 methods, 64 decoration sizes, 250 variants, and 100 image or alignment overrides per view or placement.",
+    "realCapacityExceeded": "This configuration is too large or exceeds the supported limits: 16 views, 32 placements, 32 methods, 64 decoration sizes, 250 variants, and 250 image or alignment overrides per view or placement.",
     "realReloadDraft": "Reload current draft",
     "realDraftSaved": "Draft saved.",
     "realPublicationFailed": "Publication failed. Review the saved draft and publication status before trying again.",
