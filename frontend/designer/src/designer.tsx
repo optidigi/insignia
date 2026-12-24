@@ -150,17 +150,23 @@ function tabStops(root: HTMLElement) {
       !target.closest('[hidden],[inert]'),
   );
 }
-/** Tab from the last control (Shift+Tab from the first) wraps inside `root` instead of leaving it. */
+/**
+ * Tab from the last control wraps inside `root` instead of leaving it, and so does Shift+Tab from the first one or
+ * from what is before it, such as a dialog's title.
+ */
 function wrapTab(event: KeyboardEvent, root: HTMLElement) {
   const targets = tabStops(root);
   const first = targets[0];
   const last = targets.at(-1);
+  const active = document.activeElement;
   if (
     first &&
     last &&
-    (event.shiftKey
-      ? document.activeElement === first || !root.contains(document.activeElement)
-      : document.activeElement === last || !root.contains(document.activeElement))
+    (!active ||
+      !root.contains(active) ||
+      (event.shiftKey
+        ? active === first || active.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING
+        : active === last))
   ) {
     event.preventDefault();
     (event.shiftKey ? last : first).focus();
@@ -876,13 +882,19 @@ function DesignerSession({
       dialog?.querySelector<HTMLButtonElement>('[data-keep-editing]')?.focus();
     // This window followed the press that added a position. Focus its title, which names the position, and ignore the
     // pointer for the length of a double press, so that a second press does nothing here (#1298).
+    const keepFocus = (event: MouseEvent) => event.preventDefault();
+    const acceptPointer = () => {
+      dialog?.style.removeProperty('pointer-events');
+      document.removeEventListener('mousedown', keepFocus);
+    };
     let release: number | undefined;
     if (dialog && modal.kind === 'artwork' && !opener.current && workflowRef.current.upload.kind === 'idle') {
       const title = dialog.querySelector<HTMLElement>('#dialog-title');
       if (title) title.tabIndex = -1;
       title?.focus();
       dialog.style.pointerEvents = 'none';
-      release = window.setTimeout(() => dialog.style.removeProperty('pointer-events'), 500);
+      document.addEventListener('mousedown', keepFocus);
+      release = window.setTimeout(acceptPointer, 500);
     }
     const listener = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -894,7 +906,7 @@ function DesignerSession({
     document.addEventListener('keydown', listener);
     return () => {
       window.clearTimeout(release);
-      dialog?.style.removeProperty('pointer-events');
+      acceptPointer();
       document.removeEventListener('keydown', listener);
     };
   }, [modal, designerOpen]);

@@ -94,7 +94,10 @@ async function addDeferred(ui: FrameLocator, label?: string, remaining = 1) {
       .getByRole('button', { name: new RegExp(`^${label}`) })
       .click();
   }
-  await ui.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
+  await ui
+    .getByRole('dialog', { name: label ? `Artwork for ${label}` : /^Artwork for / })
+    .getByRole('button', { name: 'Provide artwork later', exact: true })
+    .click();
 }
 test('buyer reviews the full retained cart and opens the locale native cart only after verified application', async () => {
   const server = await createServer({

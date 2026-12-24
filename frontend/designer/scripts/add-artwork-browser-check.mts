@@ -100,6 +100,10 @@ for (const engine of engines) {
       await artworkFor(page, 'Left chest').locator('.icon-button').click();
       await onCard(page, 'Left chest');
       assert.equal(await page.locator('.print-card').count(), 1);
+      // The empty position still holds the step.
+      await page.locator('.panel-footer .primary-button').click();
+      const issue = page.locator('.validation-summary li');
+      assert.equal(await issue.innerText(), 'Choose artwork for Left chest.');
       // A new file lands there.
       await card(page, 'Left chest').locator('.artwork-choice').click();
       await artworkFor(page, 'Left chest')
@@ -160,6 +164,7 @@ for (const engine of engines) {
         await page.waitForTimeout(100);
         const where = `${scenario}, ${width}px`;
         assert.equal(await dialog.isVisible(), true, where);
+        assert.equal(await dialog.locator('h2:focus').count(), 1, `${where}: the focus stays on the title`);
         assert.equal(await page.locator('.print-card .artwork-choice img').count(), 0, where);
         // Afterwards the window works as always.
         await dialog.locator('.artwork-library button').first().click();
