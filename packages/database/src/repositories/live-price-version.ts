@@ -48,10 +48,11 @@ export function withInheritedPrice<P extends Rules & { shopCurrency: string }>(
         const rule = rules.find((item) => item.stepId === step);
         if (!rule) continue;
         offers = true;
-        const cell = binding.prices[JSON.stringify([placement.id, size.id])];
-        if (!(whole ? wholeInherits : cell?.source === 'catalog')) continue;
+        const inherits = binding.prices[JSON.stringify([placement.id, size.id])]?.source === 'catalog';
+        if (!(whole ? wholeInherits : inherits)) continue;
         inherited.add(rule.id);
-        if (!whole) size.prices[localId] = price.amount;
+        // Also with one price for the whole method: the draft gets it here too, and the editor compares the two.
+        if (inherits) size.prices[localId] = price.amount;
       }
     }
     for (const field of Object.values(binding.prices))
