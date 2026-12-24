@@ -57,6 +57,7 @@
     "warnings": {
       "orderCancelled": "En espera: pedido cancelado",
       "orderEdited": "Pedido editado el {{date}}",
+      "amountRefunded": "Importe reembolsado: {{amount}}",
       "paymentReview": "En espera: revisa los datos del pago y los reembolsos en Shopify",
       "testOrder": "Pedido de prueba: esta hoja es solo para pruebas",
       "testStatusUnknown": "En espera: se desconoce si es un pedido de prueba",

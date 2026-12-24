@@ -32,16 +32,15 @@ const refundedTotal = (entries: readonly Counted[]): number =>
 export const quantitiesOutdated = (purchase: Pick<PurchaseView, 'orderEditedAt'>): boolean =>
   purchase.orderEditedAt === null;
 
-/** Whether the refunds leave no doubt about what to make: each one names the units it took off, the counts of the lines
- * and of the designs include exactly those, and Shopify calls the order partially refunded, or refunded with nothing
- * left. The status is the whole order's: while it is still `PAID` no money has moved, but a later refund still pending
- * does not show. Nor does money returned beyond the units a refund names. Either way the named units are not made. */
+/** Whether the refunds leave no doubt about what to make: the counts of the lines and of the designs include exactly the
+ * units they name, and Shopify calls the order partially refunded, or refunded with nothing left. A refund of only an
+ * amount takes no unit off (#1365: the sheet names it, see `amountRefunded`). The status is the whole order's: while it
+ * is still `PAID` no money has moved, but a later refund still pending does not show. */
 export function refundsSettled({ financialStatus, refunds, lines, groups }: PurchaseView): boolean {
   const refundLines = refunds.flatMap((refund) => refund.lines);
   return (
     refunds.length > 0 &&
     (financialStatus === 'PARTIALLY_REFUNDED' || (financialStatus === 'REFUNDED' && nothingToMake(lines))) &&
-    refunds.every((refund) => refund.lines.some(({ quantity }) => quantity > 0)) &&
     lines.every(
       ({ orderLineId, refundedQuantity = 0 }) =>
         refundedQuantity ===
@@ -50,4 +49,11 @@ export function refundsSettled({ financialStatus, refunds, lines, groups }: Purc
     // The sheet prints the designs, whose counts are missing when the order's lines cannot be matched to them.
     refundedTotal(lines) === refundedTotal(groups.flatMap((group) => group.variants))
   );
+}
+
+/** What the refunds that name no item sent back together, in the order's currency. Insignia can't tell why. */
+export function amountRefunded(refunds: PurchaseView['refunds']): { minor: string; currency: string } | null {
+  const amounts = refunds.filter(({ lines }) => lines.every(({ quantity }) => quantity === 0));
+  const minor = amounts.reduce((sum, { amountMinor }) => sum + BigInt(amountMinor), 0n);
+  return amounts[0] && minor > 0n ? { minor: minor.toString(), currency: amounts[0].currency } : null;
 }

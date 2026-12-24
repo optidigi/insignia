@@ -5,9 +5,10 @@ import {
   adminMessage,
   createAdminTranslator,
 } from '@insignia/ui-localization/admin';
+import { formatMoney } from '@insignia/ui-localization/money';
 import { fitSize } from '@insignia/visualizer/fit';
 import { formatOrderEditedDate } from './purchase-presentation.ts';
-import { nothingToMake, refundsSettled } from './purchase-remaining.ts';
+import { amountRefunded, nothingToMake, refundsSettled } from './purchase-remaining.ts';
 
 const english = createAdminTranslator('en');
 
@@ -197,6 +198,7 @@ export function productionArtworkAvailable(
 type ProductionWarningCode =
   | 'orderCancelled'
   | 'orderEdited'
+  | 'amountRefunded'
   | 'paymentReview'
   | 'testOrder'
   | 'testStatusUnknown'
@@ -231,7 +233,7 @@ export function productionOrderWarnings(
       : purchase.refunds.length > 0
         ? !!purchase.firstPaidAt && refundsSettled(purchase) && !removedInArchive
         : purchase.financialStatus === 'PAID';
-  return [
+  const warnings: ProductionWarning[] = [
     ...(purchase.orderEditedAt
       ? [
           {
@@ -307,5 +309,34 @@ export function productionOrderWarnings(
           } satisfies ProductionWarning,
         ]
       : []),
+  ];
+  const refunded = amountRefunded(purchase.refunds);
+  if (refunded && !warnings.some(({ tone }) => tone === 'caution'))
+    warnings.push({
+      code: 'amountRefunded',
+      tone: 'informational',
+      message: adminMessage('exports:productionSheet.warnings.amountRefunded', {
+        amount: formatMoney(refunded.minor, {
+          currency: refunded.currency,
+          exponent: purchase.exponent,
+          locale: formatLocale,
+        }),
+      }),
+      archiveMessage: null,
+    });
+  return warnings;
+}
+
+/** A placement can't be drawn: hold the order. The refunded amount is only named when nothing holds it. */
+export function holdForPlacements(warnings: ProductionWarning[]): ProductionWarning[] {
+  if (warnings.some(({ code }) => code === 'placementPreviewUnavailable')) return warnings;
+  return [
+    ...warnings.filter(({ code }) => code !== 'amountRefunded'),
+    {
+      code: 'placementPreviewUnavailable',
+      tone: 'caution',
+      message: adminMessage('exports:productionSheet.warnings.placementPreviewUnavailable'),
+      archiveMessage: adminMessage('exports:artworkArchive.warnings.placementPreviewUnavailable'),
+    },
   ];
 }

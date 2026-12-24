@@ -834,6 +834,14 @@ test('Shopify refund records describe requested facts without claiming settled p
   await page.getByRole('button', { name: 'Show Refund details', exact: true }).click();
   await page.getByText('Purchased shirt: 1 recorded for refund, USD 45.00', { exact: true }).waitFor();
   assert.equal(await page.getByText(/1 refunded/).count(), 0);
+  // A refund of only an amount has no details to show (#1365).
+  current = {
+    ...current,
+    refunds: current.refunds.map((refund) => ({ ...refund, amountMinor: '500', lines: [] })),
+  };
+  await refreshPurchase(page);
+  await page.getByText('USD 5.00', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Show Refund details', exact: true }).count(), 0);
   current = { ...current, isTest: null };
   await refreshPurchase(page);
   await page.getByText('Test', { exact: true }).waitFor({ state: 'hidden' });

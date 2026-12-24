@@ -1464,6 +1464,7 @@ export interface AdminMessageTable {
   'exports:productionSheet.tryAgain': object;
   'exports:productionSheet.unit': { count: number };
   'exports:productionSheet.unitExact': object;
+  'exports:productionSheet.warnings.amountRefunded': { amount: string };
   'exports:productionSheet.warnings.artworkNeeded': object;
   'exports:productionSheet.warnings.orderCancelled': object;
   'exports:productionSheet.warnings.orderDetailsUnverified': object;

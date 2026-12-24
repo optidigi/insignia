@@ -57,6 +57,7 @@
     "warnings": {
       "orderCancelled": "Zurückgestellt: Bestellung storniert",
       "orderEdited": "Bestellung bearbeitet am {{date}}",
+      "amountRefunded": "{{amount}} erstattet",
       "paymentReview": "Zurückgestellt: Prüfen Sie Zahlungs- und Erstattungsdaten in Shopify",
       "testOrder": "Testbestellung: Dieses Produktionsblatt dient nur zu Testzwecken",
       "testStatusUnknown": "Zurückgestellt: Status der Testbestellung unbekannt",

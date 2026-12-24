@@ -58,6 +58,7 @@
     "warnings": {
       "orderCancelled": "NON PROCEDERE: ordine annullato",
       "orderEdited": "Ordine modificato in data {{date}}",
+      "amountRefunded": "Importo rimborsato: {{amount}}",
       "paymentReview": "NON PROCEDERE: controlla in Shopify i pagamenti e i rimborsi",
       "testOrder": "Ordine di prova: questa scheda serve solo per i test",
       "testStatusUnknown": "NON PROCEDERE: non è noto se l'ordine sia di prova",
