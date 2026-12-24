@@ -886,7 +886,9 @@ export default function MerchantHome({
               model.notice.kind === 'plan-restriction'
                 ? t('home:notice.planRestriction.heading')
                 : model.notice.endsAt
-                  ? t('home:notice.planEnding.headingDate', { date: billingDate(model.notice.endsAt, formatLocale) })
+                  ? t('home:notice.planEnding.headingDate', {
+                      date: billingDate(model.notice.endsAt, formatLocale, model.notice.timeZone),
+                    })
                   : t('home:notice.planEnding.heading')
             }
             tone="warning"

@@ -78,6 +78,7 @@ export async function planStore(page: Page, store: PlanStore) {
       observedAt: '2027-01-02T10:00:00.000Z',
       trialEndsAt: null,
       currentCycle: null,
+      timeZone: store.timeZone ?? 'Europe/Amsterdam',
       scheduledCancellation: false,
       pendingChange: store.plan === 'coming',
       newActionsAllowed: store.plan !== 'none',
@@ -86,7 +87,6 @@ export async function planStore(page: Page, store: PlanStore) {
       includedProducts: {
         published: products.length,
         canChoose: !store.staff,
-        timeZone: store.timeZone ?? 'Europe/Amsterdam',
         current: store.plan === 'current' ? limited : null,
         next: store.plan === 'coming' ? { ...limited, startsAt: store.startsAt ?? '2027-01-14T09:00:00.000Z' } : null,
       },

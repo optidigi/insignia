@@ -237,7 +237,12 @@ function MerchantHomeContainer() {
             ? { kind: 'plan-products', view: value }
             : value.newActionsAllowed === false
               ? { kind: 'plan-restriction', ...(planSelection && { planSelectionUrl: planSelection }) }
-              : ending && { kind: 'plan-ending', ...ending, ...(planPage && { planSelectionUrl: planPage }) },
+              : ending && {
+                  kind: 'plan-ending',
+                  ...ending,
+                  ...(value.timeZone && { timeZone: value.timeZone }),
+                  ...(planPage && { planSelectionUrl: planPage }),
+                },
         );
         if (planSelection && claimPlanSelectionPrompt(() => window.sessionStorage)) window.open(planSelection, '_top');
       } catch {

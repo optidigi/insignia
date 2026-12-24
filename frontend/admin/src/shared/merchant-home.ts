@@ -134,7 +134,7 @@ export type HomeNotice =
   /** The plan leaves out products, or there is none while products are published (#1332). */
   | { kind: 'plan-products'; view: BillingView }
   | { kind: 'plan-restriction'; planSelectionUrl?: string }
-  | { kind: 'plan-ending'; endsAt: string | null; planSelectionUrl?: string };
+  | { kind: 'plan-ending'; endsAt: string | null; timeZone?: string; planSelectionUrl?: string };
 
 export type MerchantHomeModel =
   | { state: 'loading' }

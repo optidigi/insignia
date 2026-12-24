@@ -208,3 +208,21 @@ test('an unfinished save older than 30 minutes does not keep the page from loadi
   assert.equal(f.writes.length, sent);
   assert.equal(await name(f.page).inputValue(), 'Printing');
 });
+
+test('a copy whose answer was lost says so in its dialog, and trying again makes one copy', {
+  timeout: 45_000,
+}, async (t) => {
+  const f = await methods(t, `/admin/methods/${methodId}`);
+  f.lose(true);
+  await click(f.page, 's-button[icon="duplicate"]');
+  const dialog = f.page.locator('s-modal').filter({ hasText: 'Duplicate method' });
+  const duplicate = dialog.getByRole('button', { name: 'Duplicate', exact: true });
+  await duplicate.click();
+  await f.pass(dialog.getByText('Unable to confirm that your changes were saved. Try again.', { exact: true }));
+  assert.equal(await dialog.getByText('Your browser could not save this copy.', { exact: false }).count(), 0);
+  await idle(f.page);
+  f.up();
+  await duplicate.click();
+  await f.page.getByText('Method duplicated.', { exact: true }).waitFor();
+  assert.equal(f.names().length, 2);
+});
