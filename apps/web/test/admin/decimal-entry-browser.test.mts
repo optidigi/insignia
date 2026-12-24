@@ -325,7 +325,7 @@ test('a typed comma point coordinate is read as a decimal percentage', { timeout
   const f = await fixture(t);
   await f.open();
   const length = await startMeasuring(f.page);
-  await f.page.getByText('Enter point coordinates', { exact: true }).click();
+  await f.page.getByRole('region', { name: 'Image measurement' }).getByText('Enter point coordinates').click();
   const x = f.page.getByRole('textbox', { name: 'Point A X', exact: true });
   await typeInto(x, '12,5');
   await length.waitFor();

@@ -402,7 +402,10 @@ test('a CAS conflict preserves local edits and requires explicit reload of the w
   assert.equal(reads, 0, 'Conflict must not silently replace an unsaved edit');
   assert.equal(await storedIntent(f.page), null);
   assert.equal(f.reconciliations.length, 1, 'Known rejection is fenced without replacing the losing local edit');
-  await f.page.getByRole('button', { name: 'Discard changes and reload', exact: true }).click();
+  await Promise.all([
+    f.page.waitForEvent('framenavigated'),
+    f.page.getByRole('button', { name: 'Discard changes and reload', exact: true }).click(),
+  ]);
   await f.page.getByRole('textbox', { name: /^Placement name/ }).waitFor();
   assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'Winning saved name');
   assert.equal(reads, 1);
@@ -438,7 +441,10 @@ test('a draft saved elsewhere is explained as such before the first local save (
     asked++;
     void dialog.accept();
   });
-  await f.page.getByRole('button', { name: 'Discard changes and reload', exact: true }).click();
+  await Promise.all([
+    f.page.waitForEvent('framenavigated'),
+    f.page.getByRole('button', { name: 'Discard changes and reload', exact: true }).click(),
+  ]);
   await f.page.getByRole('textbox', { name: /^Placement name/ }).waitFor();
   assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'Saved in another tab');
   assert.equal(asked, 0);
