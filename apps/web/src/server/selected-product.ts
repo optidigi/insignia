@@ -78,6 +78,26 @@ function designerAnswerLength(
   );
 }
 
+/**
+ * Refuses a setup the Designer couldn't read whole. Only for the product's own save and publish: a method that several
+ * products use must stay possible to change, also when that makes one of them too large.
+ */
+export function requireDesignerCanRead({ selectedSetup, geometry, pricingRules }: MerchantDraft): void {
+  if (!selectedSetup) return;
+  const { views } = geometry as GeometryV1;
+  const mostEntries = Math.max(
+    ...views.flatMap((view) => [
+      view.variantImages.length,
+      ...view.placements.map((placement) => placement.variantOverrides?.length ?? 0),
+    ]),
+  );
+  if (
+    mostEntries > UNCHECKED_ENTRIES &&
+    designerAnswerLength(selectedSetup.product, geometry as GeometryV1, pricingRules) > DESIGNER_ANSWER_MAX
+  )
+    throw invalid('SETUP_CAPACITY_EXCEEDED', 'This configuration is too large for the Designer to read.');
+}
+
 /** Authoring keeps the selected editor's values; commerce uses only this validated, exact projection. */
 export function selectedProductDraft(setupInput: SelectedProductSetup, previous: MerchantDraft): MerchantDraft {
   const setup = SelectedProductSetupSchema.parse(setupInput);
@@ -281,14 +301,6 @@ export function selectedProductDraft(setupInput: SelectedProductSetup, previous:
   }
   // A newly empty setup is a valid draft, but cannot pass selected publication readiness.
   if (geometry.views.length === 0) geometry.views.push({ id: 'unconfigured', variantImages: [], placements: [] });
-  const mostEntries = Math.max(
-    ...geometry.views.flatMap((view) => [
-      view.variantImages.length,
-      ...view.placements.map((placement) => placement.variantOverrides?.length ?? 0),
-    ]),
-  );
-  if (mostEntries > UNCHECKED_ENTRIES && designerAnswerLength(product, geometry, pricingRules) > DESIGNER_ANSWER_MAX)
-    throw invalid('SETUP_CAPACITY_EXCEEDED', 'This configuration is too large for the Designer to read.');
   const draft = MerchantDraftSchema.parse({
     ...previous,
     mode: 'required',

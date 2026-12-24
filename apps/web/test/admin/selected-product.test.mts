@@ -4,7 +4,11 @@ import { MerchantDraftSchema, resolveVariantPhotoView, SelectedProductSetupSchem
 import { type GeometryV1, validateGeometry } from '@insignia/visualizer/geometry';
 import { buyerGeometry } from '../../src/server/merchant-preview/geometry.ts';
 import { publicSelectedSetup } from '../../src/server/merchant-preview/selected-public.ts';
-import { selectedProductDraft, selectedPublicationProblems } from '../../src/server/selected-product.ts';
+import {
+  requireDesignerCanRead,
+  selectedProductDraft,
+  selectedPublicationProblems,
+} from '../../src/server/selected-product.ts';
 import { PUBLICATION_PROBLEM_CODES } from '../../src/shared/config-rejection.ts';
 
 const previous = MerchantDraftSchema.parse({
@@ -537,14 +541,18 @@ test('a setup the storefront could not read whole is refused on save', () => {
       })),
     }).length;
   };
-  for (const value of [shirt(14, 8), shirt(25, 10, 4), shirt(25, 10, 1, 'variant')])
-    assert.ok(answer(value, selectedProductDraft(value, previous)) < 1_048_576);
-  assert.throws(() => selectedProductDraft(shirt(25, 10, 3, 'variant'), previous), {
+  for (const value of [shirt(14, 8), shirt(25, 10, 4), shirt(25, 10, 1, 'variant')]) {
+    const draft = selectedProductDraft(value, previous);
+    assert.doesNotThrow(() => requireDesignerCanRead(draft));
+    assert.ok(answer(value, draft) < 1_048_576);
+  }
+  const large = selectedProductDraft(shirt(25, 10, 3, 'variant'), previous);
+  assert.throws(() => requireDesignerCanRead(large), {
     code: 'SETUP_CAPACITY_EXCEEDED',
     message: /too large for the Designer/,
   });
   // Within the limit of 100 from before, a setup of about the largest size may already work, so it still saves.
-  assert.doesNotThrow(() => selectedProductDraft(shirt(10, 10, 6, 'variant'), previous));
+  assert.doesNotThrow(() => requireDesignerCanRead(selectedProductDraft(shirt(10, 10, 6, 'variant'), previous)));
 });
 
 test('calibration cannot use fabricated source pixel dimensions and geometry limits report their actual qualified bounds', () => {

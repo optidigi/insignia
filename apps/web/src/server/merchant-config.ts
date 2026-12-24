@@ -33,6 +33,7 @@ import {
   selectedMethodPublicationIsCurrent,
 } from './selected-method-reconciliation.ts';
 import {
+  requireDesignerCanRead,
   SelectedEditPermissionError,
   SelectedSetupAuthorityError,
   SelectedSetupValidationError,
@@ -307,6 +308,7 @@ function validatedDraft(
       );
     try {
       draft = selectedProductDraft(draft.selectedSetup, draft);
+      requireDesignerCanRead(draft);
     } catch (error) {
       if (error instanceof SelectedSetupValidationError)
         throw new DraftValidationError('selectedSetup.product', error.message, error.code);
