@@ -43,6 +43,8 @@ const contextAttributes = [
 const shadowStyle =
   '::slotted([slot="trigger"][aria-disabled="true"]){cursor:not-allowed;opacity:.5}::slotted([slot="availability"]){display:block;margin-block-start:.5em}';
 let availabilityReasons = 0;
+/** Longest a click holds a loaded window back, with the button busy, for the shop's answer (#1332). */
+const answerWait = 1000;
 // Attributes that decide whether a sold-out Customise is disabled or explains an unsupported context instead.
 const marketAttributes = ['sold-out', 'repair', 'product-id', 'proxy-base', 'country', 'market-id'];
 // Every chunk the open path needs (modal, buyer, controller, frame host, frame entry and their imports), written
@@ -90,10 +92,10 @@ export class InsigniaBuyer extends HTMLElement {
   private cancelOpening?: () => void;
   private stopBusy?: () => void;
   private readonly triggerClick = () => {
-    if (!this.soldOut()) void this.mount();
+    if (!this.disabled()) void this.mount(!this.hasAttribute('repair'));
   };
   private readonly triggerIntent = () => {
-    if (this.soldOut()) return;
+    if (this.disabled()) return;
     const locale = this.getAttribute('language') || document.documentElement.lang;
     preloadOpenPath(locale);
     void loadDesignerModal(locale).catch(() => {});
@@ -102,6 +104,7 @@ export class InsigniaBuyer extends HTMLElement {
   private preparation?: {
     context: string;
     controller: AbortController;
+    answer: Promise<BuyerConfig>;
     source: Promise<BuyerConfig>;
     expiresAt: number;
     warm?: LiveDesigner;
@@ -132,6 +135,21 @@ export class InsigniaBuyer extends HTMLElement {
     this.preparation?.removeAssets?.();
     this.preparation = undefined;
   }
+  /** Reads the public configuration. The answer also decides whether the button reads "Unavailable" (left-out.ts). */
+  private async ask(signal: AbortSignal): Promise<BuyerConfig> {
+    const { createBuyerApi, noteAnswer } = await import('./buyer');
+    return noteAnswer(
+      this,
+      createBuyerApi({
+        proxyBase: this.getAttribute('proxy-base') ?? '/apps/insignia',
+        productId: this.getAttribute('product-id') ?? '',
+        country: this.getAttribute('country') ?? '',
+        // Cart repair sends the Market too: an unsupported context is then known before anything opens.
+        marketId: this.getAttribute('market-id') ?? undefined,
+        companyLocationId: this.getAttribute('company-location') ?? undefined,
+      }).config(signal),
+    );
+  }
   /** Buyer intent: fetch public presentation and the Designer's immutable assets ahead of a likely click. */
   private prepare() {
     if (!this.isConnected || this.hasAttribute('repair') || this.mounting || this.liveFrame) return;
@@ -152,18 +170,13 @@ export class InsigniaBuyer extends HTMLElement {
     if (!/^[1-9][0-9]{0,19}$/.test(productId)) return;
     const controller = new AbortController();
     InsigniaBuyer.preparationOwner = this;
+    const answer = this.ask(controller.signal);
     const preparation = {
       context,
       controller,
       expiresAt: Date.now() + 60000,
-      source: import('./buyer').then(async ({ createBuyerApi }) => {
-        const source = await createBuyerApi({
-          proxyBase: this.getAttribute('proxy-base') ?? '/apps/insignia',
-          productId,
-          country: this.getAttribute('country') ?? '',
-          marketId: this.getAttribute('market-id') ?? undefined,
-          companyLocationId: this.getAttribute('company-location') ?? undefined,
-        }).config(controller.signal);
+      answer,
+      source: answer.then(async (source) => {
         // Presentation must not outlive a signed preview capability, even inside
         // the short advisory cache. Quotes/acceptance never use this as authority.
         for (const raw of Object.values(source.imageUrls)) {
@@ -225,6 +238,10 @@ export class InsigniaBuyer extends HTMLElement {
    */
   private soldOut() {
     return this.hasAttribute('sold-out') && !this.hasAttribute('repair') && !this.marketRefused;
+  }
+  /** Sold out, or left out of the shop's plan (left-out.ts): the button does nothing. */
+  private disabled() {
+    return this.soldOut() || this.hasAttribute('left-out');
   }
   private marketRefused = false;
   private marketCheck = 0;
@@ -473,14 +490,14 @@ export class InsigniaBuyer extends HTMLElement {
     this.liveFrame = undefined;
     return false;
   }
-  private async mount() {
+  /** `wait`: hold the window back, at most `answerWait`, for an answer that may turn the button off instead. */
+  private async mount(wait = false) {
     if (this.mounting) return;
     const locale = this.getAttribute('language') || document.documentElement.lang;
     preloadOpenPath(locale);
     const generation = this.generation;
     if (this.liveFrame && (await this.reopen(this.liveFrame, generation))) return;
     const productId = this.getAttribute('product-id') ?? '';
-    const proxyBase = this.getAttribute('proxy-base') ?? '/apps/insignia';
     const cartRoot = this.getAttribute('cart-root') ?? '/';
     if (!/^[1-9][0-9]{0,19}$/.test(productId)) {
       this.root.textContent = 'Customization unavailable';
@@ -501,6 +518,13 @@ export class InsigniaBuyer extends HTMLElement {
     }
     this.mounting = true;
     const stopBusy = this.busy();
+    const opening = new AbortController();
+    this.cancelOpening = () => opening.abort();
+    const answer = prepared?.answer ?? this.ask(opening.signal);
+    const refused = answer.then(
+      () => false,
+      (error) => error?.reason === 'NOT_IN_PLAN',
+    );
     let modal: Awaited<ReturnType<typeof loadDesignerModal>>;
     try {
       modal = await loadDesignerModal(locale);
@@ -512,11 +536,13 @@ export class InsigniaBuyer extends HTMLElement {
       this.left(false);
       return;
     }
-    if (generation !== this.generation) {
+    const leftOut =
+      wait && (await Promise.race([refused, new Promise((resolve) => setTimeout(resolve, answerWait, false))]));
+    if (generation !== this.generation || leftOut) {
       stopBusy();
+      if (generation === this.generation) this.mounting = false;
       return;
     }
-    const opening = new AbortController();
     opening.signal.addEventListener('abort', () => prepared?.controller.abort(), { once: true });
     const pending = modal.createDesignerModal({
       locale,
@@ -549,19 +575,8 @@ export class InsigniaBuyer extends HTMLElement {
       pending.destroy();
     };
     try {
-      const { createBuyerApi } = await import('./buyer');
-      const country = this.getAttribute('country') ?? '';
-      const api = createBuyerApi({
-        proxyBase,
-        productId,
-        country,
-        // Cart repair sends the Market too: an unsupported context is then known before anything opens (below).
-        marketId: this.getAttribute('market-id') ?? undefined,
-        companyLocationId: this.getAttribute('company-location') ?? undefined,
-      });
-      const candidate = prepared ? await prepared.source : undefined;
-      const source =
-        candidate && prepared && prepared.expiresAt > Date.now() ? candidate : await api.config(opening.signal);
+      let source = await (prepared?.source ?? answer);
+      if (prepared && prepared.expiresAt <= Date.now()) source = await this.ask(opening.signal);
       if (generation !== this.generation) return;
       {
         let controller = prepared?.warm;
