@@ -417,22 +417,22 @@ for (const [name, over, text, label] of [
       }, html);
     // The cart's order alone doesn't say which rows it is.
     assert.equal((await said()).includes(GONE), false);
-    // A row that names its line does, in any order, and has nothing to edit.
+    // Shopify's key in a row does, in any order, and then there is nothing to edit.
     const marks = items.slice(0, -1).map(({ over }) => (over ? GONE : 'Customized'));
     const linkTexts = items.map(({ title }) => (title === 'New tee' ? 'Edit customization: New tee' : ''));
-    for (const evidence of ['key', 'number', 'link'] as const) {
+    await draw(namedRows(shown, 'key'));
+    await eventually(said, marks);
+    assert.deepEqual(await linkedRows(page), linkTexts);
+    await draw(namedRows([...shown].reverse(), 'key'));
+    await eventually(said, [...marks].reverse());
+    assert.deepEqual(await linkedRows(page), [...linkTexts].reverse());
+    for (const evidence of ['number', 'link', 'none'] as const) {
       await draw(namedRows(shown, evidence));
-      await eventually(said, marks);
-      assert.deepEqual(await linkedRows(page), linkTexts);
-      await draw(namedRows([...shown].reverse(), evidence));
-      await eventually(said, [...marks].reverse());
-      assert.deepEqual(await linkedRows(page), [...linkTexts].reverse());
+      await eventually(async () => {
+        const texts = await said();
+        return [texts.length, texts.includes(GONE)];
+      }, [items.length - 1, false]);
     }
-    await draw(namedRows([...shown].reverse(), 'none'));
-    await eventually(async () => {
-      const texts = await said();
-      return [texts.length, texts.includes(GONE)];
-    }, [items.length - 1, false]);
     // An update that Shopify doesn't answer removes nothing, and the same button tries again.
     cart.refuse(true);
     const remove = notice.getByRole('button', { name: label, exact: true });
@@ -448,35 +448,45 @@ for (const [name, over, text, label] of [
     assert.deepEqual(cart.titles(), ['New tee', 'Mug']);
   });
 
-test('without a line of its own, a row can’t be ordered only when none of its variant can (#1301)', async (t) => {
-  const old: Item[] = [
-    { ...frontTee, title: 'Old tee', variant: 223, over: true },
-    { ...backTee, title: 'Old tee', variant: 223, over: true },
-  ];
-  const items = [backTee, ...old, mug];
+test('while the cart is read again, a row the theme uses for another item says nothing of the old one (#1301)', async (t) => {
+  const old: Item = { ...frontTee, title: 'Old tee', over: true };
+  const items = [old, backTee, mug];
   const cart = await shop(t, { items, phone: true });
   const { page } = cart;
   const GONE = 'Can’t be ordered anymore';
   const said = () => page.locator('.insignia-cart-line-marker').allTextContents();
   await cart.start(cartPage(items));
-  await eventually(said, ['Customized', GONE, GONE]);
-  // Reading the cart again changes nothing in rows that the theme left alone; a new row waits for the answer.
+  const draw = (html: string) =>
+    page.evaluate((html) => {
+      const list = document.querySelector('table');
+      if (list) list.outerHTML = html;
+    }, html);
+  await draw(
+    namedRows(
+      items.map((item, at) => ({ item, at })),
+      'key',
+    ),
+  );
+  await eventually(said, [GONE, 'Customized']);
   const release = cart.hold();
   await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
   await page.evaluate(() => document.body.append(document.createElement('i')));
   await page.waitForTimeout(200);
-  assert.deepEqual(await said(), ['Customized', GONE, GONE]);
-  await cart.draw('#lines', [...old, backTee, mug]);
+  assert.deepEqual(await said(), [GONE, 'Customized'], 'the same row keeps it');
+  // The same elements now show the other item, with our text still beside the title.
+  await page.evaluate(
+    (key) => {
+      const [row, next] = document.querySelectorAll('tr');
+      row?.querySelector('input')?.setAttribute('data-quantity-line-key', key);
+      const title = row?.querySelector('a');
+      if (title) title.textContent = 'Blue tee';
+      next?.remove();
+    },
+    lineKey(backTee, 1),
+  );
   await page.waitForTimeout(200);
   assert.equal((await said()).includes(GONE), false);
   release();
-  await eventually(said, [GONE, GONE, 'Customized']);
-  // One row more than the cart has lines: it may be another item's.
-  await cart.draw('#lines', [backTee, ...old, { ...frontTee, title: 'Old tee', variant: 223 }, mug]);
-  await eventually(async () => {
-    const texts = await said();
-    return [texts.length, texts.includes(GONE)];
-  }, [4, false]);
 });
 
 test('two customizations of one product each open their own, also after the other one was chosen in the Designer', async (t) => {

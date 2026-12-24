@@ -226,7 +226,7 @@
     "leaving_one": "{{formattedCount}} articolo verrà rimosso dal carrello. Non può essere ordinato insieme a questo articolo.",
     "leaving_many": "{{formattedCount}} articoli verranno rimossi dal carrello. Non possono essere ordinati insieme a questo articolo.",
     "leaving_other": "{{formattedCount}} articoli verranno rimossi dal carrello. Non possono essere ordinati insieme a questo articolo.",
-    "leavingNamed": "{{productName}} verrà rimosso dal carrello. Non può essere ordinato insieme a questo articolo."
+    "leavingNamed": "Questo prodotto verrà rimosso dal carrello: {{productName}}. Non può essere ordinato insieme a questo articolo."
   },
   "validation": {
     "checkDesign": "Controlla la personalizzazione",

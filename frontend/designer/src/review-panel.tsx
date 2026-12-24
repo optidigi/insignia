@@ -18,7 +18,6 @@ interface ReviewPanelProps {
   quoteReview?: DesignerQuoteReview;
   /** The items to price each print for; absent when those prices don't add up to the quote. */
   printQuantity?: number;
-  /** The design comes from the cart. */
   onSelectQuoteGroup?: (id: string) => void;
   config: ProductConfig;
   prints: Print[];

@@ -110,7 +110,7 @@ describe('audience-scoped translators', () => {
       'fr',
       '1 article sera retiré de votre panier. Il ne peut pas être commandé avec cet article.',
       '2 articles seront retirés de votre panier. Ils ne peuvent pas être commandés avec cet article.',
-      'Mug sera retiré de votre panier. Ce produit ne peut pas être commandé avec cet article.',
+      'Ce produit sera retiré de votre panier : Mug. Il ne peut pas être commandé avec cet article.',
     ],
     [
       'es',
@@ -122,7 +122,7 @@ describe('audience-scoped translators', () => {
       'it',
       '1 articolo verrà rimosso dal carrello. Non può essere ordinato insieme a questo articolo.',
       '2 articoli verranno rimossi dal carrello. Non possono essere ordinati insieme a questo articolo.',
-      'Mug verrà rimosso dal carrello. Non può essere ordinato insieme a questo articolo.',
+      'Questo prodotto verrà rimosso dal carrello: Mug. Non può essere ordinato insieme a questo articolo.',
     ],
   ])('says which items leave the cart and why in %s', (locale, one, several, named) => {
     const { t } = createCustomerTranslator(locale);

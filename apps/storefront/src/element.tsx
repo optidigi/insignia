@@ -918,7 +918,7 @@ export class InsigniaCartRepair extends HTMLElement {
             edit: this.getAttribute('line-edit-label') ?? 'Edit customization',
           },
           needsReview: customizedLineNeedsReview,
-          isGone: ({ key }) => !!key && this.goneKeys.includes(key),
+          isGone: (key) => this.goneKeys.includes(key),
           isShown,
           prepare: () => {
             const locale = document.documentElement.lang;

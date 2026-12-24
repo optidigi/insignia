@@ -27,8 +27,8 @@ export function createCartRows(input: {
   containers: string;
   labels: { customized: string; review: string; gone: string; edit: string };
   needsReview(line: CartJsLine): boolean;
-  /** Checkout certainly refuses the line, and nothing here can change that. */
-  isGone(line: CartJsLine): boolean;
+  /** Checkout certainly refuses the line with this key, and nothing here can change that. */
+  isGone(key: string): boolean;
   isShown(element: HTMLElement): boolean;
   /** The buyer is about to open the Designer. */
   prepare(): void;
@@ -107,17 +107,39 @@ export function createCartRows(input: {
     return { edit, button };
   }
 
+  /** The parts of the page that hold this title link and no other one: its row, from the inside out. */
+  function* rowParts(title: Element, titles: Element[]) {
+    for (let part = title.parentElement; part && !part.matches(input.containers); part = part.parentElement) {
+      if (titles.some((other) => other !== title && part?.contains(other))) return;
+      yield part;
+    }
+  }
+  /** Shopify's keys of the variant's cart lines in a part of a row. */
+  const keysIn = (html: string, variant: string) =>
+    [...html.matchAll(/\b(\d+)(?::|%3A)([0-9a-f]{32})\b/gi)]
+      .filter(([, id]) => id === variant)
+      .map(([, id, sum]) => `${id}:${sum}`);
+
+  /**
+   * Whether the row names, by Shopify's key, a line that can't be ordered anymore. The key stands for the line's own
+   * content, so this holds whatever happened to the cart since. No other sign is certain enough to say it.
+   */
+  function namesGone(title: Element, variant: string, titles: Element[]) {
+    for (const part of rowParts(title, titles)) {
+      const keys = keysIn(part.outerHTML, variant);
+      if (keys.length) return keys.every(input.isGone);
+    }
+    return false;
+  }
+
   /**
    * The cart line a theme's row names itself, by the line's key (Dawn, Horizon) or its number in the cart (`line=` in a
    * remove link, the quantity field). `null` when that isn't one line of the row's variant, `undefined` when the row
    * names none.
    */
   function namedLine(title: Element, variant: string, titles: Element[], items: CartJsLine[]) {
-    for (let row = title.parentElement; row && !row.matches(input.containers); row = row.parentElement) {
-      const own = row;
-      if (titles.some((other) => other !== title && own.contains(other))) return;
+    for (const own of rowParts(title, titles)) {
       const html = own.outerHTML;
-      const keys = [...html.matchAll(/\b(\d+)(?::|%3A)([0-9a-f]{32})\b/gi)].filter(([, id]) => id === variant);
       const numbers = [
         ...[...html.matchAll(/[?&;]line=(\d+)/g)].map(([, number]) => number),
         ...[...own.querySelectorAll<HTMLElement>('[data-cart-line], [name="updates[]"][data-index]')].map(
@@ -125,7 +147,7 @@ export function createCartRows(input: {
         ),
       ];
       const found = [
-        ...keys.map(([, id, sum]) => items.find(({ key }) => key === `${id}:${sum}`)),
+        ...keysIn(html, variant).map((named) => items.find(({ key }) => key === named)),
         ...numbers.map((number) => items[Number(number) - 1]),
       ];
       if (!found.length) continue;
@@ -146,8 +168,7 @@ export function createCartRows(input: {
    * link needs the same certainty. While the cart is read again a row the theme left alone keeps its link, and a new
    * row keeps the link's space free.
    *
-   * A line that can't be ordered anymore says so instead and has no link, but only when the row names that line or
-   * when all the variant's lines are such: the cart's order alone is not enough for that.
+   * A row of a line that can't be ordered anymore says so instead and has no link (`namesGone`).
    *
    * No signed content is shown, and lines the theme does not link are left unmarked. Returns whether every customized
    * line has a link on the page itself: one in a slide-out cart may be out of sight.
@@ -198,20 +219,11 @@ export function createCartRows(input: {
             matched || (!contradicted && anchors.length <= lines.length && new Set(lines.map(value)).size === 1);
           const labelled = current && same(shownLabel);
           const linked = current && same(carrierOf);
-          // Then any of the variant's rows is one of them, whatever the theme's order.
-          const allGone = !contradicted && anchors.length <= lines.length && lines.every(input.isGone);
           anchors.forEach((anchor, index) => {
             const own = contradicted ? undefined : named.get(anchor);
             const line =
               own ?? (matched ? lines[index] : allCustomized ? (lines.find(input.needsReview) ?? lines[0]) : undefined);
-            // There is nothing to edit. While the cart is read again only a row that the theme left alone keeps it.
-            const gone = current
-              ? own
-                ? input.isGone(own)
-                : allGone
-              : anchor.nextElementSibling?.classList.contains(MARKER) &&
-                anchor.nextElementSibling.textContent === input.labels.gone;
-            if (gone) {
+            if (namesGone(anchor, variant, titles)) {
               texts.set(anchor, input.labels.gone);
               return;
             }
