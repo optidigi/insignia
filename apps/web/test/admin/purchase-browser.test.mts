@@ -468,7 +468,7 @@ test('a refused artwork tells the merchant which limit it broke, and the next fi
       'This image is too large (max 12000 px per side and 40 megapixels). Resize it and try again.',
     ],
     ['TOO_LARGE_TO_PROCESS', 'This image is too large to check. Resize it and try again.'],
-    ['INSPECTION_REJECTED', 'Artwork was rejected by inspection. Choose a supported, static image.'],
+    ['INSPECTION_REJECTED', "We can't use this file. Save it as a PNG and try again."],
   ] as const) {
     storage.rejection = rejection;
     await choose(`${rejection}.svg`);
@@ -1164,6 +1164,289 @@ test('refunded items are marked and left out of what is still to make, on the or
   assert.ok(archive.includes('01-Purchased shirt/P1-Chest + P2-Back.png'));
   assert.ok(archive.includes(' · Pending'));
   assert.ok(!archive.includes('PENDING'));
+});
+
+/** Every page of the sheet's PDF is one picture. */
+const pdfPages = (pdf: Buffer) => pdf.toString('latin1').match(/\/Subtype \/Image/g)?.length;
+/** Orders ready to export, over storage whose links end as in production: logos after five minutes, photos after one. */
+async function openExports(t: TestContext, count: number) {
+  const { page, base } = await fixture(t);
+  await page.clock.install();
+  let skipped = 0;
+  const now = () => Date.now() + skipped;
+  const until = (ms: number) => new Date(now() + ms).toISOString();
+  const asset = '0829a06c-e8c5-40aa-9167-4fb47e443231';
+  const image = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGO4IycHAALyARlzRAvLAAAAAElFTkSuQmCC',
+    'base64',
+  );
+  const orders = Array.from({ length: count }, (_, order): PurchaseView => {
+    const base = view('READY');
+    const line = required(base.lines[0]);
+    const group = required(base.groups[0]);
+    const design = (index: number, productId: string) => ({
+      ...group,
+      index,
+      productId,
+      payloadExpiresAt: until(14 * 86400000),
+      placements: group.placements.map((placement) => ({
+        ...placement,
+        currentAssetId: asset,
+        currentExpiresAt: until(7 * 86400000),
+      })),
+      geometry: readGeometry({
+        version: 'm5-geometry-v1',
+        views: [
+          {
+            id: 'front',
+            image: { revisionId: `photo-${productId}`, width: 100, height: 100 },
+            variantImages: [],
+            placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.5, height: 0.5 } }],
+          },
+        ],
+        steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5 }],
+      }),
+    });
+    return {
+      ...base,
+      purchaseId: order ? `${id.slice(0, -2)}${String(order).padStart(2, '0')}` : id,
+      orderId: `gid://shopify/Order/${1001 + order}`,
+      orderName: `#${1001 + order}`,
+      lines: [line, { ...line, orderLineId: 'line2', productId: '222', title: 'Plain mug' }],
+      groups: [design(0, '111'), design(1, '222')],
+    };
+  });
+  const storage = {
+    logoReads: 0,
+    /** Runs before each logo link is given out. */
+    beforeLogo: async () => {},
+    denied: false,
+  };
+  const advance = async (ms: number) => {
+    skipped += ms;
+    await page.clock.fastForward(ms);
+  };
+  /** Moves the time of day during a request, without firing the timer that limits that request. */
+  const delay = async (ms: number) => {
+    skipped += ms;
+    await page.clock.setSystemTime(now());
+  };
+  await page.route(`${base}/api/admin/billing`, (r) => r.fulfill({ json: { productionTools: true, logoLater: true } }));
+  await page.route(`${base}/api/purchases/v1?**`, (r) =>
+    r.fulfill({ json: { version: 'm8-purchase-list-v1', items: orders, nextCursor: null } }),
+  );
+  for (const order of orders) {
+    const path = `**/api/purchases/v1/${order.purchaseId}`;
+    await page.route(path, (r) => {
+      if (storage.denied) return r.fulfill({ status: 403, json: { error: 'DENIED' } });
+      // Every read signs new photo links.
+      const photos = (productId: string) => ({
+        [`photo-${productId}`]: `https://private.example/photo-${productId}.png?end=${now() + 60000}`,
+      });
+      return r.fulfill({
+        json: { ...order, groups: order.groups.map((group) => ({ ...group, imageUrls: photos(group.productId) })) },
+      });
+    });
+    await page.route(`${path}/artwork/*/preview`, async (r) => {
+      storage.logoReads++;
+      await storage.beforeLogo();
+      const end = now() + 300000;
+      // Each link has its own signature.
+      const url = `https://private.example/logo.png?end=${end}&read=${storage.logoReads}`;
+      return r.fulfill({ json: { url, expiresAt: new Date(end).toISOString(), aspectRatio: 1 } });
+    });
+    await page.route(`${path}/artwork/*/download?metadata=1`, (r) =>
+      r.fulfill({
+        json: {
+          url: `https://private.example/logo.png?end=${now() + 300000}`,
+          expiresAt: until(300000),
+          sha256: createHash('sha256').update(image).digest('hex'),
+          byteLength: image.byteLength,
+          contentType: 'image/png',
+        },
+      }),
+    );
+  }
+  await page.route('https://private.example/**', (r) =>
+    now() < Number(new URL(r.request().url()).searchParams.get('end'))
+      ? r.fulfill({ contentType: 'image/png', body: image, headers: { 'Access-Control-Allow-Origin': '*' } })
+      : r.fulfill({ status: 403, headers: { 'Access-Control-Allow-Origin': '*' } }),
+  );
+  await page.addInitScript(() => {
+    const pages = new Set<string>();
+    Object.assign(window, { pages });
+    const create = URL.createObjectURL.bind(URL);
+    const revoke = URL.revokeObjectURL.bind(URL);
+    URL.createObjectURL = (source) => {
+      const url = create(source);
+      if (source instanceof Blob && source.type === 'image/png') pages.add(url);
+      return url;
+    };
+    URL.revokeObjectURL = (url) => {
+      pages.delete(url);
+      revoke(url);
+    };
+  });
+  return {
+    page,
+    base,
+    orders,
+    storage,
+    advance,
+    delay,
+    /** Opens an order page's export window, as Shopify's title bar would. */
+    open: (action: string) =>
+      exportActions(page)
+        .filter({ hasText: action })
+        .evaluate((button: HTMLElementTagNameMap['s-button']) =>
+          (document.getElementById(button.commandFor) as HTMLElementTagNameMap['s-modal']).showOverlay(),
+        ),
+    pdf: page.getByRole('button', { name: 'Download PDF', exact: true }),
+    /** Page pictures the browser still holds. */
+    held: () => page.evaluate(() => (window as unknown as { pages: Set<string> }).pages.size),
+    download: async (name: string) => {
+      const downloaded = page.waitForEvent('download', { timeout: 30000 });
+      await page.getByRole('button', { name, exact: true }).click();
+      return readFile(await (await downloaded).path());
+    },
+  };
+}
+
+test('a finished production sheet stays until the window closes, past the end of the logo links', {
+  timeout: 40000,
+}, async (t) => {
+  const { page, base, orders, storage, advance, open, pdf, held, download } = await openExports(t, 1);
+  await page.goto(`${base}/admin/orders/${id}`);
+  const close = async () => {
+    await page.keyboard.press('Escape');
+    await pdf.waitFor({ state: 'hidden' });
+  };
+  await open('Production sheet');
+  await pdf.waitFor();
+  const reads = storage.logoReads;
+  assert.equal(await held(), 2, 'one page for each design');
+  await advance(30 * 60000);
+  assert.equal(pdfPages(await download('Download PDF')), 2);
+  assert.equal(storage.logoReads, reads, 'no logo is read again');
+  await close();
+  assert.equal(await held(), 0);
+
+  // Opened again, the sheet is made afresh; a logo replaced meanwhile refuses the download.
+  await open('Production sheet');
+  await pdf.waitFor();
+  assert.ok(storage.logoReads > reads);
+  const placement = required(required(orders[0]?.groups[0]).placements[0]);
+  const asset = placement.currentAssetId;
+  placement.currentAssetId = '1829a06c-e8c5-40aa-9167-4fb47e443231';
+  await pdf.click();
+  await page.getByText('The order changed.', { exact: false }).filter({ visible: true }).waitFor();
+  assert.equal(await held(), 0);
+  placement.currentAssetId = asset;
+
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
+  await pdf.waitFor();
+  // The real deletion date of a logo still clears the sheet.
+  await advance(8 * 86400000);
+  await page.getByText('Artwork access expired. Retry to prepare a fresh sheet.', { exact: true }).waitFor();
+  assert.equal(await held(), 0);
+});
+
+test('a finished artwork ZIP stays past the end of its file links', { timeout: 20000 }, async (t) => {
+  const { page, base, advance, open, download } = await openExports(t, 1);
+  await page.goto(`${base}/admin/orders/${id}`);
+  await open('Download artwork');
+  await page.getByRole('button', { name: 'Download ZIP', exact: true }).waitFor();
+  await advance(30 * 60000);
+  assert.ok((await download('Download ZIP')).toString('utf8').includes('.png'));
+});
+
+test('losing access before the download clears the finished production sheet', { timeout: 20000 }, async (t) => {
+  const { page, base, storage, open, pdf, held } = await openExports(t, 1);
+  await page.goto(`${base}/admin/orders/${id}`);
+  await open('Production sheet');
+  await pdf.waitFor();
+  storage.denied = true;
+  await pdf.click();
+  await pdf.waitFor({ state: 'hidden' });
+  assert.equal(await held(), 0);
+});
+
+for (const [kind, action, expired] of [
+  ['batch of production sheets', 'Production sheets', 'Artwork access expired. Prepare the sheets again.'],
+  ['artwork ZIP', 'Download artwork', 'Artwork access expired. Prepare the files again.'],
+] as const) {
+  const prepare = async (page: Page, base: string) => {
+    await page.goto(`${base}/admin/orders`);
+    await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().check();
+    await page.getByRole('button', { name: action, exact: true }).press('Enter');
+    const ready = page.getByRole('button', { name: /^Download (PDF|ZIP)$/ });
+    await ready.waitFor();
+    return ready;
+  };
+  for (const first of ['design', 'logo'] as const)
+    test(`the deletion date of a ${first} clears a finished ${kind}`, { timeout: 40000 }, async (t) => {
+      const { page, base, orders, advance, held } = await openExports(t, 2);
+      const group = required(orders[1]?.groups[0]);
+      const soon = new Date(Date.now() + 2 * 86400000).toISOString();
+      if (first === 'design') group.payloadExpiresAt = soon;
+      else required(group.placements[0]).currentExpiresAt = soon;
+      const ready = await prepare(page, base);
+      await advance(86400000);
+      assert.ok(await ready.isVisible(), 'kept until that date');
+      await advance(86400000);
+      await page.getByText(expired, { exact: true }).waitFor();
+      assert.equal(await ready.isVisible(), false);
+      assert.equal(await held(), 0);
+    });
+
+  test(`losing access before the download clears a finished ${kind}`, { timeout: 40000 }, async (t) => {
+    const { page, base, storage, held } = await openExports(t, 2);
+    const ready = await prepare(page, base);
+    let downloads = 0;
+    page.on('download', () => downloads++);
+    storage.denied = true;
+    await ready.click();
+    await ready.waitFor({ state: 'hidden' });
+    assert.equal(await held(), 0);
+    assert.equal(downloads, 0);
+  });
+}
+
+test('slow logos leave the garment photos of later designs on the production sheet', { timeout: 20000 }, async (t) => {
+  const { page, base, storage, delay, open, pdf } = await openExports(t, 1);
+  storage.beforeLogo = () => delay(61000);
+  await page.goto(`${base}/admin/orders/${id}`);
+  await open('Production sheet');
+  await pdf.waitFor();
+});
+
+test('sheets for 20 orders finish after a slow preparation and stay for 30 minutes; a changed order is named', {
+  timeout: 60000,
+}, async (t) => {
+  const { page, base, orders, storage, advance, delay, pdf, held, download } = await openExports(t, 20);
+  for (const order of orders) {
+    order.lines.pop();
+    order.groups.pop();
+  }
+  // Six minutes go by while the tenth order is prepared: the first logo links have ended by then.
+  storage.beforeLogo = async () => {
+    if (storage.logoReads === 10) await delay(6 * 60000);
+  };
+  await page.goto(`${base}/admin/orders`);
+  await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().check();
+  await page.getByRole('button', { name: 'Production sheets', exact: true }).press('Enter');
+  await pdf.waitFor({ timeout: 30000 });
+  assert.equal(await held(), 20);
+  const reads = storage.logoReads;
+  await advance(30 * 60000);
+  assert.equal(pdfPages(await download('Download PDF')), 20);
+  assert.equal(storage.logoReads, reads, 'no logo is read again');
+  await pdf.waitFor();
+
+  required(orders[4]).artworkVersion++;
+  await pdf.click();
+  await page.getByText('#1005 changed', { exact: false }).filter({ visible: true }).waitFor();
+  assert.equal(await held(), 0);
 });
 
 test('a fully refunded design without artwork asks for none, and a folded product counts what is left', {
@@ -2258,4 +2541,33 @@ test('the products list disables Copy setup with an Insignia Pro hint only when 
   assert.equal(await copy.getAttribute('aria-label'), 'Copy setup to products');
   assert.equal(await link.count(), 0);
   assert.equal(await mobile.filter({ hasText: '(Insignia Pro)' }).count(), 0);
+});
+
+test('an order offers staff only what their rights allow: view it, add artwork, or the owner’s own actions too', {
+  timeout: 40000,
+}, async (t) => {
+  const { page, base } = await fixture(t);
+  const rights = {
+    viewer: { canUploadArtwork: false, canShareCustomerArtwork: false },
+    staff: { canUploadArtwork: true, canShareCustomerArtwork: true, ownerActionsUnavailable: true as const },
+    owner: { canUploadArtwork: true, canShareCustomerArtwork: true },
+  };
+  let person: keyof typeof rights = 'viewer';
+  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: { ...view(), ...rights[person] } }));
+  const offered = async () => {
+    await page.goto(`${base}/admin/orders/${id}`);
+    await page.getByRole('region', { name: 'Artwork Chest', exact: true }).waitFor();
+    return {
+      upload: await page.getByRole('button', { name: 'Attach artwork', exact: true }).count(),
+      link: await page.getByRole('button', { name: 'Copy customer upload link', exact: true }).count(),
+      check: await orderMenuItem(page, 'Check order updates in Shopify').evaluate(
+        (button: HTMLElementTagNameMap['s-button']) => !button.disabled,
+      ),
+    };
+  };
+  assert.deepEqual(await offered(), { upload: 0, link: 0, check: false });
+  person = 'staff';
+  assert.deepEqual(await offered(), { upload: 1, link: 1, check: false });
+  person = 'owner';
+  assert.deepEqual(await offered(), { upload: 1, link: 1, check: true });
 });

@@ -6,7 +6,7 @@ import {
 } from '@insignia/contracts';
 import { type DurableCore, type DurableTransaction, sha256CanonicalJson } from '@insignia/database';
 import { validateCustomerWordingOverlay } from '@insignia/ui-localization/customer';
-import { canReadPurchaseRecords } from '../purchase/access.ts';
+import { canReadPrivacyRecords } from '../purchase/access.ts';
 import type { AdminActor } from './contracts.js';
 
 export class PreferencesAuthorizationError extends Error {}
@@ -47,7 +47,7 @@ export function createMerchantPreferences(core: DurableCore): MerchantPreference
         return {
           ...(await core.preferences.read(tx, actor.tenantShopId, actor.shop, sha256CanonicalJson(scope))),
           canEdit: actor.canEdit,
-          canReadPrivacy: canReadPurchaseRecords(actor),
+          canReadPrivacy: canReadPrivacyRecords(actor),
         };
       }),
     async save(actor, input, key) {
@@ -98,7 +98,7 @@ export function createMerchantPreferences(core: DurableCore): MerchantPreference
         return sectionVersion(current, result.section) === result.version
           ? {
               kind: 'saved',
-              preferences: { ...current, canEdit: actor.canEdit, canReadPrivacy: canReadPurchaseRecords(actor) },
+              preferences: { ...current, canEdit: actor.canEdit, canReadPrivacy: canReadPrivacyRecords(actor) },
             }
           : conflict();
       });

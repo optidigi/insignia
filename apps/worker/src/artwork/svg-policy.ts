@@ -128,6 +128,14 @@ const SVG_LIMITS = {
   rasterEdge: MAX_EDGE,
 } as const;
 
+/**
+ * All a DOCTYPE may say, as the text between `<!DOCTYPE` and `>`: `svg`, alone or with one of W3C's public SVG names and
+ * its address on www.w3.org. An internal part `[ … ]`, where a file can declare entities, never matches. Nothing opens
+ * the address.
+ */
+const DOCTYPE =
+  /^[ \t\r\n]+svg(?:[ \t\r\n]+PUBLIC[ \t\r\n]+(["'])-\/\/W3C\/\/DTD SVG [\w. ]{1,40}\/\/EN\1[ \t\r\n]+(["'])https?:\/\/www\.w3\.org(?:\/\w[\w.-]{0,60}){1,8}\.dtd\2)?[ \t\r\n]*$/;
+
 const reject = (reason: string): never => {
   throw new Error(reason);
 };
@@ -207,7 +215,7 @@ interface SvgNode {
  */
 export function assertSafeSvg(bytes: Uint8Array): void {
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  // Only predefined XML entities and character references parse: there is no DTD to declare others.
+  // Only predefined XML entities and character references parse: no accepted DOCTYPE declares others.
   const parser = new SaxesParser({ xmlns: true });
   const nodes: SvgNode[] = [];
   const stack: number[] = [];
@@ -224,7 +232,9 @@ export function assertSafeSvg(bytes: Uint8Array): void {
     if (references > SVG_LIMITS.references) reject('SVG reference limit');
     node.refs.push(...refs);
   };
-  parser.on('doctype', () => reject('SVG DTD forbidden'));
+  parser.on('doctype', (doctype) => {
+    if (!DOCTYPE.test(doctype)) reject('SVG DOCTYPE unsupported');
+  });
   parser.on('processinginstruction', () => reject('SVG processing instruction forbidden'));
   parser.on('error', (error) => {
     throw error;

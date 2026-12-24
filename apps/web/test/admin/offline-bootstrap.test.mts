@@ -15,6 +15,8 @@ import { uninstallSubscriptionFixture } from '../support/uninstall-subscription.
 const key = 'synthetic-offline-app',
   secret = 'synthetic-offline-secret';
 const scopes = ['write_products', 'read_orders'];
+const orderId = 'gid://shopify/Order/1001';
+const orderLineId = 'gid://shopify/LineItem/2';
 function staffToken(shop: string) {
   const time = Math.floor(Date.now() / 1000);
   const unsigned = [
@@ -39,6 +41,7 @@ for (const mode of [
   'lost-response',
   'non-owner',
   'no-read',
+  'no-orders',
   'recovery',
   'wrong-installation',
   'wider-scopes',
@@ -101,12 +104,21 @@ for (const mode of [
             scope: scopes.join(','),
             expires_in: 3600,
             // #800: any verified staff member who can read the app bootstraps; a staff member without read access does not.
-            associated_user_scope: mode === 'no-read' ? 'read_orders' : scopes.join(','),
-            associated_user: { id: 23, account_owner: !['non-owner', 'no-read'].includes(mode) },
+            associated_user_scope:
+              mode === 'no-read' ? 'read_orders' : mode === 'no-orders' ? 'write_products' : scopes.join(','),
+            associated_user: { id: 23, account_owner: !['non-owner', 'no-read', 'no-orders'].includes(mode) },
           });
         }
         assert.equal(new URL(typeof url === 'string' || url instanceof URL ? url : url.url).host, shop);
         const { query, variables } = JSON.parse(String(init?.body));
+        if (query.includes('InsigniaOrderPresentations'))
+          return Response.json({ data: { nodes: [{ id: orderId, name: '#1001' }] } });
+        if (query.includes('InsigniaOrderPresentation')) {
+          const nodes = [{ id: orderLineId, title: 'Shirt', variantTitle: 'Blue' }];
+          return Response.json({
+            data: { order: { id: orderId, name: '#1001', lineItems: { nodes, pageInfo: { hasNextPage: false } } } },
+          });
+        }
         const enrolled = lifecycle(query, variables);
         if (enrolled) return enrolled;
         if (new Headers(init?.headers).get('X-Shopify-Access-Token') === 'synthetic-offline-access') offlineReads++;
@@ -153,6 +165,16 @@ for (const mode of [
         assert.equal(actor.tenantShopId, tenant);
         assert.equal(actor.canRead, false);
         assert.equal(offline, 0);
+        // #1287: order access alone opens orders, with their names and the shop's time zone.
+        assert.equal(actor.canReadOrders, true);
+        assert.equal(actor.canUploadArtwork, false);
+        await services.assertPurchaseAccess(actor);
+        assert.equal(await services.shopTimeZone(actor), 'UTC');
+        assert.deepEqual(await services.orderNames(actor, [orderId]), { [orderId]: '#1001' });
+        assert.deepEqual(await services.orderPresentation(actor, { orderId, lines: [{ orderLineId }] }), {
+          orderName: '#1001',
+          lines: [{ orderLineId, title: 'Shirt', variantTitle: 'Blue' }],
+        });
         assert.equal(await core.credentials.metadata({ shopId: tenant, installationGeneration: '1' }), undefined);
       } else if (mode === 'recovery') {
         const actor = await services.authenticate(request());
@@ -172,10 +194,11 @@ for (const mode of [
         assert.equal(actor.tenantShopId, tenant);
         assert.equal(actor.canRead, true);
         if (mode === 'non-owner') {
-          // Owner-only purchase and artwork permissions are unchanged by the shared bootstrap.
-          assert.equal(actor.canReadOrders, false);
-          assert.equal(actor.canReadArtwork, false);
+          assert.equal(actor.isAccountOwner, false);
+          assert.equal(actor.canUploadArtwork, true);
+          await services.assertPurchaseAccess(actor);
         }
+        if (mode === 'no-orders') await assert.rejects(services.assertPurchaseAccess(actor));
         {
           const source = createAdminReadCredentialSource({
             tenants: core.tenants,

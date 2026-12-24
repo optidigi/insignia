@@ -87,7 +87,7 @@ test('the Free product choice requires a fresh owner session and an explicit pre
   let owner = false;
   let calls = 0;
   const services = adminServices({
-    authenticate: async () => ({ ...actor, canEdit: true, canReadOrders: owner }),
+    authenticate: async () => ({ ...actor, canEdit: true, canReadOrders: true, isAccountOwner: owner }),
     catalog: {
       get: async () => ({ id: productId, title: 'Fixture', status: 'ACTIVE', imageUrl: null, variants: [] }),
     },

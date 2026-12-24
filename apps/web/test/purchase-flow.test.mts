@@ -149,6 +149,7 @@ async function purchase(t: TestContext, options: { deferred?: boolean } = {}) {
     expiresAtMs: Date.now() + 60000,
     canRead: true,
     canEdit: true,
+    isAccountOwner: true,
     canReadArtwork: true,
     canUploadArtwork: true,
     canReadOrders: true,

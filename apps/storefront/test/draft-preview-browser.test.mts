@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { type AddressInfo, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -178,11 +179,25 @@ test('a draft opens in the Designer on the product page, can be tried but not or
   );
   assert.doesNotMatch(await designer(tab).locator('body').innerText(), /7[.,]31|€|\$|add to cart/i);
 
+  // Drawing the file never opens the address in its DOCTYPE (#1304): not through the page, nor past it to a real server.
+  let opened = 0;
+  const dtd = createServer((socket) => {
+    opened++;
+    socket.destroy();
+  });
+  await new Promise<void>((resolve) => dtd.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise<void>((resolve) => dtd.close(() => resolve())));
+  const address = `http://127.0.0.1:${(dtd.address() as AddressInfo).port}/svg11.dtd`;
+  const logo = await readFile(new URL('../../../frontend/designer/public/trail-logo.svg', import.meta.url), 'utf8');
   await designer(tab).getByRole('button', { name: 'Add artwork', exact: true }).first().click();
   await designer(tab).getByRole('button', { name: 'Choose artwork', exact: true }).click();
   await designer(tab)
     .locator('input[type=file]')
-    .setInputFiles(new URL('../../../frontend/designer/public/trail-logo.svg', import.meta.url).pathname);
+    .setInputFiles({
+      name: 'logo.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from(`<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "${address}">${logo}`),
+    });
   await designer(tab).locator(`img[src^="blob:${storeDomain}/"]`).nth(1).waitFor();
   assert.doesNotMatch(await designer(tab).locator('body').innerText(), /\d\s?(cm|mm)\b/, 'no size it does not know');
   assert.deepEqual(
@@ -190,6 +205,7 @@ test('a draft opens in the Designer on the product page, can be tried but not or
     [],
     'nothing is uploaded and the cart is never touched',
   );
+  assert.deepEqual([opened, requests.filter((request) => request.includes('.dtd'))], [0, []]);
 
   await designer(tab).getByRole('button', { name: 'Close preview' }).click();
   await tab.locator('dialog').waitFor({ state: 'detached' });

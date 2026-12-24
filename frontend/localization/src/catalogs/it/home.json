@@ -38,7 +38,7 @@
   },
   "permissions": {
     "products": "Il tuo account non ha accesso alla configurazione dei prodotti.",
-    "orders": "Per visualizzare gli ordini e la grafica servono l'account del proprietario del negozio e l'accesso agli ordini.",
+    "orders": "Per visualizzare gli ordini e la grafica serve l'accesso agli ordini in Shopify.",
     "review": "Controlla le autorizzazioni dell'app"
   },
   "welcome": {

@@ -90,7 +90,7 @@
     "uploadFailed": "Der Upload ist fehlgeschlagen. Versuchen Sie es erneut oder wählen Sie eine andere Datei.",
     "processingFailed": "Die Datei konnte nicht geprüft werden. Versuchen Sie es erneut.",
     "processingTimeout": "Die Prüfung dauert länger als erwartet. Versuchen Sie es erneut.",
-    "inspectionRejected": "Dieses Bild wurde abgelehnt. Wählen Sie ein unterstütztes statisches Bild.",
+    "inspectionRejected": "Wir können diese Datei nicht verwenden. Speichern Sie sie als PNG und versuchen Sie es erneut.",
     "dimensionsTooLarge": "Dieses Bild ist zu groß (maximal {{maxEdgePx}} px pro Seite und {{maxMegapixels}} Megapixel). Verkleinern Sie das Bild und versuchen Sie es erneut.",
     "tooLargeToProcess": "Dieses Bild ist zu groß für die Prüfung. Verkleinern Sie das Bild und versuchen Sie es erneut.",
     "artworkExpired": "Diese Datei ist abgelaufen. Laden Sie sie erneut hoch.",

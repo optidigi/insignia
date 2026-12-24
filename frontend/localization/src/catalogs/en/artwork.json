@@ -7,7 +7,7 @@
     "previewRenewed": "Artwork preview renewed.",
     "downloadPrepared": "Private download prepared. Use Download verified original.",
     "expired": "Artwork expired. Upload it again.",
-    "inspectionRejected": "Artwork was rejected by inspection. Choose a supported, static image.",
+    "inspectionRejected": "We can't use this file. Save it as a PNG and try again.",
     "processingTimeout": "Your artwork is still processing. Try checking it again.",
     "uploadFailed": "Artwork upload could not be completed. Try again.",
     "resumeFailed": "Uploaded artwork is unavailable. Retry later.",

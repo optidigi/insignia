@@ -123,7 +123,7 @@ export function createMerchantEntitlement({
     productId,
     expectedProductId,
   ) => {
-    if (!actor.canReadOrders || !actor.canEdit || !billing) return 'denied';
+    if (!actor.isAccountOwner || !actor.canEdit || !billing) return 'denied';
     const view = await billing(actor);
     if (!view.newActionsAllowed || (view.plan?.name !== 'Insignia Free' && view.pendingPlan?.name !== 'Insignia Free'))
       return 'denied';

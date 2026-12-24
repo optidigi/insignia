@@ -220,12 +220,8 @@ export async function prepareArtworkArchive(
                 { signal },
               ),
             );
-            const deadline = Math.min(
-              Date.parse(access.expiresAt),
-              Date.parse(group.payloadExpiresAt),
-              Date.parse(placement.currentExpiresAt ?? ''),
-            );
-            requireLive(deadline, signal);
+            // The link's end matters only until the file is here.
+            requireLive(Math.min(Date.parse(access.expiresAt), placementDeadline), signal);
             if (bytes + access.byteLength > maxBytes)
               throw new ArtworkArchiveError(
                 'archiveSizeLimit',
@@ -234,7 +230,7 @@ export async function prepareArtworkArchive(
             const original = await whileMoving(signal, (moving, moved) =>
               readOriginal(access.url, access.byteLength, moving, moved),
             );
-            requireLive(deadline, signal);
+            requireLive(placementDeadline, signal);
             const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', original)), (byte) =>
               byte.toString(16).padStart(2, '0'),
             ).join('');
@@ -250,7 +246,7 @@ export async function prepareArtworkArchive(
             used.set(key, path);
             entry.file = path;
             bytes += original.byteLength;
-            expiresAt = Math.min(expiresAt, deadline);
+            expiresAt = Math.min(expiresAt, placementDeadline);
           } catch (error) {
             signal.throwIfAborted();
             const status = error instanceof Error && 'status' in error ? Number(error.status) : undefined;

@@ -90,7 +90,7 @@
     "uploadFailed": "Upload failed. Try again or choose another file.",
     "processingFailed": "Artwork could not be checked. Try again.",
     "processingTimeout": "Checking artwork is taking longer than expected. Try again.",
-    "inspectionRejected": "This image was rejected. Choose a supported static image.",
+    "inspectionRejected": "We can't use this file. Save it as a PNG and try again.",
     "dimensionsTooLarge": "This image is too large (max {{maxEdgePx}} px per side and {{maxMegapixels}} megapixels). Resize it and try again.",
     "tooLargeToProcess": "This image is too large to check. Resize it and try again.",
     "artworkExpired": "This artwork has expired. Upload it again.",
