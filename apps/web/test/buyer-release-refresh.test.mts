@@ -184,16 +184,27 @@ test('Partner subscription reads are reused per shop for 60 s, single-flight, an
     reads = 0,
     fail = false;
   const cache = createSubscriptionCache(
-    async (target: { appId: string; shopId: string }) => {
+    async (target) => {
       reads++;
       await new Promise((resolve) => setImmediate(resolve));
       if (fail) throw new Error('Synthetic Partner outage');
-      return { shopId: target.shopId, observedAt: new Date(now).toISOString() };
+      return {
+        shopId: target.shopId,
+        active: false,
+        trialEndsAt: null,
+        currentBillingCycle: null,
+        observedAt: new Date(now).toISOString(),
+      };
     },
     65_000,
     () => now,
   );
-  const target = { appId: 'gid://shopify/App/7', shopId: 'gid://shopify/Shop/9' };
+  const target = {
+    appId: 'gid://shopify/App/7',
+    shopId: 'gid://shopify/Shop/9',
+    tenantShopId: 'tenant',
+    installationGeneration: '1',
+  };
   const [first, second] = await Promise.all([cache(target), cache(target)]);
   assert.equal(reads, 1, 'concurrent reads share one Partner call');
   assert.equal(second, first);

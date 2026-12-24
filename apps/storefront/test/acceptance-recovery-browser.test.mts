@@ -309,7 +309,6 @@ for (const mode of [
       return;
     }
     await frame.getByRole('button', { name: 'Add artwork', exact: true }).click();
-    await frame.locator('.artwork-choice').click();
     await frame.locator('.later-button').click();
     if (mode.startsWith('republished-')) {
       // The artwork is autosaved, then the product is republished: the quantity is only in the open Designer.

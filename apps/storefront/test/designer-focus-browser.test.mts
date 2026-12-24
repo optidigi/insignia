@@ -190,6 +190,21 @@ for (const engine of [chromium, firefox]) {
       assert.equal(`${state.tag}:${state.name}`, last);
     });
 
+  test(`${engine.name()}: Tab and Shift+Tab from the title of the artwork window stay in that window (#1298)`, async (t) => {
+    const page = await openProductPage(t, engine, {});
+    await openWithKeyboard(page);
+    const frame = page.frameLocator('dialog > iframe');
+    const focused = (name: string) =>
+      frame.getByRole('button', { name, exact: true }).and(frame.locator(':focus')).waitFor({ timeout: 2000 });
+    await frame.locator('#add-first-artwork').press('Enter');
+    await frame.locator('#dialog-title:focus').waitFor();
+    await page.keyboard.press('Shift+Tab');
+    await focused('browse files');
+    await frame.locator('#dialog-title').focus();
+    await page.keyboard.press('Tab');
+    await focused('Close dialog');
+  });
+
   test(`${engine.name()}: dialogs inside the Designer keep their own focus and trap Tab`, async (t) => {
     // The resume prompt (§8.2): Continue has focus, and the opening focus does not take it over.
     const resume = await openProductPage(t, engine, { resume: true });

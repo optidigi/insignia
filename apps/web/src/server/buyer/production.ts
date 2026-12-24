@@ -46,6 +46,7 @@ import { createMarketAvailability, type MarketRequestBudget } from './market-ava
 import { createBuyerServices } from './service.ts';
 import { createShortMemo } from './short-memo.ts';
 import { assertOutsideSigningFence, fenceGuarded, fenceGuardedFetch, runSigningFence } from './signing-fence.ts';
+import { LAST_GOOD_ANSWER_MS, type SubscriptionTarget } from './subscription-cache.ts';
 import { createVisitorKey } from './visitor-address.ts';
 
 type Scope = { shopId: string; installationGeneration: string };
@@ -66,7 +67,7 @@ export type ProductionBuyerInputs = {
   signer: SignerClient;
   entitlementPolicy: EntitlementPolicyConfig;
   credentials: AdminCredentialSource;
-  readSubscription(target: { appId: string; shopId: string }): Promise<ActiveSubscriptionSnapshot>;
+  readSubscription(target: SubscriptionTarget): Promise<ActiveSubscriptionSnapshot>;
   /** Background release-evidence refresh while buyers are active; never request-path authority. */
   releaseRefresh?(scope: Scope, activeUntil: Date): void;
   artifactPorts: FunctionArtifactReadinessPorts;
@@ -495,9 +496,13 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
           tenantShopId: scope.shopId,
           installationGeneration: scope.installationGeneration,
         };
-        const raw = await input.readSubscription({ appId: identity.appId, shopId: identity.shopId });
+        const raw = await input.readSubscription(identity);
         const bound = await bindProviderSubscription(raw, identity, input.core.tenants);
-        const access = projectEntitlement(bound, input.entitlementPolicy, { ...identity, now: clock() });
+        const access = projectEntitlement(bound, input.entitlementPolicy, {
+          ...identity,
+          now: clock(),
+          maxAgeMs: LAST_GOOD_ANSWER_MS,
+        });
         const selected = access.features.includes('m5.one-product')
           ? await input.core.preferences.readFreeProduct(scope.shopId, scope.installationGeneration)
           : scope.productId;

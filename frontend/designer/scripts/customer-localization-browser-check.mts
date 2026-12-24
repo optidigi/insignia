@@ -1059,6 +1059,7 @@ test('single-method details wrap naturally and empty artwork uses an actionable 
       assert.equal(await page.locator('.fixed-method-detail').evaluate((el) => el.scrollWidth <= el.clientWidth), true);
       await page.getByRole('button', { name: 'Remove artwork', exact: true }).click();
       await page.getByRole('button', { name: 'Add artwork', exact: true }).click();
+      await page.keyboard.press('Escape');
       const target = page.getByRole('button', { name: 'Add artwork for Front print', exact: true });
       const box = await target.boundingBox();
       assert.equal(box?.width, 44);

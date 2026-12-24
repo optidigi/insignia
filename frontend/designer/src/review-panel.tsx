@@ -22,6 +22,9 @@ interface ReviewPanelProps {
   artworks: Artwork[];
   quantities: Quantities;
   colorRows: string[];
+  /** The colour in the picture. */
+  color: string;
+  onSelectColor: (color: string) => void;
   onEditArtwork: (id: string) => void;
   onEditQuantities: () => void;
 }
@@ -33,6 +36,8 @@ export function ReviewPanel({
   artworks,
   quantities,
   colorRows,
+  color,
+  onSelectColor,
   onEditArtwork,
   onEditQuantities,
   quoteReview,
@@ -145,26 +150,47 @@ export function ReviewPanel({
         <ul className="review-items" aria-label={t('customer:review.items')}>
           {rows.map((row) => {
             if (!row.color) return null;
+            const { id } = row.color;
             const count = row.sizes.reduce((sum, size) => sum + size.quantity, 0);
+            const name = (
+              <>
+                {rowOption.display === 'swatch' && row.color.hex && (
+                  <span className="mini-swatch" style={{ background: row.color.hex }} aria-hidden="true" />
+                )}
+                <span>
+                  {row.color.nameSource === 'default-variant'
+                    ? config.productName
+                    : row.color.nameSource === 'generic-selection'
+                      ? (config.optionPresentation?.columnOption.label ?? t('customer:options.selectionFallback'))
+                      : row.color.name}
+                </span>
+              </>
+            );
+            const countLabel = (
+              <span className="review-option-count">
+                {t('customer:review.itemCount', itemCount(count, formatLocale))}
+              </span>
+            );
             return (
-              <li key={row.color.id}>
-                <div className="review-option-heading">
-                  <h4 className="review-option-name">
-                    {rowOption.display === 'swatch' && row.color.hex && (
-                      <span className="mini-swatch" style={{ background: row.color.hex }} aria-hidden="true" />
-                    )}
-                    <span>
-                      {row.color.nameSource === 'default-variant'
-                        ? config.productName
-                        : row.color.nameSource === 'generic-selection'
-                          ? (config.optionPresentation?.columnOption.label ?? t('customer:options.selectionFallback'))
-                          : row.color.name}
-                    </span>
+              <li key={id}>
+                {rows.length > 1 ? (
+                  <h4>
+                    <button
+                      type="button"
+                      className="review-option-heading review-option-button"
+                      aria-pressed={color === id}
+                      onClick={() => onSelectColor(id)}
+                    >
+                      <span className="review-option-name">{name}</span>
+                      {countLabel}
+                    </button>
                   </h4>
-                  <span className="review-option-count">
-                    {t('customer:review.itemCount', itemCount(count, formatLocale))}
-                  </span>
-                </div>
+                ) : (
+                  <div className="review-option-heading">
+                    <h4 className="review-option-name">{name}</h4>
+                    {countLabel}
+                  </div>
+                )}
                 {row.color.nameSource !== 'default-variant' && (
                   <dl className={`review-size-list${rowOption.display === 'named-choice' ? ' named-choice-list' : ''}`}>
                     {row.sizes.map((size) => (

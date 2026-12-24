@@ -275,6 +275,20 @@ test('scheduled cancellation retains current access until its actual provider bo
   expect(projectEntitlement(null, recurring, context(at))).toMatchObject({ freshness: 'missing', features: [] });
 });
 
+test('a caller may accept an older answer, within its own limit and the paid period only', () => {
+  const older = (now: string, overrides = {}) =>
+    projectEntitlement(snapshot(overrides), recurring, { ...context(new Date(now)), maxAgeMs: 86_400_000 });
+  const observed = Date.parse(snapshot().observedAt);
+  const limit = new Date(observed + 86_400_000).toISOString();
+  expect(older(limit)).toMatchObject({ freshness: 'fresh', recognizedPolicyId: 'flat-only' });
+  expect(older(new Date(observed + 86_400_001).toISOString())).toMatchObject({ freshness: 'stale', features: [] });
+  const ended = { currentBillingCycle: { startTime: '2026-09-01T00:00:00.000Z', endTime: '2026-09-29T18:00:00.000Z' } };
+  expect(older('2026-09-29T17:59:59Z', ended).recognizedPolicyId).toBe('flat-only');
+  expect(older('2026-09-29T18:00:00Z', ended).recognizedPolicyId).toBeNull();
+  expect(older(limit, { active: false }).features).toEqual([]);
+  expect(older(limit, { installationGeneration: '8' }).features).toEqual([]);
+});
+
 test('another shop needs its own bound read of the plan and reauthorization requires a fresh bound read', () => {
   const other = { ...context(at), shopId: 'gid://shopify/Shop/999', tenantShopId: 'tenant-2' };
   // This shop's read never grants another shop anything.
