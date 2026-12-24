@@ -113,7 +113,7 @@
     "fulfilled": "Ausgeführt",
     "notRequired": "Nicht erforderlich",
     "inProgress": "In Bearbeitung",
-    "onHold": "Zurückgestellt",
+    "onHold": "Angehalten",
     "open": "Offen",
     "partiallyFulfilled": "Teilweise ausgeführt",
     "pendingFulfillment": "Ausführung ausstehend",

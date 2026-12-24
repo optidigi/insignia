@@ -116,13 +116,13 @@
     "fulfilled": "Traitée",
     "notRequired": "Non requis",
     "inProgress": "En cours",
-    "onHold": "En attente",
+    "onHold": "Suspendu",
     "open": "Ouverte",
     "partiallyFulfilled": "Partiellement traitée",
     "pendingFulfillment": "Traitement en attente",
     "requestDeclined": "Demande refusée",
     "restocked": "Remise en stock",
-    "scheduled": "Planifiée",
+    "scheduled": "Planifié",
     "unfulfilled": "Non traitée"
   },
   "badges": {

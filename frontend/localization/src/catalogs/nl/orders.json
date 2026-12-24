@@ -113,14 +113,14 @@
     "fulfilled": "Afgehandeld",
     "notRequired": "Niet vereist",
     "inProgress": "In uitvoering",
-    "onHold": "In de wacht",
+    "onHold": "Gepauzeerd",
     "open": "Open",
     "partiallyFulfilled": "Gedeeltelijk afgehandeld",
     "pendingFulfillment": "Afhandeling in behandeling",
     "requestDeclined": "Verzoek geweigerd",
     "restocked": "Teruggeplaatst in voorraad",
     "scheduled": "Gepland",
-    "unfulfilled": "Niet afgehandeld"
+    "unfulfilled": "Openstaand"
   },
   "badges": {
     "test": "Test",

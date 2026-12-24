@@ -114,7 +114,7 @@
   },
   "fulfillment": {
     "fulfilled": "Evaso",
-    "notRequired": "Non richiesto",
+    "notRequired": "Non richiesta",
     "inProgress": "In corso",
     "onHold": "In sospeso",
     "open": "Aperto",
@@ -122,7 +122,7 @@
     "pendingFulfillment": "Evasione in attesa",
     "requestDeclined": "Richiesta rifiutata",
     "restocked": "Riassortito",
-    "scheduled": "Programmato",
+    "scheduled": "Pianificato",
     "unfulfilled": "Inevaso"
   },
   "badges": {
