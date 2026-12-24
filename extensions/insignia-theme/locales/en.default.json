@@ -2,6 +2,7 @@
   "insignia": {
     "customise": "Customize",
     "sold_out": "Sold out",
+    "unavailable": "Unavailable",
     "cart_review": {
       "label": "Review customized items",
       "edit_label": "Edit customized items",
