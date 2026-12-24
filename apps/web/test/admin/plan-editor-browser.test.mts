@@ -85,7 +85,7 @@ test('a published product the plan leaves out says so, and the owner makes room 
   // This product comes selected, so one of the others has to go.
   await row(page, 'Synthetic selected hoodie').waitFor();
   assert.equal(await count(page).innerText(), '4 of 3 selected\nDeselect 1 to save.');
-  await row(page, 'Enamel mug').click();
+  await row(page, 'Enamel mug').getByRole('checkbox').click();
   await save(page).click();
   await focusedText(page, live);
   assert.deepEqual(state.chosen, ['1001', '1003', '111']);
@@ -165,7 +165,7 @@ test('a full plan is said in the publish dialog, which leads to the window with 
   await row(page, 'Synthetic selected hoodie').waitFor();
   assert.equal(await page.locator('[data-plan-full]').count(), 0, 'one window at a time');
   assert.equal(await page.locator('[data-tab="all"]').innerText(), 'All 6');
-  await row(page, 'Canvas tote bag').click();
+  await row(page, 'Canvas tote bag').getByRole('checkbox').click();
   await save(page).click();
   await focusedText(page, ready);
   assert.deepEqual(state.chosen, ['111', '1001', '1002']);

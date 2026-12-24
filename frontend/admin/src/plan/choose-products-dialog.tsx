@@ -194,28 +194,13 @@ export default function ChooseProductsDialog({
           onInput={(event) => type(event.currentTarget.value)}
         />
         <div class="choose-products__bar">
-          <div
-            class="choose-products__tabs"
-            role="tablist"
-            aria-label={t('products:planProducts.window')}
-            onKeyDown={(event) => {
-              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-              event.preventDefault();
-              const next = event.key === 'Home' || (event.key !== 'End' && tab === 'selected') ? 'all' : 'selected';
-              show(next);
-              event.currentTarget.querySelector<HTMLButtonElement>(`[data-tab="${next}"]`)?.focus();
-            }}
-          >
+          <div class="choose-products__tabs">
             {(['all', 'selected'] as const).map((value) => (
-              <button
+              <s-press-button
                 key={value}
-                type="button"
-                role="tab"
                 data-tab={value}
-                id={`choose-products-${value}`}
-                aria-selected={tab === value}
-                aria-controls="choose-products-list"
-                tabIndex={tab === value ? 0 : -1}
+                variant="tertiary"
+                pressed={tab === value}
                 onClick={() => show(value)}
               >
                 {value === 'selected'
@@ -223,46 +208,26 @@ export default function ChooseProductsDialog({
                   : query || !choice
                     ? t('products:planProducts.allFound')
                     : t('products:planProducts.all', { total: String(choice.total) })}
-              </button>
+              </s-press-button>
             ))}
           </div>
           <s-text color="subdued">{t('products:planProducts.period')}</s-text>
         </div>
-        <div
-          ref={listElement}
-          class="choose-products__list"
-          id="choose-products-list"
-          role="tabpanel"
-          aria-labelledby={`choose-products-${tab}`}
-          aria-busy={loading}
-          tabIndex={-1}
-        >
-          {rows.length > 0 && (
-            <ul>
-              {rows.map((row) => (
-                // biome-ignore lint/a11y/useKeyWithClickEvents: the checkbox is the keyboard control; a click on its row does the same.
-                <li
-                  key={row.id}
-                  class="choose-products__row"
-                  onClick={(event) => {
-                    // The checkbox reports its own change.
-                    if (!(event.target instanceof Element && event.target.closest('s-checkbox'))) toggle(row.id);
-                  }}
-                >
-                  <s-checkbox
-                    accessibilityLabel={`${row.title}, ${t('products:planProducts.orders', { count: row.orders })}`}
-                    checked={selected.includes(row.id)}
-                    onChange={() => toggle(row.id)}
-                  />
-                  <s-thumbnail src={row.imageUrl ?? ''} alt="" size="small" />
-                  <div class="choose-products__name">{row.title}</div>
-                  <div class="choose-products__orders">
-                    <s-text color="subdued">{t('products:planProducts.orders', { count: row.orders })}</s-text>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
+        <div ref={listElement} class="choose-products__list" aria-busy={loading} tabIndex={-1}>
+          {rows.map((row) => (
+            <div key={row.id} class="choose-products__row">
+              <s-checkbox
+                accessibilityLabel={`${row.title}, ${t('products:planProducts.orders', { count: row.orders })}`}
+                checked={selected.includes(row.id)}
+                onChange={() => toggle(row.id)}
+              />
+              <s-thumbnail src={row.imageUrl ?? ''} alt="" size="small" />
+              <div class="choose-products__name">{row.title}</div>
+              <div class="choose-products__orders">
+                <s-text color="subdued">{t('products:planProducts.orders', { count: row.orders })}</s-text>
+              </div>
+            </div>
+          ))}
           {loading ? (
             <div class={rows.length ? 'choose-products__more' : 'choose-products__center'}>
               <s-spinner accessibilityLabel={t('admin-shell:shared.loading.results')} />
@@ -301,10 +266,12 @@ export default function ChooseProductsDialog({
         <div class="choose-products__count" role="status">
           {choice && (
             <>
-              <strong>
+              <div class="choose-products__total">
                 {t('products:planProducts.selected', { selected: String(selected.length), places: String(places) })}
-              </strong>
-              {over > 0 && <span>{t('products:planProducts.tooMany', { count: over })}</span>}
+              </div>
+              {over > 0 && (
+                <div class="choose-products__over">{t('products:planProducts.tooMany', { count: over })}</div>
+              )}
             </>
           )}
         </div>
