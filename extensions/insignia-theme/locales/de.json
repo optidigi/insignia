@@ -20,7 +20,10 @@
       "gone_message_many": "[count] personalisierte Artikel können nicht mehr bestellt werden.",
       "remove_label": "Entfernen",
       "remove_label_many": "Entfernen",
-      "remove_failed_message": "Ihr Warenkorb konnte nicht aktualisiert werden. Versuchen Sie es erneut."
+      "remove_failed_message": "Ihr Warenkorb konnte nicht aktualisiert werden. Versuchen Sie es erneut.",
+      "removed_message": "1 Artikel wurde aus Ihrem Warenkorb entfernt. Er kann nicht mehr bestellt werden.",
+      "removed_message_many": "[count] Artikel wurden aus Ihrem Warenkorb entfernt. Sie können nicht mehr bestellt werden.",
+      "removed_message_named": "[product] wurde aus Ihrem Warenkorb entfernt. Das Produkt kann nicht mehr bestellt werden."
     }
   }
 }

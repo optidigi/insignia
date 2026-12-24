@@ -78,13 +78,6 @@ export function ReviewPanel({
       <div className="section-heading">
         <h2>{t('customer:steps.review')}</h2>
       </div>
-      {!!quoteReview?.leavingQuantity && (
-        <p className="review-leaving" role="status">
-          {quoteReview.leavingQuantity === 1 && quoteReview.leavingName
-            ? t('customer:review.leavingNamed', { productName: quoteReview.leavingName })
-            : t('customer:review.leaving', itemCount(quoteReview.leavingQuantity, formatLocale))}
-        </p>
-      )}
       {config.productionOptions?.map((option) => (
         <section className="review-section" key={option.id}>
           <div className="section-label">

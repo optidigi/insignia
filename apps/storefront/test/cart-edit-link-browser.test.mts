@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { type TestContext, test } from 'node:test';
 import { chromium, type Locator, type Page } from 'playwright';
 import type { BuyerConfig } from '../src/buyer.ts';
@@ -177,14 +178,17 @@ async function shop(t: TestContext, options: { items: Item[]; path?: string; pho
     page,
     carriers,
     /** Adds the theme's markup, then the embed. */
-    start: (markup: string) =>
-      page.evaluate((html) => {
-        document.body.insertAdjacentHTML('beforeend', html);
-        document.body.insertAdjacentHTML(
-          'beforeend',
-          '<insignia-cart-repair cart-root="/" country="NL" market-id="42" edit-label="Edit customized items" review-label="Review customized items"></insignia-cart-repair>',
-        );
-      }, markup),
+    start: (markup: string, attributes = '') =>
+      page.evaluate(
+        (html) => document.body.insertAdjacentHTML('beforeend', html),
+        `${markup}<insignia-cart-repair cart-root="/" country="NL" market-id="42" edit-label="Edit customized items" review-label="Review customized items"${attributes}></insignia-cart-repair>`,
+      ),
+    /** An Add on the page before took other items out of the cart. */
+    tookOut: (count: number, name?: string) =>
+      page.evaluate(
+        (value) => sessionStorage.setItem('insignia-cart-removed-v1', value),
+        JSON.stringify([count, name]),
+      ),
     draw: (selector: string, shown: Item[]) =>
       page.evaluate(
         ({ selector, html }) => {
@@ -744,3 +748,146 @@ for (const [theme, phone] of [
     assert.equal(await drawerOpen(), 0);
     assert.equal(await focused(page.locator('#cart-icon')), true);
   });
+
+/** The theme file's texts, as cart-repair.liquid writes them on the embed. */
+async function removedTexts(locale: string) {
+  const file = await readFile(
+    new URL(`../../../extensions/insignia-theme/locales/${locale}.json`, import.meta.url),
+    'utf8',
+  );
+  const texts = JSON.parse(file.replace(/^\/\*[\s\S]*?\*\//, '')).insignia.cart_review as Record<string, string>;
+  return ['removed_message', 'removed_message_many', 'removed_message_named']
+    .map((key) => ` ${key.replaceAll('_', '-')}="${required(texts[key])}"`)
+    .join('');
+}
+
+test('after an Add the cart page says once what left the cart, without a button (#1301)', async (t) => {
+  const items = [{ ...frontTee, title: 'New tee' }, mug];
+  const cart = await shop(t, { items, phone: true });
+  const { page } = cart;
+  const notice = page.locator('.insignia-cart-review');
+  /** Another view of the cart page: the theme's rows and a new embed. */
+  const view = async (locale = 'en.default') => {
+    const attributes = await removedTexts(locale);
+    await page.evaluate(
+      (lang) => {
+        document.body.innerHTML = '<button id="focused">Menu</button>';
+        document.documentElement.lang = lang;
+        document.querySelector<HTMLElement>('#focused')?.focus();
+      },
+      locale.slice(0, 2),
+    );
+    await cart.start(cartPage(items), attributes);
+    await page.locator(EDIT).waitFor();
+  };
+  const name = 'Blue shirt <b>&amp;</b> $&';
+  await cart.tookOut(1, name);
+  await view();
+  const text = `${name} was removed from your cart. It can’t be ordered anymore.`;
+  await notice.getByText(text, { exact: true }).waitFor();
+  assert.equal(await notice.getAttribute('role'), 'status');
+  assert.equal(await notice.getByRole('button').count(), 0);
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'focused', 'the focus stays where it was');
+  // It stands above checkout, and stays when the theme draws the cart again.
+  assert.equal(
+    await notice.evaluate((element) => !!element.nextElementSibling?.matches('[name=checkout], :has([name=checkout])')),
+    true,
+  );
+  await notice.evaluate((element) => element.remove());
+  await notice.getByText(text, { exact: true }).waitFor();
+  await cart.change(items);
+  await page.waitForTimeout(300);
+  assert.equal(await notice.innerText(), text);
+  // The next view, as after a reload, says nothing.
+  await view();
+  await page.waitForTimeout(300);
+  assert.equal(await notice.count(), 0);
+
+  for (const [locale, one, several, named] of [
+    [
+      'en.default',
+      '1 item was removed from your cart. It can’t be ordered anymore.',
+      '1,234 items were removed from your cart. They can’t be ordered anymore.',
+      'Mug was removed from your cart. It can’t be ordered anymore.',
+    ],
+    [
+      'nl',
+      '1 artikel is uit je winkelwagen verwijderd. Het kan niet meer worden besteld.',
+      '1.234 artikelen zijn uit je winkelwagen verwijderd. Ze kunnen niet meer worden besteld.',
+      'Mug is uit je winkelwagen verwijderd. Het kan niet meer worden besteld.',
+    ],
+    [
+      'de',
+      '1 Artikel wurde aus Ihrem Warenkorb entfernt. Er kann nicht mehr bestellt werden.',
+      '1.234 Artikel wurden aus Ihrem Warenkorb entfernt. Sie können nicht mehr bestellt werden.',
+      'Mug wurde aus Ihrem Warenkorb entfernt. Das Produkt kann nicht mehr bestellt werden.',
+    ],
+    [
+      'fr',
+      '1 article a été retiré de votre panier. Il ne peut plus être commandé.',
+      '1 234 articles ont été retirés de votre panier. Ils ne peuvent plus être commandés.',
+      'Ce produit a été retiré de votre panier : Mug. Il ne peut plus être commandé.',
+    ],
+    [
+      'es',
+      'Se ha eliminado 1 artículo de tu carrito. Ya no se puede pedir.',
+      'Se han eliminado 1234 artículos de tu carrito. Ya no se pueden pedir.',
+      'Se ha eliminado Mug de tu carrito. Ya no se puede pedir.',
+    ],
+    [
+      'it',
+      '1 articolo è stato rimosso dal carrello. Non può più essere ordinato.',
+      '1234 articoli sono stati rimossi dal carrello. Non possono più essere ordinati.',
+      'Questo prodotto è stato rimosso dal carrello: Mug. Non può più essere ordinato.',
+    ],
+  ] as const)
+    for (const [text, ...left] of [
+      [one, 1],
+      [several, 1234],
+      [named, 1, 'Mug'],
+    ] as [string, number, string?][]) {
+      await cart.tookOut(...left);
+      await view(locale);
+      await eventually(
+        async () => (await notice.textContent())?.replace(/[\u202f\u00a0]/g, ' '),
+        text.replace(/[\u202f\u00a0]/g, ' '),
+      );
+    }
+});
+
+test('what left the cart is not said beside an item that can’t be ordered anymore, nor on other pages (#1301)', async (t) => {
+  const texts = await removedTexts('en.default');
+  const kept = (page: Page) => page.evaluate(() => sessionStorage.getItem('insignia-cart-removed-v1'));
+  const items = [{ ...frontTee, title: 'Old tee', over: true }, { ...backTee, title: 'New tee' }, mug];
+  const cart = await shop(t, { items, phone: true });
+  await cart.tookOut(2);
+  await cart.start(cartPage(items), texts);
+  const notice = cart.page.locator('.insignia-cart-review');
+  await notice.getByText('One customized item can’t be ordered anymore.', { exact: true }).waitFor();
+  assert.equal(await cart.page.getByText('were removed').count(), 0);
+  // Once that item is out, the older news doesn't come up after all.
+  await cart.change(items.slice(1));
+  await cart.draw('#lines', items.slice(1));
+  await notice.waitFor({ state: 'detached' });
+  assert.equal(await kept(cart.page), null);
+
+  const elsewhere = await shop(t, { items: [frontTee, mug], path: '/blogs/news' });
+  await elsewhere.tookOut(2);
+  const read = elsewhere.page.waitForResponse('**/cart.js');
+  await elsewhere.start('<main><h1>Page</h1></main>', texts);
+  await read;
+  await elsewhere.page.waitForTimeout(300);
+  assert.equal(await elsewhere.page.locator('.insignia-cart-review').count(), 0);
+  assert.equal(await kept(elsewhere.page), '[2,null]', 'the cart page still has to say it');
+});
+
+test('a cart page without links keeps its button under what left the cart (#1301)', async (t) => {
+  const cart = await shop(t, { items: [frontTee, mug] });
+  await cart.tookOut(2);
+  await cart.start('<main><button name="checkout">Check out</button></main>', await removedTexts('en.default'));
+  await button(cart.page).waitFor();
+  assert.equal(
+    await cart.page.locator('.insignia-cart-review p').innerText(),
+    '2 items were removed from your cart. They can’t be ordered anymore.',
+  );
+});

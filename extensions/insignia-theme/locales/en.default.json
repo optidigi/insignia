@@ -20,7 +20,10 @@
       "gone_message_many": "[count] customized items can’t be ordered anymore.",
       "remove_label": "Remove it",
       "remove_label_many": "Remove them",
-      "remove_failed_message": "Your cart couldn’t be updated. Try again."
+      "remove_failed_message": "Your cart couldn’t be updated. Try again.",
+      "removed_message": "1 item was removed from your cart. It can’t be ordered anymore.",
+      "removed_message_many": "[count] items were removed from your cart. They can’t be ordered anymore.",
+      "removed_message_named": "[product] was removed from your cart. It can’t be ordered anymore."
     }
   }
 }

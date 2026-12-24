@@ -385,6 +385,9 @@ export function cartJournal(storage: Pick<Storage, 'getItem' | 'setItem'>, root:
     },
     writeIntent: (value: CartMutationIntent | null) =>
       storage.setItem(intentKey, JSON.stringify(parseCartMutationIntent(value))),
+    /** What an Add took out besides its own item: how many, and the name of a single one. The cart page says it once. */
+    writeRemoved: (count: number, name?: string) =>
+      storage.setItem('insignia-cart-removed-v1', JSON.stringify([count, name])),
   };
 }
 export async function advisoryFingerprint(value: string): Promise<string> {

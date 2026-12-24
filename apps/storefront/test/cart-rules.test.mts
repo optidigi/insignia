@@ -10,7 +10,7 @@ import { type AjaxItem, fetchBody, lineCarriers, requestUrl, v3Carrier } from '.
 
 /**
  * #1301: what Add to cart does with the customized items already in the cart. Checkout accepts one signed set per cart,
- * so an item that can't join it leaves; the shopper is told first, unless checkout refuses the item anyway.
+ * so an item that can't join it leaves; the cart page tells the shopper afterwards.
  */
 type State = 'keep' | 'named' | 'gone';
 type InCart = { product: string; quantity: number; state?: State };
@@ -58,6 +58,8 @@ function shop(
     /** The Designer edits the cart's item of product 111. */
     editing?: boolean;
     lifetime?: () => number;
+    /** Shopify's answer to every cart write. */
+    refusal?: number;
   } = {},
 ) {
   const values = new Map<string, string>();
@@ -168,6 +170,7 @@ function shop(
       if (init.method === 'POST') {
         const body = fetchBody(init);
         writes.push(path);
+        if (options.refusal) return Response.json({ description: 'Sold out' }, { status: options.refusal });
         if (body.updates) items = items.filter(({ key }) => body.updates?.[key] !== 0);
         for (const item of body.items ?? [])
           items.push({
@@ -205,8 +208,8 @@ function shop(
     repairs,
     followed,
     writes,
-    leaving: () => reviews.at(-1)?.leavingQuantity,
-    leavingName: () => reviews.at(-1)?.leavingName,
+    /** What the cart page will say left the cart: how many items, and a single one's name. */
+    removed: () => JSON.parse(values.get('insignia-cart-removed-v1') ?? 'null') as unknown,
     review: () => live.ports.review!.prepare(request),
     add: () => withWindow(() => live.ports.cart.commit(request)) as Promise<CartReceipt>,
     /** Each customized cart line as its variant and quantity. */
@@ -238,13 +241,13 @@ async function withWindow<T>(run: () => Promise<T>): Promise<T> {
 }
 const ORDINARY: AjaxItem[] = [{ key: 'ordinary', variant_id: 7, quantity: 2, properties: { note: 'gift' } }];
 
-test('items that can’t be ordered anymore are not mentioned in Review, and leave with Add to cart', async () => {
+test('items that can’t be ordered anymore leave with Add to cart, which writes down how many', async () => {
   const app = shop([
     { product: '222', quantity: 3, state: 'gone' },
     { product: '333', quantity: 1, state: 'gone' },
   ]);
   await app.review();
-  assert.equal(app.leaving(), 0);
+  assert.equal(app.removed(), null, 'nothing has left yet');
   assert.deepEqual(
     app.proposed[0]?.map(({ productId }) => productId),
     [OWN],
@@ -252,13 +255,15 @@ test('items that can’t be ordered anymore are not mentioned in Review, and lea
   assert.deepEqual(app.writes, [], 'nothing leaves before the press');
   assert.equal((await app.add()).kind, 'applied');
   assert.deepEqual(app.customized(), ['1111×1']);
+  assert.deepEqual(app.removed(), [4, null]);
   assert.deepEqual(app.ordinary(), ORDINARY);
   assert.deepEqual(app.repairs, []);
   assert.deepEqual([...new Set(app.asked)], ['?items=1'], 'the answer per item is asked for');
 });
 
-for (const [name, cart, count] of [
-  ['one', [{ product: '222', quantity: 1, state: 'named' }], 1],
+for (const [name, cart, removed] of [
+  ['one', [{ product: '222', quantity: 1, state: 'named' }], [1, 'Product 222']],
+  ['one that can’t be ordered', [{ product: '222', quantity: 1, state: 'gone' }], [1, 'Product 222']],
   [
     'several, counted as the cart does',
     [
@@ -266,17 +271,25 @@ for (const [name, cart, count] of [
       { product: '333', quantity: 2, state: 'named' },
       { product: '444', quantity: 9, state: 'gone' },
     ],
-    5,
+    [14, null],
   ],
-] as [string, InCart[], number][])
-  test(`items that can still be ordered but can’t stay are counted before the press: ${name}`, async () => {
+] as [string, InCart[], unknown][])
+  test(`items that can’t stay are written down after the press: ${name}`, async () => {
     const app = shop(cart);
     await app.review();
-    assert.equal(app.leaving(), count);
-    assert.equal(app.leavingName(), count === 1 ? 'Product 222' : undefined);
+    assert.equal(app.removed(), null);
     assert.equal(app.customized().length, cart.length, 'still in the cart');
     assert.equal((await app.add()).kind, 'applied');
     assert.deepEqual(app.customized(), ['1111×1']);
+    assert.deepEqual(app.removed(), removed);
+  });
+
+for (const refusal of [422, 503])
+  test(`an Add that Shopify refuses or doesn’t answer (${refusal}) writes nothing down`, async () => {
+    const app = shop([{ product: '222', quantity: 1, state: 'gone' }], { refusal });
+    await app.review();
+    await assert.rejects(app.add());
+    assert.equal(app.removed(), null);
   });
 
 test('one item that can’t be ordered never takes two good ones with it', async () => {
@@ -286,9 +299,9 @@ test('one item that can’t be ordered never takes two good ones with it', async
     { product: '444', quantity: 4 },
   ]);
   await app.review();
-  assert.equal(app.leaving(), 0);
   await app.add();
   assert.deepEqual(app.customized(), ['2221×2', '4441×4', '1111×1']);
+  assert.deepEqual(app.removed(), [1, 'Product 333']);
 });
 
 const soldOut = product('222', {
@@ -302,7 +315,7 @@ for (const [name, config] of [
   ['taken off', Response.json({ code: 'NOT_FOUND' }, { status: 404 })],
   ['deleted or a draft in Shopify', Response.json({ code: 'PRODUCT_UNAVAILABLE' }, { status: 410 })],
 ] as [string, BuyerConfig | Response][])
-  test(`an item whose product is ${name} is named, and the good one beside it stays`, async () => {
+  test(`an item whose product is ${name} leaves, and the good one beside it stays`, async () => {
     const app = shop(
       [
         { product: '222', quantity: 2 },
@@ -311,9 +324,9 @@ for (const [name, config] of [
       { config: (id) => (id === '222' ? config : product(id)) },
     );
     await app.review();
-    assert.equal(app.leaving(), 2);
     await app.add();
     assert.deepEqual(app.customized(), ['3331×1', '1111×1']);
+    assert.deepEqual(app.removed(), [2, null]);
   });
 
 for (const [name, options] of [
@@ -354,9 +367,10 @@ for (const [name, options] of [
     assert.deepEqual(app.repairs, [], 'an inline error, no other screen');
     failing = false;
     await app.review();
-    assert.equal(app.leaving(), 0);
+    assert.equal(app.removed(), null);
     await app.add();
     assert.deepEqual(app.customized(), ['2221×1', '1111×1']);
+    assert.equal(app.removed(), null);
   });
 
 test('an edited item whose cart line vanished is added as a new item', async () => {
@@ -369,9 +383,9 @@ test('an edited item whose cart line vanished is added as a new item', async () 
   );
   app.native(0, 0);
   await app.review();
-  assert.equal(app.leaving(), 0);
   assert.equal((await app.add()).kind, 'applied');
   assert.deepEqual(app.customized(), ['2221×1', '1111×1']);
+  assert.equal(app.removed(), null);
   assert.deepEqual(app.repairs, []);
 });
 
@@ -382,9 +396,9 @@ test('an edited item replaces its own line, and a quantity changed in the cart i
   app.native(0, 6);
   await app.review();
   assert.deepEqual(app.followed, [6]);
-  assert.equal(app.leaving(), 0, 'its own line is replaced, not removed');
   await app.add();
   assert.deepEqual(app.customized(), ['1111×1'], 'the quantity of the Designer, which followed or was edited');
+  assert.equal(app.removed(), null, 'its own line is replaced, not removed');
 });
 
 test('taking an own item out lists the items that can’t stay beside the rest', async () => {
@@ -409,7 +423,7 @@ test('taking an own item out lists the items that can’t stay beside the rest',
   assert.deepEqual(app.ordinary(), ORDINARY);
 });
 
-test('what leaves the cart can’t change between the review and the press without being shown first', async () => {
+test('what leaves is what the cart says at the press, not at the review', async () => {
   let lifetime = -1;
   const cart: InCart[] = [
     { product: '222', quantity: 2 },
@@ -417,16 +431,13 @@ test('what leaves the cart can’t change between the review and the press witho
   ];
   const app = shop(cart, { lifetime: () => (lifetime < 0 ? 40 : 300_000) });
   await app.review();
-  assert.equal(app.leaving(), 0);
   await new Promise((resolve) => setTimeout(resolve, 60));
   // The shown price is over at the press: it is asked again, with the same total but another cart answer.
   lifetime = 1;
   app.change([{ ...cart[0]!, state: 'named' }, cart[1]!]);
-  await assert.rejects(app.add(), { reviewRequired: true });
-  assert.equal(app.leaving(), 2);
-  assert.deepEqual(app.customized(), ['2221×2', '3331×1'], 'nothing left the cart yet');
   await app.add();
   assert.deepEqual(app.customized(), ['3331×1', '1111×1']);
+  assert.deepEqual(app.removed(), [2, null]);
 });
 
 test('more customized cart lines than one signed set holds say so, and none is removed', async () => {

@@ -363,7 +363,7 @@ test('a server from before the answer per item that refuses the cart removes not
 });
 
 for (const company of ['volume-price', 'outside-catalog'] as const)
-  test(`for a company, a product in the cart that it can’t have customized is counted as leaving, not an unreadable price (${company})`, async () => {
+  test(`for a company, a product in the cart that it can’t have customized leaves, not an unreadable price (${company})`, async () => {
     const app = fixture({
       company,
       initial: [
@@ -375,7 +375,6 @@ for (const company of ['volume-price', 'outside-catalog'] as const)
       return true;
     };
     await app.live.ports.review!.prepare(app.request);
-    assert.equal(app.reviews.at(-1)?.leavingQuantity, 1);
     assert.deepEqual(
       app.groups().map(({ productId }) => productId),
       ['111'],
@@ -404,7 +403,7 @@ test('a cart that could not be checked is no item that must go: nothing is remov
   assert.equal(app.items.length, 1);
   down = false;
   await app.live.ports.review!.prepare(app.request);
-  assert.equal(app.reviews.at(-1)?.leavingQuantity, 0);
+  assert.equal(app.items.length, 1);
 });
 
 const refusal = (description: string) =>

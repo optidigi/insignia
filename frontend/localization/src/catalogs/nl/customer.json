@@ -218,10 +218,7 @@
     "allCustomizedItems": "Alle gepersonaliseerde artikelen ({{formattedCount}})",
     "cartDesigns": "Gepersonaliseerde artikelen in je winkelwagen",
     "currentDesign": "Huidige personalisatie",
-    "customizedProduct": "Gepersonaliseerd product",
-    "leaving_one": "{{formattedCount}} artikel wordt uit je winkelwagen verwijderd. Het kan niet samen met dit artikel worden besteld.",
-    "leaving_other": "{{formattedCount}} artikelen worden uit je winkelwagen verwijderd. Ze kunnen niet samen met dit artikel worden besteld.",
-    "leavingNamed": "{{productName}} wordt uit je winkelwagen verwijderd. Het kan niet samen met dit artikel worden besteld."
+    "customizedProduct": "Gepersonaliseerd product"
   },
   "validation": {
     "checkDesign": "Controleer je personalisatie",

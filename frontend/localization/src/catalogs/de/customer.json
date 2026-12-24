@@ -218,10 +218,7 @@
     "allCustomizedItems": "Alle personalisierten Artikel ({{formattedCount}})",
     "cartDesigns": "Personalisierte Artikel in Ihrem Warenkorb",
     "currentDesign": "Aktuelle Personalisierung",
-    "customizedProduct": "Personalisiertes Produkt",
-    "leaving_one": "{{formattedCount}} Artikel wird aus Ihrem Warenkorb entfernt. Er kann nicht zusammen mit diesem Artikel bestellt werden.",
-    "leaving_other": "{{formattedCount}} Artikel werden aus Ihrem Warenkorb entfernt. Sie können nicht zusammen mit diesem Artikel bestellt werden.",
-    "leavingNamed": "{{productName}} wird aus Ihrem Warenkorb entfernt. Das Produkt kann nicht zusammen mit diesem Artikel bestellt werden."
+    "customizedProduct": "Personalisiertes Produkt"
   },
   "validation": {
     "checkDesign": "Prüfen Sie Ihre Personalisierung",

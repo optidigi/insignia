@@ -56,8 +56,9 @@ type Prepared = {
   groups: DesiredGroup[];
   baseline: CartSnapshot;
   group: DesiredGroup;
-  /** What the shopper is told leaves the cart, and whether this design's own cart line had changed meanwhile. */
-  leaving: string;
+  /** What leaves the cart with this design. */
+  leaving: { quantity: number; title?: string }[];
+  /** This design's own cart line had changed meanwhile. */
   followed: boolean;
 };
 const signature = (request: CartRequest) =>
@@ -142,10 +143,11 @@ export function createLiveDesignerPorts(input: {
     shared,
     session: () => readBuyerSession(shared, input.proxyBase)?.sessionId,
   });
+  const journal = cartJournal(input.storage, input.cartRoot);
   const cart = createAjaxCartAdapter({
     root: input.cartRoot,
     fetchImpl,
-    journal: cartJournal(input.storage, input.cartRoot),
+    journal,
   });
   const artwork = createArtworkUpload({ api: api.artwork, includeStatusPreview: true });
   let source = input.source;
@@ -256,7 +258,7 @@ export function createLiveDesignerPorts(input: {
     if (items && !lines.every(({ key }) => answered(key))) throw new Error('Cart items could not be checked');
     return { cart: observed, groups, labels, ...(items ? { items } : {}) };
   }
-  /** The cart's designs with `edited` in the place of its own one (`own`), and the items that can't stay beside them. */
+  /** The cart's designs with `edited` in the place of its own one (`own`), and the lines that can't stay beside them. */
   function besides({ cart: { customized }, groups, items }: CartObservation, own: number, edited?: DesiredGroup) {
     const kept = groups.flatMap((group, index) =>
       index === own
@@ -265,11 +267,11 @@ export function createLiveDesignerPorts(input: {
           ? [group]
           : [],
     );
-    const named = customized.flatMap(({ key, quantity }): [string, number][] => {
-      const item = items?.find((candidate) => candidate.key === key);
-      return item?.state === 'named' && (own < 0 || item.group !== own) ? [[key, quantity]] : [];
+    const leaving = customized.flatMap((line) => {
+      const item = items?.find(({ key }) => key === line.key);
+      return item && item.state !== 'keep' && (own < 0 || item.group !== own) ? [{ ...line, state: item.state }] : [];
     });
-    return { groups: own < 0 && edited ? [...kept, edited] : kept, named };
+    return { groups: own < 0 && edited ? [...kept, edited] : kept, leaving };
   }
   /** Per product, the placement names behind the groups last sent to the server. */
   const placements = new Map<string, BuyerConfig['placements']>();
@@ -284,7 +286,7 @@ export function createLiveDesignerPorts(input: {
   async function refreshGroups(wanted: DesiredGroup[], required: readonly DesiredGroup[], signal?: AbortSignal) {
     const labels = new Map<string, string>();
     const configs = new Map<string, Promise<BuyerConfig>>([[source.productId, Promise.resolve(source)]]);
-    const left: [string, number][] = [];
+    const left: { productId: string; quantity: number }[] = [];
     const refreshed: (DesiredGroup | undefined)[] = [];
     async function refresh(candidate: DesiredGroup): Promise<DesiredGroup | undefined> {
       let reading = configs.get(candidate.productId);
@@ -323,7 +325,7 @@ export function createLiveDesignerPorts(input: {
     const groups = refreshed.flatMap((group, index) => {
       const before = wanted[index];
       const quantity = before ? quantityOf(before) - (group ? quantityOf(group) : 0) : 0;
-      if (before && quantity > 0) left.push([desiredGroupKey(before), quantity]);
+      if (before && quantity > 0) left.push({ productId: before.productId, quantity });
       return group ?? [];
     });
     return { labels, groups, left };
@@ -393,7 +395,7 @@ export function createLiveDesignerPorts(input: {
       const followed =
         !!previous && !!ownLine && desiredGroupKey(ownLine, true, false) !== desiredGroupKey(previous, true, false);
       if (followed) input.onCartLine?.(observed);
-      const { groups: pendingGroups, named } = besides(observed, own, currentGroup);
+      const { groups: pendingGroups, leaving } = besides(observed, own, currentGroup);
       const pendingRows = [];
       let currentGroupId: string | undefined;
       const currentKey = desiredGroupKey(currentGroup);
@@ -456,8 +458,6 @@ export function createLiveDesignerPorts(input: {
       source = refreshed;
       input.onPriceRefresh?.(refreshed, request);
       const { labels, proposal, groups, left } = await quoting;
-      const leaving = [...named, ...left];
-      const leavingQuantity = leaving.reduce((total, [, quantity]) => total + quantity, 0);
       signal.throwIfAborted();
       if (
         proposal.currency !== source.shopCurrency ||
@@ -471,7 +471,10 @@ export function createLiveDesignerPorts(input: {
         groups,
         baseline: observed.cart,
         group,
-        leaving: JSON.stringify(leaving),
+        leaving: [
+          ...leaving.map(({ key, quantity }) => ({ quantity, title: observed.cart.shown.get(key)?.title })),
+          ...left.map(({ productId, quantity }) => ({ quantity, title: observed.labels[productId] })),
+        ],
         followed,
       });
       // A click may already be queued with a pending display ID. Keep its owned
@@ -490,9 +493,6 @@ export function createLiveDesignerPorts(input: {
           expiresAt: proposal.expiresAt,
           totalMinor: proposal.totalMinor,
           customizedQuantity: proposal.customizedQuantity,
-          leavingQuantity,
-          // A single item can be named, when Shopify's cart says how.
-          leavingName: leavingQuantity === 1 ? observed.cart.shown.get(leaving[0]?.[0] ?? '')?.title : undefined,
           groups: proposal.groups.map((group, index) => ({
             id: group.canonicalIdentitySha256 ?? `${group.productId}-${index}`,
             editable: !!group.selection,
@@ -591,12 +591,10 @@ export function createLiveDesignerPorts(input: {
             const fresh = prepared.get(request.idempotencyKey);
             // An expired proposal for the displayed design is replaced in the same click only when the
             // fresh material hash equals the displayed one: that is the same reviewed terms (owner, 10 Nov 2026).
-            // Nothing may leave the cart, or change in it, that this review didn't show.
             if (
               !displayedHash ||
               fresh?.signature !== signature(request) ||
               fresh.proposal.hash !== displayedHash ||
-              fresh.leaving !== review?.leaving ||
               fresh.followed
             )
               throw Object.assign(new Error('Review the refreshed quote before applying it'), {
@@ -771,6 +769,13 @@ export function createLiveDesignerPorts(input: {
           }
           throw new Error('Cart needs review; an uncertain update is never retried automatically');
         }
+        const count = review?.leaving.reduce((total, { quantity }) => total + quantity, 0);
+        if (count)
+          try {
+            journal.writeRemoved(count, count === 1 ? review?.leaving[0]?.title : undefined);
+          } catch {
+            /* The cart page then says nothing: the item is in the cart. */
+          }
         const selected =
           review?.group ??
           buildBuyerDesigner(source, { locale: input.locale, storeName: input.storeName }).desired(request.design);
@@ -872,8 +877,7 @@ export function createLiveDesignerPorts(input: {
       const rest = besides(observed, own);
       groups = rest.groups;
       // What can't stay beside the rest leaves too, and is listed with it.
-      const leaving = new Set(rest.named.map(([key]) => key));
-      const customized = baseline.customized.filter(({ key }) => leaving.has(key));
+      const customized = rest.leaving.filter(({ state }) => state === 'named');
       removed = [removedDesign(target), ...removedProducts({ ...baseline, customized })];
     }
     const { labels, groups: retained } = await refreshGroups(groups, groups);

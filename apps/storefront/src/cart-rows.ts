@@ -16,6 +16,21 @@ type Link = {
   carrier?: string;
 };
 
+/** The text about what the last Add took out besides its own item, or nothing. It is there once. */
+export function takeRemoved(texts: HTMLElement) {
+  try {
+    // Same key as buyer.ts cartJournal.
+    const key = 'insignia-cart-removed-v1';
+    const [count, name] = JSON.parse(sessionStorage.getItem(key) ?? '[]');
+    sessionStorage.removeItem(key);
+    const text = count && texts.getAttribute(`removed-message${name ? '-named' : count > 1 ? '-many' : ''}`);
+    return String(text || '')
+      .replace('[count]', () => count.toLocaleString(document.documentElement.lang || undefined))
+      .replace('[product]', () => name);
+  } catch {
+    return '';
+  }
+}
 /**
  * What the theme's cart rows show for customized items: the text "Customized" right after the product title link, and
  * "Edit customization" after that. Loaded once the cart holds a customized item.

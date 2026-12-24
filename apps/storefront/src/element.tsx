@@ -736,6 +736,8 @@ export class InsigniaCartRepair extends HTMLElement {
     unsupported?: boolean;
     gone?: number;
   };
+  /** What the last Add took out besides its own item. This view of the cart page says it; the next one doesn't. */
+  private removed?: string;
   /** `lines` is the cart as it is now: no newer read is under way or failed. */
   private current = false;
   /** The review entry. On the cart page it sits above the theme's checkout controls, outside this element. */
@@ -907,8 +909,9 @@ export class InsigniaCartRepair extends HTMLElement {
   }
   private loadRows() {
     this.loadingRows ??= import('./cart-rows')
-      .then(({ createCartRows }) =>
-        createCartRows({
+      .then(({ createCartRows, takeRemoved }) => {
+        if (this.onCartPage()) this.removed ??= takeRemoved(this);
+        return createCartRows({
           cartLine: { isCustomized, LINE, shownLabel },
           containers: CART_LINES,
           labels: {
@@ -926,8 +929,8 @@ export class InsigniaCartRepair extends HTMLElement {
             void loadDesignerModal(locale).catch(() => {});
           },
           createBuyer: (productId) => this.createBuyer(productId),
-        }),
-      )
+        });
+      })
       .catch(() => {
         this.loadingRows = undefined;
         return undefined;
@@ -951,12 +954,12 @@ export class InsigniaCartRepair extends HTMLElement {
     return location.pathname.replace(/\/+$/, '') === `${this.getAttribute('cart-root') ?? '/'}cart`;
   }
   /**
-   * Items that need review have an entry on every page. Otherwise it is the cart page's: for an item without a link, and
-   * for items that can't be ordered anymore (#1301).
+   * Items that need review have an entry on every page. Otherwise it is the cart page's: for an item without a link, for
+   * items that can't be ordered anymore, and once for those an Add took out (#1301).
    */
   private showEntry() {
     const { entry } = this;
-    if (entry && (this.onCartPage() ? entry.reason || !this.linked : entry.reason && !entry.gone))
+    if (entry && (this.onCartPage() ? entry.reason || !this.linked || this.removed : entry.reason && !entry.gone))
       return this.render(entry);
     // As in render(): an open Designer keeps its entry until the buyer leaves it.
     this.entryOutdated = !!this.notice?.querySelector<InsigniaBuyer>('insignia-buyer')?.inUse;
@@ -1000,6 +1003,7 @@ export class InsigniaCartRepair extends HTMLElement {
     const needsReview = notice.hasAttribute('data-needs-review');
     const gone = notice.hasAttribute('data-gone');
     const floating = needsReview && notice.parentElement === this;
+    const boxed = needsReview || !!this.removed;
     Object.assign(notice.style, {
       position: floating ? 'fixed' : '',
       insetInline: floating ? '1rem' : '',
@@ -1009,11 +1013,12 @@ export class InsigniaCartRepair extends HTMLElement {
       marginInline: floating ? 'auto' : '',
       boxShadow: floating ? '0 0.5rem 1.5rem rgb(0 0 0 / 0.2)' : '',
       marginBlockEnd: floating ? '' : '1rem',
-      padding: needsReview ? '1rem' : '',
-      background: gone ? '#fff8e1' : needsReview ? 'Canvas' : '',
-      color: gone ? '#1f1f1f' : needsReview ? 'CanvasText' : '',
-      border: gone ? '1px solid #dfb94a' : needsReview ? '1px solid currentColor' : '',
-      borderRadius: needsReview ? '0.5rem' : '',
+      padding: boxed ? '1rem' : '',
+      background: gone ? '#fff8e1' : boxed ? 'Canvas' : '',
+      color: gone ? '#1f1f1f' : boxed ? 'CanvasText' : '',
+      border: gone ? '1px solid #dfb94a' : boxed ? '1px solid currentColor' : '',
+      borderRadius: boxed ? '0.5rem' : '',
+      overflowWrap: 'anywhere',
     });
   }
   private clearNotice() {
@@ -1085,6 +1090,9 @@ export class InsigniaCartRepair extends HTMLElement {
   private render(entry: NonNullable<InsigniaCartRepair['entry']>) {
     const { productId, reason, unsupported, gone = 0 } = entry;
     const needsReview = !!reason;
+    if (needsReview) this.removed = '';
+    /** Only what the last Add took out: there is nothing to do here. */
+    const told = !needsReview && this.linked;
     const renewable = reason === 'expired' && !gone && !this.renewFailed && this.renewableNow;
     let notice = this.notice;
     const previous = notice?.querySelector<InsigniaBuyer>('insignia-buyer');
@@ -1123,8 +1131,8 @@ export class InsigniaCartRepair extends HTMLElement {
     if (!notice.isConnected) this.placeNotice(notice);
     const text = notice.querySelector('p');
     if (text) {
-      text.textContent = !needsReview
-        ? ''
+      const message = !needsReview
+        ? (this.removed ?? '')
         : gone
           ? this.removeFailed
             ? (this.getAttribute('remove-failed-message') ?? 'Your cart couldn’t be updated. Try again.')
@@ -1147,8 +1155,10 @@ export class InsigniaCartRepair extends HTMLElement {
                     'Prices could not be renewed. Review your customized items before checkout.')
                   : (this.getAttribute('review-message') ??
                     'Customization prices are not applied right now. Review your customized items before checkout.');
-      text.hidden = !needsReview;
-      text.style.margin = '0 0 0.75rem';
+      // The same words again would be read out again.
+      if (text.textContent !== message) text.textContent = message;
+      text.hidden = !message;
+      text.style.margin = told ? '0' : '0 0 0.75rem';
     }
     notice.toggleAttribute('data-needs-review', needsReview);
     notice.toggleAttribute('data-gone', gone > 0);
@@ -1187,7 +1197,7 @@ export class InsigniaCartRepair extends HTMLElement {
       action.toggleAttribute('aria-busy', this.renewing);
     }
     // The Designer can do nothing for these items. An open one stays until the buyer leaves it.
-    if (gone || unsupported) {
+    if (gone || unsupported || told) {
       this.entryOutdated = !!previous?.inUse;
       if (!this.entryOutdated) previous?.remove();
     } else if (previous && previous !== buyer) {

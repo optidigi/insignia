@@ -227,7 +227,7 @@ test('a second and a later new tab reuse the first tab session and review its cu
   });
 });
 
-test('an expired stored session is replaced, and Review says that its orderable item leaves the cart', async () => {
+test('an expired stored session is replaced, and Review says nothing of its item', async () => {
   await withStorefront(async ({ openPage, sessions, items, owners, proposals }) => {
     owners.set(carrierA, 'cap0.def');
     const page = await openPage();
@@ -245,13 +245,9 @@ test('an expired stored session is replaced, and Review says that its orderable 
     );
     const ui = await openDesigner(page);
     await buildToReview(ui);
-    // One cart line of three items: the items count, as in the cart.
-    await ui
-      .getByText('3 items will be removed from your cart. They can’t be ordered together with this item.', {
-        exact: true,
-      })
-      .waitFor();
+    await ui.getByRole('button', { name: 'Add to cart', exact: true }).and(ui.locator(':enabled')).waitFor();
     assert.equal(proposals.at(-1), 1, 'only the new item is priced');
+    assert.equal(await ui.getByText(/from your cart/).count(), 0);
     assert.equal(sessions(), 1);
     const stored = await page.evaluate((key) => localStorage.getItem(key), SESSION_KEY);
     assert.equal(record(JSON.parse(required(stored))).capability, 'cap1.def', 'the expired capability is replaced');
@@ -310,11 +306,7 @@ test('a capability the server rejects is cleared from shared storage, not kept f
     );
     const ui = await openDesigner(page);
     await buildToReview(ui);
-    await ui
-      .getByText('3 items will be removed from your cart. They can’t be ordered together with this item.', {
-        exact: true,
-      })
-      .waitFor();
+    await ui.getByRole('button', { name: 'Add to cart', exact: true }).and(ui.locator(':enabled')).waitFor();
     assert.equal(sessions(), 1);
     const other = await openPage();
     const stored = await other.evaluate((key) => localStorage.getItem(key), SESSION_KEY);
@@ -322,7 +314,7 @@ test('a capability the server rejects is cleared from shared storage, not kept f
   });
 });
 
-test('an earlier session’s item that can’t be ordered anymore is not mentioned in Review', async () => {
+test('an earlier session’s item that can’t be ordered anymore is not mentioned in Review either', async () => {
   await withStorefront(async ({ openPage, expired, proposals }) => {
     expired.add(carrierA);
     const ui = await openDesigner(await openPage());

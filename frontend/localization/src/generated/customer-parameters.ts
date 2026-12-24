@@ -280,8 +280,6 @@ export const customerParameterContracts = {
   'customer:review.fullFilename': {},
   'customer:review.itemCount': { count: 'number', formattedCount: 'string' },
   'customer:review.items': {},
-  'customer:review.leaving': { count: 'number', formattedCount: 'string' },
-  'customer:review.leavingNamed': { productName: 'string' },
   'customer:review.methodSize': { methodLabel: 'string', sizeLabel: 'string' },
   'customer:review.methodSizeCustom': { customPosition: 'string', methodLabel: 'string', sizeLabel: 'string' },
   'customer:review.previewDisclaimer': {},

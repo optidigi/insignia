@@ -20,7 +20,10 @@
       "gone_message_many": "[count] artículos personalizados ya no se pueden pedir.",
       "remove_label": "Eliminarlo",
       "remove_label_many": "Eliminarlos",
-      "remove_failed_message": "No se pudo actualizar tu carrito. Vuelve a intentarlo."
+      "remove_failed_message": "No se pudo actualizar tu carrito. Vuelve a intentarlo.",
+      "removed_message": "Se ha eliminado 1 artículo de tu carrito. Ya no se puede pedir.",
+      "removed_message_many": "Se han eliminado [count] artículos de tu carrito. Ya no se pueden pedir.",
+      "removed_message_named": "Se ha eliminado [product] de tu carrito. Ya no se puede pedir."
     }
   }
 }

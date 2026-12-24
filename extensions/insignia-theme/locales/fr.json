@@ -20,7 +20,10 @@
       "gone_message_many": "[count] articles personnalisés ne peuvent plus être commandés.",
       "remove_label": "Le retirer",
       "remove_label_many": "Les retirer",
-      "remove_failed_message": "Impossible de mettre à jour le panier. Réessayez."
+      "remove_failed_message": "Impossible de mettre à jour le panier. Réessayez.",
+      "removed_message": "1 article a été retiré de votre panier. Il ne peut plus être commandé.",
+      "removed_message_many": "[count] articles ont été retirés de votre panier. Ils ne peuvent plus être commandés.",
+      "removed_message_named": "Ce produit a été retiré de votre panier : [product]. Il ne peut plus être commandé."
     }
   }
 }

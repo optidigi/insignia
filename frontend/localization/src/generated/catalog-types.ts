@@ -2614,8 +2614,6 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_review_fullFilename': object;
   'settings:translations.fields.customer_review_itemCount': object;
   'settings:translations.fields.customer_review_items': object;
-  'settings:translations.fields.customer_review_leaving': object;
-  'settings:translations.fields.customer_review_leavingNamed': object;
   'settings:translations.fields.customer_review_methodSize': object;
   'settings:translations.fields.customer_review_methodSizeCustom': object;
   'settings:translations.fields.customer_review_previewDisclaimer': object;
@@ -3029,8 +3027,6 @@ export interface CustomerMessageTable {
   'customer:review.fullFilename': object;
   'customer:review.itemCount': { count: number; formattedCount: string };
   'customer:review.items': object;
-  'customer:review.leaving': { count: number; formattedCount: string };
-  'customer:review.leavingNamed': { productName: string };
   'customer:review.methodSize': { methodLabel: string; sizeLabel: string };
   'customer:review.methodSizeCustom': { customPosition: string; methodLabel: string; sizeLabel: string };
   'customer:review.previewDisclaimer': object;

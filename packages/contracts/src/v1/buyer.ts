@@ -287,7 +287,7 @@ export const BuyerCartRestorationSchema = z.strictObject({
 /**
  * What can happen to one cart line when the shopper adds or updates an item.
  * keep: this session can sign it again. gone: checkout certainly refuses it and this session can't renew it.
- * named: anything else that can't be kept, also when the server isn't sure; the shopper is told before it leaves.
+ * named: anything else that can't be kept, also when the server isn't sure. After an Add the cart page tells the shopper what left.
  */
 export const BUYER_CART_ITEM_STATES = ['keep', 'gone', 'named'] as const;
 /**

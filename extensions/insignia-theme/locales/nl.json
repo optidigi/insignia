@@ -20,7 +20,10 @@
       "gone_message_many": "[count] gepersonaliseerde artikelen kunnen niet meer worden besteld.",
       "remove_label": "Verwijderen",
       "remove_label_many": "Verwijderen",
-      "remove_failed_message": "Je winkelwagen kon niet worden bijgewerkt. Probeer het opnieuw."
+      "remove_failed_message": "Je winkelwagen kon niet worden bijgewerkt. Probeer het opnieuw.",
+      "removed_message": "1 artikel is uit je winkelwagen verwijderd. Het kan niet meer worden besteld.",
+      "removed_message_many": "[count] artikelen zijn uit je winkelwagen verwijderd. Ze kunnen niet meer worden besteld.",
+      "removed_message_named": "[product] is uit je winkelwagen verwijderd. Het kan niet meer worden besteld."
     }
   }
 }

@@ -233,8 +233,6 @@ export const customerWordingLabels = {
   'customer:review.edit': 'settings:translations.fields.customer_review_edit',
   'customer:review.editOption': 'settings:translations.fields.customer_review_editOption',
   'customer:review.updated': 'settings:translations.fields.customer_review_updated',
-  'customer:review.leaving': 'settings:translations.fields.customer_review_leaving',
-  'customer:review.leavingNamed': 'settings:translations.fields.customer_review_leavingNamed',
   'customer:review.pricePerItem': 'settings:translations.fields.customer_review_pricePerItem',
   'customer:review.baseItem': 'settings:translations.fields.customer_review_baseItem',
   'customer:review.customizationPrice': 'settings:translations.fields.customer_review_customizationPrice',

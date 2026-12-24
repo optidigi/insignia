@@ -222,11 +222,7 @@
     "allCustomizedItems": "Todos los artículos personalizados ({{formattedCount}})",
     "cartDesigns": "Artículos personalizados en tu carrito",
     "currentDesign": "Personalización actual",
-    "customizedProduct": "Producto personalizado",
-    "leaving_one": "Se eliminará {{formattedCount}} artículo de tu carrito. No se puede pedir junto con este artículo.",
-    "leaving_many": "Se eliminarán {{formattedCount}} artículos de tu carrito. No se pueden pedir junto con este artículo.",
-    "leaving_other": "Se eliminarán {{formattedCount}} artículos de tu carrito. No se pueden pedir junto con este artículo.",
-    "leavingNamed": "Se eliminará {{productName}} de tu carrito. No se puede pedir junto con este artículo."
+    "customizedProduct": "Producto personalizado"
   },
   "validation": {
     "checkDesign": "Revisa tu personalización",

@@ -222,11 +222,7 @@
     "allCustomizedItems": "Tutti gli articoli personalizzati ({{formattedCount}})",
     "cartDesigns": "Articoli personalizzati nel tuo carrello",
     "currentDesign": "Personalizzazione attuale",
-    "customizedProduct": "Prodotto personalizzato",
-    "leaving_one": "{{formattedCount}} articolo verrà rimosso dal carrello. Non può essere ordinato insieme a questo articolo.",
-    "leaving_many": "{{formattedCount}} articoli verranno rimossi dal carrello. Non possono essere ordinati insieme a questo articolo.",
-    "leaving_other": "{{formattedCount}} articoli verranno rimossi dal carrello. Non possono essere ordinati insieme a questo articolo.",
-    "leavingNamed": "Questo prodotto verrà rimosso dal carrello: {{productName}}. Non può essere ordinato insieme a questo articolo."
+    "customizedProduct": "Prodotto personalizzato"
   },
   "validation": {
     "checkDesign": "Controlla la personalizzazione",

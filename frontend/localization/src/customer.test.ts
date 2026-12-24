@@ -87,50 +87,6 @@ describe('audience-scoped translators', () => {
     }
   });
 
-  it.each([
-    [
-      'en',
-      '1 item will be removed from your cart. It can’t be ordered together with this item.',
-      '2 items will be removed from your cart. They can’t be ordered together with this item.',
-      'Mug will be removed from your cart. It can’t be ordered together with this item.',
-    ],
-    [
-      'nl',
-      '1 artikel wordt uit je winkelwagen verwijderd. Het kan niet samen met dit artikel worden besteld.',
-      '2 artikelen worden uit je winkelwagen verwijderd. Ze kunnen niet samen met dit artikel worden besteld.',
-      'Mug wordt uit je winkelwagen verwijderd. Het kan niet samen met dit artikel worden besteld.',
-    ],
-    [
-      'de',
-      '1 Artikel wird aus Ihrem Warenkorb entfernt. Er kann nicht zusammen mit diesem Artikel bestellt werden.',
-      '2 Artikel werden aus Ihrem Warenkorb entfernt. Sie können nicht zusammen mit diesem Artikel bestellt werden.',
-      'Mug wird aus Ihrem Warenkorb entfernt. Das Produkt kann nicht zusammen mit diesem Artikel bestellt werden.',
-    ],
-    [
-      'fr',
-      '1 article sera retiré de votre panier. Il ne peut pas être commandé avec cet article.',
-      '2 articles seront retirés de votre panier. Ils ne peuvent pas être commandés avec cet article.',
-      'Ce produit sera retiré de votre panier : Mug. Il ne peut pas être commandé avec cet article.',
-    ],
-    [
-      'es',
-      'Se eliminará 1 artículo de tu carrito. No se puede pedir junto con este artículo.',
-      'Se eliminarán 2 artículos de tu carrito. No se pueden pedir junto con este artículo.',
-      'Se eliminará Mug de tu carrito. No se puede pedir junto con este artículo.',
-    ],
-    [
-      'it',
-      '1 articolo verrà rimosso dal carrello. Non può essere ordinato insieme a questo articolo.',
-      '2 articoli verranno rimossi dal carrello. Non possono essere ordinati insieme a questo articolo.',
-      'Questo prodotto verrà rimosso dal carrello: Mug. Non può essere ordinato insieme a questo articolo.',
-    ],
-  ])('says which items leave the cart and why in %s', (locale, one, several, named) => {
-    const { t } = createCustomerTranslator(locale);
-    expect(t('customer:review.leaving', { count: 1, formattedCount: '1' })).toBe(one);
-    expect(t('customer:review.leaving', { count: 2, formattedCount: '2' })).toBe(several);
-    expect(t('customer:review.leavingNamed', { productName: 'Mug' })).toBe(named);
-  });
-
   it('uses an expanded pseudo catalog without changing interpolation values', () => {
     const pseudo = createCustomerTranslator('en-XA', { allowPseudoLocale: true });
 

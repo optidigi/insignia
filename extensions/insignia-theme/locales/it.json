@@ -20,7 +20,10 @@
       "gone_message_many": "[count] articoli personalizzati non possono più essere ordinati.",
       "remove_label": "Rimuovilo",
       "remove_label_many": "Rimuovili",
-      "remove_failed_message": "Non è stato possibile aggiornare il carrello. Riprova."
+      "remove_failed_message": "Non è stato possibile aggiornare il carrello. Riprova.",
+      "removed_message": "1 articolo è stato rimosso dal carrello. Non può più essere ordinato.",
+      "removed_message_many": "[count] articoli sono stati rimossi dal carrello. Non possono più essere ordinati.",
+      "removed_message_named": "Questo prodotto è stato rimosso dal carrello: [product]. Non può più essere ordinato."
     }
   }
 }

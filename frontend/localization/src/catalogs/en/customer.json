@@ -218,10 +218,7 @@
     "allCustomizedItems": "All customized items ({{formattedCount}})",
     "cartDesigns": "Customized items in your cart",
     "currentDesign": "Current customization",
-    "customizedProduct": "Customized product",
-    "leaving_one": "{{formattedCount}} item will be removed from your cart. It can’t be ordered together with this item.",
-    "leaving_other": "{{formattedCount}} items will be removed from your cart. They can’t be ordered together with this item.",
-    "leavingNamed": "{{productName}} will be removed from your cart. It can’t be ordered together with this item."
+    "customizedProduct": "Customized product"
   },
   "validation": {
     "checkDesign": "Check your customization",
