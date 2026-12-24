@@ -1776,8 +1776,10 @@ export interface AdminMessageTable {
   'methods:workflow.fields.details': object;
   'methods:workflow.fields.explanation': object;
   'methods:workflow.fields.explanationHelp': object;
+  'methods:workflow.fields.livePrices': { count: number; formattedCount: string };
   'methods:workflow.fields.name': object;
   'methods:workflow.fields.nameHelp': object;
+  'methods:workflow.fields.ownPrices': { count: number; formattedCount: string };
   'methods:workflow.fields.priceHelp': object;
   'methods:workflow.fields.pricePerLocation': object;
   'methods:workflow.fields.pricing': object;
@@ -1799,6 +1801,7 @@ export interface AdminMessageTable {
   'methods:workflow.notices.methodUnavailable': object;
   'methods:workflow.notices.saved': object;
   'methods:workflow.notices.storageFailure': object;
+  'methods:workflow.notices.unanswered': object;
   'methods:workflow.pricing.fixed': object;
   'methods:workflow.pricing.perPlacement': object;
   'methods:workflow.pricing.productSpecific': object;

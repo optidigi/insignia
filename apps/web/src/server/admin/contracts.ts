@@ -4,6 +4,7 @@
 
 import type { ExpectedFunctionBuild } from '@insignia/application';
 import type { MethodConfiguration, OrderFulfillmentStatus, VersionedMethodConfiguration } from '@insignia/contracts';
+import type { LivePriceUse } from '@insignia/database';
 import type { CatalogProductIdentity, FunctionOwnership } from '@insignia/shopify';
 import type { CatalogProduct, CommandOutcome, ConfigView } from '../../shared/admin-view.js';
 import type { BillingView } from '../../shared/billing-view.js';
@@ -72,7 +73,9 @@ export interface MethodLibrary {
     expectedAuthority?: string,
     expectedCurrency?: string,
   ): Promise<MethodConfigurationOutcome>;
-
+  /** The live products a new price of this method changes at once when it is saved, and those that only have prices of
+   * their own. */
+  livePrices?(actor: AdminActor, id: string): Promise<LivePriceUse>;
   list(actor: AdminActor): Promise<{ methods: MethodTemplate[] }>;
   create(actor: AdminActor, name: string, key: string): Promise<MethodOutcome>;
   rename(actor: AdminActor, id: string, version: string, name: string, key: string): Promise<MethodOutcome>;

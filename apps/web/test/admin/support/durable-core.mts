@@ -20,6 +20,7 @@ type Overrides = {
   signingKeys?: Partial<DurableCore['signingKeys']>;
   productionPublications?: Partial<DurableCore['productionPublications']>;
   productionActivations?: Partial<DurableCore['productionActivations']>;
+  livePrices?: Partial<DurableCore['livePrices']>;
   leftoverProductFields?: Partial<DurableCore['leftoverProductFields']>;
   acceptedQuotes?: Partial<DurableCore['acceptedQuotes']>;
   transactions?: Partial<DurableCore['transactions']>;
@@ -196,6 +197,15 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
     },
     publicationAbandonment: { create: unexpected },
     productPresence: { processDeleteInbox: unexpected, selectDue: unexpected, apply: unexpected },
+    livePrices: {
+      use: unexpected,
+      prepare: async () => new Map(),
+      saveDrafts: async () => [],
+      save: async () => ({ changed: 0, own: 0 }),
+      settle: async () => {},
+      settleDue: unexpected,
+      ...overrides.livePrices,
+    },
     leftoverProductFields: {
       selectDue: unexpected,
       fence: unexpected,
