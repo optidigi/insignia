@@ -4,6 +4,7 @@ import AdminActionChip from '../components/AdminActionChip';
 import AdminIndexToolbar, { AdminFilterChip } from '../components/AdminIndexToolbar';
 import AdminResourceName from '../components/AdminResourceName';
 import AdminResourceTable, {
+  clearedSelectionControl,
   ResourceTableBody,
   ResourceTableCell,
   ResourceTableHead,
@@ -311,7 +312,9 @@ function OrdersOverview({
   useLayoutEffect(() => {
     if (restoreSelectionFocus.current) {
       // Focus the visible header control after the selection layer changes.
-      const target = selectionActive ? mobileSelectionControl.current : selectionControl.current;
+      const target = selectionActive
+        ? mobileSelectionControl.current
+        : clearedSelectionControl(selectionControl.current);
       target?.focus({ preventScroll: true });
       restoreSelectionFocus.current = false;
     }

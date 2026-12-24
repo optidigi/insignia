@@ -3,6 +3,7 @@ import AdminActionChip from '../components/AdminActionChip';
 import AdminIndexToolbar, { AdminFilterChip } from '../components/AdminIndexToolbar';
 import AdminResourceName from '../components/AdminResourceName';
 import AdminResourceTable, {
+  clearedSelectionControl,
   ResourceTableBody,
   ResourceTableCell,
   ResourceTableHead,
@@ -247,7 +248,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   useLayoutEffect(() => {
     if (!focusSelection.current) return;
     focusSelection.current = false;
-    (selected.length > 0 ? bulkSelectionControl.current : selectionControl.current)?.focus();
+    (selected.length > 0 ? bulkSelectionControl.current : clearedSelectionControl(selectionControl.current))?.focus();
   }, [selected.length]);
   function clearSelectionAndFocus() {
     focusSelection.current = true;

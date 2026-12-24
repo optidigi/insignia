@@ -882,6 +882,12 @@ s-drop-zone:not(:defined) {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+/* An order's block has no place for the methods, so it offers no switch for them either. */
+@media (max-width: 760px) {
+  #orders-display [data-column="methods"] {
+    display: none;
+  }
+}
 .admin-resource-table td[data-column="date"] {
   white-space: nowrap;
 }
@@ -984,8 +990,8 @@ s-drop-zone:not(:defined) {
     margin-block-start: 4px;
   }
   /* While loading, a bar takes the height of the line it stands for. */
-  [data-blocks][aria-busy="true"] tbody td,
-  [data-blocks][aria-busy="true"] :is(.order-record-name, .catalog-product-name) {
+  [data-admin-skeleton] [data-blocks] tbody td,
+  [data-admin-skeleton] [data-blocks] :is(.order-record-name, .catalog-product-name) {
     min-block-size: 20px;
   }
   [data-blocks] .resource-table-check {
@@ -1030,7 +1036,7 @@ s-drop-zone:not(:defined) {
   [data-blocks] td[data-column="items"] {
     order: 3;
   }
-  [data-blocks]:not([aria-busy="true"]) tr:has(td[data-column="items"]) td[data-column="date"]::after {
+  [data-blocks] tr:has(td[data-column="items"]) td[data-column="date"]:not([data-admin-skeleton] *)::after {
     content: " ·";
   }
   [data-blocks] td[data-column="artwork"] {
@@ -1046,8 +1052,7 @@ s-drop-zone:not(:defined) {
     order: 8;
   }
 
-  /* Product: photo, name, methods, then the labels. */
-  [data-blocks][data-pinned-primary] .admin-resource-table tbody td:has(.product-resource-identity),
+  /* Product: photo, name, methods if there are any, then the labels. */
   [data-blocks][data-pinned-primary] .admin-resource-table tbody tr:has(.product-resource-identity) > td {
     flex-basis: 100%;
   }
@@ -1072,6 +1077,10 @@ s-drop-zone:not(:defined) {
     display: block;
   }
   [data-blocks][data-pinned-primary] .admin-resource-table tbody tr:has(.order-identity) > td[data-column="methods"],
+  [data-blocks][data-pinned-primary]
+    .admin-resource-table
+    tbody
+    td[data-column="methods"]:not(:has(.product-block-methods), [data-admin-skeleton] *),
   [data-blocks][data-pinned-primary] .admin-resource-table tbody td[data-column="locations"],
   [data-blocks][data-pinned-primary] .admin-resource-table tbody td[data-column="variants"],
   [data-blocks] td:has(.product-block-methods) [data-admin-value-summary],

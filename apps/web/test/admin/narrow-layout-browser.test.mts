@@ -275,6 +275,42 @@ test('on a phone a product is a block with its photo, two lines of name, methods
   assert.equal(await row.getByText('Print, Embroidery', { exact: true }).isVisible(), true);
   assert.equal(await row.getByText('Published', { exact: true }).isVisible(), true);
   assert.equal(await row.getByText('Shopify: Draft', { exact: true }).isVisible(), true);
+  // Without a column name "None configured" says nothing, so that line is left out.
+  assert.equal(await page.getByText('None configured', { exact: true }).filter({ visible: true }).count(), 0);
+  const box = await row.boundingBox();
+  assert.ok(box);
+  const checkbox = page.getByRole('checkbox', { name: `Select ${longName}`, exact: true });
+  await page.mouse.click(box.x + 3, box.y + 40);
+  assert.equal(await checkbox.isChecked(), true);
+  await page.mouse.click(box.x + 3, box.y + 40);
+  assert.equal(await checkbox.isChecked(), false);
+  assert.match(page.url(), /\/admin\/products\?/, 'selecting opens nothing');
+  await name.press('Enter');
+  await page.waitForURL(/\/admin\/products\/300/);
+});
+
+test('a block leaves out the columns the merchant hides, without gaps', { timeout: 40000 }, async (t) => {
+  const f = await fixture(t);
+  const { page } = f;
+  await openOrders(f, 390, 844);
+  const row = page.getByRole('row').filter({ hasText: '#1002' });
+  const height = async () => (await row.boundingBox())?.height ?? 0;
+  const full = await height();
+  await page.getByRole('button', { name: 'Display options', exact: true }).click();
+  const hide = (column: string) => page.getByRole('button', { name: `Hide ${column}`, exact: true });
+  await hide('Date').waitFor();
+  // The block has no place for the methods, so there is no switch for them.
+  assert.equal(await hide('Decoration methods').filter({ visible: true }).count(), 0);
+  await hide('Customized items').click();
+  await row.getByText('2 items', { exact: true }).waitFor({ state: 'hidden' });
+  const separator = () =>
+    row.locator('td[data-column="date"]').evaluate((cell) => getComputedStyle(cell, '::after').content);
+  assert.equal(await separator(), 'none', 'no separator without the items');
+  assert.equal(await height(), full);
+  await hide('Date').click();
+  await row.locator('td[data-column="date"]').waitFor({ state: 'detached' });
+  assert.equal(await height(), full - 24, 'the line is gone');
+  await assertBlocks(page, 'without date and items');
 });
 
 test('a block keeps the table for screen readers, and a finger selects it beside the checkbox', {
@@ -540,6 +576,11 @@ test('the mobile Orders actions button supports Escape and clears the selection 
   await menu.getByRole('menuitem', { name: 'Clear selection', exact: true }).click();
   await trigger.waitFor({ state: 'hidden' });
   assert.equal(await row.isChecked(), false);
+  // Blocks have no header, so the focus goes to the first order instead of getting lost.
+  await page
+    .getByRole('checkbox', { name: 'Select order #1001', exact: true })
+    .and(page.locator(':focus-within'))
+    .waitFor();
   await row.press('Space');
   await trigger.and(page.getByRole('button', { expanded: false })).waitFor();
   await trigger.click();

@@ -25,6 +25,14 @@ function revealFocusedControl(event: FocusEvent & { currentTarget: HTMLElement }
   }
 }
 
+/** Where the focus goes once nothing is selected: "Select all" in the header, or the first row's checkbox in blocks,
+ * which have no header. */
+export function clearedSelectionControl(header: HTMLElement | null): HTMLElement | null | undefined {
+  return header && getComputedStyle(header).display === 'none'
+    ? header.closest('table')?.querySelector<HTMLElement>('tbody s-checkbox')
+    : header;
+}
+
 /** App-owned table structure; all controls remain Polaris. A phone keeps the columns, or shows `blocks`.
  * Public s-table only supports auto/list and changes to cards below 490px.
  */
