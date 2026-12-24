@@ -60,8 +60,7 @@
       "pageRange": "{{first}}–{{last}} van {{formattedCount}} methoden",
       "limit": "Limiet van {{formattedCount}} methoden bereikt. Verwijder een methode voordat je er nog een maakt.",
       "more_one": "En nog {{formattedCount}} methode.",
-      "more_other": "En nog {{formattedCount}} methoden.",
-      "allProductsAvailable": "Beschikbaar voor alle producten"
+      "more_other": "En nog {{formattedCount}} methoden."
     },
     "setup": {
       "notUsed": "Nog niet gebruikt"

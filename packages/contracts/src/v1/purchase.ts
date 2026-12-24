@@ -98,6 +98,8 @@ export const PurchaseViewSchema = z.strictObject({
   currency: z.string().regex(/^[A-Z]{3}$/),
   exponent: z.number().int().min(0).max(3),
   originalTotalMinor: minor,
+  /** The orders list only: Shopify's total now, after order edits; absent when Shopify gave no answer. */
+  currentTotalMinor: minor.optional(),
   firstPaidAt: date.nullable(),
   financialStatus: z.string().max(80),
   /** The orders list only; absent when Shopify gave no answer or a status this version doesn't know. */

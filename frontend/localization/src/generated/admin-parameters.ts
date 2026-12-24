@@ -1647,7 +1647,6 @@ export const adminParameterContracts = {
   'methods:index.columns.pricing': {},
   'methods:index.columns.productSetup': {},
   'methods:index.columns.productsUsing': {},
-  'methods:index.counts.allProductsAvailable': {},
   'methods:index.counts.limit': { formattedCount: 'string' },
   'methods:index.counts.more': { count: 'number', formattedCount: 'string' },
   'methods:index.counts.needsSetup': { count: 'number', formattedCount: 'string' },

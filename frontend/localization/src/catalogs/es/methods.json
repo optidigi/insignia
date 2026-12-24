@@ -65,8 +65,7 @@
       "more_many": "Y {{formattedCount}} técnicas más.",
       "selected_many": "{{formattedCount}} seleccionadas",
       "results_many": "{{formattedCount}} técnicas",
-      "needsSetup_many": "{{formattedCount}} requieren configuración",
-      "allProductsAvailable": "Disponible en todos los productos"
+      "needsSetup_many": "{{formattedCount}} requieren configuración"
     },
     "setup": {
       "notUsed": "Aún no se usa"

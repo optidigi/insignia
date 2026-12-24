@@ -292,7 +292,7 @@
       "firstFullyPaid": "First fully paid",
       "notRecorded": "Not recorded",
       "refundRecords": "Refund records",
-      "settlementNote": "These records do not confirm settled funds. Check payment settlement in Shopify.",
+      "settlementNote": "Refunds may still be pending. Check Shopify.",
       "refundDetails": "Refund details",
       "purchasedItem": "Purchased item",
       "refundLine": "{{itemName}}: {{formattedQuantity}} recorded for refund, {{amount}}"

@@ -12,6 +12,7 @@ import ArtworkArchiveDownload from '../components/ArtworkArchiveDownload';
 import ArtworkStatusBadge from '../components/ArtworkStatusBadge';
 import CustomerArtworkShareLink from '../components/CustomerArtworkShareLink';
 import OriginalArtworkDownload from '../components/OriginalArtworkDownload';
+import PaymentStatusBadge from '../components/PaymentStatusBadge';
 import PrivatePreviewImage from '../components/PrivatePreviewImage';
 import PurchaseArtworkHistory from '../components/PurchaseArtworkHistory';
 import PurchaseDesignPreview from '../components/PurchaseDesignPreview';
@@ -678,6 +679,8 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
     lastMissing.current = target;
     jump();
   }
+  // An order edit that only removes items is a refund record of nothing in Shopify.
+  const moneyRefunds = purchase?.refunds.filter((refund) => refund.amountMinor !== '0') ?? [];
   const shownArtworkStatus = purchase ? artworkStatus(purchase, Math.max(now, Date.now())) : null;
   // Erased design detail cannot produce sheets or originals, so those actions are not offered.
   const artworkUnavailable = shownArtworkStatus === 'unavailable';
@@ -781,14 +784,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                 <s-stack gap="small">
                   <s-stack direction="inline" gap="small" alignItems="center">
                     <s-heading fontSize="large-200">{orderTitle}</s-heading>
-                    <s-badge
-                      icon={
-                        ['PAID', 'REFUNDED', 'VOIDED'].includes(purchase.financialStatus) ? 'enabled' : 'incomplete'
-                      }
-                      tone={purchase.financialStatus === 'PENDING' ? 'caution' : 'neutral'}
-                    >
-                      {paymentStatusLabel(purchase.financialStatus, t)}
-                    </s-badge>
+                    <PaymentStatusBadge status={purchase.financialStatus} />
                     {shownArtworkStatus && !nothingToMake(purchase.lines) && (
                       <ArtworkStatusBadge status={shownArtworkStatus} />
                     )}
@@ -1015,12 +1011,12 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                         </s-text>
                       </s-stack>
                     </s-grid>
-                    {purchase.refunds.length > 0 && (
+                    {moneyRefunds.length > 0 && (
                       <>
                         <s-divider />
                         <s-heading>{t('orders:purchaseArtwork.payment.refundRecords')}</s-heading>
                         <s-paragraph color="subdued">{t('orders:purchaseArtwork.payment.settlementNote')}</s-paragraph>
-                        {purchase.refunds.map((refund) => (
+                        {moneyRefunds.map((refund) => (
                           <s-stack gap="small" key={refund.refundId}>
                             <s-grid gridTemplateColumns="minmax(0, 1fr) minmax(0, 1.5fr)" gap="base">
                               <s-text data-date-time={refund.occurredAt}>{recordDate(refund.occurredAt)}</s-text>

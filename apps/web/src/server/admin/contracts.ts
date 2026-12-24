@@ -28,8 +28,12 @@ export type CatalogListInput = {
   limit: number;
   configuration?: ConfigurationFilter;
 };
-/** What Shopify shows for an order in a list; the status is absent when it is unknown to this version. */
-export type OrderSummary = { name: string | null; fulfillmentStatus?: OrderFulfillmentStatus };
+/** What Shopify shows for an order in a list; the status and total are absent when this version can't read them. */
+export type OrderSummary = {
+  name: string | null;
+  fulfillmentStatus?: OrderFulfillmentStatus;
+  currentTotal?: { minor: string; currency: string };
+};
 
 export interface AdminActor {
   shop: string;

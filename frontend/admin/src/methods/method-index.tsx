@@ -429,8 +429,6 @@ export default function MethodIndex({
                                 </dd>
                                 <dt>{t('methods:index.columns.productsUsing')}</dt>
                                 <dd>{numberFormat.format(used)}</dd>
-                                <dt>{t('methods:summary.availableTo')}</dt>
-                                <dd>{t('methods:summary.allProducts')}</dd>
                                 <dt>{t('methods:index.columns.productSetup')}</dt>
                                 <dd>
                                   {used > 0 ? (
@@ -460,9 +458,6 @@ export default function MethodIndex({
                               formattedCount: numberFormat.format(used),
                             })}
                           </s-text>
-                          <div class="method-index-assignment">
-                            <s-text color="subdued">{t('methods:index.counts.allProductsAvailable')}</s-text>
-                          </div>
                         </ResourceTableCell>
                         <ResourceTableCell>
                           {!used ? (

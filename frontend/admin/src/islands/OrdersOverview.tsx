@@ -23,6 +23,7 @@ import OrdersDisplayOptions, {
   orderColumns,
 } from '../components/OrdersDisplayOptions';
 import OrdersTableSkeleton from '../components/OrdersTableSkeleton';
+import PaymentStatusBadge from '../components/PaymentStatusBadge';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson } from '../shared/admin-request';
@@ -34,7 +35,6 @@ import {
   parseArtworkFilter,
 } from '../shared/artwork-status';
 import { isOrderCursorStack, orderCursorTrail, orderDetailHref } from '../shared/orders-return-path';
-import { paymentStatusLabel } from '../shared/payment-status-label.ts';
 import { formatShopDateTime, PurchaseListViewSchema } from '../shared/purchase-presentation.ts';
 import { nothingToMake, orderItemCount } from '../shared/purchase-remaining.ts';
 import { localizedPurchaseMoney } from '../shared/purchase-view.js';
@@ -732,22 +732,18 @@ function OrdersOverview({
                           if (key === 'total')
                             return (
                               <ResourceTableCell column={key} key={key} format="currency">
-                                {localizedPurchaseMoney(item.originalTotalMinor, item.exponent, item.currency, locale)}
+                                {localizedPurchaseMoney(
+                                  item.currentTotalMinor ?? item.originalTotalMinor,
+                                  item.exponent,
+                                  item.currency,
+                                  locale,
+                                )}
                               </ResourceTableCell>
                             );
                           if (key === 'payment')
                             return (
                               <ResourceTableCell column={key} key={key}>
-                                <s-badge
-                                  icon={
-                                    ['PAID', 'REFUNDED', 'VOIDED'].includes(item.financialStatus)
-                                      ? 'enabled'
-                                      : 'incomplete'
-                                  }
-                                  tone={item.financialStatus === 'PENDING' ? 'caution' : 'neutral'}
-                                >
-                                  {paymentStatusLabel(item.financialStatus, t)}
-                                </s-badge>
+                                <PaymentStatusBadge status={item.financialStatus} />
                               </ResourceTableCell>
                             );
                           if (key === 'fulfillment')

@@ -131,13 +131,6 @@
 .method-index-mobile-details {
   display: none;
 }
-.method-index-assignment {
-  display: inline;
-  margin-inline-start: 4px;
-}
-.method-index-assignment::before {
-  content: "· ";
-}
 @media (max-width: 560px) {
   .method-index-table .admin-resource-table {
     table-layout: fixed;
@@ -179,14 +172,6 @@
     min-inline-size: 0;
     margin: 0;
     overflow-wrap: anywhere;
-  }
-  .method-index-assignment {
-    display: block;
-    margin-inline-start: 0;
-    margin-block-start: 2px;
-  }
-  .method-index-assignment::before {
-    content: none;
   }
 }
 @media (max-width: 480px) {

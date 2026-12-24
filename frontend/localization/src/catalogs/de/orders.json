@@ -292,7 +292,7 @@
       "firstFullyPaid": "Erstmals vollständig bezahlt",
       "notRecorded": "Nicht erfasst",
       "refundRecords": "Erstattungen",
-      "settlementNote": "Diese Angaben bestätigen nicht, dass die Zahlung abgewickelt wurde. Prüfen Sie den Zahlungseingang in Shopify.",
+      "settlementNote": "Erstattungen können noch ausstehen. Prüfen Sie dies in Shopify.",
       "refundDetails": "Erstattungsdetails",
       "purchasedItem": "Gekaufter Artikel",
       "refundLine": "{{itemName}}: {{formattedQuantity}} zur Erstattung erfasst, {{amount}}"
