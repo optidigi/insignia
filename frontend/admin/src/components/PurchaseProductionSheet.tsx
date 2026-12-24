@@ -16,7 +16,9 @@ import {
   ProductionSheetError,
   productionOrderMessage,
   productionOrderName,
+  productionSheetChanged,
   productionSheetIdentity,
+  productionSheetOrderPath,
 } from '../shared/production-sheet';
 import type { ProductionSheetResult } from '../shared/production-sheet-render';
 import { hasRefunded, quantitiesOutdated, remainingTotal } from '../shared/purchase-remaining.ts';
@@ -98,9 +100,7 @@ export default function PurchaseProductionSheet({
     let result: ProductionSheetResult | undefined;
     try {
       const fresh = PurchaseViewSchema.parse(
-        await authenticatedJson(`/api/purchases/v1/${encodeURIComponent(purchase.purchaseId)}`, {
-          signal: request.signal,
-        }),
+        await authenticatedJson(productionSheetOrderPath(purchase.purchaseId), { signal: request.signal }),
       );
       assertProductionSheetAvailable(fresh);
       const { renderProductionSheet } = await import('../shared/production-sheet-render');
@@ -158,12 +158,10 @@ export default function PurchaseProductionSheet({
     });
     try {
       const fresh = PurchaseViewSchema.parse(
-        await authenticatedJson(`/api/purchases/v1/${encodeURIComponent(purchase.purchaseId)}`, {
-          signal: request.signal,
-        }),
+        await authenticatedJson(productionSheetOrderPath(purchase.purchaseId), { signal: request.signal }),
       );
       assertProductionSheetAvailable(fresh);
-      if (productionSheetIdentity(fresh) !== productionSheetIdentity(source))
+      if (productionSheetChanged(source, fresh))
         throw new ProductionSheetError('orderChanged', adminMessage('exports:productionSheet.errors.orderChanged'));
       if (Date.now() >= prepared.expiresAt)
         throw new ProductionSheetError(

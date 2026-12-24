@@ -50,7 +50,32 @@ const english = createAdminTranslator('en');
 const pageWidth = 1240,
   pageHeight = 1754,
   margin = 64,
-  bottom = 84;
+  bottom = 114;
+/** The only text sizes: the order number, a product's name and everything else. */
+const ORDER = 42,
+  NAME = 29,
+  TEXT = 22;
+/** The only distances: between blocks and inside one. */
+const BLOCK = 48,
+  INSIDE = 24;
+const LINE = 31,
+  ROW = 46;
+/** Text in a table or a box starts this far inside its edge. */
+const INSET = 12;
+/** Light enough for black text, dark enough to be seen on paper. */
+const BAND = '#e8ebed';
+/** The columns of every side: the photo, the artwork, its explanation. */
+const photoWidth = 454,
+  photoHeight = 340,
+  printX = margin + photoWidth + 44,
+  factsX = 156,
+  thumbWidth = 124,
+  thumbHeight = 94,
+  thumbTop = 46;
+/** The order note in full up to this many characters, and never so many lines that it pushes the order off the page. */
+const NOTE_CHARACTERS = 300,
+  NOTE_LINES = 12;
+type BoxLine = { value: string; weight: number; rtl?: boolean };
 /** Rasterize the worksheet at 150dpi so browser Unicode/shaping matches its on-screen labels. */
 export async function renderProductionSheet(
   purchase: PurchaseView,
@@ -211,20 +236,57 @@ export async function renderProductionSheet(
     return { canvas, context };
   }
   let { canvas, context } = drawingSurface();
+  /** The lowest line drawn so far; every block starts one distance below it. */
   let y = 0;
   let productTitle = '';
   let quantity = 0n;
   let designPage = 0;
-  let section = '';
-  let continuationDetail = '';
+  /** Where a product's next page would start its content: the same page without the note. */
+  let freshTop = 0;
   const ink = '#181818';
-  const muted = '#5a5a5a';
-  function draw(value: string, x: number, baseline: number, size = 24, weight = 400, color = '#202020') {
+  const muted = '#555555';
+  const right = pageWidth - margin;
+  const words = {
+    variant: localization.t('exports:productionSheet.pdf.variant'),
+    quantity: localization.t('exports:productionSheet.pdf.quantity'),
+    total: localization.t('exports:productionSheet.pdf.total'),
+    method: `${localization.t('exports:productionSheet.pdf.methodLabel')} `,
+    step: `${localization.t('exports:productionSheet.pdf.decorationSizeLabel')} `,
+    artwork: `${localization.t('exports:productionSheet.pdf.artworkSizeLabel')} `,
+    note: localization.t('exports:productionSheet.pdf.orderNote'),
+  };
+  function draw(value: string, x: number, baseline: number, size = TEXT, weight = 400, color = ink) {
     context.font = `${weight} ${size}px system-ui, sans-serif`;
     context.fillStyle = color;
     context.fillText(value, x, baseline);
   }
-  function wrapped(value: string, size = 24, weight = 400, width = contentWidth): string[] {
+  function capHeight(size: number, weight: number) {
+    context.font = `${weight} ${size}px system-ui, sans-serif`;
+    return Math.round(context.measureText('P').actualBoundingBoxAscent);
+  }
+  function widthOf(value: string, size = TEXT, weight = 400) {
+    context.font = `${weight} ${size}px system-ui, sans-serif`;
+    return context.measureText(value).width;
+  }
+  const digitWidth = (weight: number) =>
+    Math.max(...Array.from({ length: 10 }, (_, digit) => widthOf(number.format(digit), TEXT, weight)));
+  /** A number that ends at the table's right edge, with every figure as wide as the widest one. */
+  function figures(value: string, baseline: number, weight = 700) {
+    const cell = digitWidth(weight);
+    let x = right - INSET;
+    for (const letter of [...value].reverse()) {
+      const width = widthOf(letter, TEXT, weight);
+      const room = /\p{Nd}/u.test(letter) ? cell : width;
+      x -= room;
+      draw(letter, x + (room - width) / 2, baseline, TEXT, weight);
+    }
+  }
+  const figuresWidth = (value: string) => [...value].length * digitWidth(700);
+  const number = new Intl.NumberFormat(localization.formatLocale);
+  /** As a reader counts them: an emoji of several code points is one. */
+  const characters = (value: string) =>
+    [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(value)].map(({ segment }) => segment);
+  function wrapped(value: string, size = TEXT, weight = 400, width = contentWidth): string[] {
     context.font = `${weight} ${size}px system-ui, sans-serif`;
     const lines: string[] = [];
     let line = '';
@@ -237,7 +299,7 @@ export async function renderProductionSheet(
         lines.push(line.trimEnd());
         line = '';
       }
-      for (const { segment } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(word)) {
+      for (const segment of characters(word)) {
         if (context.measureText(line + segment).width > width && line) {
           lines.push(line.trimEnd());
           line = '';
@@ -251,18 +313,14 @@ export async function renderProductionSheet(
   function compact(value: string, size: number, weight: number, width: number): string {
     const lines = wrapped(value, size, weight, width);
     if (lines.length <= 1) return value;
-    let first = lines[0] ?? '';
+    const first = characters(lines[0] ?? '');
     context.font = `${weight} ${size}px system-ui, sans-serif`;
-    while (context.measureText(`${first}…`).width > width) first = first.slice(0, -1);
-    return `${first}…`;
+    while (first.length && context.measureText(`${first.join('')}…`).width > width) first.pop();
+    return `${first.join('')}…`;
   }
-  function rule(baseline: number, color = '#c8c8c8') {
-    context.strokeStyle = color;
-    context.lineWidth = 1;
-    context.beginPath();
-    context.moveTo(margin, baseline);
-    context.lineTo(pageWidth - margin, baseline);
-    context.stroke();
+  function line(top: number, color = '#d9dfe3', height = 1.5) {
+    context.fillStyle = color;
+    context.fillRect(margin, top, contentWidth, height);
   }
   // P references carry identity in monochrome; colour is a second, faster visual cue.
   const placementColors = ['#0072b2', '#b34f00', '#00805a', '#864994', '#91572e', '#007f8b'];
@@ -279,98 +337,136 @@ export async function renderProductionSheet(
     context.strokeStyle = color;
     context.lineWidth = 2;
     context.setLineDash([2, 4]);
-    context.strokeRect(x, top, 56, 34);
+    context.strokeRect(x + 1, top + 1, 54, 32);
     context.restore();
-    draw(value, x + 8, top + 24, 20, 700, ink);
+    draw(value, x + (56 - widthOf(value, TEXT, 700)) / 2, top + 25, TEXT, 700);
   }
-  /** The largest size up to `size` at which a fact stays on one line. */
-  function fitted(value: string, size: number, weight: number, width: number, smallest = 22): number {
-    context.font = `${weight} ${size}px system-ui, sans-serif`;
-    return Math.max(smallest, Math.min(size, Math.floor((size * width) / context.measureText(value).width)));
+  /** Lines from `top` down; the top of the first capital is `top` itself. */
+  function text(lines: string[], x: number, top: number, size = TEXT, weight = 400, color = ink) {
+    const step = size === NAME ? 39 : LINE;
+    const cap = capHeight(size, weight);
+    for (const [index, value] of lines.entries()) draw(value, x, top + cap + index * step, size, weight, color);
+    return top + cap + (lines.length - 1) * step;
   }
-  /** A bordered line above the facts; solid when nobody may start before it is settled. */
-  function notice(value: string, solid = false) {
-    const lines = wrapped(value, 24, 600, contentWidth - 40);
-    const height = lines.length * 33 + 22;
-    context.lineWidth = 2;
-    context.strokeStyle = ink;
+  /** One box: black for what holds the order, a border for the rest. */
+  function box(lines: BoxLine[], solid: boolean) {
+    const all = lines.flatMap(({ value, weight, rtl }) =>
+      wrapped(value, TEXT, weight, contentWidth - INSET * 2).map((part) => ({ part, weight, rtl })),
+    );
+    const height = ROW + (all.length - 1) * LINE;
+    const first = y + Math.round((ROW - capHeight(TEXT, 600)) / 2);
     context.fillStyle = solid ? ink : '#fff';
-    context.fillRect(margin + 1, y, contentWidth - 2, height);
-    context.strokeRect(margin + 1, y, contentWidth - 2, height);
-    for (const [index, line] of lines.entries())
-      draw(line, margin + 20, y + 36 + index * 33, 24, 600, solid ? '#fff' : ink);
-    y += height + 14;
+    context.fillRect(margin, y, contentWidth, height);
+    if (!solid) {
+      context.strokeStyle = '#8a8a8a';
+      context.lineWidth = 2;
+      context.strokeRect(margin + 1, y + 1, contentWidth - 2, height - 2);
+    }
+    context.textAlign = 'left';
+    for (const [index, { part, weight, rtl }] of all.entries()) {
+      context.direction = rtl ? 'rtl' : 'ltr';
+      text([part], margin + INSET, first + index * LINE, TEXT, weight, solid ? '#fff' : ink);
+    }
+    context.direction = 'ltr';
+    y += height;
   }
-  let designTop = 0;
-  /** The page an earlier product ended on, kept open while the next one may still fit under it. */
-  let open: { canvas: typeof canvas; context: typeof context; y: number } | null = null;
-  function productHead() {
-    const formatted = formatExactCount(quantity, localization.formatLocale);
-    const unit =
-      formatted.kind === 'plural'
-        ? localization.t('exports:productionSheet.unit', { count: formatted.count })
-        : localization.t('exports:productionSheet.unitExact');
-    const size = Math.min(44, 600 / formatted.formatted.length);
-    context.font = '500 20px system-ui, sans-serif';
-    const unitWidth = context.measureText(unit).width;
-    context.font = `750 ${size}px system-ui, sans-serif`;
-    const countWidth = context.measureText(formatted.formatted).width;
-    // The same number as in the names of the artwork files.
-    const name = purchase.groups.length > 1 ? `${currentDesign}. ${productTitle}` : productTitle;
-    const titleLines = wrapped(name, 30, 700, contentWidth - countWidth - unitWidth - 48);
-    titleLines.forEach((line, index) => {
-      draw(line, margin, y + 40 + index * 38, 30, 700);
-    });
-    draw(unit, pageWidth - margin - unitWidth, y + 40, 20, 500);
-    draw(formatted.formatted, pageWidth - margin - unitWidth - 10 - countWidth, y + 40, size, 750);
-    y += 24 + titleLines.length * 38;
+  /** The customer's note, only ever drawn as text. A server from before the note sends none: not loaded either. */
+  function orderNote(): BoxLine[] {
+    const title = { value: words.note, weight: 700 };
+    const note = purchase.orderNote;
+    if (typeof note !== 'string')
+      return [title, { value: localization.t('exports:productionSheet.pdf.orderNoteUnread'), weight: 400 }];
+    const value = note.trim();
+    if (!value) return [];
+    const all = characters(value);
+    const lines = all
+      .slice(0, NOTE_CHARACTERS)
+      .join('')
+      .split(/\r\n|[\n\v\f\r\u0085\u2028\u2029]/u)
+      .map((line) => line.replace(/\p{Cc}+/gu, ' ').trimEnd())
+      .filter((line) => line.trim())
+      .flatMap((line) => {
+        // The first letter decides the direction, as browsers do.
+        const rtl = /^\P{L}*[\p{Script=Arabic}\p{Script=Hebrew}]/u.test(line);
+        return wrapped(line, TEXT, 400, contentWidth - INSET * 2).map((value) => ({ value, weight: 400, rtl }));
+      });
+    const last = lines[NOTE_LINES - 1] ?? lines.at(-1);
+    if (all.length <= NOTE_CHARACTERS && lines.length <= NOTE_LINES) return [title, ...lines];
+    if (last) last.value = compact(`${last.value}…`, TEXT, 400, contentWidth - INSET * 2);
+    const full = { value: localization.t('exports:productionSheet.pdf.orderNoteFull'), weight: 700 };
+    return [title, ...lines.slice(0, NOTE_LINES), full];
   }
-  function newPage(repeatSection = true) {
+  function newPage() {
     designPage++;
     ({ canvas, context } = drawingSurface());
     context.fillStyle = '#fff';
     context.fillRect(0, 0, pageWidth, pageHeight);
-    context.font = '500 22px system-ui, sans-serif';
-    const dateWidth = context.measureText(orderDate).width;
-    draw(orderDate, pageWidth - margin - dateWidth, 92, 22, 500);
-    draw(compact(orderLabel, 42, 750, contentWidth - dateWidth - 40), margin, 94, 42, 750);
-    y = 124;
-    for (const warning of warnings) notice(localization.message(warning.message), warning.tone === 'caution');
-    designTop = y;
-    productHead();
-    if (repeatSection && designPage > 1 && section) {
-      draw(localization.t('exports:productionSheet.pdf.continuedSection', { section }), margin, y + 24, 23, 650);
-      y += 46;
-      if (continuationDetail) {
-        draw(compact(continuationDetail, 20, 600, contentWidth), margin, y + 20, 20, 600, muted);
-        y += 38;
-      }
-    }
+    const dateWidth = widthOf(orderDate);
+    y = text([compact(orderLabel, ORDER, 750, contentWidth - dateWidth - 40)], margin, margin, ORDER, 750);
+    draw(orderDate, right - dateWidth, y, TEXT, 400, muted);
+    y += INSIDE;
+    line(y);
+    y += BLOCK;
+    const holds = warnings.filter(({ tone }) => tone === 'caution');
+    const others = warnings.filter(({ tone }) => tone !== 'caution');
+    const note = pages.length ? [] : orderNote();
+    const start = y;
+    const boxes = [
+      { lines: holds.map(({ message }) => ({ value: localization.message(message), weight: 600 })), solid: true },
+      { lines: others.map(({ message }) => ({ value: localization.message(message), weight: 600 })), solid: false },
+      { lines: note, solid: false },
+    ].filter(({ lines }) => lines.length);
+    freshTop = y;
+    boxes.forEach(({ lines, solid }, index) => {
+      if (index) y += INSIDE;
+      box(lines, solid);
+      if (lines !== note) freshTop = y;
+    });
+    if (boxes.length) y += BLOCK;
+    if (freshTop > start) freshTop += BLOCK;
+    // The same number as in the names of the artwork files.
+    const name = purchase.groups.length > 1 ? `${currentDesign}. ${productTitle}` : productTitle;
+    const title =
+      designPage > 1 ? localization.t('exports:productionSheet.pdf.continuedSection', { section: name }) : name;
+    const titleTop = y;
+    y = text(wrapped(title, NAME, 700), margin, y, NAME, 700);
+    freshTop += y - titleTop + 39;
   }
-  async function emitOpen() {
-    if (!open) return;
-    const next = { canvas, context, y };
-    ({ canvas, context, y } = open);
-    open = null;
-    await emit();
-    ({ canvas, context, y } = next);
+  /** The grey band of the table's head and of its total. */
+  function band() {
+    context.fillStyle = BAND;
+    context.fillRect(margin, y, contentWidth, ROW);
+    y += ROW;
+    return y - Math.round((ROW - capHeight(TEXT, 400)) / 2);
   }
-  async function finish(more = true) {
-    await emitOpen();
-    await emit(more);
+  function tableHead() {
+    y += INSIDE;
+    const base = band();
+    draw(words.variant, margin + INSET, base);
+    draw(words.quantity, right - INSET - widthOf(words.quantity), base);
   }
-  async function emit(more = true) {
+  /** Always the last row, so it stands under the quantities it adds up. */
+  function totalRow(first = false) {
+    if (first) y += INSIDE;
+    const base = band();
+    draw(words.total, margin + INSET, base, TEXT, 700);
+    figures(formatExactCount(quantity, localization.formatLocale).formatted, base);
+  }
+  /** The next page of the same product: its name and its total stand on every page. */
+  async function nextPage() {
+    await finishPage();
+    newPage();
+    totalRow(true);
+  }
+  async function finishPage() {
     check();
     if (pages.length >= maxPages)
       throw new ProductionSheetError(
         'pageBudgetExceeded',
         adminMessage('exports:productionSheet.errors.pageBudgetExceeded'),
       );
-    if (more || pages.length) {
-      const pageNumber = new Intl.NumberFormat(localization.formatLocale).format(pages.length + 1);
-      context.font = '500 22px system-ui, sans-serif';
-      draw(pageNumber, pageWidth - margin - context.measureText(pageNumber).width, pageHeight - 48, 22, 500);
-    }
+    const pageNumber = number.format(pages.length + 1);
+    draw(pageNumber, right - widthOf(pageNumber), pageHeight - margin, TEXT, 400, muted);
     report(
       'page',
       adminMessage('exports:productionSheet.progress.page', {
@@ -409,25 +505,6 @@ export async function renderProductionSheet(
       }),
       png: blob,
     });
-  }
-  async function room(height: number, repeatSection = true): Promise<boolean> {
-    if (y + height <= pageHeight - bottom) return false;
-    await finish();
-    newPage(repeatSection);
-    return true;
-  }
-  async function paragraph(value: string, size = 24, weight = 400, width = contentWidth, x = margin) {
-    for (const line of wrapped(value, size, weight, width)) {
-      await room(size * 1.4);
-      draw(line, x, y + size, size, weight);
-      y += size * 1.4;
-    }
-  }
-  async function heading(value: string, following = 80) {
-    section = value;
-    await room(50 + following, false);
-    draw(value, margin, y + 32, 25, 650);
-    y += 54;
   }
   type Variants = PurchaseView['groups'][number]['variants'];
   const garments = new Map<
@@ -524,26 +601,19 @@ export async function renderProductionSheet(
         purchase.lines.find((line) => line.productId === group.productId)?.title ??
         localization.t('exports:productionSheet.pdf.customizedItem');
       quantity = remainingTotal(group.variants);
-      if (currentDesign > 1) open = { canvas, context, y };
+      if (currentDesign > 1) await finishPage();
       designPage = 0;
-      section = '';
-      continuationDetail = '';
       newPage();
-      const firstRow = y;
-      // Retain arbitrarily long merchant text in the body; compact repeated page headers remain readable.
-      if (compact(orderLabel, 42, 750, contentWidth - 300) !== orderLabel) await paragraph(orderLabel, 22);
-      if (nothingToMake(group.variants)) {
-        await paragraph(localization.t('orders:items.nothingToMake'), 28, 750);
-        y += 12;
-      }
-      // Empty for a product without variants (Default Title): its row is named after the product.
+      if (compact(orderLabel, ORDER, 750, contentWidth - 300) !== orderLabel)
+        y = text(wrapped(orderLabel), margin, y + INSIDE);
+      if (nothingToMake(group.variants))
+        y = text(wrapped(localization.t('orders:items.nothingToMake'), TEXT, 700), margin, y + INSIDE, TEXT, 700);
+      // Empty for a product without variants (Default Title): only its total is shown.
       const variantName = (variantId: string) =>
         purchasedVariantLabel(
           purchase.lines.find((line) => line.productId === group.productId && line.variantId === variantId),
           localization.t('exports:productionSheet.pdf.variantUnavailable'),
         ) ?? '';
-      if (y > firstRow) y += 8;
-      // The variants by their first option, as Shopify groups them: "Black" names a photo for every black one.
       type Box = { label: string; variant: (typeof group.variants)[number] };
       const optionGroups = new Map<string, Box[]>();
       for (const variant of group.variants) {
@@ -554,79 +624,40 @@ export async function renderProductionSheet(
         boxes.push({ label: option ? name.slice(split + 3) : name, variant });
         optionGroups.set(option, boxes);
       }
-      // One row per variant. A long list runs on in a second column, so it takes half the paper.
       const [only] = group.variants;
       const listed =
         group.variants.length > 1 || (only && (variantName(only.variantId) || only.refundedQuantity))
           ? group.variants
           : [];
-      const number = new Intl.NumberFormat(localization.formatLocale);
-      const columnGap = 48;
-      const half = (contentWidth - columnGap) / 2;
-      const columnCount = listed.length > 8 ? 2 : 1;
-      const columnWidth = columnCount === 2 ? half : contentWidth;
-      const entries = listed.map((variant) => {
+      if (listed.length) tableHead();
+      for (const [index, variant] of listed.entries()) {
         const count = number.format(remainingQuantity(variant));
-        context.font = '700 25px system-ui, sans-serif';
-        const countWidth = context.measureText(count).width;
-        const refunded = variant.refundedQuantity
-          ? localization.t('orders:items.refundedCount', { formattedCount: number.format(variant.refundedQuantity) })
-          : '';
-        const lines = wrapped(
-          variantName(variant.variantId) || productTitle,
-          22,
-          400,
-          columnWidth - Math.max(100, countWidth + 40),
-        );
-        const notes = refunded ? wrapped(refunded, 18, 650, columnWidth - Math.max(100, countWidth + 40)) : [];
-        return { count, countWidth, lines, notes, height: lines.length * 28 + notes.length * 25 + 12 };
-      });
-      let next = 0;
-      while (next < entries.length) {
-        await room(8 + entries.slice(next, next + 3).reduce((sum, entry) => sum + entry.height, 0), false);
-        const available = pageHeight - bottom - y - 4;
-        const rest = entries.slice(next);
-        const columns: (typeof entries)[] = [];
-        // Two columns share what is left by height. No column is ever longer than the room on this page.
-        const total = rest.reduce((sum, entry) => sum + entry.height, 0);
-        let start = 0;
-        for (const goal of columnCount === 1 ? [available] : [Math.min(available, total / 2), available]) {
-          let used = 0;
-          let end = start;
-          for (const entry of rest.slice(start)) {
-            // At least one row, so an endless name can never stop the list.
-            if (used >= goal || (end > 0 && used + entry.height > available)) break;
-            used += entry.height;
-            end++;
-          }
-          columns.push(rest.slice(start, end));
-          start = end;
+        const width = contentWidth - Math.max(140, figuresWidth(count) + 40);
+        const lines = wrapped(variantName(variant.variantId) || productTitle, TEXT, 400, width);
+        const notes = variant.refundedQuantity
+          ? wrapped(
+              localization.t('orders:items.refundedCount', { formattedCount: number.format(variant.refundedQuantity) }),
+              TEXT,
+              400,
+              width,
+            )
+          : [];
+        const height = ROW + (lines.length + notes.length - 1) * LINE;
+        // The last variant and the total stay together.
+        if (y + height + (index === listed.length - 1 ? ROW : 0) > pageHeight - bottom) {
+          await finishPage();
+          newPage();
+          tableHead();
         }
-        const top = y;
-        let lowest = y;
-        columns.forEach((column, index) => {
-          if (!column.length) return;
-          const x = margin + index * (half + columnGap);
-          context.fillStyle = '#8a8a8a';
-          context.fillRect(x, top, columnWidth, 1.5);
-          let rowY = top + 2;
-          for (const entry of column) {
-            entry.lines.forEach((line, lineIndex) => {
-              draw(line, x, rowY + 27 + lineIndex * 28, 22);
-            });
-            entry.notes.forEach((line, lineIndex) => {
-              draw(line, x, rowY + 25 + entry.lines.length * 28 + lineIndex * 25, 18, 650);
-            });
-            draw(entry.count, x + columnWidth - entry.countWidth, rowY + 28, 25, 700);
-            rowY += entry.height;
-            context.fillStyle = '#d9dfe3';
-            context.fillRect(x, rowY - 1, columnWidth, 1.5);
-          }
-          lowest = Math.max(lowest, rowY);
-          next += column.length;
-        });
-        y = lowest + 14;
+        const top = y + Math.round((ROW - capHeight(TEXT, 400)) / 2);
+        const base = text(lines, margin + INSET, top);
+        if (notes.length) text(notes, margin + INSET, base + LINE - capHeight(TEXT, 400), TEXT, 400, muted);
+        figures(count, top + capHeight(TEXT, 400));
+        y += height;
+        // The total's band closes the last row.
+        if (index < listed.length - 1) line(y - 1.5);
       }
+      totalRow(!listed.length);
       const artwork = new Map<string, { image: ImageBitmap; ratio: number }>();
       const geometry = geometries.get(group.index) ?? null;
       const previews = garments.get(group.index) ?? [];
@@ -670,11 +701,12 @@ export async function renderProductionSheet(
           );
         }
       }
-      const detailsFor = (placement: (typeof group.placements)[number], index: number, width: number) => {
+      type Print = { placement: (typeof group.placements)[number]; index: number };
+      const factsFor = ({ placement, index }: Print, width: number) => {
         const label =
           group.presentation?.labels.placements?.[placement.id] ??
           localization.t('exports:productionSheet.pdf.placementFallback', {
-            formattedNumber: new Intl.NumberFormat(localization.formatLocale).format(index + 1),
+            formattedNumber: number.format(index + 1),
           });
         const method =
           group.presentation?.labels.methods?.[placement.methodId] ??
@@ -684,148 +716,164 @@ export async function renderProductionSheet(
           localization.t('exports:productionSheet.pdf.sizeUnavailable');
         const size = geometry?.steps.find((entry) => entry.id === placement.stepId);
         const measured = productionArtworkSize(size, artwork.get(placement.id)?.ratio, localization);
-        // The size to print is the largest fact. Only a measured photo gives one; otherwise the size name leads.
-        return [
-          { value: label, size: 26, weight: 650 },
-          measured
-            ? { value: measured, size: fitted(measured, 38, 750, width), weight: 750 }
-            : { value: step, size: 32, weight: 750 },
-          { value: method, size: 22, weight: 500 },
-          ...(size && !size.physicalMm
-            ? [{ value: localization.t('exports:productionSheet.pdf.noSize'), size: 21, weight: 500 }]
-            : []),
+        const facts = [
+          { label: '', value: label, weight: 700 },
+          { label: words.method, value: method, weight: 400 },
+          { label: words.step, value: step, weight: 400 },
+          ...(measured
+            ? [{ label: words.artwork, value: measured, weight: 700 }]
+            : size && !size.physicalMm
+              ? [{ label: words.artwork, value: localization.t('exports:productionSheet.pdf.noSize'), weight: 700 }]
+              : []),
           ...(!artwork.has(placement.id) && !nothingToMake(group.variants)
-            ? [{ value: localization.t('exports:productionSheet.pdf.artworkNeeded'), size: 22, weight: 700 }]
+            ? [{ label: '', value: localization.t('exports:productionSheet.pdf.artworkNeeded'), weight: 700 }]
             : []),
-        ];
-      };
-      const thumbnailWidth = 210;
-      const thumbnailHeight = 150;
-      const thumbnailColumn = thumbnailWidth + 24;
-      const instructionRowHeight = (
-        placement: (typeof group.placements)[number],
-        index: number,
-        detailWidth: number,
-      ) => {
-        const detailHeight = detailsFor(placement, index, detailWidth).reduce(
-          (height, detail) =>
-            height + wrapped(detail.value, detail.size, detail.weight, detailWidth).length * detail.size * 1.4,
-          0,
+        ].map(({ label, value, weight }) => ({ label, weight, lines: wrapped(label + value, TEXT, weight, width) }));
+        // The name stands on the tag's line, the first explanation at the top of the artwork.
+        const cap = capHeight(TEXT, 400);
+        let base = Math.round((34 + cap) / 2);
+        return facts.flatMap(({ label, weight, lines }, position) =>
+          lines.map((part, index) => {
+            if (position === 1 && !index) base = Math.max(thumbTop + cap, base + LINE);
+            else if (position || index) base += LINE;
+            return { label: index ? '' : label, part, weight, base };
+          }),
         );
-        return Math.max(thumbnailHeight, 44 + detailHeight) + 28;
       };
-      // Keep each proof and its production facts together, using the same P reference on both.
-      const instruction = async (
-        placement: (typeof group.placements)[number],
-        index: number,
-        x: number,
-        width: number,
-      ) => {
-        const current = artwork.get(placement.id);
-        const textWidth = width - thumbnailColumn;
-        const details = detailsFor(placement, index, textWidth);
-        continuationDetail = `P${index + 1} / ${
-          details[0]?.value ??
-          localization.t('exports:productionSheet.pdf.placementFallback', {
-            formattedNumber: new Intl.NumberFormat(localization.formatLocale).format(index + 1),
-          })
-        }`;
-        const height = instructionRowHeight(placement, index, textWidth);
-        await room(height);
-        const startY = y;
+      const printHeight = (print: Print, width: number) =>
+        Math.max(thumbTop + thumbHeight, factsFor(print, width - factsX).at(-1)?.base ?? 0);
+      /** The tag with the name on its line, then the artwork with its explanation. */
+      const drawPrint = (print: Print, x: number, top: number, width: number) => {
+        const current = artwork.get(print.placement.id);
+        const box = top + thumbTop;
+        badge(`P${print.index + 1}`, x, top, print.index);
         context.fillStyle = '#a8a8a8';
-        context.fillRect(x, startY, thumbnailWidth, thumbnailHeight);
+        context.fillRect(x, box, thumbWidth, thumbHeight);
         if (current) {
-          const imageWidth = Math.min(190, 134 * current.ratio);
-          const imageHeight = imageWidth / current.ratio;
+          const scale = Math.min((thumbWidth - 16) / current.ratio, thumbHeight - 16);
+          const size = { width: scale * current.ratio, height: scale };
           context.drawImage(
             current.image,
-            x + (thumbnailWidth - imageWidth) / 2,
-            startY + (thumbnailHeight - imageHeight) / 2,
-            imageWidth,
-            imageHeight,
+            x + (thumbWidth - size.width) / 2,
+            box + (thumbHeight - size.height) / 2,
+            size.width,
+            size.height,
           );
         } else {
           const missing = wrapped(
             localization.t('exports:productionSheet.pdf.missingArtwork'),
-            20,
-            600,
-            thumbnailWidth - 40,
+            TEXT,
+            400,
+            thumbWidth - 16,
           );
-          missing.forEach((line, lineIndex) => {
-            draw(line, x + 20, startY + thumbnailHeight / 2 + 7 + (lineIndex - (missing.length - 1) / 2) * 28, 20, 600);
-          });
+          const height = capHeight(TEXT, 400) + (missing.length - 1) * LINE;
+          for (const [position, value] of missing.entries())
+            text([value], x + (thumbWidth - widthOf(value)) / 2, box + (thumbHeight - height) / 2 + position * LINE);
         }
-        badge(`P${index + 1}`, x + thumbnailColumn, startY, index);
-        y += 44;
-        for (const detail of details)
-          await paragraph(detail.value, detail.size, detail.weight, textWidth, x + thumbnailColumn);
-        y = Math.max(y + 28, startY + height);
-        continuationDetail = '';
+        for (const { label, part, weight, base } of factsFor(print, width - factsX)) {
+          draw(label, x + factsX, top + base);
+          draw(part.slice(label.length), x + factsX + (label ? widthOf(label) : 0), top + base, TEXT, weight);
+        }
+        return top + printHeight(print, width);
       };
       if (geometry && previews.length) {
-        const nameColumn = 124;
-        const photoX = margin + nameColumn;
-        const proofWidth = 454 - nameColumn;
-        const detailX = photoX + proofWidth + 44;
-        const detailWidth = pageWidth - margin - detailX;
-        const sectionHeight = 1040;
-        const rowHeight = ({ placement, index }: Section['placements'][number]) =>
-          instructionRowHeight(placement, index, detailWidth - thumbnailColumn);
-        // A view with more positions than one page holds is shown again with the rest, so photo and facts stay together.
+        const printWidth = right - printX;
         type Section = (typeof previews)[number] & {
-          placements: { placement: (typeof group.placements)[number]; index: number }[];
+          placements: Print[];
           more: boolean;
+          width: number;
+          height: number;
+          /** The variants this photo is for; empty when it is for all of them. */
+          names: string[];
+          /** How many lines of names fit above the photo on a page of their own. */
+          namesRoom: number;
         };
+        const stack = (prints: Print[]) =>
+          prints.reduce((sum, print, index) => sum + (index ? BLOCK : 0) + printHeight(print, printWidth), 0);
+        const namesOf = (variants: (typeof previews)[number]['variants']) => {
+          const shown = new Set(variants.map(({ variantId }) => variantId));
+          const list = [...optionGroups].flatMap(([option, boxes]) => {
+            const own = boxes.filter(({ variant: { variantId } }) => shown.has(variantId));
+            // Shopify joins one variant's options with " / ", so variants need another separator.
+            return option && own.length === boxes.length
+              ? [option]
+              : own.map(({ label }) => (option ? `${option} / ${label}` : label));
+          });
+          return wrapped(list.join(' · '));
+        };
+        const continued = (section: string) =>
+          localization.t('exports:productionSheet.pdf.continuedSection', { section });
         const sections = previews.flatMap((preview): Section[] => {
-          const { view } = preview;
+          // The whole photo, as large as its area allows.
+          const ratio = preview.background.height / preview.background.width;
+          const height = Math.round(Math.min(photoHeight, photoWidth * ratio));
+          const names = preview.variants.length === group.variants.length ? [] : namesOf(preview.variants);
+          const prints = [...group.placements.entries()]
+            .filter(([, placement]) => preview.view.placements.some((area) => area.id === placement.id))
+            .map(([index, placement]) => ({ placement, index }));
+          // What fits below the title of a side on a page of its own.
+          const title = wrapped(continued(preview.viewName), TEXT, 700).length;
+          const room = pageHeight - bottom - freshTop - INSIDE - ROW - BLOCK - title * LINE - INSIDE;
+          const tallest = Math.max(height, ...prints.map((print) => printHeight(print, printWidth)));
+          const namesRoom = Math.max(0, Math.floor((room - tallest) / LINE));
+          const fresh = room - Math.min(names.length, namesRoom) * LINE;
           const parts: Section[] = [];
-          let height = Number.POSITIVE_INFINITY;
-          for (const [index, placement] of group.placements.entries()) {
-            if (!view.placements.some((area) => area.id === placement.id)) continue;
-            const next = rowHeight({ placement, index });
-            if (height + next > sectionHeight) {
-              parts.push({ ...preview, placements: [], more: parts.length > 0 });
-              height = 0;
-            }
-            parts.at(-1)?.placements.push({ placement, index });
-            height += next;
+          for (const print of prints) {
+            const last = parts.at(-1);
+            // Only a side with more prints than a page can hold is shown again, with the rest.
+            if (last && stack([...last.placements, print]) <= fresh) last.placements.push(print);
+            else
+              parts.push({
+                ...preview,
+                placements: [print],
+                more: !!last,
+                width: Math.round(height / ratio),
+                height,
+                // A list longer than that is shown once.
+                names: last && names.length > namesRoom ? [] : names,
+                namesRoom,
+              });
           }
           return parts;
         });
-        const share = Math.floor((pageHeight - bottom - y) / sections.length) - 24;
-        for (const { view, viewName, variant, variants, background, placements, more } of sections) {
-          const detailHeight = placements.reduce((sum, entry) => sum + rowHeight(entry), 0);
-          const imageHeight = purchase.groups.length > 1 ? 230 : Math.max(280, Math.min(420, share));
-          // The view's name stands beside its photo. A long word gets smaller, never broken.
-          const viewLabel = more
-            ? localization.t('exports:productionSheet.pdf.continuedSection', { section: viewName })
-            : viewName;
-          const viewSize = Math.min(...viewLabel.split(' ').map((word) => fitted(word, 24, 650, nameColumn - 12, 15)));
-          const nameLines = wrapped(viewLabel, viewSize, 650, nameColumn - 10);
-          const rowsHeight = Math.max(imageHeight, detailHeight, nameLines.length * 30);
-          section = viewName;
-          continuationDetail = '';
-          await room(rowsHeight, false);
-          if (variants.length !== group.variants.length) {
-            const shown = new Set(variants.map(({ variantId }) => variantId));
-            const names = [...optionGroups].flatMap(([option, boxes]) => {
-              const own = boxes.filter(({ variant: { variantId } }) => shown.has(variantId));
-              // Shopify joins one variant's options with " / ", so variants need another separator.
-              return option && own.length === boxes.length
-                ? [option]
-                : own.map(({ label }) => (option ? `${option} / ${label}` : label));
-            });
-            await paragraph(names.join(' · '), 20, 400);
-            y += 8;
-            await room(rowsHeight);
+        for (const {
+          view,
+          viewName,
+          variant,
+          background,
+          placements,
+          more,
+          width: imageWidth,
+          height: imageHeight,
+          names: allNames,
+          namesRoom,
+        } of sections) {
+          let heading = wrapped(more ? continued(viewName) : viewName, TEXT, 700);
+          let names = allNames;
+          // More names than fit above the photo: they come first, over as many pages as they need.
+          while (names.length > namesRoom) {
+            const top = y + BLOCK + capHeight(TEXT, 700) + (heading.length - 1) * LINE;
+            const lines = Math.floor((pageHeight - bottom - top) / LINE);
+            if (lines > 0) {
+              y = text(heading, margin, y + BLOCK, TEXT, 700);
+              text(names.slice(0, lines), margin, y + LINE - capHeight(TEXT, 400));
+              names = names.slice(lines);
+              heading = wrapped(continued(viewName), TEXT, 700);
+            }
+            await nextPage();
           }
-          nameLines.forEach((line, index) => {
-            draw(line, margin, y + 26 + index * 30, viewSize, 650);
-          });
-          const startY = y;
+          const height =
+            capHeight(TEXT, 700) +
+            (heading.length + names.length - 1) * LINE +
+            INSIDE +
+            Math.max(imageHeight, stack(placements));
+          if (y + BLOCK + height > pageHeight - bottom) await nextPage();
+          y = text(heading, margin, y + BLOCK, TEXT, 700);
+          if (names.length) y = text(names, margin, y + LINE - capHeight(TEXT, 400));
+          const startY = y + INSIDE;
+          const photoX = margin + Math.round((photoWidth - imageWidth) / 2);
           check();
-          const viewport = { width: proofWidth, height: imageHeight, pixelRatio: 1 };
+          const viewport = { width: imageWidth, height: imageHeight, pixelRatio: 1 };
           const scene = projectScene(
             { version: 0, geometry, viewId: view.id, variantId: variant.variantId, artwork: { kind: 'none' } },
             viewport,
@@ -898,7 +946,7 @@ export async function renderProductionSheet(
                 { x: left + offset, y: top + area.height + 2 },
               ]),
             ].map((candidate) => ({
-              x: Math.max(photoX, Math.min(photoX + proofWidth - 56, candidate.x)),
+              x: Math.max(margin, Math.min(margin + photoWidth - 56, candidate.x)),
               y: Math.max(startY, Math.min(startY + imageHeight - 34, candidate.y)),
             }));
             const clear = (candidate: { x: number; y: number }, box: PixelRect) =>
@@ -928,31 +976,32 @@ export async function renderProductionSheet(
             const position = proofBadges[placementIndex];
             if (position) badge(`P${index + 1}`, position.x, position.y, index);
           }
-          for (const { placement, index } of placements) await instruction(placement, index, detailX, detailWidth);
-          y = Math.max(y, startY + imageHeight, startY + nameLines.length * 30) + 12;
+          let top = startY;
+          for (const print of placements) top = drawPrint(print, printX, top, printWidth) + BLOCK;
+          y = Math.max(startY + imageHeight, top - BLOCK);
           await tick();
         }
       } else {
-        await heading(localization.t('exports:productionSheet.pdf.decorationInstructions'), 80);
-        await paragraph(localization.t('exports:productionSheet.pdf.garmentPlacementUnavailable'), 22);
-        y += 20;
-        for (const [index, placement] of group.placements.entries())
-          await instruction(placement, index, margin, contentWidth);
+        const unavailable = wrapped(localization.t('exports:productionSheet.pdf.garmentPlacementUnavailable'));
+        const [first] = group.placements;
+        const intro =
+          capHeight(TEXT, 700) +
+          INSIDE +
+          capHeight(TEXT, 400) +
+          (unavailable.length - 1) * LINE +
+          (first ? INSIDE + printHeight({ placement: first, index: 0 }, contentWidth) : 0);
+        if (y + BLOCK + intro > pageHeight - bottom) await nextPage();
+        y = text([localization.t('exports:productionSheet.pdf.decorationInstructions')], margin, y + BLOCK, TEXT, 700);
+        y = text(unavailable, margin, y + INSIDE);
+        for (const [index, placement] of group.placements.entries()) {
+          const height = printHeight({ placement, index }, contentWidth);
+          const space = index ? BLOCK : INSIDE;
+          if (y + space + height > pageHeight - bottom) await nextPage();
+          y = drawPrint({ placement, index }, margin, y + space, contentWidth);
+        }
       }
-      const previous = open as { canvas: typeof canvas; context: typeof context; y: number } | null;
-      const height = y - designTop;
-      // Whole pixels, so that moving it doesn't blur the text.
-      const top = Math.ceil(previous?.y ?? 0);
-      if (previous && top + 26 + height <= pageHeight - bottom + 12) {
-        // It fits under the product before it: move it there.
-        previous.context.drawImage(canvas, 0, designTop, pageWidth, height, 0, top + 26, pageWidth, height);
-        ({ canvas, context } = previous);
-        open = null;
-        rule(top + 8, ink);
-        y = top + 26 + height;
-      } else await emitOpen();
     }
-    await finish(false);
+    await finishPage();
     check();
     return {
       pages,
