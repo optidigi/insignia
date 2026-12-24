@@ -2663,10 +2663,10 @@ test('selected mobile artwork dialog rejects unsupported files locally and real 
       await dialog.waitFor({ state: 'detached' });
       await positionCard(ui, 'Front').locator('.artwork-choice').click();
       await ui.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
-      const viewSelect = ui.getByRole('combobox', { name: 'Product view', exact: true });
-      await viewSelect.selectOption({ label: 'back' });
-      assert.equal(await viewSelect.locator('option:checked').innerText(), 'back');
-      await viewSelect.selectOption({ label: 'front' });
+      const views = ui.getByRole('group', { name: 'Product view', exact: true });
+      await views.getByRole('button', { name: 'back', exact: true }).click();
+      await views.locator('[aria-pressed="true"]').getByText('back', { exact: true }).waitFor();
+      await views.getByRole('button', { name: 'front', exact: true }).click();
       await positionCard(ui, 'Front').getByText('Artwork to follow', { exact: true }).first().waitFor();
       await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
       assert.equal(await ui.locator('input[inputmode=numeric]:enabled').first().isVisible(), true);

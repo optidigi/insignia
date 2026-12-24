@@ -16,6 +16,8 @@ interface ReviewPanelProps {
   quoteStatus?: 'loading' | 'unavailable';
   productionChoices?: Record<string, string>;
   quoteReview?: DesignerQuoteReview;
+  /** The items to price each print for; absent when those prices don't add up to the quote. */
+  printQuantity?: number;
   onSelectQuoteGroup?: (id: string) => void;
   config: ProductConfig;
   prints: Print[];
@@ -42,6 +44,7 @@ export function ReviewPanel({
   onEditQuantities,
   quoteReview,
   quoteStatus,
+  printQuantity,
   onSelectQuoteGroup,
 }: ReviewPanelProps) {
   const { t, formatLocale, moneyLocale } = useLocale();
@@ -112,6 +115,7 @@ export function ReviewPanel({
           {prints.map((print) => {
             const position = positionFor(print.id);
             const artwork = artworks.find((art) => art.id === print.artworkId);
+            const price = printQuantity === undefined ? undefined : printPrice(print);
             return (
               <ReviewArtwork
                 key={print.id}
@@ -120,6 +124,14 @@ export function ReviewPanel({
                 methodLabel={methodFor(print.method).label}
                 sizeLabel={displayPrintSizeLabel(position, print.size)}
                 artwork={artwork}
+                {...(price !== undefined &&
+                  printQuantity !== undefined && {
+                    price: price ? money(price * printQuantity) : t('customer:chrome.included'),
+                    ...(price &&
+                      printQuantity > 1 && {
+                        calculation: `${itemCount(printQuantity, formatLocale).formattedCount} × ${money(price)}`,
+                      }),
+                  })}
                 customPosition={Boolean(
                   print.position &&
                     (Math.abs(print.position.x - position.x) > 0.01 || Math.abs(print.position.y - position.y) > 0.01),
@@ -309,6 +321,9 @@ interface ReviewArtworkProps {
   positionName: string;
   methodLabel: string;
   sizeLabel: string;
+  price?: string;
+  /** How the price is made up, such as "25 × €5.00". */
+  calculation?: string;
   artwork: Artwork | undefined;
   customPosition: boolean;
   onEdit: (id: string) => void;
@@ -318,6 +333,8 @@ function ReviewArtwork({
   positionName,
   methodLabel,
   sizeLabel,
+  price,
+  calculation,
   artwork,
   customPosition,
   onEdit,
@@ -325,6 +342,17 @@ function ReviewArtwork({
   const { t } = useLocale();
   const artworkName = useArtworkName();
   const [truncated, setTruncated] = useState(false);
+  const method = (
+    <span>
+      {customPosition
+        ? t('customer:review.methodSizeCustom', {
+            methodLabel,
+            sizeLabel,
+            customPosition: t('customer:review.customPosition'),
+          })
+        : t('customer:review.methodSize', { methodLabel, sizeLabel })}
+    </span>
+  );
   return (
     <article className="review-artwork">
       <button type="button" className="review-edit" onClick={() => onEdit(positionId)}>
@@ -332,18 +360,23 @@ function ReviewArtwork({
           {artwork ? <img src={artwork.url} alt="" width={36} height={36} /> : <IconCloudUpload size={20} />}
         </span>
         <span className="review-artwork-info">
-          <span className="review-artwork-head">
-            <strong>{positionName}</strong>
-            <span>
-              {customPosition
-                ? t('customer:review.methodSizeCustom', {
-                    methodLabel,
-                    sizeLabel,
-                    customPosition: t('customer:review.customPosition'),
-                  })
-                : t('customer:review.methodSize', { methodLabel, sizeLabel })}
+          {price ? (
+            <>
+              <span className="review-artwork-head review-artwork-cost">
+                <strong>{positionName}</strong>
+                <bdi>{price}</bdi>
+              </span>
+              <span className="review-artwork-head review-artwork-cost">
+                {method}
+                {calculation && <bdi>{calculation}</bdi>}
+              </span>
+            </>
+          ) : (
+            <span className="review-artwork-head">
+              <strong>{positionName}</strong>
+              {method}
             </span>
-          </span>
+          )}
           <span className="review-artwork-filename">
             {artwork ? (
               <FileName name={artwork.name} onTruncationChange={setTruncated} />

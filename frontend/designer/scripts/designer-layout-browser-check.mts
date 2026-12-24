@@ -200,8 +200,7 @@ test('Review shows an ordered colour on its printed side, and each ordered colou
         await page.locator('.mobile-color-trigger').click();
         await page.locator('.color-option').nth(1).click();
       } else await page.locator('.color-section .swatches button').nth(1).click();
-      if (width < 780) await page.locator('.view-select select').selectOption('back');
-      else await page.locator('.view-tabs button').nth(1).click();
+      await page.locator('.view-tabs button').nth(1).click();
       assert.match(String(await alt()), /Midnight navy.*Back/);
       await page.locator('.steps button').nth(2).click();
       await page.locator('.app[data-step="2"]').waitFor();

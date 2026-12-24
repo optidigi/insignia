@@ -59,3 +59,15 @@ export function quoteReviewBreakdown(review: DesignerQuoteReview | undefined) {
   }
   return { base: base.toString(), customization: (BigInt(review.totalMinor) - base).toString() };
 }
+
+/**
+ * The items to price each print for, when the prints' own prices make up exactly the customization amount. The amount
+ * always comes from the server: any difference, also of one cent, means no print shows a price.
+ */
+export function pricedQuantity(review: DesignerQuoteReview | undefined, quantity: number, printMinors: number[]) {
+  const customization = quoteReviewBreakdown(review)?.customization;
+  return review?.customizedQuantity === quantity &&
+    customization === String(quantity * printMinors.reduce((sum, minor) => sum + minor, 0))
+    ? quantity
+    : undefined;
+}
