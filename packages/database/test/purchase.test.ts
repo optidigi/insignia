@@ -2291,6 +2291,17 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     const again = await edit(2, 1);
     expect(again.observations[0]).toMatchObject({ exception: 'ORDER_EDITED', currentQuantities: counts(1) });
     expect([await listed('needed'), await listed('complete')]).toEqual([true, false]);
+    // The migration can be rolled back and applied again while such reads are stored.
+    const [up = '', down = ''] = (
+      await readFile(new URL('../migrations/20261224000300_edited_order_quantities.sql', import.meta.url), 'utf8')
+    ).split('-- migrate:down');
+    const undo = new Error('undo');
+    await expect(
+      db.transaction().execute(async (tx) => {
+        for (const statements of [down, up]) await sql.raw(statements).execute(tx);
+        throw undo;
+      }),
+    ).rejects.toBe(undo);
     const lost = await edit(3, 1, { lines: input.order.lines.slice(1) });
     expect(lost.observations[0]?.exception).toBe('UNSUPPORTED_ORDER_EDIT');
     expect(lost.observations[0]).not.toHaveProperty('currentQuantities');

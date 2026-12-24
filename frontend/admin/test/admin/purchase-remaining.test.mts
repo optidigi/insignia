@@ -113,6 +113,11 @@ test('an edited order has no hold once paid; money due or money sent back keeps 
   assert.equal(held(edited({ financialStatus: 'PENDING' })), true);
   assert.equal(held(edited({ financialStatus: 'PARTIALLY_REFUNDED', refunds: [refund(1)] })), true);
   assert.equal(held(edited({ refunds: [refund(1)] })), true, 'the money has not moved');
+  assert.equal(
+    held(edited({ orderEditedAt: null, quantitiesUnread: true }), true),
+    true,
+    'a ZIP file with unread counts',
+  );
 });
 
 test('the sheet says when the order was edited, in the shop’s time zone, and refuses counts Shopify did not confirm', () => {

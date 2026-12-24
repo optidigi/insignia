@@ -193,13 +193,16 @@ export function productionOrderWarnings(
   formatLocale = 'en',
 ): ProductionWarning[] {
   const removedInArchive = archive && purchase.groups.some((group) => nothingToMake(group.variants));
-  const paid = purchase.orderEditedAt
-    ? purchase.financialStatus === 'PAID' &&
-      purchase.refunds.every((refund) => refund.amountMinor === '0') &&
-      !removedInArchive
-    : purchase.refunds.length > 0
-      ? !!purchase.firstPaidAt && refundsSettled(purchase) && !removedInArchive
-      : purchase.financialStatus === 'PAID';
+  const paid =
+    // `null`: edited, but its counts couldn't be read, so an archive can't tell whether a design was removed.
+    purchase.orderEditedAt !== undefined
+      ? purchase.orderEditedAt !== null &&
+        purchase.financialStatus === 'PAID' &&
+        purchase.refunds.every((refund) => refund.amountMinor === '0') &&
+        !removedInArchive
+      : purchase.refunds.length > 0
+        ? !!purchase.firstPaidAt && refundsSettled(purchase) && !removedInArchive
+        : purchase.financialStatus === 'PAID';
   return [
     ...(purchase.orderEditedAt
       ? [
