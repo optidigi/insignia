@@ -593,8 +593,19 @@ export function createSelectedProductClient(input: {
     };
     // #656: the server's answer is authoritative. When it reports this request's revision ACTIVE, the editor
     // settles from it instead of reading the product back first; the editor's next status read refreshes the rest.
-    const answered = async ({ accepted, recorded }: Awaited<ReturnType<typeof sendUntilAccepted>>) =>
-      answeredActive(accepted, value, recorded) ?? refresh();
+    const answered = async ({ accepted, recorded }: Awaited<ReturnType<typeof sendUntilAccepted>>) => {
+      const active = answeredActive(accepted, value, recorded);
+      if (active) return active;
+      const seen = await refresh();
+      // Undone, and a method price saved since gave the product a newer version: only the answer still tells.
+      const state = accepted.state as PublicationState;
+      if (!seen.config || !isMerchantPublicationSettledFailure(state) || ownsPublication(seen, value)) return seen;
+      input.storage.removeItem(key());
+      return {
+        ...seen,
+        config: { ...seen.config, publication: { ...seen.config.publication, state } },
+      };
+    };
     let view!: ConfigView;
     const inProgress = (seen: ConfigView) => {
       view = seen;
@@ -650,7 +661,7 @@ export function createSelectedProductClient(input: {
     current = view;
     return view;
   }
-  /** The config and request this custody identifies (#436): the accepted revision of its configuration,
+  /** The config and request this custody identifies (#436): its key, or the accepted revision of its configuration,
    * generation and saved draft. */
   function ownsPublication(view: ConfigView, value: z.infer<typeof custodySchema>) {
     const config = view.config;
@@ -659,8 +670,10 @@ export function createSelectedProductClient(input: {
       !!config?.publication.revisionId &&
       config.configId === value.configId &&
       config.installationGeneration === value.installationGeneration &&
-      config.publication.sourceDraftVersion === value.draftVersion &&
-      (!value.acceptedRevisionId || config.publication.revisionId === value.acceptedRevisionId)
+      // The request keeps its key when a method price saved since gives the product a newer version.
+      (config.publication.requestKey === `${value.key}:publish` ||
+        (config.publication.sourceDraftVersion === value.draftVersion &&
+          (!value.acceptedRevisionId || config.publication.revisionId === value.acceptedRevisionId)))
     );
   }
   /** This editor's own accepted request is still in progress on the server. #466: an abandonment is

@@ -14,6 +14,8 @@ export async function methodsFixture(
     currency?: string;
     shopifyModal?: boolean;
     deferShopifyModalDismiss?: boolean;
+    /** What a new price changes in the shop. */
+    livePrices?: { changed: number; own: number };
   } = {},
 ) {
   const f = await fixture(t, {
@@ -40,6 +42,8 @@ export async function methodsFixture(
     assert.equal(request.headers().authorization, 'Bearer synthetic-selected-token');
     assert.equal(request.headers().cookie, undefined);
     if (denied) return route.fulfill({ status: 403, json: { error: 'Current authorization required' } });
+    if (new URL(request.url()).searchParams.get('view') === 'live-prices')
+      return route.fulfill({ json: options.livePrices ?? { changed: 0, own: 0 } });
     if (request.method() === 'GET')
       return route.fulfill({
         json: { ...catalog, currency: options.currency ?? 'USD', canEdit: !options.readOnly, methods: records },

@@ -35,6 +35,8 @@ import { scrollInPage } from '../shared/scroll-in-page.ts';
 
 const indexPath = '/admin/methods';
 const saveBarId = 'method-draft-save-bar';
+/** Live products that a new price of the method changes on Save, and those with only prices of their own. */
+export type LivePrices = { changed: number; own: number };
 type MethodNotice =
   | { kind: 'method-unavailable' }
   | { kind: 'storage-failure' }
@@ -61,6 +63,7 @@ export default function SelectedMethods({
   initial,
   products,
   persist,
+  livePrices,
   translationsEnabled = false,
   currency,
   methodCurrencies = {},
@@ -72,6 +75,7 @@ export default function SelectedMethods({
   initial: MethodConfiguration[];
   products: MethodProduct[];
   persist(next: MethodConfiguration[]): Promise<void>;
+  livePrices?(methodId: string): Promise<LivePrices>;
   translationsEnabled?: boolean;
   currency: string;
   methodCurrencies?: Record<string, string>;
@@ -129,6 +133,30 @@ export default function SelectedMethods({
   const currencyMismatch = editor?.pricing === 'fixed' && storedCurrency !== undefined && storedCurrency !== currency;
   const priceCurrencyReviewed = priceReviewSessions.includes(workflow.editorSessionId);
   const dirty = methodWorkflowDirty(workflow) || (currencyMismatch && priceCurrencyReviewed);
+  const newPrice =
+    !!current &&
+    editor?.pricing === 'fixed' &&
+    !methodErrors(editor, currency).amount &&
+    (current.pricing !== 'fixed' ||
+      canonicalPriceText(editor.amount, currency) !== canonicalPriceText(current.amount, currency));
+  const [affected, setAffected] = useState<LivePrices | null>(null);
+  useEffect(() => {
+    setAffected(null);
+    if (!newPrice || !current || !livePrices) return;
+    let shown = true;
+    // Without an answer there is no line; saving works the same.
+    livePrices(current.id).then(
+      (value) => shown && setAffected(value),
+      () => {},
+    );
+    return () => {
+      shown = false;
+    };
+  }, [newPrice, current?.id]);
+  const formatCount = (count: number) => ({
+    count,
+    formattedCount: new Intl.NumberFormat(formatLocale).format(count),
+  });
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   const claimedDialogCommits = useRef(new Set<string>());
@@ -726,6 +754,20 @@ export default function SelectedMethods({
                               });
                             }}
                           />
+                          {newPrice && affected && affected.changed > 0 && (
+                            <s-box paddingBlockStart="small-200">
+                              <s-paragraph>
+                                <s-text type="strong">
+                                  {t('methods:workflow.fields.livePrices', formatCount(affected.changed))}
+                                </s-text>
+                              </s-paragraph>
+                              {affected.own > 0 && (
+                                <s-paragraph color="subdued">
+                                  {t('methods:workflow.fields.ownPrices', formatCount(affected.own))}
+                                </s-paragraph>
+                              )}
+                            </s-box>
+                          )}
                         </div>
                       ) : (
                         <s-paragraph color="subdued">

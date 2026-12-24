@@ -2827,3 +2827,44 @@ test('#1283: edit permission lost on the repeated send keeps the unsettled save'
   assert.equal(events.denied, 0);
   assert.equal(client.hasUnsettledSave(), true);
 });
+
+test('#1331: a lost publish answer still settles after a saved method price gave the product a newer version', async () => {
+  for (const state of ['ACTIVE', 'ABANDONED_RESTORED'] as const) {
+    const f = fixture();
+    let sent = 0;
+    const request = async (path: string, init?: RequestInit) => {
+      if (path.endsWith('preferences')) return preferences;
+      if (!init) {
+        const view = configView(sent ? '3' : '1');
+        // The price version keeps the finished request's key; an undone request's key is gone.
+        if (sent)
+          Object.assign(view.config, {
+            publishedSetup: setup,
+            publication: {
+              ...view.config.publication,
+              state: 'ACTIVE',
+              revisionId: 'price-revision',
+              activeRevisionId: 'price-revision',
+              sourceDraftVersion: '3',
+              requestKey: state === 'ACTIVE' ? `${key}:publish` : null,
+            },
+          });
+        return view;
+      }
+      if (JSON.parse(String(init.body)).action === 'save')
+        return { kind: 'saved', draftVersion: '2', view: configView('2') };
+      if (!sent++) throw new Error('Reply lost after commit');
+      return { kind: 'accepted', state, revisionId: 'own-revision' };
+    };
+    const open = () =>
+      createSelectedProductClient({ productId: product.id, storage: f.storage, request, newKey: () => key });
+    const first = open();
+    await first.load();
+    await assert.rejects(first.publish(setup), /Reply lost/);
+    const reopened = open();
+    await reopened.load();
+    const view = reopened.hasPending() ? await reopened.retry() : reopened.view();
+    assert.equal(view?.config?.publication.state, state);
+    assert.equal(reopened.hasPending(), false, state);
+  }
+});
