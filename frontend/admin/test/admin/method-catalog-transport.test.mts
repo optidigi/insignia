@@ -193,3 +193,33 @@ test('#451: a Shopify BUSY 409 keeps the Method journal so the identical command
   assert.equal(sends.length, 2);
   assert.equal(sends[1], sends[0]);
 });
+
+test('#1283: a Method write without a clear answer is sent once more, and stays for Retry when that fails too', async () => {
+  for (const failure of [{ dispatched: true }, { status: 500 }, { status: 503 }])
+    for (const lost of [1, 2]) {
+      const sends: (string | null)[] = [];
+      const waits: number[] = [];
+      const journal = storage();
+      const transport = createMethodCatalogTransport({
+        ...scope,
+        records: [],
+        storage: journal,
+        wait: async (ms) => {
+          waits.push(ms);
+        },
+        request: async (_path, init) => {
+          sends.push(`${new Headers(init?.headers).get('Idempotency-Key')} ${init?.body}`);
+          if (sends.length <= lost) throw Object.assign(new Error('Lost'), failure);
+          return { kind: 'created', method: { configuration, version: '1', currency: 'USD' } };
+        },
+      });
+      const saving = transport.persist([configuration]);
+      if (lost === 1) await saving;
+      else await assert.rejects(saving, /Lost/);
+      assert.equal(sends.length, 2);
+      assert.equal(sends[1], sends[0]);
+      assert.deepEqual(waits, [2000]);
+      if (lost === 2) await transport.persist([configuration]);
+      assert.equal(new Set(sends).size, 1);
+    }
+});

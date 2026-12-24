@@ -1112,6 +1112,7 @@ export const adminParameterContracts = {
   'editor:placementWorkflowPreview.realReviewMethods': {},
   'editor:placementWorkflowPreview.realSaveFailed': {},
   'editor:placementWorkflowPreview.realSaveFailedNothingToRetry': {},
+  'editor:placementWorkflowPreview.realSaveUnsettled': {},
   'editor:placementWorkflowPreview.redo': {},
   'editor:placementWorkflowPreview.redrawLine': {},
   'editor:placementWorkflowPreview.redrawMovementArea': {},

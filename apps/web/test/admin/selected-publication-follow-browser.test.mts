@@ -194,6 +194,10 @@ test('#436: a publish that was never sent is a failure, not followed progress', 
           throw new Error('Open this page from Shopify Admin to verify your session.');
         };
       });
+      // Like the server, the answer carries the stored product, so the publish is the next request.
+      const view = f.view();
+      Object.assign(required(view.config), { draft: request.postDataJSON().draft, draftVersion: '2' });
+      return route.fulfill({ json: { kind: 'saved', draftVersion: '2', view } });
     }
     return route.fallback();
   });

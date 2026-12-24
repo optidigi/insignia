@@ -132,6 +132,8 @@ import ProductPublishDialog from './selected-product-publish-dialog.tsx';
 const decimalOrNaN = (text: string): number => parseDecimalNumber(text) ?? Number.NaN;
 type MethodBindings = Record<string, MethodDraftBinding>;
 type EditorSnapshot = { product: PlacementProduct; bindings: MethodBindings };
+/** Hears what an earlier save, whose answer never came, turned out to have stored. */
+type SettledEarlier = (stored: EditorSnapshot) => void;
 export type ProductPublicationResult =
   | PlacementPublishResult
   | { status: 'pending' }
@@ -203,14 +205,23 @@ export interface ProductEditorAdapter {
   publication: PlacementPublicationState | null;
   settled?: PlacementProduct;
   revision(): number;
+  /** A write whose outcome is unknown. */
   pending(): boolean;
+  /** That write is this page's own save: the merchant goes on editing, and the next save or publish settles it. */
+  unsettledSave?(): boolean;
+  /** Makes sure that save can no longer arrive; resolves with the stored draft, for Discard. */
+  abandonSave?(): Promise<PlacementProduct>;
   getBindings?(): MethodBindings;
   /** The draft this publish's own save stored before the publish was refused; null when it stored none. */
   savedByRefusedPublish?(): PlacementProduct | null;
   restoreBindings?(bindings: MethodBindings): void;
   // biome-ignore lint/suspicious/noConfusingVoidType: implementations may resolve with nothing; `undefined` would reject them at the type level.
-  save(product: PlacementProduct): Promise<PlacementProduct | void>;
-  publish(product: PlacementProduct, expectedRevision: number): Promise<ProductPublicationResult>;
+  save(product: PlacementProduct, settledEarlier?: SettledEarlier): Promise<PlacementProduct | void>;
+  publish(
+    product: PlacementProduct,
+    expectedRevision: number,
+    settledEarlier?: SettledEarlier,
+  ): Promise<ProductPublicationResult>;
   loadMethods(signal: AbortSignal): Promise<PlacementMethodCatalog>;
   /** "Add method" creates a library method, available on every product. Retries reuse `id` and `key`. */
   createMethod(input: { id: string; key: string; name: string }): Promise<EditorMethod>;
@@ -282,6 +293,10 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     snapshot(initial),
   );
   const { product } = draft.current;
+  /** An earlier save turned out as stored: comparison and Discard go by it, and the newer edits stay. */
+  const settledEarlier: SettledEarlier = (stored) => changeDraft({ type: 'saved', saved: stored });
+  /** Nothing can change while a write may still be publishing, or belongs to an earlier page. */
+  const locked = () => adapter.pending() && !adapter.unsettledSave?.();
   function adoptSettled(settled: PlacementProduct) {
     changeDraft({ type: 'adopted', confirmed: snapshot(settled) });
     shownPositions.current.clear();
@@ -321,7 +336,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   }
   /** Product edits are refused while read-only or while a save or publication is in flight. */
   function editsRefused() {
-    return !!adapter.readOnly || writeBusyRef.current || adapter.pending();
+    return !!adapter.readOnly || writeBusyRef.current || locked();
   }
   /** Returns false when the change was refused or changed nothing. */
   function setProduct(
@@ -818,7 +833,11 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   }
   const removal = removing ? locateOutlineItem(product, removing) : null;
   const copySourceData = copySource ? locateOutlineItem(product, copySource) : null;
-  const dirty = !placementDraftEqual(draft.current, draft.saved) || geometryInput !== null || movementEditing;
+  const dirty =
+    !placementDraftEqual(draft.current, draft.saved) ||
+    geometryInput !== null ||
+    movementEditing ||
+    !!adapter.unsettledSave?.();
   const publishedCurrent =
     !!publication?.published &&
     !adapter.pending() &&
@@ -1535,7 +1554,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     setGeometryInput((current) => (current && positionField(current) === positionField(input) ? null : current));
   }
   async function saveDraft(allowMethodDialog = false): Promise<boolean> {
-    if (writeBusyRef.current || adapter.pending() || adapter.readOnly) return false;
+    if (writeBusyRef.current || locked() || adapter.readOnly) return false;
     if (movementEditing) {
       setNotice({ kind: 'message', reason: 'movement-edit-before-save' });
       return false;
@@ -1588,7 +1607,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     writeBusyRef.current = true;
     setWriteBusy(true);
     try {
-      const confirmed = await adapter.save(candidate);
+      const confirmed = await adapter.save(candidate, settledEarlier);
       if (confirmed) candidate = confirmed;
     } catch (error) {
       // In production the host's banner explains every failed save (unconfirmed, conflict or rejection); one message.
@@ -1608,13 +1627,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     saveDraft();
   }
   function openPublishReview() {
-    if (
-      !product.views.length ||
-      adapter.readOnly ||
-      adapter.publicationBlocked ||
-      writeBusyRef.current ||
-      adapter.pending()
-    )
+    if (!product.views.length || adapter.readOnly || adapter.publicationBlocked || writeBusyRef.current || locked())
       return;
     if (movementEditing) {
       setNotice({ kind: 'message', reason: 'movement-edit-before-publish' });
@@ -1638,7 +1651,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     }
   }
   async function confirmPublish() {
-    if (adapter.readOnly || adapter.publicationBlocked || writeBusyRef.current || adapter.pending()) return;
+    if (adapter.readOnly || adapter.publicationBlocked || writeBusyRef.current || locked()) return;
     if (adapter.publicationWait || adapter.freeProductTaken || checkingWait) return;
     if (!publishReview || dialog.kind !== 'publish' || dialog.id !== publishReview.id) return;
     const imageIssues = imageLoadIssues(publishReview.product);
@@ -1654,7 +1667,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     let shopifyBusy = false;
     let refused = false;
     try {
-      result = await adapter.publish(publishReview.product, publishReview.revision);
+      result = await adapter.publish(publishReview.product, publishReview.revision, settledEarlier);
     } catch (error) {
       const rejection = configRejectionFrom(error);
       if (rejection) {
@@ -1793,8 +1806,23 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       }
     });
   }
-  function discard() {
-    if (writeBusyRef.current || adapter.pending()) return;
+  async function discard() {
+    if (writeBusyRef.current || locked()) return;
+    if (adapter.unsettledSave?.()) {
+      writeBusyRef.current = true;
+      setWriteBusy(true);
+      try {
+        const stored = await adapter.abandonSave?.();
+        if (stored) adoptSettled(stored);
+      } catch {
+        // The edits stay, and the host's banner says that the save is still unsettled.
+        if (dialog.kind === 'discard') dispatchDialog({ type: 'dialog-closed', id: dialog.id });
+        return;
+      } finally {
+        writeBusyRef.current = false;
+        setWriteBusy(false);
+      }
+    }
     cancelCalibration();
     cancelMovementAreaEdit();
     changeDraft({ type: 'discarded' });
@@ -1826,7 +1854,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   };
   const previewSize = placement?.sizes.find((size) => size.id === previewSizeId) ?? placement?.sizes[0];
   function restoreHistory(direction: 'undo' | 'redo') {
-    if (adapter.readOnly || movementEditing || calibrationEditing || writeBusyRef.current || adapter.pending()) return;
+    if (adapter.readOnly || movementEditing || calibrationEditing || writeBusyRef.current || locked()) return;
     endUndoStep();
     if (geometryInput) {
       if (direction === 'redo') return;
@@ -1955,7 +1983,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       onPointerCancelCapture={() => queueMicrotask(endUndoStep)}
     >
       {/* Dialogs stay outside this inert region: a modal must not have an inert ancestor. */}
-      <div class="placement-workflow-content" inert={writeBusy || adapter.pending() || adapter.readOnly}>
+      <div class="placement-workflow-content" inert={writeBusy || locked() || adapter.readOnly}>
         <span
           class={`placement-announcement ${panel === 'settings' ? 'is-inactive' : ''}`}
           role="status"
@@ -1974,8 +2002,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           <AdminSaveBar
             dirty={dirty}
             saving={dirty && writeBusy && dialog.kind !== 'publish'}
-            canSave={dirty && !writeBusy && !adapter.pending() && !adapter.readOnly}
-            canDiscard={!writeBusy && !adapter.pending()}
+            canSave={dirty && !writeBusy && !locked() && !adapter.readOnly}
+            canDiscard={!writeBusy && !locked()}
             onSave={save}
             onDiscard={discard}
             manageNavigation={false}
@@ -1994,7 +2022,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
               !!adapter.readOnly ||
               !!adapter.publicationBlocked ||
               writeBusy ||
-              adapter.pending()
+              locked()
             }
             onClick={openPublishReview}
           >
@@ -2047,7 +2075,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             )}
             <s-button
               tone="critical"
-              disabled={!dirty || !!adapter.readOnly || writeBusy || adapter.pending()}
+              disabled={!dirty || !!adapter.readOnly || writeBusy || locked()}
               onClick={() => dispatchDialog({ type: 'discard-requested', id: uid() })}
             >
               {translateUi('editor:placementWorkflowPreview.discardChanges')}
@@ -2082,7 +2110,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
               data-preview-keep-visible
               data-editor-save-draft
               variant="secondary"
-              disabled={!dirty || !!adapter.readOnly || writeBusy || adapter.pending()}
+              disabled={!dirty || !!adapter.readOnly || writeBusy || locked()}
               onClick={save}
             >
               {translateUi('editor:placementWorkflowPreview.saveDraft')}
@@ -2110,9 +2138,9 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                 <s-stack direction="inline" gap="small" key={review.methodId}>
                   <s-text>{review.name}</s-text>
                   <s-button
-                    disabled={!!adapter.readOnly || writeBusy || adapter.pending()}
+                    disabled={!!adapter.readOnly || writeBusy || locked()}
                     onClick={() => {
-                      if (adapter.readOnly || writeBusyRef.current || adapter.pending()) return;
+                      if (adapter.readOnly || writeBusyRef.current || locked()) return;
                       const next = adapter.reviewMethod?.(latestDraft().current.product, review.methodId, 'keep');
                       if (next) setProduct(next);
                     }}
@@ -2120,9 +2148,9 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                     {translateUi('editor:placementWorkflowPreview.realKeepMethod')}
                   </s-button>
                   <s-button
-                    disabled={!!adapter.readOnly || writeBusy || adapter.pending()}
+                    disabled={!!adapter.readOnly || writeBusy || locked()}
                     onClick={() => {
-                      if (adapter.readOnly || writeBusyRef.current || adapter.pending()) return;
+                      if (adapter.readOnly || writeBusyRef.current || locked()) return;
                       const next = adapter.reviewMethod?.(latestDraft().current.product, review.methodId, 'remove');
                       if (next) setProduct(next);
                     }}
@@ -2510,7 +2538,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                             ? 'editor:placementWorkflowPreview.showViewsAndPlacements'
                             : 'editor:placementWorkflowPreview.hideViewsAndPlacements',
                         )}
-                        disabled={!view || writeBusy || adapter.pending()}
+                        disabled={!view || writeBusy || locked()}
                         onClick={() => setOutlineHidden((hidden) => !hidden)}
                       />
                     )}
@@ -2523,7 +2551,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                         movementEditing ||
                         calibrationEditing ||
                         writeBusy ||
-                        adapter.pending() ||
+                        locked() ||
                         (!geometryInput && !draft.past.length)
                       }
                       onClick={() => restoreHistory('undo')}
@@ -2537,7 +2565,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                         movementEditing ||
                         calibrationEditing ||
                         writeBusy ||
-                        adapter.pending() ||
+                        locked() ||
                         !!geometryInput ||
                         !draft.future.length
                       }
@@ -3398,7 +3426,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           published={!!publication?.published}
           hiddenInShopify={hiddenInShopify}
           busy={writeBusy}
-          pending={adapter.pending()}
+          pending={locked()}
           progressing={!!adapter.publicationProgressing}
           wait={adapter.publicationWait}
           checkingWait={checkingWait}
@@ -3531,7 +3559,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           onApply={(change, choices, editedIds, editedCells) => {
             if (
               writeBusyRef.current ||
-              adapter.pending() ||
+              locked() ||
               dialog.kind !== 'method-manager' ||
               dialog.id !== methodDialog.id ||
               !placementDialogTargetMatches(

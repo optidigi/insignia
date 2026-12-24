@@ -7,6 +7,7 @@ export async function methodsFixture(
   t: TestContext,
   options: {
     empty?: boolean;
+    /** The first write arrives, but neither its answer nor that of its automatic repeat does. */
     loseFirstReply?: boolean;
     readOnly?: boolean;
     holdWrite?: boolean;
@@ -84,7 +85,7 @@ export async function methodsFixture(
       }
       receipts.set(key, receipt);
     }
-    if (options.loseFirstReply && writes.length === 1) return route.abort('failed');
+    if (options.loseFirstReply && writes.length <= 2) return route.abort('failed');
     return route.fulfill({ status: request.method() === 'POST' ? 201 : 200, json: receipt });
   });
   async function open(path = '/admin/methods', locale = 'en') {

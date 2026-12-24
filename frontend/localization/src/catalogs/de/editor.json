@@ -1035,6 +1035,7 @@
     "realPublishNoCompanyBuyers": "Kunden, die für ein Unternehmen einkaufen (Shopify B2B), können es noch nicht personalisieren oder kaufen.",
     "realReplacePublishedQuestion": "Die live geschaltete Einrichtung durch diese ersetzen? Sobald die neue Einrichtung live ist, kann die Kundschaft dieses Produkt damit anpassen. Spätere Änderungen bleiben bis zur Veröffentlichung im Entwurf.",
     "realSaveFailed": "Ihre Änderungen konnten nicht bestätigt werden. Wiederholen Sie die ursprüngliche Anfrage, bevor Sie andere Änderungen speichern.",
+    "realSaveUnsettled": "Ihre Änderungen konnten nicht gespeichert werden. Sie sind noch auf dieser Seite. Prüfen Sie Ihre Verbindung und speichern Sie dann erneut.",
     "realSaveFailedNothingToRetry": "Ihre Änderungen konnten nicht bestätigt werden, und es gibt nichts zu wiederholen. Wenn Sie den aktuellen Entwurf neu laden, wird die gespeicherte Version angezeigt und nicht gespeicherte Änderungen auf dieser Seite werden verworfen.",
     "realDraftConflict": "Dieser Entwurf wurde an anderer Stelle gespeichert, zum Beispiel in einem anderen Tab. Ihre Änderungen auf dieser Seite sind nicht gespeichert. Wenn Sie den aktuellen Entwurf neu laden, wird die gespeicherte Version angezeigt und Ihre Änderungen werden verworfen.",
     "realPublished": "Veröffentlicht",

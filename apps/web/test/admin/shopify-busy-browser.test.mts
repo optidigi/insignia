@@ -103,19 +103,21 @@ test('a throttled Method copy keeps its dialog open and says Shopify is busy', {
 
 test('Methods keeps its storage-failure wording for an unavailable service', { timeout: 30000 }, async (t) => {
   const f = await methodsFixture(t, { empty: true });
-  let failed = false;
+  const passWaits = await busyWaits(f.page);
+  let failed = 0;
   await f.page.route(/\/api\/admin\/methods(?:\/[^/?]+)?(?:\?.*)?$/, (route) => {
-    if (route.request().method() !== 'POST' || failed) return route.fallback();
-    failed = true;
+    if (route.request().method() !== 'POST') return route.fallback();
+    failed++;
     return unavailable(route);
   });
   await f.open('/admin/methods/new');
   await f.page.getByRole('textbox', { name: /^Method name/ }).fill('Embroidery');
   await f.page.getByRole('textbox', { name: 'Price per location per item', exact: true }).fill('4.50');
   assert.equal((await saveMethod(f.page)).status(), 503);
-  await f.page
-    .getByText('These methods could not be saved. Keep this page open and try again.', { exact: true })
-    .waitFor();
+  await passWaits(
+    f.page.getByText('These methods could not be saved. Keep this page open and try again.', { exact: true }),
+  );
+  assert.equal(failed, 2, 'sent once more by itself');
   assert.equal(await f.page.getByText(busyText, { exact: true }).count(), 0);
 });
 

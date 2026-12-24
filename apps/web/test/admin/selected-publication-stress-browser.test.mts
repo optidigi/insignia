@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { MerchantDraftSchema } from '@insignia/contracts';
 import { required } from './support/fixtures.mts';
-import { draft, editName, fixture, hostSave, storedIntent } from './support/selected-browser.mts';
+import { draft, editName, fixture, hostSave, storedIntent, unsettledSave } from './support/selected-browser.mts';
 
 async function openPublication(page: import('playwright').Page) {
   await page
@@ -214,21 +214,14 @@ for (let iteration = 1; iteration <= iterations; iteration++) {
       await f.page.getByRole('textbox', { name: 'Center X', exact: true }).fill('60');
       await editName(f.page, 'Recover this intent');
       await hostSave(f.page);
-      await f.page.locator('s-banner').filter({ hasText: 'Your changes could not be confirmed.' }).waitFor();
+      await unsettledSave(f.page).waitFor();
       assert.ok(await storedIntent(f.page));
       await f.page.reload();
       await f.page.locator('.placement-editor').waitFor({ state: 'visible' });
-      await f.page.getByRole('button', { name: 'Retry', exact: true }).click();
-      await f.page.waitForFunction(
-        () =>
-          !sessionStorage.getItem(
-            'insignia:selected-product-write:v1:selected-browser.myshopify.com:gid://shopify/Product/111',
-          ),
-      );
+      assert.equal(await storedIntent(f.page), null);
       const writes = f.mutations.filter((entry) => entry.method === 'PUT');
-      assert.equal(writes.length, 2);
-      assert.equal(writes[1]?.key, writes[0]?.key);
-      assert.equal(writes[1]?.body, writes[0]?.body);
+      assert.equal(writes.length, 3);
+      assert.deepEqual(writes[2], writes[0]);
       assert.equal(f.read().selectedSetup?.product.views[0]?.placements[0]?.rect.centerX, 0.6);
       await f.page.locator('.placement-canvas-status.is-ready').waitFor();
       await canvasPixels(f.page);
