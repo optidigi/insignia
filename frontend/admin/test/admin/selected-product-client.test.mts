@@ -1361,7 +1361,7 @@ for (const status of [401, 403] as const)
     assert.deepEqual(server.sent, []);
   });
 
-type Answer = 'ok' | 'permission' | 'network' | 'resend' | 403;
+type Answer = 'ok' | 'permission' | 'network' | 'busy' | 'resend' | 403;
 /** #713: a session whose writes answer from a script, per action; an unscripted write succeeds. */
 function scriptedSession(script: { create?: Answer[]; save?: Answer[]; publish?: Answer[] }, configured = true) {
   const sent: string[] = [];
@@ -1391,6 +1391,7 @@ function scriptedSession(script: { create?: Answer[]; save?: Answer[]; publish?:
       throw Object.assign(new Error('Edit permission required'), { status: 403, code: 'EDIT_PERMISSION_REQUIRED' });
     }
     if (answer === 403) throw Object.assign(new Error('Current setup authority required'), { status: 403 });
+    if (answer === 'busy') throw Object.assign(new Error('Busy'), { status: 409, code: 'BUSY' });
     if (answer === 'network') throw Object.assign(new TypeError('Failed to fetch'), { dispatched: true });
     if (body.action === 'create') {
       exists = true;
@@ -1421,7 +1422,7 @@ function scriptedSession(script: { create?: Answer[]; save?: Answer[]; publish?:
   };
 }
 const custodyKey = `insignia:selected-product-write:v1:${preferences.shop}:${product.id}`;
-function session(server: ReturnType<typeof scriptedSession>, storage = fixture().storage) {
+function session(server: { request(path: string, init?: RequestInit): Promise<unknown> }, storage = fixture().storage) {
   const events = { denied: 0, permission: [] as boolean[] };
   const client = createSelectedProductClient({
     productId: product.id,
@@ -2376,4 +2377,55 @@ test('#1161: a publish that is running, being restored or held, or a read-only t
     await assert.rejects(f.client.continueStopped(), /No stopped publication/);
     assert.deepEqual(f.sent, []);
   }
+});
+
+test('a write that Shopify was too busy for leaves nothing pending, and the next one is a new request', async () => {
+  for (const [script, configured] of [
+    [{ save: ['busy'] }, true],
+    [{ create: ['busy'] }, false],
+    [{ save: ['busy'] }, false],
+    [{ publish: ['busy'] }, true],
+  ] satisfies [Parameters<typeof scriptedSession>[0], boolean][]) {
+    const server = scriptedSession(script, configured);
+    const { client, storage } = session(server);
+    await client.load();
+    await assert.rejects(client.publish(setup), { code: 'BUSY' });
+    assert.equal(storage.getItem(custodyKey), null);
+    assert.equal(server.sent.includes('POST reconcile'), false);
+    server.sent.length = 0;
+    // Not answered to the end here; it is sent, which is what the merchant's next click needs.
+    await client.save(setup);
+    assert.equal(server.sent.includes('PUT save'), true);
+    assert.equal(client.hasPending(), false);
+  }
+});
+test('BUSY for a key that may have had an effect keeps the write for Retry', async () => {
+  // Busy halfway through a publish, and busy again when a save whose answer was lost is sent again.
+  const halfway = session(scriptedSession({ publish: ['resend', 'busy'] }));
+  await halfway.client.load();
+  await assert.rejects(halfway.client.publish(setup), { code: 'BUSY' });
+  assert.equal(halfway.client.hasPendingPublication(), true);
+
+  const lost = session(scriptedSession({ save: ['network', 'busy'] }));
+  await lost.client.load();
+  await assert.rejects(lost.client.save(setup), /Failed to fetch/);
+  await assert.rejects(lost.client.retry(), { code: 'BUSY' });
+  assert.equal(lost.client.hasPending(), true);
+});
+test('a publish whose saved draft could not be read back while Shopify was busy stays for Retry', async () => {
+  const server = scriptedSession({});
+  let busy = false;
+  const { client } = session({
+    request: async (path, init) => {
+      if (busy && !init && path.endsWith('config'))
+        throw Object.assign(new Error('Busy'), { status: 409, code: 'BUSY' });
+      if (String(init?.body).includes('"reconcile"')) return { kind: 'resolved' };
+      const answer = await server.request(path, init);
+      busy = init?.method === 'PUT';
+      return answer;
+    },
+  });
+  await client.load();
+  await assert.rejects(client.publish(setup), { code: 'BUSY' });
+  assert.equal(client.hasPending(), true);
 });

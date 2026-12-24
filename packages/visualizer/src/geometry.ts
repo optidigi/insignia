@@ -1,5 +1,7 @@
 /** Browser-safe M5 sidecar. IDs bridge to M2 PublishedConfig; no Konva or URLs are persisted. */
 export const GEOMETRY_VERSION = 'm5-geometry-v1' as const;
+/** Most variants of one product, so also most variant photos of a view and variant positions of a placement. */
+export const MAX_VARIANTS = 250;
 
 export interface NormalizedRect {
   centerX: number;
@@ -160,7 +162,7 @@ export function validateGeometry(geometry: GeometryV1): GeometryV1 {
     if (view.image) validateImage(view.image);
     if (
       !Array.isArray(view.variantImages) ||
-      view.variantImages.length > 100 ||
+      view.variantImages.length > MAX_VARIANTS ||
       !Array.isArray(view.placements) ||
       view.placements.length > 64
     )
@@ -178,7 +180,7 @@ export function validateGeometry(geometry: GeometryV1): GeometryV1 {
       validateRect(placement.rect);
       if (
         placement.variantOverrides !== undefined &&
-        (!Array.isArray(placement.variantOverrides) || placement.variantOverrides.length > 100)
+        (!Array.isArray(placement.variantOverrides) || placement.variantOverrides.length > MAX_VARIANTS)
       )
         throw new Error('invalid variant overrides');
       const overrides = new Set<string>();

@@ -8,7 +8,7 @@ import {
 import { z } from 'zod';
 import { placementDraftEqual } from '../placement/placement-draft.mts';
 
-import { authenticatedJson } from '../shared/admin-request.ts';
+import { authenticatedJson, isShopifyBusy } from '../shared/admin-request.ts';
 import type { ConfigView, PublicationState } from '../shared/admin-view.ts';
 import { configRejectionFrom, EDIT_PERMISSION_REQUIRED } from '../shared/config-rejection.ts';
 import { productNumber } from '../shared/product-number.ts';
@@ -208,6 +208,8 @@ export function createSelectedProductClient(input: {
   let unverified = false;
   /** The idempotency keys the running write has sent; null outside a write. */
   let sentKeys: Set<string> | null = null;
+  /** The BUSY answer to a key this write had not sent before: that key had no effect. */
+  let refusedBusy: unknown = null;
   /** A configuration this editor created and has not read back yet (#713). */
   let created: { configId: string; installationGeneration: string } | null = null;
   function assertCurrent() {
@@ -248,6 +250,7 @@ export function createSelectedProductClient(input: {
         editPermission(false);
         throw new SelectedProductEditRefused(repeated, error);
       }
+      if (idempotencyKey && !repeated && isShopifyBusy(error)) refusedBusy = error;
       if (error && typeof error === 'object' && 'status' in error && (error.status === 401 || error.status === 403))
         dispose(true);
       throw error;
@@ -667,6 +670,7 @@ export function createSelectedProductClient(input: {
     writes++;
     publicationReached = false;
     sentKeys = new Set();
+    refusedBusy = null;
     let applying = false;
     let resumed = false; // The write continues an earlier attempt of the same key.
     try {
@@ -725,9 +729,15 @@ export function createSelectedProductClient(input: {
       }
       if (error instanceof SelectedProductEditRefused && !error.repeated && !resumed && !disposed)
         input.storage.removeItem(key());
+      // As above. Only a created configuration that could not be read back stays with this write: a new one would
+      // create it again.
+      if (error === refusedBusy && !resumed && !disposed && (current?.config || !created))
+        input.storage.removeItem(key());
       if (
         applying &&
         !disposed &&
+        // BUSY decides nothing about a write that may have had an effect: it stays for Retry.
+        !isShopifyBusy(error) &&
         error &&
         typeof error === 'object' &&
         (('noEffect' in error && error.noEffect === true) ||
