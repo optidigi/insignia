@@ -8,6 +8,7 @@ import AdminResourceTable, {
   ResourceTableHead,
   ResourceTableHeader,
   ResourceTableRow,
+  ResourceTableRowCheckbox,
 } from '../components/AdminResourceTable';
 import AdminValueSummary from '../components/AdminValueSummary';
 import CustomerPreviewFix from '../components/CustomerPreviewFix';
@@ -653,6 +654,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
         {page && (page.products.length > 0 || cursors.length > 1 || !!page.nextCursor) && (
           <AdminResourceTable
             pinPrimaryColumn
+            blocks
             label={t('products:table.columns')}
             selection={selectionBar}
             selectionActive={selected.length > 0}
@@ -713,17 +715,16 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                         {({ textRef, interestFor, tooltip }) => (
                           <>
                             <div class="product-resource-identity">
-                              <s-checkbox
-                                accessibilityLabel={t('products:actions.selectProduct', { productName: product.title })}
+                              <ResourceTableRowCheckbox
+                                label={t('products:actions.selectProduct', { productName: product.title })}
                                 checked={selectedIds.includes(product.id)}
-                                onChange={(event) => {
-                                  event.stopPropagation();
+                                onChange={(checked) =>
                                   changeSelection(
-                                    event.currentTarget.checked
+                                    checked
                                       ? [...selectedIds, product.id]
                                       : selectedIds.filter((selectedId) => selectedId !== product.id),
-                                  );
-                                }}
+                                  )
+                                }
                               />
                               <div class="product-resource-thumbnail">
                                 {product.imageUrl ? (
@@ -758,8 +759,8 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                         )}
                       </AdminResourceName>
                     </ResourceTableCell>
-                    <ResourceTableCell>
-                      <s-stack gap="small-200" alignItems="start">
+                    <ResourceTableCell column="status">
+                      <div class="product-status">
                         {configuration === 'unavailable' ? (
                           <s-text color="subdued">{configurationLabels.unavailable}</s-text>
                         ) : (
@@ -781,11 +782,13 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                             <s-tooltip id={`product-hidden-${id}`}>{t('products:shopifyStatus.hidden')}</s-tooltip>
                           </>
                         ) : (
-                          <s-text color="subdued">{shopifyStatus}</s-text>
+                          <s-text color="subdued" data-product-active={status === 'ACTIVE' || undefined}>
+                            {shopifyStatus}
+                          </s-text>
                         )}
-                      </s-stack>
+                      </div>
                     </ResourceTableCell>
-                    <ResourceTableCell>
+                    <ResourceTableCell column="methods">
                       <AdminValueSummary
                         id={`product-methods-${id}`}
                         label={t('products:summary.methods')}
@@ -794,8 +797,11 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                         values={product.configurationSummary?.methods ?? null}
                         emptyLabel={t('products:summary.noneConfigured')}
                       />
+                      {!!product.configurationSummary?.methods.length && (
+                        <span class="product-block-methods">{product.configurationSummary.methods.join(', ')}</span>
+                      )}
                     </ResourceTableCell>
-                    <ResourceTableCell>
+                    <ResourceTableCell column="locations">
                       <AdminValueSummary
                         id={`product-locations-${id}`}
                         label={t('products:summary.printLocations')}
@@ -805,7 +811,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                         emptyLabel={t('products:summary.noneConfigured')}
                       />
                     </ResourceTableCell>
-                    <ResourceTableCell format="numeric">
+                    <ResourceTableCell column="variants" format="numeric">
                       <s-number>
                         {numberFormat.format(variantCount.count)}
                         {variantCount.atLeast ? '+' : ''}

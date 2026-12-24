@@ -9,6 +9,7 @@ import AdminResourceTable, {
   ResourceTableHead,
   ResourceTableHeader,
   ResourceTableRow,
+  ResourceTableRowCheckbox,
 } from '../components/AdminResourceTable';
 import AdminValueSummary from '../components/AdminValueSummary';
 import ArtworkArchiveDownload from '../components/ArtworkArchiveDownload';
@@ -591,6 +592,7 @@ function OrdersOverview({
               <>
                 <AdminResourceTable
                   pinPrimaryColumn
+                  blocks
                   label={t('orders:pageTitle')}
                   selection={selectionBar}
                   selectionActive={selectionActive}
@@ -643,25 +645,19 @@ function OrdersOverview({
                       >
                         <ResourceTableCell>
                           <div class="admin-record-id">
-                            <s-grid
-                              gridTemplateColumns="20px minmax(0, 1fr)"
-                              minInlineSize="100px"
-                              gap="small"
-                              alignItems="center"
-                            >
-                              <s-checkbox
+                            <div class="order-identity">
+                              <ResourceTableRowCheckbox
                                 id={`select-order-${item.purchaseId}`}
-                                accessibilityLabel={t('orders:actions.selectOrder', {
+                                label={t('orders:actions.selectOrder', {
                                   orderLabel: orderReference(item.orderName, item.orderId, t),
                                 })}
                                 checked={selectedIds.includes(item.purchaseId)}
                                 disabled={busy || status !== 'ready'}
-                                onChange={(event) => {
-                                  const checked = event.currentTarget.checked;
-                                  dispatch({ type: 'row-selection-changed', id: item.purchaseId, checked });
-                                }}
+                                onChange={(checked) =>
+                                  dispatch({ type: 'row-selection-changed', id: item.purchaseId, checked })
+                                }
                               />
-                              <s-stack direction="inline" gap="small" alignItems="center">
+                              <div class="order-identity-facts">
                                 <AdminResourceName text={orderReference(item.orderName, item.orderId, t)}>
                                   {({ textRef, interestFor, tooltip }) => (
                                     <>
@@ -680,15 +676,25 @@ function OrdersOverview({
                                     </>
                                   )}
                                 </AdminResourceName>
-                                {item.isTest === true && <s-badge>{t('orders:badges.test')}</s-badge>}
-                                {item.cancelledAt && <s-badge>{t('orders:badges.cancelled')}</s-badge>}
-                                {needsReview(item) && (
-                                  <s-badge tone="warning" data-order-review>
-                                    {t('orders:badges.needsReview')}
-                                  </s-badge>
+                                {item.isTest === true && (
+                                  <div class="order-label">
+                                    <s-badge>{t('orders:badges.test')}</s-badge>
+                                  </div>
                                 )}
-                              </s-stack>
-                            </s-grid>
+                                {item.cancelledAt && (
+                                  <div class="order-label">
+                                    <s-badge>{t('orders:badges.cancelled')}</s-badge>
+                                  </div>
+                                )}
+                                {needsReview(item) && (
+                                  <div class="order-label">
+                                    <s-badge tone="warning" data-order-review>
+                                      {t('orders:badges.needsReview')}
+                                    </s-badge>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
                           </div>
                         </ResourceTableCell>
                         {visibleColumns.map((key) => {

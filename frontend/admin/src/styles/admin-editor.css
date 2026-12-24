@@ -657,17 +657,28 @@ s-drop-zone:not(:defined) {
   align-items: center;
   inline-size: calc(var(--resource-table-primary-width) - 20px);
 }
-@container resource-table (max-width: 760px) {
-  .resource-table-scroll:has(.product-resource-identity) {
-    --resource-table-primary-width: 144px;
-  }
-  .product-resource-identity {
-    grid-template-columns: 20px minmax(0, 1fr);
-    gap: 8px;
-  }
-  .product-resource-thumbnail {
-    display: none;
-  }
+.order-identity {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  min-width: 100px;
+  min-height: 20px;
+}
+.order-identity-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.product-status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.product-block-methods {
+  display: none;
 }
 [data-resource-table][aria-busy="true"] table {
   pointer-events: none;
@@ -871,13 +882,6 @@ s-drop-zone:not(:defined) {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-/* On a phone the artwork status comes first; the shipping status needs the wider table. */
-@media (max-width: 760px) {
-  .admin-resource-table [data-column="fulfillment"],
-  #orders-display [data-column="fulfillment"] {
-    display: none;
-  }
-}
 .admin-resource-table td[data-column="date"] {
   white-space: nowrap;
 }
@@ -914,6 +918,160 @@ s-drop-zone:not(:defined) {
   }
   .resource-table-selection .orders-mobile-selection-count {
     display: flex;
+  }
+}
+
+/* Orders and Products on a narrow screen: the same rows, shown as blocks. The checkbox and the photo
+   stand beside the text; the text wraps as name, facts and labels. */
+@container resource-table (max-width: 760px) {
+  [data-blocks] .resource-table-scroll {
+    overflow: visible;
+    mask-image: none;
+    /* The selection bar lies here, so nothing moves when the first row is selected. */
+    padding-block-start: 24px;
+  }
+  /* The selection bar has "Select all"; screen readers keep the column names. */
+  [data-blocks] thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  [data-blocks] thead s-checkbox {
+    display: none;
+  }
+  [data-blocks] .admin-resource-table,
+  [data-blocks] tbody {
+    display: block;
+  }
+  [data-blocks] tbody tr {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    padding: 12px 12px 12px 44px;
+    border-radius: 8px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  [data-blocks] tbody tr:dir(rtl) {
+    padding-inline: 44px 12px;
+  }
+  [data-blocks] tbody tr:has(.product-resource-identity) {
+    padding-inline-start: 96px;
+  }
+  [data-blocks] tbody tr[data-selected],
+  [data-blocks] tbody tr:active:not(:has(.resource-table-check:active)) {
+    background: rgb(128 128 128 / 12%);
+  }
+  [data-blocks][data-pinned-primary] .admin-resource-table tbody td {
+    display: block;
+    position: static;
+    inline-size: auto;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    white-space: normal;
+    text-align: start;
+  }
+  [data-blocks][data-pinned-primary] .admin-resource-table tbody td:empty {
+    display: none;
+  }
+  [data-blocks] .resource-table-check {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    box-sizing: border-box;
+    inline-size: 44px;
+    block-size: 44px;
+    padding: 12px;
+    cursor: pointer;
+  }
+  [data-blocks] .order-record-name,
+  [data-blocks] .catalog-product-name {
+    -webkit-line-clamp: 2;
+  }
+
+  /* Order: number and total, date and items, then the labels with the artwork status first. */
+  [data-blocks][data-pinned-primary] .admin-resource-table tbody td:has(.order-identity),
+  [data-blocks] .admin-record-id,
+  [data-blocks] .order-identity,
+  [data-blocks] .order-identity-facts {
+    display: contents;
+  }
+  [data-blocks] tr:has(.order-identity)::before,
+  [data-blocks] tr:has(.order-identity)::after {
+    content: "";
+    flex-basis: 100%;
+  }
+  [data-blocks] tr:has(.order-identity)::before {
+    order: 2;
+    margin-block-start: -4px;
+  }
+  [data-blocks] tr:has(.order-identity)::after {
+    order: 4;
+  }
+  [data-blocks][data-pinned-primary] .admin-resource-table tbody td[data-column="total"] {
+    order: 1;
+    margin-inline-start: auto;
+    padding-inline-start: 8px;
+  }
+  [data-blocks] td[data-column="date"],
+  [data-blocks] td[data-column="items"] {
+    order: 3;
+  }
+  [data-blocks] tr:has(td[data-column="items"]) td[data-column="date"]::after {
+    content: " ·";
+  }
+  [data-blocks] td[data-column="artwork"] {
+    order: 5;
+  }
+  [data-blocks] td[data-column="payment"] {
+    order: 6;
+  }
+  [data-blocks] td[data-column="fulfillment"] {
+    order: 7;
+  }
+  [data-blocks] .order-label {
+    order: 8;
+  }
+
+  /* Product: photo, name, methods, then the labels. */
+  [data-blocks][data-pinned-primary] .admin-resource-table tbody td:has(.product-resource-identity),
+  [data-blocks][data-pinned-primary] .admin-resource-table tbody tr:has(.product-resource-identity) > td {
+    flex-basis: 100%;
+  }
+  [data-blocks] .product-resource-identity {
+    display: block;
+    inline-size: auto;
+  }
+  [data-blocks] .product-resource-thumbnail {
+    position: absolute;
+    inset-block-start: 12px;
+    inset-inline-start: 44px;
+  }
+  [data-blocks] tr:has(.product-resource-identity) td[data-column="status"] {
+    order: 1;
+  }
+  [data-blocks] .product-status {
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 4px;
+    margin-block-start: 4px;
+  }
+  [data-blocks] .product-block-methods {
+    display: block;
+  }
+  [data-blocks][data-pinned-primary] .admin-resource-table tbody tr:has(.order-identity) > td[data-column="methods"],
+  [data-blocks][data-pinned-primary] .admin-resource-table tbody td[data-column="locations"],
+  [data-blocks][data-pinned-primary] .admin-resource-table tbody td[data-column="variants"],
+  [data-blocks] td:has(.product-block-methods) [data-admin-value-summary],
+  [data-blocks] [data-product-active] {
+    display: none;
   }
 }
 

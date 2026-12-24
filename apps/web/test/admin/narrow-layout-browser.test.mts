@@ -86,21 +86,25 @@ const orderItem = (n: number) => ({
   groups: [],
   artworkEvents: [],
 });
-async function openOrders(f: Fixture, width: number, height: number) {
+async function openOrders(
+  f: Fixture,
+  width: number,
+  height: number,
+  { locale = 'en', items = [orderItem(1), orderItem(2)] }: { locale?: string; items?: object[] } = {},
+) {
   await f.page.setViewportSize({ width, height });
-  const items = [orderItem(1), orderItem(2)];
   await f.page.route('**/api/purchases/v1?*', (route) =>
     route.fulfill({
       json: PurchaseListViewSchema.parse({ version: 'm8-purchase-list-v1', items, nextCursor: null, timeZone: 'UTC' }),
     }),
   );
-  await f.page.goto(`${f.base}/admin/orders?locale=en`);
+  await f.page.goto(`${f.base}/admin/orders?locale=${locale}`);
   await f.page.waitForFunction(() => document.documentElement.dataset.adminReady === 'true');
   await f.page.getByText('#1002', { exact: true }).first().waitFor();
 }
 
-/** Shared phone-width contract of the app's resource table (Products and Orders). */
-async function assertPhoneTable(f: Fixture, lastColumn: string) {
+/** Phone-width contract of a resource table that keeps its columns (Methods). */
+async function assertPhoneTable(f: { page: Page }, lastColumn: string) {
   const { page } = f;
   assert.equal(await overflowsPage(page), false, 'the page itself never scrolls sideways');
   const scroller = page.locator(scrollerSelector);
@@ -148,6 +152,44 @@ async function assertPhoneTable(f: Fixture, lastColumn: string) {
   );
   assert.deepEqual(reachable, { fits: true, clear: true }, `the ${lastColumn} column can be scrolled fully into view`);
 }
+/** On a phone every row is a block: nothing scrolls sideways, and no text leaves its block or covers other text. */
+async function assertBlocks(page: Page, name: string) {
+  const found = await page.evaluate((selector) => {
+    const scroller = document.querySelector(selector) as HTMLElement;
+    const problems: string[] = [];
+    const blocks = [...scroller.querySelectorAll('tbody tr')];
+    let last = 0;
+    for (const block of blocks) {
+      const edge = block.getBoundingClientRect();
+      if (edge.top < last) problems.push('blocks overlap');
+      last = edge.bottom;
+      // Polaris hosts have no box of their own, so the elements around them are measured.
+      const parts = [
+        ...block.querySelectorAll<HTMLElement>(
+          '.resource-table-check,.product-resource-thumbnail,.order-record-name,.catalog-product-name,.order-label,td[data-column]',
+        ),
+      ]
+        .map((part) => ({ part, text: part.innerText.trim() || part.className, box: part.getBoundingClientRect() }))
+        .filter(({ box }) => box.width > 1 && box.height > 1);
+      for (const { part, text } of parts)
+        if (part.scrollWidth > part.clientWidth + 1) problems.push(`${text} is wider than its place`);
+      parts.forEach(({ text, box }, index) => {
+        if (box.left < edge.left - 1 || box.right > edge.right + 1 || box.bottom > edge.bottom + 1)
+          problems.push(`${text} leaves its block`);
+        for (const other of parts.slice(index + 1))
+          if (
+            Math.min(box.right, other.box.right) - Math.max(box.left, other.box.left) > 1 &&
+            Math.min(box.bottom, other.box.bottom) - Math.max(box.top, other.box.top) > 1
+          )
+            problems.push(`${text} covers ${other.text}`);
+      });
+    }
+    return { blocks: blocks.length, problems, sideways: scroller.scrollWidth - scroller.clientWidth };
+  }, scrollerSelector);
+  assert.ok(found.blocks > 0, name);
+  assert.deepEqual({ ...found, blocks: 0 }, { blocks: 0, problems: [], sideways: 0 }, name);
+  assert.equal(await overflowsPage(page), false, name);
+}
 async function assertWideTable(f: Fixture) {
   assert.equal(await overflowsPage(f.page), false);
   assert.equal(await f.page.locator(scrollerSelector).evaluate((el) => el.scrollWidth > el.clientWidth), false);
@@ -155,33 +197,133 @@ async function assertWideTable(f: Fixture) {
   assert.equal(wide.fadePx, 0, 'nothing is hidden, so nothing fades');
 }
 
+const locales = ['en', 'nl', 'de', 'fr', 'es', 'it'];
+const longName =
+  'Kapuzenpullover aus Bio-Baumwolle mit Reißverschluss und Seitentaschen, extra lang geschnitten, für Vereine und Feuerwehren';
+const manyLabels = {
+  ...orderItem(1),
+  originalTotalMinor: '1247450',
+  cancelledAt: '2026-11-14T12:00:00Z',
+  fulfillmentStatus: 'PARTIALLY_FULFILLED',
+  financialStatus: 'PARTIALLY_REFUNDED',
+};
+
+test('on a phone an order is a block, with the artwork status as its first label', { timeout: 60000 }, async (t) => {
+  const f = await fixture(t);
+  const { page } = f;
+  for (const locale of locales)
+    for (const width of [320, 390]) {
+      await openOrders(f, width, 844, { locale, items: [manyLabels, orderItem(2)] });
+      await assertBlocks(page, `${locale} ${width}`);
+    }
+  await openOrders(f, 390, 844, { items: [manyLabels, orderItem(2)] });
+  const row = page.getByRole('row').filter({ hasText: '#1001' });
+  // What people see, from top to bottom and left to right.
+  const seen = await row.evaluate((block) =>
+    [...block.querySelectorAll<HTMLElement>('.order-record-name,.order-label,td[data-column]')]
+      .filter((part) => part.getClientRects().length)
+      .map((part) => ({ text: part.innerText.trim(), box: part.getBoundingClientRect() }))
+      .sort((a, b) => (Math.abs(a.box.top - b.box.top) > 8 ? a.box.top - b.box.top : a.box.left - b.box.left))
+      .map(({ text }) => text),
+  );
+  assert.deepEqual(seen, [
+    '#1001',
+    'USD\u00a012,474.50',
+    'Nov 13, 2026, 12:00 PM UTC',
+    '2 items',
+    'Artwork needed',
+    'Partially refunded',
+    'Partially fulfilled',
+    'Test',
+    'Canceled',
+  ]);
+  await page.evaluate(() => {
+    for (const part of document.querySelectorAll<HTMLElement>('tbody s-text, tbody s-badge')) part.style.zoom = '2';
+  });
+  await assertBlocks(page, 'text twice as large');
+});
+
+test('on a phone a product is a block with its photo, two lines of name, methods and status', {
+  timeout: 60000,
+}, async (t) => {
+  const f = await fixture(t);
+  const { page } = f;
+  const long = { ...products[1], id: 'gid://shopify/Product/300', title: longName, status: 'DRAFT' };
+  products.push(long);
+  t.after(() => products.pop());
+  for (const locale of locales)
+    for (const width of [320, 390]) {
+      await openProducts(f, width, 844, locale);
+      await assertBlocks(page, `${locale} ${width}`);
+    }
+  await openProducts(f, 320, 844);
+  const name = page.getByRole('link', { name: longName, exact: true });
+  const row = page.getByRole('row').filter({ has: name });
+  const lines = await row.locator('.catalog-product-name').evaluate((el) => {
+    return (
+      el.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(el.children[0] as Element).lineHeight)
+    );
+  });
+  assert.ok(lines > 1.5 && lines < 2.5, `${lines} lines of name`);
+  assert.equal(await row.locator('.product-resource-thumbnail').isVisible(), true);
+  assert.equal(await row.getByText('Print, Embroidery', { exact: true }).isVisible(), true);
+  assert.equal(await row.getByText('Published', { exact: true }).isVisible(), true);
+  assert.equal(await row.getByText('Shopify: Draft', { exact: true }).isVisible(), true);
+});
+
+test('a block keeps the table for screen readers, and a finger selects it beside the checkbox', {
+  timeout: 60000,
+}, async (t) => {
+  const f = await fixture(t);
+  const { page } = f;
+  await openOrders(f, 390, 844);
+  const table = page.getByRole('table', { name: 'Orders', exact: true });
+  assert.equal(await table.getByRole('row').count(), 3);
+  assert.ok((await table.getByRole('columnheader', { name: 'Artwork status', exact: true }).count()) === 1);
+  const row = table.getByRole('row').filter({ hasText: '#1002' });
+  assert.ok((await row.getByRole('cell').count()) >= 5);
+  await assertAccessible(page);
+  const checkbox = page.getByRole('checkbox', { name: 'Select order #1002', exact: true });
+  const before = await row.boundingBox();
+  assert.ok(before);
+  // The corner of the 44 px tap area, outside the box itself.
+  await page.mouse.click(before.x + 3, before.y + 40);
+  assert.equal(await checkbox.isChecked(), true);
+  await page.getByText('1 selected', { exact: true }).waitFor();
+  assert.deepEqual(await row.boundingBox(), before, 'nothing moves when the selection bar appears');
+  await page.mouse.click(before.x + 3, before.y + 40);
+  assert.equal(await checkbox.isChecked(), false);
+  await checkbox.press('Space');
+  assert.equal(await checkbox.isChecked(), true);
+  const plain = await row.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await checkbox.press('Space');
+  // Pressing turns the block grey; letting go opens the order.
+  await page.mouse.move(before.x + 200, before.y + 40);
+  await page.mouse.down();
+  assert.equal(await row.evaluate((el) => getComputedStyle(el).backgroundColor), plain);
+  await page.mouse.up();
+  await page.waitForURL(/\/admin\/orders\/.+/);
+});
+
 for (const scheme of ['light', 'dark'] as const) {
-  test(`${scheme}: the Products table stays reachable on a phone and signals the hidden columns`, {
+  test(`${scheme}: the Methods table stays reachable on a phone and signals the hidden columns`, {
     timeout: 60000,
   }, async (t) => {
-    const f = await fixture(t);
+    const f = await methodsFixture(t);
     await f.page.emulateMedia({ colorScheme: scheme });
-    await openProducts(f, 390, 844);
-    await assertPhoneTable(f, 'Methods');
+    await f.page.setViewportSize({ width: 390, height: 844 });
+    await f.open();
+    await assertPhoneTable(f, 'Product setup');
   });
 
-  test(`${scheme}: the Products table shows every column without a scroll hint on a wide screen`, {
+  test(`${scheme}: the Products and Orders tables show every column without a scroll hint on a wide screen`, {
     timeout: 60000,
   }, async (t) => {
     const f = await fixture(t);
     await f.page.emulateMedia({ colorScheme: scheme });
     await openProducts(f, 1440, 900);
     await assertWideTable(f);
-  });
-
-  test(`${scheme}: the Orders table shares the phone fade and the wide-screen absence`, {
-    timeout: 60000,
-  }, async (t) => {
-    const f = await fixture(t);
-    await f.page.emulateMedia({ colorScheme: scheme });
-    await openOrders(f, 390, 844);
-    await assertPhoneTable(f, 'Customized items');
-    await f.page.setViewportSize({ width: 1440, height: 900 });
+    await openOrders(f, 1440, 900);
     await assertWideTable(f);
   });
 

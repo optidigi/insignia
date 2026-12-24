@@ -33,7 +33,12 @@ export default function OrdersTableSkeleton({
       <div aria-hidden="true" inert>
         <SkeletonStack gap="none">
           {toolbar && <AdminIndexToolbarSkeleton />}
-          <AdminResourceTable label={t('admin-shell:ordersTableSkeleton.loadingOrders')} loading pinPrimaryColumn>
+          <AdminResourceTable
+            label={t('admin-shell:ordersTableSkeleton.loadingOrders')}
+            loading
+            pinPrimaryColumn
+            blocks
+          >
             <ResourceTableHead>
               <ResourceTableHeader>
                 <div
@@ -62,18 +67,14 @@ export default function OrdersTableSkeleton({
               {Array.from({ length: 5 }, (_, index) => (
                 <ResourceTableRow key={index}>
                   <ResourceTableCell>
-                    <div
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns: '20px minmax(0, 1fr)',
-                        gap: '12px',
-                        alignItems: 'center',
-                        minHeight: '20px',
-                      }}
-                    >
-                      <AdminSkeletonBar part="label" width="16px" height="16px" />
-                      <div class="order-record-name">
-                        <AdminSkeletonBar part="label" width="64px" height="16px" />
+                    <div class="order-identity">
+                      <div class="resource-table-check">
+                        <AdminSkeletonBar part="label" width="16px" height="16px" />
+                      </div>
+                      <div class="order-identity-facts">
+                        <div class="order-record-name">
+                          <AdminSkeletonBar part="label" width="64px" height="16px" />
+                        </div>
                       </div>
                     </div>
                   </ResourceTableCell>

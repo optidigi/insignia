@@ -25,7 +25,7 @@ function revealFocusedControl(event: FocusEvent & { currentTarget: HTMLElement }
   }
 }
 
-/** App-owned table structure keeps columns on phones; all controls remain Polaris.
+/** App-owned table structure; all controls remain Polaris. A phone keeps the columns, or shows `blocks`.
  * Public s-table only supports auto/list and changes to cards below 490px.
  */
 export default function AdminResourceTable({
@@ -40,6 +40,7 @@ export default function AdminResourceTable({
   selection,
   selectionActive = false,
   pinPrimaryColumn = false,
+  blocks = false,
 }: Children & {
   label: string;
   loading?: boolean;
@@ -51,6 +52,8 @@ export default function AdminResourceTable({
   selection?: ComponentChildren;
   selectionActive?: boolean;
   pinPrimaryColumn?: boolean;
+  /** On a narrow screen every row is a block instead of a row that scrolls sideways. */
+  blocks?: boolean;
 }) {
   const { t } = useAdminLocale();
   return (
@@ -59,6 +62,7 @@ export default function AdminResourceTable({
       aria-busy={loading}
       data-selection-active={selectionActive || undefined}
       data-pinned-primary={pinPrimaryColumn || undefined}
+      data-blocks={blocks || undefined}
     >
       {selection && (
         <div class="resource-table-selection" aria-hidden={!selectionActive} inert={!selectionActive}>
@@ -144,6 +148,40 @@ export function ResourceTableCell({
     <td data-format={format} data-column={column}>
       {typeof children === 'string' || typeof children === 'number' ? <s-text>{children}</s-text> : children}
     </td>
+  );
+}
+/** The checkbox of a row. In a block the space around it selects too, so a finger can't miss it. */
+export function ResourceTableRowCheckbox({
+  id,
+  label,
+  checked,
+  disabled = false,
+  onChange,
+}: {
+  id?: string;
+  label: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the checkbox inside is the control; this only widens its tap area.
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the checkbox inside handles the keyboard.
+    <div
+      class="resource-table-check"
+      onClick={(event) => {
+        event.stopPropagation();
+        if (event.target === event.currentTarget && !disabled) onChange(!checked);
+      }}
+    >
+      <s-checkbox
+        id={id}
+        accessibilityLabel={label}
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.currentTarget.checked)}
+      />
+    </div>
   );
 }
 export function ResourceTableRow({
