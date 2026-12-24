@@ -1,6 +1,7 @@
+import { MAX_INCLUDED_PRODUCTS } from '@insignia/contracts';
 import { type Kysely, sql } from 'kysely';
 import { type Database, type DatabaseExecutor, withTransaction } from '../client/database.js';
-import { bestSellingPublished, publishedOutside } from './config-summary.js';
+import { bestSellingPublished, configuredAmong, type PublishedProduct, publishedOutside } from './config-summary.js';
 import { markShopifyProductDeleted } from './product-presence.js';
 import { createTenantRepository } from './tenant.js';
 
@@ -21,14 +22,15 @@ export type IncludedProducts = {
   /** The store owner chose them. */
   chosen: boolean;
 };
+/** The products as they will be kept, and which stored choice that is: a new choice is saved only over that one. */
+export type UpcomingProducts = IncludedProducts & { version: string };
 export type IncludedProductsScope = { shopId: string; installationGeneration: string };
 
-type State = IncludedProducts & {
+type State = UpcomingProducts & {
   /** Nobody chose, and these no longer are the products to include: `fill` adds to them, `replace` starts again. */
   settle: 'fill' | 'replace' | null;
 };
 const PRODUCT = /^[1-9][0-9]{0,19}$/;
-export const MAX_INCLUDED_PRODUCTS = 1000;
 function assertPlaces(places: number) {
   if (!Number.isInteger(places) || places < 1 || places > MAX_INCLUDED_PRODUCTS)
     throw new TypeError('Invalid number of included products');
@@ -45,6 +47,7 @@ async function readState(db: DatabaseExecutor, scope: IncludedProductsScope, pla
   ).rows[0];
   // An older image writes only `free_product_id`; one that differs was chosen or published there, after ours.
   const older = places === 1 && stored?.free && stored.entry?.products[0] !== stored.free ? stored.free : null;
+  const version = older ? `free:${older}` : (stored?.entry?.at ?? 'none');
   const entry = older ? { products: [older], chosen: true, at: null } : (stored?.entry ?? null);
   const products = entry?.products ?? [];
   const deleted = new Set(
@@ -57,7 +60,7 @@ async function readState(db: DatabaseExecutor, scope: IncludedProductsScope, pla
       : [],
   );
   const productIds = products.filter((id) => !deleted.has(id));
-  const state = { productIds, deletedIds: [...deleted], chosen: entry?.chosen ?? false };
+  const state = { productIds, deletedIds: [...deleted], chosen: entry?.chosen ?? false, version };
   const outside = (since: string | null) => publishedOutside(db, scope.shopId, products, since);
   let settle: State['settle'] = null;
   if (!state.chosen) {
@@ -98,21 +101,27 @@ async function store(
   return { productIds: [...productIds], deletedIds: [], chosen };
 }
 
+/** The products when the automatic choice is due: the stored ones that stay, then the best sellers. */
+async function withBestSellers(db: DatabaseExecutor, scope: IncludedProductsScope, places: number, state: State) {
+  const kept = state.settle === 'fill' ? state.productIds : [];
+  const added = await bestSellingPublished(db, scope.shopId, { except: kept, limit: places - kept.length });
+  return [...kept, ...added.map(({ productId }) => productId)];
+}
+const answer = ({ productIds, deletedIds, chosen }: State): IncludedProducts => ({ productIds, deletedIds, chosen });
+
 /** The included products now; stores the automatic choice when it is due. Under the shop's lock. */
 async function settle(tx: DatabaseExecutor, scope: IncludedProductsScope, places: number): Promise<IncludedProducts> {
-  const { settle: due, ...state } = await readState(tx, scope, places);
-  if (!due) return state;
-  const kept = due === 'fill' ? state.productIds : [];
-  const added = await bestSellingPublished(tx, scope.shopId, { except: kept, limit: places - kept.length });
-  return store(tx, scope, places, [...kept, ...added], false);
+  const state = await readState(tx, scope, places);
+  if (!state.settle) return answer(state);
+  return store(tx, scope, places, await withBestSellers(tx, scope, places, state), false);
 }
 
 export function createIncludedProductsRepository(db: Kysely<Database>) {
   return {
     /** What the plan in force includes. Writes only when the automatic choice is due. */
     async read(scope: IncludedProductsScope, places: number): Promise<IncludedProducts> {
-      const { settle: due, ...state } = await readState(db, scope, places);
-      if (!due) return state;
+      const state = await readState(db, scope, places);
+      if (!state.settle) return answer(state);
       return withTransaction(db, async (tx) => {
         // An installation that ended meanwhile includes nothing.
         if (!(await createTenantRepository(tx).lockActiveAuthorizationScope(scope)))
@@ -120,15 +129,16 @@ export function createIncludedProductsRepository(db: Kysely<Database>) {
         return settle(tx, scope, places);
       });
     },
-    /** What is stored for a plan that isn't in force yet; null when nobody chose and the best sellers will be. */
-    async stored(
-      scope: IncludedProductsScope,
-      places: number,
-      tx: DatabaseExecutor = db,
-    ): Promise<IncludedProducts | null> {
-      const { settle: due, ...state } = await readState(tx, scope, places);
-      return due ? null : state;
+    /** What a plan with this many places will include, also before it starts. Stores nothing. */
+    async upcoming(scope: IncludedProductsScope, places: number, tx: DatabaseExecutor = db): Promise<UpcomingProducts> {
+      const state = await readState(tx, scope, places);
+      const { version } = state;
+      return state.settle
+        ? { productIds: await withBestSellers(tx, scope, places, state), deletedIds: [], chosen: false, version }
+        : { ...answer(state), version };
     },
+    /** Every published product, best sellers first. */
+    published: (shopId: string): Promise<PublishedProduct[]> => bestSellingPublished(db, shopId),
   };
 }
 
@@ -157,12 +167,28 @@ export async function takeIncludedPlace(
   return 'included';
 }
 
-/** Stores the store owner's choice. The caller holds the shop's lock. */
+/**
+ * Stores the store owner's choice, if the stored one is still the one they saw (`version`). `changed`: nothing is
+ * stored; someone chose or published meanwhile, or a product no longer has a setup. The caller holds the shop's lock.
+ */
 export async function chooseIncludedProducts(
   tx: DatabaseExecutor,
   scope: IncludedProductsScope,
   places: number,
   productIds: readonly string[],
-): Promise<void> {
+  version: string,
+): Promise<'chosen' | 'changed'> {
+  const stored = await readState(tx, scope, places);
+  // The same choice sent again, after its answer got lost.
+  if (
+    stored.chosen &&
+    !stored.deletedIds.length &&
+    stored.productIds.length === productIds.length &&
+    productIds.every((id) => stored.productIds.includes(id))
+  )
+    return 'chosen';
+  if (stored.version !== version) return 'changed';
+  if ((await configuredAmong(tx, scope.shopId, productIds)).length !== productIds.length) return 'changed';
   await store(tx, scope, places, productIds, true);
+  return 'chosen';
 }

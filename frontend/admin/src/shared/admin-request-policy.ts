@@ -16,6 +16,8 @@ const longestValidityMs = 50000;
 
 /** Scheduling only. Real signature, expiry and authority checks remain server-side. */
 export function adminRequestPolicy(path: string, init: RequestInit = {}, resendValidityMs?: number) {
+  // A new method price goes live in every product at once: hundreds of large ones take longer than the ordinary budget.
+  if (/^\/api\/admin\/methods\/[a-f0-9-]{36}$/i.test(path) && init.method?.toUpperCase() === 'PUT') return publication;
   if (
     /^\/api\/admin\/products\/[1-9][0-9]*\/config$/.test(path) &&
     init.method?.toUpperCase() === 'POST' &&

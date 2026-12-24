@@ -81,44 +81,86 @@ test('provider failure is unavailable rather than an invented inactive subscript
   assert.equal(JSON.stringify(await response.json()).includes('private provider detail'), false);
 });
 
-test('the Free product choice requires a fresh owner session and an explicit previous choice', async () => {
-  const productId = 'gid://shopify/Product/7';
-  const route = { kind: 'config', productId } as const;
-  let owner = false;
-  let calls = 0;
+test('#1332: choosing products needs a fresh owner session, a valid list and the choice that was seen', async () => {
+  const route = { kind: 'included-products' } as const;
+  let owner = true;
+  const fresh: unknown[] = [];
+  const asked: unknown[] = [];
+  let result: 'chosen' | 'changed' | 'denied' = 'chosen';
   const services = adminServices({
-    authenticate: async () => ({ ...actor, canEdit: true, canReadOrders: true, isAccountOwner: owner }),
-    catalog: {
-      get: async () => ({ id: productId, title: 'Fixture', status: 'ACTIVE', imageUrl: null, variants: [] }),
+    authenticate: async (_request, options) => {
+      fresh.push(options?.fresh === true);
+      return { ...actor, canEdit: true, isAccountOwner: owner };
     },
-    configs: {
-      chooseFreeProduct: async (_actor, product, expected) => {
-        calls++;
-        assert.equal(product, productId);
-        assert.equal(expected, '2');
-        return 'conflict';
+    includedProducts: {
+      list: async (_actor, input) => {
+        asked.push(input);
+        return { products: [], nextCursor: null };
+      },
+      choose: async (_actor, input) => {
+        asked.push(input);
+        return result;
       },
     },
   });
-  const choose = (body: Record<string, unknown>) =>
-    new Request('https://app.example/api/admin/products/7/config', {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer synthetic',
-        Origin: 'https://app.example',
-        'Content-Type': 'application/json',
-        'Idempotency-Key': 'free-choice-1',
-      },
-      body: JSON.stringify({ action: 'choose-free-product', ...body }),
-    });
-  assert.equal((await handleAdminRequest(choose({}), services, route)).status, 422);
-  const staff = await handleAdminRequest(choose({ expectedProductId: '2' }), services, route);
-  assert.equal(staff.status, 403);
-  // Staff without owner access get a stable reason the page can name.
-  assert.equal((await staff.json()).code, 'STORE_OWNER_REQUIRED');
-  owner = true;
-  assert.equal((await handleAdminRequest(choose({ expectedProductId: '2' }), services, route)).status, 409);
-  assert.equal(calls, 1);
+  const url = 'https://app.example/api/admin/included-products';
+  const list = (query: string) =>
+    handleAdminRequest(
+      new Request(`${url}?${query}`, { headers: { Authorization: 'Bearer synthetic' } }),
+      services,
+      route,
+    );
+  const choose = (body: unknown, origin = 'https://app.example') =>
+    handleAdminRequest(
+      new Request(url, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer synthetic', Origin: origin, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+      services,
+      route,
+    );
+  const choice = { places: 3, productIds: ['7', '8'], version: 'none' };
+  for (const query of [
+    '',
+    'places=0',
+    'places=1001',
+    'places=3&cursor=x',
+    'places=3&ids=1,',
+    `places=3&q=${'x'.repeat(101)}`,
+  ])
+    assert.equal((await list(query)).status, 422, query);
+  for (const body of [
+    { ...choice, places: 1 },
+    { ...choice, productIds: [] },
+    { ...choice, productIds: ['7', '7'] },
+    { ...choice, productIds: ['gid'] },
+    { ...choice, version: 1 },
+    { ...choice, shop: 'x' },
+  ])
+    assert.equal((await choose(body)).status, 422, JSON.stringify(body));
+  assert.equal((await choose(choice, 'https://other.example')).status, 403);
+  assert.deepEqual(asked, []);
+
+  assert.equal((await list('places=3&q=%20cap%20&cursor=5&publishing=9')).status, 200);
+  assert.deepEqual(asked.pop(), { places: 3, publishing: '9', ids: null, query: 'cap', cursor: '5' });
+  fresh.length = 0;
+  assert.equal((await choose(choice)).status, 200);
+  assert.deepEqual(fresh, [false, true]);
+  assert.deepEqual(asked.pop(), choice);
+  result = 'changed';
+  assert.equal((await choose(choice)).status, 409);
+  result = 'denied';
+  assert.equal((await choose(choice)).status, 403);
+
+  // Other staff: a stable reason that the page can name, for the list and the choice.
+  owner = false;
+  asked.length = 0;
+  for (const refused of [await list('places=3'), await choose(choice)]) {
+    assert.equal(refused.status, 403);
+    assert.equal((await refused.json()).code, 'STORE_OWNER_REQUIRED');
+  }
+  assert.deepEqual(asked, []);
 });
 
 test('B2: viewing billing reuses the session grant; signing still exchanges fresh', async () => {

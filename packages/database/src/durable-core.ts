@@ -40,6 +40,7 @@ import {
   hasPublishedConfig,
   isConfigInEffect,
   listConfiguredProducts,
+  type PublishedProduct,
   readConfigSummaries,
 } from './repositories/config-summary.js';
 import { createCustomerArtworkRepository } from './repositories/customer-artwork.js';
@@ -51,12 +52,14 @@ import {
   type IncludedProducts,
   type IncludedProductsScope,
   takeIncludedPlace,
+  type UpcomingProducts,
 } from './repositories/included-products.js';
 import {
   createLeftoverProductFieldsRepository,
   type LeftoverProductFieldsRepository,
   leftoverFieldsFencedUntil,
 } from './repositories/leftover-product-fields.js';
+import { createLivePriceRepository, type LivePriceRepository } from './repositories/live-prices.js';
 import { createMerchantPreferencesRepository } from './repositories/merchant-preferences.js';
 import { createMerchantPreviewRepository } from './repositories/merchant-preview.js';
 import { createMethodCatalogRepository, type MethodTemplate } from './repositories/method-catalog.js';
@@ -130,6 +133,7 @@ type ConfigInput = {
   draftValue: unknown;
 };
 
+type Tail<T extends unknown[]> = T extends [unknown, ...infer Rest] ? Rest : never;
 export interface DurableCore {
   readonly customerArtwork: ReturnType<typeof createCustomerArtworkRepository>;
   readonly uninstallLifecycle: ReturnType<typeof createUninstallLifecycleRepository>;
@@ -175,11 +179,8 @@ export interface DurableCore {
   /** #1332: which products a plan with a limited number of products includes. */
   readonly includedProducts: {
     read(scope: IncludedProductsScope, places: number): Promise<IncludedProducts>;
-    stored(
-      scope: IncludedProductsScope,
-      places: number,
-      transaction?: DurableTransaction,
-    ): Promise<IncludedProducts | null>;
+    upcoming(scope: IncludedProductsScope, places: number): Promise<UpcomingProducts>;
+    published(shopId: string): Promise<PublishedProduct[]>;
     /** Both under the shop's lock. */
     take(
       transaction: DurableTransaction,
@@ -193,11 +194,23 @@ export interface DurableCore {
       scope: IncludedProductsScope,
       places: number,
       productIds: readonly string[],
-    ): Promise<void>;
+      version: string,
+    ): Promise<'chosen' | 'changed'>;
   };
   readonly customerPrivacy: CustomerPrivacyRepository;
   /** #945: products/delete receipts and the presence sweep. */
   readonly productPresence: ProductPresenceRepository;
+  /** #1331: a method's saved price, live in every product that uses it. */
+  readonly livePrices: Omit<LivePriceRepository, 'save' | 'saveDrafts'> & {
+    save(
+      transaction: DurableTransaction,
+      ...input: Tail<Parameters<LivePriceRepository['save']>>
+    ): ReturnType<LivePriceRepository['save']>;
+    saveDrafts(
+      transaction: DurableTransaction,
+      ...input: Tail<Parameters<LivePriceRepository['saveDrafts']>>
+    ): ReturnType<LivePriceRepository['saveDrafts']>;
+  };
   /** The product fields an earlier installation left in Shopify, and the fence of their removal. */
   readonly leftoverProductFields: LeftoverProductFieldsRepository & {
     /** Until when no publication of this product may be recorded; null when it may. Under the shop lock. */
@@ -541,6 +554,7 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
   const tenants = createTenantRepository(database);
   const webhooks = createShopifyWebhookRepository(database);
   const credentials = createShopCredentialRepository(database, options.credentialKeys);
+  const livePrices = createLivePriceRepository(database);
   async function availabilityRecovery(executor: DatabaseExecutor, shopId: string, configId: string) {
     // An owned hold survives reinstall/supersession; never hide it behind the new generation's pointer.
     const rows = await sql<{ operation_id: string; kind: string; installation_generation: string }>`
@@ -720,13 +734,19 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
     },
     includedProducts: {
       read: (scope, places) => createIncludedProductsRepository(database).read(scope, places),
-      stored: (scope, places, tx) =>
-        createIncludedProductsRepository(database).stored(scope, places, tx ? resolve(tx) : database),
+      upcoming: (scope, places) => createIncludedProductsRepository(database).upcoming(scope, places),
+      published: (shopId) => createIncludedProductsRepository(database).published(shopId),
       take: (tx, scope, places, productId, gone) => takeIncludedPlace(resolve(tx), scope, places, productId, gone),
-      choose: (tx, scope, places, productIds) => chooseIncludedProducts(resolve(tx), scope, places, productIds),
+      choose: (tx, scope, places, productIds, version) =>
+        chooseIncludedProducts(resolve(tx), scope, places, productIds, version),
     },
     customerPrivacy: createCustomerPrivacyRepository(database),
     productPresence: createProductPresenceRepository(database),
+    livePrices: {
+      ...livePrices,
+      save: (tx, ...input) => livePrices.save(resolve(tx), ...input),
+      saveDrafts: (tx, ...input) => livePrices.saveDrafts(resolve(tx), ...input),
+    },
     leftoverProductFields: {
       ...createLeftoverProductFieldsRepository(database),
       fencedUntil: (tx, shopId, productNumber) => leftoverFieldsFencedUntil(resolve(tx), shopId, productNumber),

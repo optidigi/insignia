@@ -85,16 +85,19 @@ export async function publishedOutside(
   `.execute(db);
   return result.rows[0]?.found === true;
 }
+/** A published product with its orders of the last 30 days. */
+export type PublishedProduct = { productId: string; orders: number };
 /**
  * Database-only, one query for any number of products: published products, best sellers first. Most orders in the last
  * 30 days (test orders count, cancelled ones don't), then most items, then published first, then product number.
+ * Without a limit all of them.
  */
 export async function bestSellingPublished(
   db: DatabaseExecutor,
   shopId: string,
-  input: { except: readonly string[]; limit: number },
-): Promise<string[]> {
-  const rows = await sql<{ product_id: string }>`
+  input: { except?: readonly string[]; limit?: number } = {},
+): Promise<PublishedProduct[]> {
+  const rows = await sql<{ product_id: string; orders: number }>`
     WITH sold AS (
       SELECT replace(l.product_id,'gid://shopify/Product/','') AS product_id,
         count(DISTINCT l.purchase_id) AS orders, sum(l.quantity) AS items
@@ -106,14 +109,27 @@ export async function bestSellingPublished(
     ), first_published AS (
       SELECT config_id, min(created_at) AS at FROM config_revisions WHERE shop_id=${shopId} GROUP BY config_id
     )
-    SELECT c.external_product_id AS product_id ${publishedConfigs}
+    SELECT c.external_product_id AS product_id, coalesce(sold.orders,0)::int AS orders ${publishedConfigs}
     LEFT JOIN sold ON sold.product_id=c.external_product_id
     LEFT JOIN first_published f ON f.config_id=c.config_id
-    WHERE c.shop_id=${shopId} AND c.shopify_deleted_at IS NULL AND c.external_product_id<>ALL(${[...input.except]}::text[])
+    WHERE c.shop_id=${shopId} AND c.shopify_deleted_at IS NULL AND c.external_product_id<>ALL(${[...(input.except ?? [])]}::text[])
       AND ${publishedProjection}
     ORDER BY coalesce(sold.orders,0) DESC, coalesce(sold.items,0) DESC, f.at,
       length(c.external_product_id), c.external_product_id
-    LIMIT ${input.limit}
+    LIMIT ${input.limit ?? null}
+  `.execute(db);
+  return rows.rows.map((row) => ({ productId: row.product_id, orders: row.orders }));
+}
+/** Database-only: which of these products have a setup and aren't marked deleted in Shopify. */
+export async function configuredAmong(
+  db: DatabaseExecutor,
+  shopId: string,
+  productIds: readonly string[],
+): Promise<string[]> {
+  const rows = await sql<{ product_id: string }>`
+    SELECT c.external_product_id AS product_id ${configsWithPublication}
+    WHERE c.shop_id=${shopId} AND c.external_product_id=ANY(${[...productIds]}::text[])
+      AND c.shopify_deleted_at IS NULL AND NOT ${removedSetup}
   `.execute(db);
   return rows.rows.map((row) => row.product_id);
 }

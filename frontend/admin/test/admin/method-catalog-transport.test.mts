@@ -223,6 +223,29 @@ test('#1283: a Method write without a clear answer is sent once more, and stays 
     }
 });
 
+test('#1331: a save that got no answer once counts as unanswered, whatever the server said to the other try', async () => {
+  const lost = Object.assign(new TypeError('Failed to fetch'), { dispatched: true });
+  const refused = Object.assign(new Error('Unavailable'), { status: 503 });
+  for (const [tries, reported] of [
+    [[lost, refused], lost],
+    [[refused, lost], lost],
+    [[refused, refused], refused],
+  ] as const) {
+    const answers = [...tries];
+    const transport = createMethodCatalogTransport({
+      ...scope,
+      records: [],
+      storage: storage(),
+      wait: async () => undefined,
+      request: async () => {
+        throw answers.shift();
+      },
+    });
+    await assert.rejects(transport.persist([configuration]), (error) => error === reported);
+    assert.equal(transport.hasUnfinished(), true);
+  }
+});
+
 /** #1290: a server that does each request once per key, checks versions and never creates a deleted ID again. `lose`
  * answers the next writes with nothing: each never arrived, or only its answer was lost. */
 function methodServer(...names: string[]) {

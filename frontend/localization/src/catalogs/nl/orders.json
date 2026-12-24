@@ -201,8 +201,6 @@
       "loadFailed": "De bestelling kon niet worden geladen. Probeer het opnieuw."
     },
     "actions": {
-      "orderActions": "Bestelacties",
-      "more": "Meer acties",
       "viewInShopify": "Bekijken in Shopify",
       "tryAgain": "Opnieuw proberen",
       "jumpToMissingArtwork": "Naar ontbrekend ontwerp gaan"
@@ -301,18 +299,6 @@
       "help": "Deel deze beveiligde link zodat de klant een ontbrekend ontwerp kan aanleveren, ook vóór betaling.",
       "copied": "Uploadlink gekopieerd. Deel deze privé met de klant.",
       "failed": "De link kon niet worden gekopieerd. Controleer toegang tot het klembord en probeer opnieuw, of upload het ontwerp hier."
-    },
-    "commands": {
-      "refresh": "Vernieuwen",
-      "reconcile": "Updates van de bestelling controleren in Shopify",
-      "lock": "Ontwerp vergrendelen",
-      "lockHeading": "Ontwerp vergrendelen voor productie?",
-      "lockBody": "Hiermee zet je het huidige ontwerp vast. Daarna zijn vervangingen niet meer mogelijk.",
-      "locked": "Ontwerp vergrendeld.",
-      "requested": "Shopify wordt gecontroleerd op updates van deze bestelling. Dit duurt meestal minder dan een minuut. Daarna wordt de pagina vanzelf bijgewerkt.",
-      "refreshed": "De pagina is vernieuwd met wat Insignia nu van deze bestelling heeft. Een wijziging in Shopify kan er een paar minuten over doen; controleer opnieuw als je die nog niet ziet.",
-      "changed": "Het ontwerp is gewijzigd. Vernieuw de bestelling voordat je doorgaat.",
-      "failed": "De actie kon niet worden bevestigd. Vernieuw de bestelling voordat je doorgaat."
     }
   }
 }
