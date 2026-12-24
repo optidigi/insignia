@@ -2,6 +2,7 @@ import {
   CREDENTIAL_MARGIN_MS,
   createAdminReadCredentialSource,
   type EntitlementPolicyConfig,
+  validEntitlementPolicy,
 } from '@insignia/application';
 import {
   type CredentialKeyRing,
@@ -84,7 +85,7 @@ function policy(text: string): EntitlementPolicyConfig {
     ids = new Set<string>();
   for (const raw of value.plans) {
     const plan = record(raw);
-    exact(plan, ['billing', 'planHandle', 'policyId', 'features']);
+    exact(plan, ['billing', 'planHandle', 'policyId', 'features'], ['includedProducts', 'name', 'monthlyAmount']);
     if (
       plan.billing !== 'recurring-only' ||
       !nonempty(plan.planHandle) ||
@@ -99,7 +100,9 @@ function policy(text: string): EntitlementPolicyConfig {
     handles.add(plan.planHandle);
     ids.add(plan.policyId);
   }
-  return value as unknown as EntitlementPolicyConfig;
+  const config = value as unknown as EntitlementPolicyConfig;
+  if (!validEntitlementPolicy(config)) throw new Error('Buyer configuration unavailable');
+  return config;
 }
 /**
  * Only `appKey` is required. Expected Function input queries come from the

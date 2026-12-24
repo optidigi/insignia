@@ -498,11 +498,12 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
         const raw = await input.readSubscription({ appId: identity.appId, shopId: identity.shopId });
         const bound = await bindProviderSubscription(raw, identity, input.core.tenants);
         const access = projectEntitlement(bound, input.entitlementPolicy, { ...identity, now: clock() });
-        const selected = access.features.includes('m5.one-product')
-          ? await input.core.preferences.readFreeProduct(scope.shopId, scope.installationGeneration)
-          : scope.productId;
+        const places = access.includedProducts;
         return {
-          allowed: access.qualifyingUsageDisposition === 'NOT_METERED' && selected === scope.productId,
+          allowed:
+            access.qualifyingUsageDisposition === 'NOT_METERED' &&
+            (places === null ||
+              (await input.core.includedProducts.read(scope, places)).productIds.includes(scope.productId)),
           allowsDeferredArtwork: access.features.includes('m5.logo-later'),
         };
       },

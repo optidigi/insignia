@@ -138,12 +138,12 @@ export function createQuoteAuthorityPorts(input: {
           installationGeneration: tenant.installationGeneration,
           now: clock(),
         });
-        const singleProduct = entitlement.features.includes('m5.one-product');
+        const places = entitlement.includedProducts;
         const tieredCatalog = input.entitlementPolicy.plans.some((plan) => plan.planHandle === 'insignia-pro');
         return {
           ...entitlement,
-          ...(singleProduct && {
-            freeProductId: await input.core.preferences.readFreeProduct(tenant.shopId, tenant.installationGeneration),
+          ...(places !== null && {
+            includedProductIds: (await input.core.includedProducts.read(tenant, places)).productIds,
           }),
           ...(tieredCatalog && { allowsDeferredArtwork: entitlement.features.includes('m5.logo-later') }),
         };

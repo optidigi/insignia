@@ -548,8 +548,9 @@ selected setups a global Method change rewrites. Three sources mark:
   failure, and the sweep forces no credential refresh for it. A failed selection of due setups rests
   the whole sweep for 5 minutes. `INSIGNIA_PRODUCT_PRESENCE_SWEEP=off` turns the sweep off; it
   defaults on.
-- **Publish.** A marked chosen Free product answers "deleted" without a Shopify read, and a publish
-  that takes over a stale Free choice marks that product inside its transaction (§6.6). Reads before
+- **Publish.** A marked product holds no place on a plan with a limited number of products, without a
+  Shopify read, and a publish that takes the place of a product Shopify no longer has marks that product
+  inside its transaction (§6.6). Reads before
   the command stay read-only.
 
 The `products/delete` subscription is in both app configurations. It may ship only after worker images
@@ -575,14 +576,27 @@ Insignia offers no free trial: the Free plan lets a merchant try the app (owner 
 
 Qualify actual recurring-only provider configuration and its supported billing-management/selection route before enabling it under a scoped effect grant. Use recurring-only entitlement recognition; the [17 October native billing lifecycle](../delivery/evidence/lean-v1/native-billing-lifecycle-2026-10-17.json) qualifies bounded zero-dollar development cancellation/reapproval, not a paid invoice or natural trial completion. Switching off usage dispatch alone does not qualify a provider contract. Read authoritative contract/trial/cancellation state through the supported Shopify adapter and keep a versioned feature mapping. Redirect parameters alone grant no entitlement. Server-side publication/new-offer/acceptance/renewal checks enforce supported features and Lean scope; UI hiding is insufficient.
 
-A Free product reservation is scoped to the installation and recorded under its existing
-authorization lock. A store with an existing published catalog selects the product explicitly.
-The store owner can choose it before a scheduled change to Free takes effect. A chosen product
-that Shopify says no longer exists, or that is already marked deleted in Shopify (§6.5.1), stops
-holding the reservation: the next publish of another product takes it over and marks the stale
-product in the same transaction ([#945](https://github.com/Optidigi/insignia/issues/945)). A failed
-product read keeps the reservation, and the stored setup and its history are kept. Published setups
-of products marked deleted do not count as a published catalog, so a Free store whose only
+A plan can include a limited number of customizable products (`includedProducts` in the entitlement
+policy; owner decision, 23 December 2026, [#1332](https://github.com/Optidigi/insignia/issues/1332)).
+Only that number is a limit, never the price or the name; without it there is none. Free includes one, and
+its older feature `m5.one-product` says the same as long as an older server may run again. One server
+function answers which products are included, and the Designer, price, publish and admin all use it. It
+follows the plan of the same subscription answer as the check itself: no answer from Shopify is never "no
+plan" and never a smaller plan, and neither changes a choice.
+
+The choice is stored per installation and per number of products, so a choice for a plan that starts later
+changes nothing on the current one, and going back to a bigger plan sells everything again without
+publishing. The store owner's choice stays as it is. If nobody chose, a shop's first publishes take the
+places; published products that are left over while there is room, or were published later on a bigger
+plan, make the best sellers stay: most orders in the last 30 days (test orders count, cancelled ones
+don't), then most items, then published first, then product number. That result is stored once, under the
+shop's lock, and doesn't follow later sales. A publish takes its place under the same lock, so two at once
+never take the last one. The store owner can choose before a scheduled change takes effect. A product that
+Shopify says no longer exists, or that is already marked deleted in Shopify (§6.5.1), holds no place: the
+next publish that needs it takes it over and marks that product in the same transaction
+([#945](https://github.com/Optidigi/insignia/issues/945)), and without a choice the next best seller gets
+it. A failed product read keeps the place, and the stored setup and its history are kept. Published setups
+of products marked deleted do not count as published products, so a Free store whose only
 published products were deleted publishes without choosing first. While the chosen product is
 marked deleted, the Products list asks the merchant to choose another; that notice reads only the
 stored mark, never Shopify. Publishing another
