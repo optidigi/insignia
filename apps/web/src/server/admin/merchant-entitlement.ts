@@ -89,6 +89,7 @@ export function createMerchantEntitlement({
             inForce
               ? core.includedProducts.read(shopScope(actor), places)
               : core.includedProducts.upcoming(shopScope(actor), places),
+          endChoices: (actor, seenAt) => core.includedProducts.endChoices(shopScope(actor), seenAt),
           published: async (actor) =>
             (await core.includedProducts.published(actor.tenantShopId)).map(({ productId }) => productId),
         },

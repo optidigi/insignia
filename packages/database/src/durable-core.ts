@@ -184,6 +184,7 @@ export interface DurableCore {
   readonly includedProducts: {
     read(scope: IncludedProductsScope, places: number): Promise<IncludedProducts>;
     upcoming(scope: IncludedProductsScope, places: number): Promise<UpcomingProducts>;
+    endChoices(scope: IncludedProductsScope, before: string): Promise<void>;
     published(shopId: string): Promise<PublishedProduct[]>;
     /** Both under the shop's lock. */
     take(
@@ -590,6 +591,7 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
     includedProducts: {
       read: (scope, places) => createIncludedProductsRepository(database).read(scope, places),
       upcoming: (scope, places) => createIncludedProductsRepository(database).upcoming(scope, places),
+      endChoices: (scope, before) => createIncludedProductsRepository(database).endChoices(scope, before),
       published: (shopId) => createIncludedProductsRepository(database).published(shopId),
       take: (tx, scope, places, productId, gone) => takeIncludedPlace(resolve(tx), scope, places, productId, gone),
       choose: (tx, scope, places, productIds, version) =>

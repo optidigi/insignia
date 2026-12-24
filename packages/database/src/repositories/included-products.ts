@@ -17,7 +17,8 @@ import { createTenantRepository } from './tenant.js';
  * publish and admin. Product numbers throughout. `places` is the plan's number, and each number has its own stored
  * choice (migration 20261224000100). A plan without a number asks nothing here: it includes every product.
  *
- * - The owner's choice stays as it is; only a publish fills a free place in it.
+ * - The owner's choice stays as it is; only a publish fills a free place in it. It belongs to one change of plan: once a
+ *   plan is in force that every published product fits, it counts as an automatic choice (`endChoices`).
  * - Without one, the first publishes take the places. When published products are left over while there is room, or were
  *   published after the choice (so on a bigger plan), the best sellers get the places. That is stored, once.
  * - A product deleted in Shopify holds no place, and neither does one whose customization was taken off (#1357). It
@@ -89,6 +90,17 @@ async function readState(db: DatabaseExecutor, scope: IncludedProductsScope, pla
   return { ...state, settle };
 }
 
+/** The stored choices of preferences `p`, one row each. One of an older image has no time of its own (see `readState`). */
+const choices = (generation: ReturnType<typeof sql>) => sql`(
+    SELECT e.key AS places, e.value->'products' AS products, (e.value->>'chosen')::boolean AS chosen,
+      (e.value->>'at')::timestamptz AS at
+    FROM jsonb_each(CASE WHEN p.included_products_generation=${generation} THEN p.included_products ELSE '{}'::jsonb END) e
+    WHERE e.key<>'1' OR p.free_product_generation IS DISTINCT FROM ${generation}
+      OR e.value#>>'{products,0}'=p.free_product_id
+    UNION ALL SELECT '1', jsonb_build_array(p.free_product_id), true, p.updated_at
+    WHERE p.free_product_generation=${generation} AND p.free_product_id IS DISTINCT FROM
+      (CASE WHEN p.included_products_generation=${generation} THEN p.included_products#>>'{1,products,0}' END)) c`;
+
 /** Stores the products for this number. Under the shop's lock. */
 async function store(
   tx: DatabaseExecutor,
@@ -155,6 +167,21 @@ export function createIncludedProductsRepository(db: Kysely<Database>) {
       return state.settle
         ? { productIds: await withBestSellers(tx, scope, places, state), freedIds: [], chosen: false, version }
         : { ...answer(state), version };
+    },
+    /** A plan was seen in force that every product fits, with no smaller one coming: the owner's choices made before
+     * that moment are over, so the next smaller plan asks again. The products stay as an automatic choice. */
+    async endChoices(scope: IncludedProductsScope, before: string): Promise<void> {
+      const generation = sql`${scope.installationGeneration}::bigint`;
+      const over = sql`p.shop_id=${scope.shopId} AND EXISTS (SELECT 1 FROM ${choices(generation)}
+        WHERE c.chosen AND c.at<${before}::timestamptz)`;
+      if (!(await sql`SELECT 1 FROM merchant_preferences p WHERE ${over}`.execute(db)).rows.length) return;
+      await withTransaction(db, async (tx) => {
+        if (!(await createTenantRepository(tx).lockActiveAuthorizationScope(scope))) return;
+        await sql`UPDATE merchant_preferences p SET included_products_generation=${generation},
+            included_products=(SELECT jsonb_object_agg(c.places, jsonb_build_object('products', c.products,
+              'chosen', c.chosen AND c.at>=${before}::timestamptz, 'at', c.at)) FROM ${choices(generation)})
+          WHERE ${over}`.execute(tx);
+      });
     },
     /** Every published product, best sellers first. */
     published: (shopId: string): Promise<PublishedProduct[]> => bestSellingPublished(db, shopId),

@@ -586,7 +586,9 @@ plan" and never a smaller plan, and neither changes a choice.
 
 The choice is stored per installation and per number of products, so a choice for a plan that starts later
 changes nothing on the current one, and going back to a bigger plan sells everything again without
-publishing. The store owner's choice stays as it is. If nobody chose, a shop's first publishes take the
+publishing. The store owner's choice stays as it is, for one change of plan: when a page of Insignia sees a plan
+in force that every published product fits, with no smaller one coming, earlier choices are over. Their products
+stay as if nobody chose, so the next smaller plan shows the message again. If nobody chose, a shop's first publishes take the
 places; published products that are left over while there is room, or were published later on a bigger
 plan, make the best sellers stay: most orders in the last 30 days (test orders count, cancelled ones
 don't), then most items, then published first, then product number. That result is stored once, under the

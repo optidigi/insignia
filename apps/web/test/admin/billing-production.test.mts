@@ -168,6 +168,7 @@ test('#1332: billing says which products the plans keep for sale, from stored fa
   const asked: [number, boolean][] = [];
   const published = Array.from({ length: 60 }, (_, index) => String(index + 1));
   let stored = { productIds: ['1', '2', '3'], freedIds: [] as string[], chosen: false };
+  let ended = 0;
   const view = (
     current: string,
     pending: string | null,
@@ -206,6 +207,10 @@ test('#1332: billing says which products the plans keep for sale, from stored fa
         included: async (_actor, places, inForce) => {
           asked.push([places, inForce]);
           return stored;
+        },
+        endChoices: async (_actor, seenAt) => {
+          assert.equal(seenAt, snapshot().observedAt);
+          ended++;
         },
         published: async () => published,
       },
@@ -250,6 +255,9 @@ test('#1332: billing says which products the plans keep for sale, from stored fa
     [1, false],
     [3, true],
   ]);
+  // While a smaller plan is in force or coming, a choice stays; also when the coming plan is unknown.
+  await view('open', 'unknown');
+  assert.equal(ended, 0);
   // No limit now or next: nothing is read and nothing is said.
   const open = await view('open', 'insignia-pro');
   assert.deepEqual(['includedProducts' in open, open.timeZone], [false, 'Europe/Amsterdam']);
@@ -266,6 +274,12 @@ test('#1332: billing says which products the plans keep for sale, from stored fa
   assert.equal(unknown.status, 'unavailable');
   assert.equal('includedProducts' in unknown, false);
   assert.equal(asked.length, 6);
+  assert.equal(ended, 1, 'only where everything fits');
+  stored = { productIds: published, freedIds: [], chosen: true };
+  await view('three', null);
+  assert.equal(ended, 2);
+  await view('three', 'insignia-free');
+  assert.equal(ended, 2, 'the choice for the coming plan stays');
 });
 
 test('installation change during provider observation rejects the entire display', async () => {
@@ -485,6 +499,7 @@ test('every billing projection satisfies the shared browser contract', async () 
       }),
     products: {
       included: async () => ({ productIds: ['9'], freedIds: [], chosen: true }),
+      endChoices: async () => {},
       published: async () => ['8', '9'],
     },
     timeZone: () => null,
