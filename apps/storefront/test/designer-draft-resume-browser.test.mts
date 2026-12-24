@@ -536,6 +536,29 @@ test('work done just before Close survives leaving the page at once', async () =
   });
 });
 
+test('a new design without artwork closes without a question, and keeps its quantity on the same page', async () => {
+  await withStorefront(async ({ openPage }) => {
+    const page = await openPage();
+    let ui = await openDesigner(page);
+    const later = async () => {
+      await ui.getByRole('button', { name: 'Add artwork', exact: true }).first().click();
+      await ui.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
+      await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+    };
+    const quantity = () => ui.locator('input[inputmode=numeric]:enabled').first();
+    await later();
+    await quantity().fill('5');
+    await ui.getByRole('button', { name: 'Artwork', exact: true }).click();
+    await ui.getByRole('button', { name: /^Remove artwork/ }).click();
+    await ui.locator('article.print-card').waitFor({ state: 'detached' });
+    await ui.getByRole('button', { name: 'Close customizer', exact: true }).click();
+    await page.locator('iframe:not([hidden])').waitFor({ state: 'detached' });
+    ui = await openDesigner(page);
+    await later();
+    assert.equal(await quantity().inputValue(), '5');
+  });
+});
+
 for (const stored of ['expired', 'foreign'] as const)
   test(`a draft whose session is ${stored === 'expired' ? 'expired' : 'another'} falls back silently to a clean start`, async () => {
     await withStorefront(async ({ openPage, drafts, restores }) => {

@@ -2749,7 +2749,8 @@ test('a new design starts with the product page variant and quantity, which are 
   const edited = designerReducer(started, { type: 'quantity-entered', color: 'black', size: 's', value: 4 });
   assert.deepEqual(designerReducer(edited, { type: 'color-selected', color: 'white' }).colorRows, ['black', 'white']);
   assert.deepEqual(designerReducer(edited, hint('white', 's', 1)).quantities, { 'black:s': 4 });
-  assert.equal(designerReducer(edited, { type: 'close-requested' }).modal.kind, 'confirm-close');
+  // Without artwork nothing is saved and this page keeps it: Close doesn't ask (#1321).
+  assert.equal(designerReducer(edited, { type: 'close-requested' }).open, false);
 
   // A resumed design keeps its own quantities; starting over uses the page's.
   const offered = createDesignerState({
