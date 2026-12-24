@@ -26,7 +26,7 @@ Found on [22 and 23 December](../history/delivery-2026-12-22.md#test-rounds) and
 - Sizes are in centimetres only; merchants in the United States expect inches.
 - With two colours that each have their own print area, dragging artwork follows only the active colour's area.
 - The publish dialog doesn't say that carts keep their old price for up to three days.
-- With two editors open, the message that a product is now the Free product stays in one tab after the other tab switches the choice. Publishing checks it again.
+- With two editors open, the message that the plan now includes a product stays in one tab after the other tab changes the choice. Publishing checks it again.
 
 **Orders**
 

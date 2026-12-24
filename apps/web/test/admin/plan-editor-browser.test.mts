@@ -12,11 +12,12 @@ const outside =
 const live = 'Your plan now includes this product. Customers can customize it.';
 const ready = 'Your plan now includes this product. You can publish it.';
 
-/** Product 111 as the store's plan sees it. `knows`: the read of the product says so when the plan is full. */
+/** Product 111 as the store's plan sees it. `knows`: the read of the product says so when the plan is full.
+ * `version`: '0' for a setup that is complete in the editor and was never saved. */
 async function open(
   t: TestContext,
   store: Omit<PlanStore, 'published'> & { published?: number },
-  { knows = true } = {},
+  { knows = true, version = '1' } = {},
 ) {
   const f = await fixture(t, { shopifyModal: true, billing: {} });
   const state = await planStore(f.page, { published: 5, ...store });
@@ -27,13 +28,17 @@ async function open(
     const request = route.request();
     if (request.method() !== 'GET') {
       if (request.method() === 'POST' && request.postDataJSON()?.action === 'publish') server.publishes++;
+      if (version === '0' && request.postDataJSON()?.action === 'save') {
+        version = '1';
+        return route.fulfill({ json: { kind: 'saved', draftVersion: version } });
+      }
       return route.fallback();
     }
     if (!knows) return route.fallback();
     const published = store.editor === 'published';
     const view = selectedConfigView(
       structuredClone(draft),
-      '1',
+      version,
       true,
       published ? 'ACTIVE' : 'DRAFT',
       published ? setup : null,
@@ -178,6 +183,25 @@ test('a full plan is said in the publish dialog, which leads to the window with 
     .getByRole('button', { name: 'Publish', exact: true, disabled: false });
   await publish.waitFor();
   assert.equal(await page.locator('[data-plan-full]').count(), 0);
+});
+
+test('a new product is saved before it can be chosen for a full plan', { timeout: 40000 }, async (t) => {
+  const { page, state } = await open(t, { places: 3, plan: 'current', editor: 'draft' }, { version: '0' });
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/products/111/config') && request.method() !== 'GET')
+      requests.push(request.postDataJSON()?.action);
+    if (request.url().includes('/included-products')) requests.push('window');
+  });
+  await settled(page, state);
+  await openReview(page);
+  await page.locator('[data-plan-full]').getByRole('button', { name: 'Choose products', exact: true }).click();
+  await row(page, 'Synthetic selected hoodie').waitFor();
+  assert.deepEqual(requests.filter((name) => name !== 'prepare').slice(0, 2), ['save', 'window']);
+  await row(page, 'Canvas tote bag').getByRole('checkbox').click();
+  await save(page).click();
+  await focusedText(page, ready);
+  assert.deepEqual(state.chosen, ['111', '1001', '1002']);
 });
 
 test('a publish refused because the plan is full shows the refusal with its ways out, also when it cannot be reconciled', {

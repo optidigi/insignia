@@ -1585,7 +1585,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       changeArtworkRect(input.placementId, { ...displayedRect, [input.key]: fraction }, input.viewId);
     setGeometryInput((current) => (current && positionField(current) === positionField(input) ? null : current));
   }
-  async function saveDraft(allowMethodDialog = false): Promise<boolean> {
+  async function saveDraft(fromPublishDialog = false): Promise<boolean> {
     if (writeBusyRef.current || locked() || adapter.readOnly) return false;
     if (movementEditing) {
       setNotice({ kind: 'message', reason: 'movement-edit-before-save' });
@@ -1593,7 +1593,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     }
     if (
       addingView ||
-      (dialog.kind !== 'closed' && !(allowMethodDialog && dialog.kind === 'method-manager')) ||
+      (dialog.kind !== 'closed' && !(fromPublishDialog && dialog.kind === 'publish')) ||
       calibrationEditing
     )
       return false;
@@ -1657,6 +1657,10 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   }
   function save() {
     saveDraft();
+  }
+  /** Only a product with a stored setup can be chosen for the plan, so a new one is saved first. */
+  async function chooseForPlan() {
+    if (adapter.revision() > 0 || (await saveDraft(true))) adapter.planFull?.choose?.();
   }
   function openPublishReview() {
     if (!product.views.length || adapter.readOnly || adapter.publicationBlocked || writeBusyRef.current || locked())
@@ -3493,7 +3497,12 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           progressing={!!adapter.publicationProgressing}
           wait={adapter.publicationWait}
           checkingWait={checkingWait}
-          planFull={adapter.planFull}
+          planFull={
+            adapter.planFull && {
+              ...adapter.planFull,
+              ...(adapter.planFull.choose && { choose: () => void chooseForPlan() }),
+            }
+          }
           onClose={() => dispatchDialog({ type: 'dialog-closed', id: publishReview.id })}
           onConfirm={confirmPublish}
           onReviewIssue={reviewPublishIssue}

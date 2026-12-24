@@ -325,6 +325,10 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     </s-button>
   );
   const limiting = limitingPlan(billing.view);
+  // An open window follows the plan: another number, or nothing to choose anymore.
+  useEffect(() => {
+    setChoosingFor((open) => (open === null ? null : (limiting?.places ?? null)));
+  }, [billing.view]);
   const chooseProducts =
     limiting && billing.view?.includedProducts?.canChoose ? () => setChoosingFor(limiting.places) : undefined;
 
@@ -495,7 +499,8 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
         <ChooseProductsDialog
           places={choosingFor}
           onClose={() => setChoosingFor(null)}
-          onSaved={() => billing.refresh()}
+          onChanged={billing.refresh}
+          onSaved={billing.refresh}
         />
       )}
       {removing && (

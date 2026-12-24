@@ -261,6 +261,54 @@ test('a choice saved in another tab is shown, not overwritten; a failed save kee
   assert.deepEqual(state.chosen, ['1004', '1005']);
 });
 
+test('the plan changes while the window is open: it goes on with the new number, and closes when everything fits', {
+  timeout: 40000,
+}, async (t) => {
+  for (const path of ['/admin/products', '/admin']) {
+    const { page, state } = await open(t, { published: 60, places: 3, plan: 'coming' }, { path });
+    await openChooser(page);
+    await row(page, 'Club hoodie').getByRole('checkbox').click();
+    // The merchant picked another plan in Shopify meanwhile; the server refuses a choice for the old number.
+    state.store.places = 5;
+    state.refuse = { status: 409, json: { error: 'Changed' } };
+    await save(page).click();
+    await count(page).getByText('5 of 5 selected', { exact: true }).waitFor();
+    await page
+      .getByText('The selection was changed in the meantime. Check it and save again.', { exact: true })
+      .waitFor();
+    await row(page, 'Club hoodie').getByRole('checkbox').click();
+    // Then one without a limit: there is nothing left to choose or to say.
+    state.store.places = 100;
+    state.refuse = { status: 409, json: { error: 'Changed' } };
+    await save(page).click();
+    await chooser(page).waitFor({ state: 'detached' });
+    await message(page).waitFor({ state: 'detached' });
+    assert.deepEqual(
+      state.saves.map(({ places }) => places),
+      [3, 5],
+    );
+  }
+});
+
+test('what is typed in the search while the list loads is kept and searched', { timeout: 30000 }, async (t) => {
+  const { page } = await open(t, { published: 60, places: 3, plan: 'coming' });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/admin/included-products*', async (route) => {
+    await held;
+    return route.fallback();
+  });
+  await message(page).getByRole('button', { name: 'Choose products', exact: true }).click();
+  await search(page).fill('mug');
+  release();
+  await row(page, 'Enamel mug').waitFor();
+  await page.waitForFunction(() => document.querySelectorAll('.choose-products__row').length === 1);
+  assert.equal(await search(page).inputValue(), 'mug');
+  assert.equal(await count(page).innerText(), '3 of 3 selected');
+});
+
 test('a list that could not be read can be read again', { timeout: 30000 }, async (t) => {
   const { page } = await open(t, { published: 60, places: 3, plan: 'coming' });
   let failing = true;

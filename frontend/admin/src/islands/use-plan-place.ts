@@ -54,6 +54,7 @@ export function usePlanPlace({
             places,
             publishing: number,
             onClose: () => setChoosing(false),
+            onChanged: () => billing.refresh(),
           }
         : null,
     /** After the store owner saved: whether this product is one of the products now. */

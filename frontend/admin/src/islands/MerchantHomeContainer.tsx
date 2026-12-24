@@ -229,6 +229,8 @@ function MerchantHomeContainer() {
         const ending = planEnding(value);
         const planPage = planPageUrl(value.managementUrl);
         const planProducts = planProductsMessage(value);
+        // An open window follows the plan: another number, or nothing to choose anymore.
+        setChoosingFor((open) => (open === null ? null : (limitingPlan(value)?.places ?? null)));
         setPlanNotice(
           // A plan that ends says more than what that plan leaves out now.
           planProducts && !(ending && planProducts.kind === 'limit')
@@ -365,6 +367,7 @@ function MerchantHomeContainer() {
         <ChooseProductsDialog
           places={choosingFor}
           onClose={() => setChoosingFor(null)}
+          onChanged={() => readBilling.current()}
           onSaved={() => readBilling.current()}
         />
       )}

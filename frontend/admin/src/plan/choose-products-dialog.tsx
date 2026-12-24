@@ -17,13 +17,16 @@ export default function ChooseProductsDialog({
   places,
   publishing,
   onClose,
+  onChanged,
   onSaved,
 }: {
-  /** The plan's number of customizable products. */
+  /** The plan's number of customizable products. When it changes, the window starts again. */
   places: number;
   /** The number of the product whose publish found no free place: it is added to the list and selected. */
   publishing?: string | undefined;
   onClose(): void;
+  /** The choice or the plan is no longer what this window shows: read the plan again. */
+  onChanged(): void;
   onSaved(productIds: string[]): void;
 }) {
   const { t } = useAdminLocale();
@@ -41,6 +44,8 @@ export default function ChooseProductsDialog({
   const [saving, setSaving] = useState<'no' | 'yes' | 'changed' | 'failed'>('no');
   const reading = useRef<AbortController | null>(null);
   const typing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** What is typed in the search now, also while a read is running. */
+  const typed = useRef('');
   const listElement = useRef<HTMLDivElement>(null);
   const focusRow = useRef<number | null>(null);
 
@@ -64,8 +69,8 @@ export default function ChooseProductsDialog({
     }
   }
   /** The first page with the stored choice, and the selected products that aren't on it. */
-  const open = () =>
-    run(async (signal) => {
+  async function open() {
+    await run(async (signal) => {
       const page = await get({}, signal);
       const { total = 0, selected: chosen = [], version = '' } = page.choice ?? {};
       const found = new Map(page.products.map((row) => [row.id, row]));
@@ -81,9 +86,10 @@ export default function ChooseProductsDialog({
       setSelected(present);
       setShown(present);
       setQuery('');
-      setSearch('');
       setList({ rows: page.products, nextCursor: page.nextCursor, state: 'ready' });
+      if (typed.current) void load(typed.current, null);
     });
+  }
   /** The next rows of the list for `text`, starting again without a cursor. A search reads on until it has a page. */
   const load = (text: string, cursor: string | null) =>
     run(async (signal) => {
@@ -106,7 +112,7 @@ export default function ChooseProductsDialog({
       clearTimeout(typing.current);
       reading.current?.abort();
     };
-  }, []);
+  }, [places]);
   useEffect(() => {
     if (focusRow.current === null || list.rows.length <= focusRow.current) return;
     // "Show more" moves down or away: go on at the first new product.
@@ -115,8 +121,9 @@ export default function ChooseProductsDialog({
   }, [list.rows.length]);
   function type(value: string) {
     setSearch(value);
+    typed.current = value.trim();
     clearTimeout(typing.current);
-    if (choice) typing.current = setTimeout(() => void load(value.trim(), null), 300);
+    if (choice) typing.current = setTimeout(() => void load(typed.current, null), 300);
   }
   function show(next: Tab) {
     if (next === 'selected') setShown(selected);
@@ -142,8 +149,12 @@ export default function ChooseProductsDialog({
       );
     } catch (error) {
       const changed = error && typeof error === 'object' && 'status' in error && error.status === 409;
-      // Someone chose or published meanwhile: show what is stored now, and let the merchant decide again.
-      if (changed) await open();
+      // Someone chose or published meanwhile, or the plan changed: show what is stored now, and let the merchant
+      // decide again. Another number of products starts the window again; a plan where everything fits closes it.
+      if (changed) {
+        onChanged();
+        await open();
+      }
       setSaving(changed ? 'changed' : 'failed');
       return;
     }
