@@ -461,7 +461,13 @@ function DesignerSession({
     if (!row) return;
     const show = () => centerViewTab(row.querySelector<HTMLElement>('[aria-pressed="true"]'));
     show();
-    const observer = new ResizeObserver(show);
+    let width = row.clientWidth;
+    const observer = new ResizeObserver(() => {
+      // Its first call reports the same width: the keyboard may have moved the row since.
+      if (row.clientWidth === width) return;
+      width = row.clientWidth;
+      show();
+    });
     observer.observe(row);
     return () => observer.disconnect();
   }, [view, isOpen]);
