@@ -99,9 +99,12 @@ test('six colours open filled in; one button confirms five photos and one undo t
   await place();
   await panel.getByText('Check the artwork area on each photo.', { exact: true }).waitFor();
   assert.equal(await panel.locator('.variant-photo-panel__area').count(), 6);
+  const viewMark = page.locator('.placement-outline-mark').filter({ hasText: 'Check 5 photos' });
+  await viewMark.waitFor();
   const confirm = button(page, 'Confirm 5 photos');
   await confirm.click();
   await confirm.waitFor({ state: 'detached' });
+  await viewMark.waitFor({ state: 'detached' });
   assert.equal(await panel.getByText('Check alignment', { exact: true }).count(), 0);
   await page.locator('[data-variant-photo-panel]:focus').waitFor();
   await undo().click();
