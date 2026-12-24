@@ -10,6 +10,7 @@ import {
   createDurableCore,
   type DurableCore,
   type LivePriceUse,
+  reportPoolClientErrors,
   revisionContentHash,
   sha256CanonicalJson,
 } from '@insignia/database';
@@ -102,9 +103,9 @@ function setup(productId: string, catalogIds: string[], amount: string, shape: S
 }
 
 async function shop() {
-  const pool = new Pool({ connectionString: database, max: 8 });
-  const core = createDurableCore(pool);
   const shopId = randomUUID();
+  const pool = new Pool({ connectionString: database, max: 8, application_name: shopId });
+  const core = createDurableCore(pool);
   const providerShop = String(BigInt(`0x${shopId.replaceAll('-', '').slice(0, 12)}`));
   const appId = '99999001';
   const clientId = 'a'.repeat(32);
@@ -619,6 +620,14 @@ test('wrong amounts, another currency, and two staff at once', { skip: !database
   }
 });
 
+/** Whether a statement of this shop waits for a lock. */
+const lockWaits = async (s: Awaited<ReturnType<typeof shop>>) =>
+  !!(
+    await s.pool.query("SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock'", [
+      s.shopId,
+    ])
+  ).rows.length;
+
 test('a price saved while a product is published or taken off waits, and is live when that ends', {
   skip: !database,
 }, async () => {
@@ -635,7 +644,10 @@ test('a price saved while a product is published or taken off waits, and is live
       s.provider.beforeWrite = async () => {
         s.provider.beforeWrite = undefined;
         during = s.method(id, amount, version).then(liveOf);
-        await new Promise((resolve) => setTimeout(resolve, 300));
+        for (let turn = 0; !(await lockWaits(s)); turn++) {
+          assert.ok(turn < 500, 'the save never reached the lock');
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
       };
     };
     save('6.00', '1');
@@ -685,31 +697,122 @@ test('a price saved while a product is published or taken off waits, and is live
   }
 });
 
-test('one product that fails rolls the whole save back', { skip: !database }, async () => {
+for (const [what, breaks, error] of [
+  ['one product that fails', "RAISE EXCEPTION 'synthetic failure'", /synthetic failure/],
+  ['a statement that takes too long', 'PERFORM pg_sleep(60)', /statement timeout/],
+  ['a database connection that breaks', 'PERFORM pg_terminate_backend(pg_backend_pid())', /terminat/],
+] as const)
+  test(`${what} half-way rolls the whole save back, and saving again works`, { skip: !database }, async () => {
+    const s = await shop();
+    // As the web's pool, only shorter.
+    const pool = reportPoolClientErrors(new Pool({ connectionString: database, statement_timeout: 3000 }), () => {});
+    const core = createDurableCore(pool);
+    const methods = createMethodLibrary(core, { currency: async () => 'USD' });
+    try {
+      const id = randomUUID();
+      await s.method(id, '5.00', null);
+      for (const product of ['501', '502']) {
+        await s.draft(product, setup(product, [id], '5.00', small));
+        active(await s.publish(product));
+      }
+      const state = async () =>
+        (
+          await s.pool.query(
+            `SELECT (SELECT jsonb_agg(to_jsonb(c) ORDER BY config_id) FROM product_configs c WHERE shop_id=$1) AS configs,
+              (SELECT count(*) FROM config_revisions WHERE shop_id=$1) AS versions,
+              (SELECT count(*) FROM publication_operations WHERE shop_id=$1) AS publications,
+              (SELECT jsonb_agg(to_jsonb(m)) FROM method_catalog m WHERE shop_id=$1) AS methods`,
+            [s.shopId],
+          )
+        ).rows[0];
+      const before = await state();
+      const catalog = required(
+        (await s.methods.catalog?.(s.actor))?.methods.find((item) => item.configuration.id === id),
+      );
+      const key = randomUUID();
+      const save = () =>
+        required(methods.saveConfiguration)(s.actor, { ...catalog.configuration, amount: '6.00' }, '1', key);
+      const suffix = s.shopId.replaceAll('-', '');
+      const broken = (await s.config('502')).configId;
+      // The drafts, the method and the first product's versions are written by then.
+      await s.pool.query(`CREATE FUNCTION fail_${suffix}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+        IF NEW.config_id='${broken}' THEN ${breaks}; END IF; RETURN NEW; END $$;
+        CREATE TRIGGER fail_${suffix} BEFORE INSERT ON publication_operations FOR EACH ROW EXECUTE FUNCTION fail_${suffix}()`);
+      try {
+        await assert.rejects(save(), error);
+      } finally {
+        await s.pool.query(`DROP TRIGGER fail_${suffix} ON publication_operations; DROP FUNCTION fail_${suffix}()`);
+      }
+      assert.deepEqual(await state(), before);
+      // The page sends the same request again.
+      assert.equal((await save()).kind, 'saved');
+      for (const product of ['501', '502']) assert.deepEqual(required(await s.live(product)).prices, ['6.00', '6.00']);
+    } finally {
+      await core.close();
+      await s.core.close();
+    }
+  });
+
+test('a save whose answer was lost: the same request again changes nothing more, and the next save works', {
+  skip: !database,
+}, async () => {
   const s = await shop();
   try {
     const id = randomUUID();
     await s.method(id, '5.00', null);
-    for (const product of ['501', '502']) {
+    await s.draft('511', setup('511', [id], '5.00', small));
+    active(await s.publish('511'));
+    const { configuration } = required(
+      (await s.methods.catalog?.(s.actor))?.methods.find((item) => item.configuration.id === id),
+    );
+    const key = randomUUID();
+    const save = () => required(s.methods.saveConfiguration)(s.actor, { ...configuration, amount: '6.00' }, '1', key);
+    const first = await save();
+    assert.equal(first.kind, 'saved');
+    const { effectiveRevisionId, draftVersion } = await s.config('511');
+    assert.deepEqual(await save(), first);
+    const after = await s.config('511');
+    assert.deepEqual([after.effectiveRevisionId, after.draftVersion], [effectiveRevisionId, draftVersion]);
+    await s.method(id, '7.00', '2');
+    assert.deepEqual(required(await s.live('511')).prices, ['7.00', '7.00']);
+  } finally {
+    await s.core.close();
+  }
+});
+
+test('#1332: a new price is no publish, so a plan of 3 keeps the products it chose by itself', {
+  skip: !database,
+}, async () => {
+  const s = await shop();
+  try {
+    const id = randomUUID();
+    await s.method(id, '5.00', null);
+    const products = ['521', '522', '523', '524'];
+    for (const product of products) {
       await s.draft(product, setup(product, [id], '5.00', small));
       active(await s.publish(product));
     }
-    const suffix = s.shopId.replaceAll('-', '');
-    const broken = (await s.config('502')).configId;
-    await s.pool.query(`CREATE FUNCTION fail_${suffix}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-      IF NEW.config_id='${broken}' THEN RAISE EXCEPTION 'synthetic failure'; END IF; RETURN NEW; END $$;
-      CREATE TRIGGER fail_${suffix} BEFORE INSERT ON publication_operations FOR EACH ROW EXECUTE FUNCTION fail_${suffix}()`);
-    try {
-      await assert.rejects(s.method(id, '6.00', '1'), /synthetic failure/);
-    } finally {
-      await s.pool.query(`DROP TRIGGER fail_${suffix} ON publication_operations; DROP FUNCTION fail_${suffix}()`);
-    }
-    assert.deepEqual(required(await s.live('501')).prices, ['5.00', '5.00']);
-    assert.equal(
-      (await s.methods.catalog?.(s.actor))?.methods.find((item) => item.configuration.id === id)?.configuration.amount,
-      '5.00',
+    const scope = { shopId: s.shopId, installationGeneration: '1' };
+    const included = async () => (await s.core.includedProducts.read(scope, 3)).productIds;
+    assert.deepEqual(await included(), ['521', '522', '523']);
+    // Now the fourth sells best.
+    const client = await s.pool.connect();
+    const purchase = randomUUID();
+    await client.query('BEGIN; SET LOCAL session_replication_role=replica');
+    await client.query(
+      `INSERT INTO purchase_orders(purchase_id,shop_id,installation_generation,order_id,order_created_at,currency,original_total_minor,is_test)
+       VALUES($1,$2,1,'gid://shopify/Order/1',clock_timestamp()-interval '1 day','USD',1,false)`,
+      [purchase, s.shopId],
     );
-    assert.deepEqual(liveOf(await s.method(id, '6.00', '1')), { changed: 2, own: 0 });
+    await client.query(`INSERT INTO purchase_lines VALUES($1,1,$2,$3,'gid://shopify/LineItem/1',0,'524','1',1,1)`, [
+      s.shopId,
+      purchase,
+      randomUUID(),
+    ]);
+    await client.query('COMMIT');
+    client.release();
+    assert.deepEqual(liveOf(await s.method(id, '6.00', '1')), { changed: 4, own: 0 });
+    assert.deepEqual(await included(), ['521', '522', '523']);
   } finally {
     await s.core.close();
   }
@@ -881,6 +984,63 @@ test('a price saved during the first publish, and one that no longer has a produ
     assert.equal(await s.live('802'), null);
     active(await s.publish('802'));
     assert.deepEqual(required(await s.live('802')).prices, ['7.00', '7.00']);
+  } finally {
+    await s.core.close();
+  }
+});
+
+test('while a price waits: a newer one replaces it, an own price stays, and a reinstall ends it', {
+  skip: !database,
+}, async () => {
+  const s = await shop();
+  try {
+    const id = randomUUID();
+    await s.method(id, '5.00', null);
+    for (const product of ['811', '812', '813']) {
+      await s.draft(product, setup(product, [id], '5.00', small));
+      active(await s.publish(product));
+    }
+    /** A publish that was asked for but never started. */
+    const wait = async (product: string) => {
+      s.provider.down = true;
+      await assert.rejects(s.publish(product), /Synthetic outage/);
+      s.provider.down = false;
+    };
+    for (const product of ['811', '812', '813']) await wait(product);
+    await s.method(id, '6.00', '1');
+    await s.method(id, '7.00', '2');
+    for (const product of ['811', '812', '813']) assert.ok(await waits(s, product));
+
+    /** The publish that never started has lapsed. */
+    const lapse = async (product: string) =>
+      s.pool.query(
+        `UPDATE m5_current_publication_pointer SET updated_at=clock_timestamp()-interval '11 minutes'
+         WHERE shop_id=$1 AND config_id=$2`,
+        [s.shopId, (await s.config(product)).configId],
+      );
+
+    // The newest price wins.
+    await lapse('811');
+    await s.core.livePrices.settle(s.shopId, (await s.config('811')).configId);
+    assert.deepEqual(required(await s.live('811')).prices, ['7.00', '7.00']);
+
+    // The merchant gives the product its own price and publishes that.
+    await s.draft('812', setup('812', [id], '7.00', small, 'method'));
+    await lapse('812');
+    active(await s.publish('812'));
+    assert.equal(await waits(s, '812'), false);
+    assert.deepEqual(required(await s.live('812')).prices, ['9.00', '9.00']);
+
+    // Uninstalled and installed again: nothing is live, and the price that waited doesn't arrive.
+    const versions = async () =>
+      (await s.pool.query('SELECT count(*) FROM config_revisions WHERE shop_id=$1', [s.shopId])).rows[0].count;
+    const before = await versions();
+    await s.core.transactions.run((tx) => s.core.tenants.startInstallation(tx, s.shopId));
+    await s.core.livePrices.settle(s.shopId, (await s.config('813')).configId);
+    assert.equal(await waits(s, '813'), false);
+    assert.equal(await s.live('813'), null);
+    assert.equal((await s.config('813')).effectiveRevisionId, null);
+    assert.equal(await versions(), before);
   } finally {
     await s.core.close();
   }

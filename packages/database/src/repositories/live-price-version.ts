@@ -131,10 +131,13 @@ export async function createLivePriceVersions(
     })),
   );
   const map = sql`jsonb_to_recordset(${ids}::jsonb) AS v(config text, source text, id text, draft bigint)`;
+  // A new price is no publish: `created_at` stays the moment the product was published, which decides what a plan
+  // includes (included-products.ts).
   const inserted = await sql`INSERT INTO config_revisions
-      (shop_id,config_id,revision_id,schema_version,published_value,content_hash,created_by_ref)
-    SELECT ${shopId},v.config,v.id,'m2-published-config-v1',v.value,v.hash,${createdByRef}
-    FROM jsonb_to_recordset(${full}::jsonb) AS v(config text, id text, value jsonb, hash text)`.execute(tx);
+      (shop_id,config_id,revision_id,schema_version,published_value,content_hash,created_by_ref,created_at)
+    SELECT ${shopId},v.config,v.id,'m2-published-config-v1',v.value,v.hash,${createdByRef},r.created_at
+    FROM jsonb_to_recordset(${full}::jsonb) AS v(config text, source text, id text, value jsonb, hash text)
+    JOIN config_revisions r ON r.shop_id=${shopId} AND r.revision_id=v.source`.execute(tx);
   if (inserted.numAffectedRows !== BigInt(versions.length)) throw new Error('Price versions incomplete');
   await sql`INSERT INTO config_revision_geometry (shop_id,config_id,revision_id,schema_version,mode,geometry_value,content_hash)
     SELECT g.shop_id,g.config_id,v.id,g.schema_version,g.mode,g.geometry_value,g.content_hash

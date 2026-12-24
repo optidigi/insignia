@@ -82,14 +82,14 @@ DO $$ BEGIN
   GRANT SELECT, INSERT, UPDATE ON public.leftover_product_fields TO insignia_queue_consume;
  END IF;
 END $$;
--- Schema 99: a method price that waited for a publish or take-off goes live as a new version of the product: one row in
+-- Schema 100: a method price that waited for a publish or take-off goes live as a new version of the product: one row in
 -- each publication table, copied from the live version. Nothing existing is rewritten but the product's own pointers.
 DO $$ BEGIN
  IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='public.product_configs'::regclass
    AND attname='waiting_prices' AND NOT attisdropped) THEN
   GRANT SELECT ON public.config_revisions, public.config_revision_geometry, public.config_revision_presentation,
     public.config_revision_preview_assets, public.merchant_preview_assets TO insignia_queue_consume;
-  GRANT INSERT(shop_id, config_id, revision_id, schema_version, published_value, content_hash, created_by_ref)
+  GRANT INSERT(shop_id, config_id, revision_id, schema_version, published_value, content_hash, created_by_ref, created_at)
     ON public.config_revisions TO insignia_queue_consume;
   GRANT INSERT(shop_id, config_id, revision_id, schema_version, mode, geometry_value, content_hash)
     ON public.config_revision_geometry TO insignia_queue_consume;

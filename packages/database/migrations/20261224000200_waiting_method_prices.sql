@@ -13,7 +13,7 @@ DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'insignia_queue_consume') THEN
     GRANT SELECT ON public.config_revisions, public.config_revision_geometry, public.config_revision_presentation,
       public.config_revision_preview_assets, public.merchant_preview_assets TO insignia_queue_consume;
-    GRANT INSERT(shop_id, config_id, revision_id, schema_version, published_value, content_hash, created_by_ref)
+    GRANT INSERT(shop_id, config_id, revision_id, schema_version, published_value, content_hash, created_by_ref, created_at)
       ON public.config_revisions TO insignia_queue_consume;
     GRANT INSERT(shop_id, config_id, revision_id, schema_version, mode, geometry_value, content_hash)
       ON public.config_revision_geometry TO insignia_queue_consume;
@@ -40,7 +40,7 @@ DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'insignia_queue_consume') THEN
     REVOKE SELECT ON public.config_revisions, public.config_revision_geometry, public.config_revision_presentation,
       public.config_revision_preview_assets, public.merchant_preview_assets FROM insignia_queue_consume;
-    REVOKE INSERT(shop_id, config_id, revision_id, schema_version, published_value, content_hash, created_by_ref)
+    REVOKE INSERT(shop_id, config_id, revision_id, schema_version, published_value, content_hash, created_by_ref, created_at)
       ON public.config_revisions FROM insignia_queue_consume;
     REVOKE INSERT(shop_id, config_id, revision_id, schema_version, mode, geometry_value, content_hash)
       ON public.config_revision_geometry FROM insignia_queue_consume;

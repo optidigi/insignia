@@ -199,7 +199,6 @@ export interface DurableCore {
   readonly customerPrivacy: CustomerPrivacyRepository;
   /** #945: products/delete receipts and the presence sweep. */
   readonly productPresence: ProductPresenceRepository;
-  /** The product fields an earlier installation left in Shopify, and the fence of their removal. */
   /** #1331: a method's saved price, live in every product that uses it. */
   readonly livePrices: Omit<LivePriceRepository, 'save' | 'saveDrafts'> & {
     save(
@@ -211,6 +210,7 @@ export interface DurableCore {
       ...input: Tail<Parameters<LivePriceRepository['saveDrafts']>>
     ): ReturnType<LivePriceRepository['saveDrafts']>;
   };
+  /** The product fields an earlier installation left in Shopify, and the fence of their removal. */
   readonly leftoverProductFields: LeftoverProductFieldsRepository & {
     /** Until when no publication of this product may be recorded; null when it may. Under the shop lock. */
     fencedUntil(transaction: DurableTransaction, shopId: string, productNumber: string): Promise<Date | null>;
