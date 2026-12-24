@@ -87,8 +87,6 @@ export const PurchaseViewSchema = z.strictObject({
   exceptions: z.array(z.string().max(160)).max(128),
   canUploadArtwork: z.boolean().optional(),
   canShareCustomerArtwork: z.boolean().optional(),
-  /** This staff member may add artwork, but only the store owner may lock it or check the order in Shopify again. */
-  ownerActionsUnavailable: z.literal(true).optional(),
   artworkVersion: z.number().int().nonnegative(),
   artworkState: z.enum(['PENDING_ARTWORK', 'READY', 'ARTWORK_LOCKED', 'ERASED']),
   refunds: z
@@ -161,7 +159,6 @@ export const PurchaseAttachmentSchema = z.strictObject({
   placementId: id,
   assetId: z.string().uuid(),
 });
-export const PurchaseLockSchema = z.strictObject({ expectedVersion: z.number().int().nonnegative() });
 export const PurchasePrivateUrlSchema = z.strictObject({
   url: z.url().refine((value) => value.startsWith('https://')),
   expiresAt: date,
@@ -169,7 +166,6 @@ export const PurchasePrivateUrlSchema = z.strictObject({
 });
 export type PurchaseView = z.infer<typeof PurchaseViewSchema>;
 export type PurchaseGroup = z.infer<typeof PurchaseGroupSchema>;
-export const PurchaseReconcileSchema = z.strictObject({});
 
 export const PurchaseOriginalDownloadSchema = PurchasePrivateUrlSchema.extend({
   sha256: z.string().regex(/^[a-f0-9]{64}$/),

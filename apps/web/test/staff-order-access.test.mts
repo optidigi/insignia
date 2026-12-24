@@ -129,12 +129,9 @@ function purchases(authenticate: Authenticate) {
       available: true,
       series: [],
     }),
-    reconciliationPending: async () => false,
     preview: async () => ({ url, expiresAt, aspectRatio: 1 }) as never,
     download: async () => ({ url, expiresAt, sha256: 'a'.repeat(64), byteLength: 1, contentType: 'image/png' }),
     attach: async () => undefined as never,
-    lock: async () => undefined as never,
-    reconcile: async () => undefined as never,
     privacyRequests: async () => ({ items: [] }),
     privacyRequest: async () => ({}) as never,
     privacyOrder: async () => ({}) as never,
@@ -194,7 +191,6 @@ test('order access opens every order, artwork and sheet read; product access as 
     '?q=1001',
     id,
     'statistics',
-    `${id}/reconcile`,
     `${id}/artwork/${other}/preview`,
     `${id}/artwork/${other}/download`,
     `${id}/artwork/${other}/download?metadata=1`,
@@ -210,11 +206,9 @@ test('order access opens every order, artwork and sheet read; product access as 
   await only(UPLOADERS, 'upload link', 201, uploadLink(authenticate));
 });
 
-test('locking artwork, checking an order again, privacy requests and the Free product stay with the owner', async () => {
+test('privacy requests and the Free product stay with the owner', async () => {
   const { authenticate } = shopify();
   const orders = purchases(authenticate);
-  await only(['owner'], 'lock', 200, (person) => orders(person, `${id}/lock`, { expectedVersion: 0 }));
-  await only(['owner'], 'check order updates', 202, (person) => orders(person, `${id}/reconcile`, {}));
   for (const route of [
     'privacy',
     `privacy/${other}`,

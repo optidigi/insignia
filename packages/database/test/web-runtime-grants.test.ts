@@ -964,42 +964,10 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         assetId,
         ownerHash,
       });
-      await core.purchases.lockArtwork(authority, { purchaseId, expectedVersion: 1 });
-      expect((await core.purchases.get(authority, purchaseId))?.artworkState).toBe('ARTWORK_LOCKED');
+      expect((await core.purchases.get(authority, purchaseId))?.artworkVersion).toBe(1);
 
       expect(await core.purchases.list(authority, { limit: 10 })).toHaveLength(1);
-      const claimToken = randomUUID();
-      await owner.query(
-        `INSERT INTO purchase_reconciliation_cursors(shop_id,installation_generation,watermark,window_since,window_until,page_cursor,claim_token,claim_until,next_attempt_at,last_error_class) VALUES($1,1,clock_timestamp()-interval '1 day',clock_timestamp()-interval '2 days',clock_timestamp()-interval '1 day','owned-page',$2,clock_timestamp()+interval '5 minutes',clock_timestamp()+interval '1 day','preserved')`,
-        [shopId, claimToken],
-      );
-      const beforeCursor = (
-        await owner.query('SELECT * FROM purchase_reconciliation_cursors WHERE shop_id=$1', [shopId])
-      ).rows[0];
-      expect(await core.purchases.reconciliationPending(authority)).toBe(false);
-      await core.purchases.requestReconciliation(authority, purchaseId);
-      expect(await core.purchases.reconciliationPending(authority)).toBe(true);
       expect(typeof (await core.purchases.firstOrderReadPending(authority))).toBe('boolean');
-      const afterCursor = (
-        await owner.query('SELECT * FROM purchase_reconciliation_cursors WHERE shop_id=$1', [shopId])
-      ).rows[0];
-      expect(+afterCursor.next_attempt_at).toBeLessThan(+beforeCursor.next_attempt_at);
-      delete beforeCursor.next_attempt_at;
-      delete afterCursor.next_attempt_at;
-      expect(afterCursor).toEqual(beforeCursor);
-      await expect(core.purchases.requestReconciliation(authority, randomUUID())).rejects.toMatchObject({
-        code: 'NOT_FOUND',
-      });
-      await expect(
-        core.purchases.requestReconciliation({ ...authority, shopId: randomUUID() }, purchaseId),
-      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
-      await owner.query('UPDATE installation_generations SET deactivated_at=clock_timestamp() WHERE shop_id=$1', [
-        shopId,
-      ]);
-      await expect(core.purchases.requestReconciliation(authority, purchaseId)).rejects.toMatchObject({
-        code: 'NOT_FOUND',
-      });
-      await owner.query('UPDATE installation_generations SET deactivated_at=NULL WHERE shop_id=$1', [shopId]);
 
       await expect(core.purchases.get({ ...authority, shopId: randomUUID() }, purchaseId)).rejects.toMatchObject({
         code: 'NOT_FOUND',

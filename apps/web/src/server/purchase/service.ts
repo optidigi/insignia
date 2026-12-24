@@ -1,7 +1,6 @@
 import type { ArtworkStorage } from '@insignia/application';
 import {
   attachPurchaseArtwork,
-  lockPurchaseArtwork,
   orderedGroupVariants,
   orderPriceDiffers,
   purchaseArtworkDownload,
@@ -262,7 +261,6 @@ export function createPurchaseServices(input: {
       // a problem a later observation no longer finds, such as a payment fact fixed by #539, clears.
       exceptions: latest?.exception ? [latest.exception] : [],
       canUploadArtwork: actor.canUploadArtwork,
-      ...(actor.canUploadArtwork && !actor.isAccountOwner && { ownerActionsUnavailable: true }),
       canShareCustomerArtwork:
         actor.canUploadArtwork &&
         // A customer link belongs to one installation. The merchant can still replace the artwork.
@@ -457,13 +455,6 @@ export function createPurchaseServices(input: {
       const asset = await input.core.artwork.get(authority, command.assetId);
       if (!asset || asset.ownerKind !== 'merchant') throw new Error('ARTWORK_UNAVAILABLE');
       return attachPurchaseArtwork({ ...authority, ownerHash: asset.ownerHash }, { ...command, purchaseId }, store);
-    },
-    lock: (actor: AdminActor, purchaseId: string, command: { expectedVersion: number }) =>
-      lockPurchaseArtwork(scope(actor), { ...command, purchaseId }, store),
-    reconcile: (actor: AdminActor, purchaseId: string) => store.requestReconciliation(scope(actor), purchaseId),
-    async reconciliationPending(actor: AdminActor) {
-      await currentAccess(actor);
-      return store.reconciliationPending(scope(actor));
     },
     async download(actor: AdminActor, purchaseId: string, assetId: string, name?: string) {
       if (!input.storage) throw new Error('UNAVAILABLE');

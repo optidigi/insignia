@@ -59,7 +59,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable missing-webhook disco
       'STALE_DISCOVERY_CLAIM',
     );
   });
-  it('tells the web whether the first order read of an installation, or a requested one, is still to finish', async () => {
+  it('tells the web whether the first order read of an installation is still to finish', async () => {
     const { shopId, generation } = await createTestShop(db);
     await sql`INSERT INTO shop_credentials(shop_id,installation_generation,state,access_expires_at,refresh_expires_at,scopes,wrapping_key_id,access_envelope,refresh_envelope)
     VALUES(${shopId},${generation}::bigint,'active',clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 day','read_orders','synthetic','{}','{}')`.execute(
@@ -74,20 +74,16 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable missing-webhook disco
     const scope = { shopId, installationGeneration: generation, kind: 'merchant' as const };
     await activated('10 seconds');
     expect(await purchases.firstOrderReadPending(scope)).toBe(true);
-    expect(await purchases.reconciliationPending(scope)).toBe(false);
     const claim = (await cursors.claimPurchaseDiscovery(20)).find((x) => x.shopId === shopId)!;
     expect(await purchases.firstOrderReadPending(scope)).toBe(true);
-    expect(await purchases.reconciliationPending(scope)).toBe(true);
     await cursors.completePurchaseDiscovery({ ...claim, nextCursor: null });
     expect(await purchases.firstOrderReadPending(scope)).toBe(false);
-    expect(await purchases.reconciliationPending(scope)).toBe(false);
     // A later read that is due is not the first one.
     await activated('6 minutes');
     await sql`UPDATE purchase_reconciliation_cursors SET next_attempt_at=clock_timestamp() WHERE shop_id=${shopId}`.execute(
       db,
     );
     expect(await purchases.firstOrderReadPending(scope)).toBe(false);
-    expect(await purchases.reconciliationPending(scope)).toBe(true);
     // A failed read ends the wait too, without a new watermark.
     const read = async () =>
       (
@@ -100,7 +96,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable missing-webhook disco
     const failing = (await cursors.claimPurchaseDiscovery(20)).find((x) => x.shopId === shopId)!;
     await cursors.failPurchaseDiscovery(failing);
     expect(await read()).toEqual({ watermark, last_error_class: 'PURCHASE_DISCOVERY_UNAVAILABLE' });
-    expect(await purchases.reconciliationPending(scope)).toBe(false);
     // A shop whose orders are never read does not say for ever that they are still looked for.
     await sql`DELETE FROM purchase_reconciliation_cursors WHERE shop_id=${shopId}`.execute(db);
     expect(await purchases.firstOrderReadPending(scope)).toBe(true);
