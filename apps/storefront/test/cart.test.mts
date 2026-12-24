@@ -1492,65 +1492,108 @@ test('when the in-place replacement is refused too, every swapped line gets its 
 });
 
 /**
- * Shopify's stock answers as measured on the staging test store on 24 December 2026 (stock 49, plain product):
- * - `cart/change.js` above the stock answers 422 and still writes: the new properties, at the quantity that is left;
- * - `cart/add.js` above the stock answers 422 and keeps what is left;
- * - `cart/update.js` does not look at the stock: it answers 200 with the whole quantity;
- * - a line changed to the properties of another line joins it, and their quantities add up.
+ * Shopify's stock answers as measured on the staging test store on 24 December 2026 (stock 49, plain product). A new
+ * line is listed first there and last here, so "newer" is later in `items`.
+ * - `cart/change.js` gives the line what the newer lines of its variant leave of the stock, and older lines what is left
+ *   after that: often nothing, so they leave the cart, plain ones too. It answers 422 when the line itself gets less
+ *   than asked, otherwise 200. With nothing left for the line it answers 422 and writes nothing.
+ * - A line that left this way stays in the answers with quantity 0, and `cart/update.js` brings it back by its key.
+ * - Any other key that is not in the cart (its line got other properties, or was removed) lands on the newest line.
+ * - `cart/update.js` does not look at the stock.
+ * - `cart/add.js` above the stock answers 422 and keeps what is left. It leaves other lines alone.
+ * - A line changed to the properties of another line joins it, and their quantities add up.
  */
 function clamping(initial: AjaxItem[], stock: Record<string, number>) {
-  let n = 0;
-  return provider(initial, ({ url, body, items }) => {
-    /** What `variant` may still take beside every line but `except`. */
-    const left = (variant: string, except?: AjaxItem) =>
-      (stock[variant] ?? Infinity) -
-      items
-        .filter((item) => item !== except && String(item.variant_id) === variant)
-        .reduce((sum, item) => sum + item.quantity, 0);
-    const refuse = (added: number) => {
+  let gone: { item: AjaxItem; before: AjaxItem[] }[] = [];
+  /** Shopify's key follows from the variant and the properties: a line that gets its old ones back has its old key. */
+  const keyOf = (item: Pick<AjaxItem, 'variant_id' | 'properties'>) =>
+    `${item.variant_id}:${createHash('sha256').update(JSON.stringify(item.properties)).digest('hex')}`;
+  const start = initial.map((item) => ({ ...item, key: keyOf(item) }));
+  for (const [index, item] of start.entries())
+    if (start.findIndex((other) => other.key === item.key) !== index) item.key += `-${index}`;
+  return provider(start, ({ url, body, items }) => {
+    const ofVariant = (variant: unknown) => items.filter((item) => String(item.variant_id) === String(variant));
+    const sum = (list: AjaxItem[]) => list.reduce((total, item) => total + item.quantity, 0);
+    const take = (item: AjaxItem) => items.splice(items.indexOf(item), 1);
+    const answer = (added?: number) => {
+      if (added === undefined)
+        return Response.json({
+          items: [...items, ...gone.map(({ item }) => ({ ...item, quantity: 0 }))],
+          attributes: {},
+          currency: 'EUR',
+        });
       const description =
         added > 0
           ? `Only ${added} items were added to your cart due to availability.`
           : 'The maximum quantity of this item is already in your cart.';
       return Response.json({ status: 422, message: description, description }, { status: 422 });
     };
-    if (url.endsWith('cart/add.js'))
+    /** Puts a line that left back in its old place. */
+    const back = (key: string) => {
+      const left = gone.find(({ item }) => item.key === key);
+      if (!left) return undefined;
+      gone = gone.filter((other) => other !== left);
+      items.splice(Math.max(-1, ...left.before.map((item) => items.indexOf(item))) + 1, 0, left.item);
+      return left.item;
+    };
+    /** The line a write names by `key`. */
+    const named = (key: string) => {
+      const found = items.find((item) => item.key === key);
+      if (found) return found;
+      return back(key) ?? ofVariant(key.split(':')[0]).at(-1);
+    };
+    if (url.endsWith('cart/add.js')) {
       for (const { id, quantity, properties } of required(body.items)) {
-        const kept = Math.min(quantity, Math.max(0, left(String(id))));
-        if (kept)
-          items.push({
-            key: `${id}:kept-${n++}`,
-            variant_id: Number(id),
-            quantity: kept,
-            properties: { ...properties },
-          });
-        if (kept < quantity) return refuse(kept);
+        const kept = Math.min(quantity, Math.max(0, (stock[String(id)] ?? Infinity) - sum(ofVariant(id))));
+        const line = { variant_id: Number(id), quantity: kept, properties: { ...properties } };
+        const key = keyOf(line);
+        const twin = items.find((item) => item.key === key);
+        const left = kept && !twin ? back(key) : undefined;
+        if (twin) twin.quantity += kept;
+        else if (left) left.quantity = kept;
+        else if (kept) items.push({ ...line, key });
+        if (kept < quantity) return answer(kept);
       }
+      return answer();
+    }
+    if (url.endsWith('cart/update.js') && body.updates) {
+      for (const [key, quantity] of Object.entries(body.updates)) {
+        const line = named(key);
+        if (!line) continue;
+        line.quantity = quantity;
+        if (!quantity) take(line);
+      }
+      return answer();
+    }
     if (url.endsWith('cart/change.js')) {
-      const line = required(items.find((item) => item.key === body.id));
+      const line = required(named(required(body.id)));
       const before = line.quantity;
       const asked = required(body.quantity);
-      const kept = Math.min(asked, left(String(line.variant_id), line));
-      Object.assign(line, {
-        key: `${line.variant_id}:kept-${n++}`,
-        quantity: kept,
-        properties: { ...body.properties },
-      });
-      const twin = items.find(
-        (item) =>
-          item !== line &&
-          item.variant_id === line.variant_id &&
-          JSON.stringify(item.properties) === JSON.stringify(line.properties),
-      );
-      if (twin) {
-        twin.quantity += kept;
-        items.splice(items.indexOf(line), 1);
+      const lines = ofVariant(line.variant_id);
+      const at = lines.indexOf(line);
+      let left = (stock[String(line.variant_id)] ?? Infinity) - sum(lines.slice(at + 1));
+      if (left <= 0) return answer(0);
+      const kept = Math.min(asked, left);
+      left -= kept;
+      Object.assign(line, { quantity: kept, properties: { ...body.properties } });
+      line.key = keyOf(line);
+      for (const older of lines.slice(0, at).reverse()) {
+        const fits = Math.min(older.quantity, left);
+        left -= fits;
+        if (fits) older.quantity = fits;
+        else {
+          const before = items.slice(0, items.indexOf(older));
+          gone.push(...take(older).map((item) => ({ item, before })));
+        }
       }
-      if (kept < asked) return refuse(kept - before);
+      const twin = items.find((item) => item !== line && item.key.split('-')[0] === line.key);
+      if (twin) {
+        twin.quantity += line.quantity;
+        take(line);
+      }
+      return kept < asked ? answer(kept - before) : answer();
     }
-    return url.endsWith('cart/add.js') || url.endsWith('cart/change.js')
-      ? Response.json({ items, attributes: {}, currency: 'EUR' })
-      : undefined;
+    return undefined;
   });
 }
 const only42 = (quantity: number): CartBucket[] => [
@@ -1629,6 +1672,114 @@ const withLabel = <T extends { properties: Record<string, unknown> }>(line: T, l
   properties: { ...line.properties, [LABEL]: label },
 });
 const labelsOf = (items: AjaxItem[]) => items.map((item) => item.properties[LABEL]);
+
+/** What a buyer sees of a cart: per variant and properties (with the label) the whole quantity, however it is split. */
+function contents(items: readonly AjaxItem[]) {
+  const seen = new Map<string, number>();
+  for (const item of items) {
+    const line = `${item.variant_id} ${JSON.stringify(item.properties)}`;
+    seen.set(line, (seen.get(line) ?? 0) + item.quantity);
+  }
+  return Object.fromEntries([...seen].sort());
+}
+const PLAIN = ['none', 'older', 'newer'] as const;
+/** The stock beside what the cart holds of each variant. */
+const STOCK = ['plenty', 'exactly what is in the cart', 'one more', 'less than in the cart'] as const;
+const CHANGE = ['far above the stock', 'exactly the stock', 'one more', 'a new design far above the stock'] as const;
+
+test('whatever Shopify does with a refused write, the cart is as it was and the next Add works', async (t) => {
+  const outcomes = new Map<string, number>();
+  for (const variants of [1, 2, 3]) {
+    // Each design is on one of up to three variants, in turn.
+    const variantOf = (index: number) => 42 + (index % variants);
+    const [oldSet, newSet, nextSet] = [20, 21, 22].map(
+      (set) =>
+        lineCarriers(
+          [0, 1, 2, 3].map((index) => ({ variantId: String(variantOf(index)), unitMinor: String(3000 + index) })),
+          { set },
+        ).carriers,
+    ) as [string[], string[], string[]];
+    for (const designs of [1, 2, 3].filter((count) => count + 1 >= variants))
+      for (const plain of PLAIN)
+        for (const discount of [false, true])
+          for (const stocked of STOCK)
+            for (const change of CHANGE)
+              for (let edited = 0; edited < (change === 'a new design far above the stock' ? 1 : designs); edited++) {
+                const name = JSON.stringify({ designs, variants, plain, discount, stocked, change, edited });
+                const quantityOf = (index: number) => 1 + ((index * 2 + edited) % 4);
+                const customized = Array.from({ length: designs }, (_, index) => ({
+                  key: `start-${index}`,
+                  variant_id: variantOf(index),
+                  quantity: quantityOf(index),
+                  properties: { [LINE]: required(oldSet[index]), [LABEL]: `Design ${index}` },
+                }));
+                const beside = { key: 'plain', variant_id: 42, quantity: 3, properties: {} };
+                const initial = [
+                  ...(plain === 'older' ? [beside] : []),
+                  ...customized,
+                  ...(plain === 'newer' ? [beside] : []),
+                ];
+                const held = (variant: number) =>
+                  initial
+                    .filter((item) => item.variant_id === variant)
+                    .reduce((total, item) => total + item.quantity, 0);
+                const stock = Object.fromEntries(
+                  [42, 43, 44].map((variant) => [
+                    String(variant),
+                    { plenty: 49, 'exactly what is in the cart': held(variant), 'one more': held(variant) + 1 }[
+                      stocked as string
+                    ] ?? Math.max(1, held(variant) - 1),
+                  ]),
+                );
+                const isNew = change === 'a new design far above the stock';
+                const wanted = (carriers: readonly string[], quantity?: number): CartBucket[] =>
+                  Array.from({ length: designs + (isNew ? 1 : 0) }, (_, index) => ({
+                    variantId: String(variantOf(index)),
+                    quantity: index === (isNew ? designs : edited) ? (quantity ?? 1) : quantityOf(index),
+                    properties: { [LINE]: required(carriers[index]), [LABEL]: `Design ${index}, new` },
+                  }));
+                const available = required(stock[String(variantOf(edited))]);
+                const raised = {
+                  'exactly the stock': available,
+                  'one more': quantityOf(edited) + 1,
+                }[change as string];
+                const model = clamping(initial, stock);
+                const remote = discount ? buyTwoGetOne(initial, model) : model;
+                const journal = memoryJournal();
+                const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
+                const start = contents(remote.items);
+                const result = await cart.apply(wanted(newSet, raised ?? 900), {
+                  expectedFingerprint: (await cart.read()).fingerprint,
+                });
+                const now = contents(remote.items);
+                assert.equal(journal.state, null, `${name}: nothing is left open (${result.reason})`);
+                const expected = (buckets: CartBucket[]) =>
+                  contents([
+                    ...(plain === 'none' ? [] : [beside]),
+                    ...buckets.map((bucket) => ({ ...bucket, key: '', variant_id: Number(bucket.variantId) })),
+                  ]);
+                if (result.status === 'applied') {
+                  assert.deepEqual(now, expected(wanted(newSet, raised ?? 900)), name);
+                  outcomes.set('applied', (outcomes.get('applied') ?? 0) + 1);
+                  continue;
+                }
+                assert.equal(result.reason, 'rejected', name);
+                assert.equal(result.refusal, 422, name);
+                assert.deepEqual(now, start, name);
+                assert.ok(result.undone === 'stock' || result.detail, `${name}: says that it is the stock`);
+                outcomes.set('refused', (outcomes.get('refused') ?? 0) + 1);
+                // The next Add, with a number that fits. Replacing a line that a discount split needs some spare stock.
+                for (const variant of [42, 43, 44])
+                  stock[String(variant)] = held(variant) * (discount ? 2 : 1) + (isNew ? 1 : 0);
+                const next = wanted(nextSet, isNew ? 1 : quantityOf(edited));
+                const again = await cart.apply(next, { expectedFingerprint: required(result.cart).fingerprint });
+                assert.equal(again.status, 'applied', `${name}: the next Add (${again.reason})`);
+                assert.deepEqual(contents(remote.items), expected(next), name);
+              }
+  }
+  t.diagnostic(JSON.stringify(Object.fromEntries(outcomes)));
+  assert.ok((outcomes.get('refused') ?? 0) > 1000 && (outcomes.get('applied') ?? 0) > 100);
+});
 
 test('a readable label is written beside the carrier and never compared, reported or part of the cart fingerprint', async () => {
   const remote = provider([ordinary]);
@@ -1713,6 +1864,26 @@ test('compensation never removes a swapped line it could not give its old carrie
     'the 42 line is never removed',
   );
   assert.equal(journal.state?.phase, 'pending');
+});
+
+test('a plain line that cannot be brought back is never reported as an unchanged cart', async () => {
+  const journal = memoryJournal();
+  const plain = { key: 'plain', variant_id: 42, quantity: 3, properties: {} };
+  const model = clamping([plain, line42], { '42': 49 });
+  // Once the plain line has left, Shopify ignores its key and refuses every add.
+  let left = false;
+  const fetchImpl: typeof fetch = async (input, init = {}) => {
+    const url = requestUrl(input);
+    if (left && url.endsWith('cart/add.js')) return Response.json({ status: 422 }, { status: 422 });
+    if (left && url.endsWith('cart/update.js')) return Response.json({ items: model.items, currency: 'EUR' });
+    const response = await model.fetchImpl(input, init);
+    left ||= !model.items.some((item) => !item.properties[LINE]);
+    return response;
+  };
+  const cart = createAjaxCartAdapter({ root: '/', fetchImpl, journal });
+  const result = await cart.apply(only42(900), { expectedFingerprint: (await cart.read()).fingerprint });
+  assert.equal(result.reason, 'mutation_unresolved');
+  assert.deepEqual(customizedOf(model.items), customizedOf([line42]), 'the customized line is back');
 });
 
 test('the stock fallback pairs the largest old line first (NB2)', async () => {
