@@ -86,8 +86,10 @@ test('a setup whose uploaded photos are gone opens, says which are missing and t
   await said('The photo you uploaded for Front is no longer available. Choose another photo.');
 
   // The outline marks the view as broken, not as a step still to do.
-  const outlined = f.page.locator('.placement-outline-issue.is-broken');
-  assert.deepEqual(await outlined.allInnerTexts(), ['Choose image']);
+  const outlined = f.page.locator('.placement-outline-mark[data-broken="true"]').getByRole('button');
+  assert.equal(await outlined.count(), 1);
+  // Navy uses the view's own photo, so it needs one as well.
+  assert.equal(await outlined.getAttribute('aria-label'), 'Image missing, 1 photo missing, Add 1 photo');
 
   // Publishing says the same, once for each photo, and sends nothing.
   await f.page

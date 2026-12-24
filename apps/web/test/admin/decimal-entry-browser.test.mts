@@ -37,7 +37,7 @@ test('a typed comma price on the Method page saves 7.50 and is shown back as an 
   const f = await methodsFixture(t, { empty: true });
   await f.open('/admin/methods/new');
   await f.page.getByRole('textbox', { name: /^Method name/ }).fill('Embroidery');
-  const price = f.page.getByRole('textbox', { name: 'Price per location per item', exact: true });
+  const price = f.page.getByRole('textbox', { name: 'Price per placement per item', exact: true });
   await price.pressSequentially('7,5');
   assert.equal(await price.inputValue(), '7,5', 'The typed comma is kept, never dropped');
   await price.blur();
@@ -57,7 +57,7 @@ for (const dot of ['7.5', '12,50'])
     const f = await methodsFixture(t, { empty: true });
     await f.open('/admin/methods/new');
     await f.page.getByRole('textbox', { name: /^Method name/ }).fill('Embroidery');
-    await f.page.getByRole('textbox', { name: 'Price per location per item', exact: true }).pressSequentially(dot);
+    await f.page.getByRole('textbox', { name: 'Price per placement per item', exact: true }).pressSequentially(dot);
     assert.equal((await saveMethod(f.page)).status(), 201);
     await f.page.getByText('Method created.', { exact: true }).waitFor();
     assert.equal(f.records()[0]?.configuration.amount, dot === '7.5' ? '7.50' : '12.50');
@@ -85,7 +85,7 @@ for (const { currency, typed, amount, keypad, refused, error } of [
     const f = await methodsFixture(t, { empty: true, currency });
     await f.open('/admin/methods/new');
     await f.page.getByRole('textbox', { name: /^Method name/ }).fill('Embroidery');
-    const price = f.page.getByRole('textbox', { name: 'Price per location per item', exact: true });
+    const price = f.page.getByRole('textbox', { name: 'Price per placement per item', exact: true });
     assert.equal(await price.evaluate((input: HTMLInputElement) => input.inputMode), keypad);
     await typeInto(price, refused);
     await price.blur();
@@ -132,7 +132,7 @@ for (const text of ambiguous)
     const f = await methodsFixture(t, { empty: true });
     await f.open('/admin/methods/new');
     await f.page.getByRole('textbox', { name: /^Method name/ }).fill('Embroidery');
-    const price = f.page.getByRole('textbox', { name: 'Price per location per item', exact: true });
+    const price = f.page.getByRole('textbox', { name: 'Price per placement per item', exact: true });
     await price.pressSequentially(text);
     await price.blur();
     assert.equal(await price.inputValue(), text, 'Invalid text is never rewritten into another amount');

@@ -183,10 +183,11 @@
   padding: 4px;
   min-height: 30px;
 }
+/* One line: photo or colour, name, number or size, and the mark's own place at the end. */
 .placement-workflow .placement-view,
 .placement-workflow .placement-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: 20px minmax(0, 1fr) minmax(44px, auto);
 }
 .placement-workflow .placement-view {
   min-width: 0;
@@ -203,11 +204,11 @@
 .placement-workflow
   :where(.placement-view-heading:hover, .placement-view-heading:has(> .placement-drag-handle:focus-visible))
   > .placement-view
-  img {
+  > :is(img, s-icon) {
   opacity: 0;
 }
-.placement-workflow .placement-view > span:not(.placement-count, .placement-outline-issue),
-.placement-workflow .placement-row > span:not(.placement-outline-issue) {
+.placement-workflow .placement-view > span:not(.placement-count),
+.placement-workflow .placement-row > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -215,11 +216,17 @@
 }
 .placement-workflow .placement-count {
   position: relative;
-  padding-inline: 4px;
+  justify-self: end;
+  padding-inline-end: 6px;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+/* The row's buttons take the place of the number, as they do for a size. */
+.placement-workflow .placement-view-heading:is(:hover, :focus-within) .placement-count {
+  opacity: 0;
 }
 /* A keyboard has no hover, so its focus shows the full name in the row. */
-.placement-workflow .placement-view:focus-visible > span:not(.placement-count, .placement-outline-issue),
+.placement-workflow .placement-view:focus-visible > span:not(.placement-count),
 .placement-workflow .placement-row:focus-visible > .placement-row-label {
   white-space: normal;
   overflow-wrap: anywhere;
@@ -250,23 +257,21 @@
 .placement-workflow .placement-add s-icon {
   flex: 0 0 20px;
 }
-/* The line under a name: the next step in plain grey, and amber with an icon for something that no longer works. */
-.placement-workflow .placement-outline-issue {
+/* The last 24 px of a row belong to its mark, also without a problem, so nothing moves when one comes or goes. */
+.placement-workflow .placement-outline-mark {
+  position: absolute;
+  inset-inline-end: 2px;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+}
+.placement-workflow .placement-outline-mark-icon {
   display: flex;
   align-items: center;
-  gap: 4px;
-  grid-column: 1 / -1;
-  padding-inline-start: 24px;
-  color: #616161;
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 16px;
-}
-.placement-workflow .placement-outline-issue.is-broken {
-  color: #8a6116;
-}
-.placement-workflow .is-selected .placement-outline-issue {
-  color: inherit;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
 }
 .placement-workflow .placement-add {
   color: #005bd3;
@@ -279,8 +284,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 0;
-  flex: 1;
+  min-width: 72px;
+  flex: 1 1 0;
   font: inherit;
   font-weight: 600;
   text-align: start;
@@ -295,6 +300,24 @@
 }
 .placement-workflow .placement-object-name s-icon {
   flex: 0 0 20px;
+}
+/* The first problem in words, between the name and the menu. The name gives way. */
+.placement-workflow .placement-heading-problem {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-inline: -4px -8px;
+}
+.placement-workflow .placement-heading-problem s-icon {
+  flex: 0 0 20px;
+}
+.placement-workflow .placement-heading-problem > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .placement-workflow .placement-outline-footer {
   flex: 0 0 auto;
@@ -1071,15 +1094,19 @@
   flex: none;
   min-height: 0;
 }
-.placement-workflow .placement-zoom-controls {
+.placement-workflow .placement-canvas-controls {
   position: absolute;
-  inset-inline-start: 50%;
+  inset-inline-end: 12px;
   inset-block-end: 12px;
-  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  max-inline-size: calc(100% - 24px);
+}
+.placement-workflow .placement-zoom-controls {
   display: grid;
   grid-template-columns: 32px minmax(56px, max-content) 32px;
   inline-size: max-content;
-  max-inline-size: calc(100% - 24px);
   align-items: center;
   gap: 2px;
   padding: 2px;
@@ -1239,9 +1266,6 @@
   margin: 0;
   min-width: 0;
 }
-.placement-workflow .placement-zoom-controls {
-  z-index: 5;
-}
 @media (max-width: 800px) {
   .placement-workflow .placement-editor.is-empty {
     height: 100dvh;
@@ -1257,7 +1281,7 @@
 .placement-workflow .placement-row-shell > .placement-row {
   width: 100%;
   min-width: 0;
-  padding-inline-end: 58px;
+  padding-inline-end: 26px;
 }
 .placement-workflow .placement-row-shell {
   display: block;
@@ -1265,9 +1289,8 @@
 .placement-workflow .placement-outline-actions {
   display: flex;
   align-items: center;
-  gap: 2px;
   position: absolute;
-  inset-inline-end: 4px;
+  inset-inline-end: 26px;
   inset-block-start: 50%;
   transform: translateY(-50%);
   opacity: 0;
@@ -1321,6 +1344,7 @@
 }
 @media (hover: none), (pointer: coarse) {
   .placement-workflow .placement-outline-actions {
+    inset-inline-end: 2px;
     opacity: 1;
   }
   .placement-workflow [data-placement-row-action] {
@@ -1580,12 +1604,6 @@
 }
 
 /* Help stays available without reserving a permanent instructional footer. */
-.placement-workflow .placement-canvas-help {
-  position: absolute;
-  inset-inline-start: 12px;
-  inset-block-end: 12px;
-  z-index: 5;
-}
 .placement-workflow .placement-canvas-help-content {
   padding: 16px;
 }
@@ -1681,10 +1699,7 @@
 
 /* Optional measuring tool shares the canvas utility row with help and zoom. */
 .placement-workflow .placement-canvas-ruler {
-  position: absolute;
-  inset-inline-end: 12px;
-  inset-block-end: 12px;
-  z-index: 5;
+  position: relative;
 }
 .placement-workflow .placement-canvas-measure-prompt {
   position: absolute;
@@ -1728,6 +1743,8 @@
   .placement-workflow .placement-canvas-help,
   .placement-workflow .placement-canvas-ruler {
     height: 44px;
+  }
+  .placement-workflow .placement-canvas-controls {
     inset-block-end: max(7px, env(safe-area-inset-bottom));
   }
 }
@@ -1797,22 +1814,38 @@
 .placement-workflow .placement-image-scale {
   gap: 0;
 }
-.placement-workflow .placement-row-shell > .placement-row.has-estimate {
-  padding-inline-end: 4px;
-  gap: 6px;
-}
-/* Touch shows the larger row buttons all the time, so the size gives way to them, as it does under a pointer. */
+/* Touch shows the larger row buttons all the time: the mark stands before them, the number stays and the size gives way. */
 @media (hover: none), (pointer: coarse) {
   .placement-workflow .placement-view-heading > .placement-view,
-  .placement-workflow .placement-row-shell > .placement-row,
-  .placement-workflow .placement-row-shell > .placement-row.has-estimate {
-    padding-inline-end: 80px;
+  .placement-workflow .placement-row-shell > .placement-row {
+    padding-inline-end: 98px;
+  }
+  .placement-workflow .placement-view,
+  .placement-workflow .placement-row {
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+  }
+  .placement-workflow .placement-view-heading:is(:hover, :focus-within) .placement-count {
+    opacity: 1;
+  }
+  .placement-workflow .placement-outline-mark {
+    inset-inline-end: 74px;
+  }
+  /* The menu button has free room around its dots here. */
+  .placement-workflow .placement-heading-problem {
+    margin-inline-end: -16px;
+  }
+  /* A tapped row keeps :hover, and there is no drag handle to take the place of its picture. */
+  .placement-workflow .placement-view-heading:hover > .placement-view > :is(img, s-icon),
+  .placement-workflow .placement-row-shell:hover .placement-color-dot {
+    opacity: 1;
   }
   .placement-workflow .placement-row-dimensions {
     display: none;
   }
 }
 .placement-workflow .placement-row-dimensions {
+  justify-self: end;
+  padding-inline-end: 6px;
   max-width: 100px;
   font-size: 11px;
   font-weight: 400;

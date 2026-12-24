@@ -21,7 +21,7 @@ const effect =
 const effectMany =
   'Their views, placements, prices and uploaded photos are removed. You can’t undo this. The products stay in Shopify.';
 const orders = 'Orders you’ve already received keep their design, production sheet and downloads.';
-const carts = 'Customized items already in carts can still be ordered for up to two days.';
+const carts = 'Customized items in carts can’t be ordered anymore.';
 const live =
   'This product is live, so customization is taken off first. Customers can then buy it normally, without customization. While Insignia makes the change, nobody can order it for a moment.';
 const publishing =

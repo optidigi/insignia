@@ -94,12 +94,10 @@ test('the merchant takes customization off: the dialog says what happens, edits 
   const { server, page } = await publishedProduct(t);
   await editName(page, 'Unsaved name');
   await item(page).evaluate((button: HTMLElement) => button.click());
-  for (const text of [
-    /^Customers can then buy this product normally, without customization\. While Insignia makes the change, the product is unavailable in your store for a moment\.$/,
-    /^Your setup is kept, so you can publish it again at any time\.$/,
-    /^Customized items already in carts can still be ordered for up to two days\./,
-  ])
-    await dialog(page).getByText(text).waitFor();
+  assert.equal(
+    (await dialog(page).locator('s-paragraph').allInnerTexts()).join('\n'),
+    'Customers can then buy this product without customization. Customized items in carts can’t be ordered anymore. Your setup is kept.',
+  );
   // Closing it does nothing.
   await dialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();
   await dialog(page).waitFor({ state: 'detached' });

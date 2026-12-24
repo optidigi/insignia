@@ -765,7 +765,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.checkAppearanceOnView': { appearanceName: string; viewName: string };
   'editor:placementWorkflowPreview.checkArtworkAndMovementAreas': object;
   'editor:placementWorkflowPreview.checkArtworkAreas': object;
-  'editor:placementWorkflowPreview.chooseAMethodBeforeOfferingThisPlacement': object;
   'editor:placementWorkflowPreview.chooseAnImageForThisView': object;
   'editor:placementWorkflowPreview.chooseAnImageForThisViewBeforeSettingAMovementArea': object;
   'editor:placementWorkflowPreview.chooseAProductPhotoToGetStarted': object;
@@ -953,6 +952,16 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.notOffered': object;
   'editor:placementWorkflowPreview.noViewsOrPlacementsFound': object;
   'editor:placementWorkflowPreview.outlineActions': object;
+  'editor:placementWorkflowPreview.outlineProblems.alignmentNotChecked': object;
+  'editor:placementWorkflowPreview.outlineProblems.imageMissing': object;
+  'editor:placementWorkflowPreview.outlineProblems.methodDeleted': object;
+  'editor:placementWorkflowPreview.outlineProblems.methodUnavailable': object;
+  'editor:placementWorkflowPreview.outlineProblems.movementAreaDoesNotFit': object;
+  'editor:placementWorkflowPreview.outlineProblems.photosMissing': { count: number; formattedCount: string };
+  'editor:placementWorkflowPreview.outlineProblems.photosToAdd': { count: number; formattedCount: string };
+  'editor:placementWorkflowPreview.outlineProblems.photosToCheck': { count: number; formattedCount: string };
+  'editor:placementWorkflowPreview.outlineProblems.placementsBroken': { count: number; formattedCount: string };
+  'editor:placementWorkflowPreview.outlineProblems.placementsToFinish': { count: number; formattedCount: string };
   'editor:placementWorkflowPreview.outlineSummary': { placements: string; views: string };
   'editor:placementWorkflowPreview.perItemAtThisPlacementLeaveBlankToExcludeASizeEnter0ForFree': object;
   'editor:placementWorkflowPreview.perLocationPerItem': object;
@@ -1111,7 +1120,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.storefrontSetup': object;
   'editor:placementWorkflowPreview.storePreparingNotice': { count: number; time: string };
   'editor:placementWorkflowPreview.takeOff.action': object;
-  'editor:placementWorkflowPreview.takeOff.carts': object;
   'editor:placementWorkflowPreview.takeOff.continue': object;
   'editor:placementWorkflowPreview.takeOff.done': object;
   'editor:placementWorkflowPreview.takeOff.effect': object;
@@ -1408,26 +1416,29 @@ export interface AdminMessageTable {
   'exports:productionSheet.pageSelectLabel': object;
   'exports:productionSheet.pdf.artworkNeeded': object;
   'exports:productionSheet.pdf.artworkSize': { size: string };
+  'exports:productionSheet.pdf.artworkSizeLabel': object;
   'exports:productionSheet.pdf.continuedSection': { section: string };
   'exports:productionSheet.pdf.customizedItem': object;
   'exports:productionSheet.pdf.decorationInstructions': object;
+  'exports:productionSheet.pdf.decorationSizeLabel': object;
   'exports:productionSheet.pdf.garmentPlacementUnavailable': object;
   'exports:productionSheet.pdf.garmentViewFallback': object;
+  'exports:productionSheet.pdf.methodLabel': object;
   'exports:productionSheet.pdf.methodUnavailable': object;
   'exports:productionSheet.pdf.missingArtwork': object;
   'exports:productionSheet.pdf.noSize': object;
+  'exports:productionSheet.pdf.orderNote': object;
+  'exports:productionSheet.pdf.orderNoteFull': object;
+  'exports:productionSheet.pdf.orderNoteUnread': object;
   'exports:productionSheet.pdf.placementFallback': { formattedNumber: string };
+  'exports:productionSheet.pdf.quantity': object;
   'exports:productionSheet.pdf.sizeUnavailable': object;
+  'exports:productionSheet.pdf.total': object;
+  'exports:productionSheet.pdf.variant': object;
   'exports:productionSheet.pdf.variantUnavailable': object;
   'exports:productionSheet.pdfTitle': { orderName: string };
   'exports:productionSheet.preparing': object;
-  'exports:productionSheet.progress.artwork': { placementName: string };
   'exports:productionSheet.progress.checkingOrder': object;
-  'exports:productionSheet.progress.design': {
-    detail: string;
-    formattedDesignCount: string;
-    formattedDesignNumber: string;
-  };
   'exports:productionSheet.progress.designArtwork': {
     formattedDesignCount: string;
     formattedDesignNumber: string;
@@ -1439,8 +1450,6 @@ export interface AdminMessageTable {
     viewName: string;
   };
   'exports:productionSheet.progress.designQuantities': { formattedDesignCount: string; formattedDesignNumber: string };
-  'exports:productionSheet.progress.garmentPreview': { viewName: string };
-  'exports:productionSheet.progress.garmentQuantities': object;
   'exports:productionSheet.progress.page': {
     formattedDesignCount: string;
     formattedDesignNumber: string;
@@ -1451,8 +1460,6 @@ export interface AdminMessageTable {
   'exports:productionSheet.testOnly': object;
   'exports:productionSheet.testOrderBadge': object;
   'exports:productionSheet.tryAgain': object;
-  'exports:productionSheet.unit': { count: number };
-  'exports:productionSheet.unitExact': object;
   'exports:productionSheet.warnings.amountRefunded': { amount: string };
   'exports:productionSheet.warnings.artworkNeeded': object;
   'exports:productionSheet.warnings.orderCancelled': object;

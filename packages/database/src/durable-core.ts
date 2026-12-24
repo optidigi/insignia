@@ -36,6 +36,7 @@ import {
 } from './repositories/config.js';
 import {
   type ConfigSummaryRecord,
+  certainlyOff,
   firstPublishedAt,
   hasPublishedConfig,
   isConfigInEffect,
@@ -279,6 +280,8 @@ export interface DurableCore {
     firstPublishedAt(shopId: string): Promise<string | null>;
     /** Whether the product's publication is in effect in this installation, so its setup can't be removed. */
     inEffect(shopId: string, configId: string, transaction?: DurableTransaction): Promise<boolean>;
+    /** Those of these product numbers whose customization is certainly off: nothing of them is published or on hold. */
+    certainlyOff(shopId: string, productNumbers: readonly string[]): Promise<string[]>;
     /** #945, database-only: the shop's setup for this product number is marked as deleted in Shopify. */
     isShopifyDeleted(shopId: string, productNumber: string): Promise<boolean>;
     /** #945: marks the shop's setup for this product number as deleted in Shopify; draft and history stay. */
@@ -694,6 +697,7 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
       firstPublishedAt: (shopId) => firstPublishedAt(database, shopId),
       inEffect: async (shopId, configId, handle) =>
         isConfigInEffect(handle ? resolve(handle) : database, shopId, configId),
+      certainlyOff: (shopId, productNumbers) => certainlyOff(database, shopId, productNumbers),
       isShopifyDeleted: (shopId, productNumber) => isShopifyProductDeleted(database, shopId, productNumber),
       markShopifyDeleted: async (handle, shopId, productNumber) =>
         markShopifyProductDeleted(resolve(handle), shopId, productNumber),

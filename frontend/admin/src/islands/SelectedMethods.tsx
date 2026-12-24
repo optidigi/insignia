@@ -30,6 +30,7 @@ import { useAdminLocale } from '../shared/admin-i18n.js';
 import { isShopifyBusy, isUnansweredRequest } from '../shared/admin-request.ts';
 import { localizedDecimalText } from '../shared/decimal-input.mts';
 import { withEmbeddedContext } from '../shared/embedded-context.ts';
+import { hostToast } from '../shared/host-toast.ts';
 import { leavePage } from '../shared/leave-page.ts';
 import { scrollInPage } from '../shared/scroll-in-page.ts';
 
@@ -46,6 +47,10 @@ type MethodNotice =
   | { kind: 'saved'; created: boolean }
   | { kind: 'duplicated' }
   | { kind: 'deleted'; count: number };
+
+/** Problems stay on the page until they are read or solved. */
+const isProblem = (notice: MethodNotice) => ['storage-failure', 'unanswered', 'busy'].includes(notice.kind);
+const isDone = (notice: MethodNotice) => ['saved', 'duplicated', 'deleted'].includes(notice.kind);
 
 function formatMethodNotice(notice: MethodNotice, t: ReturnType<typeof useAdminLocale>['t'], locale: string): string {
   if (notice.kind === 'method-unavailable') return t('methods:workflow.notices.methodUnavailable');
@@ -135,6 +140,7 @@ export default function SelectedMethods({
   const [productSetup, setProductSetup] = useState('all');
   const productList = useRef<HTMLDivElement>(null);
   const [notice, setNotice] = useState<MethodNotice | null>(null);
+  const noticeBox = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLDivElement>(null);
   const current = methods.find((method) => method.id === editor?.id);
   const storedCurrency = editor ? methodCurrencies[editor.id] : undefined;
@@ -331,7 +337,17 @@ export default function SelectedMethods({
     }
   }
   useEffect(() => {
-    if (!notice || ['storage-failure', 'unanswered', 'busy'].includes(notice.kind)) return;
+    if (!notice) return;
+    if (isProblem(notice)) {
+      scrollInPage(noticeBox.current, 'center');
+      return;
+    }
+    if (isDone(notice))
+      try {
+        hostToast()?.show(formatMethodNotice(notice, t, formatLocale), { duration: 5000 });
+      } catch {
+        // The method itself is stored.
+      }
     const timer = setTimeout(() => setNotice(null), 5000);
     return () => clearTimeout(timer);
   }, [notice]);
@@ -577,18 +593,13 @@ export default function SelectedMethods({
               </s-menu>
             </>
           )}
-          {notice && (
-            <div class="method-editor-notice">
+          {/* Shopify's own message says that something is done; without it, the page does. */}
+          {notice && !(isDone(notice) && hostToast()) && (
+            <div ref={noticeBox} class={editor ? 'method-notice' : undefined}>
               <s-box paddingBlockEnd="base">
                 <div role="status">
                   <s-banner
-                    tone={
-                      ['storage-failure', 'unanswered', 'busy'].includes(notice.kind)
-                        ? 'critical'
-                        : notice.kind === 'method-unavailable'
-                          ? 'info'
-                          : 'success'
-                    }
+                    tone={isProblem(notice) ? 'critical' : isDone(notice) ? 'success' : 'info'}
                     dismissible
                     onDismiss={() => setNotice(null)}
                   >

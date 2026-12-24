@@ -113,14 +113,14 @@ import RemoveSetupDialog from './remove-setup.tsx';
 import type { PlacementMethodCatalog } from './selected-method-choices.ts';
 import { importPlacementMethods } from './selected-method-choices.ts';
 import {
+  outlineProblemText,
   type PlacementIssueReason,
   type PlacementNotice,
   placementIssueProblem,
   placementNoticeText,
-  publicationIssueAction,
 } from './selected-product-notices.ts';
 import {
-  outlineIssues,
+  outlineProblems,
   type PlacementPublicationIssue,
   type PlacementPublicationState,
   type PlacementPublishResult,
@@ -938,19 +938,52 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       formattedCount: new Intl.NumberFormat(formatLocale).format(value),
     });
   const issues = publicationIssues(product);
-  const issuesInOutline = outlineIssues(product, issues, adapter.liveViewIds);
-  /** Part of the row's own text, so it is read out with its name. The icon only marks what no longer works. */
-  function outlineIssueLine(id: string) {
-    const found = issuesInOutline.get(id);
+  const problemsInOutline = outlineProblems(product, issues, {
+    isOpen: (id) => !!outlineSearch || expandedViews.includes(id),
+    liveViewIds: adapter.liveViewIds,
+  });
+  /** The words of a row's mark, each once, and whether something in it broke. */
+  function outlineProblem(id: string | undefined) {
+    const problems = id ? problemsInOutline.get(id) : undefined;
     return (
-      found && (
-        <span class={`placement-outline-issue${found.broken ? ' is-broken' : ''}`}>
-          {found.broken && <s-icon type="alert-circle" size="small" tone="warning" />}
-          {publicationIssueAction(found.issue, translateUi)}
-        </span>
-      )
+      problems && {
+        broken: problems.some(({ broken }) => broken),
+        texts: [...new Set(problems.map((problem) => outlineProblemText(problem, translateUi, formatLocale)))],
+      }
     );
   }
+  const problemIcon = (broken: boolean) => (
+    <s-icon type="alert-circle" {...(broken ? { tone: 'critical' } : { color: 'subdued' })} />
+  );
+  /** One mark at the end of the row, whose place stays free without a problem. Pressing it does what the row does. */
+  function outlineMark(id: string, open: () => void) {
+    const problem = outlineProblem(id);
+    if (!problem) return null;
+    const wordsId = `placement-outline-problem-${encodeURIComponent(id)}`;
+    return (
+      <div class="placement-outline-mark" data-broken={problem.broken}>
+        <s-clickable
+          accessibilityLabel={problem.texts.join(', ')}
+          interestFor={wordsId}
+          borderRadius="base"
+          onClick={(event) => {
+            // The mark of a closed view goes when the view opens; the focus stays in the row.
+            const row = event.currentTarget.closest('.placement-outline-mark')?.previousElementSibling;
+            if (row instanceof HTMLElement) row.focus({ preventScroll: true });
+            open();
+          }}
+        >
+          <div class="placement-outline-mark-icon">{problemIcon(problem.broken)}</div>
+        </s-clickable>
+        <s-tooltip id={wordsId}>
+          {problem.texts.map((text) => (
+            <s-paragraph key={text}>{text}</s-paragraph>
+          ))}
+        </s-tooltip>
+      </div>
+    );
+  }
+  const selectedProblem = outlineProblem(placement?.id ?? view?.id);
   const nameFocusRevision = useRef(0);
   function focusName(editField = true) {
     const revision = ++nameFocusRevision.current;
@@ -2483,8 +2516,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                         </s-text>
                         <s-text accessibilityVisibility="exclusive">{placementCount(item.placements.length)}</s-text>
                       </span>
-                      {outlineIssueLine(item.id)}
                     </button>
+                    {outlineMark(item.id, () => select(item, null, true))}
                     {outlineActions(
                       { kind: 'view', id: item.id },
                       item.name || translateUi('editor:placementWorkflowPreview.unnamedView'),
@@ -2558,8 +2591,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                                 {sizeLabel}
                               </span>
                             )}
-                            {outlineIssueLine(area.id)}
                           </button>
+                          {outlineMark(area.id, () => select(item, area.id, true))}
                           {outlineActions(
                             { kind: 'placement', id: area.id, viewId: item.id },
                             area.name || translateUi('editor:placementWorkflowPreview.unnamedPlacement'),
@@ -3076,6 +3109,12 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                       }
                     />
                   </button>
+                  {selectedProblem && (
+                    <div class="placement-heading-problem">
+                      {problemIcon(selectedProblem.broken)}
+                      <AdminTruncatedLabel text={selectedProblem.texts[0] ?? ''} />
+                    </div>
+                  )}
                   <AdminMenuButton
                     data-inspector-actions
                     icon="menu-horizontal"

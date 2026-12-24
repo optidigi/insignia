@@ -23,9 +23,6 @@
     "pdfTitle": "{{orderName}} · Production sheet",
     "fileName": "production-sheet",
     "pageLabel": "Page {{formattedPage}}",
-    "unit_one": "item",
-    "unit_other": "items",
-    "unitExact": "items",
     "errors": {
       "orderDetailsUnverified": "Order details need verification in Shopify before creating a production sheet.",
       "designDetailsExpired": "Some design details have expired. A complete production sheet is unavailable.",
@@ -64,19 +61,24 @@
       "placementPreviewUnavailable": "Hold: placement preview unavailable"
     },
     "progress": {
-      "design": "Design {{formattedDesignNumber}} of {{formattedDesignCount}} · {{detail}}",
-      "garmentQuantities": "Preparing product quantities",
       "designQuantities": "Design {{formattedDesignNumber}} of {{formattedDesignCount}} · Preparing product quantities",
       "designArtwork": "Design {{formattedDesignNumber}} of {{formattedDesignCount}} · Loading artwork for {{placementName}}",
       "designGarmentPreview": "Design {{formattedDesignNumber}} of {{formattedDesignCount}} · Preparing product preview · {{viewName}}",
-      "artwork": "Loading artwork for {{placementName}}",
-      "garmentPreview": "Preparing product preview · {{viewName}}",
       "page": "Design {{formattedDesignNumber}} of {{formattedDesignCount}} · Preparing page {{formattedPage}}",
       "readingOrder": "Reading the latest order details",
       "checkingOrder": "Checking the latest order before download",
       "preparingPdf": "Preparing the PDF download"
     },
     "pdf": {
+      "variant": "Variant",
+      "quantity": "Quantity",
+      "total": "Total",
+      "methodLabel": "Method:",
+      "decorationSizeLabel": "Decoration size:",
+      "artworkSizeLabel": "Artwork size:",
+      "orderNote": "Order note",
+      "orderNoteFull": "Read the full note in Shopify.",
+      "orderNoteUnread": "Order note not loaded. Check Shopify.",
       "continuedSection": "{{section}} (continued)",
       "customizedItem": "Customized item",
       "variantUnavailable": "Variant name unavailable",

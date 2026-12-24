@@ -14,14 +14,7 @@ export default function TakeOffCustomizationDialog({ onClose, onConfirm }: { onC
         </s-button>
       }
     >
-      <s-stack gap="base">
-        <s-paragraph>
-          {t('editor:placementWorkflowPreview.takeOff.effect')}{' '}
-          {t('editor:placementWorkflowPreview.unavailableMeanwhile')}
-        </s-paragraph>
-        <s-paragraph>{t('editor:placementWorkflowPreview.takeOff.setupKept')}</s-paragraph>
-        <s-paragraph>{t('editor:placementWorkflowPreview.takeOff.carts')}</s-paragraph>
-      </s-stack>
+      <s-paragraph>{t('editor:placementWorkflowPreview.takeOff.effect')}</s-paragraph>
     </Dialog>
   );
 }

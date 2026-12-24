@@ -87,15 +87,15 @@
     "product": "Product",
     "configuration": "Configuration",
     "methods": "Methods",
-    "printLocations": "Print locations",
+    "printLocations": "Placements",
     "variants": "Variants"
   },
   "summary": {
     "methods": "methods",
-    "printLocations": "print locations",
+    "printLocations": "placements",
     "noneConfigured": "None configured",
     "viewAllMethods": "View all methods",
-    "viewAllPrintLocations": "View all print locations"
+    "viewAllPrintLocations": "View all placements"
   },
   "errors": {
     "loadHeading": "Products could not be loaded",
@@ -125,7 +125,7 @@
     "effect": "Its views, placements, prices and uploaded photos are removed. You can’t undo this. The product stays in Shopify.",
     "effectMany": "Their views, placements, prices and uploaded photos are removed. You can’t undo this. The products stay in Shopify.",
     "orders": "Orders you’ve already received keep their design, production sheet and downloads.",
-    "carts": "Customized items already in carts can still be ordered for up to two days.",
+    "carts": "Customized items in carts can’t be ordered anymore.",
     "progress": "Removing the setup.",
     "progressMany": "Removing setup {{current}} of {{total}}: {{productName}}.",
     "takingOff": "Taking customization off. This can take a minute or two.",

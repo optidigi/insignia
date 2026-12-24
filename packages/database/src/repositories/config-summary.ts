@@ -1,5 +1,6 @@
 import { sql } from 'kysely';
 import type { DatabaseExecutor } from '../client/database.js';
+import { publicationOpen } from './current-publication.js';
 
 export type ConfigSummaryRecord = {
   productId: string;
@@ -12,12 +13,12 @@ export type ConfigSummaryRecord = {
   publishedPresentation: unknown;
 };
 
-/** The one definition of "published": the effective activation is current for the installation and its observed
- * projection matches. A product whose customization was taken off (`optional`) is not published. */
-const publishedProjection = sql`(p.operation_id IS NOT NULL AND p.status='activated' AND p.installation_generation=s.current_generation
+/** The effective activation is current for the installation and its observed projection matches. */
+const liveProjection = sql`(p.operation_id IS NOT NULL AND p.status='activated' AND p.installation_generation=s.current_generation
        AND p.revision_id=c.effective_revision_id AND publication_is_live(c.shop_id,c.config_id,p.operation_sequence,c.publication_sequence)
-       AND p.observed_projection=p.expected_projection AND p.observed_projection_digest=p.expected_projection_digest
-       AND p.expected_projection->>'mode' IS DISTINCT FROM 'optional')`;
+       AND p.observed_projection=p.expected_projection AND p.observed_projection_digest=p.expected_projection_digest)`;
+/** The one definition of "published". A product whose customization was taken off (`optional`) is not published. */
+const publishedProjection = sql`(${liveProjection} AND p.expected_projection->>'mode' IS DISTINCT FROM 'optional')`;
 /** Wider than "published": this installation's effective publication still requires customization, so its fields are on
  * the Shopify product. After support closed a later publish, buyers can't order while this still holds. A setup is
  * removable only when it doesn't. */
@@ -53,6 +54,27 @@ export async function customizationOff(
       AND EXISTS (SELECT 1 FROM publication_operations before WHERE before.shop_id=c.shop_id
         AND before.config_id=c.config_id AND before.installation_generation=s.current_generation)`.execute(db);
   return result.rows;
+}
+/** Those of these products whose customization is certainly off: the live publication is `optional`, and nothing of a
+ * publish or take-off runs or is on hold. Read again at the end, for a publish that finished in between. */
+export async function certainlyOff(
+  db: DatabaseExecutor,
+  shopId: string,
+  productIds: readonly string[],
+): Promise<string[]> {
+  const read = async (ids: readonly string[]) =>
+    ids.length
+      ? (
+          await sql<{ productId: string; configId: string }>`
+            SELECT c.external_product_id AS "productId", c.config_id AS "configId" ${configsWithPublication}
+            WHERE c.shop_id=${shopId} AND c.external_product_id=ANY(${[...ids]}::text[])
+              AND ${liveProjection} AND p.expected_projection->>'mode'='optional'`.execute(db)
+        ).rows
+      : [];
+  const idle: string[] = [];
+  for (const { productId, configId } of await read(productIds))
+    if (!(await publicationOpen(db, shopId, configId))) idle.push(productId);
+  return (await read(idle)).map(({ productId }) => productId);
 }
 /** Database-only: whether any product of the tenant is published. No provider call, no catalog read. A product
  * marked as deleted in Shopify (#945) does not count. */

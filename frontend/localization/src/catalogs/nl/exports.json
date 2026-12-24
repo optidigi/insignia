@@ -23,9 +23,6 @@
     "pdfTitle": "{{orderName}} · Productieblad",
     "fileName": "productieblad",
     "pageLabel": "Pagina {{formattedPage}}",
-    "unit_one": "artikel",
-    "unit_other": "artikelen",
-    "unitExact": "artikelen",
     "errors": {
       "orderDetailsUnverified": "Controleer de bestelgegevens in Shopify voordat je een productieblad maakt.",
       "designDetailsExpired": "Sommige ontwerpgegevens zijn verlopen. Een volledig productieblad is niet beschikbaar.",
@@ -64,19 +61,24 @@
       "placementPreviewUnavailable": "Niet beginnen: voorbeeld van decoratieplek niet beschikbaar"
     },
     "progress": {
-      "design": "Ontwerp {{formattedDesignNumber}} van {{formattedDesignCount}} · {{detail}}",
-      "garmentQuantities": "Productaantallen voorbereiden",
       "designQuantities": "Ontwerp {{formattedDesignNumber}} van {{formattedDesignCount}} · Productaantallen voorbereiden",
       "designArtwork": "Ontwerp {{formattedDesignNumber}} van {{formattedDesignCount}} · Ontwerp voor {{placementName}} laden",
       "designGarmentPreview": "Ontwerp {{formattedDesignNumber}} van {{formattedDesignCount}} · Productvoorbeeld voorbereiden · {{viewName}}",
-      "artwork": "Ontwerp voor {{placementName}} laden",
-      "garmentPreview": "Productvoorbeeld voorbereiden · {{viewName}}",
       "page": "Ontwerp {{formattedDesignNumber}} van {{formattedDesignCount}} · Pagina {{formattedPage}} voorbereiden",
       "readingOrder": "Nieuwste bestelgegevens ophalen",
       "checkingOrder": "Nieuwste bestelgegevens controleren voordat je ze downloadt",
       "preparingPdf": "PDF-download voorbereiden"
     },
     "pdf": {
+      "variant": "Variant",
+      "quantity": "Aantal",
+      "total": "Totaal",
+      "methodLabel": "Decoratiemethode:",
+      "decorationSizeLabel": "Decoratieformaat:",
+      "artworkSizeLabel": "Formaat van ontwerp:",
+      "orderNote": "Bestelnotitie",
+      "orderNoteFull": "Lees de volledige notitie in Shopify.",
+      "orderNoteUnread": "Bestelnotitie niet geladen. Kijk in Shopify.",
       "continuedSection": "{{section}} / vervolg",
       "customizedItem": "Gepersonaliseerd artikel",
       "variantUnavailable": "Variantnaam niet beschikbaar",

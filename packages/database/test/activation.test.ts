@@ -1437,6 +1437,43 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
     expect(await shoppersCanCustomize(f)).toBe(false);
   });
 
+  it('#1387: customization is certainly off only after a take-off has finished, and stays so when a publish is undone', async () => {
+    const f = await fixture('required', 'ACTIVE');
+    const off = () => core.configs.certainlyOff(f.identity.shopId, ['42', '43']);
+    expect(await off(), 'nothing is live yet').toEqual([]);
+    await f.prepareHold();
+    await f.publish();
+    await f.restart().advance(f.identity);
+    await f.restart().advance(f.identity);
+    expect(await off(), 'live').toEqual([]);
+    const hold = async (mode: 'required' | 'optional') => {
+      const identity = { ...f.identity, operationId: randomUUID() };
+      const revisionId = randomUUID();
+      await f.createRevision(revisionId, mode);
+      await f.restart().publications.prepare({ ...identity, revisionId, mode });
+      const prepared = await off();
+      expect((await f.restart().advance(identity)).kind).toBe('WAITING_HOLD');
+      expect((await f.restart().advance(identity)).kind).toBe('HELD');
+      return { identity, seen: [prepared, await off()] };
+    };
+    const undo = () => f.abandonment().runPass({ shopIds: [f.identity.shopId] });
+    expect((await hold('optional')).seen, 'a take-off that runs').toEqual([[], []]);
+    expect(await undo()).toMatchObject({ restored: 1, finalized: 1 });
+    expect(await off(), 'a take-off that was undone').toEqual([]);
+
+    const { identity } = await hold('optional');
+    await f.publish(identity);
+    expect((await f.restart().advance(identity)).kind).toBe('ACTIVATED_RESTORATION_PENDING');
+    expect(await off(), 'final, and still on hold').toEqual([]);
+    expect((await f.restart().advance(identity)).kind).toBe('ACTIVE');
+    expect(await off()).toEqual(['42']);
+    expect(await core.configs.certainlyOff(randomUUID(), ['42']), 'another shop').toEqual([]);
+
+    expect((await hold('required')).seen, 'published again').toEqual([[], []]);
+    expect(await undo()).toMatchObject({ restored: 1, finalized: 1 });
+    expect(await off(), 'that publish was undone').toEqual(['42']);
+  });
+
   it('#466 B: while claimed, publication and activation return ABANDONED, key drift writes nothing, rows are frozen', async () => {
     const f = await fixture('required', 'ACTIVE');
     await f.prepareHold();

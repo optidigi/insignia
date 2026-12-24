@@ -135,7 +135,7 @@
     "effect": "Se eliminan sus vistas, zonas de diseño, precios y fotos subidas. No se puede deshacer. El producto sigue en Shopify.",
     "effectMany": "Se eliminan sus vistas, zonas de diseño, precios y fotos subidas. No se puede deshacer. Los productos siguen en Shopify.",
     "orders": "Los pedidos que ya has recibido conservan su diseño, su hoja de producción y sus descargas.",
-    "carts": "Los artículos personalizados que ya están en un carrito se pueden pedir durante dos días como máximo.",
+    "carts": "Los artículos personalizados que estén en los carritos ya no se podrán pedir.",
     "progress": "Eliminando la configuración.",
     "progressMany": "Eliminando la configuración {{current}} de {{total}}: {{productName}}.",
     "takingOff": "Desactivando la personalización. Puede tardar uno o dos minutos.",

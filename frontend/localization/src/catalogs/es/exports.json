@@ -23,9 +23,6 @@
     "pdfTitle": "{{orderName}} · Hoja de producción",
     "fileName": "hoja-de-produccion",
     "pageLabel": "Página {{formattedPage}}",
-    "unit_one": "artículo",
-    "unit_other": "artículos",
-    "unitExact": "artículos",
     "errors": {
       "orderDetailsUnverified": "Debes verificar los datos del pedido en Shopify antes de crear una hoja de producción.",
       "designDetailsExpired": "Algunos detalles del diseño han caducado. No se puede generar una hoja de producción completa.",
@@ -64,19 +61,24 @@
       "placementPreviewUnavailable": "En espera: la vista previa de la zona no está disponible"
     },
     "progress": {
-      "design": "Diseño {{formattedDesignNumber}} de {{formattedDesignCount}} · {{detail}}",
-      "garmentQuantities": "Preparando las cantidades del producto",
       "designQuantities": "Diseño {{formattedDesignNumber}} de {{formattedDesignCount}} · Preparando las cantidades del producto",
       "designArtwork": "Diseño {{formattedDesignNumber}} de {{formattedDesignCount}} · Cargando el diseño de {{placementName}}",
       "designGarmentPreview": "Diseño {{formattedDesignNumber}} de {{formattedDesignCount}} · Preparando la vista previa del producto · {{viewName}}",
-      "artwork": "Cargando el diseño de {{placementName}}",
-      "garmentPreview": "Preparando la vista previa del producto · {{viewName}}",
       "page": "Diseño {{formattedDesignNumber}} de {{formattedDesignCount}} · Preparando la página {{formattedPage}}",
       "readingOrder": "Leyendo los últimos datos del pedido",
       "checkingOrder": "Comprobando los últimos datos del pedido antes de la descarga",
       "preparingPdf": "Preparando la descarga del PDF"
     },
     "pdf": {
+      "variant": "Variante",
+      "quantity": "Cantidad",
+      "total": "Total",
+      "methodLabel": "Técnica:",
+      "decorationSizeLabel": "Tamaño del diseño:",
+      "artworkSizeLabel": "Medidas del diseño:",
+      "orderNote": "Nota del pedido",
+      "orderNoteFull": "Lee la nota completa en Shopify.",
+      "orderNoteUnread": "No se cargó la nota del pedido. Consulta Shopify.",
       "continuedSection": "{{section}} / continuación",
       "customizedItem": "Artículo personalizado",
       "variantUnavailable": "Nombre de la variante no disponible",
@@ -90,8 +92,7 @@
       "garmentPlacementUnavailable": "La vista previa de la zona del producto no está disponible.",
       "artworkSize": "{{size}} cm",
       "noSize": "Sin medir. Comprueba el tamaño."
-    },
-    "unit_many": "artículos"
+    }
   },
   "batch": {
     "action": "Hojas de producción",
