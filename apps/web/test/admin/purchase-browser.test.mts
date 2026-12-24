@@ -267,6 +267,20 @@ test('merchant attaches verified upload, an order locked before stays locked, an
   assert.deepEqual(attachment, { expectedVersion: 0, groupIndex: 0, placementId: 'front', assetId: asset });
   const replace = page.getByRole('button', { name: 'Replace artwork', exact: true });
   await replace.waitFor();
+  // Everything of the design was refunded: nothing is made, so there is nothing to replace. The file stays.
+  const design = required(current.groups[0]);
+  const refunded = {
+    ...design,
+    variants: design.variants.map((item) => ({ ...item, refundedQuantity: item.quantity })),
+  };
+  const before = current;
+  current = { ...current, groups: [refunded, ...current.groups.slice(1)] };
+  await refreshPurchase(page);
+  await replace.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Download file', exact: true }).first().waitFor();
+  current = before;
+  await refreshPurchase(page);
+  await replace.waitFor();
   // Merchants could lock artwork before; those orders stay locked.
   current = { ...current, artworkVersion: 2, artworkState: 'ARTWORK_LOCKED' };
   await refreshPurchase(page);
@@ -922,6 +936,13 @@ test('an unpaid order’s notice leaves the production sheet’s facts in view',
   await page.route(`**/api/purchases/v1/${id}{,?note=1}`, (route) => route.fulfill({ json: current }));
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`${base}/admin/orders/${id}`);
+  // The same badge at the top and at the payment: Shopify's.
+  const paid = page.locator('s-badge').filter({ hasText: /^Pending$/ });
+  await paid.nth(1).waitFor();
+  assert.deepEqual(
+    await paid.evaluateAll((badges) => badges.map((badge) => (badge as HTMLElementTagNameMap['s-badge']).tone)),
+    ['caution', 'caution'],
+  );
   await exportActions(page)
     .filter({ hasText: 'Production sheet' })
     .evaluate((button: HTMLElementTagNameMap['s-button']) =>
@@ -1325,7 +1346,7 @@ test('a finished production sheet stays until the window closes, past the end of
   await pdf.waitFor();
   // The real deletion date of a logo still clears the sheet.
   await advance(8 * 86400000);
-  await page.getByText('Artwork access expired. Retry to prepare a fresh sheet.', { exact: true }).waitFor();
+  await page.getByText('Artwork access expired. Try again to prepare a fresh sheet.', { exact: true }).waitFor();
   assert.equal(await held(), 0);
 });
 
@@ -1345,7 +1366,7 @@ test('a logo that the shopper changed meanwhile gets on no sheet and in no ZIP',
   storage.changed = '1:front';
   await open('Production sheet');
   await page
-    .getByText('The order changed. Retry to prepare the latest sheet.', { exact: true })
+    .getByText('The order changed. Try again to prepare the latest sheet.', { exact: true })
     .filter({ visible: true })
     .waitFor();
   storage.changed = undefined;
@@ -2014,7 +2035,7 @@ test('open windows keep what they show until they close; a deletion and lost acc
       await refreshPurchase(page);
       await content.waitFor({ state: 'hidden' });
       if (name === 'production sheet')
-        await page.getByText('The order changed. Retry to prepare the latest sheet.', { exact: true }).waitFor();
+        await page.getByText('The order changed. Try again to prepare the latest sheet.', { exact: true }).waitFor();
       if (name === 'artwork ZIP')
         await page
           .getByText('An order changed. Prepare the latest files before downloading.', { exact: true })

@@ -27,7 +27,6 @@ import { artworkDownloadPath, artworkPlace } from '../shared/artwork-file-name.t
 import { artworkStatus, needsReview } from '../shared/artwork-status';
 import { ordersReturnPath } from '../shared/orders-return-path';
 import { startOriginalArtworkDownload } from '../shared/original-artwork-download';
-import { paymentStatusLabel } from '../shared/payment-status-label.ts';
 import { productionSheetIdentity } from '../shared/production-sheet';
 import { artworkDeletionWarning, formatOrderEditedDate, formatShopDateTime } from '../shared/purchase-presentation.ts';
 import { nothingToMake, quantitiesOutdated } from '../shared/purchase-remaining.ts';
@@ -258,6 +257,7 @@ function Placement({
   const canAttach =
     purchase.canUploadArtwork === true &&
     purchase.lines.length > 0 &&
+    !nothingToMake(group.variants) &&
     purchase.artworkState !== 'ARTWORK_LOCKED' &&
     !purchase.artworkEvents.some((event) => event.kind === 'LOCK') &&
     Date.parse(group.payloadExpiresAt) > Date.now();
@@ -983,7 +983,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
           <div slot="aside" class="purchase-detail-support">
             <s-section heading={t('orders:purchaseArtwork.payment.heading')}>
               <s-badge slot="graphic" icon="receipt" size="large" />
-              <s-badge slot="supplemental">{paymentStatusLabel(purchase.financialStatus, t)}</s-badge>
+              <PaymentStatusBadge status={purchase.financialStatus} slot="supplemental" />
               <s-box padding="base">
                 <div class="admin-record-id">
                   <s-stack gap="base">

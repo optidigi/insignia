@@ -924,7 +924,7 @@ export default function PlacementCanvas({
             <div class="placement-measure-prompt-text">
               {/* The row keeps the height of its longest text, so the photo stays still between the points. */}
               {(['chooseKnownPoints', 'chooseEnd', 'enterKnownLength'] as const).map((text) => (
-                <span key={text} data-text={translateUi(`editor:canvas.${text}`)} aria-hidden="true" />
+                <div key={text} data-text={translateUi(`editor:canvas.${text}`)} aria-hidden="true" />
               ))}
               <span id={measuringId} role="status" aria-live="polite">
                 {translateUi(
@@ -1151,7 +1151,6 @@ export default function PlacementCanvas({
                   onPointerUp={handleMeasurePointerUp}
                   onPointerCancel={() => {
                     pendingMeasure.current = null;
-                    measureDrag.current = null;
                     setMeasureHover(null);
                   }}
                   style={{

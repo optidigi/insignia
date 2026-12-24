@@ -12,6 +12,7 @@ import {
   placementRectSchema,
 } from '@insignia/contracts';
 import { canonicalPriceText, type PriceCheck } from '../methods/method-workflow-prices.mts';
+import { uniqueCopyName } from '../shared/copy-name.mts';
 import { canonicalDecimalText, parseDecimalNumber } from '../shared/decimal-input.mts';
 
 export {
@@ -145,11 +146,8 @@ function duplicatePlacement(view: EditorView, sourceId: string, id: string): Edi
   const source = view.placements[index];
   if (!source || !id || view.placements.some((area) => area.id === id))
     throw new Error('Choose a placement and a new ID.');
-  const base = `${source.name.slice(0, 65)} (copy)`;
-  const names = new Set(view.placements.map((area) => area.name.trim().toLowerCase()));
-  let name = base;
-  let number = 2;
-  while (names.has(name.toLowerCase())) name = `${base} ${number++}`;
+  const names = view.placements.map((area) => area.name);
+  const name = uniqueCopyName(source.name, names, 80, true, 'Placement');
   const copy: EditorPlacement = {
     ...source,
     id,
@@ -213,33 +211,6 @@ function requireNewId(id: string, usedIds: Set<string>, label: string): void {
   if (!nonblank(id)) throw new Error(`Enter a ${label} ID.`);
   if (usedIds.has(id)) throw new Error(`Choose a unique ${label} ID.`);
   usedIds.add(id);
-}
-
-function boundedCopyName(name: string, suffix: string, maxLength: number): string {
-  const stem = (name.trim() || 'Placement').slice(0, Math.max(1, maxLength - suffix.length)).trimEnd();
-  return `${stem}${suffix}`.slice(0, maxLength);
-}
-
-function uniqueCopyName(
-  sourceName: string,
-  existingNames: readonly string[],
-  maxLength: number,
-  alwaysCopy: boolean,
-  fallback: string,
-): string {
-  const existing = new Set(existingNames.map((name) => name.trim().toLowerCase()));
-  const trimmed = sourceName.trim() || fallback;
-  const plain = trimmed.slice(0, maxLength).trimEnd();
-  if (!alwaysCopy && !existing.has(plain.toLowerCase())) return plain;
-
-  let suffix = ' (copy)';
-  let candidate = boundedCopyName(trimmed, suffix, maxLength);
-  let counter = 2;
-  while (existing.has(candidate.toLowerCase())) {
-    suffix = ` (copy ${counter++})`;
-    candidate = boundedCopyName(trimmed, suffix, maxLength);
-  }
-  return candidate;
 }
 
 function copyPlacementRecord(

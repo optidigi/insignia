@@ -1731,7 +1731,7 @@
   display: grid;
   align-items: center;
 }
-.placement-workflow .placement-measure-prompt-text > span {
+.placement-workflow .placement-measure-prompt-text > * {
   grid-area: 1 / 1;
 }
 .placement-workflow .placement-measure-prompt-text > [data-text]::after {

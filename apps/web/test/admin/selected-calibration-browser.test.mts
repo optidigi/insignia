@@ -375,8 +375,7 @@ test('beside a small canvas the measuring form follows below it, and the measure
     await f.page.locator('.placement-canvas-ruler').getByRole('button').click();
     await f.page.locator('.placement-canvas-measure-prompt').waitFor();
     const before = required(await canvas.boundingBox());
-    for (const x of [0.35, 0.65])
-      await f.page.mouse.click(before.x + before.width * x, before.y + before.height * 0.5);
+    for (const x of [0.35, 0.65]) await f.page.mouse.click(before.x + before.width * x, before.y + before.height * 0.5);
     const form = f.page.locator('.placement-measure-controls');
     await form.waitFor();
     const [stage, controls] = [required(await canvas.boundingBox()), required(await form.boundingBox())];
