@@ -57,6 +57,7 @@
     "warnings": {
       "orderCancelled": "Hold: order canceled",
       "orderEdited": "Order edited {{date}}",
+      "amountRefunded": "Refunded {{amount}}",
       "paymentReview": "Hold: check payment and refund records in Shopify",
       "testOrder": "Test order: this sheet is for testing",
       "testStatusUnknown": "Hold: test status unknown",

@@ -58,6 +58,7 @@
     "warnings": {
       "orderCancelled": "Ne pas produire : commande annulée",
       "orderEdited": "Commande modifiée le {{date}}",
+      "amountRefunded": "Montant remboursé : {{amount}}",
       "paymentReview": "Ne pas produire : vérifiez les paiements et remboursements dans Shopify",
       "testOrder": "Commande de test : cette fiche sert uniquement aux tests",
       "testStatusUnknown": "Ne pas produire : statut du test inconnu",

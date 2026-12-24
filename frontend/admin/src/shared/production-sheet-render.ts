@@ -11,6 +11,7 @@ import { authenticatedJson } from './admin-request.js';
 import {
   assertProductionSheetAvailable,
   type ExportMessage,
+  holdForPlacements,
   ProductionSheetError,
   type ProductionWarning,
   productionArtworkAvailable,
@@ -92,7 +93,7 @@ export async function renderProductionSheet(
     });
   }
   const generatedAt = new Date().toISOString();
-  const warnings = productionOrderWarnings(purchase, false, localization.formatLocale);
+  let warnings = productionOrderWarnings(purchase, false, localization.formatLocale);
   const geometries = new Map<number, GeometryV1>();
   for (const group of purchase.groups) {
     try {
@@ -115,13 +116,7 @@ export async function renderProductionSheet(
         );
       geometries.set(group.index, geometry);
     } catch {
-      if (!warnings.some((warning) => warning.code === 'placementPreviewUnavailable'))
-        warnings.push({
-          code: 'placementPreviewUnavailable',
-          tone: 'caution',
-          message: adminMessage('exports:productionSheet.warnings.placementPreviewUnavailable'),
-          archiveMessage: adminMessage('exports:artworkArchive.warnings.placementPreviewUnavailable'),
-        });
+      warnings = holdForPlacements(warnings);
     }
   }
   const hold = warnings.some((warning) => warning.tone === 'caution');

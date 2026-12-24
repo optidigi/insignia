@@ -57,6 +57,7 @@
     "warnings": {
       "orderCancelled": "Niet beginnen: bestelling geannuleerd",
       "orderEdited": "Bestelling bewerkt op {{date}}",
+      "amountRefunded": "{{amount}} terugbetaald",
       "paymentReview": "Niet beginnen: controleer de betaal- en terugbetalingsgegevens in Shopify",
       "testOrder": "Testbestelling: dit productieblad is alleen voor testdoeleinden",
       "testStatusUnknown": "Niet beginnen: teststatus onbekend",

@@ -1030,27 +1030,29 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                                 )}
                               </s-text>
                             </s-grid>
-                            <AdminDisclosure label={t('orders:purchaseArtwork.payment.refundDetails')}>
-                              <s-stack gap="small">
-                                {refund.lines.map((line) => (
-                                  <s-text key={line.lineId}>
-                                    {t('orders:purchaseArtwork.payment.refundLine', {
-                                      itemName:
-                                        purchase.lines.find((item) => item.orderLineId === line.lineId)?.title ??
-                                        t('orders:purchaseArtwork.payment.purchasedItem'),
-                                      formattedQuantity: formatExactCount(BigInt(line.quantity), formatLocale)
-                                        .formatted,
-                                      amount: localizedPurchaseMoney(
-                                        line.amountMinor,
-                                        purchase.exponent,
-                                        refund.currency,
-                                        formatLocale,
-                                      ),
-                                    })}
-                                  </s-text>
-                                ))}
-                              </s-stack>
-                            </AdminDisclosure>
+                            {refund.lines.length > 0 && (
+                              <AdminDisclosure label={t('orders:purchaseArtwork.payment.refundDetails')}>
+                                <s-stack gap="small">
+                                  {refund.lines.map((line) => (
+                                    <s-text key={line.lineId}>
+                                      {t('orders:purchaseArtwork.payment.refundLine', {
+                                        itemName:
+                                          purchase.lines.find((item) => item.orderLineId === line.lineId)?.title ??
+                                          t('orders:purchaseArtwork.payment.purchasedItem'),
+                                        formattedQuantity: formatExactCount(BigInt(line.quantity), formatLocale)
+                                          .formatted,
+                                        amount: localizedPurchaseMoney(
+                                          line.amountMinor,
+                                          purchase.exponent,
+                                          refund.currency,
+                                          formatLocale,
+                                        ),
+                                      })}
+                                    </s-text>
+                                  ))}
+                                </s-stack>
+                              </AdminDisclosure>
+                            )}
                           </s-stack>
                         ))}
                       </>

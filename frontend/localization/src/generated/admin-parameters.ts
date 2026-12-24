@@ -1499,6 +1499,7 @@ export const adminParameterContracts = {
   'exports:productionSheet.tryAgain': {},
   'exports:productionSheet.unit': { count: 'number' },
   'exports:productionSheet.unitExact': {},
+  'exports:productionSheet.warnings.amountRefunded': { amount: 'string' },
   'exports:productionSheet.warnings.artworkNeeded': {},
   'exports:productionSheet.warnings.orderCancelled': {},
   'exports:productionSheet.warnings.orderDetailsUnverified': {},
