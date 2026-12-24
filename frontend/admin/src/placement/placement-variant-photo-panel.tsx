@@ -1,20 +1,25 @@
 import type { AdminTranslator } from '@insignia/ui-localization/admin';
 /** Shared selected image assignment controls, embedded in the existing view settings. */
-import { useEffect, useId, useState } from 'preact/hooks';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
+import {
+  type LinkedPhotos,
+  linkedGroupPhotos,
+  regroupWithLinkedPhotos,
+  variantPhotoCards,
+} from './placement-linked-photos.mts';
 import type { PhotoLoads } from './placement-photo-load.mts';
 import {
+  confirmVariantPhotoAlignments,
   filterVariantPhotoGroups,
   getRegroupedVariantPhotoGroupKey,
   getVariantPhotoGroupingImpact,
   getVariantPhotoGroups,
-  resolveVariantPhotoView,
-  setVariantPhotoGrouping,
   setVariantPhotoImage,
   VariantPhotoError,
   type VariantPhotoErrorReason,
 } from './placement-variant-photos.mts';
-import type { PlacementProduct } from './placement-workflow-model.mts';
+import type { PlacementProduct, PlacementRect } from './placement-workflow-model.mts';
 
 const sharedPreviewValue = '__shared-image__';
 /** Polaris reports an empty option value as the option's label, so "no option" needs a value of its own (#1107). */
@@ -25,13 +30,13 @@ function groupingImpactMessage(
   t: AdminTranslator,
   locale: string,
 ): string | null {
-  const { missingImageAssignments, alignmentReviewAssignments } = impact;
-  if (!missingImageAssignments && !alignmentReviewAssignments) return null;
-  if (missingImageAssignments && alignmentReviewAssignments) {
+  const { sharedImageAssignments, alignmentReviewAssignments } = impact;
+  if (!sharedImageAssignments && !alignmentReviewAssignments) return null;
+  if (sharedImageAssignments && alignmentReviewAssignments) {
     return [
-      t('editor:variantPanel.regroupMissing', {
-        count: missingImageAssignments,
-        formattedCount: new Intl.NumberFormat(locale).format(missingImageAssignments),
+      t('editor:variantPanel.regroupShared', {
+        count: sharedImageAssignments,
+        formattedCount: new Intl.NumberFormat(locale).format(sharedImageAssignments),
       }),
       t('editor:variantPanel.regroupReview', {
         count: alignmentReviewAssignments,
@@ -39,16 +44,31 @@ function groupingImpactMessage(
       }),
     ].join(' ');
   }
-  if (missingImageAssignments)
-    return t('editor:variantPanel.regroupMissing', {
-      count: missingImageAssignments,
-      formattedCount: new Intl.NumberFormat(locale).format(missingImageAssignments),
+  if (sharedImageAssignments)
+    return t('editor:variantPanel.regroupShared', {
+      count: sharedImageAssignments,
+      formattedCount: new Intl.NumberFormat(locale).format(sharedImageAssignments),
     });
   return t('editor:variantPanel.regroupReview', {
     count: alignmentReviewAssignments,
     formattedCount: new Intl.NumberFormat(locale).format(alignmentReviewAssignments),
   });
 }
+
+/** Shopify's copy of 400 pixels wide: a product can have hundreds of photos. An upload has no copies. */
+function smallCopy(address: string): string {
+  const url = URL.parse(address);
+  if (url?.hostname !== 'cdn.shopify.com') return address;
+  url.searchParams.set('width', '400');
+  return url.href;
+}
+
+const areaStyle = ({ centerX, centerY, width, height }: PlacementRect) => ({
+  left: `${(centerX - width / 2) * 100}%`,
+  top: `${(centerY - height / 2) * 100}%`,
+  width: `${width * 100}%`,
+  height: `${height * 100}%`,
+});
 
 type VariantPhotoSelectorProps = {
   product: PlacementProduct;
@@ -97,6 +117,7 @@ export function VariantPhotoSelector({ product, value, onChange, disabled }: Var
 type VariantPhotoPanelProps = {
   product: PlacementProduct;
   viewId: string;
+  linkedPhotos?: LinkedPhotos | undefined;
   activeGroupKey: string | null;
   onSelectGroup(key: string | null): void;
   onChange(product: PlacementProduct): void;
@@ -110,6 +131,7 @@ type VariantPhotoPanelProps = {
 export default function PlacementVariantPhotoPanel({
   product,
   viewId,
+  linkedPhotos = new Map(),
   activeGroupKey,
   onSelectGroup,
   onChange,
@@ -127,6 +149,7 @@ export default function PlacementVariantPhotoPanel({
   const [draftOptions, setDraftOptions] = useState<string[]>([]);
   const [error, setError] = useState<VariantPhotoErrorReason | 'grouping-failed' | 'shared-failed' | null>(null);
   const headingId = useId();
+  const section = useRef<HTMLElement>(null);
   const setup = product.variantPhotos;
   const groups = getVariantPhotoGroups(product);
   const groupSignature = groups.map((group) => group.key).join('|');
@@ -141,16 +164,28 @@ export default function PlacementVariantPhotoPanel({
 
   const view = product.views.find((item) => item.id === viewId);
   const selected = selectedKeys.filter((key) => groups.some((group) => group.key === key));
-  const missingGroups = groups.filter(
-    (group) => resolveVariantPhotoView(product, viewId, group.key).status === 'missing',
+  const cards = variantPhotoCards(product, viewId);
+  const missing = cards.filter(({ resolved }) => resolved.status === 'missing');
+  const review = cards.filter(({ resolved }) => resolved.needsAlignmentReview);
+  const found = new Set(filterVariantPhotoGroups(product, query, formatLocale).map(({ key }) => key));
+  const shown = (statusFilter === 'all' ? cards : statusFilter === 'missing' ? missing : review).filter(({ group }) =>
+    found.has(group.key),
   );
-  const reviewGroups = groups.filter(
-    (group) => resolveVariantPhotoView(product, viewId, group.key).needsAlignmentReview,
+  // Photos of another shape come first: there the area is the most likely to sit wrong.
+  const visibleCards = [...shown.filter(({ otherShape }) => otherShape), ...shown.filter((card) => !card.otherShape)];
+  const visibleGroups = visibleCards.map(({ group }) => group);
+  // Only a photo that is there to look at can be confirmed.
+  const toConfirm = visibleCards.filter(
+    ({ group, resolved, imageUrl, otherShape }) =>
+      resolved.needsAlignmentReview &&
+      resolved.status === 'ready' &&
+      resolved.alignmentValid &&
+      imageLoads[imageUrl]?.status === 'ready' &&
+      (selected.length ? selected.includes(group.key) : !otherShape),
   );
-  const visibleGroups = filterVariantPhotoGroups(product, query, formatLocale).filter(
-    (group) =>
-      statusFilter === 'all' ||
-      (statusFilter === 'missing' ? missingGroups : reviewGroups).some((item) => item.key === group.key),
+  const linked = linkedGroupPhotos(product, linkedPhotos).photos;
+  const fromShopify = setup.assignments.some(
+    ({ viewId: id, groupKey, imageId }) => id === viewId && !!imageId && linked.get(groupKey) === imageId,
   );
   const selectedVisibleCount = visibleGroups.filter((group) => selected.includes(group.key)).length;
   const allVisibleSelected = visibleGroups.length > 0 && selectedVisibleCount === visibleGroups.length;
@@ -158,13 +193,15 @@ export default function PlacementVariantPhotoPanel({
     const option = setup.options.find((item) => item.id === id);
     return option ? [option.name] : [];
   });
+  const groupingList = new Intl.ListFormat(formatLocale, { type: 'conjunction' }).format(groupingNames);
   const firstOption = draftOptions[0] ?? '';
   const savedGroupingOptions = [...setup.groupingOptionIds];
   const otherOptions = setup.options.filter((option) => option.id !== firstOption);
+  const regrouped = () => regroupWithLinkedPhotos(product, draftOptions.filter(Boolean), linkedPhotos);
   const groupingImpact =
     editingGrouping && !draftOptions.includes('')
-      ? getVariantPhotoGroupingImpact(product, draftOptions.filter(Boolean))
-      : { missingImageAssignments: 0, alignmentReviewAssignments: 0 };
+      ? getVariantPhotoGroupingImpact(product, regrouped())
+      : { sharedImageAssignments: 0, alignmentReviewAssignments: 0 };
   const groupingImpactCopy = groupingImpactMessage(groupingImpact, translateUi, formatLocale);
 
   function toggleGroup(key: string, checked: boolean) {
@@ -177,7 +214,7 @@ export default function PlacementVariantPhotoPanel({
   }
   function applyGrouping() {
     try {
-      const nextProduct = setVariantPhotoGrouping(product, draftOptions.filter(Boolean));
+      const nextProduct = regrouped();
       const nextGroups = getVariantPhotoGroups(nextProduct);
       onChange(nextProduct);
       setEditingGrouping(false);
@@ -198,8 +235,21 @@ export default function PlacementVariantPhotoPanel({
     }
   }
 
+  function confirmPhotos() {
+    onChange(
+      confirmVariantPhotoAlignments(
+        product,
+        viewId,
+        toConfirm.map(({ group }) => group.key),
+      ),
+    );
+    // The button goes when nothing is left to confirm.
+    requestAnimationFrame(() => section.current?.focus({ preventScroll: true }));
+  }
+
   return (
     <section
+      ref={section}
       class="variant-photo-panel"
       data-variant-photo-panel
       data-unapplied-choice={editingGrouping || selected.length > 0 ? '' : undefined}
@@ -211,12 +261,10 @@ export default function PlacementVariantPhotoPanel({
           {translateUi('editor:variantPanel.viewImages', { viewName: view?.name ?? '' })}
         </s-heading>
         {!editingGrouping && setup.options.length > 0 && (
-          <s-button
-            variant="tertiary"
-            accessibilityLabel={translateUi('editor:variantPanel.editImageGrouping')}
-            onClick={editGrouping}
-          >
-            {translateUi('editor:variantPanel.editGrouping')}
+          <s-button variant="tertiary" icon="select" onClick={editGrouping}>
+            {groupingNames.length
+              ? translateUi('editor:variantPanel.groupBy', { options: groupingList })
+              : translateUi('editor:variantPanel.group')}
           </s-button>
         )}
       </div>
@@ -296,14 +344,16 @@ export default function PlacementVariantPhotoPanel({
         </div>
       ) : (
         <s-text color="subdued">
-          {groupingNames.length
-            ? translateUi(
-                groupingNames.length > 1
-                  ? 'editor:variantPanel.onePhotoPerCombination'
-                  : 'editor:variantPanel.onePhotoPerOption',
-                { options: new Intl.ListFormat(formatLocale, { type: 'conjunction' }).format(groupingNames) },
-              )
-            : translateUi('editor:variantPanel.sameImageForAll')}
+          {fromShopify
+            ? translateUi('editor:variantPanel.fromShopify')
+            : groupingNames.length
+              ? translateUi(
+                  groupingNames.length > 1
+                    ? 'editor:variantPanel.onePhotoPerCombination'
+                    : 'editor:variantPanel.onePhotoPerOption',
+                  { options: groupingList },
+                )
+              : translateUi('editor:variantPanel.sameImageForAll')}
         </s-text>
       )}
       {error && <s-banner tone="critical">{translateUi(`editor:variantPanel.errors.${error}`)}</s-banner>}
@@ -318,7 +368,7 @@ export default function PlacementVariantPhotoPanel({
               />
               {/* s-select keeps the text its chosen option had when it was chosen, so new counts need a new element. */}
               <s-select
-                key={`${missingGroups.length}/${groups.length}`}
+                key={`${missing.length}/${review.length}/${groups.length}`}
                 label={translateUi('editor:variantPanel.showVariantImages')}
                 labelAccessibilityVisibility="exclusive"
                 value={statusFilter}
@@ -331,12 +381,12 @@ export default function PlacementVariantPhotoPanel({
                 </s-option>
                 <s-option value="missing">
                   {translateUi('editor:variantPanel.missingCount', {
-                    formattedCount: new Intl.NumberFormat(formatLocale).format(missingGroups.length),
+                    formattedCount: new Intl.NumberFormat(formatLocale).format(missing.length),
                   })}
                 </s-option>
                 <s-option value="review">
                   {translateUi('editor:variantPanel.reviewCount', {
-                    formattedCount: new Intl.NumberFormat(formatLocale).format(reviewGroups.length),
+                    formattedCount: new Intl.NumberFormat(formatLocale).format(review.length),
                   })}
                 </s-option>
               </s-select>
@@ -380,27 +430,42 @@ export default function PlacementVariantPhotoPanel({
               </s-button>
             </div>
           )}
-          <div class="variant-photo-panel__list">
-            {visibleGroups.map((group) => {
-              const resolved = resolveVariantPhotoView(product, viewId, group.key);
-              const imageUrl = resolved.status === 'ready' ? resolved.view.imageUrl : '';
+          {review.length > 0 && (
+            <div class="variant-photo-panel__check">
+              <s-text>{translateUi('editor:variantPanel.checkEachPhoto')}</s-text>
+              {toConfirm.length > 0 && (
+                <s-button variant="secondary" onClick={confirmPhotos}>
+                  {translateUi('editor:variantPanel.confirmPhotos', {
+                    count: toConfirm.length,
+                    formattedCount: new Intl.NumberFormat(formatLocale).format(toConfirm.length),
+                  })}
+                </s-button>
+              )}
+            </div>
+          )}
+          <div class="variant-photo-panel__grid">
+            {visibleCards.map(({ group, resolved, imageUrl, otherShape }) => {
               const load = imageLoads[imageUrl];
               const pending = load?.status === 'retrying';
               const failed = load?.status === 'failed';
+              const needsCheck = resolved.needsAlignmentReview && resolved.status === 'ready' && !failed;
+              const active = activeGroupKey === group.key;
+              const { imageWidth, imageHeight } = resolved.view;
               return (
                 <div
-                  class={`variant-photo-panel__row${activeGroupKey === group.key ? ' is-previewing' : ''}`}
+                  class={`variant-photo-panel__card${active ? ' is-previewing' : ''}`}
                   key={group.key}
                   data-photo-group-key={group.key}
                 >
-                  <s-checkbox
-                    label={translateUi('editor:variantPanel.selectGroup', { groupName: group.label })}
-                    labelAccessibilityVisibility="exclusive"
-                    checked={selected.includes(group.key)}
-                    onChange={(event) => toggleGroup(group.key, event.currentTarget.checked)}
-                  />
+                  <div class="variant-photo-panel__select">
+                    <s-checkbox
+                      label={translateUi('editor:variantPanel.selectGroup', { groupName: group.label })}
+                      labelAccessibilityVisibility="exclusive"
+                      checked={selected.includes(group.key)}
+                      onChange={(event) => toggleGroup(group.key, event.currentTarget.checked)}
+                    />
+                  </div>
                   <s-clickable
-                    padding="small-100"
                     borderRadius="base"
                     accessibilityLabel={
                       resolved.status === 'missing'
@@ -408,68 +473,69 @@ export default function PlacementVariantPhotoPanel({
                             viewName: view?.name ?? '',
                             groupName: group.label,
                           })
-                        : translateUi('editor:variantPanel.previewGroup', { groupName: group.label })
+                        : translateUi(
+                            needsCheck ? 'editor:variantPanel.reviewAlignment' : 'editor:variantPanel.previewGroup',
+                            { groupName: group.label },
+                          )
                     }
-                    onClick={() =>
-                      resolved.status === 'missing' ? onChooseImage([group.key]) : onSelectGroup(group.key)
-                    }
+                    onClick={() => {
+                      if (resolved.status === 'missing') onChooseImage([group.key]);
+                      else if (needsCheck && onReviewAlignment) onReviewAlignment(group.key);
+                      else onSelectGroup(group.key);
+                    }}
                   >
-                    <div class="variant-photo-panel__preview">
-                      <span class="variant-photo-panel__thumbnail">
-                        {imageUrl && !failed ? (
-                          <img
+                    <div class="variant-photo-panel__photo">
+                      {imageUrl && !failed ? (
+                        <div
+                          class="variant-photo-panel__frame"
+                          style={{
+                            aspectRatio: `${imageWidth} / ${imageHeight}`,
+                            [imageWidth > imageHeight ? 'width' : 'height']: '100%',
+                          }}
+                        >
+                          <s-image
                             key={`${imageUrl}:${load?.retries ?? 0}`}
-                            src={imageUrl}
+                            src={smallCopy(imageUrl)}
                             alt=""
-                            width="40"
-                            height="48"
-                            loading="lazy"
+                            aspectRatio={`${imageWidth}/${imageHeight}`}
                             onLoad={() => onImageStatus?.(imageUrl, false)}
-                            onError={() => {
-                              onImageStatus?.(imageUrl, true);
-                            }}
+                            onError={() => onImageStatus?.(imageUrl, true)}
                           />
-                        ) : (
-                          <s-icon type="image" />
-                        )}
-                      </span>
-                      <div class="variant-photo-panel__facts">
-                        <s-text type="strong">{group.label}</s-text>
-                        <s-text color="subdued">
-                          {translateUi(
-                            resolved.imageSource === 'shared'
-                              ? 'editor:variantPanel.sharedVariants'
-                              : 'editor:variantPanel.variants',
-                            {
-                              count: group.variantIds.length,
-                              formattedCount: new Intl.NumberFormat(formatLocale).format(group.variantIds.length),
-                            },
-                          )}
-                        </s-text>
-                        {pending ? (
-                          <s-text color="subdued">{translateUi('editor:variantPanel.loadingImage')}</s-text>
-                        ) : failed ? (
-                          <s-badge tone="critical">{translateUi('editor:variantPanel.imageUnavailable')}</s-badge>
-                        ) : resolved.status === 'missing' ? (
-                          <s-badge>{translateUi('editor:variantPanel.imageNeeded')}</s-badge>
-                        ) : resolved.needsAlignmentReview ? (
-                          <s-badge tone="warning">{translateUi('editor:variantPanel.checkAlignment')}</s-badge>
-                        ) : null}
-                      </div>
+                          {resolved.view.placements.map(({ id, rect }) => (
+                            <div key={id} class="variant-photo-panel__area" style={areaStyle(rect)} />
+                          ))}
+                        </div>
+                      ) : (
+                        <s-icon type="image" />
+                      )}
                     </div>
                   </s-clickable>
-                  <div class="variant-photo-panel__row-actions">
-                    {!failed && resolved.needsAlignmentReview && resolved.status === 'ready' && onReviewAlignment && (
-                      <s-button
-                        variant="tertiary"
-                        accessibilityLabel={translateUi('editor:variantPanel.reviewAlignment', {
-                          groupName: group.label,
-                        })}
-                        onClick={() => onReviewAlignment(group.key)}
-                      >
-                        {translateUi('editor:variantPanel.review')}
-                      </s-button>
-                    )}
+                  <div class="variant-photo-panel__facts">
+                    <s-text>{group.label}</s-text>
+                    <s-text color="subdued">
+                      {translateUi(
+                        resolved.imageSource === 'shared'
+                          ? 'editor:variantPanel.sharedVariants'
+                          : 'editor:variantPanel.variants',
+                        {
+                          count: group.variantIds.length,
+                          formattedCount: new Intl.NumberFormat(formatLocale).format(group.variantIds.length),
+                        },
+                      )}
+                    </s-text>
+                    {pending ? (
+                      <s-text color="subdued">{translateUi('editor:variantPanel.loadingImage')}</s-text>
+                    ) : failed ? (
+                      <s-badge tone="critical">{translateUi('editor:variantPanel.imageUnavailable')}</s-badge>
+                    ) : resolved.status === 'missing' ? (
+                      <s-badge>{translateUi('editor:variantPanel.imageNeeded')}</s-badge>
+                    ) : resolved.needsAlignmentReview ? (
+                      <s-badge tone="warning">
+                        {translateUi(
+                          otherShape ? 'editor:variantPanel.otherShape' : 'editor:variantPanel.checkAlignment',
+                        )}
+                      </s-badge>
+                    ) : null}
                     {(failed || pending) && (
                       <s-button
                         variant="tertiary"
@@ -482,15 +548,15 @@ export default function PlacementVariantPhotoPanel({
                         {translateUi('editor:variantPanel.retry')}
                       </s-button>
                     )}
-                    <s-button
-                      variant="tertiary"
-                      accessibilityLabel={translateUi('editor:variantPanel.chooseImage', { groupName: group.label })}
-                      onClick={() => onChooseImage([group.key])}
-                    >
-                      {translateUi(
-                        resolved.status === 'missing' ? 'editor:variantPanel.add' : 'editor:variantPanel.change',
-                      )}
-                    </s-button>
+                    {(active || failed) && (
+                      <s-button
+                        variant="tertiary"
+                        accessibilityLabel={translateUi('editor:variantPanel.chooseImage', { groupName: group.label })}
+                        onClick={() => onChooseImage([group.key])}
+                      >
+                        {translateUi('editor:variantPanel.change')}
+                      </s-button>
+                    )}
                   </div>
                 </div>
               );

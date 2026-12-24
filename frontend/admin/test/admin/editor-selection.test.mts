@@ -16,6 +16,9 @@ test('the editor opens a linked placement, and otherwise restores the variant-ph
     appearanceKey: null,
   });
   assert.deepEqual(resolve({ views, appearanceKeys: ['red'], saved }), saved);
+  const withMain = [{ ...views[0]!, mainAppearanceKey: 'white' }];
+  assert.equal(resolve({ views: withMain, appearanceKeys: ['red', 'white'], saved: null }).appearanceKey, 'white');
+  assert.equal(resolve({ views, appearanceKeys: ['red', 'white'], saved: null }).appearanceKey, 'red');
   assert.deepEqual(
     resolve({
       views,

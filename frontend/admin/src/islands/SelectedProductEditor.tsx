@@ -8,7 +8,7 @@ import {
 } from '@insignia/contracts';
 import { centimetres } from '@insignia/visualizer/fit';
 import { printAreaMm } from '@insignia/visualizer/geometry';
-import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import AdminMenuButton from '../components/AdminMenuButton.tsx';
 import AdminResourceName from '../components/AdminResourceName.tsx';
 import AdminSaveBar, { productSaveBarId } from '../components/AdminSaveBar.tsx';
@@ -21,6 +21,7 @@ import { calibrationMatchesImage, placementCalibrationSchema } from '../placemen
 import { placementColor } from '../placement/placement-canvas-tools.mts';
 import type { CustomerPreviewFailure, CustomerPreviewOptions } from '../placement/placement-customer-preview.mts';
 import { placementDraftEqual, usePlacementDraft } from '../placement/placement-draft.mts';
+import { type LinkedPhotos, mainPhotoGroupKey, withLinkedPhotos } from '../placement/placement-linked-photos.mts';
 import {
   PlacementImageScale,
   PlacementMeasurementControls,
@@ -51,6 +52,7 @@ import {
   confirmVariantPhotoAlignment,
   getVariantPhotoGroups,
   pruneVariantPhotoAssignments,
+  recheckChangedAreas,
   resetVariantPhotoPlacementRect,
   resolveVariantPhotoView,
   setVariantPhotoImage,
@@ -141,6 +143,8 @@ export type ProductPublicationResult =
   | { status: 'rejected' }
   | { status: 'changed'; product: PlacementProduct };
 export interface ProductEditorAdapter {
+  /** The photos Shopify links to the product's variants. */
+  linkedPhotos?: LinkedPhotos;
   kind: 'demo' | 'production';
   currency: string;
   selectionScope: string;
@@ -357,7 +361,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   ): boolean {
     if (editsRefused()) return false;
     const current = latestDraft().current.product;
-    let next = pruneVariantPhotoAssignments(typeof change === 'function' ? change(current) : change);
+    const changed = pruneVariantPhotoAssignments(typeof change === 'function' ? change(current) : change);
+    let next = recheckChangedAreas(current, changed);
     next = adapter.productChanging?.(current, next) ?? next;
     if (!editDraft(snapshot(next))) return false;
     if (origin === 'editor') invalidatePhotoPickerContext();
@@ -381,10 +386,15 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       savedEditorSelection = null;
     }
   }
+  const mainPhotoGroups = useMemo(
+    () => new Map(initial.views.map(({ id }) => [id, mainPhotoGroupKey(initial, id)])),
+    [],
+  );
   const initialEditorSelection = resolvePlacementVariantEditorSelection({
     views: initial.views.map((item) => ({
       id: item.id,
       placementIds: item.placements.map((placement) => placement.id),
+      mainAppearanceKey: mainPhotoGroups.get(item.id),
     })),
     appearanceKeys: initialPhotoGroups.map((group) => group.key),
     saved: savedEditorSelection,
@@ -496,14 +506,30 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   selections.current.set(product, { viewId, selectedId, appearanceKey: activePhotoGroup });
   const [alignmentFocusRequested, setAlignmentFocusRequested] = useState(false);
   const [photoLoads, dispatchPhotoLoad] = useReducer(photoLoadReducer, {});
+  const endedThumbnails = useRef<Parameters<typeof dispatchPhotoLoad>[0][]>([]);
   function photoLoadStatus(url: string, failed: boolean, source: 'thumbnail' | 'canvas' = 'thumbnail') {
-    if (!failed && source === 'thumbnail' && url === canvasView?.imageUrl) return;
-    dispatchPhotoLoad({ type: failed ? 'failed' : 'ready', url });
+    // A smaller copy that loads says nothing about the full photo that failed on the canvas.
+    if (!failed && source === 'thumbnail' && url === canvasView?.imageUrl && photoLoads[url]?.status === 'failed')
+      return;
+    const load = { type: failed ? ('failed' as const) : ('ready' as const), url };
+    if (source === 'canvas') {
+      // The full photo has the last word over a thumbnail that is still waiting here.
+      endedThumbnails.current = endedThumbnails.current.filter((ended) => ended.url !== url);
+      dispatchPhotoLoad(load);
+      return;
+    }
+    // Hundreds of thumbnails can load at once: draw the editor once for those that end together.
+    endedThumbnails.current.push(load);
+    if (endedThumbnails.current.length > 1) return;
+    setTimeout(() => {
+      for (const ended of endedThumbnails.current.splice(0)) dispatchPhotoLoad(ended);
+    }, 100);
   }
   function imageLoadIssues(candidate: PlacementProduct): PlacementPublicationIssue[] {
-    return getVariantPhotoGroups(candidate).flatMap((group) =>
+    const groups = getVariantPhotoGroups(candidate);
+    return groups.flatMap((group) =>
       candidate.views.flatMap((item) => {
-        const resolved = resolveVariantPhotoView(candidate, item.id, group.key);
+        const resolved = resolveVariantPhotoView(candidate, item.id, group.key, groups);
         const status = photoLoads[resolved.view.imageUrl]?.status;
         return status === 'failed' || status === 'retrying'
           ? [
@@ -543,7 +569,9 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const photoView = view ? resolveVariantPhotoView(product, view.id, activePhoto?.key) : null;
   const canvasView = photoView?.view ?? view;
   const canvasPhotoLoad = canvasView && photoLoads[canvasView.imageUrl];
-  const canvasPhotoReady = canvasPhotoLoad?.status === 'ready';
+  /** The full photo the canvas shows; a thumbnail loads a smaller copy of it. */
+  const [canvasShows, setCanvasShows] = useState('');
+  const canvasPhotoReady = canvasPhotoLoad?.status === 'ready' && canvasShows === canvasView?.imageUrl;
   const photoAssignment = product.variantPhotos?.assignments.find(
     (item) => item.viewId === view?.id && item.groupKey === activePhoto?.key,
   );
@@ -789,6 +817,12 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       );
       setProduct(added, 'photo-picker');
       const first = additions[0];
+      if (first && !product.views.length && adapter.linkedPhotos) {
+        // An undo step of its own: undo takes the variant photos back and keeps the photo just added.
+        const linked = adapter.linkedPhotos;
+        endUndoStep();
+        setProduct((current) => withLinkedPhotos(current, first.id, linked), 'photo-picker');
+      }
       if (first) setViewId(first.id);
       setExpandedViews((current) => [...current, ...additions.map((item) => item.id)]);
       setNotice(null);
@@ -1531,7 +1565,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       ?.placements.find((item) => item.id === input.placementId);
     if (!area) return null;
     const rect = groupAreaScope && displayedRect ? displayedRect : area.rect;
-    return artworkRectCandidate(product, input.viewId, input.placementId, { ...rect, [input.key]: typed });
+    const candidate = artworkRectCandidate(product, input.viewId, input.placementId, { ...rect, [input.key]: typed });
+    return recheckChangedAreas(product, candidate);
   }
   function prepareSelectionChange(): PlacementProduct | null {
     if (movementEditing) {
@@ -2909,6 +2944,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                 onImageStatus={(status) => {
                   if (status === 'ready' || status === 'image-error')
                     photoLoadStatus(canvasView.imageUrl, status === 'image-error', 'canvas');
+                  setCanvasShows(status === 'ready' ? canvasView.imageUrl : '');
                 }}
                 selectedId={selectedId}
                 preview={preview}
@@ -2954,7 +2990,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                         ?.focus({ preventScroll: true });
                     });
                 }}
-                onStartMeasure={activePhoto ? undefined : () => startMeasurement()}
+                onStartMeasure={canvasView.imageUrl === view?.imageUrl ? measureViewImage : undefined}
                 onCancelMeasure={cancelCalibration}
                 onCancelDraw={cancelDrawingTask}
                 onDraw={(rect): CanvasDrawFailure | undefined => {
@@ -3499,6 +3535,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                     <VariantPhotoPanel
                       product={product}
                       viewId={view.id}
+                      linkedPhotos={adapter.linkedPhotos}
                       activeGroupKey={activePhoto?.key ?? null}
                       onSelectGroup={choosePhotoGroup}
                       onChange={setProduct}

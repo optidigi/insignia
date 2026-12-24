@@ -69,6 +69,8 @@ export function resolveVariantPhotoView(
   product: PlacementProduct,
   viewId: string,
   groupKey?: string,
+  /** The product's groups, for a caller that goes through all of them. */
+  groups?: readonly VariantPhotoGroup[],
 ): ResolvedVariantPhotoView {
   const source = product.views.find((view) => view.id === viewId);
   if (!source) throw new Error('Choose an existing product view.');
@@ -81,12 +83,13 @@ export function resolveVariantPhotoView(
       alignmentValid: true,
     };
   }
-  const group = getVariantPhotoGroups(product).find((item) => item.key === groupKey);
+  const group = (groups ?? getVariantPhotoGroups(product)).find((item) => item.key === groupKey);
   const assignment = product.variantPhotos.assignments.find(
     (item) => item.groupKey === groupKey && item.viewId === viewId,
   );
   const image = assignment?.imageId ? product.images.find((item) => item.id === assignment.imageId) : undefined;
-  const shared = !!group && assignment?.useShared === true;
+  // Without a choice of its own a group shows the view's photo. A chosen photo that is gone leaves its choice behind.
+  const shared = !!group && (!assignment || assignment.useShared === true);
   const imageUrl = image?.url ?? (shared ? source.imageUrl : '');
   let alignmentValid = true;
   const view: EditorView = {
@@ -114,10 +117,8 @@ export function resolveVariantPhotoView(
     view,
     imageSource: image ? 'assigned' : shared && imageUrl ? 'shared' : 'missing',
     ...(group ? { group } : {}),
-    needsAlignmentReview:
-      (comparable && !!assignment?.needsAlignmentReview) ||
-      (shared && !!source.needsAlignmentReview) ||
-      !alignmentValid,
+    // A view whose own photo needs the check says so itself, once, and blocks publishing on its own.
+    needsAlignmentReview: (comparable && !!assignment?.needsAlignmentReview) || !alignmentValid,
     alignmentValid,
   };
 }

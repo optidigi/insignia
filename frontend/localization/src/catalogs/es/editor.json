@@ -67,8 +67,8 @@
   },
   "variantPanel": {
     "sharedImage": "Imagen compartida",
-    "editImageGrouping": "Editar agrupación de imágenes",
-    "editGrouping": "Editar agrupación",
+    "groupBy": "Agrupar por {{options}}",
+    "group": "Agrupar",
     "photosVaryBy": "Las fotos varían según",
     "sameImageForAllVariants": "La misma imagen para todas las variantes",
     "methodsDecorationSizesAndPricesStayTheSameAcrossVariants": "Las técnicas, los tamaños del diseño y los precios son iguales en todas las variantes.",
@@ -86,7 +86,12 @@
     "imageUnavailable": "Imagen no disponible",
     "imageNeeded": "Falta la imagen",
     "checkAlignment": "Comprobar alineación",
-    "review": "Revisar",
+    "otherShape": "Otra forma",
+    "fromShopify": "Fotos de tus variantes de Shopify.",
+    "checkEachPhoto": "Comprueba el área del diseño en cada foto.",
+    "confirmPhotos_one": "Confirmar {{formattedCount}} foto",
+    "confirmPhotos_many": "Confirmar {{formattedCount}} fotos",
+    "confirmPhotos_other": "Confirmar {{formattedCount}} fotos",
     "retry": "Volver a intentarlo",
     "noMatchingVariants": "No hay variantes que coincidan.",
     "errors": {
@@ -120,7 +125,6 @@
     "reviewAlignment": "Revisar la alineación de {{groupName}}",
     "retryImage": "Volver a intentar la imagen de {{groupName}}",
     "chooseImage": "Elegir una imagen para {{groupName}}",
-    "add": "Añadir",
     "change": "Cambiar",
     "clearSearch": "Borrar búsqueda",
     "showAllImages": "Mostrar todas las imágenes",
@@ -128,15 +132,15 @@
     "variants_other": "{{formattedCount}} variantes",
     "sharedVariants_one": "{{formattedCount}} variante · Imagen compartida",
     "sharedVariants_other": "{{formattedCount}} variantes · Imagen compartida",
-    "regroupMissing_one": "Al volver a agrupar, {{formattedCount}} asignación de imagen se quedará sin foto. Añade fotos antes de publicar.",
-    "regroupMissing_other": "Al volver a agrupar, {{formattedCount}} asignaciones de imagen se quedarán sin foto. Añade fotos antes de publicar.",
+    "regroupShared_one": "Al volver a agrupar, {{formattedCount}} grupo mostrará la imagen compartida.",
+    "regroupShared_other": "Al volver a agrupar, {{formattedCount}} grupos mostrarán la imagen compartida.",
     "regroupReview_one": "Al volver a agrupar, habrá que revisar la alineación de {{formattedCount}} asignación de imagen antes de publicar.",
     "regroupReview_other": "Al volver a agrupar, habrá que revisar la alineación de {{formattedCount}} asignaciones de imagen antes de publicar.",
     "groupingScope": "Se aplica a todas las vistas de este producto.",
     "variants_many": "{{formattedCount}} variantes",
     "regroupReview_many": "Al volver a agrupar, habrá que revisar la alineación de {{formattedCount}} asignaciones de imagen antes de publicar.",
     "sharedVariants_many": "{{formattedCount}} variantes · Imagen compartida",
-    "regroupMissing_many": "Al volver a agrupar, {{formattedCount}} asignaciones de imagen se quedarán sin foto. Añade fotos antes de publicar."
+    "regroupShared_many": "Al volver a agrupar, {{formattedCount}} grupos mostrarán la imagen compartida."
   },
   "placementValidation": {
     "errors": {
