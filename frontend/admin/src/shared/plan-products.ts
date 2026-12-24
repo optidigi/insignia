@@ -3,7 +3,7 @@ import type { BillingView } from './billing-view.js';
 import { productNumber } from './product-number.ts';
 
 /** What a page read about the plan and its products (#1332). */
-export type PlanProductsView = Pick<BillingView, 'status' | 'includedProducts'>;
+export type PlanProductsView = Pick<BillingView, 'status' | 'includedProducts' | 'timeZone'>;
 type Plan = NonNullable<NonNullable<BillingView['includedProducts']>['current']>;
 /** The plan that leaves products out. `startsAt` is null when it is in force. */
 export type LimitingPlan = Plan & { startsAt: string | null };
@@ -54,7 +54,7 @@ export function planStartDay(startsAt: string, view: PlanProductsView | null, lo
   return new Intl.DateTimeFormat(locale, {
     day: 'numeric',
     month: 'long',
-    timeZone: view?.includedProducts?.timeZone ?? 'UTC',
+    timeZone: view?.timeZone ?? 'UTC',
   }).format(new Date(startsAt));
 }
 

@@ -804,9 +804,11 @@ test('Home says when the current plan ends, what stops then, and links to choosi
       ...billingView('active', true),
       currentCycle: { startTime: '2026-12-22T00:00:00Z', endTime: '2027-01-21T00:00:00Z' },
       scheduledCancellation: true,
+      timeZone: 'America/Los_Angeles',
     },
   });
-  const notice = page.locator('s-banner[heading="Your plan ends on Jan 21, 2027"]');
+  // The day is the store's own, not UTC.
+  const notice = page.locator('s-banner[heading="Your plan ends on Jan 20, 2027"]');
   await notice
     .getByText(
       'When it ends, customers can’t buy your published products and you can’t publish products. Choose a plan again to keep selling them.',

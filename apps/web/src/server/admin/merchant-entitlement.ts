@@ -91,8 +91,8 @@ export function createMerchantEntitlement({
               : core.includedProducts.upcoming(shopScope(actor), places),
           published: async (actor) =>
             (await core.includedProducts.published(actor.tenantShopId)).map(({ productId }) => productId),
-          timeZone,
         },
+        timeZone,
         async current(actor) {
           await active(actor);
           grant(actor);
