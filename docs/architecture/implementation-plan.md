@@ -732,6 +732,8 @@ Set frame-ancestors for Shopify admin and the verified shop, use no-store on pri
 
 Do not automatically implement legacy RFQ, notes, CSV, reminder automation, QC or native order-block extensions. They are not scope through legacy inheritance. The Products list's CSV export (§15) and Pro's batch exports (§6.6) are their own decisions, not legacy scope.
 
+**Narrow screens:** where the Orders or Products table is at most 760 px wide, each order and product is a block that never scrolls sideways; an order's artwork status is its first label (#1315).
+
 ### 7.3 Current merchant implementation map
 
 **Disposition:** the selected UI from PR223 runs in the app on production and staging. [The frontend guide](../../frontend/README.md) identifies shared components, production containers and explicit demo adapters. Merchant UI is owner-unaccepted: component, smoke and visual observations are engineering evidence only, and the behavior and trust contracts here stay required. The open acceptance work is in the [owner checklist](../delivery/state.md#owneroperator-checklist).
