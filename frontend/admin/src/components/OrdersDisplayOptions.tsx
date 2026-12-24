@@ -1,6 +1,6 @@
 import { useAdminLocale } from '../shared/admin-i18n.js';
 
-export const orderColumns = ['date', 'total', 'payment', 'artwork', 'methods', 'items'] as const;
+export const orderColumns = ['date', 'total', 'payment', 'fulfillment', 'artwork', 'methods', 'items'] as const;
 export type OrderColumn = (typeof orderColumns)[number];
 export type OrderSort = 'date-desc' | 'date-asc';
 type Translate = ReturnType<typeof useAdminLocale>['t'];
@@ -10,6 +10,7 @@ export function orderColumnLabels(t: Translate): Record<OrderColumn, string> {
     date: t('orders:table.columns.date'),
     total: t('orders:table.columns.total'),
     payment: t('orders:table.columns.payment'),
+    fulfillment: t('orders:table.columns.fulfillment'),
     artwork: t('orders:table.columns.artwork'),
     methods: t('orders:table.columns.methods'),
     items: t('orders:table.columns.items'),

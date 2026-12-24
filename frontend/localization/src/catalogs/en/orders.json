@@ -92,6 +92,7 @@
       "date": "Date",
       "total": "Total",
       "payment": "Payment status",
+      "fulfillment": "Fulfillment status",
       "artwork": "Artwork status",
       "methods": "Decoration methods",
       "items": "Customized items"
@@ -107,6 +108,19 @@
     "pending": "Pending",
     "expired": "Expired",
     "unknown": "Unknown"
+  },
+  "fulfillment": {
+    "fulfilled": "Fulfilled",
+    "notRequired": "Not required",
+    "inProgress": "In progress",
+    "onHold": "On hold",
+    "open": "Open",
+    "partiallyFulfilled": "Partially fulfilled",
+    "pendingFulfillment": "Pending fulfillment",
+    "requestDeclined": "Request declined",
+    "restocked": "Restocked",
+    "scheduled": "Scheduled",
+    "unfulfilled": "Unfulfilled"
   },
   "badges": {
     "test": "Test",

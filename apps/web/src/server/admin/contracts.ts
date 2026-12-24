@@ -3,7 +3,7 @@
  * ports may trust a shop, product or staff identity from the browser body. */
 
 import type { ExpectedFunctionBuild } from '@insignia/application';
-import type { MethodConfiguration, VersionedMethodConfiguration } from '@insignia/contracts';
+import type { MethodConfiguration, OrderFulfillmentStatus, VersionedMethodConfiguration } from '@insignia/contracts';
 import type { CatalogProductIdentity, FunctionOwnership } from '@insignia/shopify';
 import type { CatalogProduct, CommandOutcome, ConfigView } from '../../shared/admin-view.js';
 import type { BillingView } from '../../shared/billing-view.js';
@@ -22,6 +22,9 @@ export type CatalogListInput = {
   limit: number;
   configuration?: ConfigurationFilter;
 };
+/** What Shopify shows for an order in a list; the status is absent when it is unknown to this version. */
+export type OrderSummary = { name: string | null; fulfillmentStatus?: OrderFulfillmentStatus };
+
 export interface AdminActor {
   shop: string;
   shopId: string;
@@ -84,7 +87,7 @@ export interface AdminServices {
   assertPurchaseAccess?(actor: AdminActor): Promise<void>;
   methods?: MethodLibrary;
   shopTimeZone?(actor: AdminActor): Promise<string>;
-  orderNames?(actor: AdminActor, orderIds: string[]): Promise<Record<string, string | null>>;
+  orderSummaries?(actor: AdminActor, orderIds: string[]): Promise<Record<string, OrderSummary>>;
   orderPresentation?(
     actor: AdminActor,
     target: import('@insignia/shopify').OrderPresentationTarget,
