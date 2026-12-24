@@ -64,6 +64,7 @@ export default function SelectedMethods({
   products,
   persist,
   livePrices,
+  hasUnfinished,
   translationsEnabled = false,
   currency,
   methodCurrencies = {},
@@ -74,13 +75,17 @@ export default function SelectedMethods({
   readOnly?: boolean;
   initial: MethodConfiguration[];
   products: MethodProduct[];
-  persist(next: MethodConfiguration[]): Promise<void>;
+  /** Resolves with the methods as stored. */
+  persist(next: MethodConfiguration[]): Promise<MethodConfiguration[]>;
+  /** An earlier save may be stored although it failed here; the next one, or Discard, settles it. */
+  hasUnfinished?(): boolean;
   livePrices?(methodId: string): Promise<LivePrices>;
   translationsEnabled?: boolean;
   currency: string;
   methodCurrencies?: Record<string, string>;
 }) {
   const [pending, setPending] = useState(false);
+  const [unfinished, setUnfinished] = useState(false);
   const [translationLocale, setTranslationLocale] = useState('');
   const [priceReviewSessions, setPriceReviewSessions] = useState<string[]>([]);
   const writing = useRef(false);
@@ -132,7 +137,8 @@ export default function SelectedMethods({
   const storedCurrency = editor ? methodCurrencies[editor.id] : undefined;
   const currencyMismatch = editor?.pricing === 'fixed' && storedCurrency !== undefined && storedCurrency !== currency;
   const priceCurrencyReviewed = priceReviewSessions.includes(workflow.editorSessionId);
-  const dirty = methodWorkflowDirty(workflow) || (currencyMismatch && priceCurrencyReviewed);
+  const dirty =
+    methodWorkflowDirty(workflow) || (currencyMismatch && priceCurrencyReviewed) || (unfinished && !!editor);
   const newPrice =
     !!current &&
     editor?.pricing === 'fixed' &&
@@ -303,13 +309,12 @@ export default function SelectedMethods({
     };
   }, []);
   /** `busy`: Shopify was throttling and nothing happened; the same save can simply be tried again. */
-  async function persistMethods(next: MethodConfiguration[]): Promise<'saved' | 'busy' | 'failed'> {
+  async function persistMethods(next: MethodConfiguration[]): Promise<MethodConfiguration[] | 'busy' | 'failed'> {
     if (writing.current || readOnly) return 'failed';
     writing.current = true;
     setPending(true);
     try {
-      await persist(next);
-      return 'saved';
+      return await persist(next);
     } catch (error) {
       const throttled = isShopifyBusy(error);
       setNotice({ kind: throttled ? 'busy' : 'storage-failure' });
@@ -317,6 +322,7 @@ export default function SelectedMethods({
     } finally {
       writing.current = false;
       setPending(false);
+      setUnfinished(!!hasUnfinished?.());
     }
   }
   useEffect(() => {
@@ -370,8 +376,16 @@ export default function SelectedMethods({
     const next = currentEditor.id
       ? currentState.methods.map((item) => (item.id === currentEditor.id ? value : item))
       : [...currentState.methods, value];
-    if ((await persistMethods(next)) !== 'saved') return;
+    const stored = await persistMethods(next);
+    if (typeof stored === 'string') return;
+    if (!stored.some((method) => method.id === value.id)) {
+      // Its deletion, confirmed earlier, has now been finished.
+      sendWorkflow({ type: 'methods-stored', methods: stored });
+      setNotice({ kind: 'storage-failure' });
+      return;
+    }
     sendWorkflow({ type: 'method-saved', sessionId: currentState.editorSessionId, method: value });
+    sendWorkflow({ type: 'methods-stored', methods: stored });
     // A created method gets its own URL; the query (host context, locale) stays so a reload reopens it.
     history.replaceState(
       { methodPosition: historyPosition.current },
@@ -380,9 +394,23 @@ export default function SelectedMethods({
     );
     setNotice({ kind: 'saved', created: !currentEditor.id });
   }
-  function discardEditor() {
+  async function discardEditor() {
     if (readOnly || writing.current) return;
-    const sessionId = workflowRef.current.editorSessionId;
+    const { editorSessionId: sessionId, editor, methods } = workflowRef.current;
+    if (hasUnfinished?.()) {
+      // The earlier save may have arrived: finish it and put back what was there before. That deletes a method it
+      // created, so what is on the page gets another identity.
+      newIdentities.current.delete(sessionId);
+      const stored = await persistMethods(methods);
+      if (typeof stored === 'string') return;
+      sendWorkflow({ type: 'methods-stored', methods: stored });
+      setNotice(null);
+    }
+    if (editor?.id && !workflowRef.current.methods.some((method) => method.id === editor.id)) {
+      dirtyRef.current = false;
+      showPath(indexPath);
+      return;
+    }
     setPriceReviewSessions((sessions) => sessions.filter((value) => value !== sessionId));
     sendWorkflow({ type: 'draft-discarded', sessionId });
   }
@@ -423,7 +451,7 @@ export default function SelectedMethods({
     const next = [...currentState.methods, copy];
     claimedDialogCommits.current.add(dialog.id);
     const outcome = await persistMethods(next);
-    if (outcome !== 'saved') {
+    if (typeof outcome === 'string') {
       claimedDialogCommits.current.delete(dialog.id);
       sendWorkflow({
         type: 'duplicate-failed',
@@ -433,6 +461,7 @@ export default function SelectedMethods({
       return;
     }
     sendWorkflow({ type: 'method-duplicated', id: dialog.id, method: copy });
+    sendWorkflow({ type: 'methods-stored', methods: outcome });
     showPath(`${indexPath}/${copy.id}`);
     setNotice({ kind: 'duplicated' });
   }
@@ -448,11 +477,13 @@ export default function SelectedMethods({
     const ids = new Set(removedIds);
     const next = currentState.methods.filter((method) => !ids.has(method.id));
     claimedDialogCommits.current.add(dialog.id);
-    if ((await persistMethods(next)) !== 'saved') {
+    const stored = await persistMethods(next);
+    if (typeof stored === 'string') {
       claimedDialogCommits.current.delete(dialog.id);
       return;
     }
     sendWorkflow({ type: 'methods-deleted', id: dialog.id, methodIds: removedIds });
+    sendWorkflow({ type: 'methods-stored', methods: stored });
     if (currentState.editor && ids.has(currentState.editor.id)) {
       dirtyRef.current = false;
       showPath(indexPath);
@@ -477,7 +508,7 @@ export default function SelectedMethods({
             canSave={dirty && !pending && !readOnly}
             canDiscard={dirty && !pending && !readOnly}
             onSave={() => void save()}
-            onDiscard={discardEditor}
+            onDiscard={() => void discardEditor()}
             discardDescription={t('methods:workflow.copy.leaveDescription')}
             showFallback={false}
             manageNavigation={false}
@@ -573,7 +604,7 @@ export default function SelectedMethods({
               )}
               {dirty && (
                 <section hidden data-preview-save-bar aria-label={t('methods:workflow.copy.unsavedChanges')}>
-                  <s-button onClick={discardEditor}>{t('admin-shell:shared.actions.discard')}</s-button>
+                  <s-button onClick={() => void discardEditor()}>{t('admin-shell:shared.actions.discard')}</s-button>
                   <s-button
                     variant="primary"
                     disabled={!editor.id && methods.length >= methodPreviewLimit}

@@ -138,6 +138,18 @@ The cart adapter takes the label out of a line's properties when it reads the ca
 
 **Versions.** The label changes no signed bytes. Functions from before it ignore the property, and a line from an older storefront has none, so both combinations price as before.
 
+## Product names in the checkout message
+
+Added on 23 December 2026 ([#1295](https://github.com/optidigi/insignia/issues/1295)). Validation reads each product's title and names the products that must be customized but are in the cart plain: the first three in cart order, equal titles once, then `+2` for two others. It reads titles on the first 24 of such lines only, because of Shopify's instruction limit; each later line counts as one more product. Any other reason to refuse the cart comes first and keeps the message to review the customized items. The title changes only the text, never whether a cart is accepted.
+
+**Room.** Shopify gives a Function at most 128 kB of input for up to 200 lines. To make room, Validation's query uses short names and no longer asks for `cost.amountPerQuantity`, which it never read. Calculated for 32 designs, 168 plain Insignia products with subscriptions and a company buyer: titles of 120 plain letters fit at 200 lines, of 255 plain letters up to 165 lines, of 120 Cyrillic letters up to 168, of 60 Japanese characters up to 185, of 120 up to 143 and of 255 up to 95.
+
+**Over the limit** Shopify doesn't run Validation, for any cart, also one without Insignia products. No query can shorten a title, so there is no message of our own then. This follows Shopify's documentation; it was not tried on a store.
+
+- With `blockOnFailure` on, as on every store that sells customized products, checkout is blocked with Shopify's own error (accepted by the owner, 23 December 2026).
+- With `blockOnFailure` off, checkout continues unchecked. A new store has it off while it waits, but can't publish then. Later only a merchant can turn it off, in Shopify's checkout settings. A plain product could then be bought in such a cart, and so could a line whose signature is no longer valid, without its surcharge. Signing stops: both Functions are read before every acceptance and renewal, that reading is at most 30 seconds old at the signature, and the next publish turns blocking on again. A set signed before that keeps its signed price in Transform until its last day.
+- This gap is not new. A shopper can also pass 128 kB with long made-up `_insignia_line_v3` properties.
+
 ## Implementation owners and vectors
 
 - TypeScript: `packages/cart-authorization/src/line-v3.ts` (issuer, decoder, set verifier, linearity and base prices).
