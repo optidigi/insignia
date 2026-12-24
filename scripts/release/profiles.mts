@@ -42,12 +42,24 @@ const targetModules = (transform: string, validation: string) => ({
   },
 });
 /** The Wasm the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI Functions suite) fails
- * when the rebuilt Wasm differs. Change it only with a reviewed new build. In this one a plain product no longer takes
- * the price from the designs beside it, and Validation's message names it, with a new input query (#1295). Merged as
- * aa356e16 (#1327); Staging 22 is the first release that ships it. */
+ * when the rebuilt Wasm differs. Change it only with a reviewed new build. In this one Validation refuses customized items
+ * of a product whose customization was taken off (#1387). No app version runs it yet, so it names no source commit. */
 export const CURRENT_FUNCTION_BUILD = {
-  sourceCommit: 'aa356e16eaf871fa94bbf539a9838a3dc6dda9c2',
   /** Its extensions' `api_version`. */
+  apiVersion: '2026-10' as const,
+  transform: {
+    inputQuerySha256: 'b2839750c8c3c5eb324abe77b89a276aea0f96d852e09d2b8e6be5d79f1e3520',
+    wasmSha256: 'eeae0ad1ca4929b8a19ce651f5799c1f330ce1bbd4992f6b7843a9edd9fe8b44',
+  },
+  validation: {
+    inputQuerySha256: '4b2b302de40ce9f5168eeed3dec4eff75f485148124925f38d51f62750c77ed5',
+    wasmSha256: '4d04e8e565df16365c66cf564834be2c72207768705720c03017ee90d8f85497',
+  },
+};
+/** A plain product no longer takes the price from the designs beside it, and Validation's message names it, with a new
+ * input query (#1295). Merged as aa356e16 (#1327); Staging 22 is the first release that ships it. */
+const PLAIN_PRODUCT_BUILD = {
+  sourceCommit: 'aa356e16eaf871fa94bbf539a9838a3dc6dda9c2',
   apiVersion: '2026-10' as const,
   transform: {
     inputQuerySha256: 'b2839750c8c3c5eb324abe77b89a276aea0f96d852e09d2b8e6be5d79f1e3520',
@@ -106,7 +118,7 @@ const functionBuilds = [
   {
     app: SHOPIFY_APPS.staging,
     functions: {
-      ...CURRENT_FUNCTION_BUILD,
+      ...PLAIN_PRODUCT_BUILD,
       targetModules: targetModules('ebf7d20b-a1a5-488f-9e80-9bbe85f6a87f', '802108e5-2898-49bc-be61-665f1a422918'),
     },
   },
