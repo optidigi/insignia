@@ -11,7 +11,8 @@ export function usePlanPlace({
   billing,
 }: {
   productId: string;
-  /** The product's live version, null while it has none; undefined until the product is read. */
+  /** The product's live version, null while it has none; undefined until the product is read and while its
+   * customization is being taken off. */
   activeRevision: string | null | undefined;
   billing: Pick<ReturnType<typeof useMonthlyBilling>, 'view' | 'refresh'>;
 }) {
@@ -23,17 +24,16 @@ export function usePlanPlace({
   const limit = billing.view?.includedProducts;
   const places = limit?.current?.places;
   /** An accepted publish took a place in its own transaction. Until Billing is read again, its older answer doesn't
-   * count for this product. */
+   * count for this product. Customization that was taken off freed one (#1357). */
   const seen = useRef<{ productId: string; revision: string | null } | null>(null);
   const [outdated, setOutdated] = useState<BillingView | null>(null);
   useEffect(() => {
     if (activeRevision === undefined) return;
-    const published =
-      seen.current?.productId === productId && activeRevision && activeRevision !== seen.current.revision;
+    const changed = seen.current?.productId === productId && activeRevision !== seen.current.revision;
     seen.current = { productId, revision: activeRevision };
     // Without a limit nothing changed, so nothing is read again.
-    if (!published || places === undefined) return;
-    setOutdated(billing.view);
+    if (!changed || places === undefined) return;
+    if (activeRevision) setOutdated(billing.view);
     billing.refresh();
   }, [productId, activeRevision]);
   const included =

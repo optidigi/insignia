@@ -2111,8 +2111,6 @@ export const adminParameterContracts = {
   'products:planProducts.full': {},
   'products:planProducts.fullHeading': {},
   'products:planProducts.heading': {},
-  'products:planProducts.keeps': {},
-  'products:planProducts.keepsNamed': { productName: 'string' },
   'products:planProducts.live': {},
   'products:planProducts.more': {},
   'products:planProducts.newPlan': { count: 'number', included: 'string' },

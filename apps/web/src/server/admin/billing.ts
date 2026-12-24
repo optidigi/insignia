@@ -49,7 +49,7 @@ export function createMerchantBillingReader(ports: {
       actor: AdminActor,
       places: number,
       inForce: boolean,
-    ): Promise<{ productIds: readonly string[]; deletedIds: readonly string[]; chosen: boolean }>;
+    ): Promise<{ productIds: readonly string[]; freedIds: readonly string[]; chosen: boolean }>;
     /** Every published product's number. */
     published(actor: AdminActor): Promise<readonly string[]>;
   };
@@ -64,9 +64,9 @@ export function createMerchantBillingReader(ports: {
     const published = await products.published(actor);
     const limited = async (places: number | null, inForce: boolean) => {
       if (places === null) return null;
-      const { productIds, deletedIds, chosen } = await products.included(actor, places, inForce);
+      const { productIds, freedIds, chosen } = await products.included(actor, places, inForce);
       const outside = published.filter((id) => !productIds.includes(id)).length;
-      return { places, productIds: [...productIds], outside, chosen, deleted: deletedIds.length > 0 };
+      return { places, productIds: [...productIds], outside, chosen, deleted: freedIds.length > 0 };
     };
     const current = await limited(plan.current, true);
     const next = await limited(plan.next.places, false);

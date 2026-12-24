@@ -22,7 +22,8 @@ export function limitingPlan(view: PlanProductsView | null): LimitingPlan | null
 }
 
 /** Everything about the one message on Home and Products, or null when there is nothing to say. Once the plan is in
- * force the store owner's choice ends it, until a chosen product is deleted in Shopify. */
+ * force the store owner's choice ends it, until a chosen product is deleted in Shopify or its
+ * customization is taken off. */
 export function planProductsMessage(
   view: PlanProductsView | null,
 ): { kind: 'no-plan'; published: number } | { kind: 'limit'; plan: LimitingPlan } | null {

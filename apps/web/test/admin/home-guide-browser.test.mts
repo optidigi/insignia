@@ -810,10 +810,7 @@ test('Home says when the current plan ends, what stops then, and links to choosi
   // The day is the store's own, not UTC.
   const notice = page.locator('s-banner[heading="Your plan ends on Jan 20, 2027"]');
   await notice
-    .getByText(
-      'When it ends, customers can’t buy your published products and you can’t publish products. Choose a plan again to keep selling them.',
-      { exact: true },
-    )
+    .getByText('After that, your customizable products are unavailable to customers.', { exact: true })
     .waitFor();
   assert.equal(await notice.locator('s-button').getAttribute('href'), pricingPlans);
   assert.deepEqual(await opened(page), []);

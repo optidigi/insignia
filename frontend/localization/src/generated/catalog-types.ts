@@ -2076,8 +2076,6 @@ export interface AdminMessageTable {
   'products:planProducts.full': object;
   'products:planProducts.fullHeading': object;
   'products:planProducts.heading': object;
-  'products:planProducts.keeps': object;
-  'products:planProducts.keepsNamed': { productName: string };
   'products:planProducts.live': object;
   'products:planProducts.more': object;
   'products:planProducts.newPlan': { count: number; included: string };

@@ -202,8 +202,7 @@ test('the Products list removes the setup of a product that isn’t live, and sa
     return text;
   };
   await f.button.click();
-  for (const text of [effect, orders, 'This product still counts toward your product limit.'])
-    await dialog(f.page).getByText(text, { exact: true }).waitFor();
+  for (const text of [effect, orders]) await dialog(f.page).getByText(text, { exact: true }).waitFor();
   assert.equal(await dialog(f.page).getByText('Customization', { exact: false }).count(), 0);
   await cancel(f.page).click();
   await dialog(f.page).waitFor({ state: 'detached' });
@@ -316,7 +315,6 @@ test('several products go one after another; what fails is named, kept and stays
   for (const text of [
     '3 of these 5 products are live, so their customization is taken off first. Customers can then buy them normally, without customization. While Insignia changes a product, nobody can order it for a moment.',
     effectMany,
-    'Cap still counts toward your product limit.',
   ])
     await dialog(f.page).getByText(text, { exact: true }).waitFor();
   await confirm(f.page).click();

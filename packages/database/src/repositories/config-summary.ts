@@ -39,6 +39,21 @@ export async function isConfigInEffect(db: DatabaseExecutor, shopId: string, con
   `.execute(db);
   return result.rows[0]?.in_effect === true;
 }
+/** Those of these products that were published in this installation and no longer sell with customization. A publish or
+ * take-off may still be running: see `publicationOpen`. */
+export async function customizationOff(
+  db: DatabaseExecutor,
+  shopId: string,
+  productIds: readonly string[],
+): Promise<{ productId: string; configId: string }[]> {
+  if (!productIds.length) return [];
+  const result = await sql<{ productId: string; configId: string }>`
+    SELECT c.external_product_id AS "productId", c.config_id AS "configId" ${configsWithPublication}
+    WHERE c.shop_id=${shopId} AND c.external_product_id=ANY(${[...productIds]}::text[]) AND NOT ${inEffect}
+      AND EXISTS (SELECT 1 FROM publication_operations before WHERE before.shop_id=c.shop_id
+        AND before.config_id=c.config_id AND before.installation_generation=s.current_generation)`.execute(db);
+  return result.rows;
+}
 /** Database-only: whether any product of the tenant is published. No provider call, no catalog read. A product
  * marked as deleted in Shopify (#945) does not count. */
 export async function hasPublishedConfig(db: DatabaseExecutor, shopId: string): Promise<boolean> {

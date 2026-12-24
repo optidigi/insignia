@@ -360,6 +360,10 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   /** The list as it is searched and paged now: a removal can finish after its dialog closed. */
   const reload = useRef<(select: string[]) => void>(() => {});
   reload.current = (select) => void load(appliedSearch, cursors, true, select);
+  /** Customization that was taken off freed a place in a limited plan (#1357). */
+  const readPlanAgain = () => {
+    if (billing.view?.includedProducts) billing.refresh();
+  };
   /** Products whose customization the server may still be taking off after their removal ended. */
   const [unsettled, setUnsettled] = useState<string[]>([]);
   const readsLeft = useRef(0);
@@ -375,7 +379,8 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     // A search, filter or other page meanwhile has its own read.
     if (request !== sequence.current || signal.aborted) return;
     dispatch({ type: 'rows-refreshed', page, request });
-    if (!page.products.some(isUnsettled)) setUnsettled([]);
+    if (page.products.some(isUnsettled)) return;
+    setUnsettled([]);
   };
   useEffect(() => {
     if (!settling) return;
@@ -396,6 +401,11 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
       clearInterval(timer);
       controller.abort();
     };
+  }, [settling]);
+  const wasSettling = useRef(false);
+  useEffect(() => {
+    if (wasSettling.current && !settling) readPlanAgain();
+    wasSettling.current = settling;
   }, [settling]);
   const selectionBar = (
     <div class="resource-selection-bar">
@@ -507,14 +517,10 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
       {removing && (
         <RemoveSetupDialog
           products={removing}
-          holdsPlace={
-            removing.find(({ id }) =>
-              billing.view?.includedProducts?.current?.productIds.includes(productNumber(id) ?? ''),
-            )?.title
-          }
           onClose={() => setRemoving(null)}
           onFinished={(notRemoved) => {
             setRemoval({ total: removing.length, notRemoved });
+            readPlanAgain();
             // What went wrong stays in the dialog until it is closed.
             if (!notRemoved.length) setRemoving((current) => (current === removing ? null : current));
             const open = notRemoved.filter(({ problem }) => problem === 'stopped');
