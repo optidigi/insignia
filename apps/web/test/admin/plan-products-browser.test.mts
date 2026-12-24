@@ -307,3 +307,10 @@ for (const [locale, choose, heading] of [
       'the hint under the list is in view',
     );
   });
+
+test('a click on the checkbox itself counts once', { timeout: 30000 }, async (t) => {
+  const { page } = await open(t, { published: 60, places: 3, plan: 'coming' });
+  await openChooser(page);
+  await row(page, 'Club hoodie').getByRole('checkbox').click();
+  assert.equal(await count(page).innerText(), '2 of 3 selected');
+});

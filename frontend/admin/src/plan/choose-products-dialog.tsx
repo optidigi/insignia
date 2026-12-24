@@ -241,11 +241,17 @@ export default function ChooseProductsDialog({
             <ul>
               {rows.map((row) => (
                 // biome-ignore lint/a11y/useKeyWithClickEvents: the checkbox is the keyboard control; a click on its row does the same.
-                <li key={row.id} class="choose-products__row" onClick={() => toggle(row.id)}>
+                <li
+                  key={row.id}
+                  class="choose-products__row"
+                  onClick={(event) => {
+                    // The checkbox reports its own change.
+                    if (!(event.target instanceof Element && event.target.closest('s-checkbox'))) toggle(row.id);
+                  }}
+                >
                   <s-checkbox
                     accessibilityLabel={`${row.title}, ${t('products:planProducts.orders', { count: row.orders })}`}
                     checked={selected.includes(row.id)}
-                    onClick={(event) => event.stopPropagation()}
                     onChange={() => toggle(row.id)}
                   />
                   <s-thumbnail src={row.imageUrl ?? ''} alt="" size="small" />
