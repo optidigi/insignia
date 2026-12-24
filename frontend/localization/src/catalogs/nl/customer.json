@@ -48,6 +48,7 @@
     "printQualityLargerImage": "Deze afbeelding kan op dit formaat onscherp worden gedrukt. Gebruik een afbeelding met meer pixels.",
     "printQualityPixels": "Voor dit formaat heb je minimaal {{width}} × {{height}} pixels nodig.",
     "placementMessage": "{{positionName}}: {{message}}",
+    "upToSize": "Maximaal {{size}}",
     "emptyTitle": "Voeg je ontwerp toe",
     "emptyDescription": "Kies waar je ontwerp komt.",
     "addArtwork": "Ontwerp toevoegen",
@@ -326,10 +327,12 @@
     "startNew": "Een nieuw ontwerp starten"
   },
   "close": {
-    "title": "Personalisatievenster sluiten?",
-    "help": "Je ontwerp blijft beschikbaar zolang deze pagina open is. Als je later terugkomt, is een opgeslagen concept mogelijk nog beschikbaar. Sluiten verandert je winkelwagen niet.",
-    "keepEditing": "Verder ontwerpen",
-    "leave": "Personalisatievenster sluiten"
+    "title": "Sluiten zonder toe te voegen aan winkelwagen?",
+    "titleFromCart": "Sluiten zonder winkelwagen bij te werken?",
+    "help": "Je personalisatie blijft maximaal 7 dagen bewaard in deze browser.",
+    "helpFromCart": "Je wijzigingen blijven bewaard tot je dit tabblad sluit.",
+    "keepEditing": "Verder personaliseren",
+    "leave": "Sluiten"
   },
   "resume": {
     "title": "Verdergaan met dit ontwerp?",

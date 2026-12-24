@@ -1,3 +1,5 @@
+import type { BillingView } from './billing-view.js';
+
 /** Home presents current facts; owning product/order pages perform the work. */
 interface HomeLink {
   label: string;
@@ -129,6 +131,8 @@ export interface HomeSetup {
 
 /** `planSelectionUrl`: Shopify's managed-pricing plan selection, when the store has no plan or its plan will end. */
 export type HomeNotice =
+  /** The plan leaves out products, or there is none while products are published (#1332). */
+  | { kind: 'plan-products'; view: BillingView }
   | { kind: 'plan-restriction'; planSelectionUrl?: string }
   | { kind: 'plan-ending'; endsAt: string | null; planSelectionUrl?: string };
 
@@ -141,6 +145,8 @@ export type MerchantHomeModel =
       orders: HomeOrdersPanel;
       setup?: HomeSetup;
       notice?: HomeNotice;
+      /** Insignia is off in the live theme after the first day: where to turn it on. */
+      themeOff?: HomeSetupTask['action'];
       statistics?: HomeStatistics;
       guidance?: HomeGuidance;
       /** A new store's checkout Functions are in their wait (spec §6.2): when a publish can succeed. */

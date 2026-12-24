@@ -17,6 +17,10 @@ import {
   writeBuyerSession,
 } from './buyer-session.ts';
 import { type CartBucket, type CartMutationIntent, parseCartMutationIntent, waitFor } from './cart.ts';
+
+// Here rather than in a chunk of its own: the answer it judges comes from this one.
+export { noteAnswer } from './left-out.ts';
+
 export type DesiredGroup = {
   productId: string;
   configRevisionId: string;
@@ -146,6 +150,7 @@ export function createBuyerApi({
     signal?: AbortSignal,
     method: 'POST' | 'PUT' = 'POST',
   ): Promise<T> {
+    const encoded = body === undefined ? undefined : JSON.stringify(body);
     const response = await fetchImpl(url, {
       method: body === undefined ? 'GET' : method,
       // Shopify's storefront access gate needs its same-origin cookie.
@@ -155,7 +160,11 @@ export function createBuyerApi({
       redirect: 'error',
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000),
       headers: { Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(encoded === undefined ? {} : { body: encoded }),
+      // Only a design is saved with PUT: its save survives leaving the page. Browsers refuse larger keepalive bodies.
+      ...(method === 'PUT' && encoded && new TextEncoder().encode(encoded).byteLength <= 48 * 1024
+        ? { keepalive: true }
+        : {}),
     });
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
@@ -181,6 +190,10 @@ export function createBuyerApi({
           // An exhausted lifetime quota of the buyer session: no retry helps until it expires (#371).
           ...(response.status === 429 && error?.code === 'RATE_LIMITED' && error?.details?.reason === 'SESSION_QUOTA'
             ? { reason: 'SESSION_QUOTA' as const }
+            : {}),
+          // The shop's plan certainly leaves this product out (#1332).
+          ...(error?.code === 'ENTITLEMENT_DENIED' && error?.details?.reason === 'NOT_IN_PLAN'
+            ? { reason: 'NOT_IN_PLAN' as const }
             : {}),
         },
       );

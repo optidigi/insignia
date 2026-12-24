@@ -201,8 +201,6 @@
       "loadFailed": "Die Bestellung konnte nicht geladen werden. Versuchen Sie es erneut."
     },
     "actions": {
-      "orderActions": "Bestellaktionen",
-      "more": "Weitere Aktionen",
       "viewInShopify": "In Shopify ansehen",
       "tryAgain": "Erneut versuchen",
       "jumpToMissingArtwork": "Zum fehlenden Motiv springen"
@@ -301,18 +299,6 @@
       "help": "Teilen Sie diesen sicheren Link, damit die Kundschaft fehlende Druckdaten auch vor der Zahlung hochladen kann.",
       "copied": "Upload-Link kopiert. Teilen Sie ihn vertraulich mit der Kundschaft.",
       "failed": "Der Link konnte nicht kopiert werden. Prüfen Sie den Zugriff auf die Zwischenablage und versuchen Sie es erneut oder laden Sie die Druckdaten hier hoch."
-    },
-    "commands": {
-      "refresh": "Aktualisieren",
-      "reconcile": "Bestellaktualisierungen in Shopify prüfen",
-      "lock": "Druckdaten sperren",
-      "lockHeading": "Druckdaten für die Produktion sperren?",
-      "lockBody": "Dadurch werden die aktuellen Druckdaten festgeschrieben. Danach ist kein Austausch mehr möglich.",
-      "locked": "Druckdaten gesperrt.",
-      "requested": "Shopify wird auf Aktualisierungen dieser Bestellung geprüft. Das dauert meist weniger als eine Minute. Danach aktualisiert sich die Seite von selbst.",
-      "refreshed": "Diese Seite wurde mit den Daten aktualisiert, die Insignia jetzt zu dieser Bestellung hat. Eine Änderung in Shopify erscheint manchmal erst nach einigen Minuten; prüfen Sie erneut, falls sie noch fehlt.",
-      "changed": "Druckdaten wurden geändert. Aktualisieren Sie die Bestellung, bevor Sie fortfahren.",
-      "failed": "Die Aktion konnte nicht bestätigt werden. Aktualisieren Sie die Bestellung, bevor Sie fortfahren."
     }
   }
 }

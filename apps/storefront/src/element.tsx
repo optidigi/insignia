@@ -93,11 +93,17 @@ export class InsigniaBuyer extends HTMLElement {
   private shown = false;
   private cancelOpening?: () => void;
   private stopBusy?: () => void;
+  /** Set while the button reads "Unavailable" because the shop's plan leaves the product out (left-out.ts). */
+  undoLeftOut?: () => void;
+  /** A theme that wrote its own button back counts as a new button: it asks again. */
+  private leftOut() {
+    return !!this.undoLeftOut && !!this.querySelector('button[slot="trigger"][aria-disabled="true"]');
+  }
   private readonly triggerClick = () => {
-    if (!this.soldOut()) void this.mount();
+    if (!this.soldOut() && !this.leftOut()) void this.mount();
   };
   private readonly triggerIntent = () => {
-    if (this.soldOut()) return;
+    if (this.soldOut() || this.leftOut()) return;
     const locale = this.getAttribute('language') || document.documentElement.lang;
     preloadOpenPath(locale);
     void loadDesignerModal(locale).catch(() => {});
@@ -160,14 +166,15 @@ export class InsigniaBuyer extends HTMLElement {
       context,
       controller,
       expiresAt: Date.now() + 60000,
-      source: import('./buyer').then(async ({ createBuyerApi }) => {
-        const source = await createBuyerApi({
+      source: import('./buyer').then(async ({ createBuyerApi, noteAnswer }) => {
+        const api = createBuyerApi({
           proxyBase: this.getAttribute('proxy-base') ?? '/apps/insignia',
           productId,
           country: this.getAttribute('country') ?? '',
           marketId: this.getAttribute('market-id') ?? undefined,
           companyLocationId: this.getAttribute('company-location') ?? undefined,
-        }).config(controller.signal);
+        });
+        const source = await noteAnswer(this, api.config(controller.signal));
         // Presentation must not outlive a signed preview capability, even inside
         // the short advisory cache. Quotes/acceptance never use this as authority.
         for (const raw of Object.values(source.imageUrls)) {
@@ -309,6 +316,7 @@ export class InsigniaBuyer extends HTMLElement {
   }
   attributeChangedCallback(name: string, previous: string | null, next: string | null) {
     if (previous === next || !this.isConnected) return;
+    this.undoLeftOut?.();
     if (marketAttributes.includes(name)) {
       this.checkMarket();
       this.syncAvailability();
@@ -554,7 +562,7 @@ export class InsigniaBuyer extends HTMLElement {
       pending.destroy();
     };
     try {
-      const { createBuyerApi } = await import('./buyer');
+      const { createBuyerApi, noteAnswer } = await import('./buyer');
       const country = this.getAttribute('country') ?? '';
       const api = createBuyerApi({
         proxyBase,
@@ -566,7 +574,9 @@ export class InsigniaBuyer extends HTMLElement {
       });
       const candidate = prepared ? await prepared.source : undefined;
       const source =
-        candidate && prepared && prepared.expiresAt > Date.now() ? candidate : await api.config(opening.signal);
+        candidate && prepared && prepared.expiresAt > Date.now()
+          ? candidate
+          : await noteAnswer(this, api.config(opening.signal));
       if (generation !== this.generation) return;
       {
         let controller = prepared?.warm;
@@ -655,6 +665,7 @@ export class InsigniaBuyer extends HTMLElement {
   }
   disconnectedCallback() {
     this.generation++;
+    this.undoLeftOut?.();
     this.clearPreparation();
     this.cancelOpening?.();
     this.cancelOpening = undefined;

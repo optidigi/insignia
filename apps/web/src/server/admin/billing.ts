@@ -33,8 +33,6 @@ function displayPlan(plan: PlanFeaturePolicy | undefined): BillingView['plan'] {
   return name && monthlyAmount ? { name, monthlyAmount } : null;
 }
 
-type StoredIncluded = { productIds: readonly string[]; deletedIds: readonly string[] };
-
 export function createMerchantBillingReader(ports: {
   appId: string;
   /** Shopify app handle of the running release profile (production and staging differ). */
@@ -44,10 +42,42 @@ export function createMerchantBillingReader(ports: {
   /** Verify the current installation and staff grant before and after the provider read. */
   current(actor: AdminActor): Promise<void>;
   read(actor: AdminActor): Promise<BoundSubscription>;
-  /** The products a plan with this many places includes, from stored facts only. For a plan that isn't in force yet
-   * null when nothing is stored: the best sellers are chosen when it starts. */
-  readIncluded?(actor: AdminActor, places: number, inForce: boolean): Promise<StoredIncluded | null>;
+  /** Stored facts about the products a limited plan includes (#1332). */
+  products?: {
+    /** The products of the plan in force, or as they will be when a later one starts. */
+    included(
+      actor: AdminActor,
+      places: number,
+      inForce: boolean,
+    ): Promise<{ productIds: readonly string[]; deletedIds: readonly string[]; chosen: boolean }>;
+    /** Every published product's number. */
+    published(actor: AdminActor): Promise<readonly string[]>;
+    timeZone(actor: AdminActor): string | null;
+  };
 }): (actor: AdminActor) => Promise<BillingView> {
+  async function includedView(
+    actor: AdminActor,
+    plan: { noPlan: boolean; current: number | null; next: { places: number | null; startsAt: string } },
+  ): Promise<BillingView['includedProducts']> {
+    const { products } = ports;
+    if (!products || (!plan.noPlan && plan.current === null && plan.next.places === null)) return undefined;
+    const published = await products.published(actor);
+    const limited = async (places: number | null, inForce: boolean) => {
+      if (places === null) return null;
+      const { productIds, deletedIds, chosen } = await products.included(actor, places, inForce);
+      const outside = published.filter((id) => !productIds.includes(id)).length;
+      return { places, productIds: [...productIds], outside, chosen, deleted: deletedIds.length > 0 };
+    };
+    const current = await limited(plan.current, true);
+    const next = await limited(plan.next.places, false);
+    return {
+      published: published.length,
+      canChoose: actor.isAccountOwner === true && actor.canEdit,
+      timeZone: products.timeZone(actor),
+      current,
+      next: next && { ...next, startsAt: plan.next.startsAt },
+    };
+  }
   return async (actor) => {
     await ports.current(actor);
     let snapshot: BoundSubscription | null = null;
@@ -83,16 +113,18 @@ export function createMerchantBillingReader(ports: {
       pending?.billingPeriod === 'EVERY_30_DAYS' && pending.itemHandles.length === 1
         ? pending.itemHandles[0]
         : undefined;
-    const pendingPolicy = policyFor(pendingHandle);
-    const pendingPlan = displayPlan(pendingPolicy);
-    // The screens for choosing know one place only.
-    const inForce = projection.includedProducts === 1;
-    const single =
-      ports.readIncluded && (inForce || (pendingPolicy && planIncludedProducts(pendingPolicy) === 1))
-        ? { included: await ports.readIncluded(actor, 1, inForce) }
-        : null;
-    const deletedProduct = single?.included?.productIds.length === 0 ? single.included.deletedIds[0] : undefined;
-    const freeProductId = single?.included?.productIds[0] ?? deletedProduct ?? null;
+    const pendingPlan = displayPlan(policyFor(pendingHandle));
+    // Monthly or yearly, the plan's number is the same.
+    const nextPolicy = pending?.itemHandles.length === 1 ? policyFor(pending.itemHandles[0]) : undefined;
+    const startsAt = projection.trial ? snapshot?.trialEndsAt : snapshot?.currentBillingCycle?.endTime;
+    const includedProducts = await includedView(actor, {
+      noPlan: fresh && !projection.active,
+      current: projection.includedProducts,
+      next:
+        recognized && nextPolicy && startsAt
+          ? { places: planIncludedProducts(nextPolicy), startsAt }
+          : { places: null, startsAt: '' },
+    });
     const recurringPrice =
       item?.price.kind === 'flat' && billingPeriod
         ? { amount: item.price.amount, currency: item.price.currency, billingPeriod }
@@ -120,10 +152,7 @@ export function createMerchantBillingReader(ports: {
         // Unknown plans leave this out, so the editor never says a Pro store needs Pro.
         ...(recognized && { logoLater: projection.features.includes('m5.logo-later') }),
       }),
-      ...(single && {
-        freeProductId,
-        ...(freeProductId !== null && { freeProductDeleted: deletedProduct !== undefined }),
-      }),
+      ...(includedProducts && { includedProducts }),
       // The nominal Standard rate is known for the 30-day option.
       standardPrice:
         !snapshot || billingPeriod === 'ANNUAL' || (plan && plan.monthlyAmount !== STANDARD_MONTHLY_AMOUNT)

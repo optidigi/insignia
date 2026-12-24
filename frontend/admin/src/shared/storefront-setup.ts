@@ -18,22 +18,29 @@ const themeBlock = z.object({
   ),
 });
 
-/** App Bridge reports published-theme placements, never draft-theme or journey completion. */
-export function themeSetupStatus(input: unknown): ThemeSetupStatus {
+/** App Bridge reports published-theme placements, never draft-theme or journey completion.
+ * The body embed owns both automatic placement and cart repair. A manual section block is an optional placement
+ * override, not a setup prerequisite. */
+export const themeSetupStatus = (input: unknown) => blockStatus(input, 'cart-repair', 'body');
+
+/** Whether customers have no Customize button in the published theme: the embed is off and so is the manual block
+ * (blocks/customize.liquid). An unclear answer about either is never "off". */
+export const insigniaOff = (input: unknown) =>
+  themeSetupStatus(input) === 'available' && blockStatus(input, 'customize', 'section') === 'available';
+
+function blockStatus(input: unknown, handle: string, target: 'body' | 'section'): ThemeSetupStatus {
   const result = extensionList.safeParse(input);
   if (!result.success) return 'unknown';
   const records = result.data
     .filter((extension) => extension.type === 'theme_app_extension')
     .flatMap((extension) => extension.activations);
-  // The existing body embed owns both automatic placement and cart repair.
-  // A manual section block is an optional placement override, not a setup prerequisite.
   const matches = records.filter(
-    (record) => record !== null && typeof record === 'object' && 'handle' in record && record.handle === 'cart-repair',
+    (record) => record !== null && typeof record === 'object' && 'handle' in record && record.handle === handle,
   );
   // Ambiguous, missing or invalid records must never produce a positive status or an Enable link.
   if (matches.length !== 1) return 'unknown';
   const parsed = themeBlock.safeParse(matches[0]);
-  if (!parsed.success || parsed.data.target !== 'body') return 'unknown';
+  if (!parsed.success || parsed.data.target !== target) return 'unknown';
   const block = parsed.data;
   if (
     (block.status === 'active' && block.activations.length === 0) ||

@@ -139,14 +139,6 @@ export const configRejectionNeedsReload = (rejection: ConfigRejection): boolean 
 export const configRejectionTone = (rejection: ConfigRejection): 'info' | 'critical' =>
   rejection.code === 'STORE_PREPARING' ? 'info' : 'critical';
 
-/** Free's one live product is held by another product (from a refused publish, or the editor's publish eligibility).
- * `freeProductTitle` names that product when the server read it. */
-export function freeProductTakenText(t: Translate, freeProductTitle?: string): string {
-  return freeProductTitle
-    ? t('editor:placementWorkflowPreview.configRejection.freeProductTaken', { productName: freeProductTitle })
-    : t('editor:placementWorkflowPreview.configRejection.freeProductTakenUnnamed');
-}
-
 /** Merchant-readable wording for a rejection, rendered in the current language. `formatLocale` formats a
  * time the rejection names, in the merchant's own time zone. */
 export function configRejectionText(rejection: ConfigRejection, t: Translate, formatLocale?: string): string {
@@ -189,7 +181,7 @@ export function configRejectionText(rejection: ConfigRejection, t: Translate, fo
     case 'LOGO_LATER_PLAN_REQUIRED':
       return t('editor:placementWorkflowPreview.configRejection.logoLaterPlanRequired');
     case 'FREE_PRODUCT_TAKEN':
-      return freeProductTakenText(t);
+      return t('products:planProducts.full');
     case 'PUBLICATION_UNAVAILABLE':
       return t('editor:placementWorkflowPreview.configRejection.publicationUnavailable');
     case 'STORE_PREPARING': {
@@ -230,7 +222,7 @@ export function configRejectionText(rejection: ConfigRejection, t: Translate, fo
 
 /**
  * A publish that stopped after its save because the saved product can't be published now, as the refusal the publish
- * request itself would get; null when only the general message fits. Free held elsewhere keeps its ways out. When the
+ * request itself would get; null when only the general message fits. A full plan keeps its ways out. When the
  * server couldn't check the plan or currency, a new store's known wait is the reason to show; without one, the
  * merchant can publish again. Neither is an unconfirmed change (#1222).
  */
@@ -250,12 +242,12 @@ export function blockedPublicationRejection(
 /** What the editor read says about a product that cannot be published right now (`publishEligibility.refusalCode`), in the
  * merchant's language. The server's English `reason` is for logs and API clients and is never shown; a code this page
  * does not know (or none, from an older server) says so generally. */
-export function publishBlockedText(code: string | undefined, t: Translate, freeProductTitle?: string): string {
+export function publishBlockedText(code: string | undefined, t: Translate): string {
   const email = { email: SUPPORT_EMAIL };
   const known = PUBLISH_ELIGIBILITY_CODES.find((candidate) => candidate === code);
   switch (known) {
     case 'FREE_PRODUCT_TAKEN':
-      return freeProductTakenText(t, freeProductTitle);
+      return t('products:planProducts.full');
     case 'PLAN_FEATURE_REQUIRED':
       return t('editor:placementWorkflowPreview.configRejection.planFeatureRequired');
     case 'LOGO_LATER_PLAN_REQUIRED':
@@ -297,8 +289,8 @@ export function publicationDetailText(config: NonNullable<ConfigView['config']>,
     case 'HOLD_NEEDS_SUPPORT':
       return null;
     default: {
-      const { allowed, refusalCode, freeProductTitle } = config.publishEligibility;
-      return allowed ? null : publishBlockedText(refusalCode, t, freeProductTitle);
+      const { allowed, refusalCode } = config.publishEligibility;
+      return allowed ? null : publishBlockedText(refusalCode, t);
     }
   }
 }

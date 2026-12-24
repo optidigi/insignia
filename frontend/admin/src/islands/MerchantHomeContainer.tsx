@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
+import ChooseProductsDialog from '../plan/choose-products-dialog';
 import { withAdminLocale } from '../shared/admin-i18n';
 import { authenticatedJson, isShopifyBusy } from '../shared/admin-request';
 import { planEnding } from '../shared/billing-status';
@@ -14,6 +15,7 @@ import type {
   MerchantHomeModel,
 } from '../shared/merchant-home';
 import {
+  firstDayOver,
   homeGuidanceWithObservedSteps,
   homeHasProducts,
   homeObservedGuidanceSteps,
@@ -25,8 +27,9 @@ import {
   homeStatisticsFromResponse,
 } from '../shared/merchant-home-source';
 import { createMerchantPreferencesClient } from '../shared/merchant-preferences-client';
+import { limitingPlan, planProductsMessage } from '../shared/plan-products.ts';
 import { claimPlanSelectionPrompt, planPageUrl, planSelectionTarget } from '../shared/plan-prompt';
-import { type ThemeSetupStatus, themeSetupStatus } from '../shared/storefront-setup';
+import { insigniaOff, storefrontLinks, type ThemeSetupStatus, themeSetupStatus } from '../shared/storefront-setup';
 import MerchantHome from './MerchantHome';
 
 /** Quiet retries of Home's first read while a fresh install's access is still being set up. */
@@ -44,7 +47,10 @@ function MerchantHomeContainer() {
   const [products, setProducts] = useState<HomeProductsPanel>({ state: 'loading' });
   const [orders, setOrders] = useState<HomeOrdersPanel>({ state: 'loading' });
   const [theme, setTheme] = useState<ThemeSetupStatus>('unknown');
+  /** Where to turn Insignia on, only when it is surely off in the published theme. */
+  const [activateHref, setActivateHref] = useState<string | undefined>();
   const [published, setPublished] = useState(false);
+  const [firstPublishedAt, setFirstPublishedAt] = useState<string | undefined>();
   const [storePreparingUntil, setStorePreparingUntil] = useState<string | undefined>();
   // Both are derived from the store's observations, never stored separately. Any order in the store-wide
   // recent-orders read (test orders included) proves a customization was tested.
@@ -55,7 +61,10 @@ function MerchantHomeContainer() {
     orders.state === 'ready' && orders.items.length > 0,
   );
   const [planNotice, setPlanNotice] = useState<HomeNotice | null>(null);
-  const restrictedPlan = planNotice?.kind === 'plan-restriction';
+  const [billingAnswered, setBillingAnswered] = useState(false);
+  const [restrictedPlan, setRestrictedPlan] = useState(false);
+  const [choosingFor, setChoosingFor] = useState<number | null>(null);
+  const readBilling = useRef(() => {});
   const [sessionLost, setSessionLost] = useState(false);
   const [statistics, setStatistics] = useState<HomeStatistics | undefined>({ state: 'loading' });
   const [guidance, dispatchGuidance] = useReducer(homeGuidanceReducer, undefined, initialHomeGuidanceState);
@@ -92,11 +101,13 @@ function MerchantHomeContainer() {
       if (!mounted.current || controller.signal.aborted) return;
       if (panel === 'products') {
         let anyPublished: boolean | undefined;
+        let firstPublished: string | undefined;
         try {
           const status = homeSetupStatusFromResponse(
             await authenticatedJson<unknown>('/api/admin/setup-status', { signal: controller.signal }),
           );
           anyPublished = status.hasPublishedProduct;
+          firstPublished = status.firstPublishedAt;
           if (mounted.current && !controller.signal.aborted) setStorePreparingUntil(status.storePreparingUntil);
         } catch {
           /* Unknown never ticks the step. */
@@ -115,6 +126,7 @@ function MerchantHomeContainer() {
         if (!mounted.current || controller.signal.aborted) return;
         setProducts(homeProductsFromResponse(value, anyPublished, storeHasProducts));
         setPublished(anyPublished === true);
+        setFirstPublishedAt(firstPublished);
         if (anyPublished === false) {
           // Starts a new store's wait (spec §6.2) and says until when it lasts. Without an answer nothing is said: the
           // product editor asks again.
@@ -182,7 +194,11 @@ function MerchantHomeContainer() {
       }
     }
     let departed = false;
-    const bridge = (window as unknown as { shopify?: { app?: { extensions?: () => Promise<unknown> } } }).shopify;
+    const bridge = (
+      window as unknown as {
+        shopify?: { config?: { shop?: unknown }; app?: { extensions?: () => Promise<unknown> } };
+      }
+    ).shopify;
     let themeGeneration = 0;
     let billingController: AbortController | undefined;
     const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -200,10 +216,18 @@ function MerchantHomeContainer() {
         ]);
         if (mounted.current && generation === themeGeneration) {
           setTheme(themeSetupStatus(result));
+          const links = storefrontLinks(
+            bridge.config?.shop,
+            document.querySelector<HTMLMetaElement>('meta[name="shopify-api-key"]')?.content,
+          );
+          setActivateHref(insigniaOff(result) ? links?.activate : undefined);
         }
       } catch {
         // Unknown is displayed as unverified, never as missing. Setup owns recovery.
-        if (mounted.current && generation === themeGeneration) setTheme('unknown');
+        if (mounted.current && generation === themeGeneration) {
+          setTheme('unknown');
+          setActivateHref(undefined);
+        }
       } finally {
         clearTimeout(timer);
         if (timer) timers.delete(timer);
@@ -219,20 +243,30 @@ function MerchantHomeContainer() {
         // Managed pricing: a store definitively without a plan goes to Shopify's plan selection once per
         // session. The plan banner stays as the fallback if the navigation is blocked or the merchant returns.
         const planSelection = planSelectionTarget(value);
+        setRestrictedPlan(value.newActionsAllowed === false);
         // Where the browser denies storage (third-party cookies blocked) the automatic prompt cannot be
         // limited to once per session, so the banner offers plan selection directly instead.
         const ending = planEnding(value);
         const planPage = planPageUrl(value.managementUrl);
+        const planProducts = planProductsMessage(value);
+        // An open window follows the plan: another number, or nothing to choose anymore.
+        setChoosingFor((open) => (open === null ? null : (limitingPlan(value)?.places ?? null)));
         setPlanNotice(
-          value.newActionsAllowed === false
-            ? { kind: 'plan-restriction', ...(planSelection && { planSelectionUrl: planSelection }) }
-            : ending && { kind: 'plan-ending', ...ending, ...(planPage && { planSelectionUrl: planPage }) },
+          // A plan that ends says more than what that plan leaves out now.
+          planProducts && !(ending && planProducts.kind === 'limit')
+            ? { kind: 'plan-products', view: value }
+            : value.newActionsAllowed === false
+              ? { kind: 'plan-restriction', ...(planSelection && { planSelectionUrl: planSelection }) }
+              : ending && { kind: 'plan-ending', ...ending, ...(planPage && { planSelectionUrl: planPage }) },
         );
         if (planSelection && claimPlanSelectionPrompt(() => window.sessionStorage)) window.open(planSelection, '_top');
       } catch {
         /* A failed observation never implies an inactive plan. Billing owns recovery. */
+      } finally {
+        if (mounted.current && !current.signal.aborted) setBillingAnswered(true);
       }
     }
+    readBilling.current = () => void billing();
     const reload = () => {
       void loadGuidance();
       void load('products');
@@ -327,6 +361,10 @@ function MerchantHomeContainer() {
             ? { setup: { ...setup, initiallyCollapsed: orders.state === 'ready' && orders.items.length > 0 } }
             : {}),
           ...(planNotice ? { notice: planNotice } : {}),
+          // Without a plan nothing sells either: only the plan message then.
+          ...(activateHref && firstDayOver(firstPublishedAt) && billingAnswered && !restrictedPlan
+            ? { themeOff: { href: activateHref } }
+            : {}),
         };
   async function createProduct() {
     if ((await createShopifyProduct()) && mounted.current) await load('products');
@@ -335,16 +373,31 @@ function MerchantHomeContainer() {
     updateGuidance({ type: dismissed ? 'guide-dismissed' : 'guide-restored' });
   };
   return (
-    <MerchantHome
-      model={restricted && orders.state === 'loading' ? { state: 'loading' } : model}
-      onRetry={load}
-      onCreateProduct={createProduct}
-      onDismissGuidance={guidanceEditable ? () => dismissGuidance(true) : undefined}
-      onRestoreGuidance={guidanceEditable ? () => dismissGuidance(false) : undefined}
-      onCompleteGuidanceStep={
-        guidanceEditable ? (step, complete) => updateGuidance({ type: 'step-acknowledged', step, complete }) : undefined
-      }
-    />
+    <>
+      <MerchantHome
+        onChooseProducts={() =>
+          setChoosingFor((planNotice?.kind === 'plan-products' && limitingPlan(planNotice.view)?.places) || null)
+        }
+        model={restricted && orders.state === 'loading' ? { state: 'loading' } : model}
+        onRetry={load}
+        onCreateProduct={createProduct}
+        onDismissGuidance={guidanceEditable ? () => dismissGuidance(true) : undefined}
+        onRestoreGuidance={guidanceEditable ? () => dismissGuidance(false) : undefined}
+        onCompleteGuidanceStep={
+          guidanceEditable
+            ? (step, complete) => updateGuidance({ type: 'step-acknowledged', step, complete })
+            : undefined
+        }
+      />
+      {choosingFor !== null && (
+        <ChooseProductsDialog
+          places={choosingFor}
+          onClose={() => setChoosingFor(null)}
+          onChanged={() => readBilling.current()}
+          onSaved={() => readBilling.current()}
+        />
+      )}
+    </>
   );
 }
 

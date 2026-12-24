@@ -59,50 +59,29 @@ async function fixture(t: TestContext, env: Record<string, string> = {}) {
   return { page, base };
 }
 
-// These declarations live in the iframe; synthetic host dispatch opens the real
-// selected menu. This does not claim native Shopify host observation.
-async function openOrderActions(page: Page) {
-  await page
-    .locator('s-button[slot="secondary-actions"]')
-    .filter({ hasText: 'More actions' })
-    .evaluate((button: HTMLElementTagNameMap['s-button']) => {
-      button.click();
-      const menu = document.getElementById(button.commandFor);
-      if (!menu) throw new Error('The declared order menu target is missing');
-    });
-}
 function orderBadges(page: Page) {
   return page.locator('.purchase-detail-primary .admin-record-id s-badge');
 }
 function exportActions(page: Page) {
   return page.locator('s-button').filter({ hasText: /^(Production sheet|Download artwork)$/ });
 }
-function orderMenuItem(page: Page, label: string) {
-  return page.locator('s-menu > s-button').filter({ hasText: new RegExp(`^${label}$`) });
+/** Shopify draws this button in its title bar, outside the iframe; the page only declares it. */
+function shopifyButton(page: Page) {
+  return page.locator('s-page > s-button[slot="secondary-actions"]').filter({ hasText: /^View in Shopify$/ });
 }
-async function orderAction(page: Page, label: string) {
-  await openOrderActions(page);
-  // Shopify renders this menu outside the iframe. Dispatch its actual declared
-  // callback rather than mounting a replacement menu or claiming native proof.
-  await orderMenuItem(page, label).evaluate((button: HTMLElementTagNameMap['s-button']) => {
-    if (button.disabled) throw new Error('The declared order action is disabled');
-    button.click();
-    if (button.commandFor) {
-      const target = document.getElementById(button.commandFor);
-      if (target?.localName !== 's-modal') throw new Error('Order action modal target is missing');
-      (target as HTMLElementTagNameMap['s-modal']).showOverlay();
-    }
-  });
+/** What the browser tells a page whose tab is hidden or shown. */
+async function setHidden(page: Page, hidden: boolean) {
+  await page.evaluate((value) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
 }
+/** Comes back to the tab: the page then reads the order at once. */
 async function refreshPurchase(page: Page) {
-  await orderAction(page, 'Refresh');
-}
-async function lockArtwork(page: Page) {
-  await orderAction(page, 'Lock artwork');
-  await page
-    .locator('s-modal[heading="Lock artwork for production?"]')
-    .getByRole('button', { name: 'Lock artwork', exact: true })
-    .click();
+  const read = page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith(`/purchases/v1/${id}`));
+  await setHidden(page, true);
+  await setHidden(page, false);
+  await (await read).finished();
 }
 async function downloadOriginal(page: Page) {
   const downloaded = page.waitForEvent('download');
@@ -186,12 +165,9 @@ test('merchant sees exact historical economics and erased detail never offers ne
     .filter({ hasText: /^Artwork needed$/ })
     .waitFor();
   assert.equal(await exportActions(page).count(), 2);
-  await openOrderActions(page);
-  assert.equal(
-    await orderMenuItem(page, 'Lock artwork').evaluate((button: HTMLElementTagNameMap['s-button']) => button.disabled),
-    true,
-  );
-  await page.keyboard.press('Escape');
+  assert.equal(await shopifyButton(page).getAttribute('href'), 'shopify://admin/orders/1');
+  assert.equal(await shopifyButton(page).getAttribute('target'), '_top');
+  assert.equal(await page.locator('s-menu').count(), 0);
   await page.screenshot({ path: '/tmp/insignia-m8-local-order-demo.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(
@@ -230,7 +206,8 @@ test('merchant sees exact historical economics and erased detail never offers ne
       { exact: true },
     )
     .waitFor();
-  await page.getByRole('heading', { name: 'Order 1', exact: true }).waitFor();
+  // Shopify gives no name now; the page keeps the one it knew.
+  await page.getByRole('heading', { name: '#1001', exact: true }).waitFor();
   assert.equal(await page.locator('s-drop-zone input[type=file]').count(), 0);
   // #816: erased design detail cannot be collected, so the order says so and offers no export that cannot succeed.
   await orderBadges(page)
@@ -246,7 +223,7 @@ test('merchant sees exact historical economics and erased detail never offers ne
   assert.equal(await exportActions(page).count(), 0);
   await page.getByText('USD 90,071,992,547,409.93', { exact: true }).waitFor();
 });
-test('merchant attaches verified upload, locks exact version, and permission loss removes private work', {
+test('merchant attaches verified upload, an order locked before stays locked, and permission loss removes private work', {
   timeout: 20000,
 }, async (t) => {
   const { page, base } = await fixture(t);
@@ -315,11 +292,6 @@ test('merchant attaches verified upload, locks exact version, and permission los
     };
     return r.fulfill({ json: current });
   });
-  await page.route(`**/api/purchases/v1/${id}/lock`, (r) => {
-    assert.deepEqual(r.request().postDataJSON(), { expectedVersion: 1 });
-    current = { ...current, artworkVersion: 2, artworkState: 'ARTWORK_LOCKED' };
-    return r.fulfill({ json: current });
-  });
   await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/download?name=*`, (r) =>
     r.fulfill(
       denied
@@ -344,8 +316,12 @@ test('merchant attaches verified upload, locks exact version, and permission los
   await page.getByRole('button', { name: 'Attach artwork', exact: true }).click();
   await page.getByText('Artwork complete', { exact: true }).waitFor();
   assert.deepEqual(attachment, { expectedVersion: 0, groupIndex: 0, placementId: 'front', assetId: asset });
-  await lockArtwork(page);
-  await page.getByText('Artwork locked.', { exact: true }).waitFor();
+  const replace = page.getByRole('button', { name: 'Replace artwork', exact: true });
+  await replace.waitFor();
+  // Merchants could lock artwork before; those orders stay locked.
+  current = { ...current, artworkVersion: 2, artworkState: 'ARTWORK_LOCKED' };
+  await refreshPurchase(page);
+  await replace.waitFor({ state: 'detached' });
   assert.equal(await page.locator('s-drop-zone input[type=file]').count(), 0);
   await downloadOriginal(page);
   denied = true;
@@ -375,13 +351,19 @@ async function openUploader(t: TestContext) {
     admissions: 0,
     puts: 0,
     attachment: undefined as unknown,
+    order: view(),
+    /** The server's answer to an attachment. */
+    attached: undefined as { status: number; json: unknown } | undefined,
   };
   // Leases are stamped on the page's clock, which `advance` moves ahead of this process.
   const after = (ms: number) => new Date(Date.now() + skipped + ms).toISOString();
-  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: view() }));
+  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: storage.order }));
   await page.route(`**/api/purchases/v1/${id}/artwork`, (r) => {
     storage.attachment = r.request().postDataJSON();
-    return r.fulfill({ json: view() });
+    if (storage.attached) return r.fulfill(storage.attached);
+    const order = view();
+    required(required(order.groups[0]).placements[0]).currentAssetId = asset;
+    return r.fulfill({ json: { ...order, artworkVersion: 1 } });
   });
   await page.route('**/api/artwork', (r) => {
     storage.admissions++;
@@ -553,31 +535,6 @@ test('an uploaded preview lease renews without reupload, and original expiry or 
   assert.equal(await image.count(), 0);
   assert.equal(await page.locator('s-drop-zone').count(), 0, 'permission loss removes all private upload work');
 });
-test('stale lock stays READY and asks refresh without optimistic lock or fulfillment changes', {
-  timeout: 15000,
-}, async (t) => {
-  const { page, base } = await fixture(t);
-  const current = view('READY');
-  required(current.groups[0]).placements[0] = {
-    ...required(required(current.groups[0]).placements[0]),
-    currentAssetId: '0829a06c-e8c5-40aa-9167-4fb47e443231',
-    currentExpiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
-  };
-  let calls = 0;
-  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: current }));
-  await page.route(`**/api/purchases/v1/${id}/lock`, (r) => {
-    calls++;
-    assert.deepEqual(r.request().postDataJSON(), { expectedVersion: 0 });
-    return r.fulfill({ status: 409, json: { error: 'CONFLICT' } });
-  });
-  await page.goto(`${base}/admin/orders/${id}`);
-  await page.getByText('Artwork complete', { exact: true }).waitFor();
-  await lockArtwork(page);
-  await page.getByText('Artwork changed. Refresh the order before continuing.', { exact: true }).waitFor();
-  assert.equal(calls, 1);
-  assert.equal(await page.getByText('Artwork complete', { exact: true }).count(), 1);
-  assert.equal(await page.getByRole('button', { name: /fulfill|refund|unlock/i }).count(), 0);
-});
 test('erased selected artwork permits explicit replacement only while bound design detail remains and is unlocked', {
   timeout: 15000,
 }, async (t) => {
@@ -636,6 +593,7 @@ test('erased selected artwork permits explicit replacement only while bound desi
     artworkVersion: 2,
   };
   await refreshPurchase(page);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByText('Current artwork is no longer available.', { exact: true }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Replace artwork', exact: true }).count(), 0);
   assert.equal(await page.locator('s-drop-zone input[type=file]').count(), 0);
@@ -649,7 +607,6 @@ test('erased selected artwork permits explicit replacement only while bound desi
     .waitFor();
   assert.equal(await page.getByText('Artwork unavailable', { exact: true }).count(), 1);
   assert.equal(await page.locator('s-drop-zone input[type=file]').count(), 0);
-  assert.equal(await page.getByRole('button', { name: 'Lock artwork', exact: true }).count(), 0);
   assert.equal(await page.getByText('Artwork status: Artwork needed', { exact: true }).count(), 0);
 });
 test('retention readback clears a displayed selected preview even when artwork version is unchanged', {
@@ -900,7 +857,7 @@ test('a single-variant (Default Title) line shows no variant label; only a faile
   current = view();
   required(current.lines[0]).title = null;
   required(current.lines[0]).variantTitle = null;
-  await refreshPurchase(page);
+  await page.reload();
   await page.getByText('Variant name unavailable', { exact: true }).first().waitFor();
 });
 
@@ -1500,84 +1457,371 @@ test('a fully refunded design without artwork asks for none, and a folded produc
   assert.equal(await page.locator('.purchase-placement s-badge').count(), 0);
 });
 
-test('a requested update check says what happens and then what the page shows, never that it succeeded', {
-  timeout: 60000,
+/** Counts how often the page read the order. */
+function countReads(page: Page) {
+  let reads = 0;
+  page.on('request', (request) => {
+    if (request.method() === 'GET' && request.url().endsWith(`/purchases/v1/${id}`)) reads++;
+  });
+  return () => reads;
+}
+const canceled = (page: Page) => orderBadges(page).filter({ hasText: /^Canceled$/ });
+/** Long enough for an answer to reach the screen, for checks that nothing changes. */
+const settle = (page: Page) => page.waitForTimeout(300);
+
+test('an open order page shows news within a minute, at once on return, and never asks from a hidden tab', {
+  timeout: 40000,
+}, async (t) => {
+  const { page, base, orders, advance } = await openExports(t, 1);
+  const order = required(orders[0]);
+  const placement = required(required(order.groups[1]).placements[0]);
+  const { currentAssetId } = placement;
+  placement.currentAssetId = null;
+  const reads = countReads(page);
+  await page.goto(`${base}/admin/orders/${id}`);
+  await orderBadges(page).filter({ hasText: 'Artwork needed' }).waitFor();
+  assert.equal(reads(), 1);
+
+  // A read without news changes nothing on the page, although its photo links are new.
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    new MutationObserver((changes) => {
+      for (const { type, target } of changes) seen.push(`${type} ${target.nodeName}`);
+    }).observe(required(document.querySelector('s-page')), { subtree: true, childList: true, attributes: true });
+    function required<T>(value: T | null): T {
+      if (!value) throw new Error('No page');
+      return value;
+    }
+  });
+  await advance(50_000);
+  await settle(page);
+  assert.equal(reads(), 1);
+  await advance(11_000);
+  await settle(page);
+  assert.equal(reads(), 2);
+  assert.deepEqual(await page.evaluate(() => (window as unknown as { seen: string[] }).seen), []);
+
+  // The customer sends the missing logo.
+  placement.currentAssetId = currentAssetId;
+  order.artworkVersion++;
+  await advance(61_000);
+  await orderBadges(page).filter({ hasText: 'Artwork complete' }).waitFor();
+
+  await setHidden(page, true);
+  const before = reads();
+  order.cancelledAt = '2026-10-13T00:00:00.000Z';
+  await advance(10 * 60_000);
+  await settle(page);
+  assert.equal(reads(), before);
+  await setHidden(page, false);
+  await canceled(page).waitFor();
+  assert.equal(reads(), before + 1);
+});
+
+test('names stay when Shopify is busy; one lost read is silent, three offer Try again, lost access hides the order', {
+  timeout: 40000,
 }, async (t) => {
   const { page, base } = await fixture(t);
-  const current = view();
-  let requests = 0;
-  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: current }));
-  let pending = true;
-  let asked = 0;
-  await page.route(`**/api/purchases/v1/${id}/reconcile`, (r) => {
-    if (r.request().method() === 'GET') {
-      asked++;
-      return r.fulfill({ json: { pending } });
-    }
-    requests++;
-    assert.deepEqual(r.request().postDataJSON(), {});
-    return r.fulfill({ status: 202, json: current });
-  });
-  await page.goto(`${base}/admin/orders/${id}`);
-  await page.getByText('USD 90,071,992,547,409.93', { exact: true }).waitFor();
-  const refreshed = page.getByText(
-    'This page was refreshed with what Insignia has for this order now. A change made in Shopify can take a few minutes to appear, so check again if it is missing.',
-    { exact: true },
+  await page.clock.install();
+  let current: PurchaseView = { ...view(), orderName: '#1001', timeZone: 'Europe/Amsterdam' };
+  let status = 200;
+  await page.route(`**/api/purchases/v1/${id}`, (r) =>
+    status === 200 ? r.fulfill({ json: current }) : r.fulfill({ status, json: { error: 'NO' } }),
   );
-  const noSuccessClaim = async () =>
-    assert.doesNotMatch(
-      await page.locator('s-page').innerText(),
-      /check (is )?(finished|done|complete)|latest details/i,
-    );
-  // A failed read ends the wait as well: nothing new was read.
-  pending = false;
-  await orderAction(page, 'Check order updates in Shopify');
-  await refreshed.waitFor({ timeout: 15000 });
-  await noSuccessClaim();
-  assert.equal(await orderBadges(page).filter({ hasText: 'Canceled' }).count(), 0);
-  pending = true;
-  await orderAction(page, 'Check order updates in Shopify');
+  const reads = countReads(page);
+  const minute = async () => {
+    await page.clock.fastForward(61_000);
+    await settle(page);
+  };
+  await page.goto(`${base}/admin/orders/${id}`);
+  await page.getByRole('heading', { name: '#1001', exact: true }).waitFor();
+  const date = page.locator('s-text[data-date-time="2026-10-12T12:00:00Z"]');
+  const localDate = await date.innerText();
+  assert.doesNotMatch(localDate, /UTC/);
+
+  const line = required(current.lines[0]);
+  current = {
+    ...current,
+    orderName: null,
+    timeZone: undefined,
+    lines: [{ ...line, title: null, variantTitle: null }],
+    cancelledAt: '2026-10-13T00:00:00.000Z',
+  };
+  await minute();
+  await canceled(page).waitFor();
+  await page.getByRole('heading', { name: '#1001', exact: true }).waitFor();
+  await page.getByText('Purchased shirt', { exact: true }).first().waitFor();
+  assert.equal(await date.innerText(), localDate);
+
+  const retry = page.getByRole('button', { name: 'Try again', exact: true });
+  const failed = page.getByText('The order could not be refreshed. Showing the last loaded details. Try again.', {
+    exact: true,
+  });
+  status = 503;
+  await minute();
+  await minute();
+  assert.equal(await failed.count(), 0);
+  // A read that works in between starts the count again.
+  status = 200;
+  await minute();
+  status = 503;
+  await minute();
+  await minute();
+  assert.equal(await failed.count(), 0);
+  await minute();
+  await failed.waitFor();
+  await page.getByRole('heading', { name: '#1001', exact: true }).waitFor();
+  await minute();
+  assert.equal(await failed.count(), 1);
+  status = 200;
+  await retry.click();
+  await failed.waitFor({ state: 'detached' });
+
+  // It also ends by itself.
+  status = 503;
+  for (let read = 0; read < 3; read++) await minute();
+  await failed.waitFor();
+  status = 200;
+  await minute();
+  await failed.waitFor({ state: 'detached' });
+
+  status = 403;
+  await minute();
   await page
-    .getByText(
-      'Checking Shopify for updates to this order. This usually takes less than a minute, and the page then updates by itself.',
-      { exact: true },
-    )
+    .getByText('Your Shopify identity or permission could not be verified. Reopen from Shopify Admin.', { exact: true })
     .waitFor();
-  assert.equal(requests, 2);
-  assert.equal(await page.getByRole('button', { name: 'Try again', exact: true }).count(), 0);
-  await page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith('/reconcile'), {
-    timeout: 10000,
+  assert.equal(await page.getByText('Purchased shirt', { exact: true }).count(), 0);
+  const before = reads();
+  await minute();
+  await setHidden(page, false);
+  await settle(page);
+  assert.equal(reads(), before, 'nothing is asked after access ended');
+});
+
+test('an order that no longer exists leaves the page', { timeout: 20000 }, async (t) => {
+  const { page, base } = await fixture(t);
+  let found = true;
+  await page.route(`**/api/purchases/v1/${id}`, (r) =>
+    found ? r.fulfill({ json: view() }) : r.fulfill({ status: 404, json: { error: 'NOT_FOUND' } }),
+  );
+  await page.goto(`${base}/admin/orders/${id}`);
+  await page.getByText('Purchased shirt', { exact: true }).first().waitFor();
+  found = false;
+  await refreshPurchase(page);
+  await page
+    .getByText('This order could not be found. Return to Orders and select an available order.', { exact: true })
+    .waitFor();
+  assert.equal(await page.getByText('Purchased shirt', { exact: true }).count(), 0);
+});
+
+test('a slow read never replaces a newer order, and stops when the tab is hidden', { timeout: 20000 }, async (t) => {
+  const { page, storage, asset, attach, choose, image } = await openUploader(t);
+  await choose('safe.svg');
+  await image.waitFor();
+  const old = storage.order;
+  const complete: PurchaseView = {
+    ...old,
+    artworkVersion: 1,
+    artworkState: 'READY',
+    groups: old.groups.map((group) => ({
+      ...group,
+      placements: group.placements.map((placement) => ({
+        ...placement,
+        currentAssetId: asset,
+        currentExpiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+      })),
+    })),
+  };
+  const slow = Promise.withResolvers<void>();
+  await page.route(`**/api/purchases/v1/${id}`, async (r) => {
+    await slow.promise;
+    // A stopped request cannot be answered.
+    await r.fulfill({ json: old }).catch(() => {});
   });
-  assert.equal(await orderBadges(page).filter({ hasText: 'Canceled' }).count(), 0);
-  current.cancelledAt = '2026-10-13T00:00:00.000Z';
-  // A hidden tab does not ask; it asks at once when it is shown again.
-  const hide = (hidden: boolean) =>
-    page.evaluate((value) => {
-      Object.defineProperty(document, 'hidden', { configurable: true, value });
-      document.dispatchEvent(new Event('visibilitychange'));
-    }, hidden);
-  await hide(true);
-  await page.waitForTimeout(500);
-  const before = asked;
-  await page.waitForTimeout(6000);
-  assert.equal(asked, before);
-  const region = await page.locator('s-banner [role="status"]').filter({ hasText: 'Checking Shopify' }).elementHandle();
-  pending = false;
-  await hide(false);
-  await refreshed.waitFor({ timeout: 10000 });
-  await noSuccessClaim();
-  await orderBadges(page).filter({ hasText: 'Canceled' }).waitFor();
-  assert.equal(await region?.evaluate((node) => node.isConnected), true, 'the live region stays mounted');
-  assert.equal(requests, 2);
-  // A check that stays pending ends the wait at the time limit, with the same text.
-  pending = true;
-  await orderAction(page, 'Check order updates in Shopify');
-  await page.getByText('Checking Shopify for updates to this order.').waitFor();
-  await page.evaluate(() => {
-    const now = Date.now;
-    Date.now = () => now() + 200_000;
+  const asked = () => page.waitForRequest((r) => r.method() === 'GET' && r.url().endsWith(`/purchases/v1/${id}`));
+  const stopped = () => page.waitForEvent('requestfailed', (r) => r.url().endsWith(`/purchases/v1/${id}`));
+  let request = asked();
+  await setHidden(page, false);
+  await request;
+  const hidden = stopped();
+  await setHidden(page, true);
+  await hidden;
+
+  request = asked();
+  await setHidden(page, false);
+  await request;
+  const replaced = stopped();
+  storage.attached = { status: 200, json: complete };
+  await attach.click();
+  await orderBadges(page).filter({ hasText: 'Artwork complete' }).waitFor();
+  await replaced;
+  slow.resolve();
+  await settle(page);
+  assert.equal(await orderBadges(page).filter({ hasText: 'Artwork complete' }).count(), 1);
+});
+
+/** The order of the uploader with a second placement, `Back`, that has a logo. */
+function twoPlacements(asset: string): PurchaseView {
+  const order = view();
+  const group = required(order.groups[0]);
+  group.placements.push({
+    ...required(group.placements[0]),
+    id: 'back',
+    currentAssetId: asset,
+    currentExpiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
   });
-  await refreshed.waitFor({ timeout: 15000 });
+  return { ...order, artworkVersion: 1 };
+}
+test('a chosen file outlives news, can be attached after a change elsewhere, and shows a deletion at once', {
+  timeout: 40000,
+}, async (t) => {
+  const { page, storage, choose, image, attachable } = await openUploader(t);
+  // The uploader is open; the order meanwhile got a second placement with a logo.
+  await choose('safe.svg');
+  await image.waitFor();
+  const back = '1829a06c-e8c5-40aa-9167-4fb47e443231';
+  const primary = page.locator('.purchase-artwork-replacement-actions s-button[variant="primary"]');
+  storage.order = { ...twoPlacements(back), cancelledAt: '2026-10-13T00:00:00.000Z' };
+  await refreshPurchase(page);
+  await settle(page);
+  assert.equal(await canceled(page).count(), 0, 'news waits');
+  assert.equal(await image.count(), 1);
+  assert.ok(await attachable());
+  // The newest version goes along, as this placement itself did not change.
+  storage.attached = { status: 503, json: { error: 'UNAVAILABLE' } };
+  await primary.click();
+  await page.getByText('The artwork could not be attached.', { exact: false }).first().waitFor();
+  assert.equal((storage.attachment as { expectedVersion: number }).expectedVersion, 1);
+
+  // Closing the upload shows the news.
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await canceled(page).waitFor();
+
+  // Again a chosen file; now the logo on the back is deleted.
+  await page
+    .getByRole('region', { name: 'Artwork Chest', exact: true })
+    .getByRole('button', { name: 'Attach artwork', exact: true })
+    .click();
+  await choose('safe.svg');
+  await image.waitFor();
+  const download = page.getByRole('button', { name: 'Download file', exact: true });
+  assert.equal(await download.count(), 1);
+  const lost = structuredClone(storage.order);
+  Object.assign(required(required(lost.groups[0]).placements[1]), { currentAssetId: null, currentExpiresAt: null });
+  storage.order = { ...lost, artworkState: 'ERASED' };
+  await refreshPurchase(page);
+  await download.waitFor({ state: 'detached' });
+  assert.equal(await image.count(), 1, 'the file for the other placement stays');
+  assert.ok(await attachable());
+});
+
+test('a logo that the customer sent meanwhile is never overwritten unseen', { timeout: 20000 }, async (t) => {
+  const { page, storage, choose, image } = await openUploader(t);
+  await choose('safe.svg');
+  await image.waitFor();
+  const order = view();
+  Object.assign(required(required(order.groups[0]).placements[0]), {
+    currentAssetId: '1829a06c-e8c5-40aa-9167-4fb47e443231',
+    currentExpiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+  });
+  storage.order = { ...order, artworkVersion: 1, artworkState: 'READY' };
+  storage.attached = { status: 409, json: { error: 'CONFLICT' } };
+  const primary = page.locator('.purchase-artwork-replacement-actions s-button[variant="primary"]');
+  const read = page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith(`/purchases/v1/${id}`));
+  await primary.click();
+  await page.getByText('Artwork changed. Reload the order page before continuing.', { exact: true }).first().waitFor();
+  // The page reads the order by itself, and still sends the version that the merchant saw.
+  await (await read).finished();
+  await settle(page);
+  await primary.click();
+  await settle(page);
+  assert.equal((storage.attachment as { expectedVersion: number }).expectedVersion, 0);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await orderBadges(page).filter({ hasText: 'Artwork complete' }).waitFor();
+});
+
+test('open windows keep what they show until they close; a deletion and lost access show at once', {
+  timeout: 60000,
+}, async (t) => {
+  const { page, base, orders, storage, open, pdf } = await openExports(t, 1);
+  const order = required(orders[0]);
+  const zip = page.getByRole('button', { name: 'Download ZIP', exact: true });
+  const design = page.locator('[data-design-ready="true"]');
+  const logo = page.getByRole('img', { name: 'Verified PNG Chest', exact: true });
+  const first = <T extends { first(): T }>(locator: T) => locator.first();
+  const windows = {
+    'production sheet': [() => open('Production sheet'), pdf],
+    'artwork ZIP': [() => open('Download artwork'), zip],
+    'design preview': [() => first(page.getByRole('button', { name: 'View design', exact: true })).click(), design],
+    'logo preview': [() => first(page.getByRole('button', { name: 'Preview artwork', exact: true })).click(), logo],
+  } as const;
+  for (const [name, [show, content]] of Object.entries(windows)) {
+    await t.test(name, async () => {
+      storage.denied = false;
+      order.cancelledAt = null;
+      await page.goto(`${base}/admin/orders/${id}`);
+      await show();
+      await content.waitFor();
+      await refreshPurchase(page);
+      await settle(page);
+      assert.ok(await content.isVisible(), 'nothing changed');
+
+      order.cancelledAt = '2026-10-13T00:00:00.000Z';
+      order.artworkVersion++;
+      await refreshPurchase(page);
+      await settle(page);
+      assert.ok(await content.isVisible(), 'stays with news');
+      assert.equal(await canceled(page).count(), 0);
+      await page.keyboard.press('Escape');
+      await content.waitFor({ state: 'hidden' });
+      await canceled(page).waitFor();
+
+      // Deleted while the window is open.
+      await show();
+      await content.waitFor();
+      const placement = required(required(order.groups[0]).placements[0]);
+      const kept = { ...placement };
+      Object.assign(placement, { currentAssetId: null, currentExpiresAt: null });
+      await refreshPurchase(page);
+      await content.waitFor({ state: 'hidden' });
+      if (name === 'production sheet')
+        await page.getByText('The order changed. Retry to prepare the latest sheet.', { exact: true }).waitFor();
+      if (name === 'artwork ZIP')
+        await page
+          .getByText('An order changed. Prepare the latest files before downloading.', { exact: true })
+          .waitFor();
+      Object.assign(placement, kept);
+
+      // Access is lost while news waits behind a window: the order must not come back.
+      await page.goto(`${base}/admin/orders/${id}`);
+      await show();
+      await content.waitFor();
+      order.cancelledAt = null;
+      await refreshPurchase(page);
+      await settle(page);
+      storage.denied = true;
+      await refreshPurchase(page);
+      await page.getByText('Your Shopify identity or permission could not be verified.', { exact: false }).waitFor();
+      await settle(page);
+      assert.equal(await page.getByText('Purchased shirt', { exact: true }).count(), 0);
+      assert.equal(await content.count(), 0);
+    });
+  }
+});
+
+test('the design preview opens after ten minutes on the page, with new photo links', { timeout: 20000 }, async (t) => {
+  const { page, base, advance } = await openExports(t, 1);
+  await page.goto(`${base}/admin/orders/${id}`);
+  const trigger = page.getByRole('button', { name: 'View design', exact: true }).first();
+  await trigger.waitFor();
+  await advance(10 * 60_000);
+  await trigger.click();
+  await page.locator('[data-design-ready="true"]').waitFor();
+  // So does the preview's own button, once the links of the open preview have ended.
+  await advance(6 * 60_000);
+  await page.getByRole('button', { name: 'Load preview', exact: true }).click();
+  await page.locator('[data-design-ready="true"]').waitFor();
 });
 
 function historicalView() {
@@ -1705,8 +1949,10 @@ test('historical canvas composes the purchased original PNG at its frozen placem
   required(group.placements[0]).currentAssetId = 'e365cfa1-bab9-42e6-b4c2-319baae86e69';
   const refreshedOriginal = page.waitForResponse((response) => response.url().endsWith(`/${original}/preview`));
   await refreshPurchase(page);
-  // A new artwork version deliberately closes the old scoped modal. Reopen
-  // the current design and explicitly select its retained purchased artwork.
+  // The open preview keeps its design until it closes. Reopen the current
+  // design and explicitly select its retained purchased artwork.
+  assert.deepEqual(await centerColor(), [220, 30, 30]);
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
   await openPurchasedPreview(page);
   await (await refreshedOriginal).finished();
   await page.locator('[data-design-ready="true"]').waitFor();
@@ -2098,15 +2344,10 @@ test('the orders list shows Shopify’s shipping status, in a column staff can h
   // Without an answer the cell is empty: no badge and no word.
   assert.deepEqual(await cells.allInnerTexts(), [...Object.values(words), '']);
   assert.equal(await cells.locator('s-badge').count(), statuses.length - 1);
-  // On a phone it leaves its place to the artwork status, and offers no switch for a column that isn't there.
+  // On a phone it is one of the labels, and an order without an answer leaves no gap.
   await page.setViewportSize({ width: 390, height: 844 });
-  await cells.first().waitFor({ state: 'hidden' });
-  assert.equal(await page.locator('th[data-column="fulfillment"]:visible').count(), 0);
-  assert.equal(await page.locator('td[data-column="artwork"]:visible').count(), statuses.length);
-  await page.getByRole('button', { name: 'Display options', exact: true }).click();
-  await page.getByRole('button', { name: 'Hide Artwork status', exact: true }).waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Hide Fulfillment status', exact: true }).count(), 0);
-  await page.keyboard.press('Escape');
+  await cells.last().waitFor();
+  assert.deepEqual(await cells.allInnerTexts(), Object.values(words));
   await page.setViewportSize({ width: 1280, height: 844 });
   await cells.first().waitFor();
   await page.getByRole('button', { name: 'Display options', exact: true }).click();
@@ -2598,14 +2839,13 @@ test('the products list disables Copy setup with an Insignia Pro hint only when 
   assert.equal(await mobile.filter({ hasText: '(Insignia Pro)' }).count(), 0);
 });
 
-test('an order offers staff only what their rights allow: view it, add artwork, or the owner’s own actions too', {
+test('an order offers staff only what their rights allow: view it, or add artwork too', {
   timeout: 40000,
 }, async (t) => {
   const { page, base } = await fixture(t);
   const rights = {
     viewer: { canUploadArtwork: false, canShareCustomerArtwork: false },
-    staff: { canUploadArtwork: true, canShareCustomerArtwork: true, ownerActionsUnavailable: true as const },
-    owner: { canUploadArtwork: true, canShareCustomerArtwork: true },
+    staff: { canUploadArtwork: true, canShareCustomerArtwork: true },
   };
   let person: keyof typeof rights = 'viewer';
   await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: { ...view(), ...rights[person] } }));
@@ -2615,14 +2855,10 @@ test('an order offers staff only what their rights allow: view it, add artwork, 
     return {
       upload: await page.getByRole('button', { name: 'Attach artwork', exact: true }).count(),
       link: await page.getByRole('button', { name: 'Copy customer upload link', exact: true }).count(),
-      check: await orderMenuItem(page, 'Check order updates in Shopify').evaluate(
-        (button: HTMLElementTagNameMap['s-button']) => !button.disabled,
-      ),
+      shopify: await shopifyButton(page).count(),
     };
   };
-  assert.deepEqual(await offered(), { upload: 0, link: 0, check: false });
+  assert.deepEqual(await offered(), { upload: 0, link: 0, shopify: 1 });
   person = 'staff';
-  assert.deepEqual(await offered(), { upload: 1, link: 1, check: false });
-  person = 'owner';
-  assert.deepEqual(await offered(), { upload: 1, link: 1, check: true });
+  assert.deepEqual(await offered(), { upload: 1, link: 1, shopify: 1 });
 });

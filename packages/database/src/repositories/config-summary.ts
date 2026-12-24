@@ -48,6 +48,16 @@ export async function hasPublishedConfig(db: DatabaseExecutor, shopId: string): 
   `.execute(db);
   return result.rows[0]?.published === true;
 }
+/** Database-only: when this installation first had a customizable product live, whatever was published or taken off
+ * since; publishing again never moves it. Null before that. */
+export async function firstPublishedAt(db: DatabaseExecutor, shopId: string): Promise<string | null> {
+  const result = await sql<{ at: Date | null }>`
+    SELECT min(p.activated_at) AS at FROM publication_operations p JOIN shops s ON s.shop_id=p.shop_id
+    WHERE p.shop_id=${shopId} AND p.installation_generation=s.current_generation
+      AND p.expected_projection->>'mode' IS DISTINCT FROM 'optional'
+  `.execute(db);
+  return result.rows[0]?.at?.toISOString() ?? null;
+}
 /** The same rows as `configsWithPublication` for a shop's published products, looked up one by one by key inside the one
  * query. As a plain join PostgreSQL can compare every setup with every publication of a shop: 4 seconds for 800
  * products, against 50 milliseconds this way. */
@@ -75,16 +85,19 @@ export async function publishedOutside(
   `.execute(db);
   return result.rows[0]?.found === true;
 }
+/** A published product with its orders of the last 30 days. */
+export type PublishedProduct = { productId: string; orders: number };
 /**
  * Database-only, one query for any number of products: published products, best sellers first. Most orders in the last
  * 30 days (test orders count, cancelled ones don't), then most items, then published first, then product number.
+ * Without a limit all of them.
  */
 export async function bestSellingPublished(
   db: DatabaseExecutor,
   shopId: string,
-  input: { except: readonly string[]; limit: number },
-): Promise<string[]> {
-  const rows = await sql<{ product_id: string }>`
+  input: { except?: readonly string[]; limit?: number } = {},
+): Promise<PublishedProduct[]> {
+  const rows = await sql<{ product_id: string; orders: number }>`
     WITH sold AS (
       SELECT replace(l.product_id,'gid://shopify/Product/','') AS product_id,
         count(DISTINCT l.purchase_id) AS orders, sum(l.quantity) AS items
@@ -96,14 +109,27 @@ export async function bestSellingPublished(
     ), first_published AS (
       SELECT config_id, min(created_at) AS at FROM config_revisions WHERE shop_id=${shopId} GROUP BY config_id
     )
-    SELECT c.external_product_id AS product_id ${publishedConfigs}
+    SELECT c.external_product_id AS product_id, coalesce(sold.orders,0)::int AS orders ${publishedConfigs}
     LEFT JOIN sold ON sold.product_id=c.external_product_id
     LEFT JOIN first_published f ON f.config_id=c.config_id
-    WHERE c.shop_id=${shopId} AND c.shopify_deleted_at IS NULL AND c.external_product_id<>ALL(${[...input.except]}::text[])
+    WHERE c.shop_id=${shopId} AND c.shopify_deleted_at IS NULL AND c.external_product_id<>ALL(${[...(input.except ?? [])]}::text[])
       AND ${publishedProjection}
     ORDER BY coalesce(sold.orders,0) DESC, coalesce(sold.items,0) DESC, f.at,
       length(c.external_product_id), c.external_product_id
-    LIMIT ${input.limit}
+    LIMIT ${input.limit ?? null}
+  `.execute(db);
+  return rows.rows.map((row) => ({ productId: row.product_id, orders: row.orders }));
+}
+/** Database-only: which of these products have a setup and aren't marked deleted in Shopify. */
+export async function configuredAmong(
+  db: DatabaseExecutor,
+  shopId: string,
+  productIds: readonly string[],
+): Promise<string[]> {
+  const rows = await sql<{ product_id: string }>`
+    SELECT c.external_product_id AS product_id ${configsWithPublication}
+    WHERE c.shop_id=${shopId} AND c.external_product_id=ANY(${[...productIds]}::text[])
+      AND c.shopify_deleted_at IS NULL AND NOT ${removedSetup}
   `.execute(db);
   return rows.rows.map((row) => row.product_id);
 }

@@ -6,6 +6,7 @@ import AdminResourceName from '../components/AdminResourceName.js';
 import HomeActivity from '../components/HomeActivity.js';
 import HomeGettingStarted from '../components/HomeGettingStarted.js';
 import HomeSkeleton from '../components/HomePanelSkeleton.js';
+import PlanProductsMessage from '../plan/plan-products-message.tsx';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready.js';
 import { billingDate } from '../shared/billing-display.js';
@@ -28,6 +29,8 @@ export interface MerchantHomeProps {
   model: MerchantHomeModel;
   onRetry?: (panel: HomePanel) => void | Promise<void>;
   onCreateProduct?: () => void | Promise<void>;
+  /** Opens the window for choosing which products the plan keeps for sale. */
+  onChooseProducts?: () => void;
   onDismissGuidance?: () => void;
   onRestoreGuidance?: () => void;
   onCompleteGuidanceStep?: (step: HomeGuidanceStepId, complete: boolean) => void;
@@ -288,6 +291,7 @@ export default function MerchantHome({
   model,
   onRetry,
   onCreateProduct,
+  onChooseProducts,
   onDismissGuidance,
   onRestoreGuidance,
   onCompleteGuidanceStep,
@@ -852,6 +856,7 @@ export default function MerchantHome({
               }
         }
         testReady={canTestProduct}
+        urgentElsewhere={Boolean(model.themeOff)}
         preferredStep={preferredGuideStep}
         productStep={guideProductStep}
         toggleRef={guideToggle}
@@ -873,7 +878,22 @@ export default function MerchantHome({
         aria-label={t('home:sections.home')}
         data-home-state="ready"
       >
-        {model.notice && (
+        {model.themeOff && (
+          <s-banner tone="critical" heading={t('home:notice.themeOff.heading')} data-home-section="theme-off">
+            <s-stack gap="base">
+              <s-paragraph>{t('home:notice.themeOff.description')}</s-paragraph>
+              <s-stack direction="inline">
+                <s-button variant="primary" href={model.themeOff.href} target="_top">
+                  {t('home:notice.themeOff.action')}
+                </s-button>
+              </s-stack>
+            </s-stack>
+          </s-banner>
+        )}
+        {model.notice?.kind === 'plan-products' && (
+          <PlanProductsMessage view={model.notice.view} onChoose={() => onChooseProducts?.()} />
+        )}
+        {model.notice && model.notice.kind !== 'plan-products' && (
           <s-banner
             heading={
               model.notice.kind === 'plan-restriction'
@@ -966,6 +986,7 @@ export default function MerchantHome({
           </>
         )}
         {model.setup &&
+          !model.themeOff &&
           (!model.guidance || model.guidance.dismissed || model.guidance.completedSteps?.includes('storefront')) && (
             <SetupGuide setup={model.setup} compact={Boolean(model.guidance)} />
           )}

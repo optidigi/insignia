@@ -2,6 +2,7 @@
   "insignia": {
     "customise": "Personalizza",
     "sold_out": "Esaurito",
+    "unavailable": "Non disponibile",
     "cart_review": {
       "label": "Verifica articoli personalizzati",
       "edit_label": "Modifica articoli personalizzati",

@@ -48,6 +48,7 @@
     "printQualityLargerImage": "This image may print blurry at this size. Use an image with more pixels.",
     "printQualityPixels": "At this size, you need at least {{width}} × {{height}} pixels.",
     "placementMessage": "{{positionName}}: {{message}}",
+    "upToSize": "Up to {{size}}",
     "emptyTitle": "Add your artwork",
     "emptyDescription": "Choose where your artwork goes.",
     "addArtwork": "Add artwork",
@@ -326,10 +327,12 @@
     "startNew": "Start a new design"
   },
   "close": {
-    "title": "Close customization?",
-    "help": "Your design stays available while this page is open. A saved draft may also be available when you return. Closing won’t change your cart.",
-    "keepEditing": "Keep editing",
-    "leave": "Close customization"
+    "title": "Close without adding to cart?",
+    "titleFromCart": "Close without updating your cart?",
+    "help": "Your customization stays in this browser for up to 7 days.",
+    "helpFromCart": "Your changes are kept until you close this tab.",
+    "keepEditing": "Keep customizing",
+    "leave": "Close"
   },
   "resume": {
     "title": "Continue your design?",

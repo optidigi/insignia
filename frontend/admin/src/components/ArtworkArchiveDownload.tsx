@@ -55,6 +55,7 @@ export default function ArtworkArchiveDownload({
   const progress = flow.progress;
   const attempt = useRef(0);
   const busyClaim = useRef(false);
+  const open = useRef(false);
   const [reportPage, setReportPage] = useState(0);
   const request = useRef<AbortController | null>(null);
   const retained = useRef<ArtworkArchive | null>(null);
@@ -69,7 +70,7 @@ export default function ArtworkArchiveDownload({
     dispatch({ type: 'invalidated', attempt: ++attempt.current, ...(message ? { message } : {}) });
   }
   useLayoutEffect(() => {
-    clear();
+    clear(open.current ? adminMessage('exports:artworkArchive.errors.orderChanged') : undefined);
     return clear;
   }, [identity]);
   useEffect(() => {
@@ -263,8 +264,12 @@ export default function ArtworkArchiveDownload({
         id={id}
         heading={translateUi('exports:artworkArchiveDownload.downloadArtwork')}
         size={purchases.length === 1 ? 'base' : 'large'}
-        onShow={() => void prepare()}
+        onShow={() => {
+          open.current = true;
+          void prepare();
+        }}
         onHide={() => {
+          open.current = false;
           clear();
         }}
       >

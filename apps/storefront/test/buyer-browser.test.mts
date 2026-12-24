@@ -1340,6 +1340,19 @@ test('a cart line edited and then changed back to the cart reopens from the cart
     assert.equal(await host.locator('input[inputmode=numeric]:enabled').first().inputValue(), '3');
   });
 });
+test('a cart line changed just before Close keeps the change after an immediate reload', async () => {
+  await withRetainedBuyer(async ({ page, host, trigger }) => {
+    await host.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+    await host.locator('input[inputmode=numeric]:enabled').first().fill('4');
+    await host.getByRole('button', { name: 'Close customizer', exact: true }).click();
+    await host.getByText('Your changes are kept until you close this tab.', { exact: true }).waitFor();
+    await host.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.locator('dialog:modal').waitFor({ state: 'detached' });
+    await reopenOwned(page, trigger, host);
+    await host.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+    assert.equal(await host.locator('input[inputmode=numeric]:enabled').first().inputValue(), '4');
+  });
+});
 test('reopening on the same cart page follows a native Ajax quantity change (#397)', async () => {
   await withRetainedBuyer(
     async ({ page, host, trigger, editCart, proposals, accepts, mutations }) => {
@@ -1372,7 +1385,8 @@ test('reopening on the same cart page keeps a Designer quantity edit over a nati
       await host.getByRole('button', { name: 'Choose quantities', exact: true }).click();
       await host.locator('input[inputmode=numeric]:enabled').first().fill('4');
       await host.getByRole('button', { name: 'Close customizer', exact: true }).click();
-      await host.getByRole('button', { name: 'Close customization', exact: true }).click();
+      await host.getByRole('heading', { name: 'Close without updating your cart?', exact: true }).waitFor();
+      await host.getByRole('button', { name: 'Close', exact: true }).click();
       await page.locator('dialog:modal').waitFor({ state: 'detached' });
       await ajaxQuantity(page, editCart, 5);
       await reopenSamePage(page, trigger);
@@ -2448,11 +2462,11 @@ test('reopening resumes the selected Designer without a developer host page', as
     const proposal = await eager;
     const cancelled = page.waitForEvent('requestfailed', (request) => request === proposal);
     await ui.getByRole('button', { name: 'Close customizer', exact: true }).click();
-    await ui.getByRole('heading', { name: 'Close customization?', exact: true }).waitFor();
-    await ui.getByRole('button', { name: 'Keep editing', exact: true }).click();
+    await ui.getByRole('heading', { name: 'Close without adding to cart?', exact: true }).waitFor();
+    await ui.getByRole('button', { name: 'Keep customizing', exact: true }).click();
     assert.equal(await ui.locator('input[inputmode=numeric]:enabled').first().inputValue(), '3');
     await ui.getByRole('button', { name: 'Close customizer', exact: true }).click();
-    await ui.getByRole('button', { name: 'Close customization', exact: true }).click();
+    await ui.getByRole('button', { name: 'Close', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('dialog:modal') === null);
     await cancelled; // closing retires the speculative proposal
     await trigger.click();
@@ -2476,7 +2490,7 @@ test('selected desktop and mobile layouts retain the design and quantities when 
     const quantity = ui.locator('input[inputmode=numeric]:enabled').first();
     await quantity.fill('3');
     await ui.getByRole('button', { name: 'Close customizer', exact: true }).click();
-    await ui.getByRole('button', { name: 'Close customization', exact: true }).click();
+    await ui.getByRole('button', { name: 'Close', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('iframe')?.hidden === true);
     assert.equal(
       await trigger.evaluate((element) => {
@@ -2522,8 +2536,8 @@ test('selected desktop and mobile layouts retain the design and quantities when 
     assert.equal(await ui.locator('.app').evaluate((element) => element.scrollWidth <= element.clientWidth), true);
     await ui.locator('.app').click({ position: { x: 2, y: 2 } });
     await page.keyboard.press('Escape');
-    await ui.getByRole('heading', { name: 'Close customization?', exact: true }).waitFor();
-    await ui.getByRole('button', { name: 'Close customization', exact: true }).click();
+    await ui.getByRole('heading', { name: 'Close without adding to cart?', exact: true }).waitFor();
+    await ui.getByRole('button', { name: 'Close', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('iframe')?.hidden === true);
     await trigger.click();
     await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
@@ -2598,7 +2612,7 @@ for (const engine of [chromium, firefox]) {
           const quantity = ui.locator('input[inputmode=numeric]:enabled').first();
           await quantity.fill('3');
           await ui.getByRole('button', { name: 'Close customizer', exact: true }).click();
-          await ui.getByRole('button', { name: 'Close customization', exact: true }).click();
+          await ui.getByRole('button', { name: 'Close', exact: true }).click();
           await page.waitForFunction(() => document.querySelector('iframe')?.hidden === true);
           await trigger.click();
           await ui.locator('.app').waitFor();
@@ -3613,10 +3627,19 @@ for (const width of [390, 1280])
             ['Other synthetic shirt', '2 items', 'Edit'],
           ],
         );
-        // Seen at once: inside the window, unscrolled and above the page's fixed footer.
-        const box = required(await rows.nth(1).boundingBox());
-        const footer = required(await host.locator('.panel-footer').boundingBox());
-        assert.ok(box.x >= 0 && box.x + box.width <= width && box.y + box.height <= footer.y, JSON.stringify(box));
+        // Seen at once: inside the window, unscrolled and above the page's fixed footer. The Designer still lays
+        // itself out for the new window size, so both are measured in one frame until they settle.
+        const seen = await rows.nth(1).evaluate(async (row, width) => {
+          const start = performance.now();
+          for (;;) {
+            const box = row.getBoundingClientRect();
+            const footer = row.ownerDocument.querySelector('.panel-footer')?.getBoundingClientRect();
+            const visible = !!footer && box.left >= 0 && box.right <= width && box.bottom <= footer.top;
+            if (visible || performance.now() - start > 3000) return { visible, box, footer };
+            await new Promise(requestAnimationFrame);
+          }
+        }, width);
+        assert.ok(seen.visible, JSON.stringify(seen));
         const other = designs.getByRole('button', { name: 'Other synthetic shirt 2 items Edit', exact: true });
         assert.equal(await designs.getByRole('button').count(), 1, 'the open design is no button');
 

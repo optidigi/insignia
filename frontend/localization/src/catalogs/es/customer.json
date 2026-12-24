@@ -48,6 +48,7 @@
     "printQualityLargerImage": "Esta imagen puede imprimirse borrosa a este tamaño. Usa una imagen con más píxeles.",
     "printQualityPixels": "Para este tamaño necesitas al menos {{width}} × {{height}} píxeles.",
     "placementMessage": "{{positionName}}: {{message}}",
+    "upToSize": "Hasta {{size}}",
     "emptyTitle": "Añade tu diseño",
     "emptyDescription": "Elige dónde colocar tu diseño.",
     "addArtwork": "Añadir diseño",
@@ -333,10 +334,12 @@
     "startNew": "Empezar una nueva personalización"
   },
   "close": {
-    "title": "¿Cerrar la personalización?",
-    "help": "Tu personalización seguirá disponible mientras esta página esté abierta. Si hay un borrador guardado, es posible que puedas retomarlo cuando vuelvas. Al cerrar, tu carrito no cambia.",
-    "keepEditing": "Seguir editando",
-    "leave": "Cerrar personalización"
+    "title": "¿Cerrar sin añadir al carrito?",
+    "titleFromCart": "¿Cerrar sin actualizar el carrito?",
+    "help": "Tu personalización se guarda en este navegador hasta 7 días.",
+    "helpFromCart": "Tus cambios se guardan hasta que cierres esta pestaña.",
+    "keepEditing": "Seguir personalizando",
+    "leave": "Cerrar"
   },
   "resume": {
     "title": "¿Continuar tu personalización?",

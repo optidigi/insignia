@@ -24,7 +24,7 @@ export default function ProductsTableSkeleton({ toolbar = false }: { toolbar?: b
       <div aria-hidden="true" inert>
         <SkeletonStack gap="none">
           {toolbar && <AdminIndexToolbarSkeleton />}
-          <AdminResourceTable label={t('admin-shell:productsTableSkeleton.products')} loading pinPrimaryColumn>
+          <AdminResourceTable label={t('admin-shell:productsTableSkeleton.products')} loading pinPrimaryColumn blocks>
             <ResourceTableHead>
               <ResourceTableHeader label={t('admin-shell:productsTableSkeleton.product')}>
                 <SkeletonGrid
@@ -55,24 +55,28 @@ export default function ProductsTableSkeleton({ toolbar = false }: { toolbar?: b
                 <ResourceTableRow key={index}>
                   <ResourceTableCell>
                     <div class="product-resource-identity">
-                      <AdminSkeletonBar part="label" width="16px" height="16px" />
+                      <div class="resource-table-check">
+                        <AdminSkeletonBar part="label" width="16px" height="16px" />
+                      </div>
                       <div class="product-resource-thumbnail">
                         <AdminSkeletonBar part="leading" width="40px" height="40px" />
                       </div>
-                      <AdminSkeletonBar part="label" width="90%" height="16px" />
+                      <div class="catalog-product-name">
+                        <AdminSkeletonBar part="label" width="90%" height="16px" />
+                      </div>
                     </div>
                   </ResourceTableCell>
-                  <ResourceTableCell>
+                  <ResourceTableCell column="status">
                     <AdminSkeletonBar part="label" width="88px" height="16px" />
                   </ResourceTableCell>
-                  <ResourceTableCell>
+                  <ResourceTableCell column="methods">
+                    <AdminSkeletonBar part="label" width="120px" height="16px" />
+                  </ResourceTableCell>
+                  <ResourceTableCell column="locations">
                     <SkeletonStack gap="small">
                       <AdminSkeletonBar part="label" width="104px" height="14px" />
                       <AdminSkeletonBar part="label" width="72px" height="14px" />
                     </SkeletonStack>
-                  </ResourceTableCell>
-                  <ResourceTableCell>
-                    <AdminSkeletonBar part="label" width="120px" height="16px" />
                   </ResourceTableCell>
                   <ResourceTableCell column="variants" format="numeric">
                     <AdminSkeletonBar part="label" width="24px" height="16px" />

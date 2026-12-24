@@ -439,3 +439,27 @@ test('a design that replaces another during its failing save is the only one sav
   );
   assert.equal(JSON.parse(shared.data.get(LATEST) ?? 'null')?.id, replacement);
 });
+
+for (const [name, pause] of [
+  ['before its own autosave is due', 0],
+  ['while its autosave waits for that answer', 11_000],
+] as const)
+  test(`a change made during a running save is sent at Close, ${name}`, async () => {
+    const first = gate();
+    const { changed, saves, live } = fixture({ hold: first.opened });
+    changed(design(1));
+    await advance(2_200);
+    changed(design(2));
+    await advance(pause);
+    assert.equal(saves.length, 1, 'the first save is not answered yet');
+    live.saveDraftNow();
+    await settle();
+    assert.deepEqual(
+      saves.map((save) => [save.expectedVersion, save.group.variants]),
+      [
+        [0, [{ variantId: '101', quantity: 1 }]],
+        [1, [{ variantId: '101', quantity: 2 }]],
+      ],
+    );
+    first.open();
+  });

@@ -179,6 +179,11 @@
     }
   },
   "notice": {
+    "themeOff": {
+      "heading": "Produits personnalisables non disponibles pour les clients",
+      "description": "Insignia est désactivée dans votre thème publié. Activez l’application, puis cliquez sur Enregistrer dans l’éditeur de thème.",
+      "action": "Activer Insignia"
+    },
     "planRestriction": {
       "choosePlan": "Choisir un forfait",
       "heading": "Vérifiez votre forfait",
