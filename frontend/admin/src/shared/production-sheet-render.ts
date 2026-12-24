@@ -13,6 +13,7 @@ import {
   assertProductionSheetAvailable,
   type ExportMessage,
   holdForPlacements,
+  lowResolutionPixels,
   ProductionSheetError,
   type ProductionWarning,
   productionArtworkAvailable,
@@ -290,7 +291,8 @@ export async function renderProductionSheet(
     context.font = `${weight} ${size}px system-ui, sans-serif`;
     const lines: string[] = [];
     let line = '';
-    for (const word of value.replace(/[\r\n\t]+/g, ' ').split(/(?<=\s)/u)) {
+    // A line doesn't break at a no-break space, as before a French colon.
+    for (const word of value.replace(/[\r\n\t]+/g, ' ').split(/(?<=[^\S\u00a0\u202f])/u)) {
       if (context.measureText(line + word).width <= width) {
         line += word;
         continue;
@@ -716,6 +718,7 @@ export async function renderProductionSheet(
           localization.t('exports:productionSheet.pdf.sizeUnavailable');
         const size = geometry?.steps.find((entry) => entry.id === placement.stepId);
         const measured = productionArtworkSize(size, artwork.get(placement.id)?.ratio, localization);
+        const low = artwork.has(placement.id) && lowResolutionPixels(size, placement.pixels, localization);
         const facts = [
           { label: '', value: label, weight: 700 },
           { label: words.method, value: method, weight: 400 },
@@ -725,6 +728,12 @@ export async function renderProductionSheet(
             : size && !size.physicalMm
               ? [{ label: words.artwork, value: localization.t('exports:productionSheet.pdf.noSize'), weight: 700 }]
               : []),
+          ...(low
+            ? [
+                { label: '', value: localization.t('orders:purchaseArtwork.placement.lowResolution'), weight: 700 },
+                { label: '', value: low, weight: 400 },
+              ]
+            : []),
           ...(!artwork.has(placement.id) && !nothingToMake(group.variants)
             ? [{ label: '', value: localization.t('exports:productionSheet.pdf.artworkNeeded'), weight: 700 }]
             : []),

@@ -216,6 +216,8 @@
         "needed": "Motiv erforderlich"
       },
       "sizeUnavailable": "Größe nicht verfügbar",
+      "lowResolution": "Niedrige Auflösung",
+      "lowResolutionPixels": "{{width}} × {{height}} px. Für einen scharfen Druck: mindestens {{neededWidth}} × {{neededHeight}} px.",
       "preview": "Motivvorschau ansehen",
       "download": "Datei herunterladen",
       "replace": "Motiv ersetzen",

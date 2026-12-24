@@ -216,6 +216,8 @@
         "needed": "Ontwerp nodig"
       },
       "sizeUnavailable": "Decoratieformaat niet beschikbaar",
+      "lowResolution": "Lage resolutie",
+      "lowResolutionPixels": "{{width}} × {{height}} px. Voor een scherpe afdruk: minimaal {{neededWidth}} × {{neededHeight}} px.",
       "preview": "Ontwerpvoorbeeld bekijken",
       "download": "Bestand downloaden",
       "replace": "Ontwerp vervangen",

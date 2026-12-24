@@ -216,6 +216,8 @@
         "needed": "Artwork needed"
       },
       "sizeUnavailable": "Size unavailable",
+      "lowResolution": "Low resolution",
+      "lowResolutionPixels": "{{width}} × {{height}} px. For a sharp print: at least {{neededWidth}} × {{neededHeight}} px.",
       "preview": "Preview artwork",
       "download": "Download file",
       "replace": "Replace artwork",

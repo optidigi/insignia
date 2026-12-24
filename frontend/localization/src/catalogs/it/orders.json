@@ -222,6 +222,8 @@
         "needed": "Grafica richiesta"
       },
       "sizeUnavailable": "Dimensione di decorazione non disponibile",
+      "lowResolution": "Bassa risoluzione",
+      "lowResolutionPixels": "{{width}} × {{height}} px. Per una stampa nitida: almeno {{neededWidth}} × {{neededHeight}} px.",
       "preview": "Visualizza l'anteprima della grafica",
       "download": "Scarica il file",
       "replace": "Sostituisci la grafica",

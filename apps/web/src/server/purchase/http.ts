@@ -121,6 +121,8 @@ export async function handlePurchaseRequest(
       return respond(PurchaseStatisticsSchema.parse(await services.statistics(actor)));
     }
     const [id, action, assetId, purpose, ...extra] = route.split('/');
+    // Older pages don't ask for the order note or the pixels, and refuse a field they don't know.
+    const pixels = url.searchParams.get('pixels') === '1';
     if (extra.length || (id && !UUID.test(id))) throw new HttpError(404, 'NOT_FOUND');
     if (request.method === 'GET') {
       if (!route) {
@@ -146,8 +148,7 @@ export async function handlePurchaseRequest(
         return respond(PurchaseListViewSchema.parse(list));
       }
       if (id && !action) {
-        // Pages from before the order note don't ask for it, and refuse a field they don't know.
-        const view = await services.get(actor, id, { note: url.searchParams.get('note') === '1' });
+        const view = await services.get(actor, id, { note: url.searchParams.get('note') === '1', pixels });
         if (!view) throw new HttpError(404, 'NOT_FOUND');
         return respond(PurchaseViewSchema.parse(view));
       }
@@ -192,7 +193,7 @@ export async function handlePurchaseRequest(
     const parsed = PurchaseAttachmentSchema.safeParse(body);
     if (!parsed.success) throw new HttpError(400, 'INVALID_REQUEST');
     await services.attach(actor, id, parsed.data);
-    const view = await services.get(actor, id);
+    const view = await services.get(actor, id, { pixels });
     if (!view) throw new HttpError(404, 'NOT_FOUND');
     return respond(PurchaseViewSchema.parse(view));
   } catch (error) {
