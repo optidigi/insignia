@@ -5,6 +5,7 @@ import {
   variantPhotoSetupSchema,
 } from '@insignia/contracts';
 import { type GeometryV1, validateGeometry } from '@insignia/visualizer/geometry';
+import { placementDraftEqual } from '../placement/placement-draft.mts';
 import { getVariantPhotoGroups, pruneVariantPhotoAssignments } from '../placement/placement-variant-photos.mts';
 import { addViewsFromImages } from '../placement/placement-workflow-model.mts';
 import type { ConfigView } from '../shared/admin-view.ts';
@@ -66,6 +67,16 @@ function eachPhotoOnce(product: PlacementProduct, referenced: ReadonlySet<string
 export function productPhotoRemovedInShopify(view: ConfigView): boolean {
   const setup = view.config?.publishedSetup?.product;
   return !!setup && removedPhotoIssues(view, setup).length > 0;
+}
+
+/** Whether publishing this draft would change nothing. A method that no placement uses any more stays in the setup, and
+ * a new price of it goes to the draft only, because nothing that customers can buy changes. */
+export function sameAsPublished(draft: PlacementProduct, published: PlacementProduct): boolean {
+  const offered = ({ methods, ...product }: PlacementProduct) => {
+    const used = new Set(product.views.flatMap((view) => view.placements.flatMap((placement) => placement.methodIds)));
+    return { ...product, methods: methods.filter((method) => used.has(method.id)) };
+  };
+  return placementDraftEqual(offered(draft), offered(published));
 }
 
 /** The draft a new or removed setup has, which the Products list leaves out by the same test. */
