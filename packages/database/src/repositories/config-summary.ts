@@ -63,6 +63,16 @@ export async function hasPublishedConfig(db: DatabaseExecutor, shopId: string): 
   `.execute(db);
   return result.rows[0]?.published === true;
 }
+/** Database-only: when this installation first had a customizable product live, whatever was published or taken off
+ * since; publishing again never moves it. Null before that. */
+export async function firstPublishedAt(db: DatabaseExecutor, shopId: string): Promise<string | null> {
+  const result = await sql<{ at: Date | null }>`
+    SELECT min(p.activated_at) AS at FROM publication_operations p JOIN shops s ON s.shop_id=p.shop_id
+    WHERE p.shop_id=${shopId} AND p.installation_generation=s.current_generation
+      AND p.expected_projection->>'mode' IS DISTINCT FROM 'optional'
+  `.execute(db);
+  return result.rows[0]?.at?.toISOString() ?? null;
+}
 /** The same rows as `configsWithPublication` for a shop's published products, looked up one by one by key inside the one
  * query. As a plain join PostgreSQL can compare every setup with every publication of a shop: 4 seconds for 800
  * products, against 50 milliseconds this way. */

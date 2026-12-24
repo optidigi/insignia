@@ -17,6 +17,10 @@ import {
   writeBuyerSession,
 } from './buyer-session.ts';
 import { type CartBucket, type CartMutationIntent, parseCartMutationIntent, waitFor } from './cart.ts';
+
+// Here rather than in a chunk of its own: the answer it judges comes from this one.
+export { noteAnswer } from './left-out.ts';
+
 export type DesiredGroup = {
   productId: string;
   configRevisionId: string;
@@ -186,6 +190,10 @@ export function createBuyerApi({
           // An exhausted lifetime quota of the buyer session: no retry helps until it expires (#371).
           ...(response.status === 429 && error?.code === 'RATE_LIMITED' && error?.details?.reason === 'SESSION_QUOTA'
             ? { reason: 'SESSION_QUOTA' as const }
+            : {}),
+          // The shop's plan certainly leaves this product out (#1332).
+          ...(error?.code === 'ENTITLEMENT_DENIED' && error?.details?.reason === 'NOT_IN_PLAN'
+            ? { reason: 'NOT_IN_PLAN' as const }
             : {}),
         },
       );

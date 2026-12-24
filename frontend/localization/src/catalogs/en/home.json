@@ -178,6 +178,11 @@
     }
   },
   "notice": {
+    "themeOff": {
+      "heading": "Customizable products unavailable to customers",
+      "description": "Insignia is off in your live theme. Turn it on, then click Save in the theme editor.",
+      "action": "Turn on Insignia"
+    },
     "planRestriction": {
       "choosePlan": "Choose a plan",
       "heading": "Review your plan",

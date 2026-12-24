@@ -179,6 +179,11 @@
     }
   },
   "notice": {
+    "themeOff": {
+      "heading": "Prodotti personalizzabili non disponibili per i clienti",
+      "description": "Insignia non è attiva nel tuo tema pubblicato. Attiva l’app, poi fai clic su Salva nell’editor del tema.",
+      "action": "Attiva Insignia"
+    },
     "planRestriction": {
       "choosePlan": "Scegli un piano",
       "heading": "Controlla il tuo piano",

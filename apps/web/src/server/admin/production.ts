@@ -252,9 +252,14 @@ export function createProductionAdminServices(
       await active(actor);
       if (prepare) await storeFunctions.check(actor, 'draft');
       const hasPublishedProduct = await core.configs.hasPublished(actor.tenantShopId);
+      const firstPublishedAt = hasPublishedProduct && (await core.configs.firstPublishedAt(actor.tenantShopId));
       await active(actor);
       const storePreparingUntilAt = storeFunctions.preparingUntil(actor);
-      return { hasPublishedProduct, ...(storePreparingUntilAt ? { storePreparingUntil: storePreparingUntilAt } : {}) };
+      return {
+        hasPublishedProduct,
+        ...(firstPublishedAt ? { firstPublishedAt } : {}),
+        ...(storePreparingUntilAt ? { storePreparingUntil: storePreparingUntilAt } : {}),
+      };
     },
     appOrigin,
     media,

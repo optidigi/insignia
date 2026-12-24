@@ -237,8 +237,19 @@ test('the setup status is a strict database-only boolean', async () => {
   );
   for (const hasPublishedProduct of [true, false])
     assert.deepEqual(homeSetupStatusFromResponse({ hasPublishedProduct }), { hasPublishedProduct });
+  const live = { hasPublishedProduct: true, firstPublishedAt: '2026-12-13T17:14:27.000Z' };
+  assert.deepEqual(homeSetupStatusFromResponse(live), live);
   assert.throws(() => homeSetupStatusFromResponse({ hasPublishedProduct: 'yes' }));
   assert.throws(() => homeSetupStatusFromResponse({ hasPublishedProduct: true, extra: 1 }));
   for (const storePreparingUntil of [1, 'soon', '2026-12-13'])
     assert.throws(() => homeSetupStatusFromResponse({ hasPublishedProduct: false, storePreparingUntil }));
+});
+
+test('the first day is over 24 hours after the first product went live, never without that time', async () => {
+  const { firstDayOver } = await import('../../src/shared/merchant-home-source.ts');
+  const now = Date.parse('2026-12-24T12:00:00.000Z');
+  assert.equal(firstDayOver('2026-12-23T11:00:00.000Z', now), true);
+  assert.equal(firstDayOver('2026-12-23T12:00:00.000Z', now), false);
+  assert.equal(firstDayOver('2026-12-24T11:00:00.000Z', now), false);
+  assert.equal(firstDayOver(undefined, now), false);
 });

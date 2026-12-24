@@ -74,6 +74,7 @@ export const customerParameterContracts = {
   'customer:artwork.uploadReadFailed': {},
   'customer:artwork.uploadTooLarge': { maxSizeMb: 'number' },
   'customer:artwork.uploadUnsupportedType': {},
+  'customer:artwork.upToSize': { size: 'string' },
   'customer:artwork.width': {},
   'customer:artwork.yourArtwork': {},
   'customer:chrome.added': {},

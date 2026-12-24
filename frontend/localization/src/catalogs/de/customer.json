@@ -48,6 +48,7 @@
     "printQualityLargerImage": "Dieses Bild kann in dieser Größe unscharf gedruckt werden. Verwenden Sie ein Bild mit mehr Pixeln.",
     "printQualityPixels": "Für diese Größe sind mindestens {{width}} × {{height}} Pixel nötig.",
     "placementMessage": "{{positionName}}: {{message}}",
+    "upToSize": "Bis zu {{size}}",
     "emptyTitle": "Fügen Sie Ihr Motiv hinzu",
     "emptyDescription": "Wählen Sie aus, wo Ihr Motiv platziert wird.",
     "addArtwork": "Motiv hinzufügen",

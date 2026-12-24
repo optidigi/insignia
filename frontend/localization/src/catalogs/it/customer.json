@@ -48,6 +48,7 @@
     "printQualityLargerImage": "Questa immagine potrebbe risultare sfocata se stampata a queste dimensioni. Usa un’immagine con più pixel.",
     "printQualityPixels": "Per queste dimensioni servono almeno {{width}} × {{height}} pixel.",
     "placementMessage": "{{positionName}}: {{message}}",
+    "upToSize": "Fino a {{size}}",
     "emptyTitle": "Aggiungi la tua grafica",
     "emptyDescription": "Scegli dove posizionare la grafica.",
     "addArtwork": "Aggiungi grafica",

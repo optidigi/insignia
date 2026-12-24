@@ -178,6 +178,11 @@
     }
   },
   "notice": {
+    "themeOff": {
+      "heading": "Personalisierbare Produkte für die Kundschaft nicht verfügbar",
+      "description": "Insignia ist in Ihrem veröffentlichten Theme deaktiviert. Aktivieren Sie die App und klicken Sie dann im Theme-Editor auf „Speichern“.",
+      "action": "Insignia aktivieren"
+    },
     "planRestriction": {
       "choosePlan": "Tarif auswählen",
       "heading": "Tarif prüfen",

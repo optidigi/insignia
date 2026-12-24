@@ -1,5 +1,5 @@
 import { type ComponentChildren, createContext } from 'preact';
-import { useContext } from 'preact/hooks';
+import { useContext, useEffect, useRef } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 
 type Children = { children: ComponentChildren };
@@ -25,7 +25,15 @@ function revealFocusedControl(event: FocusEvent & { currentTarget: HTMLElement }
   }
 }
 
-/** App-owned table structure keeps columns on phones; all controls remain Polaris.
+/** Where the focus goes once nothing is selected: "Select all" in the header, or the first row's checkbox in blocks,
+ * which have no header. */
+export function clearedSelectionControl(header: HTMLElement | null): HTMLElement | null | undefined {
+  return header && getComputedStyle(header).display === 'none'
+    ? header.closest('table')?.querySelector<HTMLElement>('tbody s-checkbox')
+    : header;
+}
+
+/** App-owned table structure; all controls remain Polaris. A phone keeps the columns, or shows `blocks`.
  * Public s-table only supports auto/list and changes to cards below 490px.
  */
 export default function AdminResourceTable({
@@ -40,6 +48,7 @@ export default function AdminResourceTable({
   selection,
   selectionActive = false,
   pinPrimaryColumn = false,
+  blocks = false,
 }: Children & {
   label: string;
   loading?: boolean;
@@ -51,14 +60,23 @@ export default function AdminResourceTable({
   selection?: ComponentChildren;
   selectionActive?: boolean;
   pinPrimaryColumn?: boolean;
+  /** On a narrow screen every row is a block instead of a row that scrolls sideways. */
+  blocks?: boolean;
 }) {
   const { t } = useAdminLocale();
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // iOS shows the pressed state of a block only when something listens for touches.
+    if (blocks) root.current?.addEventListener('touchstart', () => {}, { passive: true });
+  }, [blocks]);
   return (
     <div
       data-resource-table
       aria-busy={loading}
       data-selection-active={selectionActive || undefined}
       data-pinned-primary={pinPrimaryColumn || undefined}
+      data-blocks={blocks || undefined}
+      ref={root}
     >
       {selection && (
         <div class="resource-table-selection" aria-hidden={!selectionActive} inert={!selectionActive}>
@@ -150,7 +168,13 @@ export function ResourceTableRow({
   children,
   clickDelegate,
   selected = false,
-}: Children & { clickDelegate?: string; selected?: boolean }) {
+  onSelect,
+}: Children & {
+  clickDelegate?: string;
+  selected?: boolean;
+  /** Selects or clears the row: in a block the space around the checkbox does so too, so a finger can't miss it. */
+  onSelect?: () => void;
+}) {
   function open(event: MouseEvent & { currentTarget: HTMLTableRowElement }) {
     if (!clickDelegate || event.defaultPrevented || event.button !== 0) return;
     // A checkbox, menu or link owns its own interaction, including modifier clicks.
@@ -166,6 +190,7 @@ export function ResourceTableRow({
         )
     )
       return;
+    if (event.target instanceof Element && event.target.closest('.resource-table-check')) return onSelect?.();
     const link = event.currentTarget.ownerDocument.getElementById(clickDelegate);
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     link?.click();

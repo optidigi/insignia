@@ -2496,7 +2496,8 @@ test('#1332: the Designer and the price check ask for the same included products
       .config(new Request(signed()))
       .then(
         () => 'opens',
-        (error: { code?: string; message?: string }) => error.code ?? error.message,
+        (error: { code?: string; message?: string; reason?: string }) =>
+          [error.code ?? error.message, error.reason].filter(Boolean).join(' '),
       );
   const price = async () =>
     (
@@ -2515,13 +2516,16 @@ test('#1332: the Designer and the price check ask for the same included products
   await assert.rejects(price(), /provider unavailable/);
   // No plan: refused, and nothing is chosen either.
   subscription = { handle: 'three', active: false };
-  assert.equal(await opens(), 'ENTITLEMENT_DENIED');
+  assert.equal(await opens(), 'ENTITLEMENT_DENIED NOT_IN_PLAN');
   assert.equal(await price(), undefined);
   assert.deepEqual(asked, []);
+  // An active plan this server doesn't know says nothing certain about the product.
+  subscription = { handle: 'unknown', active: true };
+  assert.equal(await opens(), 'ENTITLEMENT_DENIED');
   subscription = { handle: 'three', active: true };
   for (const [products, outcome] of [
-    [['222', '333'], 'ENTITLEMENT_DENIED'],
-    [[], 'ENTITLEMENT_DENIED'],
+    [['222', '333'], 'ENTITLEMENT_DENIED NOT_IN_PLAN'],
+    [[], 'ENTITLEMENT_DENIED NOT_IN_PLAN'],
     [['222', '111'], 'opens'],
   ] as const) {
     productIds = [...products];
@@ -2541,7 +2545,7 @@ test('#1332: the Designer and the price check ask for the same included products
   for (const limited of [plan('three', 3), { ...plan('three'), features: ['m5.one-product'] }]) {
     input.entitlementPolicy = { ...input.entitlementPolicy, plans: [limited] };
     productIds = ['222'];
-    assert.equal(await opens(), 'ENTITLEMENT_DENIED');
+    assert.equal(await opens(), 'ENTITLEMENT_DENIED NOT_IN_PLAN');
     productIds = ['111'];
     assert.equal(await opens(), 'opens');
   }
