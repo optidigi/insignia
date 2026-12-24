@@ -555,6 +555,7 @@
       "customer_recovery_unresolvedWriteHelp": "Erklärung unvollständige Warenkorbänderung",
       "customer_recovery_draftUnavailable": "Hinweis frühere Gestaltung nicht verfügbar",
       "customer_startup_loading": "Lademeldung",
+      "customer_startup_failureTitle": "Überschrift Fehler beim Laden",
       "customer_startup_failure": "Fehlermeldung beim Laden",
       "customer_startup_retry": "Schaltfläche erneut versuchen",
       "customer_host_discardTitle": "Überschrift zum Verwerfen",
@@ -593,6 +594,8 @@
       "customer_review_leavingAdd": "Hinweis entfernte Artikel beim Hinzufügen",
       "customer_review_leavingUpdate": "Hinweis entfernte Artikel beim Aktualisieren",
       "customer_recovery_impossible": "Überschrift Personalisierung nicht möglich",
+      "customer_recovery_impossibleMarket": "Erklärung Land oder Währung nicht verfügbar",
+      "customer_recovery_impossibleCompany": "Erklärung Unternehmen nicht verfügbar",
       "customer_recovery_itemGone": "Erklärung Artikel nicht mehr bestellbar",
       "customer_recovery_otherSession": "Erklärung Artikel aus anderem Browser oder Besuch"
     },

@@ -267,7 +267,7 @@
     "unsupportedMarket": "Personaliseren is niet beschikbaar voor je land of valuta. Probeer een ander land of een andere valuta als deze winkel dat aanbiedt.",
     "companyBuyer": "Dit product kan niet voor je bedrijf worden gepersonaliseerd. Neem contact op met de winkel om het te bestellen.",
     "companyBuyerItem": "In je winkelwagen zit een product dat niet voor je bedrijf kan worden gepersonaliseerd: {{productName}}. Verwijder het om door te gaan.",
-    "notCustomizableNow": "Personaliseren is niet beschikbaar voor dit product. Probeer het later opnieuw.",
+    "notCustomizableNow": "Personaliseren staat uit voor dit product.",
     "countryRequired": "Kies je land of regio in de winkel en open daarna de personalisatie opnieuw.",
     "entitlementDenied": "Deze winkel kan op dit moment geen personalisaties aannemen.",
     "rateLimited": "Te veel verzoeken op dit moment. Wacht even en probeer het dan opnieuw.",
@@ -294,8 +294,10 @@
     "unavailableHelp": "Personaliseren is op dit moment niet beschikbaar voor dit product.",
     "unresolvedWriteHelp": "Een eerdere update van je winkelwagen is niet afgerond en kan je winkelwagen nog wijzigen. Verwijder je gepersonaliseerde artikelen om opnieuw te personaliseren, ook als je winkelwagen er geen toont. Je andere artikelen blijven in de winkelwagen.",
     "impossible": "Je kunt dit nu niet personaliseren",
+    "impossibleMarket": "Niet beschikbaar voor je land of valuta.",
+    "impossibleCompany": "Niet beschikbaar voor je bedrijf. Neem contact op met de winkel om te bestellen.",
     "itemGone": "Dit artikel kan niet meer worden besteld.",
-    "otherSession": "Dit artikel kan hier niet worden gewijzigd. Mogelijk is het in een andere browser of tijdens een eerder bezoek toegevoegd."
+    "otherSession": "Dit artikel is mogelijk in een andere browser of tijdens een eerder bezoek toegevoegd."
   },
   "language": {
     "label": "Taal",
@@ -313,7 +315,8 @@
   },
   "startup": {
     "loading": "Personalisatie laden…",
-    "failure": "Personalisatie kon niet worden geladen. Probeer het opnieuw.",
+    "failureTitle": "Personalisatie kon niet worden geladen",
+    "failure": "Probeer het over enkele ogenblikken opnieuw.",
     "retry": "Opnieuw proberen"
   },
   "host": {

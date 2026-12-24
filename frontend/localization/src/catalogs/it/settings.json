@@ -557,6 +557,7 @@
       "customer_recovery_unresolvedWriteHelp": "Spiegazione aggiornamento carrello non completato",
       "customer_recovery_draftUnavailable": "Avviso di personalizzazione precedente non disponibile",
       "customer_startup_loading": "Messaggio di caricamento",
+      "customer_startup_failureTitle": "Titolo errore di caricamento",
       "customer_startup_failure": "Messaggio di errore di caricamento",
       "customer_startup_retry": "Pulsante Riprova",
       "customer_host_discardTitle": "Titolo per scartare",
@@ -595,6 +596,8 @@
       "customer_review_leavingAdd": "Avviso articoli rimossi all’aggiunta",
       "customer_review_leavingUpdate": "Avviso articoli rimossi all’aggiornamento",
       "customer_recovery_impossible": "Titolo personalizzazione non possibile",
+      "customer_recovery_impossibleMarket": "Spiegazione paese o valuta non disponibile",
+      "customer_recovery_impossibleCompany": "Spiegazione azienda non disponibile",
       "customer_recovery_itemGone": "Spiegazione articolo non più ordinabile",
       "customer_recovery_otherSession": "Spiegazione articolo da un altro browser o un’altra visita"
     },

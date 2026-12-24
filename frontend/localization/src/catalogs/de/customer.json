@@ -267,7 +267,7 @@
     "unsupportedMarket": "Die Personalisierung ist für Ihr Land oder Ihre Währung nicht verfügbar. Versuchen Sie es mit einem anderen Land oder einer anderen Währung, falls dieser Shop das anbietet.",
     "companyBuyer": "Dieses Produkt kann für Ihr Unternehmen nicht personalisiert werden. Kontaktieren Sie den Shop, um es zu bestellen.",
     "companyBuyerItem": "Ihr Warenkorb enthält ein Produkt, das für Ihr Unternehmen nicht personalisiert werden kann: {{productName}}. Entfernen Sie es, um fortzufahren.",
-    "notCustomizableNow": "Die Personalisierung ist für dieses Produkt nicht verfügbar. Versuchen Sie es später erneut.",
+    "notCustomizableNow": "Die Personalisierung ist für dieses Produkt deaktiviert.",
     "countryRequired": "Wählen Sie im Shop Ihr Land oder Ihre Region aus und öffnen Sie die Personalisierung dann erneut.",
     "entitlementDenied": "Dieser Shop kann derzeit keine Personalisierungen annehmen.",
     "rateLimited": "Zu viele Anfragen. Warten Sie einen Moment und versuchen Sie es dann erneut.",
@@ -294,8 +294,10 @@
     "unavailableHelp": "Die Personalisierung ist für dieses Produkt derzeit nicht verfügbar.",
     "unresolvedWriteHelp": "Eine frühere Aktualisierung Ihres Warenkorbs wurde nicht abgeschlossen und könnte ihn noch ändern. Um erneut zu personalisieren, entfernen Sie Ihre personalisierten Artikel, auch wenn Ihr Warenkorb keine anzeigt. Ihre anderen Artikel bleiben im Warenkorb.",
     "impossible": "Sie können dies derzeit nicht personalisieren",
+    "impossibleMarket": "Nicht verfügbar für Ihr Land oder Ihre Währung.",
+    "impossibleCompany": "Nicht verfügbar für Ihr Unternehmen. Kontaktieren Sie den Shop, um zu bestellen.",
     "itemGone": "Dieser Artikel kann nicht mehr bestellt werden.",
-    "otherSession": "Dieser Artikel kann hier nicht geändert werden. Möglicherweise wurde er in einem anderen Browser oder bei einem früheren Besuch hinzugefügt."
+    "otherSession": "Dieser Artikel wurde möglicherweise in einem anderen Browser oder bei einem früheren Besuch hinzugefügt."
   },
   "language": {
     "label": "Sprache",
@@ -313,7 +315,8 @@
   },
   "startup": {
     "loading": "Personalisierung wird geladen…",
-    "failure": "Die Personalisierung konnte nicht geladen werden. Bitte erneut versuchen.",
+    "failureTitle": "Die Personalisierung konnte nicht geladen werden",
+    "failure": "Versuchen Sie es in Kürze erneut.",
     "retry": "Erneut versuchen"
   },
   "host": {

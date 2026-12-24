@@ -234,7 +234,7 @@ test('a history state the theme keeps as text stays as it was', { timeout: BROWS
 test('Back closes the unsupported-country message', { timeout: BROWSER_TEST_TIMEOUT_MS }, async (t) => {
   const { page } = await fixture(t, chromium, 422);
   await trigger(page).click();
-  await page.getByText('Try another country or currency if this store offers one.').waitFor();
+  await page.getByText('Not available for your country or currency.').waitFor();
   await step(page, -1);
   await closed(page);
   await assertPageRestored(page);
@@ -256,7 +256,7 @@ test('Back and Close both leave the explanation for a company buyer, on the prod
 }, async (t) => {
   const { page, origin } = await fixture(t, chromium);
   // The configuration names no handle, so checkout can't sell at a company's prices.
-  const reason = "This product can't be customized for your company. Contact the store to order it.";
+  const reason = 'Not available for your company. Contact the store to order.';
   await renderTheme(page, 'company-location="77"');
   for (const way of ['Back', 'Close'] as const) {
     await trigger(page).click();

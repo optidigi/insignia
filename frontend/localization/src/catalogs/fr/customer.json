@@ -275,7 +275,7 @@
     "unsupportedMarket": "La personnalisation n’est pas disponible pour votre pays ou votre devise. Essayez un autre pays ou une autre devise si cette boutique le propose.",
     "companyBuyer": "Ce produit ne peut pas être personnalisé pour votre entreprise. Contactez la boutique pour le commander.",
     "companyBuyerItem": "Votre panier contient un produit qui ne peut pas être personnalisé pour votre entreprise : {{productName}}. Retirez-le pour continuer.",
-    "notCustomizableNow": "La personnalisation n’est pas disponible pour ce produit. Réessayez plus tard.",
+    "notCustomizableNow": "La personnalisation est désactivée pour ce produit.",
     "countryRequired": "Choisissez votre pays ou votre région dans la boutique, puis rouvrez la personnalisation.",
     "entitlementDenied": "Cette boutique ne peut pas accepter de personnalisations pour le moment.",
     "rateLimited": "Trop de demandes pour le moment. Patientez un instant, puis réessayez.",
@@ -303,8 +303,10 @@
     "unavailableHelp": "La personnalisation n’est pas disponible pour ce produit pour le moment.",
     "unresolvedWriteHelp": "Une mise à jour précédente de votre panier n’a pas abouti et pourrait encore le modifier. Pour personnaliser à nouveau, retirez vos articles personnalisés, même si votre panier n’en affiche aucun. Vos autres articles restent dans le panier.",
     "impossible": "Vous ne pouvez pas personnaliser cet article pour le moment",
+    "impossibleMarket": "Non disponible pour votre pays ou votre devise.",
+    "impossibleCompany": "Non disponible pour votre entreprise. Contactez la boutique pour commander.",
     "itemGone": "Cet article ne peut plus être commandé.",
-    "otherSession": "Cet article ne peut pas être modifié ici. Il a peut-être été ajouté dans un autre navigateur ou lors d’une visite précédente."
+    "otherSession": "Cet article a peut-être été ajouté dans un autre navigateur ou lors d’une visite précédente."
   },
   "language": {
     "label": "Langue",
@@ -322,7 +324,8 @@
   },
   "startup": {
     "loading": "Chargement de la personnalisation…",
-    "failure": "La personnalisation n’a pas pu être chargée. Réessayez.",
+    "failureTitle": "La personnalisation n’a pas pu être chargée",
+    "failure": "Réessayez dans un instant.",
     "retry": "Réessayer"
   },
   "host": {

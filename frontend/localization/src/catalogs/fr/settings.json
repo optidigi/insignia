@@ -556,6 +556,7 @@
       "customer_recovery_unresolvedWriteHelp": "Explication de mise à jour du panier inachevée",
       "customer_recovery_draftUnavailable": "Avis de personnalisation précédente indisponible",
       "customer_startup_loading": "Message de chargement",
+      "customer_startup_failureTitle": "Titre échec du chargement",
       "customer_startup_failure": "Message d’échec du chargement",
       "customer_startup_retry": "Bouton Réessayer",
       "customer_host_discardTitle": "Titre d’abandon",
@@ -594,6 +595,8 @@
       "customer_review_leavingAdd": "Avis d’articles retirés lors de l’ajout",
       "customer_review_leavingUpdate": "Avis d’articles retirés lors de la mise à jour",
       "customer_recovery_impossible": "Titre personnalisation impossible",
+      "customer_recovery_impossibleMarket": "Explication pays ou devise non disponible",
+      "customer_recovery_impossibleCompany": "Explication entreprise non disponible",
       "customer_recovery_itemGone": "Explication article non commandable",
       "customer_recovery_otherSession": "Explication article d’un autre navigateur ou d’une autre visite"
     },

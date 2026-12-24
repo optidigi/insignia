@@ -263,7 +263,7 @@ test('an expired stored session is replaced, and Review says that its orderable 
 test('an item of an earlier session can’t be opened from the cart, and stays in it', async () => {
   await withStorefront(async ({ openPage, items, expired }) => {
     for (const [reason, over] of [
-      ['This item can’t be changed here. It may have been added in another browser or on an earlier visit.', false],
+      ['This item may have been added in another browser or on an earlier visit.', false],
       ['This item can’t be ordered anymore.', true],
     ] as const) {
       if (over) expired.add(carrierA);

@@ -431,12 +431,9 @@ test('Shopify localization redirect keeps required purchase controls hidden and 
       await dialog.frameLocator('iframe[srcdoc]').locator('.app').waitFor();
     } else {
       await dialog
-        .getByText(
-          "Customization isn't available for your country or currency. Try another country or currency if this store offers one.",
-          {
-            exact: true,
-          },
-        )
+        .getByText('Not available for your country or currency.', {
+          exact: true,
+        })
         .waitFor();
       assert.equal(
         await dialog.locator('iframe').count(),
@@ -1895,7 +1892,7 @@ const companyCustomer = {
   current_company: { name: 'Acme Workwear' },
   current_location: { id: 77 },
 };
-const companyRefusal = "This product can't be customized for your company. Contact the store to order it.";
+const companyRefusal = 'Not available for your company. Contact the store to order.';
 
 test('the theme only gives the company location a customer buys for, never who or which company (B2B)', async (t) => {
   const guest = await renderTheme(t, 'required', true);

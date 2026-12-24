@@ -275,7 +275,7 @@
     "unsupportedMarket": "La personalización no está disponible para tu país o moneda. Prueba con otro país u otra moneda si esta tienda lo permite.",
     "companyBuyer": "Este producto no se puede personalizar para tu empresa. Contacta con la tienda para pedirlo.",
     "companyBuyerItem": "Tu carrito tiene un producto que no se puede personalizar para tu empresa: {{productName}}. Quítalo para continuar.",
-    "notCustomizableNow": "La personalización no está disponible para este producto. Inténtalo de nuevo más tarde.",
+    "notCustomizableNow": "La personalización está desactivada para este producto.",
     "countryRequired": "Elige tu país o región en la tienda y vuelve a abrir la personalización.",
     "entitlementDenied": "Esta tienda no puede aceptar personalizaciones en este momento.",
     "rateLimited": "Demasiadas solicitudes en este momento. Espera un momento y vuelve a intentarlo.",
@@ -303,8 +303,10 @@
     "unavailableHelp": "La personalización no está disponible para este producto en este momento.",
     "unresolvedWriteHelp": "Una actualización anterior de tu carrito no terminó y aún podría cambiarlo. Para volver a personalizar, elimina tus artículos personalizados, aunque tu carrito no muestre ninguno. Tus demás artículos permanecen en el carrito.",
     "impossible": "No puedes personalizar esto en este momento",
+    "impossibleMarket": "No disponible para tu país o moneda.",
+    "impossibleCompany": "No disponible para tu empresa. Contacta con la tienda para hacer el pedido.",
     "itemGone": "Este artículo ya no se puede pedir.",
-    "otherSession": "Este artículo no se puede cambiar aquí. Es posible que se añadiera en otro navegador o en una visita anterior."
+    "otherSession": "Es posible que este artículo se haya añadido en otro navegador o en una visita anterior."
   },
   "language": {
     "label": "Idioma",
@@ -322,7 +324,8 @@
   },
   "startup": {
     "loading": "Cargando personalización…",
-    "failure": "No se pudo cargar la personalización. Inténtalo de nuevo.",
+    "failureTitle": "No se pudo cargar la personalización",
+    "failure": "Inténtalo de nuevo en unos instantes.",
     "retry": "Intentar de nuevo"
   },
   "host": {

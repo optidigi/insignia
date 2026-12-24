@@ -38,6 +38,8 @@ const unofferedCopy = new Set([
   'customer:recovery.companyBuyer',
   'customer:recovery.notCustomizableNow',
   'customer:recovery.impossible',
+  'customer:recovery.impossibleMarket',
+  'customer:recovery.impossibleCompany',
   'customer:recovery.itemGone',
   'customer:recovery.otherSession',
 ]);

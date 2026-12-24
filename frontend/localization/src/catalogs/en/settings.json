@@ -555,6 +555,7 @@
       "customer_recovery_unresolvedWriteHelp": "Unfinished cart update explanation",
       "customer_recovery_draftUnavailable": "Earlier design unavailable notice",
       "customer_startup_loading": "Loading message",
+      "customer_startup_failureTitle": "Loading failure heading",
       "customer_startup_failure": "Loading failure message",
       "customer_startup_retry": "Retry button",
       "customer_host_discardTitle": "Discard heading",
@@ -593,6 +594,8 @@
       "customer_review_leavingAdd": "Items removed by adding notice",
       "customer_review_leavingUpdate": "Items removed by updating notice",
       "customer_recovery_impossible": "Customization impossible heading",
+      "customer_recovery_impossibleMarket": "Country or currency not available explanation",
+      "customer_recovery_impossibleCompany": "Company not available explanation",
       "customer_recovery_itemGone": "Item can’t be ordered anymore explanation",
       "customer_recovery_otherSession": "Item from another browser or visit explanation"
     },

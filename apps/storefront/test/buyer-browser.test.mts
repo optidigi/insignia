@@ -1909,9 +1909,8 @@ test('expired-offer recovery rejects a subsequent external cart change before ac
   );
 });
 
-const notCustomizable = 'Customization isn’t available for this product. Try again later.';
-const unsupported =
-  "Customization isn't available for your country or currency. Try another country or currency if this store offers one.";
+const notCustomizable = 'Customization is closed for this product.';
+const unsupported = 'Not available for your country or currency.';
 async function withProductDesigner(
   /** `null`: the product has no published customization (the config read answers 404). */
   cfg: BuyerConfig | null,
@@ -2879,7 +2878,7 @@ async function withContextRepair(
 for (const [context, reason] of [
   ['unsupported', unsupported],
   ['no-live-setup', notCustomizable],
-  ['supported', 'This item can’t be changed here. It may have been added in another browser or on an earlier visit.'],
+  ['supported', 'This item may have been added in another browser or on an earlier visit.'],
 ] as const)
   test(`a cart item that can’t be customized (${context}) gets one screen with one line and Close (#1301)`, async () => {
     await withContextRepair(context, async ({ page, trigger, items, updates, configReads, otherRequests }) => {
@@ -2912,7 +2911,7 @@ test('a product without a live setup opens again once it is live', async () => {
     await page.getByRole('button', { name: 'Close', exact: true }).click();
     await page.locator('dialog[open]').waitFor({ state: 'detached' });
     await trigger.click();
-    await page.getByText(/^This item can’t be changed here/).waitFor(firstLoad);
+    await page.getByText(/^This item may have been added/).waitFor(firstLoad);
     assert.ok(configReads().length > reads);
   });
 });

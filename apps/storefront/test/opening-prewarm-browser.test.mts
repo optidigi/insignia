@@ -600,11 +600,7 @@ for (const engine of [chromium, firefox]) {
     assert.equal(await trigger.getAttribute('aria-busy'), 'true');
     assert.equal(await page.locator('dialog:modal header').count(), 1);
     assert.equal(await page.locator('dialog:modal .designer-loading-state').count(), 1);
-    assert.equal(
-      await page.locator('dialog:modal .admin-preview-message').count(),
-      0,
-      'No separate loading-page composition',
-    );
+    assert.equal(await page.locator('dialog:modal .designer-box').count(), 0, 'No separate loading-page composition');
     hold.resolve();
     await page.frameLocator('dialog:modal > iframe[srcdoc]').locator('.app').waitFor();
     await page.waitForFunction(

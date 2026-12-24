@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { build } from 'esbuild';
-import { chromium, firefox } from 'playwright';
+import { chromium, firefox, type Page } from 'playwright';
 import { serverPort } from './support.mts';
 
 for (const engine of [chromium, firefox])
@@ -72,10 +72,109 @@ for (const engine of [chromium, firefox])
     await page.keyboard.press('Escape');
   });
 
+/** A store page with the modal's script. */
+async function modalPage(t: TestContext, viewport: { width: number; height: number }, colorScheme: 'light' | 'dark') {
+  const output = await build({
+    stdin: {
+      contents: `import {createDesignerModal,prepareDesignerLanguage} from './src/designer/modal'; window.openModal=async(locale,onRetry)=>{await prepareDesignerLanguage(locale);window.modal=createDesignerModal({locale,onRetry,onCancel(){window.modal.destroy();}});};`,
+      resolveDir: process.cwd(),
+    },
+    bundle: true,
+    write: false,
+    loader: { '.css': 'text' },
+    format: 'iife',
+  });
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport, colorScheme, reducedMotion: 'reduce' });
+  await page.setContent(
+    '<button id="trigger" onclick="this.dataset.pressed=true">Customize</button><p style="height:3000px">Store page</p><button id="underneath">Buy</button>',
+  );
+  await page.addScriptTag({ content: output.outputFiles[0]?.text ?? '' });
+  await page.locator('#trigger').focus();
+  return page;
+}
+/** Whether another colour of the store page changes what the corner of the window shows. */
+async function showsStore(page: Page) {
+  const corners: string[] = [];
+  for (const color of ['red', 'lime']) {
+    await page.evaluate((color) => {
+      document.documentElement.style.background = color;
+    }, color);
+    corners.push((await page.screenshot({ clip: { x: 2, y: 2, width: 1, height: 1 } })).toString('base64'));
+  }
+  return corners[0] !== corners[1];
+}
+
+for (const colorScheme of ['light', 'dark'] as const)
+  for (const locale of ['en', 'de', 'fr'])
+    test(`one small box over the dimmed store page says why customizing is impossible (${locale}, ${colorScheme})`, async (t) => {
+      const page = await modalPage(t, { width: 320, height: 480 }, colorScheme);
+      await page.evaluate((locale) => window.openModal(locale), locale);
+      const status = page.getByRole('status');
+      await status.waitFor();
+      const screen = page.locator('dialog:modal');
+      assert.equal(await showsStore(page), false, 'loading fills the window');
+      await page.evaluate(() => window.modal.failed({ code: 'COMPANY_BUYER' }));
+      assert.equal(await showsStore(page), true, 'the store page is behind the box');
+      const box = screen.locator('section');
+      const { x, y, width, height } = (await box.boundingBox())!;
+      assert.deepEqual([x, width], [16, 288]);
+      assert.ok(Math.abs(y - (480 - height) / 2) <= 1, 'in the middle');
+      assert.equal(await box.evaluate((element) => element.scrollWidth > element.clientWidth), false);
+      const shade = await box.evaluate((element) => getComputedStyle(element).backgroundColor);
+      assert.equal(shade === 'rgb(255, 255, 255)', colorScheme === 'light', shade);
+      // One way out, which has the focus.
+      assert.equal(await screen.getByRole('button').count(), 1);
+      const close = screen.getByRole('button');
+      assert.equal(await close.getAttribute('class'), 'primary-button');
+      assert.equal(await close.evaluate((element) => element.matches(':focus')), true);
+      assert.equal(await screen.getAttribute('aria-label'), await box.getByRole('heading').innerText());
+      // The page behind can't be used or scrolled.
+      await page.mouse.move(160, 20);
+      await page.mouse.wheel(0, 600);
+      await page.waitForTimeout(100);
+      assert.equal(await page.evaluate(() => window.scrollY), 0);
+      await page.mouse.click(30, 20);
+      assert.equal(await page.locator('#trigger[data-pressed]').count(), 0);
+      await page.evaluate(() => document.getElementById('underneath')?.focus());
+      assert.notEqual(await page.evaluate(() => document.activeElement?.id), 'underneath');
+      await page.keyboard.press('Escape');
+      assert.equal(await screen.count(), 0);
+      assert.equal(await page.evaluate(() => document.activeElement?.id), 'trigger');
+      // An answer that comes after closing brings nothing back.
+      await page.evaluate(() => window.modal.failed());
+      assert.equal(await page.locator('dialog').count(), 0);
+    });
+
+test('a failed start offers another try first, and loading again fills the window', async (t) => {
+  const page = await modalPage(t, { width: 1280, height: 800 }, 'light');
+  await page.evaluate(() =>
+    window.openModal('en', () => {
+      window.modal.destroy();
+      window.openModal('en');
+    }),
+  );
+  await page.getByRole('status').waitFor();
+  await page.evaluate(() => window.modal.failed(new Error('No answer')));
+  const screen = page.locator('dialog:modal');
+  await screen.getByRole('heading', { name: 'Customization couldn’t load', exact: true }).waitFor();
+  assert.equal(await screen.getByRole('alert').innerText(), 'Try again in a moment.');
+  assert.deepEqual(await screen.getByRole('button').allInnerTexts(), ['Close', 'Try again']);
+  assert.equal((await screen.locator('section').boundingBox())?.width, 440);
+  const retry = screen.getByRole('button', { name: 'Try again', exact: true });
+  assert.equal(await retry.getAttribute('class'), 'primary-button');
+  assert.equal(await retry.evaluate((element) => element.matches(':focus')), true);
+  await page.keyboard.press('Enter');
+  await page.getByRole('status').waitFor();
+  assert.equal(await screen.count(), 1);
+  assert.equal(await showsStore(page), false);
+});
+
 declare global {
   interface Window {
-    openModal(): void;
-    modal: { destroy(): void };
+    openModal(locale?: string, onRetry?: () => void): void;
+    modal: { destroy(): void; failed(error?: unknown): void };
     cancelled?: boolean;
   }
 }

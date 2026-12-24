@@ -2558,6 +2558,8 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_recovery_editDesign': object;
   'settings:translations.fields.customer_recovery_entitlementDenied': object;
   'settings:translations.fields.customer_recovery_impossible': object;
+  'settings:translations.fields.customer_recovery_impossibleCompany': object;
+  'settings:translations.fields.customer_recovery_impossibleMarket': object;
   'settings:translations.fields.customer_recovery_itemGone': object;
   'settings:translations.fields.customer_recovery_itemsRestored': object;
   'settings:translations.fields.customer_recovery_notCustomizableNow': object;
@@ -2615,6 +2617,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_review_pricePerItem': object;
   'settings:translations.fields.customer_review_updated': object;
   'settings:translations.fields.customer_startup_failure': object;
+  'settings:translations.fields.customer_startup_failureTitle': object;
   'settings:translations.fields.customer_startup_loading': object;
   'settings:translations.fields.customer_startup_retry': object;
   'settings:translations.fields.customer_steps_addingToCart': object;
@@ -2965,6 +2968,8 @@ export interface CustomerMessageTable {
   'customer:recovery.editDesign': object;
   'customer:recovery.entitlementDenied': object;
   'customer:recovery.impossible': object;
+  'customer:recovery.impossibleCompany': object;
+  'customer:recovery.impossibleMarket': object;
   'customer:recovery.itemGone': object;
   'customer:recovery.itemsRestored': object;
   'customer:recovery.notCustomizableNow': object;
@@ -3022,6 +3027,7 @@ export interface CustomerMessageTable {
   'customer:review.pricePerItem': object;
   'customer:review.updated': object;
   'customer:startup.failure': object;
+  'customer:startup.failureTitle': object;
   'customer:startup.loading': object;
   'customer:startup.retry': object;
   'customer:steps.addingToCart': object;

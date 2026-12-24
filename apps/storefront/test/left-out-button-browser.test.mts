@@ -92,8 +92,8 @@ const turnedOff = (page: Page, count = 1) =>
     (count) => document.querySelectorAll('insignia-buyer > button[aria-disabled="true"]').length === count,
     count,
   );
-const NOT_NOW = 'Customization isn’t available for this product. Try again later.';
-const TRY_AGAIN = 'Customization could not load. Please try again.';
+const NOT_NOW = 'Customization is closed for this product.';
+const TRY_AGAIN = 'Try again in a moment.';
 const designer = (page: Page) => page.frameLocator('dialog:modal > iframe[srcdoc]');
 const windowShown = (page: Page) => page.locator('dialog:modal').waitFor();
 
@@ -184,6 +184,23 @@ test('only that answer turns the button off: another refusal, an outage or an ol
     await page.locator('insignia-buyer > button').click();
     await page.getByText(text, { exact: true }).waitFor();
     assert.deepEqual(await state(page), [ON], name);
+  }
+});
+
+test('an answer that comes after closing the loading screen brings no message back', {
+  timeout: BROWSER_TEST_TIMEOUT_MS,
+}, async (t) => {
+  const { page, answers, open } = await fixture(t);
+  for (const answer of [denied(), { status: 503, json: { code: 'UNAVAILABLE', message: '', requestId: 'r' } }]) {
+    answers['111'] = { ...answer, delay: 1000 };
+    await open(manual());
+    const answered = page.waitForResponse((response) => response.url().includes('/config'));
+    await press(page);
+    await page.locator('dialog:modal').getByRole('button', { name: 'Close customizer', exact: true }).click();
+    await (await answered).finished();
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('dialog').count(), 0);
+    assert.equal(await page.evaluate(() => document.documentElement.style.overflow), '', 'the page scrolls again');
   }
 });
 

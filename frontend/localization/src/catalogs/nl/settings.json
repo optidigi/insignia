@@ -584,6 +584,7 @@
       "customer_recovery_unresolvedWriteHelp": "Uitleg onvoltooide winkelwagenwijziging",
       "customer_recovery_draftUnavailable": "Melding eerder ontwerp niet beschikbaar",
       "customer_startup_loading": "Laadbericht",
+      "customer_startup_failureTitle": "Kop bij laadfout",
       "customer_startup_failure": "Bericht bij laadfout",
       "customer_startup_retry": "Knop opnieuw proberen",
       "customer_host_discardTitle": "Titel wijzigingen verwerpen",
@@ -622,6 +623,8 @@
       "customer_review_leavingAdd": "Melding artikelen verwijderd bij toevoegen",
       "customer_review_leavingUpdate": "Melding artikelen verwijderd bij bijwerken",
       "customer_recovery_impossible": "Kop personaliseren niet mogelijk",
+      "customer_recovery_impossibleMarket": "Uitleg land of valuta niet beschikbaar",
+      "customer_recovery_impossibleCompany": "Uitleg bedrijf niet beschikbaar",
       "customer_recovery_itemGone": "Uitleg artikel niet meer te bestellen",
       "customer_recovery_otherSession": "Uitleg artikel uit andere browser of ander bezoek"
     },

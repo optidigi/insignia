@@ -267,7 +267,7 @@
     "unsupportedMarket": "Customization isn't available for your country or currency. Try another country or currency if this store offers one.",
     "companyBuyer": "This product can't be customized for your company. Contact the store to order it.",
     "companyBuyerItem": "Your cart has a product that can't be customized for your company: {{productName}}. Remove it to continue.",
-    "notCustomizableNow": "Customization isn’t available for this product. Try again later.",
+    "notCustomizableNow": "Customization is closed for this product.",
     "countryRequired": "Choose your country or region in the store, then open customization again.",
     "entitlementDenied": "This store can't accept customizations right now.",
     "rateLimited": "Too many requests right now. Wait a moment, then try again.",
@@ -294,8 +294,10 @@
     "unavailableHelp": "Customization isn't available for this product right now.",
     "unresolvedWriteHelp": "An earlier cart update didn't finish, so it could still change your cart. To customize again, remove your customized items, even if your cart shows none. Your other items stay in the cart.",
     "impossible": "You can’t customize this right now",
+    "impossibleMarket": "Not available for your country or currency.",
+    "impossibleCompany": "Not available for your company. Contact the store to order.",
     "itemGone": "This item can’t be ordered anymore.",
-    "otherSession": "This item can’t be changed here. It may have been added in another browser or on an earlier visit."
+    "otherSession": "This item may have been added in another browser or on an earlier visit."
   },
   "language": {
     "label": "Language",
@@ -313,7 +315,8 @@
   },
   "startup": {
     "loading": "Loading customization…",
-    "failure": "Customization could not load. Please try again.",
+    "failureTitle": "Customization couldn’t load",
+    "failure": "Try again in a moment.",
     "retry": "Try again"
   },
   "host": {

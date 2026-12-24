@@ -556,6 +556,7 @@
       "customer_recovery_unresolvedWriteHelp": "Explicación de actualización del carrito sin terminar",
       "customer_recovery_draftUnavailable": "Aviso de personalización anterior no disponible",
       "customer_startup_loading": "Mensaje de carga",
+      "customer_startup_failureTitle": "Título de error de carga",
       "customer_startup_failure": "Mensaje de error de carga",
       "customer_startup_retry": "Botón Reintentar",
       "customer_host_discardTitle": "Título para descartar",
@@ -594,6 +595,8 @@
       "customer_review_leavingAdd": "Aviso de artículos eliminados al añadir",
       "customer_review_leavingUpdate": "Aviso de artículos eliminados al actualizar",
       "customer_recovery_impossible": "Título de personalización no posible",
+      "customer_recovery_impossibleMarket": "Explicación de país o moneda no disponible",
+      "customer_recovery_impossibleCompany": "Explicación de empresa no disponible",
       "customer_recovery_itemGone": "Explicación de artículo que ya no se puede pedir",
       "customer_recovery_otherSession": "Explicación de artículo de otro navegador u otra visita"
     },
