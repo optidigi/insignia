@@ -3,10 +3,8 @@ import {
   PurchaseAttachmentSchema,
   PurchaseListQuerySchema,
   PurchaseListViewSchema,
-  PurchaseLockSchema,
   PurchaseOriginalDownloadSchema,
   PurchasePrivateUrlSchema,
-  PurchaseReconcileSchema,
   PurchaseStatisticsSchema,
   PurchaseViewSchema,
 } from '@insignia/contracts';
@@ -152,8 +150,6 @@ export async function handlePurchaseRequest(
         if (!view) throw new HttpError(404, 'NOT_FOUND');
         return respond(PurchaseViewSchema.parse(view));
       }
-      if (id && action === 'reconcile' && !assetId)
-        return respond({ pending: await services.reconciliationPending(actor) });
       if (
         id &&
         action === 'artwork' &&
@@ -180,26 +176,15 @@ export async function handlePurchaseRequest(
     if (request.method !== 'POST') throw new HttpError(405, 'METHOD_NOT_ALLOWED');
     if (!mutationOrigin(request, services.appOrigin)) throw new HttpError(403, 'ORIGIN_DENIED');
     if (actor.canUploadArtwork !== true) throw new HttpError(403, 'PERMISSION_REQUIRED');
-    if (!id || assetId || purpose || !['artwork', 'lock', 'reconcile'].includes(action ?? ''))
-      throw new HttpError(404, 'NOT_FOUND');
-    // Staff add and replace artwork; locking it and checking the order again stay with the store owner.
-    if (action !== 'artwork' && !actor.isAccountOwner) throw new HttpError(403, 'PERMISSION_REQUIRED');
+    if (!id || assetId || purpose || action !== 'artwork') throw new HttpError(404, 'NOT_FOUND');
     const body = await artworkJsonBody(request);
     if (!body) throw new HttpError(400, 'INVALID_REQUEST');
-    const schema =
-      action === 'artwork'
-        ? PurchaseAttachmentSchema
-        : action === 'lock'
-          ? PurchaseLockSchema
-          : PurchaseReconcileSchema;
-    const parsed = schema.safeParse(body);
+    const parsed = PurchaseAttachmentSchema.safeParse(body);
     if (!parsed.success) throw new HttpError(400, 'INVALID_REQUEST');
-    if (action === 'artwork') await services.attach(actor, id, PurchaseAttachmentSchema.parse(body));
-    else if (action === 'lock') await services.lock(actor, id, PurchaseLockSchema.parse(body));
-    else await services.reconcile(actor, id);
+    await services.attach(actor, id, parsed.data);
     const view = await services.get(actor, id);
     if (!view) throw new HttpError(404, 'NOT_FOUND');
-    return respond(PurchaseViewSchema.parse(view), action === 'reconcile' ? 202 : 200);
+    return respond(PurchaseViewSchema.parse(view));
   } catch (error) {
     if (error instanceof AdminOnlineIdentityError && error.stage === 'ONLINE_EXCHANGE_REFRESH_REQUIRED') {
       const response = respond({ code: 'UNAUTHORIZED', message: 'Fresh merchant identity required', requestId }, 401);
@@ -224,7 +209,6 @@ export async function handlePurchaseRequest(
               NOT_FOUND: 404,
               CONFLICT: 409,
               LOCKED: 409,
-              NOT_READY: 409,
               EXPIRED: 410,
               INVALID: 400,
               MERCHANT_REQUIRED: 403,

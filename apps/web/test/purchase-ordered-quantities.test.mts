@@ -497,7 +497,7 @@ test('an edited order shows the counts Shopify has now, once each, and only when
   const source = pricedBinding();
   const lines = wholeSet(source);
   const [first, second] = [required(lines[0]), required(lines[1])];
-  const now = (changes: Record<string, number | null> = {}) => ({
+  const now = <T extends number | null = number>(changes: Record<string, T> = {}): Record<string, number | T> => ({
     ...Object.fromEntries(lines.map((line) => [line.orderLineId, line.quantity])),
     ...changes,
   });

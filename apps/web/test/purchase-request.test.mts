@@ -42,76 +42,30 @@ const view: PurchaseView = {
   groups: [],
   artworkEvents: [],
 };
-test('merchant reconciliation calls only existing worker schedule, without provider reads or fact writes', async () => {
-  const calls: {
-    scope: Parameters<ReturnType<typeof coreFixture>['purchases']['requestReconciliation']>[0];
-    purchaseId: string;
-  }[] = [];
-  const services = createPurchaseServices({
-    core: coreFixture({
-      purchases: {
-        requestReconciliation: async (scope, purchaseId) => {
-          calls.push({ scope, purchaseId });
+test('a page from before the release that still asks to lock or check an order gets a plain 404', async () => {
+  // Every service of this fixture throws, so nothing is read or written.
+  const services = purchaseHttpFixture({ appOrigin: 'https://insignia.example', authenticate: async () => actor });
+  for (const [route, method, body] of [
+    ['lock', 'POST', { expectedVersion: 0 }],
+    ['reconcile', 'POST', {}],
+    ['reconcile', 'GET', undefined],
+  ] as const) {
+    const response = await handlePurchaseRequest(
+      new Request(`https://insignia.example/api/purchases/v1/${id}/${route}`, {
+        method,
+        headers: {
+          Authorization: 'Bearer synthetic',
+          Origin: 'https://insignia.example',
+          'Content-Type': 'application/json',
         },
-        get: () => {
-          throw Error('No synchronous read for scheduling');
-        },
-        getOffer: () => {
-          throw Error('No worker history authority');
-        },
-        reconcile: () => {
-          throw Error('No web economic writes');
-        },
-      },
-    }),
-    appOrigin: 'https://insignia.example',
-    authenticate: async () => actor,
-  });
-  await services.reconcile(actor, id);
-  assert.deepEqual(calls, [
-    { scope: { shopId: 'tenant', installationGeneration: '2', kind: 'merchant' }, purchaseId: id },
-  ]);
-});
-test('authenticated known-purchase request responds202 with unchanged view; denied origins/permissions do not schedule', async () => {
-  let calls = 0;
-  const services = purchaseHttpFixture({
-    appOrigin: 'https://insignia.example',
-    authenticate: async () => actor,
-    reconcile: async () => {
-      calls++;
-    },
-    get: async () => view,
-  });
-  const request = (origin = 'https://insignia.example', body = {}) =>
-    new Request(`https://insignia.example/api/purchases/v1/${id}/reconcile`, {
-      method: 'POST',
-      headers: { Authorization: 'Bearer synthetic', Origin: origin, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-  const response = await handlePurchaseRequest(request(), services, `${id}/reconcile`);
-  assert.equal(response.status, 202);
-  assert.deepEqual(await response.json(), view);
-  assert.equal(calls, 1);
-  assert.equal(
-    (await handlePurchaseRequest(request('https://foreign.example'), services, `${id}/reconcile`)).status,
-    403,
-  );
-  assert.equal(
-    (await handlePurchaseRequest(request(undefined, { force: true }), services, `${id}/reconcile`)).status,
-    400,
-  );
-  services.authenticate = async () => ({ ...actor, canUploadArtwork: false });
-  assert.equal((await handlePurchaseRequest(request(), services, `${id}/reconcile`)).status, 403);
-  assert.equal(calls, 1);
-  services.reconciliationPending = async () => true;
-  const progress = await handlePurchaseRequest(
-    new Request(`https://insignia.example/api/purchases/v1/${id}/reconcile`, {
-      headers: { Authorization: 'Bearer synthetic' },
-    }),
-    services,
-    `${id}/reconcile`,
-  );
-  assert.deepEqual([progress.status, await progress.json()], [200, { pending: true }]);
+        ...(body && { body: JSON.stringify(body) }),
+      }),
+      services,
+      `${id}/${route}`,
+    );
+    assert.equal(response.status, 404, `${method} ${route}`);
+    assert.equal((await response.json()).code, 'NOT_FOUND');
+  }
 });
 
 test('retained order labels tolerate provider failure while expired or missing merchant access denies history', async () => {
@@ -123,7 +77,7 @@ test('retained order labels tolerate provider failure while expired or missing m
     authenticate: async () => actor,
     orderPresentation: async () => {
       calls++;
-      return { orderName: '#1001', lines: [] };
+      return { orderName: '#1001', edited: false, editedAt: null, lines: [] };
     },
   });
   assert.equal(required(await services.get(actor, id)).orderName, '#1001');

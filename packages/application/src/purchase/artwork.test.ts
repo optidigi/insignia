@@ -1,11 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { artworkManifest, artworkRow } from '../../test/artwork-fixtures.js';
-import {
-  attachPurchaseArtwork,
-  lockPurchaseArtwork,
-  purchaseArtworkDownload,
-  purchaseArtworkPreview,
-} from './artwork.js';
+import { attachPurchaseArtwork, purchaseArtworkDownload, purchaseArtworkPreview } from './artwork.js';
 
 const purchaseId = '11111111-1111-4111-8111-111111111111';
 const assetId = '22222222-2222-4222-8222-222222222222';
@@ -38,12 +33,6 @@ describe('merchant-only purchased artwork work', () => {
       ),
     ).rejects.toThrow('MERCHANT_REQUIRED');
     expect(appendArtwork).not.toHaveBeenCalled();
-  });
-  it('locks the ready attachment set using the atomic repository guard and has no unlock action', async () => {
-    const lockArtwork = vi.fn(async () => ({ artworkState: 'ARTWORK_LOCKED' }));
-    expect(await lockPurchaseArtwork(merchant, { purchaseId, expectedVersion: 2 }, { lockArtwork })).toEqual({
-      artworkState: 'ARTWORK_LOCKED',
-    });
   });
   it('downloads only an exact purchase-owned usable original with a lifetime capped by its original expiry', async () => {
     const clock = () => new Date('2026-10-20T10:00:00.000Z');

@@ -207,8 +207,6 @@
       "loadFailed": "Impossible de charger la commande. Réessayez."
     },
     "actions": {
-      "orderActions": "Actions sur la commande",
-      "more": "Autres actions",
       "viewInShopify": "Ouvrir dans Shopify",
       "tryAgain": "Réessayer",
       "jumpToMissingArtwork": "Aller au visuel manquant"
@@ -311,18 +309,6 @@
       "help": "Partagez ce lien sécurisé pour que le client fournisse les fichiers manquants, même avant le paiement.",
       "copied": "Lien de dépôt copié. Partagez-le en privé avec le client.",
       "failed": "Impossible de copier le lien. Vérifiez l’accès au presse-papiers et réessayez, ou déposez les fichiers ici."
-    },
-    "commands": {
-      "refresh": "Actualiser",
-      "reconcile": "Vérifier les mises à jour dans Shopify",
-      "lock": "Verrouiller le visuel",
-      "lockHeading": "Verrouiller le visuel pour la production ?",
-      "lockBody": "Le visuel actuel sera figé. Son remplacement ne sera plus possible.",
-      "locked": "Visuel verrouillé.",
-      "requested": "Recherche de mises à jour de cette commande dans Shopify. Cela prend généralement moins d’une minute. La page s’actualise ensuite automatiquement.",
-      "refreshed": "Cette page a été actualisée avec les informations dont Insignia dispose maintenant pour cette commande. Une modification faite dans Shopify peut mettre quelques minutes à apparaître : vérifiez à nouveau si elle manque encore.",
-      "changed": "Le visuel a changé. Actualisez la commande avant de continuer.",
-      "failed": "L’action n’a pas pu être confirmée. Actualisez la commande avant de continuer."
     }
   }
 }

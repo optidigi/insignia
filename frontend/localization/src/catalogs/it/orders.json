@@ -207,8 +207,6 @@
       "loadFailed": "Non è stato possibile caricare l'ordine. Riprova."
     },
     "actions": {
-      "orderActions": "Azioni per l'ordine",
-      "more": "Altre azioni",
       "viewInShopify": "Visualizza in Shopify",
       "tryAgain": "Riprova",
       "jumpToMissingArtwork": "Vai alla grafica mancante"
@@ -311,18 +309,6 @@
       "help": "Condividi questo link sicuro per consentire al cliente di caricare i file mancanti, anche prima del pagamento.",
       "copied": "Link di caricamento copiato. Condividilo in privato con il cliente.",
       "failed": "Impossibile copiare il link. Controlla l’accesso agli appunti e riprova, oppure carica i file qui."
-    },
-    "commands": {
-      "refresh": "Aggiorna",
-      "reconcile": "Verifica aggiornamenti ordine in Shopify",
-      "lock": "Blocca grafica",
-      "lockHeading": "Bloccare la grafica per la produzione?",
-      "lockBody": "La grafica attuale verrà fissata. Non sarà più possibile sostituirla.",
-      "locked": "Grafica bloccata.",
-      "requested": "Verifica degli aggiornamenti di questo ordine in Shopify in corso. Di solito richiede meno di un minuto. Poi la pagina si aggiorna da sola.",
-      "refreshed": "Questa pagina è stata aggiornata con i dati che Insignia ha ora per questo ordine. Una modifica fatta in Shopify può richiedere alcuni minuti per comparire; verifica di nuovo se manca ancora.",
-      "changed": "La grafica è cambiata. Aggiorna l’ordine prima di continuare.",
-      "failed": "Non è stato possibile confermare l’azione. Aggiorna l’ordine prima di continuare."
     }
   }
 }

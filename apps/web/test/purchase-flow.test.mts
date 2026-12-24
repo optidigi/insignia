@@ -376,7 +376,7 @@ test('actual quote/signing/PG purchase authority is independent from cart confir
   );
 });
 
-test('merchant HTTP rejects forged tenant/body/origin and foreign asset; verified provenance attaches with CAS and locks', {
+test('merchant HTTP rejects forged tenant/body/origin and foreign asset; verified provenance attaches with CAS; a locked order stays locked', {
   skip: !database,
 }, async (t) => {
   const f = await purchase(t);
@@ -411,17 +411,17 @@ test('merchant HTTP rejects forged tenant/body/origin and foreign asset; verifie
     410,
   );
   const badOrigin = await handlePurchaseRequest(
-    new Request(`https://app.example.test/api/purchases/v1/${result.purchaseId}/lock`, {
+    new Request(`https://app.example.test/api/purchases/v1/${result.purchaseId}/artwork`, {
       method: 'POST',
       headers: {
         Authorization: 'Bearer verified',
         Origin: 'https://elsewhere.example',
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ expectedVersion: 0 }),
+      body: '{}',
     }),
     f.services,
-    `${result.purchaseId}/lock`,
+    `${result.purchaseId}/artwork`,
   );
   assert.equal(badOrigin.status, 403);
   const scope: ArtworkScope = { shopId: f.shopId, installationGeneration: '1', kind: 'merchant' };
@@ -473,9 +473,12 @@ test('merchant HTTP rejects forged tenant/body/origin and foreign asset; verifie
     required(f.group.design.placements[0]).artwork.revisionId,
   );
   assert.equal((await f.http(`${result.purchaseId}/artwork`, command)).status, 409);
-  const locked = await f.http(`${result.purchaseId}/lock`, { expectedVersion: 1 });
-  assert.equal(locked.status, 200, await locked.clone().text());
-  assert.equal((await locked.json()).artworkState, 'ARTWORK_LOCKED');
+  // Merchants could lock artwork before; those orders stay locked.
+  await f.pool.query(
+    "INSERT INTO purchase_artwork_events(event_id,shop_id,installation_generation,purchase_id,version,kind) VALUES(gen_random_uuid(),$1,1,$2::uuid,2,'LOCK')",
+    [f.shopId, result.purchaseId],
+  );
+  assert.equal((await (await f.http(result.purchaseId)).json()).artworkState, 'ARTWORK_LOCKED');
   const listed = required((await f.services.list(f.actor, { limit: 20, before: null })).items[0]);
   assert.equal(listed.artworkState, 'ARTWORK_LOCKED');
   assert.equal(required(required(listed.groups[0]).placements[0]).currentAssetId, assetId);

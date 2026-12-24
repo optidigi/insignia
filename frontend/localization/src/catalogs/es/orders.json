@@ -207,8 +207,6 @@
       "loadFailed": "No se pudo cargar el pedido. Vuelve a intentarlo."
     },
     "actions": {
-      "orderActions": "Acciones del pedido",
-      "more": "Más acciones",
       "viewInShopify": "Ver en Shopify",
       "tryAgain": "Volver a intentarlo",
       "jumpToMissingArtwork": "Ir al diseño que falta"
@@ -311,18 +309,6 @@
       "help": "Comparte este enlace seguro para que el cliente aporte los archivos que faltan, incluso antes del pago.",
       "copied": "Enlace de carga copiado. Compártelo en privado con el cliente.",
       "failed": "No se pudo copiar el enlace. Comprueba el acceso al portapapeles y reintenta, o carga los archivos aquí."
-    },
-    "commands": {
-      "refresh": "Actualizar",
-      "reconcile": "Comprobar cambios del pedido en Shopify",
-      "lock": "Bloquear diseño",
-      "lockHeading": "¿Bloquear el diseño para producción?",
-      "lockBody": "Esto fija el diseño actual. Después no será posible sustituirlo.",
-      "locked": "Diseño bloqueado.",
-      "requested": "Se están buscando cambios de este pedido en Shopify. Suele tardar menos de un minuto. Después, la página se actualiza sola.",
-      "refreshed": "Esta página se ha actualizado con los datos que Insignia tiene ahora de este pedido. Un cambio hecho en Shopify puede tardar unos minutos en aparecer; vuelve a comprobarlo si aún falta.",
-      "changed": "El diseño ha cambiado. Actualiza el pedido antes de continuar.",
-      "failed": "No se pudo confirmar la acción. Actualiza el pedido antes de continuar."
     }
   }
 }

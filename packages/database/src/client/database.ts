@@ -45,6 +45,8 @@ interface ProductConfigsTable {
   shopify_deleted_at: Generated<Date | null>;
   /** #945: when the presence sweep last saw the product in Shopify. */
   shopify_checked_at: Generated<Date | null>;
+  /** Method prices saved during a publish or take-off, live when that ends; see repositories/live-prices.ts. */
+  waiting_prices: Generated<Json | null>;
 }
 
 interface ConfigRevisionsTable {
