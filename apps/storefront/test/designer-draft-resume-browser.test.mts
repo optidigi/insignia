@@ -498,12 +498,64 @@ test('closing and reopening on the same page load restores the design without as
     const ui = await openDesigner(page);
     await buildToReview(ui);
     await ui.getByRole('button', { name: 'Close customizer', exact: true }).click();
-    await ui.getByRole('heading', { name: 'Close customization?', exact: true }).waitFor();
-    await ui.getByRole('button', { name: 'Close customization', exact: true }).click();
+    await ui.getByRole('heading', { name: 'Close without adding to cart?', exact: true }).waitFor();
+    await ui.getByRole('button', { name: 'Close', exact: true }).click();
     await page.locator('iframe:not([hidden])').waitFor({ state: 'detached' });
     const reopened = await openDesigner(page);
     await reopened.getByText('€90.00', { exact: true }).filter({ visible: true }).first().waitFor();
     assert.equal(await prompt(reopened).count(), 0);
+  });
+});
+
+test('work done just before Close survives leaving the page at once', async () => {
+  await withStorefront(async ({ openPage }) => {
+    const page = await openPage();
+    let ui = await openDesigner(page);
+    const closeAndReload = async () => {
+      await ui.getByRole('button', { name: 'Close customizer', exact: true }).click();
+      await ui.getByRole('button', { name: 'Close', exact: true }).click();
+      await page.locator('iframe:not([hidden])').waitFor({ state: 'detached' });
+      await page.reload();
+      ui = await openDesigner(page);
+      await prompt(ui).waitFor();
+      await ui.getByRole('button', { name: 'Continue', exact: true }).click();
+      await prompt(ui).waitFor({ state: 'detached' });
+    };
+    const quantity = () => ui.locator('input[inputmode=numeric]:enabled').first();
+    // A design never saved before.
+    await ui.getByRole('button', { name: 'Add artwork', exact: true }).first().click();
+    await ui.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
+    await closeAndReload();
+    assert.equal(await ui.locator('article.print-card').count(), 1);
+    // A change long before the next autosave is due.
+    await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+    await quantity().fill('5');
+    await closeAndReload();
+    await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+    assert.equal(await quantity().inputValue(), '5');
+  });
+});
+
+test('a new design without artwork closes without a question, and keeps its quantity on the same page', async () => {
+  await withStorefront(async ({ openPage }) => {
+    const page = await openPage();
+    let ui = await openDesigner(page);
+    const later = async () => {
+      await ui.getByRole('button', { name: 'Add artwork', exact: true }).first().click();
+      await ui.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
+      await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+    };
+    const quantity = () => ui.locator('input[inputmode=numeric]:enabled').first();
+    await later();
+    await quantity().fill('5');
+    await ui.getByRole('button', { name: 'Artwork', exact: true }).click();
+    await ui.getByRole('button', { name: /^Remove artwork/ }).click();
+    await ui.locator('article.print-card').waitFor({ state: 'detached' });
+    await ui.getByRole('button', { name: 'Close customizer', exact: true }).click();
+    await page.locator('iframe:not([hidden])').waitFor({ state: 'detached' });
+    ui = await openDesigner(page);
+    await later();
+    assert.equal(await quantity().inputValue(), '5');
   });
 });
 

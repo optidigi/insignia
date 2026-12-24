@@ -32,6 +32,7 @@ function rateLimit(error: unknown): 'stop' | { pauseMs: number } | undefined {
  * - a save is refused by the per-minute limit: pause, then the newest draft is saved;
  * - a save fails otherwise: it waits once more, unless something newer replaced it;
  * - a save is refused for good: stopped, nothing is saved any more;
+ * - `flush`: the buyer closes the Designer and may leave the page, so a waiting draft is saved now, except in a pause;
  * - `cancel`: nothing waits, and running saves are aborted and not retried.
  */
 export function createDraftAutosave<Draft>(save: (id: string, draft: Draft, signal: AbortSignal) => Promise<unknown>) {
@@ -95,6 +96,11 @@ export function createDraftAutosave<Draft>(save: (id: string, draft: Draft, sign
   }
   return {
     queue: (id: string, draft: () => Draft) => wait({ id, draft, retried: false }),
+    flush() {
+      if (!waiting || Date.now() < notBefore) return;
+      clearTimeout(waiting.timer);
+      void start();
+    },
     /** Drop the waiting draft and fence any save in flight: its late answer no longer sets a reopen pointer. */
     cancel() {
       if (waiting) clearTimeout(waiting.timer);

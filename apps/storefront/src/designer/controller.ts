@@ -67,6 +67,7 @@ export async function mountLiveDesigner(input: {
     if (current()) leaveDesigner(`${input.cartRoot}cart`);
   }
   function close() {
+    active?.live.saveDraftNow();
     active?.frame.hide();
     input.onClose();
   }
