@@ -57,7 +57,13 @@ import { blurryPlacements, printQualityAnnouncement, printQualityMessage } from 
 import { printedSizeText, useChangedPrintedSize } from './printed-size';
 import { QuantityEntry } from './quantity-entry';
 import { quantityLayout } from './quantity-layout';
-import { type DesignerQuoteReview, openDesignReview, quoteReviewBreakdown, reviewMoney } from './quote-review';
+import {
+  type DesignerQuoteReview,
+  openDesignReview,
+  pricedQuantity,
+  quoteReviewBreakdown,
+  reviewMoney,
+} from './quote-review';
 import { ReviewPanel } from './review-panel';
 import { type CartReceipt, createDesignerRuntime, type DesignerPorts, designerIntentKey } from './runtime';
 import { ThemeControl } from './theme';
@@ -1246,6 +1252,7 @@ function DesignerSession({
   // The footer keeps the open design's own items and total, as on the earlier steps; the cart's total is a line below.
   const designReview = quoteReview && openDesignReview(quoteReview, qty);
   const quoteBreakdown = step === 2 && !quoteStatus ? quoteReviewBreakdown(designReview) : undefined;
+  const printQuantity = quoteBreakdown && pricedQuantity(designReview, qty, prints.map(printPrice));
   const cartTotal =
     step === 2 &&
     !quoteStatus &&
@@ -2144,6 +2151,7 @@ function DesignerSession({
                 <ReviewPanel
                   {...(quoteStatus ? { quoteStatus } : {})}
                   productionChoices={workflow.productionChoices}
+                  {...(printQuantity ? { printQuantity } : {})}
                   {...(quoteReview ? { quoteReview } : {})}
                   {...(onSelectQuoteGroup
                     ? {
