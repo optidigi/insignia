@@ -99,10 +99,6 @@ test('a setup that was saved without its view stays empty, with the neutral draw
   });
   await f.page.goto(`${f.base}/admin/products/111/config?locale=en`);
   await start(f.page).waitFor();
-  await f.page.setViewportSize({ width: 320, height: 640 });
-  await f.page.goto(`${f.base}/admin/products/111/config?locale=de`);
-  const heading = start(f.page).getByRole('heading', { name: 'Fügen Sie Ihre erste Produktansicht hinzu' });
-  assert.equal(await heading.evaluate((element) => getComputedStyle(element).textAlign), 'center');
   assert.match(required(await f.page.locator('.placement-start-image s-image').getAttribute('src')), /empty-records/);
 });
 

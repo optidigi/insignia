@@ -1117,13 +1117,6 @@
   text-align: center;
   max-inline-size: 320px;
 }
-/* Not an s-heading: its text can't be centred when it takes two lines. */
-.placement-workflow .placement-start-heading {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.5;
-}
 .placement-workflow .placement-start-description {
   margin: 0;
   color: #616161;

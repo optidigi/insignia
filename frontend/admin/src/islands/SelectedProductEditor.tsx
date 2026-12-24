@@ -3011,9 +3011,9 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                     />
                   </div>
                   <div class="placement-start-copy">
-                    <h2 class="placement-start-heading">
+                    <s-heading fontSize="large">
                       {translateUi('editor:placementWorkflowPreview.addYourFirstProductView')}
-                    </h2>
+                    </s-heading>
                     <p class="placement-start-description">
                       {translateUi('editor:placementWorkflowPreview.chooseAProductPhotoToGetStarted')}
                     </p>
