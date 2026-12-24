@@ -418,7 +418,7 @@ test('the admin composition does the same work, in the same order, with the same
     done['catalog product'] = await f.step(() => f.services.catalog.get(staff, 'gid://shopify/Product/555'));
     done['catalog identity'] = await f.step(() => required(catalog.identity)(staff, 'gid://shopify/Product/555'));
     done['shop currency'] = await f.step(() => required(catalog.shopCurrency)(staff));
-    done['order names'] = await f.step(() => required(f.services.orderNames)(staff, ['gid://shopify/Order/1']));
+    done['order names'] = await f.step(() => required(f.services.orderSummaries)(staff, ['gid://shopify/Order/1']));
     done['purchase access and time zone'] = await f.step(async () => {
       await required(f.services.assertPurchaseAccess)(staff);
       assert.equal(await required(f.services.shopTimeZone)(staff), 'America/New_York');

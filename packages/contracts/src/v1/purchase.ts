@@ -71,6 +71,22 @@ const shopTimeZone = z
     }
   });
 
+/** Shopify's own status of an order's shipping (`Order.displayFulfillmentStatus`); shown, never kept or interpreted. */
+export const OrderFulfillmentStatusSchema = z.enum([
+  'FULFILLED',
+  'FULFILLMENT_NOT_REQUIRED',
+  'IN_PROGRESS',
+  'ON_HOLD',
+  'OPEN',
+  'PARTIALLY_FULFILLED',
+  'PENDING_FULFILLMENT',
+  'REQUEST_DECLINED',
+  'RESTOCKED',
+  'SCHEDULED',
+  'UNFULFILLED',
+]);
+export type OrderFulfillmentStatus = z.infer<typeof OrderFulfillmentStatusSchema>;
+
 export const PurchaseViewSchema = z.strictObject({
   version: z.literal('m8-purchase-v1'),
   purchaseId: z.string().uuid(),
@@ -83,6 +99,8 @@ export const PurchaseViewSchema = z.strictObject({
   originalTotalMinor: minor,
   firstPaidAt: date.nullable(),
   financialStatus: z.string().max(80),
+  /** The orders list only; absent when Shopify gave no answer or a status this version doesn't know. */
+  fulfillmentStatus: OrderFulfillmentStatusSchema.optional(),
   cancelledAt: date.nullable(),
   exceptions: z.array(z.string().max(160)).max(128),
   canUploadArtwork: z.boolean().optional(),

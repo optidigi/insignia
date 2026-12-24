@@ -14,6 +14,7 @@ import AdminValueSummary from '../components/AdminValueSummary';
 import ArtworkArchiveDownload from '../components/ArtworkArchiveDownload';
 import ArtworkStatusBadge from '../components/ArtworkStatusBadge';
 import BatchProductionSheets from '../components/BatchProductionSheets';
+import FulfillmentStatusBadge from '../components/FulfillmentStatusBadge';
 import OrdersDateFilter, { type OrderDateRange } from '../components/OrdersDateFilter';
 import OrdersDisplayOptions, {
   type OrderColumn,
@@ -626,6 +627,7 @@ function OrdersOverview({
                     {visibleColumns.map((key) => (
                       <ResourceTableHeader
                         key={key}
+                        column={key}
                         format={key === 'total' ? 'currency' : key === 'items' ? 'numeric' : 'base'}
                       >
                         {orderLabels[key]}
@@ -727,6 +729,12 @@ function OrdersOverview({
                                 >
                                   {paymentStatusLabel(item.financialStatus, t)}
                                 </s-badge>
+                              </ResourceTableCell>
+                            );
+                          if (key === 'fulfillment')
+                            return (
+                              <ResourceTableCell column={key} key={key}>
+                                {item.fulfillmentStatus && <FulfillmentStatusBadge status={item.fulfillmentStatus} />}
                               </ResourceTableCell>
                             );
                           if (key === 'artwork')
