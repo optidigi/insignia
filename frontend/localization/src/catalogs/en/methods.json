@@ -33,7 +33,7 @@
       "fixedPriceAscending": "Fixed price low to high",
       "fixedPriceDescending": "Fixed price high to low",
       "productSpecificLast": "Product-specific prices are listed last.",
-      "fixedPriceHelp": "Fixed prices are charged per placement, per garment."
+      "fixedPriceHelp": "Fixed prices are charged per placement, per item."
     },
     "actions": {
       "selectAllShown": "Select all shown methods on this page",
@@ -76,7 +76,7 @@
       "productSpecific": "Product-specific",
       "notSet": "Price not set",
       "free": "Free",
-      "perPlacementPerGarment": "per placement, per garment"
+      "perPlacementPerGarment": "per placement, per item"
     }
   },
   "workflow": {
@@ -111,12 +111,12 @@
       "defaultPricing": "Default pricing",
       "pricing": "Pricing",
       "productAvailability": "Product availability",
-      "pricePerLocation": "Price per location per item",
+      "pricePerLocation": "Price per placement per item",
       "livePrices_one": "Applies to {{formattedCount}} product when you save.",
       "livePrices_other": "Applies to {{formattedCount}} products when you save.",
       "ownPrices_one": "{{formattedCount}} product with its own price won’t change.",
       "ownPrices_other": "{{formattedCount}} products with their own price won’t change.",
-      "priceHelp": "Per placement, per garment. Enter 0 for free decoration. Prices are in your store currency. Shoppers who pay in another currency see them converted at Shopify’s rate.",
+      "priceHelp": "Per placement, per item. Enter 0 for free decoration. Prices are in your store currency. Shoppers who pay in another currency see them converted at Shopify’s rate.",
       "productSetup": "Product setup",
       "translationLanguage": "Translation language",
       "defaultText": "Default text",
@@ -133,10 +133,10 @@
       "defaultsDescription": "Defaults are copied when a method is added to a product. Existing product prices stay unchanged.",
       "productPricingDescription": "Set prices for each product's placements and decoration sizes.",
       "fixedPriceDescription": "Start new product setups with the same price for each placement and size.",
-      "productSpecificDescription": "Manage prices on each product. Locations without a price cannot be offered to customers.",
+      "productSpecificDescription": "Manage prices on each product. Placements without a price cannot be offered to customers.",
       "manualAssignmentDescription": "Make this method available to add in the selected product setups.",
       "tagAssignmentDescription": "Offer this method in matching product setups. Existing product copies stay unchanged.",
-      "duplicateDescription": "Copies the description and pricing settings. Product locations and product-specific prices need separate setup.",
+      "duplicateDescription": "Copies the description and pricing settings. Placements and product-specific prices need separate setup.",
       "leaveHeading": "Discard unsaved changes?",
       "leaveDescription": "Your unsaved method changes will be lost.",
       "leaveSavedData": "Existing product setups and orders will stay unchanged.",
@@ -179,10 +179,10 @@
       "notUsed": "No products use this method yet."
     },
     "readiness": {
-      "configureLocations": "Configure locations",
+      "configureLocations": "Configure placements",
       "addProductPrices": "Add product prices",
-      "locations_one": "{{formattedCount}} location",
-      "locations_other": "{{formattedCount}} locations"
+      "locations_one": "{{formattedCount}} placement",
+      "locations_other": "{{formattedCount}} placements"
     },
     "duplicate": {
       "title": "Duplicate method",
@@ -194,10 +194,10 @@
     "region": "Method summary",
     "title": "Summary",
     "defaultPricing": "Default pricing",
-    "setEachProduct": "Set on each product by location and decoration size.",
+    "setEachProduct": "Set on each product by placement and decoration size.",
     "priceNotSet": "Price not set",
     "free": "Free",
-    "perPlacementPerGarment": "per placement, per garment",
+    "perPlacementPerGarment": "per placement, per item",
     "availableTo": "Available to",
     "needsSetup_one": "{{formattedCount}} need setup",
     "needsSetup_other": "{{formattedCount}} need setup",

@@ -24,15 +24,7 @@ export function productVariantCount(product: CatalogProduct): { count: number; a
 /** Snapshot of the selected loaded products, not a complete configuration backup. */
 export function productConfigurationCsv(products: readonly CatalogProduct[]): string {
   const rows = [
-    [
-      'Shopify product ID',
-      'Title',
-      'Configuration',
-      'Methods',
-      'Print locations',
-      'Variant count',
-      'Variants truncated',
-    ],
+    ['Shopify product ID', 'Title', 'Configuration', 'Methods', 'Placements', 'Variant count', 'Variants truncated'],
     ...products.map((product) => {
       const summary = product.configurationSummary;
       const variants = productVariantCount(product);
