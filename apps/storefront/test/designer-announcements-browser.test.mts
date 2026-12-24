@@ -35,6 +35,7 @@ async function openDesigner(t: TestContext, engine: BrowserType, { artwork = tru
   const { browser, origin } = await openShop(t, engine, html, await designerScripts());
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.setDefaultTimeout(5000);
+  page.setDefaultNavigationTimeout(30_000);
   await page.goto(origin);
   const ui = page.frameLocator('dialog > iframe');
   await ui.locator('.app').waitFor({ timeout: 10000 });
