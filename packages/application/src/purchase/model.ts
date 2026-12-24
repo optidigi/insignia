@@ -114,10 +114,7 @@ export type PurchaseObservation = {
   bindings: readonly PurchaseBinding[];
   /** Why this read did not verify a binding (or the order); null when it verified. */
   exception: string | null;
-  /** Why the payment facts could not be verified, reported apart from `exception` so neither hides the other.
-   * The store combines both into the observation's review state. */
-  paymentException?: string | null;
-  /** A verified successful payment fact; first-fully-paid timing is resolved from provider facts. */
+  /** When a `PAID` order was paid; null for any other status. The store keeps the first one. */
   firstPaidAt: string | null;
 };
 export interface PurchasePorts {

@@ -58,6 +58,25 @@ describe('geometry boundary', () => {
     });
   });
 
+  it('accepts a photo and a position for each of 250 variants, not for 251', () => {
+    const variants = (count: number) => Array.from({ length: count }, (_, index) => ({ variantId: String(index + 1) }));
+    const withVariants = (photos: number, positions: number) => ({
+      ...geometry,
+      views: [
+        {
+          ...front,
+          variantImages: variants(photos).map((variant) => ({ ...variant, image: front.image })),
+          placements: [
+            { ...chest, variantOverrides: variants(positions).map((variant) => ({ ...variant, rect: chest.rect })) },
+          ],
+        },
+      ],
+    });
+    expect(() => validateGeometry(withVariants(250, 250))).not.toThrow();
+    expect(() => validateGeometry(withVariants(251, 250))).toThrow('invalid view');
+    expect(() => validateGeometry(withVariants(250, 251))).toThrow('invalid variant overrides');
+  });
+
   it('rejects extents outside the image and malformed versioned input', () => {
     expect(() =>
       validateGeometry({

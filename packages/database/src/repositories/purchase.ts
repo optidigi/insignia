@@ -23,7 +23,7 @@ import { sha256CanonicalJson } from '../hash/canonical.js';
 import { isWholeQuoteV2 } from './accepted-quote.js';
 import { orderDataReadable } from './order-data.js';
 import { createPurchaseCursorRepository } from './purchase-cursors.js';
-import { beingMatched, createPurchaseListRepository } from './purchase-list.js';
+import { beingMatched, createPurchaseListRepository, RETIRED_PAYMENT_EXCEPTIONS } from './purchase-list.js';
 import { canonicalWebhookId, parseWebhookBody, WEBHOOK_ID_SOURCE_UNAVAILABLE } from './webhook-id.js';
 
 export type PurchaseReconciliationHint = {
@@ -474,7 +474,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
           observedAt: o.observed_at.toISOString(),
           financialStatus: o.financial_status,
           cancelledAt: o.cancelled_at?.toISOString() ?? null,
-          exception: o.exception,
+          exception: o.exception && RETIRED_PAYMENT_EXCEPTIONS.includes(o.exception) ? null : o.exception,
         })),
         firstPaidAt: paidById.get(id)?.toISOString() ?? null,
         refunds: (refundsById.get(id) ?? []).map((r) => ({
@@ -776,6 +776,16 @@ export function createPurchaseRepository(db: Kysely<Database>) {
               }
             : null,
         );
+        // Already read as PAID with nothing else wrong, yet no paid time saved: that was before this status decided.
+        // Saving a time now would email the customer about missing artwork long after the payment.
+        const paidBefore =
+          previous &&
+          firstPaidAt &&
+          (
+            await sql`SELECT 1 FROM purchase_observations WHERE purchase_id=${purchaseId}::uuid AND financial_status='PAID' AND (exception IS NULL OR exception=ANY(${RETIRED_PAYMENT_EXCEPTIONS}::text[])) LIMIT 1`.execute(
+              tx,
+            )
+          ).rows.length > 0;
         const { observedAt: _observedAt, ...source } = order;
         const digest = sha256CanonicalJson({
           ...source,
@@ -785,7 +795,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
         await sql`INSERT INTO purchase_observations VALUES(${randomUUID()}::uuid,${order.shopId},${originalGeneration}::bigint,${purchaseId}::uuid,${new Date(order.updatedAt)},${new Date(order.observedAt)},${digest},${order.financialStatus},${order.cancelledAt ? new Date(order.cancelledAt) : null},${exception}) ON CONFLICT(purchase_id,digest) DO NOTHING`.execute(
           tx,
         );
-        if (firstPaidAt)
+        if (firstPaidAt && !paidBefore)
           await sql`INSERT INTO purchase_paid_facts(purchase_id,shop_id,installation_generation,occurred_at) VALUES(${purchaseId}::uuid,${order.shopId},${originalGeneration}::bigint,${new Date(firstPaidAt)}) ON CONFLICT DO NOTHING`.execute(
             tx,
           );
