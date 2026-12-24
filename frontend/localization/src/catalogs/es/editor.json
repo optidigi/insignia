@@ -40,7 +40,7 @@
       "ready": "Imagen del producto cargada.",
       "missing-image": "Imagen del producto no disponible.",
       "missing-geometry": "No están disponibles los datos geométricos de la zona.",
-      "image-error": "No se pudo cargar la imagen del producto. Comprueba la URL de la imagen y vuelve a intentarlo.",
+      "image-error": "Imagen no cargada. Cambia la imagen o recarga la página.",
       "preview-error": "La vista previa del lienzo no está disponible. Comprueba la imagen del producto y vuelve a cargar la vista previa."
     },
     "drawFeedback": {

@@ -433,6 +433,13 @@
   border-radius: 8px;
   text-align: center;
 }
+/* Where the photo would be, so nothing on the canvas covers it. */
+.placement-workflow .placement-canvas-status.is-problem {
+  inset-block: 50% auto;
+  width: fit-content;
+  margin: 0 auto;
+  translate: 0 -50%;
+}
 .placement-workflow .placement-canvas-status.is-ready {
   clip-path: inset(50%);
   width: 1px;
@@ -1093,15 +1100,13 @@
   max-inline-size: 560px;
   padding: 24px;
 }
+/* Compensate for the illustration's transparent canvas without changing the source asset. */
 .placement-workflow .placement-start-image {
   inline-size: 176px;
-}
-/* Compensate for the illustration's transparent canvas without changing the source asset. */
-.placement-workflow .placement-start-image.is-illustration {
   block-size: 128px;
   overflow: hidden;
 }
-.placement-workflow .placement-start-image.is-illustration s-image {
+.placement-workflow .placement-start-image s-image {
   display: block;
   transform: translateY(-28px);
 }
@@ -1111,6 +1116,13 @@
   gap: 16px;
   text-align: center;
   max-inline-size: 320px;
+}
+/* Not an s-heading: its text can't be centred when it takes two lines. */
+.placement-workflow .placement-start-heading {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
 }
 .placement-workflow .placement-start-description {
   margin: 0;

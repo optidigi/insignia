@@ -64,7 +64,7 @@ export default function ProductPublishDialog({
       )
     : '';
   const placementCount = review.product.views.reduce((sum, item) => sum + item.placements.length, 0);
-  // Shoppers see view and placement names as written, so a name still at its default is worth a look (T2-6).
+  // Shoppers see these names as written, so one still at its default is worth a look (T2-6).
   const defaultNames = defaultNamesIn(review.product, [
     translateUi('editor:placementWorkflowPreview.defaultNames.view'),
     translateUi('editor:placementWorkflowPreview.defaultNames.placement'),

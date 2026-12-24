@@ -338,7 +338,7 @@
       "ready": "Produktbild geladen.",
       "missing-image": "Produktbild nicht verfügbar.",
       "missing-geometry": "Geometriedaten der Veredelungsposition nicht verfügbar.",
-      "image-error": "Das Produktbild konnte nicht geladen werden. Prüfen Sie die Bild-URL und versuchen Sie es erneut.",
+      "image-error": "Bild nicht geladen. Ändern Sie das Bild oder laden Sie die Seite neu.",
       "preview-error": "Vorschau auf der Arbeitsfläche nicht verfügbar. Prüfen Sie das Produktbild und laden Sie die Vorschau neu."
     },
     "drawFeedback": {

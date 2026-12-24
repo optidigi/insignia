@@ -2901,3 +2901,21 @@ test('#1284: only a later version of the same configuration, with nothing pendin
   assert.equal(client.hasUnsettledSave(), true);
   assert.equal(client.adoptNewer(configView('11')), false, 'an unsettled save is never replaced');
 });
+
+test('#1369: the first version of a product nobody saved can replace the empty start', async () => {
+  const f = fixture();
+  const server = scriptedSession({});
+  const nothing = { ...configView('1'), config: null };
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    newKey: () => key,
+    wait: async () => undefined,
+    request: async (path, init) => (init || path.endsWith('preferences') ? server.request(path, init) : nothing),
+  });
+  assert.equal(client.adoptNewer(configView('1')), false, 'nothing was read yet');
+  await client.load();
+  assert.equal(client.adoptNewer(nothing), false);
+  assert.equal(client.adoptNewer(configView('1')), true);
+  assert.equal(client.view()?.config?.draftVersion, '1');
+});
