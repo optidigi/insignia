@@ -560,14 +560,9 @@
     "sizeFallback": "Größe"
   },
   "placementSetupCopyDialog": {
-    "someProductsCanTReceiveThisSetup": "Einige Produkte können diese Einrichtung nicht übernehmen",
-    "remove": "Entfernen",
     "loadingProducts": "Produkte werden geladen",
     "productsCouldNotBeLoaded": "Produkte konnten nicht geladen werden",
     "tryAgain": "Erneut versuchen",
-    "previousProducts": "Vorherige Produkte",
-    "nextProducts": "Nächste Produkte",
-    "existingSetupsAreProtected": "Vorhandene Einrichtungen bleiben geschützt.",
     "previousCopyResults": "Vorherige Kopierergebnisse",
     "chooseAtLeastOneDestinationProduct": "Wählen Sie mindestens ein Zielprodukt aus.",
     "theSourceSetupCouldNotBeVerifiedReopenThisCopyTaskToTryAgain": "Die Quelleinrichtung konnte nicht bestätigt werden. Öffnen Sie diese Kopieraufgabe erneut und versuchen Sie es noch einmal.",
@@ -587,35 +582,17 @@
       "checkSourceSetup": "Quelleinrichtung prüfen",
       "addViewFirst": "Fügen Sie zuerst eine Ansicht hinzu"
     },
-    "search": {
-      "destinationProducts": "Zielprodukte suchen",
-      "productsPlaceholder": "Produkte suchen"
-    },
     "selection": {
-      "targetProducts": "Zielprodukte",
-      "removeFromSelection": "{{productName}} aus der Auswahl entfernen",
-      "showAll": "Alle anzeigen",
-      "destinationCount_one": "Ziel · {{formattedCount}} Produkt ausgewählt",
-      "destinationCount_other": "Ziel · {{formattedCount}} Produkte ausgewählt",
-      "showSelected_one": "Ausgewählte anzeigen ({{formattedCount}})",
-      "showSelected_other": "Ausgewählte anzeigen ({{formattedCount}})"
+      "chooseProducts": "Produkte auswählen",
+      "changeProducts": "Auswahl ändern",
+      "pickerFailed": "Die Produktliste von Shopify konnte nicht geöffnet werden. Versuchen Sie es erneut oder laden Sie die Seite neu."
     },
     "status": {
       "copied": "Kopiert",
       "failed": "Fehlgeschlagen",
       "blocked": "Blockiert",
       "alreadyConfigured": "Bereits eingerichtet",
-      "unavailable": "Nicht verfügbar",
-      "setupExists": "Einrichtung vorhanden",
-      "couldNotVerify": "Prüfung nicht möglich"
-    },
-    "empty": {
-      "noMatchesFound": "Keine Treffer gefunden",
-      "noProductsSelected": "Keine Produkte ausgewählt",
-      "noOtherProducts": "Keine weiteren Produkte",
-      "tryAnotherSearch": "Versuchen Sie es mit einer anderen Suche.",
-      "showAllProducts": "Zeigen Sie alle Produkte an, um Ziele auszuwählen.",
-      "addProductFirst": "Fügen Sie zuerst ein Produkt zu Ihrem Katalog hinzu."
+      "unavailable": "Nicht verfügbar"
     },
     "counts": {
       "product_one": "{{formattedCount}} Produkt",
@@ -626,30 +603,24 @@
       "view_other": "{{formattedCount}} Ansichten",
       "placement_one": "{{formattedCount}} Veredelungsposition",
       "placement_other": "{{formattedCount}} Veredelungspositionen",
-      "sourceSummary": "{{viewSummary}} · {{placementSummary}}",
-      "pagination": "{{start}}–{{end}} von {{total}}"
+      "sourceSummary": "{{viewSummary}} · {{placementSummary}}"
     },
     "source": {
-      "unavailableProduct": "Produkt nicht verfügbar",
       "reportTitle": "Von · {{sourceTitle}}"
     },
     "results": {
       "copiedTo_one": "Einrichtung auf {{formattedCount}} Produkt kopiert.",
       "copiedTo_other": "Einrichtung auf {{formattedCount}} Produkte kopiert.",
       "copiedMessage": "Entwurf kopiert. Wählen Sie Zielbilder aus und prüfen Sie die Ausrichtung.",
-      "sameProduct": "Das Quellprodukt ist auch als Ziel ausgewählt.",
-      "productUnavailable": "Produkt ist in diesem Katalog nicht verfügbar.",
+      "sameProduct": "Sie kopieren von diesem Produkt.",
       "targetAlreadyConfigured": "Für dieses Produkt ist bereits eine Einrichtung vorhanden.",
       "targetStateCouldNotBeChecked": "Die gespeicherte Einrichtung konnte nicht geprüft werden.",
-      "noTargetsCopied": "Es wurden keine Einrichtungen auf die ausgewählten Produkte kopiert, weil ein anderes ausgewähltes Produkt überprüft werden muss.",
-      "retryAfterReview": "Nicht kopiert. Versuchen Sie es für dieses Produkt erneut, nachdem Sie die anderen Ergebnisse geprüft haben.",
       "draftStorageFailed": "Der Browser konnte diesen Entwurf nicht speichern. Das Zielprodukt blieb unverändert.",
       "unexpectedCopyFailure": "Der Entwurf konnte nicht kopiert werden. Prüfen Sie den Browserspeicher und versuchen Sie es erneut."
     },
     "errors": {
       "invalidSourceValues": "Korrigieren Sie die ungültigen Werte in dieser Einrichtung, bevor Sie sie kopieren.",
       "sourceNeedsView": "Fügen Sie der Quelleinrichtung mindestens eine Ansicht hinzu, bevor Sie sie kopieren.",
-      "reviewTargetList": "Prüfen Sie die Zielliste. Es wurden keine Entwürfe kopiert.",
       "copyFailureFallback": "Die Einrichtung konnte nicht kopiert werden.",
       "copyReason_sameProduct": "Das Quellprodukt ist auch als Ziel ausgewählt.",
       "copyReason_targetHasViews": "Für dieses Produkt ist bereits eine Einrichtung vorhanden.",
@@ -662,10 +633,17 @@
       "copyReason_idCollision": "Für die kopierte Einrichtung konnten keine eindeutigen IDs erstellt werden."
     },
     "actions": {
-      "back": "Zurück",
       "copyTo_one": "Auf {{formattedCount}} Produkt kopieren",
       "copyTo_other": "Auf {{formattedCount}} Produkte kopieren",
       "reviewCopiedSetup": "Einrichtung für {{productName}} prüfen"
+    },
+    "skipped": {
+      "heading_one": "{{formattedCount}} Produkt wird übersprungen",
+      "heading_other": "{{formattedCount}} Produkte werden übersprungen",
+      "unchecked_one": "{{formattedCount}} Produkt konnte nicht geprüft werden und erhält keine Kopie",
+      "unchecked_other": "{{formattedCount}} Produkte konnten nicht geprüft werden und erhalten keine Kopie",
+      "show": "Produkte anzeigen",
+      "nothingToCopyTo": "Keines der ausgewählten Produkte kann eine Kopie erhalten."
     }
   },
   "placementSetupCopyReview": {

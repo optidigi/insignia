@@ -349,7 +349,8 @@ describe('2026-10 app-owned publication Admin adapter', () => {
   });
 });
 
-describe('product fields an earlier installation left', () => {
+describe('product fields without a publication of their product', () => {
+  const createdAt = '2026-12-01T10:00:00Z';
   const page = (
     nodes: unknown,
     pageInfo: unknown = { hasNextPage: false, endCursor: null },
@@ -382,16 +383,33 @@ describe('product fields an earlier installation left', () => {
     const { sent, adapter } = leftovers(
       page(
         [
-          { id: productId, registration: { value }, policy: null },
-          { id: 'gid://shopify/Product/203', registration: null, policy: null },
+          {
+            id: productId,
+            createdAt,
+            registration: { value, updatedAt: '2026-12-01T10:00:05Z' },
+            policy: { value, updatedAt: '2026-12-01T10:00:02Z' },
+          },
+          { id: 'gid://shopify/Product/203', createdAt, registration: null, policy: null },
         ],
         { hasNextPage: true, endCursor: 'next' },
       ),
     );
     expect(await adapter.read(tenant, 'here')).toEqual({
       products: [
-        { productId, registration: value, policy: null },
-        { productId: 'gid://shopify/Product/203', registration: null, policy: null },
+        {
+          productId,
+          registration: value,
+          policy: value,
+          createdAt: Date.parse(createdAt),
+          writtenAt: Date.parse(createdAt) + 5_000,
+        },
+        {
+          productId: 'gid://shopify/Product/203',
+          registration: null,
+          policy: null,
+          createdAt: Date.parse(createdAt),
+          writtenAt: null,
+        },
       ],
       next: 'next',
       busy: false,
@@ -415,9 +433,23 @@ describe('product fields an earlier installation left', () => {
     ['no page info', page([], {}), 'provider_shape'],
     ['a next page without a cursor', page([], { hasNextPage: true, endCursor: null }), 'provider_shape'],
     ['the same cursor again', page([], { hasNextPage: true, endCursor: 'here' }), 'provider_shape'],
-    ['a field without a value', page([{ id: productId, registration: {}, policy: null }]), 'provider_shape'],
-    ['a field that was not answered', page([{ id: productId, policy: null }]), 'provider_shape'],
-    ['another owner type', page([{ id: 'gid://shopify/Order/1', registration: null, policy: null }]), 'provider_shape'],
+    [
+      'a field without a value',
+      page([{ id: productId, createdAt, registration: { updatedAt: createdAt }, policy: null }]),
+      'provider_shape',
+    ],
+    ['a field that was not answered', page([{ id: productId, createdAt, policy: null }]), 'provider_shape'],
+    [
+      'a field without its date',
+      page([{ id: productId, createdAt, registration: { value }, policy: null }]),
+      'provider_shape',
+    ],
+    ['a product without its date', page([{ id: productId, registration: null, policy: null }]), 'provider_shape'],
+    [
+      'another owner type',
+      page([{ id: 'gid://shopify/Order/1', createdAt, registration: null, policy: null }]),
+      'provider_shape',
+    ],
   ])('refuses %s', async (_name, reply, kind) => {
     await expect(leftovers(reply).adapter.read(tenant, 'here')).rejects.toMatchObject({ kind });
   });

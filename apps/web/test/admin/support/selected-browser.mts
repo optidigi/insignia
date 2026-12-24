@@ -708,6 +708,43 @@ async function routeMethodLibrary(page: Page, initial: VersionedMethodConfigurat
   return { posts, methods: () => methods };
 }
 
+type PickedProduct = { id: string; title: string; images?: { originalSrc: string }[] };
+type PickerDouble = {
+  pickerCalls: { options: Record<string, unknown>; scrims: number; dialogs: number }[];
+  answerPicker(selection?: PickedProduct[] | 'fails'): void;
+};
+
+/**
+ * A test double for App Bridge's resource picker: it shows nothing, records each call with what was still open then,
+ * and waits for `answer`. Install it before the page opens.
+ */
+async function pickerDouble(page: Page) {
+  await page.addInitScript(() => {
+    const host = window as unknown as PickerDouble & { shopify: { resourcePicker?: unknown } };
+    host.pickerCalls = [];
+    host.shopify.resourcePicker = (options: Record<string, unknown>) => {
+      host.pickerCalls.push({
+        options,
+        scrims: document.querySelectorAll('[data-shopify-host-modal-scrim]').length,
+        dialogs: [...document.querySelectorAll('s-modal')].filter((modal) => modal.checkVisibility()).length,
+      });
+      return new Promise((resolve, reject) => {
+        host.answerPicker = (selection) =>
+          selection === 'fails' ? reject(new Error('Synthetic picker failure')) : resolve(selection);
+      });
+    };
+  });
+  const calls = () => page.evaluate(() => (window as unknown as PickerDouble).pickerCalls);
+  return {
+    calls,
+    /** Answers the nth time the picker was opened: undefined cancels. */
+    async answer(nth: number, selection?: PickedProduct[] | 'fails') {
+      await page.waitForFunction((count) => (window as unknown as PickerDouble).pickerCalls.length === count, nth);
+      await page.evaluate((value) => (window as unknown as PickerDouble).answerPicker(value), selection);
+    },
+  };
+}
+
 export {
   artifacts,
   assertRetiredBeforeNavigation,
@@ -720,6 +757,7 @@ export {
   hostSave,
   imageUrl,
   methodId,
+  pickerDouble,
   polarisUrl,
   preferences,
   product,

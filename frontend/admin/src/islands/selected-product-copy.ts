@@ -1,10 +1,6 @@
-import { AdminCatalogProductSchema, MerchantPreferencesViewSchema, placementProductSchema } from '@insignia/contracts';
-import { z } from 'zod';
-import type {
-  PlacementProductSnapshot,
-  PlacementSetupCopyDiscovery,
-  PlacementSetupCopyPorts,
-} from '../placement/placement-setup-copy-dialog.tsx';
+import { MerchantPreferencesViewSchema, placementProductSchema } from '@insignia/contracts';
+import type { z } from 'zod';
+import type { PlacementProductSnapshot, PlacementSetupCopyPorts } from '../placement/placement-setup-copy-dialog.tsx';
 import { authenticatedJson } from '../shared/admin-request.ts';
 import type { ConfigView } from '../shared/admin-view.ts';
 import { createSelectedProductClient } from './selected-product-client.ts';
@@ -12,11 +8,6 @@ import { isBlankSetup, selectedProductFromConfig } from './selected-product-view
 
 type Request = (path: string, init?: RequestInit) => Promise<unknown>;
 type Custody = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
-const catalogPage = z.object({
-  products: z.array(AdminCatalogProductSchema).max(100),
-  nextCursor: z.string().max(4096).nullable(),
-});
-
 /** A removed setup keeps the record of its earlier publications, but its product can be set up again. */
 function isConfigured({ config }: ConfigView, viewCount: number): boolean {
   if (viewCount) return true;
@@ -45,46 +36,23 @@ export function createSelectedProductCopyPorts(input: {
   return {
     scope: () => scope,
     reportStorage: input.storage,
-    async loadCatalog(signal) {
+    async load(signal) {
       const current = MerchantPreferencesViewSchema.parse(await request('/api/admin/preferences', { signal }));
       signal.throwIfAborted();
       authority = current;
       scope = `${authority.shop}:${authority.authority}`;
       entries.clear();
-      const products: PlacementSetupCopyDiscovery[] = [],
-        seen = new Set<string>(),
-        cursors = new Set<string>();
-      let cursor: string | null = null;
-      do {
-        signal.throwIfAborted();
-        const query = new URLSearchParams({ limit: '20' });
-        if (cursor) query.set('cursor', cursor);
-        const page = catalogPage.parse(await request(`/api/admin/products?${query}`, { signal }));
-        for (const product of page.products) {
-          if (seen.has(product.id)) throw new Error('Duplicate catalog product');
-          seen.add(product.id);
-          const state = product.configurationSummary?.state;
-          products.push({
-            id: product.id,
-            title: product.title,
-            images: product.images ?? [],
-            configured: state === 'published' ? true : state === 'not_configured' ? false : null,
-          });
-        }
-        cursor = page.nextCursor;
-        if (cursor && cursors.has(cursor)) throw new Error('Catalog cursor did not advance');
-        if (cursor) cursors.add(cursor);
-      } while (cursor);
-      signal.throwIfAborted();
-      return products;
     },
     async hydrate(ids, signal) {
-      if (!authority) throw new Error('Load catalog before snapshots');
+      if (!authority) throw new Error('Load the store before snapshots');
       const capturedAuthority = authority;
-      const scopedRequest: Request = (path, init) =>
-        path === '/api/admin/preferences'
-          ? Promise.resolve(capturedAuthority)
-          : request(path, { ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal });
+      // The signal ends this read only: the same client saves the copy later, which must not be cut off halfway.
+      let reading = true;
+      const scopedRequest: Request = (path, init) => {
+        if (path === '/api/admin/preferences') return Promise.resolve(capturedAuthority);
+        if (!reading) return request(path, init);
+        return request(path, { ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal });
+      };
       const selected = [...new Set(ids)];
       const products: PlacementProductSnapshot[] = [];
       let index = 0;
@@ -115,6 +83,7 @@ export function createSelectedProductCopyPorts(input: {
       const failed = completed.find((result) => result.status === 'rejected');
       if (failed) throw failed.reason;
       signal.throwIfAborted();
+      reading = false;
       return products;
     },
     inspect(product) {

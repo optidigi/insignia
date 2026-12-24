@@ -1,5 +1,5 @@
-import { keptLabel, LABEL, withLabel } from './cart-label.ts';
-import { isCustomized, LEGACY_QUOTE, LINE, PREFIX_CHARS } from './cart-line.ts';
+import { keptLabel, withLabel } from './cart-label.ts';
+import { isCustomized, LABEL, LEGACY_QUOTE, LINE, PREFIX_CHARS } from './cart-line.ts';
 
 /** Ajax is a non-transactional transport. Only Shopify Functions authorize purchase. */
 export type CartBucket = { variantId: string; quantity: number; properties: Record<string, string> };

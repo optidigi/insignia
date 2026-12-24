@@ -31,7 +31,7 @@ import {
   type ProductionPublicationRemote,
   PublicationAnchorConflictError,
 } from '../src/repositories/production-publication.js';
-import { createPublicationRepository } from '../src/repositories/publication.js';
+import { createPublicationRepository, PUBLICATION_RECORDED } from '../src/repositories/publication.js';
 import { openTestDatabase } from './support/postgres.js';
 
 // No persisted production release record: these are injected synthetic premises only.
@@ -3889,6 +3889,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
     });
     expect(f.providerWrites).toEqual(['DRAFT', 'ACTIVE']);
     expect(events).toMatchObject([{ outcome: 'restored' }, { outcome: 'finalized' }]);
+    // No product field was written, so this is no record of a publication: a duplicate can still be told apart.
+    const recorded = await sql<{ recorded: boolean }>`SELECT ${PUBLICATION_RECORDED} AS recorded FROM product_configs c
+      WHERE c.shop_id=${f.identity.shopId} AND c.config_id=${f.identity.configId}`.execute(database);
+    expect(recorded.rows).toEqual([{ recorded: false }]);
     expect(await activationRow(f)).toMatchObject({
       kind: 'ABANDON_RESTORED',
       hold: {

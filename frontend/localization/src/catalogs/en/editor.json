@@ -560,14 +560,9 @@
     "sizeFallback": "size"
   },
   "placementSetupCopyDialog": {
-    "someProductsCanTReceiveThisSetup": "Some products can’t receive this setup",
-    "remove": "Remove",
     "loadingProducts": "Loading products",
     "productsCouldNotBeLoaded": "Products could not be loaded",
     "tryAgain": "Try again",
-    "previousProducts": "Previous products",
-    "nextProducts": "Next products",
-    "existingSetupsAreProtected": "Existing setups are protected.",
     "previousCopyResults": "Previous copy results",
     "chooseAtLeastOneDestinationProduct": "Choose at least one destination product.",
     "theSourceSetupCouldNotBeVerifiedReopenThisCopyTaskToTryAgain": "The source setup could not be verified. Reopen this copy task to try again.",
@@ -587,35 +582,17 @@
       "checkSourceSetup": "Check the source setup",
       "addViewFirst": "Add a view first"
     },
-    "search": {
-      "destinationProducts": "Search destination products",
-      "productsPlaceholder": "Search products"
-    },
     "selection": {
-      "targetProducts": "Target products",
-      "removeFromSelection": "Remove {{productName}} from selection",
-      "showAll": "Show all",
-      "destinationCount_one": "To · {{formattedCount}} product selected",
-      "destinationCount_other": "To · {{formattedCount}} products selected",
-      "showSelected_one": "Show selected ({{formattedCount}})",
-      "showSelected_other": "Show selected ({{formattedCount}})"
+      "chooseProducts": "Choose products",
+      "changeProducts": "Change products",
+      "pickerFailed": "Shopify’s product list couldn’t be opened. Try again, or reload the page."
     },
     "status": {
       "copied": "Copied",
       "failed": "Failed",
       "blocked": "Blocked",
       "alreadyConfigured": "Already configured",
-      "unavailable": "Unavailable",
-      "setupExists": "Setup exists",
-      "couldNotVerify": "Can’t verify"
-    },
-    "empty": {
-      "noMatchesFound": "No matches found",
-      "noProductsSelected": "No products selected",
-      "noOtherProducts": "No other products",
-      "tryAnotherSearch": "Try another search.",
-      "showAllProducts": "Show all products to choose destinations.",
-      "addProductFirst": "Add a product to your catalog first."
+      "unavailable": "Unavailable"
     },
     "counts": {
       "product_one": "{{formattedCount}} product",
@@ -626,30 +603,24 @@
       "view_other": "{{formattedCount}} views",
       "placement_one": "{{formattedCount}} placement",
       "placement_other": "{{formattedCount}} placements",
-      "sourceSummary": "{{viewSummary}} · {{placementSummary}}",
-      "pagination": "{{start}}–{{end}} of {{total}}"
+      "sourceSummary": "{{viewSummary}} · {{placementSummary}}"
     },
     "source": {
-      "unavailableProduct": "Unavailable product",
       "reportTitle": "From · {{sourceTitle}}"
     },
     "results": {
       "copiedTo_one": "Setup copied to {{formattedCount}} product.",
       "copiedTo_other": "Setup copied to {{formattedCount}} products.",
       "copiedMessage": "Draft copied. Choose target images and review alignment.",
-      "sameProduct": "The source product is also selected as a target.",
-      "productUnavailable": "Product is unavailable in this catalog.",
+      "sameProduct": "You’re copying from this product.",
       "targetAlreadyConfigured": "This product already has a setup.",
       "targetStateCouldNotBeChecked": "The saved setup could not be checked.",
-      "noTargetsCopied": "No targets were copied because another selected target needs attention.",
-      "retryAfterReview": "Not copied. Retry this product after reviewing the other results.",
       "draftStorageFailed": "Browser storage could not save this draft. The target was left unchanged.",
       "unexpectedCopyFailure": "The draft could not be copied. Check browser storage and try again."
     },
     "errors": {
       "invalidSourceValues": "Fix the invalid values in this setup before copying.",
       "sourceNeedsView": "Add at least one view before copying its setup.",
-      "reviewTargetList": "Review the target list. No drafts were copied.",
       "copyFailureFallback": "The setup could not be copied.",
       "copyReason_sameProduct": "The source product is also selected as a target.",
       "copyReason_targetHasViews": "This product already has a setup.",
@@ -662,10 +633,17 @@
       "copyReason_idCollision": "The copy could not create unique setup IDs."
     },
     "actions": {
-      "back": "Back",
       "copyTo_one": "Copy to {{formattedCount}} product",
       "copyTo_other": "Copy to {{formattedCount}} products",
       "reviewCopiedSetup": "Review setup for {{productName}}"
+    },
+    "skipped": {
+      "heading_one": "{{formattedCount}} product will be skipped",
+      "heading_other": "{{formattedCount}} products will be skipped",
+      "unchecked_one": "{{formattedCount}} product couldn’t be checked and won’t get a copy",
+      "unchecked_other": "{{formattedCount}} products couldn’t be checked and won’t get a copy",
+      "show": "Show products",
+      "nothingToCopyTo": "None of the chosen products can get a copy."
     }
   },
   "placementSetupCopyReview": {
