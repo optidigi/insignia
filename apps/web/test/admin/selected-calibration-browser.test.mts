@@ -99,7 +99,67 @@ test('a photo that changed in Shopify after it was measured shows no size and sa
   const f = await fixture(t, { initialDraft });
   await f.open();
   await offer(f).getByText('This image changed after you measured it', { exact: false }).waitFor();
-  assert.equal(await f.page.locator('.placement-row-dimensions, .placement-estimate-row').count(), 0);
+  assert.equal(
+    await f.page.locator('.placement-row-dimensions, .placement-estimate-row, .placement-size-real').count(),
+    0,
+  );
+});
+
+test('the real size of the production sheet stands under each percentage while its photo is measured', {
+  timeout: 60000,
+}, async (t) => {
+  // Red has its own area on the shared photo; the production sheet prints one size for all colours.
+  const initialDraft = appearanceDraft();
+  const product = required(initialDraft.selectedSetup).product;
+  required(product.views[0]).calibration = structuredClone(
+    required(required(required(draft.selectedSetup).product.views[0]).calibration),
+  );
+  const red = required(product.variantPhotos?.assignments[1]);
+  red.placementRects = { chest: { centerX: 0.5, centerY: 0.5, width: 0.3, height: 0.2 } };
+  const f = await fixture(t, { initialDraft });
+  const row = f.page.locator('.placement-size-row');
+  const size = row.locator('.placement-size-real');
+  const percent = row.getByRole('textbox').nth(1);
+  const shows = async (text: string, note: string) => {
+    await f.page
+      .waitForFunction((text) => document.querySelector('.placement-size-real')?.textContent === text, text, {
+        timeout: 5000,
+      })
+      .catch(async () => assert.equal(await size.textContent(), text, note));
+    assert.equal(await percent.evaluate((input) => input.ariaDescription ?? ''), text, `${note}, for a screen reader`);
+  };
+  await openRedAppearance(f);
+  await shows('9 × 7.5 cm', "50% of 18 × 15 cm, with Red's own photo and area on screen");
+  await f.open();
+  await shows('9 × 7.5 cm', '50% of 18 × 15 cm');
+  const height = (await row.boundingBox())?.height;
+  for (const [typed, text] of [
+    ['', ''],
+    ['7', '1.3 × 1.1 cm'],
+    ['75', '13.5 × 11.3 cm'],
+    ['75,5', '13.6 × 11.3 cm'],
+    ['0', ''],
+    ['100', '18 × 15 cm'],
+    ['101', ''],
+    ['abc', ''],
+    ['50', '9 × 7.5 cm'],
+  ] as const) {
+    await percent.fill(typed);
+    await shows(text, `"${typed}"`);
+    assert.equal((await row.boundingBox())?.height, height, `nothing jumps at "${typed}"`);
+  }
+});
+
+test('clearing the measurement removes the real sizes at once', { timeout: 30000 }, async (t) => {
+  const f = await fixture(t);
+  await f.open();
+  const size = f.page.locator('.placement-size-real');
+  await size.getByText('9 × 7.5 cm', { exact: true }).waitFor();
+  await f.page.getByRole('button', { name: 'Measure image', exact: true }).click();
+  await f.page.getByRole('button', { name: 'Clear measurement', exact: true }).click();
+  await size.waitFor({ state: 'detached' });
+  const percent = f.page.locator('.placement-size-row').getByRole('textbox').nth(1);
+  assert.equal(await percent.evaluate((input) => input.ariaDescription ?? ''), '');
 });
 
 test("the browser's own undo in a measuring point restores the exact point", { timeout: 30000 }, async (t) => {

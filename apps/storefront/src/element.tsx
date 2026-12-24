@@ -1,7 +1,7 @@
 import type { BuyerConfig } from './buyer';
 import { adoptTabSession, proxyBasePattern, readBuyerSession, sharedBuyerStorage } from './buyer-session';
 import type { trackCartFocus } from './cart-focus';
-import { isCustomized, LEGACY_QUOTE, shownLabel } from './cart-line';
+import { isCustomized, LEGACY_QUOTE, LINE, shownLabel } from './cart-line';
 import {
   type CartJsLine,
   type CartReviewReason,
@@ -9,6 +9,7 @@ import {
   customizedLineNeedsReview,
   signedLine,
 } from './cart-review';
+import type { createCartRows } from './cart-rows';
 import type { mountLiveDesigner } from './designer/controller';
 
 type LiveDesigner = Awaited<ReturnType<typeof mountLiveDesigner>>;
@@ -82,6 +83,9 @@ function preloadOpenPath(locale: string) {
  */
 export class InsigniaBuyer extends HTMLElement {
   private static preparationOwner?: InsigniaBuyer;
+  /** The signed cart line to open, when the buyer chose one (cart-rows.ts), and the link they used. */
+  line?: string;
+  opener?: HTMLElement;
   private readonly root = this.attachShadow({ mode: 'open' });
   private generation = 0;
   private liveFrame?: { open(): boolean | Promise<boolean>; destroy(): void };
@@ -372,6 +376,7 @@ export class InsigniaBuyer extends HTMLElement {
       lineLabel: this.getAttribute('line-label') || undefined,
       storage: sessionStorage,
       repair: this.hasAttribute('repair'),
+      line: this.line,
       productPageSelection: () => this.productPageSelection(),
       unavailableVariantIds: new Set(
         (this.getAttribute('unavailable-variant-ids') ?? '').split(',').filter((id) => /^[1-9][0-9]{0,19}$/.test(id)),
@@ -389,7 +394,7 @@ export class InsigniaBuyer extends HTMLElement {
   }
   /** The trigger's busy state while the Designer opens. */
   private busy() {
-    const trigger = this.querySelector<HTMLButtonElement>('button[slot="trigger"]');
+    const trigger = this.opener ?? this.querySelector<HTMLButtonElement>('button[slot="trigger"]');
     const spinner = document.createElement('span');
     spinner.setAttribute('aria-hidden', 'true');
     spinner.setAttribute('data-insignia-loading', '');
@@ -697,80 +702,6 @@ function isShown(element: HTMLElement): boolean {
 
 /** Theme containers that list cart lines: cart forms and Dawn/Horizon-style cart page and drawer elements. */
 const CART_LINES = 'form[action$="/cart"], cart-items, cart-drawer-items, cart-items-component, [data-cart-items]';
-const LINE_MARKER = 'insignia-cart-line-marker';
-
-/**
- * Marks each customized line in the theme's cart markup, right after its product title link. Only cart order and
- * variant are used: within one cart container the titled links to a variant map to that variant's cart lines in
- * order. When the theme shows a different number of rows, a variant is marked only if all its lines are customized.
- * A line says where its design is (`Customized: Front`) only when the row is certainly that line's: a wrong position is
- * worse than none. So a row drawn while the cart is read again (`current` is false) stays `Customized`, and with a
- * different number of rows unless every line says the same. More rows than lines can include one just removed.
- * Presentation only: no signed content is read or shown, and lines the theme does not link are left unmarked.
- */
-export function markCustomizedLines(
-  items: CartJsLine[],
-  labels: { customized: string; review: string },
-  current: boolean,
-  root: Document = document,
-) {
-  const wanted = new Map<Element, string>();
-  if (items.some(isCustomized)) {
-    const containers = new Set<Element>();
-    for (const link of root.querySelectorAll('a[href*="variant="]')) {
-      const container = link.closest(CART_LINES);
-      if (container && !link.closest('insignia-cart-repair, .insignia-cart-review')) containers.add(container);
-    }
-    for (const container of containers) {
-      const links = new Map<string, HTMLAnchorElement[]>();
-      for (const link of container.querySelectorAll<HTMLAnchorElement>('a[href*="variant="]')) {
-        // Image links repeat the title link without text; nested containers are handled on their own.
-        if (link.closest(CART_LINES) !== container || !link.textContent?.trim()) continue;
-        const variant = new URL(link.href, location.href).searchParams.get('variant');
-        if (variant) links.set(variant, [...(links.get(variant) ?? []), link]);
-      }
-      for (const [variant, anchors] of links) {
-        const lines = items.filter((line) => String(line.variant_id) === variant);
-        if (!lines.some(isCustomized)) continue;
-        const allCustomized = lines.every(isCustomized);
-        const certain =
-          current &&
-          (anchors.length === lines.length ||
-            (anchors.length < lines.length && new Set(lines.map(shownLabel)).size === 1));
-        anchors.forEach((anchor, index) => {
-          const line =
-            anchors.length === lines.length
-              ? lines[index]
-              : allCustomized
-                ? (lines.find(customizedLineNeedsReview) ?? lines[0])
-                : undefined;
-          if (line && isCustomized(line))
-            wanted.set(
-              anchor,
-              customizedLineNeedsReview(line) ? labels.review : (certain && shownLabel(line)) || labels.customized,
-            );
-        });
-      }
-    }
-  }
-  for (const marker of root.querySelectorAll(`.${LINE_MARKER}`)) {
-    const anchor = marker.previousElementSibling;
-    if (!anchor || wanted.get(anchor) !== marker.textContent) marker.remove();
-  }
-  for (const [anchor, text] of wanted) {
-    if (anchor.nextElementSibling?.classList.contains(LINE_MARKER)) continue;
-    const marker = root.createElement('span');
-    marker.className = LINE_MARKER;
-    marker.textContent = text;
-    Object.assign(marker.style, {
-      display: 'block',
-      fontSize: '0.875em',
-      marginBlockStart: '0.25rem',
-      overflowWrap: 'anywhere',
-    });
-    anchor.after(marker);
-  }
-}
 
 /**
  * Whether the shop's Insignia serves a storefront context, per product, country and Market: `true` when the public
@@ -833,6 +764,12 @@ export class InsigniaCartRepair extends HTMLElement {
   private mutations?: MutationObserver;
   private frame = 0;
   private lines: CartJsLine[] = [];
+  /** Marks the theme's rows and links them to the Designer. Loaded once the cart holds a customized item. */
+  private rows?: ReturnType<typeof createCartRows>;
+  private loadingRows?: Promise<ReturnType<typeof createCartRows> | undefined>;
+  /** Every customized item has its own link on this page. */
+  private linked = false;
+  private entry?: { productId: string; reason?: CartReviewReason; unsupported?: boolean };
   /** `lines` is the cart as it is now: no newer read is under way or failed. */
   private current = false;
   /** The review entry. On the cart page it sits above the theme's checkout controls, outside this element. */
@@ -910,7 +847,7 @@ export class InsigniaCartRepair extends HTMLElement {
     this.current = false;
     void fetch(`${cartRoot}cart.js`, { cache: 'no-store', signal: controller.signal })
       .then(async (response) => {
-        if (!response.ok) return;
+        if (!response.ok) throw new Error('Cart unavailable');
         const cart = (await response.json()) as {
           items?: CartJsLine[];
           attributes?: Record<string, unknown>;
@@ -918,13 +855,18 @@ export class InsigniaCartRepair extends HTMLElement {
         };
         if (controller.signal.aborted || this.abort !== controller) return;
         // The browser kept a restored page's rows: they are certain only when the cart still says the same.
-        const said = (lines: CartJsLine[]) => String(lines.map((line) => [line.variant_id, shownLabel(line)]));
+        const said = (lines: CartJsLine[]) =>
+          String(lines.map((line) => [line.key, line.variant_id, shownLabel(line)]));
         const before = said(this.lines);
         this.lines = cart.items ?? [];
         this.current = !restored || said(this.lines) === before;
+        const customized = this.lines.filter(isCustomized);
+        if (customized.length) {
+          this.rows = await this.loadRows();
+          if (controller.signal.aborted || this.abort !== controller) return;
+        }
         this.markLines();
         this.cartFocus?.changed(this.lines.length);
-        const customized = this.lines.filter(isCustomized);
         const context = {
           currency: typeof cart.currency === 'string' ? cart.currency : undefined,
           country: this.getAttribute('country') ?? undefined,
@@ -980,38 +922,89 @@ export class InsigniaCartRepair extends HTMLElement {
                   marketId: this.getAttribute('market-id') ?? undefined,
                 })
               : undefined;
-          this.render(productId, reason, support === true);
+          this.entry = { productId, reason, unsupported: support === true };
+          this.showEntry();
           if (support instanceof Promise)
             void support.then((unsupported) => {
-              if (unsupported && !controller.signal.aborted && this.abort === controller)
-                this.render(productId, reason, true);
+              if (!unsupported || controller.signal.aborted || this.abort !== controller) return;
+              this.entry = { productId, reason, unsupported };
+              this.showEntry();
             });
           return;
         }
-        // As in render(): an open Designer keeps its entry until the buyer leaves it.
-        this.entryOutdated = !!this.notice?.querySelector<InsigniaBuyer>('insignia-buyer')?.inUse;
-        if (this.entryOutdated) return;
-        this.clearNotice();
-        if (cart.attributes?.[LEGACY_QUOTE]) this.clearStaleQuote(cartRoot, controller.signal);
+        this.entry = undefined;
+        this.showEntry();
+        if (!this.entryOutdated && cart.attributes?.[LEGACY_QUOTE]) this.clearStaleQuote(cartRoot, controller.signal);
       })
-      .catch(() => {});
+      .catch(() => {
+        // Rows drawn since then have no link: the button is the way in.
+        if (controller.signal.aborted || this.abort !== controller) return;
+        this.linked = false;
+        this.showEntry();
+      });
+  }
+  private loadRows() {
+    this.loadingRows ??= import('./cart-rows')
+      .then(({ createCartRows }) =>
+        createCartRows({
+          cartLine: { isCustomized, LINE, shownLabel },
+          containers: CART_LINES,
+          labels: {
+            customized: this.getAttribute('line-label') ?? 'Customized',
+            review: this.getAttribute('line-review-label') ?? 'Customized · needs review',
+            edit: this.getAttribute('line-edit-label') ?? 'Edit customization',
+          },
+          needsReview: customizedLineNeedsReview,
+          isShown,
+          prepare: () => {
+            const locale = document.documentElement.lang;
+            preloadOpenPath(locale);
+            void loadDesignerModal(locale).catch(() => {});
+          },
+          createBuyer: (productId) => this.createBuyer(productId),
+        }),
+      )
+      .catch(() => {
+        this.loadingRows = undefined;
+        return undefined;
+      });
+    return this.loadingRows;
   }
   private markLines() {
-    markCustomizedLines(
-      this.lines,
-      {
-        customized: this.getAttribute('line-label') ?? 'Customized',
-        review: this.getAttribute('line-review-label') ?? 'Customized · needs review',
-      },
-      this.current,
-    );
+    const linked = this.rows?.mark(this.lines, this.current);
+    if (this.current) this.linked = !!linked;
   }
   /** After a theme re-render: re-mark lines, put a removed review entry back and find lost focus a place. */
   private restore() {
     if (!this.isConnected) return;
+    const { linked } = this;
     this.markLines();
+    if (linked !== this.linked) this.showEntry();
     if (this.notice && !this.notice.isConnected) this.placeNotice(this.notice);
     this.cartFocus?.restore();
+  }
+  private onCartPage() {
+    return location.pathname.replace(/\/+$/, '') === `${this.getAttribute('cart-root') ?? '/'}cart`;
+  }
+  /** Items that need review have an entry on every page. Otherwise it is the cart page's, for an item without a link. */
+  private showEntry() {
+    const { entry } = this;
+    if (entry && (entry.reason || (!this.linked && this.onCartPage())))
+      return this.render(entry.productId, entry.reason, entry.unsupported);
+    // As in render(): an open Designer keeps its entry until the buyer leaves it.
+    this.entryOutdated = !!this.notice?.querySelector<InsigniaBuyer>('insignia-buyer')?.inUse;
+    if (!this.entryOutdated) this.clearNotice();
+  }
+  /** A Designer for the cart's own items. */
+  private createBuyer(productId: string) {
+    const buyer = document.createElement('insignia-buyer') as InsigniaBuyer;
+    for (const attribute of ['proxy-base', 'cart-root', 'country', 'market-id', 'company-location', 'line-label']) {
+      const value = this.getAttribute(attribute);
+      if (value) buyer.setAttribute(attribute, value);
+    }
+    buyer.setAttribute('product-id', productId);
+    buyer.setAttribute('repair', '');
+    return buyer;
   }
   /**
    * On the cart page the review entry goes right above the visible checkout controls, so it is seen next to the
@@ -1020,13 +1013,11 @@ export class InsigniaCartRepair extends HTMLElement {
    * moving it would reconnect the Designer element inside.
    */
   private placeNotice(notice: HTMLElement) {
-    const cartRoot = this.getAttribute('cart-root') ?? '/';
-    const checkout =
-      location.pathname.replace(/\/+$/, '') === `${cartRoot}cart`
-        ? [...document.querySelectorAll<HTMLElement>('button[name="checkout"], input[name="checkout"]')].find(
-            (button) => isShown(button) && !button.closest('insignia-cart-repair'),
-          )
-        : undefined;
+    const checkout = this.onCartPage()
+      ? [...document.querySelectorAll<HTMLElement>('button[name="checkout"], input[name="checkout"]')].find(
+          (button) => isShown(button) && !button.closest('insignia-cart-repair'),
+        )
+      : undefined;
     const group = checkout?.parentElement;
     const anchor = group && !['FORM', 'BODY'].includes(group.tagName) ? group : checkout;
     if (anchor) anchor.before(notice);
@@ -1128,22 +1119,16 @@ export class InsigniaCartRepair extends HTMLElement {
     this.entryOutdated = moved && previous.inUse;
     if (!buyer || (moved && !this.entryOutdated)) {
       // Light DOM keeps the theme's own button styling on the trigger.
-      buyer = document.createElement('insignia-buyer') as InsigniaBuyer;
+      buyer = this.createBuyer(productId);
       buyer.addEventListener('insignia-designer-left', () => {
         if (this.entryOutdated) this.load();
       });
-      for (const attribute of ['proxy-base', 'cart-root', 'country', 'market-id', 'company-location', 'line-label']) {
-        const value = this.getAttribute(attribute);
-        if (value) buyer.setAttribute(attribute, value);
-      }
       if (label) {
         const button = document.createElement('button');
         button.slot = 'trigger';
         button.textContent = label;
         buyer.append(button);
       }
-      buyer.setAttribute('product-id', productId);
-      buyer.setAttribute('repair', '');
     }
     if (!notice) {
       // A tag name of its own: Horizon re-renders match children by tag name, and would turn a <div> placed next to its
@@ -1216,7 +1201,7 @@ export class InsigniaCartRepair extends HTMLElement {
     this.frame = 0;
     this.abort?.abort();
     this.lines = [];
-    this.markLines();
+    this.rows?.clear();
     this.clearNotice();
   }
 }

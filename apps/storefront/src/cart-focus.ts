@@ -1,7 +1,8 @@
 /** How long after a removed line the theme's re-renders may still take the focus away. */
 const RESTORE_LIMIT_MS = 5000;
 
-const DRAWER = 'dialog, [role="dialog"], [aria-modal="true"], cart-drawer, .cart-drawer, .drawer';
+/** Slide-out carts and other dialogs. */
+export const DRAWER = 'dialog, [role="dialog"], [aria-modal="true"], cart-drawer, .cart-drawer, .drawer';
 
 type Place = {
   target: HTMLElement;
@@ -21,7 +22,7 @@ type Place = {
 export function trackCartFocus(cartLines: string, isShown: (element: HTMLElement) => boolean) {
   let place: Place | undefined;
   let until = 0;
-  /** The product title links, one per cart row (as markCustomizedLines finds them). */
+  /** The product title links, one per cart row (as cart-rows.ts finds them). */
   const titles = (container: Element | null) =>
     [...(container?.querySelectorAll<HTMLElement>('a[href*="variant="]') ?? [])].filter(
       (link) => link.textContent?.trim() && link.closest(cartLines) === container,

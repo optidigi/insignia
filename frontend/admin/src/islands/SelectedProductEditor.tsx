@@ -6,6 +6,8 @@ import {
   type MethodDraftBinding,
   minimumRectSize,
 } from '@insignia/contracts';
+import { centimetres } from '@insignia/visualizer/fit';
+import { printAreaMm } from '@insignia/visualizer/geometry';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
 import AdminMenuButton from '../components/AdminMenuButton.tsx';
 import AdminResourceName from '../components/AdminResourceName.tsx';
@@ -15,11 +17,7 @@ import CustomerPreviewFix from '../components/CustomerPreviewFix.tsx';
 import { DecimalField } from '../components/DecimalField.tsx';
 import Dialog from '../methods/method-dialog.tsx';
 import { priceIn } from '../methods/method-workflow-prices.mts';
-import {
-  approximatePlacementDimensions,
-  calibrationMatchesImage,
-  placementCalibrationSchema,
-} from '../placement/placement-calibration.mts';
+import { calibrationMatchesImage, placementCalibrationSchema } from '../placement/placement-calibration.mts';
 import { placementColor } from '../placement/placement-canvas-tools.mts';
 import type { CustomerPreviewFailure, CustomerPreviewOptions } from '../placement/placement-customer-preview.mts';
 import { placementDraftEqual, usePlacementDraft } from '../placement/placement-draft.mts';
@@ -2471,19 +2469,10 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                     hidden={!outlineSearch && !expandedViews.includes(item.id)}
                   >
                     {areas.map((area) => {
-                      const measured = measuredPhoto(item);
-                      const rowSize = measured ? approximatePlacementDimensions(measured, area.rect) : null;
+                      const areaMm = measuredPhoto(item) && printAreaMm(item, area.rect, 100);
+                      const rowSize = areaMm && centimetres(areaMm, formatLocale);
                       const sizeLabel = rowSize
-                        ? translateUi('editor:placementWorkflowPreview.approximateDimensions', {
-                            width: new Intl.NumberFormat(formatLocale, {
-                              minimumFractionDigits: 1,
-                              maximumFractionDigits: 1,
-                            }).format(rowSize.widthCm),
-                            height: new Intl.NumberFormat(formatLocale, {
-                              minimumFractionDigits: 1,
-                              maximumFractionDigits: 1,
-                            }).format(rowSize.heightCm),
-                          })
+                        ? translateUi('editor:placementWorkflowPreview.approximateDimensions', { size: rowSize })
                         : '';
                       return (
                         <fieldset
@@ -3348,6 +3337,11 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                 </section>
                 <PlacementSizeSettings
                   sizes={placement.sizes}
+                  areaMm={
+                    view && measuredPhoto(view)
+                      ? (width, height) => printAreaMm(view, placement.rect, width, height)
+                      : undefined
+                  }
                   previewedSizeId={preview ? previewSize?.id : undefined}
                   previewDisabled={movementEditing || drawing || calibrationEditing}
                   fieldError={fieldError}

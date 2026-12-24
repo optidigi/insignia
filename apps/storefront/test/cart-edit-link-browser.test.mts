@@ -1,0 +1,612 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import { chromium, type Locator, type Page } from 'playwright';
+import type { BuyerConfig } from '../src/buyer.ts';
+import { blueShirtConfig } from './buyer-configs.mts';
+import {
+  createStorefrontTestServer,
+  lineCarriers,
+  previewPhoto,
+  required,
+  selectedFrameAssets,
+  serverPort,
+} from './support.mts';
+
+/** A shirt in five sizes with a front and a back position. */
+const [blueM] = blueShirtConfig.variants;
+const [front] = blueShirtConfig.placements;
+const [view] = blueShirtConfig.geometry.views;
+assert.ok(blueM && front && view);
+const sizes = ['XS', 'S', 'M', 'L', 'XL'];
+const config: BuyerConfig = {
+  ...blueShirtConfig,
+  placements: [front, { ...front, id: 'back', label: 'Back' }],
+  decorationPrices: ['front', 'back'].map((placementId) => ({
+    placementId,
+    methodId: 'print',
+    stepId: 'small',
+    minor: '1000',
+  })),
+  variants: sizes.map((size, index) => ({
+    ...blueM,
+    id: String(220 + index),
+    label: `Blue / ${size}`,
+    selectedOptions: [
+      { name: 'Color', value: 'Blue' },
+      { name: 'Size', value: size },
+    ],
+  })),
+  geometry: {
+    ...blueShirtConfig.geometry,
+    views: [{ ...view, placements: [...view.placements, { ...required(view.placements[0]), id: 'back' }] }],
+  },
+};
+
+type Item = {
+  title: string;
+  variant?: number;
+  quantity?: number;
+  /** The design's position; without one the item is plain. */
+  design?: 'front' | 'back';
+  /** The number of the signed line, when it isn't the item's own: Shopify can split one line into two. */
+  line?: number;
+  lost?: boolean;
+  legacy?: boolean;
+};
+const [frontTee, backTee, mug]: [Item, Item, Item] = [
+  { title: 'Blue tee', design: 'front' },
+  { title: 'Blue tee', design: 'back', quantity: 2 },
+  { title: 'Mug', variant: 900 },
+];
+const EDIT = 'insignia-cart-edit button';
+const button = (page: Page) => page.getByRole('button', { name: /^(Edit|Review) customized items$/ });
+
+/** Shopify's own key of a cart line: its variant and a checksum. */
+const lineKey = ({ variant = 222, line }: Item, index: number) =>
+  `${variant}:${String(line ?? index).padStart(32, 'a')}`;
+/** A shop with a cart; the test draws the theme's rows (`draw`), and changes the cart (`change`). */
+async function shop(t: TestContext, options: { items: Item[]; path?: string; phone?: boolean; expired?: boolean }) {
+  const server = await createStorefrontTestServer({
+    plugins: [selectedFrameAssets()],
+    server: { host: '127.0.0.1', port: 0, strictPort: true, watch: null },
+  });
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  t.after(async () => {
+    await browser?.close();
+    await server.close();
+  });
+  await server.listen();
+  browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({
+    viewport: options.phone ? { width: 390, height: 844 } : { width: 1280, height: 900 },
+  });
+  page.setDefaultTimeout(15_000);
+  let { items } = options;
+  let held: Promise<void> | undefined;
+  let failing = false;
+  const day = Math.floor(Date.now() / 86_400_000) + (options.expired ? -3 : 2);
+  const { carriers } = lineCarriers(
+    Array.from({ length: 8 }, (_, index) => ({ variantId: String(220 + index), unitMinor: '3000' })),
+    { country: 'NL', marketId: '42', validThroughDay: day },
+  );
+  const cartLines = () =>
+    items.map((item, index) => ({
+      key: lineKey(item, index),
+      product_id: item.variant === 900 ? 9 : 111,
+      variant_id: item.variant ?? 222,
+      quantity: item.quantity ?? 1,
+      original_price: item.lost ? 2000 : 3000,
+      properties: item.legacy
+        ? { _insignia_member_v2: 'm' }
+        : item.design
+          ? { _insignia_line_v3: carriers[item.line ?? index] }
+          : {},
+    }));
+  await page.route('**/cart.js', async (route) => {
+    const json = { items: cartLines(), attributes: {}, currency: 'EUR' };
+    await held;
+    await (failing ? route.fulfill({ status: 503, json: {} }) : route.fulfill({ json })).catch(() => {});
+  });
+  await page.route('**/cart/change.js', (route) => route.fulfill({ json: {} }));
+  await page.route('https://preview.example/**', (route) => route.fulfill(previewPhoto));
+  await page.route('**/apps/insignia/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/config')) return route.fulfill({ json: config });
+    if (path.endsWith('/sessions'))
+      return route.fulfill({
+        json: {
+          capability: 'abc.def',
+          sessionId: '11111111-1111-4111-8111-111111111111',
+          expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        },
+      });
+    if (path.endsWith('/cart-state')) {
+      // As the server: each line by its signed property, the lines of one design together.
+      const { lines } = route.request().postDataJSON() as {
+        lines: { variantId: string; quantity: number; properties: Record<string, string> }[];
+      };
+      const groups = new Map<string, { variantId: string; quantity: number }[]>();
+      for (const { variantId, quantity, properties } of lines) {
+        const index = carriers.indexOf(properties._insignia_line_v3 ?? '');
+        const design = items.find((item, at) => (item.line ?? at) === index)?.design ?? '';
+        groups.set(design, [...(groups.get(design) ?? []), { variantId, quantity }]);
+      }
+      return route.fulfill({
+        json: {
+          groups: [...groups].map(([placementId, variants]) => ({
+            productId: '111',
+            configRevisionId: config.revisionId,
+            revisionContentHash: config.contentHash,
+            design: {
+              placements: [
+                {
+                  placementId,
+                  methodId: 'print',
+                  stepId: 'small',
+                  artwork: { kind: 'deferred', intentId: placementId },
+                },
+              ],
+              options: [],
+            },
+            variants,
+          })),
+          repairRequired: false,
+        },
+      });
+    }
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND', message: 'Not found', requestId: 'r' } });
+  });
+  await page.goto(`http://127.0.0.1:${serverPort(server.httpServer)}`);
+  await page.evaluate((path) => {
+    history.replaceState(null, '', path);
+    document.body.innerHTML = '';
+  }, options.path ?? '/cart');
+  return {
+    page,
+    carriers,
+    /** Adds the theme's markup, then the embed. */
+    start: (markup: string) =>
+      page.evaluate((html) => {
+        document.body.insertAdjacentHTML('beforeend', html);
+        document.body.insertAdjacentHTML(
+          'beforeend',
+          '<insignia-cart-repair cart-root="/" country="NL" market-id="42" edit-label="Edit customized items" review-label="Review customized items"></insignia-cart-repair>',
+        );
+      }, markup),
+    draw: (selector: string, shown: Item[]) =>
+      page.evaluate(
+        ({ selector, html }) => {
+          for (const list of document.querySelectorAll(selector)) list.innerHTML = html;
+        },
+        { selector, html: rows(shown) },
+      ),
+    /** The cart changes in another tab: this page hears nothing. */
+    elsewhere: (next: Item[]) => {
+      items = next;
+    },
+    change: async (next: Item[]) => {
+      items = next;
+      await page.evaluate(() => fetch('/cart/change.js', { method: 'POST', body: '{}' }).then((r) => r.text()));
+    },
+    hold: () => {
+      let release = () => {};
+      held = new Promise((resolve) => {
+        release = resolve;
+      });
+      return release;
+    },
+    fail: () => {
+      failing = true;
+    },
+  };
+}
+/** Rows as Dawn and Horizon write them: an image link without text, and a title link. */
+const rows = (items: Item[]) =>
+  `<table>${items
+    .map(
+      ({ title, variant = 222 }) =>
+        `<tr><td><a href="/products/x?variant=${variant}" aria-hidden="true" tabindex="-1"> </a></td>` +
+        `<td><a href="/products/x?variant=${variant}">${title}</a><input aria-label="Quantity" value="1"></td></tr>`,
+    )
+    .join('')}</table>`;
+const cartPage = (items: Item[], tag = 'cart-items') =>
+  `<${tag}><form action="/cart-lines" id="lines">${rows(items)}</form></${tag}>` +
+  '<div class="cart__ctas"><button name="checkout">Check out</button></div><footer>Footer</footer>';
+
+const linkedRows = (page: Page, scope = '') =>
+  page.locator(`${scope} tr`).evaluateAll((found) =>
+    found.map((row) => {
+      const link = row.querySelector<HTMLElement>('insignia-cart-edit button');
+      return link?.checkVisibility({ visibilityProperty: true }) ? (link.getAttribute('aria-label') ?? '') : '';
+    }),
+  );
+async function eventually<T>(read: () => Promise<T>, expected: T, message?: string) {
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    if (JSON.stringify(await read().catch(() => undefined)) === JSON.stringify(expected)) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  assert.deepEqual(await read(), expected, message);
+}
+const designer = (page: Page) => page.frameLocator('dialog[open] iframe:not([hidden])');
+/** Which position the open Designer shows artwork for. */
+async function openDesign(page: Page) {
+  const ui = designer(page);
+  await ui.locator('.app').waitFor({ timeout: 30_000 });
+  return (await ui.locator('article.print-card').first().innerText()).includes('Back') ? 'back' : 'front';
+}
+async function closeDesigner(page: Page) {
+  await designer(page).locator('.app:focus, .app :focus').first().waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('iframe:not([hidden])').waitFor({ state: 'detached' });
+}
+const focused = (link: Locator) => link.evaluate((element) => element === document.activeElement);
+
+test('each customized item has its own link, a plain one has none, and a changed cart keeps them', async (t) => {
+  const cart = await shop(t, { items: [frontTee, backTee, mug] });
+  const { page } = cart;
+  await cart.start(cartPage([frontTee, backTee, mug]));
+  const named = 'Edit customization: Blue tee';
+  await eventually(() => linkedRows(page), [named, named, '']);
+  assert.equal(await page.locator(EDIT).first().textContent(), 'Edit customization');
+  assert.equal(await button(page).count(), 0);
+  assert.equal(
+    await page
+      .locator('body')
+      .evaluate((body, all) => all.some((carrier) => body.outerHTML.includes(carrier)), cart.carriers),
+    false,
+    'nothing signed is written in the theme',
+  );
+
+  // A changed quantity leaves the link, and the focus on it, alone.
+  const second = page.locator(EDIT).nth(1);
+  await second.focus();
+  await cart.change([frontTee, { ...backTee, quantity: 5 }, mug]);
+  await page.waitForTimeout(300);
+  assert.equal(await focused(second), true);
+  // The theme draws its rows again while the cart is still being read: no link then, and no other button either.
+  const release = cart.hold();
+  await cart.change([backTee, frontTee, mug]);
+  await cart.draw('#lines', [backTee, frontTee, mug]);
+  await page.waitForTimeout(200);
+  assert.deepEqual(await linkedRows(page), ['', '', '']);
+  assert.equal(await button(page).count(), 0);
+  release();
+  await eventually(() => linkedRows(page), [named, named, '']);
+  // The last customized item goes.
+  await cart.change([mug]);
+  await cart.draw('#lines', [mug]);
+  await eventually(() => page.locator('insignia-cart-edit, .insignia-cart-line-marker').count(), 0);
+  assert.equal(await button(page).count(), 0);
+});
+
+test('a customized item without a certain row leaves one button above Checkout, only on the cart page', async (t) => {
+  const items = [frontTee, backTee, mug];
+  const cart = await shop(t, { items });
+  const { page } = cart;
+  const above = () =>
+    page.evaluate(() => {
+      const entry = document.querySelector('.cart__ctas')?.previousElementSibling;
+      return entry?.className === 'insignia-cart-review' ? entry.querySelector('button')?.textContent : undefined;
+    });
+  // A theme whose rows aren't known.
+  await cart.start(cartPage(items, 'my-cart'));
+  await button(page).waitFor();
+  assert.equal(await above(), 'Edit customized items');
+  assert.equal(await page.locator(EDIT).count(), 0);
+  // The same theme with rows that are: the button goes, and comes back when one row can't be matched.
+  const redraw = (shown: Item[], tag: string) =>
+    page.evaluate(
+      ({ html, tag }) => {
+        const list = document.querySelector('my-cart, cart-items');
+        const next = document.createElement(tag);
+        next.innerHTML = html;
+        list?.replaceWith(next);
+      },
+      { html: rows(shown), tag },
+    );
+  await redraw(items, 'cart-items');
+  await button(page).waitFor({ state: 'detached' });
+  assert.equal(await page.locator(EDIT).count(), 2);
+  await redraw([frontTee, mug], 'cart-items');
+  await button(page).waitFor();
+  assert.equal(await page.locator(EDIT).count(), 0, 'one row for two designs: neither is certain');
+  // One line that Shopify split in two is one design, however many rows the theme draws.
+  await cart.change([frontTee, { ...frontTee, line: 0 }, mug]);
+  await button(page).waitFor({ state: 'detached' });
+  assert.equal(await page.locator(EDIT).count(), 1);
+  // Links in a slide-out cart can be out of sight, so they don't replace the button.
+  await page.evaluate(() => {
+    const drawer = document.createElement('cart-drawer');
+    const list = document.querySelector('cart-items');
+    list?.before(drawer);
+    if (list) drawer.append(list);
+  });
+  await button(page).waitFor();
+  assert.equal(await page.locator(EDIT).count(), 1);
+});
+
+test('a cart that cannot be read leaves the button on the cart page', async (t) => {
+  const cart = await shop(t, { items: [frontTee, mug] });
+  await cart.start(cartPage([frontTee, mug]));
+  await cart.page.locator(EDIT).waitFor();
+  cart.fail();
+  await cart.change([frontTee, mug]);
+  await cart.draw('#lines', [frontTee, mug]);
+  await button(cart.page).waitFor();
+});
+
+test('other pages show no button; items that need review still show their warning there', async (t) => {
+  for (const path of ['/', '/blogs/news', '/products/x']) {
+    const cart = await shop(t, { items: [frontTee, backTee, mug], path });
+    const read = cart.page.waitForResponse('**/cart.js');
+    await cart.start('<main><h1>Page</h1></main>');
+    await read;
+    await cart.page.waitForTimeout(300);
+    assert.equal(await button(cart.page).count(), 0, path);
+    assert.equal(await cart.page.locator('.insignia-cart-review').count(), 0, path);
+  }
+  const old = await shop(t, { items: [frontTee, mug], path: '/blogs/news', expired: true });
+  await old.start('<main><h1>Page</h1></main>');
+  await button(old.page).waitFor();
+  assert.equal(await button(old.page).textContent(), 'Review customized items');
+  assert.equal(await old.page.locator('.insignia-cart-review p').isVisible(), true);
+  // An older line can't have a link; its warning has the button.
+  const legacy = await shop(t, { items: [{ ...frontTee, legacy: true }, mug] });
+  await legacy.start(cartPage([frontTee, mug]));
+  await button(legacy.page).waitFor();
+  assert.equal(await legacy.page.locator(EDIT).count(), 0);
+});
+
+test('two customizations of one product each open their own, also after the other one was chosen in the Designer', async (t) => {
+  const items = [frontTee, backTee, mug];
+  const cart = await shop(t, { items });
+  const { page } = cart;
+  await cart.start(cartPage(items));
+  const links = page.locator(EDIT);
+  await links.nth(1).click();
+  assert.equal(await openDesign(page), 'back');
+  await closeDesigner(page);
+  assert.equal(await focused(links.nth(1)), true);
+  await links.nth(0).press('Enter');
+  assert.equal(await openDesign(page), 'front');
+  // The Designer can switch to the other design; the link still stands for its own item.
+  await designer(page).getByRole('region', { name: 'Designs in your cart', exact: true }).getByRole('button').click();
+  await designer(page).locator('article.print-card', { hasText: 'Back' }).waitFor();
+  await closeDesigner(page);
+  assert.equal(await focused(links.nth(0)), true);
+  await links.nth(0).press('Enter');
+  assert.equal(await openDesign(page), 'front');
+});
+
+test('one customization in five sizes has five links that open the same one', async (t) => {
+  const items = sizes.map((size, index): Item => ({ title: `Tee ${size}`, variant: 220 + index, design: 'back' }));
+  const cart = await shop(t, { items });
+  const { page } = cart;
+  await cart.start(cartPage(items));
+  await eventually(
+    () => linkedRows(page),
+    sizes.map((size) => `Edit customization: Tee ${size}`),
+  );
+  for (const row of [0, 4]) {
+    await page.locator(EDIT).nth(row).click();
+    assert.equal(await openDesign(page), 'back');
+    assert.equal(await designer(page).getByText('Designs in your cart').count(), 0, 'there is one design');
+    await closeDesigner(page);
+  }
+});
+
+for (const [change, next] of [
+  ['priced again', [{ ...frontTee, line: 4 }, { ...backTee, line: 5 }, mug]],
+  ['without that item', [frontTee, mug]],
+  ['emptied', []],
+] as [string, Item[]][])
+  test(`a link never opens another design: a cart ${change} in another tab loads the page again`, async (t) => {
+    for (const openedBefore of [false, true]) {
+      const items = [frontTee, backTee, mug];
+      const cart = await shop(t, { items });
+      const { page } = cart;
+      await cart.start(cartPage(items));
+      const link = page.locator(EDIT).nth(1);
+      if (openedBefore) {
+        await link.click();
+        assert.equal(await openDesign(page), 'back');
+        await closeDesigner(page);
+      }
+      await link.waitFor();
+      cart.elsewhere(next);
+      const outcome = Promise.race([
+        page.waitForEvent('load', { timeout: 20_000 }).then(() => 'loaded again'),
+        designer(page)
+          .locator('.app')
+          .waitFor({ timeout: 20_000 })
+          .then(() => 'a Designer'),
+      ]);
+      await link.click();
+      assert.equal(await outcome, 'loaded again', openedBefore ? 'opened before' : 'first opening');
+      assert.equal(new URL(page.url()).pathname, '/cart');
+    }
+  });
+
+/** Rows that name their cart line, as Dawn (`key`), Horizon (`number`) and themes with a plain remove link do. */
+const namedRows = (shown: { item: Item; at: number; says?: number }[], evidence: 'key' | 'number' | 'link' | 'none') =>
+  `<table>${shown
+    .map(({ item, at, says = at }) => {
+      const { title, variant = 222 } = item;
+      const proof = {
+        key: `<input name="updates[]" data-quantity-line-key="${lineKey(item, says)}" data-index="${says + 1}">`,
+        number: `<input name="updates[]" data-cart-line="${says + 1}">`,
+        link: `<a href="/cart/change?line=${says + 1}&amp;quantity=0">Remove</a>`,
+        none: '',
+      }[evidence];
+      return `<tr><td><a href="/products/x?variant=${variant}">${title}</a></td><td>${proof}</td></tr>`;
+    })
+    .join('')}</table>`;
+
+test("a row's own line decides its link, and a row that contradicts the cart leaves the one button", async (t) => {
+  const items = [frontTee, backTee, mug];
+  const all = items.map((item, at) => ({ item, at }));
+  const cart = await shop(t, { items });
+  const { page } = cart;
+  await cart.start(
+    '<cart-items id="lines"></cart-items><div class="cart__ctas"><button name="checkout">Check out</button></div>',
+  );
+  const draw = (html: string) =>
+    page.evaluate((html) => {
+      const list = document.querySelector('#lines');
+      if (list) list.innerHTML = html;
+    }, html);
+  const shown = async () => ({ links: await page.locator(EDIT).count(), buttons: await button(page).count() });
+  for (const evidence of ['key', 'number', 'link'] as const) {
+    await draw(namedRows([...all].reverse(), evidence));
+    await eventually(shown, { links: 2, buttons: 0 }, `${evidence}: listed in reverse`);
+    await page.locator(EDIT).nth(0).click();
+    assert.equal(await openDesign(page), 'back', `${evidence}: listed in reverse`);
+    await closeDesigner(page);
+    // The row for the front design is left out: the back one has its link, the other the button.
+    await draw(namedRows(all.slice(1), evidence));
+    await eventually(shown, { links: 1, buttons: 1 }, `${evidence}: a row left out`);
+    await page.locator(EDIT).click();
+    assert.equal(await openDesign(page), 'back', `${evidence}: a row left out`);
+    await closeDesigner(page);
+    // One row names a line that isn't in the cart, or is another variant's.
+    for (const says of [7, 2]) {
+      await draw(
+        namedRows(
+          [
+            { item: frontTee, at: 0 },
+            { item: backTee, at: 1, says },
+            { item: mug, at: 2 },
+          ],
+          evidence,
+        ),
+      );
+      await eventually(shown, { links: 0, buttons: 1 }, `${evidence}: contradicts the cart`);
+    }
+  }
+  // Without a line of their own, rows in another order than the cart are not certain.
+  await draw(namedRows([...all].reverse(), 'none'));
+  await eventually(shown, { links: 0, buttons: 1 }, 'reverse without evidence');
+  await draw(namedRows(all, 'none'));
+  await eventually(shown, { links: 2, buttons: 0 });
+});
+
+/** How the themes hold the keyboard focus in their slide-out cart, after their own code (Dawn 15, Horizon). */
+const dawnDrawer = `
+  const drawer = document.querySelector('cart-drawer');
+  const inner = drawer.querySelector('.drawer__inner');
+  const icon = document.querySelector('#cart-icon');
+  const focusable = () => [...drawer.querySelectorAll('a[href], button, input, [tabindex="0"]')];
+  let trap;
+  drawer.addEventListener('keyup', (event) => event.code === 'Escape' && close());
+  function close() { drawer.classList.remove('active'); document.removeEventListener('keydown', trap); icon.focus(); }
+  icon.onclick = () => {
+    drawer.classList.add('active');
+    trap = (event) => {
+      if (event.code !== 'Tab') return;
+      const all = focusable();
+      if (event.target === all.at(-1) && !event.shiftKey) { event.preventDefault(); all[0].focus(); }
+      if ((event.target === inner || event.target === all[0]) && event.shiftKey) { event.preventDefault(); all.at(-1).focus(); }
+    };
+    document.addEventListener('keydown', trap);
+    inner.focus();
+  };`;
+const horizonDrawer = `
+  const drawer = document.querySelector('cart-drawer');
+  const panel = drawer.querySelector('dialog');
+  const icon = document.querySelector('#cart-icon');
+  const phone = matchMedia('(max-width: 989px)').matches;
+  let outside = false;
+  const beside = (event) => !event.composedPath().some((node) => node === panel || (node instanceof Element && (node === icon || node.matches('dialog:modal'))));
+  function close() {
+    drawer.classList.remove('active');
+    document.removeEventListener('focusin', hold, true);
+    panel.close();
+    icon.focus();
+  }
+  function hold(event) {
+    if (panel.contains(event.target)) return;
+    event.stopPropagation();
+    panel.querySelector('button').focus();
+  }
+  document.addEventListener('pointerdown', (event) => { outside = beside(event); }, true);
+  document.addEventListener('click', (event) => { if (outside && beside(event) && panel.open) close(); }, true);
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || !panel.open) return;
+    event.preventDefault();
+    close();
+  });
+  icon.onclick = () => {
+    drawer.classList.add('active');
+    if (phone) panel.showModal();
+    else { panel.show(); document.addEventListener('focusin', hold, true); }
+    panel.querySelector('button').focus();
+  };`;
+const drawerMarkup = (theme: 'Dawn' | 'Horizon', items: Item[]) => {
+  const content =
+    '<button type="button">Close</button><cart-drawer-items><form action="/cart" id="drawer-lines">' +
+    `${rows(items)}</form></cart-drawer-items><button type="button">Check out</button>`;
+  return `<style>cart-drawer:not(.active){visibility:hidden}
+    .drawer__inner,cart-drawer dialog{position:fixed;inset:0 0 0 auto;width:320px;height:100%;margin:0;box-sizing:border-box;z-index:1000;background:white}</style>
+    <button type="button" id="cart-icon">Cart</button><main><h1>Page</h1></main>
+    <cart-drawer class="drawer">${
+      theme === 'Dawn'
+        ? `<div class="drawer__inner" role="dialog" aria-modal="true" tabindex="-1">${content}</div>`
+        : `<dialog>${content}</dialog>`
+    }</cart-drawer>`;
+};
+
+for (const [theme, phone] of [
+  ['Dawn', false],
+  ['Horizon', false],
+  ['Horizon', true],
+] as const)
+  test(`${theme}'s slide-out cart${phone ? ' on a phone' : ''} stays open behind the Designer and gets the focus back`, async (t) => {
+    const items = [frontTee, backTee, mug];
+    const cart = await shop(t, { items, path: '/products/x', phone });
+    const { page } = cart;
+    await cart.start(drawerMarkup(theme, items));
+    await page.addScriptTag({ content: `{${theme === 'Dawn' ? dawnDrawer : horizonDrawer}}` });
+    await page.locator('#cart-icon').click();
+    const links = page.locator(EDIT);
+    await eventually(() => links.count(), 2);
+    const drawerOpen = () => page.locator('cart-drawer.active').count();
+    // By keyboard. The key that closes the Designer is let go when the focus is back in the drawer.
+    await links.nth(1).focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await openDesign(page), 'back');
+    const inside = designer(page).locator('.app:focus, .app :focus').first();
+    await inside.waitFor();
+    await page.keyboard.down('Escape');
+    await page.locator('iframe:not([hidden])').waitFor({ state: 'detached' });
+    await eventually(() => focused(links.nth(1)), true);
+    await page.keyboard.down('Escape');
+    await page.keyboard.up('Escape');
+    assert.equal(await drawerOpen(), 1, 'the same key press does not close the drawer too');
+    assert.equal(await focused(links.nth(1)), true);
+
+    // The theme draws the cart again behind the open Designer: it stays, and the item's new link gets the focus.
+    await page.keyboard.press('Enter');
+    assert.equal(await openDesign(page), 'back');
+    await cart.draw('#drawer-lines', [mug, frontTee, backTee]);
+    await cart.change([mug, { ...frontTee, line: 0 }, { ...backTee, line: 1 }]);
+    await page.waitForTimeout(300);
+    assert.equal(await openDesign(page), 'back');
+    await closeDesigner(page);
+    await eventually(() => focused(links.nth(1)), true);
+    assert.equal(await links.count(), 2);
+
+    // The same when the theme's new rows only come after the Designer has closed.
+    await page.keyboard.press('Enter');
+    assert.equal(await openDesign(page), 'back');
+    await cart.draw('#drawer-lines', []);
+    await closeDesigner(page);
+    await cart.draw('#drawer-lines', [mug, frontTee, backTee]);
+    await eventually(() => focused(links.nth(1)), true);
+    assert.equal(await drawerOpen(), 1);
+
+    // The next Escape is the drawer's own.
+    await page.keyboard.press('Escape');
+    assert.equal(await drawerOpen(), 0);
+    assert.equal(await focused(page.locator('#cart-icon')), true);
+  });

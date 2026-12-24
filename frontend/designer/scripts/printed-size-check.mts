@@ -48,3 +48,18 @@ test('shows nothing unless the real size is known', () => {
   const art = { width: 300, height: 180 };
   assert.equal(printedSizeText({ dimensions: [100] } as never, 0, art, locale()), '');
 });
+
+test('an area below half a centimetre shows no size, instead of more than fits', () => {
+  const text = (width: number, height: number, art?: { width: number; height: number }) =>
+    printedSizeText(position(width, height), 0, art, locale());
+  for (const [width, height] of [
+    [3, 3],
+    [4.9, 4.9],
+    [60, 4],
+  ] as const) {
+    assert.equal(text(width, height), '');
+    assert.equal(text(width, height, { width: 1, height: 1 }), '');
+  }
+  assert.equal(text(5, 5), 'Up to 0.5 × 0.5 cm');
+  assert.equal(text(5, 5, { width: 1, height: 1 }), '0.5 × 0.5 cm');
+});

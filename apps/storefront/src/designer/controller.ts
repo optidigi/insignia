@@ -31,6 +31,8 @@ export async function mountLiveDesigner(input: {
   storeName: string;
   lineLabel?: string;
   repair: boolean;
+  /** The signed cart line whose design to open; otherwise the first one of the product. */
+  line?: string;
   storage: Pick<Storage, 'getItem' | 'setItem'>;
   onClose(): void;
   onError(): void;
@@ -58,6 +60,9 @@ export async function mountLiveDesigner(input: {
   let initiallyHidden = input.initiallyHidden === true;
   let preparationFailed = false;
   let selectionGeneration = 0;
+  /** The design of `line`, and whether another one took its place in this Designer. */
+  let lineDesign: string | undefined;
+  let movedOn = false;
   /** What a new design opens on: the page's publication, or the newer one Retry found. */
   let newDesignSource = input.source;
   // Only an editable Designer will make private calls (upload, draft, quote).
@@ -397,13 +402,16 @@ export async function mountLiveDesigner(input: {
         ? {
             // The theme may have changed the cart without a reload since the Designer was last shown (#397).
             async reopen(signal: AbortSignal) {
-              await followCart(await live.observe(signal));
+              const observed = await live.observe(signal);
+              if (input.line) await lineGroup(input.line, live, observed, signal);
+              await followCart(observed);
             },
           }
         : {}),
     };
     if (active && active !== record) discard(active);
     active = record;
+    movedOn = !!lineDesign && (!group || desiredGroupKey(group, false, false) !== lineDesign);
     editable = !repair;
   }
   async function retryInitialization(work: (signal: AbortSignal) => Promise<void>) {
@@ -448,15 +456,39 @@ export async function mountLiveDesigner(input: {
       else pending.destroy();
     }
   }
+  /**
+   * The design of the cart line the buyer chose, never another one. The cart can have changed in another tab: the page
+   * then loads again, so its rows and their links are the cart's own.
+   */
+  async function lineGroup(
+    line: string,
+    live: DesignerRecord['live'],
+    observed: Awaited<ReturnType<DesignerRecord['live']['observe']>>,
+    signal?: AbortSignal,
+  ) {
+    const group = await live.designOf(line, observed, signal);
+    if (group !== null) return group;
+    signal?.throwIfAborted();
+    if (current()) location.reload();
+    return new Promise<never>(() => {});
+  }
+  /** The design the buyer asked for. */
+  async function ownedGroup(probe: DesignerRecord['live'], signal?: AbortSignal) {
+    const observed = await probe.observe(signal);
+    const group = input.line
+      ? await lineGroup(input.line, probe, observed, signal)
+      : (observed.groups.find((group) => group.productId === input.source.productId) ?? observed.groups[0]);
+    if (!group) throw new Error('Customized cart group unavailable');
+    if (input.line) lineDesign = desiredGroupKey(group, false, false);
+    return group;
+  }
   async function showOwned(signal = lifetime.signal) {
     if (!current() || signal.aborted) return;
     const generation = selectionGeneration;
     const probe = createLiveDesignerPorts({ ...input, productId: input.source.productId });
     try {
-      const observed = await probe.observe(signal);
+      const group = await ownedGroup(probe, signal);
       if (!current() || generation !== selectionGeneration) return;
-      const group = observed.groups.find((group) => group.productId === input.source.productId) ?? observed.groups[0];
-      if (!group) throw new Error('Customized cart group unavailable');
       await show(group, false, group.productId, signal);
     } catch (error) {
       // No owned choices are disclosed. Only an explicit journalled removal of observed customization is available,
@@ -485,10 +517,7 @@ export async function mountLiveDesigner(input: {
             return;
           }
           if (action === 'retry') {
-            const observed = await probe.observe();
-            const group =
-              observed.groups.find((group) => group.productId === input.source.productId) ?? observed.groups[0];
-            if (!group) throw new Error('Owned customization unavailable');
+            const group = await ownedGroup(probe);
             discard(record);
             active = undefined;
             await show(group);
@@ -523,7 +552,7 @@ export async function mountLiveDesigner(input: {
       return !preparationFailed && active?.frame.initialized === true;
     },
     async open() {
-      if (preparationFailed) return false;
+      if (preparationFailed || movedOn) return false;
       initiallyHidden = false;
       const record = active;
       if (!record) return false;

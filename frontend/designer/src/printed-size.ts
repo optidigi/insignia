@@ -1,4 +1,4 @@
-import { fitSize } from '@insignia/visualizer/fit';
+import { centimetres, fitSize } from '@insignia/visualizer/fit';
 import { useRef } from 'preact/hooks';
 import type { useLocale } from './customer-locale';
 import type { Artwork, Position } from './model';
@@ -6,12 +6,10 @@ import type { Artwork, Position } from './model';
 type Locale = Pick<ReturnType<typeof useLocale>, 't' | 'formatLocale'>;
 type Shape = Pick<Artwork, 'width' | 'height'>;
 
-/** Half centimetres are precise enough for a shopper. "Up to" never promises more than the area holds. */
-const halfCentimetres = (mm: number, round: (value: number) => number) => Math.max(1, round(mm / 5)) / 2;
-
 /**
  * The printed size of the artwork at one decoration size, the same as on the production sheet, or the largest
- * possible one without artwork. Empty where the merchant didn't measure the photo.
+ * possible one without artwork. Half centimetres are precise enough for a shopper. Empty where the merchant didn't
+ * measure the photo, and for an area that holds less than half a centimetre.
  */
 export function printedSizeText(
   position: Position,
@@ -21,15 +19,13 @@ export function printedSizeText(
 ): string {
   const area = position.printAreasMm?.[size];
   if (!area) return '';
-  const printed = artwork ? fitSize(area, artwork.width / artwork.height) : area;
-  const number = new Intl.NumberFormat(formatLocale);
-  // The margin keeps a measured 29.9999 cm at 30.
-  const centimetres = (mm: number) =>
-    number.format(halfCentimetres(mm, artwork ? Math.round : (value) => Math.floor(value + 0.01)));
-  const text = t('customer:positioning.centimeters', {
-    dimension: `${centimetres(printed.width)} × ${centimetres(printed.height)}`,
-  });
-  return artwork ? text : t('customer:artwork.upToSize', { size: text });
+  // "Up to" never promises more than the area holds. The margin keeps a measured 29.9999 cm at 30.
+  const largest = centimetres(area, formatLocale, 5, (steps) => Math.floor(steps + 0.01));
+  if (!largest) return '';
+  const text = (dimension: string) => t('customer:positioning.centimeters', { dimension });
+  if (!artwork) return t('customer:artwork.upToSize', { size: text(largest) });
+  const printed = fitSize(area, artwork.width / artwork.height);
+  return text(centimetres(printed, formatLocale, 5, (steps) => Math.max(1, Math.round(steps))));
 }
 
 /**

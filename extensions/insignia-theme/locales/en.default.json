@@ -13,7 +13,8 @@
       "unsupported_message": "Customization isn't available for your country or currency. Review customized items to remove them before checkout.",
       "renew_failed_message": "Prices could not be renewed. Review your customized items before checkout.",
       "line_label": "Customized",
-      "line_review_label": "Customized · needs review"
+      "line_review_label": "Customized · needs review",
+      "line_edit_label": "Edit customization"
     }
   }
 }
