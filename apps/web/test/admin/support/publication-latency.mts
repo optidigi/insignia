@@ -599,9 +599,7 @@ export async function firstPublication(
   };
   let denials = 0;
   // A decision per draft, in place of the default (allowed unless a denial is queued).
-  let decider:
-    | ((draft: MerchantDraft) => { allowed: boolean; reason: string | null; singleProduct?: boolean })
-    | undefined;
+  let decider: ((draft: MerchantDraft) => { allowed: boolean; reason: string | null; places?: number }) | undefined;
   const decision = () => {
     if (denials > 0) {
       denials--;
@@ -858,7 +856,7 @@ export async function firstPublication(
       denials = value;
     },
     /** Decide each draft with this instead (a decision on the Partner read already made, or a fresh one). */
-    decide: (next: (draft: MerchantDraft) => { allowed: boolean; reason: string | null; singleProduct?: boolean }) => {
+    decide: (next: (draft: MerchantDraft) => { allowed: boolean; reason: string | null; places?: number }) => {
       decider = next;
     },
   };
