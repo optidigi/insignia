@@ -6,7 +6,7 @@ import {
 } from '@insignia/contracts';
 import { type AdminLocaleSnapshot, adminMessage, createAdminTranslator } from '@insignia/ui-localization/admin';
 import { formatExactCount } from '@insignia/ui-localization/core';
-import { type GeometryV1, projectScene, validateGeometry } from '@insignia/ui-visualizer/geometry';
+import { fitSize, type GeometryV1, projectScene, validateGeometry } from '@insignia/ui-visualizer/geometry';
 import { authenticatedJson } from './admin-request.js';
 import {
   assertProductionSheetAvailable,
@@ -641,8 +641,7 @@ export async function renderProductionSheet(
         const size = geometry?.steps.find((entry) => entry.id === placement.stepId);
         const physical = size?.physicalMm;
         const ratio = artwork.get(placement.id)?.ratio;
-        // The artwork fills the print area as far as its proportions allow, as in the preview.
-        const artworkWidth = physical && ratio ? Math.min(physical.width, physical.height * ratio) : null;
+        const artworkSize = physical && ratio ? fitSize(physical, ratio) : null;
         return [
           { value: label, size: 24, weight: 650 },
           {
@@ -670,12 +669,12 @@ export async function renderProductionSheet(
             : size
               ? [{ value: localization.t('exports:productionSheet.pdf.noSize'), size: 20, weight: 400 }]
               : []),
-          ...(artworkWidth && ratio
+          ...(artworkSize
             ? [
                 {
                   value: localization.t('exports:productionSheet.pdf.artworkSize', {
-                    width: formatProductionMillimetres(artworkWidth, localization.formatLocale),
-                    height: formatProductionMillimetres(artworkWidth / ratio, localization.formatLocale),
+                    width: formatProductionMillimetres(artworkSize.width, localization.formatLocale),
+                    height: formatProductionMillimetres(artworkSize.height, localization.formatLocale),
                   }),
                   size: 20,
                   weight: 400,

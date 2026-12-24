@@ -130,6 +130,8 @@ export const configSchema = z
           printAreasMm: z
             .array(z.strictObject({ width: z.number().positive(), height: z.number().positive() }))
             .optional(),
+          /** The physical sizes hold for every photo shown, so the shopper sees them. */
+          printedSizeKnown: z.literal(true).optional(),
           price: cents,
           dimensions: z.array(z.number().positive()).min(1),
           sizePrices: z.array(cents).min(1),

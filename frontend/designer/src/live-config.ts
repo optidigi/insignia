@@ -101,6 +101,10 @@ export function buildPublishedDesigner(
       product.views.flatMap((view) => (view.imageUrl ? [[designerAlias(view.id), view.imageUrl]] : [])),
     ),
   }));
+  // The merchant measures a view's own photo only. Another variant photo, or another area on it, can have another scale.
+  const measuredPhotoOnly = !!source.geometry?.views.every(
+    (view) => !view.variantImages.length && view.placements.every((placement) => !placement.variantOverrides?.length),
+  );
   const positions: ProductConfig['positions'] = product.views.flatMap((view) =>
     view.placements.map((placement) => {
       const alias = designerAlias(placement.id);
@@ -154,6 +158,7 @@ export function buildPublishedDesigner(
         }),
         dimensions: measured ? printAreasMm.map((area) => area.width / 10) : widths,
         ...(measured ? { printAreasMm } : {}),
+        ...(measured && measuredPhotoOnly ? { printedSizeKnown: true as const } : {}),
         sizeLabels: placement.sizes.map((size) => size.name),
         price: 0,
         sizePrices: widths.map(() => 0),

@@ -148,6 +148,39 @@ test('a product without measured sizes is offered with its relative sizes and no
   assert.deepEqual(position?.sizeBounds, measured?.sizeBounds);
 });
 
+test('the printed size is offered only when the measured photo is the only one', () => {
+  const known = (change: (view: BuyerConfig['geometry']['views'][number]) => void) => {
+    const source = fixture();
+    const [view] = source.geometry.views;
+    assert(view);
+    change(view);
+    source.imageUrls = { ...source.imageUrls, closer: 'https://example.test/closer.png' };
+    const [position] = buildBuyerDesigner(source, { locale: 'en', storeName: 'Store' }).config.positions;
+    assert.deepEqual(position?.printAreasMm, [{ width: 50, height: 50 }]);
+    return position?.printedSizeKnown;
+  };
+  const variantId = fixture().variants[0]!.id;
+  assert.equal(
+    known(() => {}),
+    true,
+  );
+  // Another photo, or another area on a photo, can have another scale than the measured one.
+  assert.equal(
+    known((view) => {
+      view.variantImages = [{ variantId, image: { revisionId: 'closer', width: 1000, height: 1000 } }];
+    }),
+    undefined,
+  );
+  assert.equal(
+    known((view) => {
+      view.placements[0]!.variantOverrides = [
+        { variantId, rect: { centerX: 0.5, centerY: 0.5, width: 0.6, height: 0.6 } },
+      ];
+    }),
+    undefined,
+  );
+});
+
 test('asymmetric retained sizes, tiny geometry and missing optional previews retain exact editable production facts', () => {
   const source = fixture();
   source.imageUrls = {};

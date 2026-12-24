@@ -273,10 +273,15 @@ export function renderedToNormalized(rect: PixelRect, content: PixelRect): Norma
   return normalized;
 }
 
+/** Artwork fills its area as far as its shape allows: in every preview and on the production sheet. */
+export function fitSize(area: { width: number; height: number }, aspectRatio: number) {
+  const width = Math.min(area.width, area.height * aspectRatio);
+  return { width, height: width / aspectRatio };
+}
+
 function fitAspect(bounds: PixelRect, aspectRatio: number): PixelRect {
   if (!positive(aspectRatio)) throw new Error('invalid artwork aspect ratio');
-  const width = Math.min(bounds.width, bounds.height * aspectRatio);
-  const height = width / aspectRatio;
+  const { width, height } = fitSize(bounds, aspectRatio);
   return { x: bounds.x + (bounds.width - width) / 2, y: bounds.y + (bounds.height - height) / 2, width, height };
 }
 

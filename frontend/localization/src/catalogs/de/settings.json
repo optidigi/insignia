@@ -342,6 +342,7 @@
       "customer_artwork_printQualityLargerImage": "Hinweis zur Druckqualität ohne kleinere Größe",
       "customer_artwork_printQualityPixels": "Nötige Pixel für einen scharfen Druck",
       "customer_artwork_placementMessage": "Name der Platzierung vor einer Meldung",
+      "customer_artwork_upToSize": "Größtmögliche Druckgröße",
       "customer_artwork_emptyTitle": "Titel bei leerer Auswahl",
       "customer_artwork_emptyDescription": "Beschreibung bei leerer Auswahl",
       "customer_artwork_addArtwork": "Motiv hinzufügen",

@@ -54,6 +54,7 @@ import {
 } from './position-geometry';
 import { PositionPicker } from './position-picker';
 import { blurryPlacements, printQualityAnnouncement, printQualityMessage } from './print-quality';
+import { printedSizeText, useChangedPrintedSize } from './printed-size';
 import { QuantityEntry } from './quantity-entry';
 import { quantityLayout } from './quantity-layout';
 import { type DesignerQuoteReview, openDesignReview, quoteReviewBreakdown, reviewMoney } from './quote-review';
@@ -417,6 +418,18 @@ function DesignerSession({
             ? t('customer:recovery.draftUnavailable')
             : t(`customer:recovery.${recovery.reason === 'artwork-restored' ? 'artworkRestored' : 'itemsRestored'}`);
   const blurry = blurryPlacements(prints, artworks, positionFor, isCombinationAvailable);
+  const printedSizes = Object.fromEntries(
+    prints.map((print) => [
+      print.id,
+      printedSizeText(
+        positionFor(print.id),
+        print.size,
+        artworks.find((artwork) => artwork.id === print.artworkId),
+        { t, formatLocale },
+      ),
+    ]),
+  );
+  const changedSize = useChangedPrintedSize(printedSizes, formatLocale);
   const removed = recovery.kind === 'removed-position' ? recovery.print : null;
   const removedColor =
     recovery.kind === 'removed-color'
@@ -1875,47 +1888,60 @@ function DesignerSession({
                                 <span>
                                   {pos.sizeLabels ? t('customer:artwork.decorationSize') : t('customer:artwork.width')}
                                 </span>
-                                <strong>{printSizeDisplayLabel(pos, 0)}</strong>
+                                <strong>
+                                  {printSizeDisplayLabel(pos, 0)}
+                                  {printedSizes[p.id] && (
+                                    <>
+                                      {' · '}
+                                      <span className="printed-size">{printedSizes[p.id]}</span>
+                                    </>
+                                  )}
+                                </strong>
                               </div>
                             ) : pos.dimensions.length > 6 ? (
-                              <FloatingSelect
-                                className="width-select"
-                                label={
-                                  pos.sizeLabels ? t('customer:artwork.decorationSize') : t('customer:artwork.width')
-                                }
-                                value={p.size}
-                                name={`width-${p.id}`}
-                                onChange={(value) =>
-                                  dispatch({
-                                    type: 'print-size-selected',
-                                    positionId: p.id,
-                                    size: Number(value),
-                                  })
-                                }
-                              >
-                                {pos.dimensions.map((cm, i) => (
-                                  <option
-                                    key={pos.sizeBounds ? i : cm}
-                                    value={i}
-                                    disabled={
-                                      !(pos.methodSizePrices
-                                        ? isCombinationAvailable(pos.id, i, p.method)
-                                        : pos.methodIds.some((method) => isCombinationAvailable(pos.id, i, method))) ||
-                                      !artworkFitsSize(pos, p, i, art)
-                                    }
-                                  >
-                                    {printSizeDisplayLabel(pos, i)}
-                                    {(() => {
-                                      const label = sizePriceLabel(pos, p, i);
-                                      return label ? ` (${label})` : '';
-                                    })()}
-                                  </option>
-                                ))}
-                              </FloatingSelect>
+                              <>
+                                <FloatingSelect
+                                  className="width-select"
+                                  label={
+                                    pos.sizeLabels ? t('customer:artwork.decorationSize') : t('customer:artwork.width')
+                                  }
+                                  value={p.size}
+                                  name={`width-${p.id}`}
+                                  onChange={(value) =>
+                                    dispatch({
+                                      type: 'print-size-selected',
+                                      positionId: p.id,
+                                      size: Number(value),
+                                    })
+                                  }
+                                >
+                                  {pos.dimensions.map((cm, i) => (
+                                    <option
+                                      key={pos.sizeBounds ? i : cm}
+                                      value={i}
+                                      disabled={
+                                        !(pos.methodSizePrices
+                                          ? isCombinationAvailable(pos.id, i, p.method)
+                                          : pos.methodIds.some((method) =>
+                                              isCombinationAvailable(pos.id, i, method),
+                                            )) || !artworkFitsSize(pos, p, i, art)
+                                      }
+                                    >
+                                      {printSizeDisplayLabel(pos, i)}
+                                      {(() => {
+                                        const label = sizePriceLabel(pos, p, i);
+                                        return label ? ` (${label})` : '';
+                                      })()}
+                                    </option>
+                                  ))}
+                                </FloatingSelect>
+                                {printedSizes[p.id] && <p className="printed-size-note">{printedSizes[p.id]}</p>}
+                              </>
                             ) : (
                               <fieldset className="width-options">
                                 <legend>
                                   {pos.sizeLabels ? t('customer:artwork.decorationSize') : t('customer:artwork.width')}
+                                  {printedSizes[p.id] && <span className="printed-size">{printedSizes[p.id]}</span>}
                                 </legend>
                                 <div
                                   className="size-options"
@@ -2330,6 +2356,17 @@ function DesignerSession({
         <LiveMessage
           event={blurry.map((placement) => placement.artworkId).join()}
           text={printQualityAnnouncement(blurry, { t, formatLocale })}
+        />
+        <LiveMessage
+          event={changedSize}
+          text={
+            changedSize && printedSizes[changedSize.id]
+              ? t('customer:artwork.placementMessage', {
+                  positionName: positionFor(changedSize.id).name,
+                  message: printedSizes[changedSize.id] ?? '',
+                })
+              : ''
+          }
         />
         {notice && (
           <div className="toast">

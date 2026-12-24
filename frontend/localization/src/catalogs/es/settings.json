@@ -343,6 +343,7 @@
       "customer_artwork_printQualityLargerImage": "Aviso de calidad de impresión sin tamaño más pequeño",
       "customer_artwork_printQualityPixels": "Píxeles necesarios para una impresión nítida",
       "customer_artwork_placementMessage": "Nombre de la posición delante de un mensaje",
+      "customer_artwork_upToSize": "Tamaño de impresión máximo",
       "customer_artwork_emptyTitle": "Título vacío",
       "customer_artwork_emptyDescription": "Descripción vacía",
       "customer_artwork_addArtwork": "Añadir diseño",

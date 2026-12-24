@@ -2411,6 +2411,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_artwork_uploadReadFailed': object;
   'settings:translations.fields.customer_artwork_uploadTooLarge': object;
   'settings:translations.fields.customer_artwork_uploadUnsupportedType': object;
+  'settings:translations.fields.customer_artwork_upToSize': object;
   'settings:translations.fields.customer_artwork_width': object;
   'settings:translations.fields.customer_artwork_yourArtwork': object;
   'settings:translations.fields.customer_chrome_added': object;
@@ -2817,6 +2818,7 @@ export interface CustomerMessageTable {
   'customer:artwork.uploadReadFailed': object;
   'customer:artwork.uploadTooLarge': { maxSizeMb: number };
   'customer:artwork.uploadUnsupportedType': object;
+  'customer:artwork.upToSize': { size: string };
   'customer:artwork.width': object;
   'customer:artwork.yourArtwork': object;
   'customer:chrome.added': object;

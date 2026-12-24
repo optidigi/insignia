@@ -48,6 +48,7 @@
     "printQualityLargerImage": "Esta imagen puede imprimirse borrosa a este tamaño. Usa una imagen con más píxeles.",
     "printQualityPixels": "Para este tamaño necesitas al menos {{width}} × {{height}} píxeles.",
     "placementMessage": "{{positionName}}: {{message}}",
+    "upToSize": "Hasta {{size}}",
     "emptyTitle": "Añade tu diseño",
     "emptyDescription": "Elige dónde colocar tu diseño.",
     "addArtwork": "Añadir diseño",
