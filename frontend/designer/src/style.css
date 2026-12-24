@@ -1638,7 +1638,7 @@ button svg {
     bottom: calc(122px + env(safe-area-inset-bottom));
   }
 }
-@media (max-width: 780px) and (min-height: 641px) {
+@media (max-width: 780px) and (min-height: 480px) {
   .panel-footer {
     position: relative;
   }
@@ -1699,6 +1699,28 @@ button svg {
   }
   .control-panel {
     overflow: visible;
+  }
+}
+/* A small phone: the step's button stays in view while the page scrolls. Lower than this, as with the keyboard open, it
+   would cover the form. */
+@media (max-width: 780px) and (min-height: 480px) and (max-height: 640px) {
+  html {
+    scroll-padding-block-end: 140px;
+  }
+  html:has(.cart-submit-error) {
+    scroll-padding-block-end: 360px;
+  }
+  /* So a tall footer, with a message, may lie over the picture instead of below the edge. */
+  .control-panel {
+    display: contents;
+  }
+  .panel-content {
+    background: var(--surface);
+  }
+  .panel-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
   }
 }
 @media (prefers-reduced-motion: reduce) {

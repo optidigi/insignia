@@ -288,7 +288,7 @@
     "impossible": "You can’t customize this right now",
     "impossibleMarket": "Not available for your country or currency.",
     "impossibleCompany": "Not available for your company. Contact the store to order.",
-    "itemGone": "This item can’t be ordered anymore.",
+    "itemGone": "This item can’t be ordered anymore. Remove it from your cart.",
     "cantEdit": "You can’t edit this item",
     "otherSession": "Remove it and add a new one."
   },

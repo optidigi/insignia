@@ -162,6 +162,8 @@ export function createDesignerRuntime(
   let refreshing = false;
   let preparedSignature: string | null = null;
   let preparedExpiresAt: string | undefined;
+  /** What Shopify refused to add: its offer is gone, its prices still are the ones the buyer saw. */
+  let refusedSignature: string | null = null;
   let uploadVersion = 0;
   let uploadController: AbortController | null = null;
   let commitController: AbortController | null = null;
@@ -232,7 +234,7 @@ export function createDesignerRuntime(
     )
       return;
     if (!attempt || attempt.signature !== signature) {
-      preparedSignature = null;
+      preparedSignature = refusedSignature = null;
       preparedExpiresAt = undefined;
       attempt = {
         signature,
@@ -312,6 +314,7 @@ export function createDesignerRuntime(
           // A definite refusal: the port dropped the accepted set, so Review and Add prepare afresh.
           if (attempt) attempt.dispatched = false;
           preparedSignature = null;
+          refusedSignature = signature;
           fail(requestId, commitFailure(failure, false));
           return;
         }
@@ -375,6 +378,10 @@ export function createDesignerRuntime(
         preparedSignature === designerIntentKey(getState()) &&
         (attempt?.dispatched || !preparedExpiresAt || Date.parse(preparedExpiresAt) > Date.now())
       );
+    },
+    /** The prices of this design are known, although a next Add may have to ask for a new offer first. */
+    get priced(): boolean {
+      return this.prepared || refusedSignature === designerIntentKey(getState());
     },
     cancelUpload,
     cancelCommit,

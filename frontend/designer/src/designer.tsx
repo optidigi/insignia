@@ -1301,7 +1301,7 @@ function DesignerSession({
         ? commitFailureView(workflow.commit, formatLocale)
         : undefined;
   const quoteStatus =
-    ports.review && (!editing || unappliedDraft) && (!runtime.prepared || quoteReview?.totalMinor === undefined)
+    ports.review && (!editing || unappliedDraft) && (!runtime.priced || quoteReview?.totalMinor === undefined)
       ? failureView
         ? 'unavailable'
         : quoteExpired

@@ -264,7 +264,7 @@ test('an item of an earlier session can’t be opened from the cart, and stays i
   await withStorefront(async ({ openPage, items, expired }) => {
     for (const [reason, over] of [
       ['Remove it and add a new one.', false],
-      ['This item can’t be ordered anymore.', true],
+      ['This item can’t be ordered anymore. Remove it from your cart.', true],
     ] as const) {
       if (over) expired.add(carrierA);
       const page = await openPage();

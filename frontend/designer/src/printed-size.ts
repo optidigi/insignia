@@ -20,12 +20,16 @@ export function printedSizeText(
   const area = position.printAreasMm?.[size];
   if (!area) return '';
   // "Up to" never promises more than the area holds. The margin keeps a measured 29.9999 cm at 30.
-  const largest = centimetres(area, formatLocale, 5, (steps) => Math.floor(steps + 0.01));
+  const most = (mm: number) => Math.floor(mm / 5 + 0.01);
+  const largest = centimetres({ width: most(area.width) * 5, height: most(area.height) * 5 }, formatLocale, 5);
   if (!largest) return '';
   const text = (dimension: string) => t('customer:positioning.centimeters', { dimension });
   if (!artwork) return t('customer:artwork.upToSize', { size: text(largest) });
   const printed = fitSize(area, artwork.width / artwork.height);
-  return text(centimetres(printed, formatLocale, 5, (steps) => Math.max(1, Math.round(steps))));
+  // A side is never more than "Up to" said before the artwork was there.
+  const side = (mm: number, areaMm: number) => Math.min(Math.max(1, Math.round(mm / 5)), most(areaMm)) * 5;
+  const placed = { width: side(printed.width, area.width), height: side(printed.height, area.height) };
+  return text(centimetres(placed, formatLocale, 5));
 }
 
 /**

@@ -210,7 +210,7 @@ export function ReviewPanel({
                         <dt>{size.label}</dt>
                         <dd>
                           <span aria-hidden="true">× </span>
-                          {size.quantity}
+                          {itemCount(size.quantity, formatLocale).formattedCount}
                         </dd>
                       </div>
                     ))}
