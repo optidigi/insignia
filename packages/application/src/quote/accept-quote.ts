@@ -318,6 +318,9 @@ SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR
 TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW`.split(/\s+/),
 );
 
+/** A price is valid on the shop's day of signing and this many days after it. */
+export const QUOTE_VALID_DAYS_AFTER = 2;
+
 /** Civil day ordinal is independent of server timezone and elapsed 24-hour periods. */
 export function localDay(instant: Date, timezone: string): { date: string; ordinal: number } {
   if (!Number.isFinite(instant.getTime())) throw new Error('invalid acceptance instant');
@@ -811,7 +814,7 @@ async function prepareValidatedQuote(
     request,
     shop.timezone,
     choices,
-    day.ordinal + 2,
+    day.ordinal + QUOTE_VALID_DAYS_AFTER,
     ports.clock,
   );
   const quote: AcceptedQuote = {
@@ -824,7 +827,7 @@ async function prepareValidatedQuote(
     acceptedAt: acceptedInstant.toISOString(),
     acceptedDate: day.date,
     acceptedDay: day.ordinal,
-    validThroughDay: day.ordinal + 2,
+    validThroughDay: day.ordinal + QUOTE_VALID_DAYS_AFTER,
     country: request.country,
     marketId,
     ...companyContext(request),

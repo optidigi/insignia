@@ -11,8 +11,22 @@ import { readThemePreference, resolveThemePreference } from '../../../../fronten
 import { holdBackEntry, releaseBackEntry } from './back-entry.ts';
 import { prepareLanguageWithin } from './language-wait.ts';
 
-/** Why the Designer opens only an explanation: Insignia doesn't serve this storefront context, or this buyer. */
-export type DesignerRefusal = 'unsupported-market' | 'company-buyer';
+/** Why customizing is impossible now, by the code of the failure that says so. Any other failure can be tried again. */
+const REFUSALS = {
+  UNSUPPORTED_MARKET: 'customer:recovery.impossibleMarket',
+  COMPANY_BUYER: 'customer:recovery.impossibleCompany',
+  /** The shop's plan leaves the product out (#1332), or the shop has none. */
+  ENTITLEMENT_DENIED: 'customer:recovery.notCustomizableNow',
+  /** Shopify no longer has the product, or not for sale. */
+  PRODUCT_UNAVAILABLE: 'customer:recovery.notCustomizableNow',
+  /** The product has no live customization: taken off, or being published again (#1222). */
+  NOT_FOUND: 'customer:recovery.notCustomizableNow',
+  /** The cart's item isn't this session's to change (#340). */
+  OTHER_SESSION: 'customer:recovery.otherSession',
+  ITEM_GONE: 'customer:recovery.itemGone',
+} as const;
+export const designerRefusal = (code: keyof typeof REFUSALS) =>
+  Object.assign(new Error('Customization refused'), { code });
 
 /** The Designer's language for a host page locale: the buyer's own choice first, then the page, then the browser. */
 export function designerLocale(hostLocale?: string): string {
@@ -35,6 +49,9 @@ export function designerLanguageReady(hostLocale?: string): boolean {
 // Restore the theme's exact scroll style only when the last owner closes.
 const owners = new Set<HTMLDialogElement>();
 let previousOverflow = '';
+/** The Designer's own question before closing (`.close-dialog` in style.css), over the dimmed store page. */
+const BOX =
+  '.designer-box{height:100%;display:grid;padding:16px;overflow:auto;overscroll-behavior:contain;background:var(--backdrop);animation:insignia-box .15s}.designer-box section{width:min(440px,100%);margin:auto;padding:24px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--text);box-shadow:0 25px 100px var(--shadow-dialog)}.designer-box h1{margin-bottom:16px;font-size:20px;font-weight:600;line-height:1.3;letter-spacing:-.4px}.designer-box p{color:var(--text-description);font-size:14px;line-height:1.6}.designer-box-actions{margin-top:24px;display:flex;justify-content:flex-end;gap:8px}.designer-box-actions button{width:auto;min-height:44px;padding:10px 16px}@media(max-width:480px){.designer-box-actions{flex-direction:column-reverse}.designer-box-actions button{width:100%}}@keyframes insignia-box{from{background:var(--surface-preview)}}@media(prefers-reduced-motion:reduce){.designer-box{animation:none}}';
 export function createDesignerModal(input: {
   locale?: string;
   initiallyHidden?: boolean;
@@ -49,7 +66,8 @@ export function createDesignerModal(input: {
   let cancel = input.onCancel;
   let settled: (() => void) | undefined;
   const dialog = document.createElement('dialog');
-  dialog.setAttribute('aria-label', input.title ?? t('customer:startup.loading'));
+  let name = input.title ?? t('customer:startup.loading');
+  dialog.setAttribute('aria-label', name);
   dialog.style.cssText =
     'position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:0;background:Canvas;color:CanvasText;overflow:hidden;';
   const loading = document.createElement('div');
@@ -61,7 +79,7 @@ export function createDesignerModal(input: {
   );
   const shadow = loading.attachShadow({ mode: 'open' });
   const style = document.createElement('style');
-  style.textContent = `${theme.replaceAll(/:root(\[data-theme="(?:light|dark)"\])/g, ':host($1)').replaceAll(':root', ':host')}\n${primitives.replaceAll(':root', ':host')}\n:host{position:absolute;inset:0;display:block;font-family:"Inter Variable",Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}[hidden]{display:none!important}h1,p{margin:0}.admin-preview-message{height:calc(100% - 72px);min-height:0;overflow:auto}.designer-loading-header{height:72px;padding:0 28px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);background:var(--surface)}.designer-loading-header h1{font-size:16px;line-height:1.3}.designer-loading-state{height:calc(100% - 72px);display:grid;place-items:center;background:var(--surface-preview);color:var(--text)}.designer-loading-state section{display:grid;gap:16px;justify-items:center}.designer-loading-state [role=status]{display:flex;align-items:center;gap:12px;font-size:14px;color:var(--muted)}.designer-loading-state [role=status]::before{content:'';width:18px;height:18px;border:2px solid var(--line);border-right-color:var(--accent);border-radius:50%;animation:insignia-pending-spin .7s linear infinite}@keyframes insignia-pending-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.designer-loading-state [role=status]::before{animation:none}}`;
+  style.textContent = `${theme.replaceAll(/:root(\[data-theme="(?:light|dark)"\])/g, ':host($1)').replaceAll(':root', ':host')}\n${primitives.replaceAll(':root', ':host')}\n:host{position:absolute;inset:0;display:block;font-family:"Inter Variable",Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}[hidden]{display:none!important}h1,p{margin:0}.designer-loading-header{height:72px;padding:0 28px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);background:var(--surface)}.designer-loading-header h1{font-size:16px;line-height:1.3}.designer-loading-state{height:calc(100% - 72px);display:grid;place-items:center;background:var(--surface-preview);color:var(--text)}.designer-loading-state section{display:grid;gap:16px;justify-items:center}.designer-loading-state [role=status]{display:flex;align-items:center;gap:12px;font-size:14px;color:var(--muted)}.designer-loading-state [role=status]::before{content:'';width:18px;height:18px;border:2px solid var(--line);border-right-color:var(--accent);border-radius:50%;animation:insignia-pending-spin .7s linear infinite}@keyframes insignia-pending-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.designer-loading-state [role=status]::before{animation:none}}${BOX}`;
   const main = document.createElement('main');
   main.className = 'designer-loading-state';
   const panel = document.createElement('section');
@@ -70,7 +88,7 @@ export function createDesignerModal(input: {
   const header = document.createElement('header');
   header.className = 'designer-loading-header';
   const heading = document.createElement('h1');
-  heading.textContent = input.title ?? t('customer:startup.loading');
+  heading.textContent = name;
   header.append(heading);
   const message = document.createElement('p');
   message.setAttribute('role', 'status');
@@ -157,6 +175,9 @@ export function createDesignerModal(input: {
       settled = handler;
     },
     setTitle(title: string) {
+      name = title;
+      // The box keeps its own title when the product's answer comes later.
+      if (header.hidden) return;
       heading.textContent = title;
       dialog.setAttribute('aria-label', title);
     },
@@ -166,24 +187,35 @@ export function createDesignerModal(input: {
       settled?.();
       loading.hidden = true;
       loading.style.display = 'none';
+      dialog.setAttribute('aria-label', name);
+      dialog.style.background = 'Canvas';
     },
-    failed(reason?: DesignerRefusal) {
+    /** Shows why customizing is impossible, or another try when `error` doesn't say. */
+    failed(error?: unknown) {
       settled?.();
-      main.className = 'admin-preview-message';
-      message.setAttribute('role', 'alert');
-      if (reason) {
-        heading.textContent = t('common:summary.unavailable');
-        dialog.setAttribute('aria-label', heading.textContent);
-      }
-      message.textContent = t(
-        reason === 'unsupported-market'
-          ? 'customer:recovery.unsupportedMarket'
-          : reason === 'company-buyer'
-            ? 'customer:recovery.companyBuyer'
-            : 'customer:startup.failure',
+      const code = String((error as { code?: unknown } | null | undefined)?.code);
+      const reason = Object.hasOwn(REFUSALS, code) ? REFUSALS[code as keyof typeof REFUSALS] : undefined;
+      heading.textContent = t(
+        !reason
+          ? 'customer:startup.failureTitle'
+          : code === 'OTHER_SESSION' || code === 'ITEM_GONE'
+            ? 'customer:recovery.cantEdit'
+            : 'customer:recovery.impossible',
       );
+      dialog.setAttribute('aria-label', heading.textContent);
+      message.setAttribute('role', 'alert');
+      message.textContent = t(reason ?? 'customer:startup.failure');
+      close.textContent = t('common:actions.close');
       retry.hidden = !!reason || !input.onRetry;
-      if (dialog.open) close.focus();
+      if (retry.hidden) close.className = 'primary-button';
+      const actions = document.createElement('div');
+      actions.className = 'designer-box-actions';
+      actions.append(close, retry);
+      panel.replaceChildren(heading, message, actions);
+      header.hidden = true;
+      main.className = 'designer-box';
+      loading.style.background = dialog.style.background = 'transparent';
+      if (dialog.open) (retry.hidden ? close : retry).focus();
     },
     destroy() {
       // A theme that replaced the whole page body took the dialog with it, but not its scroll lock or history entry.

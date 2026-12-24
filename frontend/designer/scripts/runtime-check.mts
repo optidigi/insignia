@@ -1823,26 +1823,6 @@ test('each failure cause routes its own primary action; the cart lock is never a
   assert.equal(action(commitFailure({ code: 'PRODUCT_UNAVAILABLE' }, true)), 'close');
 });
 
-test("a refusal of the cart's customized lines names them, not the product; Retry reviews again", () => {
-  for (const fields of [
-    { status: 409, code: 'REVIEW_REQUIRED', reason: 'CART_STATE' },
-    { status: 409, code: 'REVIEW_REQUIRED', details: { reason: 'CART_STATE' } },
-  ]) {
-    const failure = commitFailure(portFailure(Object.assign(Error('Raw English server message'), fields)), true);
-    assert.deepEqual(failure, { cause: 'cart-review-required', preparation: true });
-    assert.deepEqual(commitFailureView(failure, 'en'), {
-      message: { key: 'customer:recovery.cartReviewRequired', args: [] },
-      action: 'retry-review',
-      waiting: false,
-    });
-  }
-  // Any other review is still about this product.
-  assert.equal(
-    commitFailureView(commitFailure(portFailure({ status: 409, code: 'REVIEW_REQUIRED' }), true), 'en').message.key,
-    'customer:recovery.reviewRequired',
-  );
-});
-
 test('a product in the cart that this company can’t have customized is named, and only Close is offered (#1228)', () => {
   const view = (fields: object) => commitFailureView(commitFailure(portFailure(fields), true), 'en');
   assert.deepEqual(view({ code: 'COMPANY_BUYER', item: 'Cap' }), {
@@ -2540,7 +2520,7 @@ test('an unfinished design reports each meaningful change under one stable draft
   assert.notEqual(reports[2]?.id, reports[0]?.id);
 });
 
-test('a design offered behind "Continue your design?" is not reported until the buyer continues it (#366)', () => {
+test('a design offered behind "Continue your customization?" is not reported until the buyer continues it (#366)', () => {
   const reports: unknown[] = [];
   const draft = {
     id: 'earlier',

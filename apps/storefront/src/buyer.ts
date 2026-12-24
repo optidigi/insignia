@@ -98,11 +98,6 @@ export type AcceptedCart = {
   buckets: CartBucket[];
   desired: DesiredGroup[];
 };
-export function replaceGroup(groups: DesiredGroup[], group: DesiredGroup, index?: number): DesiredGroup[] {
-  if (index === undefined) return [...groups, group];
-  if (!Number.isInteger(index) || index < 0 || index >= groups.length) throw new Error('Unknown group');
-  return groups.map((old, i) => (i === index ? group : old));
-}
 /** The parts of Shopify's `/products/<handle>.js` read for a company. */
 type ProductJs = {
   variants: {
@@ -176,12 +171,6 @@ export function createBuyerApi({
           retryAfter: Number(response.headers.get('Retry-After')) || 0,
           ...(response.status === 409 && error?.code === 'REVIEW_REQUIRED' && error?.acceptanceOutcome === 'declined'
             ? { acceptanceOutcome: 'declined' as const }
-            : {}),
-          // The cart's signed set belongs to a session this browser no longer holds (#340).
-          ...(response.status === 409 &&
-          error?.code === 'REVIEW_REQUIRED' &&
-          ['NOT_OWNED', 'NOT_OWNED_EXPIRED'].includes(error?.details?.reason)
-            ? { notOwned: error.details.reason === 'NOT_OWNED' ? ('valid' as const) : ('expired' as const) }
             : {}),
           // Over 200 cart lines in total, rather than the 32-line / 10,000-item signed set (#335).
           ...(response.status === 422 && error?.code === 'CAPACITY_EXCEEDED' && error?.details?.reason === 'CART_LINES'
@@ -325,7 +314,8 @@ export function createBuyerApi({
       signal?: AbortSignal,
       method: 'POST' | 'PUT' = 'POST',
     ) {
-      if (!/^[a-z-]+(?:\/[a-zA-Z0-9-]+)*(?:\/[a-z-]+)?$/.test(path)) throw new Error('Invalid buyer action');
+      if (!/^[a-z-]+(?:\/[a-zA-Z0-9-]+)*(?:\/[a-z-]+)?(?:\?items=1)?$/.test(path))
+        throw new Error('Invalid buyer action');
       const send = () =>
         authorized((capability) => request<T>(`${proxyBase}/v1/${path}`, { ...body, capability }, signal, method));
       if (!/^quote-proposals\/[a-zA-Z0-9-]+\/accept$/.test(path)) return send();
@@ -378,34 +368,6 @@ export function createBuyerApi({
     },
   };
 }
-/**
- * A cart-state refusal because an earlier session, not this one, accepted the cart's customized lines:
- * `valid` lines can still be checked out as they are, `expired` ones only removed.
- */
-export function earlierSessionCart(error: unknown): EarlierSessionCart | undefined {
-  const value = error && typeof error === 'object' && 'notOwned' in error ? error.notOwned : undefined;
-  return value === 'valid' || value === 'expired' ? value : undefined;
-}
-export type EarlierSessionCart = 'valid' | 'expired';
-/**
- * The repair state after the cart's customized lines could not be read for review. A refusal of the lines themselves
- * (cart-state `REVIEW_REQUIRED`: a changed, mixed or expired set) leaves removal as the only remedy; any other
- * failure, or a cart this tab could not read again, may pass on another try.
- */
-export function cartReadRepair(error: unknown, canRemoveAll: boolean) {
-  const lines = earlierSessionCart(error);
-  if (lines) return { cause: 'earlier-session' as const, lines, canRemoveAll };
-  const refused =
-    !!error &&
-    typeof error === 'object' &&
-    'status' in error &&
-    error.status === 409 &&
-    'code' in error &&
-    error.code === 'REVIEW_REQUIRED';
-  return refused && canRemoveAll
-    ? { cause: 'unverified-cart' as const }
-    : { cause: 'unavailable' as const, canRemoveAll };
-}
 export function cartJournal(storage: Pick<Storage, 'getItem' | 'setItem'>, root: string) {
   if (!/^\/(?:[A-Za-z0-9_-]+\/)*$/.test(root)) throw new Error('Invalid cart root');
   const key = 'insignia-cart-unresolved-v2';
@@ -423,6 +385,9 @@ export function cartJournal(storage: Pick<Storage, 'getItem' | 'setItem'>, root:
     },
     writeIntent: (value: CartMutationIntent | null) =>
       storage.setItem(intentKey, JSON.stringify(parseCartMutationIntent(value))),
+    /** What an Add took out besides its own item: how many, and the name of a single one. The cart page says it once. */
+    writeRemoved: (count: number, name?: string) =>
+      storage.setItem('insignia-cart-removed-v1', JSON.stringify([count, name])),
   };
 }
 export async function advisoryFingerprint(value: string): Promise<string> {

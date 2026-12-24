@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { chromium } from 'playwright';
+import { chromium, type Page } from 'playwright';
 import type { Connect } from 'vite';
 import { handleBuyerRequest } from '../../web/src/server/buyer/http.ts';
 import { fixture } from '../../web/test/support/buyer-fixture.mts';
@@ -275,15 +275,7 @@ for (const { country, currency, unit, total: price } of [
       await store.design('NL');
       await store.total('€90.00');
       await store.add();
-      // After the notice and the opening, the product answers without prices (as for a price rule the Designer cannot
-      // show), so only the repair view can open.
-      let reads = 0;
-      await page.route('**/v1/config?**', async (route) => {
-        if (++reads <= 2) return route.continue();
-        const response = await route.fetch();
-        const { shopCurrency, decorationPrices, ...priceless } = await response.json();
-        await route.fulfill({ response, json: { ...priceless, ready: false } });
-      });
+      await withoutTheseChoices(page);
       await store.visit('insignia-cart-repair', country);
       await page.getByRole('button', { name: 'Review customized items' }).click();
       await frame.getByRole('button', { name: removal, exact: true }).click();
@@ -312,15 +304,7 @@ for (const { country, currency, unit, total: price } of [
           .sort(),
         [2, 3],
       );
-      // After the notice and the opening, the product answers without its currency, so only the repair view can open. Its
-      // choices are still offered, so the design that stays can be priced.
-      let reads = 0;
-      await page.route('**/v1/config?**', async (route) => {
-        if (++reads <= 2) return route.continue();
-        const response = await route.fetch();
-        const { shopCurrency, decorationPrices, ...priceless } = await response.json();
-        await route.fulfill({ response, json: priceless });
-      });
+      await withoutTheseChoices(page);
       await store.visit('insignia-cart-repair', country);
       await page.getByRole('button', { name: 'Review customized items' }).click();
       await frame.getByRole('button', { name: 'Review removing this customization', exact: true }).click();
@@ -334,6 +318,14 @@ for (const { country, currency, unit, total: price } of [
       assert.equal(store.state.items.length, 2, 'the ordinary line stays');
     },
   );
+}
+
+/** The opened design has a choice that its product no longer offers: only the repair view can open. */
+async function withoutTheseChoices(page: Page) {
+  await page.route('**/v1/designs/*/restore', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), compatibility: 'choice-unavailable' } });
+  });
 }
 
 function nodeHeaders(values: import('node:http').IncomingHttpHeaders): Headers {

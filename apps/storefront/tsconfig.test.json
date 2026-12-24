@@ -15,6 +15,7 @@
   "include": ["src/inline-css.d.ts", "test/**/*.mts", "scripts/**/*.mts", "vite.config.ts"],
   "exclude": [
     "test/live-ports.mts",
+    "test/cart-rules.test.mts",
     "test/selected-removal.test.mts",
     "test/selected-quote-expiry.test.mts",
     "test/selected-cart-recovery.test.mts",

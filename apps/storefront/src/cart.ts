@@ -903,5 +903,16 @@ export function createAjaxCartAdapter({
       })) ?? { status: 'review_required', cart: null, reason: 'busy' }
     );
   }
-  return { read, apply, reconcile };
+  /**
+   * Takes lines out for good, in one write. `false`: nothing was written, because the cart changed or another tab is
+   * changing it. An unknown earlier write stays as it is: only an explicit repair retires it.
+   */
+  async function remove(keys: readonly string[], expectedFingerprint: string): Promise<boolean> {
+    return !!(await lock.run(async () => {
+      if ((await read()).fingerprint !== expectedFingerprint) return false;
+      await request('cart/update.js', { updates: Object.fromEntries(keys.map((key) => [key, 0])) });
+      return true;
+    }));
+  }
+  return { read, apply, remove, reconcile };
 }

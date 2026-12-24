@@ -10,11 +10,20 @@
       "renew_label": "Renovar precios",
       "expired_message": "Tus precios de personalización han caducado y no se aplican. Renuévalos antes de pagar.",
       "context_message": "Los precios pueden ser distintos para tu país o tu moneda. Revisa tus artículos personalizados para actualizarlos.",
-      "unsupported_message": "La personalización no está disponible para tu país o moneda. Revisa tus artículos personalizados para eliminarlos antes de pagar.",
+      "unsupported_message": "La personalización no está disponible para tu país o moneda. Vuelve al país o la moneda anterior para pedir tus artículos personalizados.",
       "renew_failed_message": "No se pudieron renovar los precios. Revisa tus artículos personalizados antes de pagar.",
       "line_label": "Personalizado",
       "line_review_label": "Personalizado · requiere revisión",
-      "line_edit_label": "Editar personalización"
+      "line_gone_label": "Ya no se puede pedir",
+      "line_edit_label": "Editar personalización",
+      "gone_message": "Un artículo personalizado ya no se puede pedir.",
+      "gone_message_many": "[count] artículos personalizados ya no se pueden pedir.",
+      "remove_label": "Eliminarlo",
+      "remove_label_many": "Eliminarlos",
+      "remove_failed_message": "No se pudo actualizar tu carrito. Vuelve a intentarlo.",
+      "removed_message": "Se ha eliminado 1 artículo de tu carrito. Ya no se puede pedir.",
+      "removed_message_many": "Se han eliminado [count] artículos de tu carrito. Ya no se pueden pedir.",
+      "removed_message_named": "Se ha eliminado [product] de tu carrito. Ya no se puede pedir."
     }
   }
 }

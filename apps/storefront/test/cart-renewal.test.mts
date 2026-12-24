@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
+import { signedLine } from '../src/cart-review.ts';
 import { type AjaxItem, fetchBody, lineCarriers, requestUrl } from './support.mts';
 
 const bundle = await build({
@@ -20,7 +21,9 @@ const temporary = await mkdtemp(join(tmpdir(), 'insignia-cart-renewal-'));
 const moduleFile = join(temporary, 'renewal.mjs');
 await writeFile(moduleFile, source.text);
 after(() => rm(temporary, { recursive: true, force: true }));
-const { renewCartPrices } = (await import(pathToFileURL(moduleFile).href)) as typeof import('../src/renewal.ts');
+const { cartStanding, removeGoneItems, renewCartPrices } = (await import(
+  pathToFileURL(moduleFile).href
+)) as typeof import('../src/renewal.ts');
 
 const quoteId = '11111111-1111-4111-8111-111111111111',
   applicationId = '22222222-2222-4222-8222-222222222222';
@@ -58,6 +61,8 @@ function fixture(
     renew?: Response;
     renewedBuckets?: { variantId: string; index: number }[];
     initial?: AjaxItem[];
+    /** Answers the cart check itself. */
+    cartState?: () => Response;
   } = {},
 ) {
   let items: AjaxItem[] = options.initial ?? [
@@ -79,6 +84,7 @@ function fixture(
   const fetchImpl: typeof fetch = async (url, init = {}) => {
     const path = new URL(requestUrl(url), 'https://fixture.test').pathname;
     calls.push(path);
+    if (path.endsWith('/v1/cart-state') && options.cartState) return options.cartState();
     if (path.endsWith('/v1/cart-state'))
       return Response.json({ groups: [group], quoteId, repairRequired: true, renewable: options.renewable ?? true });
     if (path.endsWith(`/v1/quotes/${quoteId}/renew`)) {
@@ -121,14 +127,16 @@ function fixture(
     }
     return Response.json({ items, attributes, currency: 'USD' });
   };
-  const run = async () => {
+  const withEvents = async <T,>(
+    work: (input: Parameters<typeof renewCartPrices>[0]) => Promise<T>,
+  ): Promise<{ result: T; events: string[] }> => {
     const events: string[] = [];
     const previous = Reflect.get(globalThis, 'window');
     const target = new EventTarget();
     target.addEventListener('insignia-cart-updated', (event) => events.push(event.type));
     Reflect.set(globalThis, 'window', target);
     try {
-      const result = await renewCartPrices({
+      const result = await work({
         proxyBase: '/apps/insignia',
         cartRoot: '/',
         productId: '11',
@@ -148,7 +156,21 @@ function fixture(
       else Reflect.set(globalThis, 'window', previous);
     }
   };
-  return { run, calls, writes, renewBodies, confirmBodies, items: () => items, attributes, storage: values };
+  const run = () => withEvents(renewCartPrices);
+  const standing = (session = true) => withEvents((input) => cartStanding({ ...input, session, signedLine }));
+  const remove = (session = true) => withEvents((input) => removeGoneItems({ ...input, session, signedLine }));
+  return {
+    run,
+    standing,
+    remove,
+    calls,
+    writes,
+    renewBodies,
+    confirmBodies,
+    items: () => items,
+    attributes,
+    storage: values,
+  };
 }
 
 test('an expired set renews per quote and keeps current cart quantities and removals', async () => {
@@ -304,4 +326,95 @@ test('renewal still succeeds in a tab whose earlier unknown write was retired by
   const { result } = await f.run();
   assert.equal(result, true);
   assert.deepEqual(f.writes, ['/cart/add.js', '/cart/update.js']);
+});
+
+/** The per-item answer (#1301): the states in the order of the customized lines. */
+const answers = (keys: string[], states: ('keep' | 'gone' | 'named')[], renewable = false) =>
+  Response.json({
+    groups: states.includes('keep') ? [group] : [],
+    labels: {},
+    renewable,
+    ...(renewable ? { quoteId } : {}),
+    items: keys.map((key, index) => ({ key, state: states[index], ...(states[index] === 'keep' ? { group: 0 } : {}) })),
+  });
+
+test('"Remove it" takes only the customized items out that can’t be ordered anymore (#1301)', async () => {
+  const current = lineCarriers(records, { set: 4, validThroughDay: 30000 });
+  const mixed: AjaxItem[] = [
+    { key: 'ordinary', variant_id: 101, quantity: 3, properties: { Gift: 'Yes' } },
+    { key: 'gone', variant_id: 102, quantity: 5, properties: { [LINE]: expired.carriers[0] ?? '' } },
+    { key: 'good', variant_id: 102, quantity: 1, properties: { [LINE]: current.carriers[0] ?? '' } },
+    { key: 'unsure', variant_id: 104, quantity: 1, properties: { [LINE]: expired.carriers[2] ?? '' } },
+  ];
+  const f = fixture({
+    initial: mixed,
+    cartState: () => answers(['gone', 'good', 'unsure'], ['gone', 'keep', 'named']),
+  });
+  assert.deepEqual((await f.standing()).result, { gone: 5, goneKeys: ['gone'], renewable: false });
+  assert.deepEqual(f.writes, [], 'asking changes nothing');
+  const { result, events } = await f.remove();
+  assert.equal(result, true);
+  assert.deepEqual(
+    f.items().map(({ key, quantity }) => [key, quantity]),
+    [
+      ['ordinary', 3],
+      ['good', 1],
+      ['unsure', 1],
+    ],
+  );
+  assert.deepEqual(events, ['insignia-cart-updated']);
+});
+
+test('without a session an item is gone only once its days are over everywhere, and no session is made', async () => {
+  const day = Math.floor(Date.now() / 86400000);
+  const line = (key: string, validThroughDay: number, country?: string): AjaxItem => ({
+    key,
+    variant_id: 102,
+    quantity: 1,
+    properties: {
+      [LINE]: lineCarriers(records, { validThroughDay, ...(country ? { country } : {}) }).carriers[0] ?? '',
+    },
+  });
+  const f = fixture({
+    initial: [
+      line('over', day - 2),
+      // It is still that day in the west.
+      line('last-day', day - 1),
+      line('other-country', day + 2, 'CA'),
+      { key: 'unreadable', variant_id: 102, quantity: 1, properties: { [LINE]: 'x' } },
+    ],
+  });
+  assert.deepEqual((await f.standing(false)).result, { gone: 1, goneKeys: ['over'], renewable: false });
+  assert.equal((await f.remove(false)).result, true);
+  assert.deepEqual(
+    f.items().map(({ key }) => key),
+    ['last-day', 'other-country', 'unreadable'],
+  );
+  assert.deepEqual(
+    f.calls.filter((path) => path.includes('/v1/')),
+    [],
+  );
+});
+
+test('an unreachable server, an older one and a wrong country or currency call nothing gone (#1301)', async () => {
+  const before = fixture().items();
+  const outage = fixture({ cartState: () => Response.json({ code: 'UNAVAILABLE' }, { status: 503 }) });
+  await assert.rejects(outage.standing());
+  await assert.rejects(outage.remove());
+  assert.deepEqual(outage.items(), before);
+  const older = fixture({ renewable: false });
+  assert.deepEqual((await older.standing()).result, { gone: 0, goneKeys: [], renewable: false });
+  await older.remove();
+  assert.deepEqual(older.items(), before);
+  const elsewhere = fixture({ cartState: () => answers(['custom-0', 'custom-2'], ['named', 'named']) });
+  assert.deepEqual((await elsewhere.standing()).result, { gone: 0, goneKeys: [], renewable: false });
+  await elsewhere.remove();
+  assert.deepEqual(elsewhere.items(), before);
+  assert.deepEqual([...outage.writes, ...older.writes, ...elsewhere.writes], []);
+});
+
+test('"Renew prices" stays for an expired set that this session can renew (#1301)', async () => {
+  const f = fixture({ cartState: () => answers(['custom-0', 'custom-2'], ['keep', 'keep'], true) });
+  assert.deepEqual((await f.standing()).result, { gone: 0, goneKeys: [], renewable: true });
+  assert.equal((await f.run()).result, true);
 });

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createAdminTranslator } from './admin.js';
+import de from './catalogs/de/customer.json' with { type: 'json' };
+import en from './catalogs/en/customer.json' with { type: 'json' };
+import es from './catalogs/es/customer.json' with { type: 'json' };
+import fr from './catalogs/fr/customer.json' with { type: 'json' };
+import italian from './catalogs/it/customer.json' with { type: 'json' };
+import nl from './catalogs/nl/customer.json' with { type: 'json' };
 import { createCustomerLocaleController, createCustomerTranslator, customerMessage } from './customer.js';
 
 /** The count and its grouped text, as every item-count message receives them. */
@@ -33,14 +39,11 @@ describe('audience-scoped translators', () => {
 
   it('keeps Spanish diseño for the artwork and personalización for the whole or saved design', () => {
     const { t } = createCustomerTranslator('es');
-    const artwork = [
-      t('customer:steps.artwork'),
-      t('customer:artwork.chooseArtwork'),
-      t('customer:review.artwork'),
-      t('customer:recovery.editDesign'),
-    ];
+    const artwork = [t('customer:steps.artwork'), t('customer:artwork.chooseArtwork'), t('customer:review.artwork')];
     for (const text of artwork) expect(text).toMatch(/diseño/i);
     const wholeDesign = [
+      t('customer:recovery.editDesign'),
+      t('customer:recovery.positionInvalid').replace(/^.*?\. /, ''),
       t('customer:chrome.skipToDesignControls'),
       t('customer:chrome.designControls'),
       t('customer:review.designTotals'),
@@ -65,6 +68,23 @@ describe('audience-scoped translators', () => {
       expect(text).not.toMatch(/diseño/i);
     }
     expect(t('customer:host.startNew')).toBe(t('customer:resume.startNew'));
+  });
+
+  it('calls the whole a customization, never a design, in every language', () => {
+    // Dutch and Spanish call the artwork itself an "ontwerp" and a "diseño".
+    const artwork: Record<string, RegExp> = { nl: /ontwerp/i, es: /diseñ/i };
+    for (const [locale, catalog] of Object.entries({ en, nl, de, fr, es, it: italian })) {
+      const texts = (value: unknown, key = ''): [string, string][] =>
+        typeof value === 'string'
+          ? [[key, value]]
+          : Object.entries(value as object).flatMap(([name, child]) => texts(child, key ? `${key}.${name}` : name));
+      const english = new Map(texts(en));
+      for (const [key, text] of texts(catalog)) {
+        const said = artwork[locale];
+        if (said?.test(text)) expect(english.get(key), `${locale} ${key}`).toMatch(/artwork|decoration size/i);
+        else expect(text, `${locale} ${key}`).not.toMatch(/design|création|entwurf|disegn/i);
+      }
+    }
   });
 
   it('uses an expanded pseudo catalog without changing interpolation values', () => {

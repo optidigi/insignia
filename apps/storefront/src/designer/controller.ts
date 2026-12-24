@@ -1,11 +1,12 @@
 import type { ProductPageSelection } from '../../../../frontend/designer/src/model';
 import type { BuyerConfig, DesiredGroup } from '../buyer';
-import { cartReadRepair, createBuyerApi } from '../buyer';
+import { createBuyerApi } from '../buyer';
+import { LINE } from '../cart-line';
 import { leaveDesigner } from './back-entry';
 import { createDesignerFrame } from './frame-host';
 import { desiredGroupKey, restorableDesign } from './group-key';
-import { createLiveDesignerPorts } from './live-ports';
-import { createDesignerModal, designerLanguageReady, prepareDesignerLanguage } from './modal';
+import { type CartObservation, createLiveDesignerPorts } from './live-ports';
+import { createDesignerModal, designerLanguageReady, designerRefusal, prepareDesignerLanguage } from './modal';
 import { buildBuyerDesigner } from './published';
 import { keepsCartLine, type RepairState, repairOffers } from './repair-state';
 
@@ -17,6 +18,14 @@ type DesignerRecord = {
 };
 // Like the first opening's loading limit: a reopening never waits longer for the cart.
 const REOPEN_CART_READ_MS = 10_000;
+/** A publication without a method, side or price to offer can't be customized, as one that was taken off. */
+function designerFor(source: BuyerConfig, options: Parameters<typeof buildBuyerDesigner>[1]) {
+  try {
+    return buildBuyerDesigner(source, options);
+  } catch {
+    throw designerRefusal('NOT_FOUND');
+  }
+}
 /** One selected state machine; switching cart designs confirms discarding unfinished edits. */
 export async function mountLiveDesigner(input: {
   modal?: ReturnType<typeof createDesignerModal>;
@@ -87,7 +96,7 @@ export async function mountLiveDesigner(input: {
     signal = lifetime.signal,
     /** Retry after a republish: whether the design was saved for this publication, or cannot be used there. */
     carried?: boolean,
-  ) {
+  ): Promise<void> {
     const generation = ++selectionGeneration;
     if (!current()) return;
     // The buyer may have switched language inside an earlier frame (a stored choice): the host's own copy
@@ -95,17 +104,9 @@ export async function mountLiveDesigner(input: {
     await prepareDesignerLanguage(input.locale);
     if (!current() || signal.aborted || generation !== selectionGeneration) return;
     let source = newDesignSource;
-    let configRead = true;
     // What the repair view was last asked to show. Its offered actions also decide what Start does.
     let repairState: RepairState | undefined;
-    if (group || reset) {
-      try {
-        const currentSource = await api.config(signal, group?.productId ?? targetProduct);
-        source = currentSource;
-      } catch {
-        configRead = false;
-      }
-    }
+    if (group || reset) source = await api.config(signal, group?.productId ?? targetProduct);
     if (!current() || signal.aborted || generation !== selectionGeneration) return;
     const options = {
       locale: input.locale,
@@ -115,17 +116,10 @@ export async function mountLiveDesigner(input: {
           ? input.unavailableVariantIds
           : undefined,
     };
-    let mapped: ReturnType<typeof buildBuyerDesigner> | undefined;
-    try {
-      if (configRead) mapped = buildBuyerDesigner(source, options);
-    } catch {
-      /* The current configuration cannot be shown: only repair is offered. */
-    }
+    const mapped = designerFor(source, options);
     // Only a design opened from the cart has its own cart line to remove or reopen.
     function forSelection(state: RepairState): RepairState {
       if (group) return state;
-      if (state.cause === 'cart-changed')
-        return { cause: 'review-required', canStart: true, canRemoveGroup: false, canRemoveAll: true };
       if (state.cause === 'review-required' || state.cause === 'product-changed')
         return { ...state, canRemoveGroup: false };
       return state;
@@ -149,6 +143,9 @@ export async function mountLiveDesigner(input: {
       onReview(quote, request) {
         record.frame.review(quote, request);
       },
+      onCartLine(observed) {
+        void followCart(observed);
+      },
     });
     let restored:
       | {
@@ -158,21 +155,18 @@ export async function mountLiveDesigner(input: {
           cartDesigns: Awaited<ReturnType<typeof live.cartDesigns>>;
         }
       | undefined;
-    let repair = !mapped;
+    let repair = false;
     let original: DesiredGroup | undefined;
-    // Why the cart could not be read again before its line was found; it decides the repair view (#1196).
-    let readError: unknown;
     if (group) {
+      const observed = await live.observe(signal);
+      original = observed.groups.find(sameDesign);
+      if (!original) {
+        if (!current() || signal.aborted || generation !== selectionGeneration) return;
+        // It left the cart meanwhile: what the cart holds now decides, else a new design.
+        return input.repair ? showOwned(signal) : show(undefined, false, input.source.productId, signal);
+      }
+      const retained = reset ? null : await live.restoreSaved(original, signal);
       try {
-        const observed = await live.observe(signal).catch((error: unknown) => {
-          readError = error;
-          throw error;
-        });
-        const exact = observed.groups.filter(sameDesign);
-        if (exact.length !== 1 || !exact[0]) throw new Error('Cart selection changed');
-        original = exact[0];
-        const retained = reset ? null : await live.restoreSaved(original, signal);
-        if (!mapped) throw new Error('Current configuration unavailable');
         if (retained && ['choice-unavailable', 'configuration-unavailable'].includes(retained.compatibility))
           throw new Error('Saved choices require review');
         const id = reset ? crypto.randomUUID() : (retained?.id ?? crypto.randomUUID());
@@ -212,7 +206,7 @@ export async function mountLiveDesigner(input: {
       | undefined;
     let draftUnavailable = carried === false;
     // After a refused carry only its notice is shown, never another tab's draft in its place.
-    if (!group && !reset && mapped && carried !== false) {
+    if (!group && !reset && carried !== false) {
       // Reading it uses the buyer session, so it waits for the buyer to open the Designer.
       if (initiallyHidden && live.hasLatestDraft()) return;
       if (!initiallyHidden)
@@ -241,8 +235,8 @@ export async function mountLiveDesigner(input: {
      * The cart may have changed natively under this Designer (#341, #397): the edit now replaces its line as it is, and
      * the designs to choose from are the ones there now, also when the line of this one has gone.
      */
-    async function followCart(observed: Awaited<ReturnType<typeof live.observe>>) {
-      if (!restored || !mapped || !original) return;
+    async function followCart(observed: CartObservation) {
+      if (!restored || !original) return;
       const [line, ...more] = observed.groups.filter(sameDesign);
       if (line && !more.length && desiredGroupKey(line) !== desiredGroupKey(original)) {
         original = line;
@@ -252,39 +246,25 @@ export async function mountLiveDesigner(input: {
       }
       record.frame.cartDesigns(await live.cartDesigns(observed, original));
     }
-    let canRemoveAll = !!original;
     if (!current() || signal.aborted || generation !== selectionGeneration) return;
     // Background preparation is only for a complete, brand-new product. A
     // repair path may read owned cart custody and must wait for the user.
     if (initiallyHidden && repair) return;
-    if (repair && !original) {
-      try {
-        canRemoveAll = (await live.readCart()).customized.length > 0;
-      } catch {
-        /* Unknown cart contents confer no removal affordance. */
-      }
-    }
-    if (!current() || signal.aborted || generation !== selectionGeneration) return;
-    if (repair)
-      repairState = original
-        ? { cause: 'review-required', canStart: !!mapped, canRemoveGroup: true, canRemoveAll }
-        : cartReadRepair(readError, canRemoveAll);
+    if (repair) repairState = { cause: 'review-required', canStart: true, canRemoveGroup: true, canRemoveAll: true };
     const modal = openingModal;
     openingModal = undefined;
     const frame = createDesignerFrame({
       modal,
       initiallyHidden,
       ...(input.productPageSelection ? { productPageSelection: input.productPageSelection } : {}),
-      ...(mapped ? { config: mapped.config } : {}),
-      title: mapped ? source.title : undefined,
+      config: mapped.config,
+      title: source.title,
       onInitializationRetry: () => retryInitialization((signal) => show(group, reset, targetProduct, signal)),
       ...(repairState ? { repair: repairState } : {}),
       async onRepair(action) {
         if (action === 'retry') {
           if (repair) {
-            discard(record);
-            active = undefined;
-            await show(group);
+            await retryInitialization((signal) => show(group, false, targetProduct, signal));
             return;
           }
           const latest = await api.config(lifetime.signal, source.productId);
@@ -292,14 +272,15 @@ export async function mountLiveDesigner(input: {
           const target = group ? observed.groups.filter(sameDesign) : [];
           const targetAvailable = !group || target.length > 0;
           const changed = latest.revisionId !== source.revisionId || latest.contentHash !== source.contentHash;
-          if (changed || !targetAvailable) {
+          // A line that only left the cart is no problem: this design is then added as a new item.
+          if (changed) {
             let canStart = true;
             try {
               buildBuyerDesigner(latest, options);
             } catch {
               canStart = false;
             }
-            if (changed && canStart && targetAvailable) {
+            if (canStart && targetAvailable) {
               // The open Designer belongs to the older publication: continue the saved design on the current one.
               const carried = await live.carryDraft(latest, target[0]);
               if (!current() || active !== record) return;
@@ -327,14 +308,9 @@ export async function mountLiveDesigner(input: {
           // cannot be started over in its place.
           if (!state || !repairOffers(state, 'start') || (group && !original && keepsCartLine(state)))
             throw new Error('Current customization unavailable');
-          // A cart line changed natively under the Designer still holds this design: reopen it from the cart.
-          const changed =
-            group && state.cause === 'cart-changed' ? (await live.observe()).groups.filter(sameDesign) : [];
           await live.discardDrafts();
-          discard(record);
-          active = undefined;
-          if (changed.length === 1 && changed[0]) await show(changed[0], false, changed[0].productId);
-          else await show(keepsCartLine(state) ? (original ?? group) : undefined, true, source.productId);
+          const line = keepsCartLine(state) ? (original ?? group) : undefined;
+          await retryInitialization((signal) => show(line, true, source.productId, signal));
           return;
         }
         if (action === 'remove-group') {
@@ -343,10 +319,6 @@ export async function mountLiveDesigner(input: {
           return live.prepareRemoval(target);
         }
         if (action === 'remove-all') return live.prepareRemoval();
-        if (action === 'cart') {
-          openNativeCart();
-          return;
-        }
         await live.confirmRemoval();
         discard(record);
         close();
@@ -451,8 +423,8 @@ export async function mountLiveDesigner(input: {
     try {
       await work(signal);
       pending.destroy();
-    } catch {
-      if (!signal.aborted) pending.failed();
+    } catch (error) {
+      if (!signal.aborted) pending.failed(error);
       else pending.destroy();
     }
   }
@@ -463,11 +435,13 @@ export async function mountLiveDesigner(input: {
   async function lineGroup(
     line: string,
     live: DesignerRecord['live'],
-    observed: Awaited<ReturnType<DesignerRecord['live']['observe']>>,
+    observed: CartObservation,
     signal?: AbortSignal,
   ) {
     const group = await live.designOf(line, observed, signal);
-    if (group !== null) return group;
+    return group === null ? reloadPage(signal) : group;
+  }
+  function reloadPage(signal?: AbortSignal) {
     signal?.throwIfAborted();
     if (current()) location.reload();
     return new Promise<never>(() => {});
@@ -475,10 +449,17 @@ export async function mountLiveDesigner(input: {
   /** The design the buyer asked for. */
   async function ownedGroup(probe: DesignerRecord['live'], signal?: AbortSignal) {
     const observed = await probe.observe(signal);
+    const { groups, cart, items } = observed;
     const group = input.line
       ? await lineGroup(input.line, probe, observed, signal)
-      : (observed.groups.find((group) => group.productId === input.source.productId) ?? observed.groups[0]);
-    if (!group) throw new Error('Customized cart group unavailable');
+      : (groups.find((group) => group.productId === input.source.productId) ?? groups[0]);
+    if (!group) {
+      // Only the page still shows them.
+      if (!cart.customized.length) return reloadPage(signal);
+      const asked = cart.customized.filter(({ properties }) => !input.line || properties[LINE] === input.line);
+      const gone = asked.every(({ key }) => items?.find((item) => item.key === key)?.state === 'gone');
+      throw designerRefusal(gone ? 'ITEM_GONE' : 'OTHER_SESSION');
+    }
     if (input.line) lineDesign = desiredGroupKey(group, false, false);
     return group;
   }
@@ -486,55 +467,9 @@ export async function mountLiveDesigner(input: {
     if (!current() || signal.aborted) return;
     const generation = selectionGeneration;
     const probe = createLiveDesignerPorts({ ...input, productId: input.source.productId });
-    try {
-      const group = await ownedGroup(probe, signal);
-      if (!current() || generation !== selectionGeneration) return;
-      await show(group, false, group.productId, signal);
-    } catch (error) {
-      // No owned choices are disclosed. Only an explicit journalled removal of observed customization is available,
-      // and lines an earlier session accepted can be kept as they are (#340).
-      if (!current() || signal.aborted || generation !== selectionGeneration) return;
-      let canRemoveAll = false;
-      try {
-        canRemoveAll = (await probe.readCart()).customized.length > 0;
-      } catch {
-        /* Unknown cart contents. */
-      }
-      if (!current() || generation !== selectionGeneration) return;
-      const modal = openingModal;
-      openingModal = undefined;
-      const frame = createDesignerFrame({
-        modal,
-        onInitializationRetry: () => retryInitialization(showOwned),
-        title: input.source.title,
-        ports: probe.ports,
-        locale: input.locale,
-        repair: cartReadRepair(error, canRemoveAll),
-        onClose: close,
-        async onRepair(action) {
-          if (action === 'cart') {
-            openNativeCart();
-            return;
-          }
-          if (action === 'retry') {
-            const group = await ownedGroup(probe);
-            discard(record);
-            active = undefined;
-            await show(group);
-            return;
-          }
-          if (action === 'remove-all') return probe.prepareRemoval();
-          if (action !== 'confirm') throw new Error('Owned customization unavailable');
-          await probe.confirmRemoval();
-          frame.destroy();
-          active = undefined;
-          close();
-          openNativeCart();
-        },
-      });
-      const record = { frame, live: probe };
-      active = record;
-    }
+    const group = await ownedGroup(probe, signal);
+    if (!current() || generation !== selectionGeneration) return;
+    await show(group, false, group.productId, signal);
   }
   // A visible editable Designer is about to need a session (upload, draft, quote). Cart repair
   // never warms one: a fresh session must not look like ownership of earlier accepted sets.

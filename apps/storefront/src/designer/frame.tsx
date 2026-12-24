@@ -92,7 +92,9 @@ function invoke<T>(
  */
 function hostRepair(value: unknown): RepairState | undefined {
   if (value === undefined || value === null) return undefined;
-  return parseRepairState(value) ?? { cause: 'unavailable', canRemoveAll: false };
+  return (
+    parseRepairState(value) ?? { cause: 'review-required', canStart: false, canRemoveGroup: false, canRemoveAll: false }
+  );
 }
 type Initial = {
   config?: ProductConfig;

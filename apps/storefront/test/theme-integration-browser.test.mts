@@ -851,13 +851,7 @@ test('a sold-out Customise in a Market the shop refuses shows the refusal instea
   // The check is a plain fetch: the buyer API and its schema chunk load only on buyer intent (#653 budget).
   assert.deepEqual(await scriptsLoaded(page, /\/src\/buyer\.ts|\/zod\/|\/packages\/contracts\//), []);
   await trigger.click();
-  await page
-    .getByText(
-      "Customization isn't available for your country or currency. We didn't change your cart. Try another country or currency if this store offers one.",
-    )
-    .filter({ visible: true })
-    .first()
-    .waitFor();
+  await page.getByText('Not available for your country or currency.').filter({ visible: true }).first().waitFor();
 });
 
 const supportedConfig: BuyerConfig = {

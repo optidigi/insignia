@@ -330,9 +330,10 @@ export async function fixture(
       }),
     });
   let services = createServices();
-  async function http(route: string, body: unknown, method = 'POST') {
+  async function http(path: string, body: unknown, method = 'POST') {
+    const [route = '', query = ''] = path.split('?');
     return handleBuyerRequest(
-      new Request(`https://app.test/apps/insignia/v1/${route}?shop=${shopDomain}&productId=${productId}`, {
+      new Request(`https://app.test/apps/insignia/v1/${route}?shop=${shopDomain}&productId=${productId}&${query}`, {
         method,
         headers: { 'Content-Type': 'application/json' },
         ...(method === 'GET' ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }),

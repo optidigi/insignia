@@ -53,7 +53,7 @@ test('repair-view failures name the cart limit and a held cart lock, offering Re
   await alert.waitFor();
   assert.equal(
     await alert.innerText(),
-    'Your cart has too many items to customize this design. Remove items from your cart to continue.',
+    'Your cart has too many items to add this customization. Remove items from your cart to continue.',
   );
 
   // A design that stays is of a product this company can't have customized.
@@ -86,7 +86,7 @@ test('repair-view failures name the cart limit and a held cart lock, offering Re
   await open({ 'remove-group': [{ status: 400, code: 'SOMETHING_ELSE' }] });
   await button('Review removing this customization').click();
   await alert.waitFor();
-  assert.equal(await alert.innerText(), 'Your cart could not be updated. Your design is still here. Try again.');
+  assert.equal(await alert.innerText(), 'Your cart could not be updated. Your customization is still here. Try again.');
 
   // Formal German copy.
   await open({ confirm: [{ code: 'CART_BUSY' }] }, 'de');

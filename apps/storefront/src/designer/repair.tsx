@@ -159,7 +159,6 @@ export function DesignerRepair({
             </>
           ) : (
             <>
-              {offer('cart')}
               {leadingRetry && offer('retry')}
               {offer('start')}
               {offer('remove-group')}

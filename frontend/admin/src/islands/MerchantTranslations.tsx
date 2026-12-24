@@ -37,7 +37,12 @@ const unofferedCopy = new Set([
   'customer:host.startNew',
   'customer:recovery.companyBuyer',
   'customer:recovery.notCustomizableNow',
-  'customer:recovery.notCustomizableNowCheckOut',
+  'customer:recovery.impossible',
+  'customer:recovery.impossibleMarket',
+  'customer:recovery.impossibleCompany',
+  'customer:recovery.itemGone',
+  'customer:recovery.cantEdit',
+  'customer:recovery.otherSession',
 ]);
 const CUSTOMER_WORDING_MANIFEST = allCustomerWording.filter(({ key }) => !unofferedCopy.has(key));
 

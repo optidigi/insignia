@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { type TestContext, test } from 'node:test';
 import { chromium, type Locator, type Page } from 'playwright';
 import type { BuyerConfig } from '../src/buyer.ts';
@@ -51,6 +52,8 @@ type Item = {
   /** The number of the signed line, when it isn't the item's own: Shopify can split one line into two. */
   line?: number;
   lost?: boolean;
+  /** Signed ten days ago: its price is over, and so is the session of that visit. */
+  over?: boolean;
   legacy?: boolean;
 };
 const [frontTee, backTee, mug]: [Item, Item, Item] = [
@@ -65,7 +68,7 @@ const button = (page: Page) => page.getByRole('button', { name: /^(Edit|Review) 
 const lineKey = ({ variant = 222, line }: Item, index: number) =>
   `${variant}:${String(line ?? index).padStart(32, 'a')}`;
 /** A shop with a cart; the test draws the theme's rows (`draw`), and changes the cart (`change`). */
-async function shop(t: TestContext, options: { items: Item[]; path?: string; phone?: boolean; expired?: boolean }) {
+async function shop(t: TestContext, options: { items: Item[]; path?: string; phone?: boolean }) {
   const server = await createStorefrontTestServer({
     plugins: [selectedFrameAssets()],
     server: { host: '127.0.0.1', port: 0, strictPort: true, watch: null },
@@ -84,11 +87,14 @@ async function shop(t: TestContext, options: { items: Item[]; path?: string; pho
   let { items } = options;
   let held: Promise<void> | undefined;
   let failing = false;
-  const day = Math.floor(Date.now() / 86_400_000) + (options.expired ? -3 : 2);
-  const { carriers } = lineCarriers(
-    Array.from({ length: 8 }, (_, index) => ({ variantId: String(220 + index), unitMinor: '3000' })),
-    { country: 'NL', marketId: '42', validThroughDay: day },
-  );
+  const today = Math.floor(Date.now() / 86_400_000);
+  const signed = (set: number, validThroughDay: number) =>
+    lineCarriers(
+      Array.from({ length: 8 }, (_, index) => ({ variantId: String(220 + index), unitMinor: '3000' })),
+      { set, country: 'NL', marketId: '42', validThroughDay },
+    ).carriers;
+  const carriers = signed(1, today + 2);
+  const old = signed(2, today - 8);
   const cartLines = () =>
     items.map((item, index) => ({
       key: lineKey(item, index),
@@ -99,13 +105,20 @@ async function shop(t: TestContext, options: { items: Item[]; path?: string; pho
       properties: item.legacy
         ? { _insignia_member_v2: 'm' }
         : item.design
-          ? { _insignia_line_v3: carriers[item.line ?? index] }
+          ? { _insignia_line_v3: (item.over ? old : carriers)[item.line ?? index] }
           : {},
     }));
   await page.route('**/cart.js', async (route) => {
     const json = { items: cartLines(), attributes: {}, currency: 'EUR' };
     await held;
     await (failing ? route.fulfill({ status: 503, json: {} }) : route.fulfill({ json })).catch(() => {});
+  });
+  let refusing = false;
+  await page.route('**/cart/update.js', (route) => {
+    if (refusing) return route.fulfill({ status: 503, json: {} });
+    const { updates = {} } = route.request().postDataJSON() as { updates?: Record<string, number> };
+    items = items.filter((item, index) => updates[lineKey(item, index)] !== 0);
+    return route.fulfill({ json: { items: cartLines(), attributes: {}, currency: 'EUR' } });
   });
   await page.route('**/cart/change.js', (route) => route.fulfill({ json: {} }));
   await page.route('https://preview.example/**', (route) => route.fulfill(previewPhoto));
@@ -165,14 +178,17 @@ async function shop(t: TestContext, options: { items: Item[]; path?: string; pho
     page,
     carriers,
     /** Adds the theme's markup, then the embed. */
-    start: (markup: string) =>
-      page.evaluate((html) => {
-        document.body.insertAdjacentHTML('beforeend', html);
-        document.body.insertAdjacentHTML(
-          'beforeend',
-          '<insignia-cart-repair cart-root="/" country="NL" market-id="42" edit-label="Edit customized items" review-label="Review customized items"></insignia-cart-repair>',
-        );
-      }, markup),
+    start: (markup: string, attributes = '') =>
+      page.evaluate(
+        (html) => document.body.insertAdjacentHTML('beforeend', html),
+        `${markup}<insignia-cart-repair cart-root="/" country="NL" market-id="42" edit-label="Edit customized items" review-label="Review customized items"${attributes}></insignia-cart-repair>`,
+      ),
+    /** An Add on the page before took other items out of the cart. */
+    tookOut: (count: number, name?: string) =>
+      page.evaluate(
+        (value) => sessionStorage.setItem('insignia-cart-removed-v1', value),
+        JSON.stringify([count, name]),
+      ),
     draw: (selector: string, shown: Item[]) =>
       page.evaluate(
         ({ selector, html }) => {
@@ -198,6 +214,11 @@ async function shop(t: TestContext, options: { items: Item[]; path?: string; pho
     fail: () => {
       failing = true;
     },
+    /** Shopify answers no cart update. */
+    refuse: (value: boolean) => {
+      refusing = value;
+    },
+    titles: () => items.map(({ title }) => title),
   };
 }
 /** Rows as Dawn and Horizon write them: an image link without text, and a title link. */
@@ -220,7 +241,7 @@ const linkedRows = (page: Page, scope = '') =>
       return link?.checkVisibility({ visibilityProperty: true }) ? (link.getAttribute('aria-label') ?? '') : '';
     }),
   );
-async function eventually<T>(read: () => Promise<T>, expected: T, message?: string) {
+async function eventually<T>(read: () => Promise<T>, expected: T, message = 'It never became so') {
   const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) {
     if (JSON.stringify(await read().catch(() => undefined)) === JSON.stringify(expected)) return;
@@ -346,7 +367,7 @@ test('other pages show no button; items that need review still show their warnin
     assert.equal(await button(cart.page).count(), 0, path);
     assert.equal(await cart.page.locator('.insignia-cart-review').count(), 0, path);
   }
-  const old = await shop(t, { items: [frontTee, mug], path: '/blogs/news', expired: true });
+  const old = await shop(t, { items: [{ ...frontTee, lost: true }, mug], path: '/blogs/news' });
   await old.start('<main><h1>Page</h1></main>');
   await button(old.page).waitFor();
   assert.equal(await button(old.page).textContent(), 'Review customized items');
@@ -356,6 +377,120 @@ test('other pages show no button; items that need review still show their warnin
   await legacy.start(cartPage([frontTee, mug]));
   await button(legacy.page).waitFor();
   assert.equal(await legacy.page.locator(EDIT).count(), 0);
+});
+
+for (const [name, over, text, label] of [
+  [
+    'one',
+    [{ ...frontTee, title: 'Old tee', over: true }],
+    'One customized item can’t be ordered anymore.',
+    'Remove it',
+  ],
+  [
+    'several',
+    [
+      { ...frontTee, title: 'Old tee', over: true },
+      { ...backTee, title: 'Old polo', over: true },
+    ],
+    '3 customized items can’t be ordered anymore.',
+    'Remove them',
+  ],
+] as [string, Item[], string, string][])
+  test(`only the cart page says that ${name} can’t be ordered anymore, and removes only that (#1301)`, async (t) => {
+    const items = [...over, { ...backTee, title: 'New tee' }, mug];
+    const elsewhere = await shop(t, { items, path: '/blogs/news' });
+    const read = elsewhere.page.waitForResponse('**/cart.js');
+    await elsewhere.start('<main><h1>Page</h1></main>');
+    await read;
+    await elsewhere.page.waitForTimeout(500);
+    assert.equal(await elsewhere.page.locator('.insignia-cart-review').count(), 0);
+
+    const cart = await shop(t, { items, phone: true });
+    const { page } = cart;
+    await cart.start(cartPage(items));
+    const notice = page.locator('.insignia-cart-review');
+    await notice.getByText(text, { exact: true }).waitFor();
+    assert.deepEqual(await notice.getByRole('button').allInnerTexts(), [label], 'one button');
+    const GONE = 'Can’t be ordered anymore';
+    const said = () => page.locator('.insignia-cart-line-marker').allTextContents();
+    const shown = items.map((item, at) => ({ item, at }));
+    const draw = (html: string) =>
+      page.evaluate((html) => {
+        const list = document.querySelector('table');
+        if (list) list.outerHTML = html;
+      }, html);
+    // The cart's order alone doesn't say which rows it is.
+    assert.equal((await said()).includes(GONE), false);
+    // Shopify's key in a row does, in any order, and then there is nothing to edit.
+    const marks = items.slice(0, -1).map(({ over }) => (over ? GONE : 'Customized'));
+    const linkTexts = items.map(({ title }) => (title === 'New tee' ? 'Edit customization: New tee' : ''));
+    await draw(namedRows(shown, 'key'));
+    await eventually(said, marks);
+    assert.deepEqual(await linkedRows(page), linkTexts);
+    await draw(namedRows([...shown].reverse(), 'key'));
+    await eventually(said, [...marks].reverse());
+    assert.deepEqual(await linkedRows(page), [...linkTexts].reverse());
+    for (const evidence of ['number', 'link', 'none'] as const) {
+      await draw(namedRows(shown, evidence));
+      await eventually(async () => {
+        const texts = await said();
+        return [texts.length, texts.includes(GONE)];
+      }, [items.length - 1, false]);
+    }
+    // An update that Shopify doesn't answer removes nothing, and the same button tries again.
+    cart.refuse(true);
+    const remove = notice.getByRole('button', { name: label, exact: true });
+    await remove.click();
+    await notice.getByText('Your cart couldn’t be updated. Try again.', { exact: true }).waitFor();
+    assert.equal(cart.titles().length, items.length);
+    cart.refuse(false);
+    await page.route('**/cart', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Native cart</h1>' }));
+    const cartPageLoaded = page.waitForURL('**/cart', { waitUntil: 'load' });
+    await remove.press('Enter');
+    await page.getByRole('heading', { name: 'Native cart' }).waitFor();
+    await cartPageLoaded;
+    assert.deepEqual(cart.titles(), ['New tee', 'Mug']);
+  });
+
+test('while the cart is read again, a row the theme uses for another item says nothing of the old one (#1301)', async (t) => {
+  const old: Item = { ...frontTee, title: 'Old tee', over: true };
+  const items = [old, backTee, mug];
+  const cart = await shop(t, { items, phone: true });
+  const { page } = cart;
+  const GONE = 'Can’t be ordered anymore';
+  const said = () => page.locator('.insignia-cart-line-marker').allTextContents();
+  await cart.start(cartPage(items));
+  const draw = (html: string) =>
+    page.evaluate((html) => {
+      const list = document.querySelector('table');
+      if (list) list.outerHTML = html;
+    }, html);
+  await draw(
+    namedRows(
+      items.map((item, at) => ({ item, at })),
+      'key',
+    ),
+  );
+  await eventually(said, [GONE, 'Customized']);
+  const release = cart.hold();
+  await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
+  await page.evaluate(() => document.body.append(document.createElement('i')));
+  await page.waitForTimeout(200);
+  assert.deepEqual(await said(), [GONE, 'Customized'], 'the same row keeps it');
+  // The same elements now show the other item, with our text still beside the title.
+  await page.evaluate(
+    (key) => {
+      const [row, next] = document.querySelectorAll('tr');
+      row?.querySelector('input')?.setAttribute('data-quantity-line-key', key);
+      const title = row?.querySelector('a');
+      if (title) title.textContent = 'Blue tee';
+      next?.remove();
+    },
+    lineKey(backTee, 1),
+  );
+  await page.waitForTimeout(200);
+  assert.equal((await said()).includes(GONE), false);
+  release();
 });
 
 test('two customizations of one product each open their own, also after the other one was chosen in the Designer', async (t) => {
@@ -371,7 +506,10 @@ test('two customizations of one product each open their own, also after the othe
   await links.nth(0).press('Enter');
   assert.equal(await openDesign(page), 'front');
   // The Designer can switch to the other design; the link still stands for its own item.
-  await designer(page).getByRole('region', { name: 'Designs in your cart', exact: true }).getByRole('button').click();
+  await designer(page)
+    .getByRole('region', { name: 'Customized items in your cart', exact: true })
+    .getByRole('button')
+    .click();
   await designer(page).locator('article.print-card', { hasText: 'Back' }).waitFor();
   await closeDesigner(page);
   assert.equal(await focused(links.nth(0)), true);
@@ -391,7 +529,7 @@ test('one customization in five sizes has five links that open the same one', as
   for (const row of [0, 4]) {
     await page.locator(EDIT).nth(row).click();
     assert.equal(await openDesign(page), 'back');
-    assert.equal(await designer(page).getByText('Designs in your cart').count(), 0, 'there is one design');
+    assert.equal(await designer(page).getByText('Customized items in your cart').count(), 0, 'there is one design');
     await closeDesigner(page);
   }
 });
@@ -610,3 +748,146 @@ for (const [theme, phone] of [
     assert.equal(await drawerOpen(), 0);
     assert.equal(await focused(page.locator('#cart-icon')), true);
   });
+
+/** The theme file's texts, as cart-repair.liquid writes them on the embed. */
+async function removedTexts(locale: string) {
+  const file = await readFile(
+    new URL(`../../../extensions/insignia-theme/locales/${locale}.json`, import.meta.url),
+    'utf8',
+  );
+  const texts = JSON.parse(file.replace(/^\/\*[\s\S]*?\*\//, '')).insignia.cart_review as Record<string, string>;
+  return ['removed_message', 'removed_message_many', 'removed_message_named']
+    .map((key) => ` ${key.replaceAll('_', '-')}="${required(texts[key])}"`)
+    .join('');
+}
+
+test('after an Add the cart page says once what left the cart, without a button (#1301)', async (t) => {
+  const items = [{ ...frontTee, title: 'New tee' }, mug];
+  const cart = await shop(t, { items, phone: true });
+  const { page } = cart;
+  const notice = page.locator('.insignia-cart-review');
+  /** Another view of the cart page: the theme's rows and a new embed. */
+  const view = async (locale = 'en.default') => {
+    const attributes = await removedTexts(locale);
+    await page.evaluate(
+      (lang) => {
+        document.body.innerHTML = '<button id="focused">Menu</button>';
+        document.documentElement.lang = lang;
+        document.querySelector<HTMLElement>('#focused')?.focus();
+      },
+      locale.slice(0, 2),
+    );
+    await cart.start(cartPage(items), attributes);
+    await page.locator(EDIT).waitFor();
+  };
+  const name = 'Blue shirt <b>&amp;</b> $&';
+  await cart.tookOut(1, name);
+  await view();
+  const text = `${name} was removed from your cart. It can’t be ordered anymore.`;
+  await notice.getByText(text, { exact: true }).waitFor();
+  assert.equal(await notice.getAttribute('role'), 'status');
+  assert.equal(await notice.getByRole('button').count(), 0);
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'focused', 'the focus stays where it was');
+  // It stands above checkout, and stays when the theme draws the cart again.
+  assert.equal(
+    await notice.evaluate((element) => !!element.nextElementSibling?.matches('[name=checkout], :has([name=checkout])')),
+    true,
+  );
+  await notice.evaluate((element) => element.remove());
+  await notice.getByText(text, { exact: true }).waitFor();
+  await cart.change(items);
+  await page.waitForTimeout(300);
+  assert.equal(await notice.innerText(), text);
+  // The next view, as after a reload, says nothing.
+  await view();
+  await page.waitForTimeout(300);
+  assert.equal(await notice.count(), 0);
+
+  for (const [locale, one, several, named] of [
+    [
+      'en.default',
+      '1 item was removed from your cart. It can’t be ordered anymore.',
+      '1,234 items were removed from your cart. They can’t be ordered anymore.',
+      'Mug was removed from your cart. It can’t be ordered anymore.',
+    ],
+    [
+      'nl',
+      '1 artikel is uit je winkelwagen verwijderd. Het kan niet meer worden besteld.',
+      '1.234 artikelen zijn uit je winkelwagen verwijderd. Ze kunnen niet meer worden besteld.',
+      'Mug is uit je winkelwagen verwijderd. Het kan niet meer worden besteld.',
+    ],
+    [
+      'de',
+      '1 Artikel wurde aus Ihrem Warenkorb entfernt. Er kann nicht mehr bestellt werden.',
+      '1.234 Artikel wurden aus Ihrem Warenkorb entfernt. Sie können nicht mehr bestellt werden.',
+      'Mug wurde aus Ihrem Warenkorb entfernt. Das Produkt kann nicht mehr bestellt werden.',
+    ],
+    [
+      'fr',
+      '1 article a été retiré de votre panier. Il ne peut plus être commandé.',
+      '1 234 articles ont été retirés de votre panier. Ils ne peuvent plus être commandés.',
+      'Ce produit a été retiré de votre panier : Mug. Il ne peut plus être commandé.',
+    ],
+    [
+      'es',
+      'Se ha eliminado 1 artículo de tu carrito. Ya no se puede pedir.',
+      'Se han eliminado 1234 artículos de tu carrito. Ya no se pueden pedir.',
+      'Se ha eliminado Mug de tu carrito. Ya no se puede pedir.',
+    ],
+    [
+      'it',
+      '1 articolo è stato rimosso dal carrello. Non può più essere ordinato.',
+      '1234 articoli sono stati rimossi dal carrello. Non possono più essere ordinati.',
+      'Questo prodotto è stato rimosso dal carrello: Mug. Non può più essere ordinato.',
+    ],
+  ] as const)
+    for (const [text, ...left] of [
+      [one, 1],
+      [several, 1234],
+      [named, 1, 'Mug'],
+    ] as [string, number, string?][]) {
+      await cart.tookOut(...left);
+      await view(locale);
+      await eventually(
+        async () => (await notice.textContent())?.replace(/[\u202f\u00a0]/g, ' '),
+        text.replace(/[\u202f\u00a0]/g, ' '),
+      );
+    }
+});
+
+test('what left the cart is not said beside an item that can’t be ordered anymore, nor on other pages (#1301)', async (t) => {
+  const texts = await removedTexts('en.default');
+  const kept = (page: Page) => page.evaluate(() => sessionStorage.getItem('insignia-cart-removed-v1'));
+  const items = [{ ...frontTee, title: 'Old tee', over: true }, { ...backTee, title: 'New tee' }, mug];
+  const cart = await shop(t, { items, phone: true });
+  await cart.tookOut(2);
+  await cart.start(cartPage(items), texts);
+  const notice = cart.page.locator('.insignia-cart-review');
+  await notice.getByText('One customized item can’t be ordered anymore.', { exact: true }).waitFor();
+  assert.equal(await cart.page.getByText('were removed').count(), 0);
+  // Once that item is out, the older news doesn't come up after all.
+  await cart.change(items.slice(1));
+  await cart.draw('#lines', items.slice(1));
+  await notice.waitFor({ state: 'detached' });
+  assert.equal(await kept(cart.page), null);
+
+  const elsewhere = await shop(t, { items: [frontTee, mug], path: '/blogs/news' });
+  await elsewhere.tookOut(2);
+  const read = elsewhere.page.waitForResponse('**/cart.js');
+  await elsewhere.start('<main><h1>Page</h1></main>', texts);
+  await read;
+  await elsewhere.page.waitForTimeout(300);
+  assert.equal(await elsewhere.page.locator('.insignia-cart-review').count(), 0);
+  assert.equal(await kept(elsewhere.page), '[2,null]', 'the cart page still has to say it');
+});
+
+test('a cart page without links keeps its button under what left the cart (#1301)', async (t) => {
+  const cart = await shop(t, { items: [frontTee, mug] });
+  await cart.tookOut(2);
+  await cart.start('<main><button name="checkout">Check out</button></main>', await removedTexts('en.default'));
+  await button(cart.page).waitFor();
+  assert.equal(
+    await cart.page.locator('.insignia-cart-review p').innerText(),
+    '2 items were removed from your cart. They can’t be ordered anymore.',
+  );
+});

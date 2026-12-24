@@ -17,8 +17,8 @@ import {
 
 /**
  * #340: the buyer capability is shared by every tab of one browser, as the Shopify cart is. A cart line
- * accepted under a session this browser no longer holds is reported as an earlier session's, and the
- * buyer can keep it.
+ * accepted under a session this browser no longer holds is named before Add to cart, or leaves without a word when
+ * checkout refuses it anyway (#1301).
  */
 const SESSION_KEY = 'insignia-buyer-session:/apps/insignia';
 /** Design A, already in the cart. */
@@ -98,22 +98,21 @@ async function withStorefront(
       if (path.endsWith('/cart-state')) {
         cartStateCapabilities.push(String(body.capability));
         const lines = (body.lines as { properties: Record<string, string> }[]) ?? [];
-        const owned = lines.every((line) => owners.get(line.properties._insignia_line_v3 ?? '') === body.capability);
-        return owned
-          ? route.fulfill({ json: { groups: [cartGroup], repairRequired: false } })
-          : route.fulfill({
-              status: 409,
-              json: {
-                code: 'REVIEW_REQUIRED',
-                message: 'Prices or selections changed. Review the complete customization again.',
-                requestId: 'r',
-                details: {
-                  reason: lines.some((line) => expired.has(line.properties._insignia_line_v3 ?? ''))
-                    ? 'NOT_OWNED_EXPIRED'
-                    : 'NOT_OWNED',
-                },
-              },
-            });
+        const owned = (line: { properties: Record<string, string> }) =>
+          owners.get(line.properties._insignia_line_v3 ?? '') === body.capability;
+        return route.fulfill({
+          json: {
+            groups: lines.some(owned) ? [cartGroup] : [],
+            labels: {},
+            renewable: false,
+            items: (lines as ((typeof lines)[number] & { key: string })[]).map((line) => ({
+              key: line.key,
+              ...(owned(line)
+                ? { state: 'keep', group: 0 }
+                : { state: expired.has(line.properties._insignia_line_v3 ?? '') ? 'gone' : 'named' }),
+            })),
+          },
+        });
       }
       if (path.endsWith('/quote-proposals')) {
         const groups = (body.groups as unknown[]) ?? [];
@@ -228,8 +227,8 @@ test('a second and a later new tab reuse the first tab session and review its cu
   });
 });
 
-test('an expired stored session is replaced, and its cart lines offer an earlier-session path that keeps them', async () => {
-  await withStorefront(async ({ openPage, sessions, items, owners }) => {
+test('an expired stored session is replaced, and Review says nothing of its item', async () => {
+  await withStorefront(async ({ openPage, sessions, items, owners, proposals }) => {
     owners.set(carrierA, 'cap0.def');
     const page = await openPage();
     await page.evaluate(
@@ -246,46 +245,48 @@ test('an expired stored session is replaced, and its cart lines offer an earlier
     );
     const ui = await openDesigner(page);
     await buildToReview(ui);
-    await ui.getByRole('heading', { name: 'Customized in an earlier session', exact: true }).waitFor();
+    await ui.getByRole('button', { name: 'Add to cart', exact: true }).and(ui.locator(':enabled')).waitFor();
+    assert.equal(proposals.at(-1), 1, 'only the new item is priced');
+    assert.equal(await ui.getByText(/from your cart/).count(), 0);
     assert.equal(sessions(), 1);
     const stored = await page.evaluate((key) => localStorage.getItem(key), SESSION_KEY);
     assert.equal(record(JSON.parse(required(stored))).capability, 'cap1.def', 'the expired capability is replaced');
-    assert.equal(
-      await ui.getByText('Calculating quote…').filter({ visible: true }).count(),
-      0,
-      'no pending quote is left on screen',
-    );
-    assert.equal(await ui.getByRole('button', { name: 'Retry', exact: true }).count(), 0, 'retrying cannot help');
-    assert.equal(
-      await ui.getByRole('button', { name: 'Review removing all customized items', exact: true }).count(),
-      1,
-    );
-    await Promise.all([page.waitForURL('**/cart'), ui.getByRole('button', { name: 'View cart', exact: true }).click()]);
+    assert.equal(await ui.getByRole('button', { name: /Review removing/ }).count(), 0);
     assert.deepEqual(
       items.map((item) => item.key),
       ['ordinary', 'custom-a'],
-      'the earlier session lines stay in the cart',
+      'nothing left the cart before the press',
     );
   });
 });
 
-test('the cart-page review of an earlier session cart offers the same path that keeps the lines', async () => {
-  await withStorefront(async ({ openPage, items }) => {
-    const page = await openPage();
-    const ui = await openDesigner(page, { repair: '' });
-    await ui.getByRole('heading', { name: 'Customized in an earlier session', exact: true }).waitFor();
-    assert.equal(await ui.getByRole('button', { name: 'Retry', exact: true }).count(), 0);
-    await Promise.all([page.waitForURL('**/cart'), ui.getByRole('button', { name: 'View cart', exact: true }).click()]);
-    assert.deepEqual(
-      items.map((item) => item.key),
-      ['ordinary', 'custom-a'],
-    );
+test('an item of an earlier session can’t be opened from the cart, and stays in it', async () => {
+  await withStorefront(async ({ openPage, items, expired }) => {
+    for (const [reason, over] of [
+      ['Remove it and add a new one.', false],
+      ['This item can’t be ordered anymore.', true],
+    ] as const) {
+      if (over) expired.add(carrierA);
+      const page = await openPage();
+      await openDesigner(page, { repair: '' });
+      const screen = page.locator('dialog[open]');
+      await screen.getByText(reason, { exact: true }).waitFor();
+      assert.equal(await screen.getByRole('heading').innerText(), 'You can’t edit this item');
+      assert.deepEqual(await screen.getByRole('button').allInnerTexts(), ['Close']);
+      await screen.getByRole('button', { name: 'Close', exact: true }).click();
+      await screen.waitFor({ state: 'detached' });
+      assert.deepEqual(
+        items.map((item) => item.key),
+        ['ordinary', 'custom-a'],
+      );
+      await page.close();
+    }
   });
 });
 
 test('a capability the server rejects is cleared from shared storage, not kept for other tabs', async () => {
   await withStorefront(async ({ context, openPage, sessions }) => {
-    await context.route('**/apps/insignia/v1/cart-state', (route) =>
+    await context.route(/\/apps\/insignia\/v1\/cart-state(\?|$)/, (route) =>
       record(route.request().postDataJSON()).capability === 'revoked.def'
         ? route.fulfill({ status: 401, json: { code: 'UNAUTHORIZED', message: 'Unauthorized', requestId: 'r' } })
         : route.fallback(),
@@ -305,7 +306,7 @@ test('a capability the server rejects is cleared from shared storage, not kept f
     );
     const ui = await openDesigner(page);
     await buildToReview(ui);
-    await ui.getByRole('heading', { name: 'Customized in an earlier session', exact: true }).waitFor();
+    await ui.getByRole('button', { name: 'Add to cart', exact: true }).and(ui.locator(':enabled')).waitFor();
     assert.equal(sessions(), 1);
     const other = await openPage();
     const stored = await other.evaluate((key) => localStorage.getItem(key), SESSION_KEY);
@@ -313,24 +314,14 @@ test('a capability the server rejects is cleared from shared storage, not kept f
   });
 });
 
-test('an earlier session cart past its signed validity offers removal only, never checkout', async () => {
-  await withStorefront(async ({ openPage, expired }) => {
+test('an earlier session’s item that can’t be ordered anymore is not mentioned in Review either', async () => {
+  await withStorefront(async ({ openPage, expired, proposals }) => {
     expired.add(carrierA);
-    for (const entry of ['product', 'cart'] as const) {
-      const page = await openPage();
-      const ui = await openDesigner(page, entry === 'cart' ? { repair: '' } : {});
-      if (entry === 'product') await buildToReview(ui);
-      await ui.getByRole('heading', { name: 'Customized in an earlier session', exact: true }).waitFor();
-      await ui.getByText('their prices have expired', { exact: false }).waitFor();
-      assert.equal(await ui.getByRole('button', { name: 'View cart', exact: true }).count(), 0, entry);
-      assert.equal(await ui.getByRole('button', { name: 'Retry', exact: true }).count(), 0, entry);
-      assert.equal(
-        await ui.getByRole('button', { name: 'Review removing all customized items', exact: true }).count(),
-        1,
-        entry,
-      );
-      await page.close();
-    }
+    const ui = await openDesigner(await openPage());
+    await buildToReview(ui);
+    await ui.getByRole('button', { name: 'Add to cart', exact: true }).and(ui.locator(':enabled')).waitFor();
+    assert.equal(proposals.at(-1), 1);
+    assert.equal(await ui.getByText(/from your cart/).count(), 0);
   });
 });
 
@@ -375,7 +366,6 @@ test('a new tab opening the cart-page review restores the design another tab add
     await ui.locator('.app').waitFor();
     await ui.getByRole('button', { name: 'Choose quantities', exact: true }).waitFor();
     assert.equal(await ui.getByRole('heading', { name: 'Your customization needs review' }).count(), 0);
-    assert.equal(await ui.getByRole('heading', { name: 'Customized in an earlier session' }).count(), 0);
     assert.equal(sessions(), 1);
     assert.ok(cartStateCapabilities.length > 0);
     assert.ok(cartStateCapabilities.every((capability) => capability === 'cap1.def'));

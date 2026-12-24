@@ -13,8 +13,6 @@ export type CommitFailure =
         | 'unknown'
         | 'unavailable'
         | 'review-required'
-        /** The server refused the cart's customized lines; the repair view offers their removal. */
-        | 'cart-review-required'
         | 'artwork-expired'
         | 'position-invalid'
         | 'product-unavailable'
@@ -84,7 +82,7 @@ export function commitFailure(
     case 'BUSY':
       return { cause: 'busy', preparation, ...wait, waiting: !!retryAfter };
     case 'REVIEW_REQUIRED':
-      return { cause: reason === 'CART_STATE' ? 'cart-review-required' : 'review-required', preparation };
+      return { cause: 'review-required', preparation };
     case 'ARTWORK_EXPIRED':
       return { cause: 'artwork-expired', preparation };
     case 'POSITION_INVALID':
@@ -143,8 +141,6 @@ export function commitFailureView(
       return view(customerMessage('customer:recovery.cartBusy'));
     case 'review-required':
       return view(customerMessage('customer:recovery.reviewRequired'));
-    case 'cart-review-required':
-      return view(customerMessage('customer:recovery.cartReviewRequired'));
     case 'cart-undone-stock':
       return view(customerMessage('customer:recovery.cartUndoneStock'));
     case 'cart-unconfirmed':

@@ -4,7 +4,7 @@ import {
   BuyerDraftGroupSchema,
   BuyerProposalRequestSchema,
 } from '@insignia/contracts';
-import type { FrameLocator, Locator, Page, Request as PlaywrightRequest, Route } from 'playwright';
+import type { FrameLocator, Locator, Page, Request as PlaywrightRequest } from 'playwright';
 
 type ObservedCartRequest = {
   idempotencyKey: string;
@@ -47,11 +47,6 @@ async function prepareSelectedPage(page: Page, origin: string) {
     new URL(route.request().url()).origin === origin ? route.continue() : route.abort('blockedbyclient'),
   );
   await page.route('https://preview.example/**', (route) => route.fulfill(previewPhoto));
-}
-/** Shopify's native cart is an ordinary 200 storefront document; the test host page stands in for it. */
-async function nativeCartPage(route: Route) {
-  const url = new URL(route.request().url());
-  return { response: await route.fetch({ url: `${url.origin}/` }) };
 }
 async function installDesignBoundary(page: Page) {
   const drafts = new Map<string, { id: string; version: number; value: DesiredGroup }>();
@@ -571,10 +566,9 @@ async function withRetainedBuyer(
     // More designs of that product, for the same size.
     moreDesigns = 0,
     clock = false,
-    unknownOwned = false,
     productionOptions = false,
     // 'product' starts from the product page with no customized line, as a first Add to cart does.
-    opening = 'editable' as 'editable' | 'repair' | 'product',
+    opening = 'editable' as 'editable' | 'product',
     // Like the v3 server: native quantity edits need no review and groups carry the cart's observed quantities.
     // Narrower than the server's cartState: repairRequired is always false (no expiry), renewable is absent,
     // and quantities are summed per variant across all carrier lines, not per signed line of each group,
@@ -754,7 +748,6 @@ async function withRetainedBuyer(
       const body = record(route.request().postDataJSON());
       assert.equal(body.capability, 'abc.def');
       if (path.endsWith('/cart-state')) {
-        if (unknownOwned) return route.fulfill({ status: 503, json: { error: 'Owned session unavailable' } });
         if (observedQuantities) {
           const observed = groups.map((group) => ({
             ...group,
@@ -935,11 +928,7 @@ async function withRetainedBuyer(
       })
       .click();
     const host = page.frameLocator('iframe:not([hidden])');
-    if (opening === 'repair') {
-      await host.getByRole('heading', { name: 'Your customization needs review', exact: true }).waitFor(firstLoad);
-      await host.getByRole('button', { name: 'Review removing all customized items', exact: true }).waitFor();
-      assert.equal(await host.locator('input,select,textarea').count(), 0);
-    } else await host.locator('.app').waitFor(firstLoad);
+    await host.locator('.app').waitFor(firstLoad);
     assert.equal(await page.locator('dialog[open]').isVisible(), true);
     assert.equal(await page.locator('dialog[open] > iframe').isVisible(), true);
     assert.equal(
@@ -1151,7 +1140,7 @@ test('Review keeps this design as the main figure and gives the whole retained c
       const held = new Promise<void>((resolve) => {
         release = resolve;
       });
-      await page.route('**/apps/insignia/v1/cart-state', async (route) => {
+      await page.route(/\/apps\/insignia\/v1\/cart-state(\?|$)/, async (route) => {
         await held;
         await route.fallback().catch(() => {});
       });
@@ -1233,7 +1222,9 @@ test('selected full-cart review rejects external signed quantity drift without i
       await freezeTimers(page);
       editCart();
       await reviewRetained(host);
-      await host.getByRole('heading', { name: 'Your customization needs review', exact: true }).waitFor();
+      // An answer without a reason says nothing about an item: the Designer stays, with another try.
+      await host.locator('.cart-submit-error').waitFor();
+      await host.getByRole('button', { name: 'Try again', exact: true }).waitFor();
       assert.equal(proposals.length, 0);
       assert.equal(accepts.length, 0);
       assert.equal(mutations(), 0);
@@ -1497,20 +1488,18 @@ test('after Update cart, a native return to the earlier quantity is still the ca
     { observedQuantities: true },
   );
 });
-test('after a cart quantity change during editing, Retry follows the cart when the buyer kept its quantity (#341)', async () => {
+test('after a cart quantity change during editing, Review follows the cart when the buyer kept its quantity (#341)', async () => {
   await withRetainedBuyer(
     async ({ page, host, editCart, proposals, accepts, mutations }) => {
       await freezeTimers(page);
       editCart();
       await reviewRetained(host);
-      await host.getByRole('heading', { name: 'Your customization needs review', exact: true }).waitFor();
-      assert.equal(proposals.length, 0);
-      // Retry resumes the suspended review, which prepares again against the current cart.
-      await host.getByRole('button', { name: 'Retry', exact: true }).click();
-      await applyButton(host).waitFor();
+      await host.locator('.footer-price').getByText('5 items', { exact: true }).waitFor();
+      await applyButton(host).and(host.locator(':enabled')).waitFor();
+      assert.equal(await host.getByRole('heading', { name: 'Your customization needs review' }).count(), 0);
       assert.deepEqual(
-        proposals.map((proposal) => proposal.groups.map((group) => group.variants)),
-        [[[{ variantId: '222', quantity: 5 }]]],
+        proposals.at(-1)?.groups.map((group) => group.variants),
+        [[{ variantId: '222', quantity: 5 }]],
         'an unedited Designer quantity never reverts the cart line',
       );
       await host.getByRole('button', { name: 'Edit quantities', exact: true }).click();
@@ -1524,7 +1513,7 @@ test('after a cart quantity change during editing, Retry follows the cart when t
     { observedQuantities: true, clock: true },
   );
 });
-test('after a cart quantity change during editing, Retry keeps a quantity the buyer edited in the Designer (#341)', async () => {
+test('after a cart quantity change during editing, Review keeps a quantity the buyer edited in the Designer (#341)', async () => {
   await withRetainedBuyer(
     async ({ page, host, editCart, proposals, accepts, mutations }) => {
       await freezeTimers(page);
@@ -1532,43 +1521,11 @@ test('after a cart quantity change during editing, Retry keeps a quantity the bu
       await host.locator('input[inputmode=numeric]:enabled').first().fill('4');
       editCart();
       await host.getByRole('button', { name: 'Review', exact: true }).last().click();
-      await host.getByRole('heading', { name: 'Your customization needs review', exact: true }).waitFor();
-      await host.getByRole('button', { name: 'Retry', exact: true }).click();
-      await applyButton(host).waitFor();
+      await applyButton(host).and(host.locator(':enabled')).waitFor();
       assert.deepEqual(
         proposals.map((proposal) => proposal.groups.map((group) => group.variants)),
         [[[{ variantId: '222', quantity: 4 }]]],
         'the buyer edited this quantity in the Designer',
-      );
-      assert.equal(accepts.length, 0);
-      assert.equal(mutations(), 0);
-    },
-    { observedQuantities: true, clock: true },
-  );
-});
-test('after a cart quantity change during editing, the start action reopens the cart design at the cart quantity (#341)', async () => {
-  await withRetainedBuyer(
-    async ({ page, host, editCart, proposals, accepts, mutations }) => {
-      await freezeTimers(page);
-      await host.getByRole('button', { name: 'Choose quantities', exact: true }).click();
-      await host.locator('input[inputmode=numeric]:enabled').first().fill('7');
-      editCart();
-      await host.getByRole('button', { name: 'Review', exact: true }).last().click();
-      await host.getByRole('heading', { name: 'Your customization needs review', exact: true }).waitFor();
-      // The action says what it does: the Designer's unsaved changes go and the cart's design reopens.
-      assert.equal(await host.getByRole('button', { name: 'Start a new customization', exact: true }).count(), 0);
-      await host.getByRole('button', { name: 'Discard changes and reopen from cart', exact: true }).click();
-      await host.getByRole('button', { name: 'Choose quantities', exact: true }).click();
-      assert.equal(
-        await host.locator('input[inputmode=numeric]:enabled').first().inputValue(),
-        '5',
-        'it reopens the cart design, not a blank one',
-      );
-      await host.getByRole('button', { name: 'Review', exact: true }).last().click();
-      await applyButton(host).waitFor();
-      assert.deepEqual(
-        proposals.map((proposal) => proposal.groups.map((group) => [group.design.placements.length, group.variants])),
-        [[[1, [{ variantId: '222', quantity: 5 }]]]],
       );
       assert.equal(accepts.length, 0);
       assert.equal(mutations(), 0);
@@ -1629,9 +1586,10 @@ test('explicit selected full-cart review rebases compatible historical designs t
   );
 });
 for (const restoreUnavailable of [false, true])
-  test(`explicit repair Start-new abandons restored custody across reloads (restore unavailable=${restoreUnavailable})`, async () => {
+  test(`explicit repair Start-new abandons restored custody across reloads (restore first unavailable=${restoreUnavailable})`, async () => {
     await withRetainedBuyer(async ({ page, host, trigger, configure, accepts, mutations }) => {
-      const reloadOwned = async (inRepair = false) => {
+      const restoreRoute = '**/apps/insignia/v1/designs/*/restore';
+      const reloadOwned = async (retry = false) => {
         await page.reload();
         await page.evaluate(() => {
           const buyer = document.createElement('insignia-buyer');
@@ -1642,34 +1600,33 @@ for (const restoreUnavailable of [false, true])
           document.body.append(buyer);
         });
         await trigger.getByRole('button', { name: 'Review customized cart', exact: true }).click();
-        if (inRepair)
-          await host.getByRole('heading', { name: 'Your customization needs review', exact: true }).waitFor();
-        else await host.locator('.app').waitFor();
+        if (retry) {
+          await page.getByRole('button', { name: 'Try again', exact: true }).waitFor(firstLoad);
+          await page.unroute(restoreRoute);
+          await page.getByRole('button', { name: 'Try again', exact: true }).click();
+        }
+        await host.locator('.app').waitFor(firstLoad);
       };
       await host.getByRole('button', { name: 'Choose quantities', exact: true }).click();
       await host.locator('input[inputmode=numeric]:enabled').first().fill('4');
       await host.getByRole('button', { name: 'Review', exact: true }).last().click();
       await applyButton(host).waitFor();
       page.on('dialog', (dialog) => dialog.accept());
-      const restoreRoute = '**/apps/insignia/v1/designs/*/restore';
       if (restoreUnavailable)
         await page.route(restoreRoute, (route) =>
           route.fulfill({ status: 503, json: { error: 'Temporarily unavailable' } }),
         );
       await reloadOwned(restoreUnavailable);
-      if (!restoreUnavailable) {
-        await host.getByRole('button', { name: 'Choose quantities', exact: true }).click();
-        assert.equal(await host.locator('input[inputmode=numeric]:enabled').first().inputValue(), '4');
-        const published = structuredClone(config);
-        published.revisionId = 'new-publication';
-        published.contentHash = 'e'.repeat(64);
-        configure(published);
-        await host.getByRole('button', { name: 'Review', exact: true }).last().click();
-        await host.getByRole('heading', { name: 'Your customization needs review', exact: true }).waitFor();
-      }
+      await host.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+      assert.equal(await host.locator('input[inputmode=numeric]:enabled').first().inputValue(), '4');
+      const published = structuredClone(config);
+      published.revisionId = 'new-publication';
+      published.contentHash = 'e'.repeat(64);
+      configure(published);
+      await host.getByRole('button', { name: 'Review', exact: true }).last().click();
+      await host.getByRole('heading', { name: 'Your customization needs review', exact: true }).waitFor();
       await host.getByRole('button', { name: 'Start a new customization', exact: true }).click();
       await host.getByRole('button', { name: 'Add artwork', exact: true }).waitFor();
-      if (restoreUnavailable) await page.unroute(restoreRoute);
       await reloadOwned();
       await host.getByRole('button', { name: 'Choose quantities', exact: true }).click();
       assert.equal(await host.locator('input[inputmode=numeric]:enabled').first().inputValue(), '3');
@@ -1709,23 +1666,22 @@ test('an incompatible republish requires explicit selected design repair and nev
   );
 });
 
-for (const [action, unknownOwned] of [
-  ['Review removing this customization', false],
-  ['Review removing all customized items', false],
-  ['Review removing all customized items', true],
-] as const) {
-  test(`confirmed ${action} (unknown session=${unknownOwned}) opens the native cart and preserves ordinary lines`, async () => {
+/** A republish without this design's choices leaves only the explicit removals. */
+async function reviewIncompatible({ page, host, configure }: RetainedScenario) {
+  const next = structuredClone(config);
+  required(next.placements[0]).logoLaterAllowed = false;
+  next.revisionId = 'changed';
+  next.contentHash = 'e'.repeat(64);
+  configure(next);
+  await freezeTimers(page);
+  await reviewRetained(host);
+}
+for (const action of ['Review removing this customization', 'Review removing all customized items']) {
+  test(`confirmed ${action} opens the native cart and preserves ordinary lines`, async () => {
     await withRetainedBuyer(
-      async ({ page, host, configure, cartNavigations }) => {
-        if (!unknownOwned) {
-          const next = structuredClone(config);
-          required(next.placements[0]).logoLaterAllowed = false;
-          next.revisionId = 'changed';
-          next.contentHash = 'e'.repeat(64);
-          configure(next);
-          await freezeTimers(page);
-          await reviewRetained(host);
-        }
+      async (context) => {
+        const { page, host, cartNavigations } = context;
+        await reviewIncompatible(context);
         await host.getByRole('button', { name: action, exact: true }).click();
         assert.equal(cartNavigations(), 0);
         const navigated = page.waitForResponse(
@@ -1745,14 +1701,16 @@ for (const [action, unknownOwned] of [
           },
         ]);
       },
-      { unknownOwned, opening: unknownOwned ? 'repair' : 'editable', clock: true },
+      { clock: true },
     );
   });
 }
 
 test('failed fallback removal preserves review and never opens the native cart', async () => {
   await withRetainedBuyer(
-    async ({ page, host, cartNavigations, mutations }) => {
+    async (context) => {
+      const { page, host, cartNavigations, mutations } = context;
+      await reviewIncompatible(context);
       const before = await page.evaluate(async () => (await fetch('/cart.js')).json());
       let attempts = 0;
       page.on('request', (request) => {
@@ -1775,12 +1733,50 @@ test('failed fallback removal preserves review and never opens the native cart',
         true,
       );
       assert.equal(await host.getByRole('heading', { name: 'Remaining customized items', exact: true }).count(), 0);
-      assert.equal(await host.locator('.review-costs, .dialog-actions strong').count(), 0);
+      assert.equal(await host.locator('.review-costs, .dialog-actions strong').filter({ visible: true }).count(), 0);
       assert.equal(await host.getByRole('button', { name: 'Confirm cart update', exact: true }).isVisible(), true);
       assert.equal(await host.getByRole('button', { name: 'Cancel', exact: true }).isVisible(), true);
       assert.equal(await page.locator('iframe:not([hidden])').count(), 1);
     },
-    { unknownOwned: true, opening: 'repair' },
+    { clock: true },
+  );
+});
+
+test('a removal that lands after the cart entry moved on never opens the native cart', async () => {
+  await withRetainedBuyer(
+    async (context) => {
+      const { page, host, cartNavigations, mutations } = context;
+      await reviewIncompatible(context);
+      await page.clock.resume();
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const holding = page.waitForRequest('**/cart/update.js');
+      await page.route('**/cart/update.js', async (route) => {
+        await released;
+        return route.fallback();
+      });
+      await host.getByRole('button', { name: 'Review removing all customized items', exact: true }).click();
+      await host.getByRole('button', { name: 'Confirm cart update', exact: true }).click();
+      await holding;
+      // The storefront context changes while the update is in flight: this Designer is now stale.
+      await page.locator('insignia-buyer').evaluate((buyer) => buyer.setAttribute('market-id', '78'));
+      // The navigation decision follows this event in the same task. Listen first: a missed event would never come again.
+      await page.evaluate(() => {
+        Object.assign(window, {
+          cartUpdated: new Promise<void>((resolve) =>
+            window.addEventListener('insignia-cart-updated', () => resolve(), { once: true }),
+          ),
+        });
+      });
+      release();
+      await page.evaluate(() => (window as unknown as { cartUpdated: Promise<void> }).cartUpdated);
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+      assert.equal(mutations(), 1, 'the confirmed removal still landed');
+      assert.equal(cartNavigations(), 0);
+    },
+    { clock: true },
   );
 });
 test('expired quote with changed terms keeps Add, shows the fresh price and requires another acceptance gesture', async () => {
@@ -1793,7 +1789,7 @@ test('expired quote with changed terms keeps Add, shows the fresh price and requ
       assert.equal(originalTotal, '€90.00', 'the footer owns the full three-item design total');
       const breakdown = host.locator('.footer-quote-breakdown dd');
       assert.deepEqual(await breakdown.allTextContents(), ['€60.00', '€30.00']);
-      assert.equal(await host.getByRole('region', { name: 'Design totals', exact: true }).count(), 0);
+      assert.equal(await host.getByRole('region', { name: 'Totals per customization', exact: true }).count(), 0);
       assert.equal(await host.locator('.review-pricing').count(), 0);
       const repriced = structuredClone(config);
       repriced.variants = repriced.variants.map((variant) => ({ ...variant, baseUnitMinor: '9000' }));
@@ -1900,11 +1896,11 @@ test('expired-offer recovery rejects a subsequent external cart change before ac
       assert.equal(proposals.length, 1, 'expiry dispatches no periodic proposal');
       editCart();
       const rejected = page.waitForResponse(
-        (response) => response.url().endsWith('/cart-state') && response.status() === 409,
+        (response) => new URL(response.url()).pathname.endsWith('/cart-state') && response.status() === 409,
       );
       await applyButton(host).click();
       await rejected;
-      await host.getByRole('heading', { name: 'Your customization needs review', exact: true }).waitFor();
+      await host.locator('.cart-submit-error').waitFor();
       assert.equal(proposals.length, 1);
       assert.equal(accepts.length, 0);
       assert.equal(mutations(), 0);
@@ -1913,6 +1909,8 @@ test('expired-offer recovery rejects a subsequent external cart change before ac
   );
 });
 
+const notCustomizable = 'Customization is closed for this product.';
+const unsupported = 'Not available for your country or currency.';
 async function withProductDesigner(
   /** `null`: the product has no published customization (the config read answers 404). */
   cfg: BuyerConfig | null,
@@ -1952,7 +1950,9 @@ async function withProductDesigner(
           assert.equal(new URL(route.request().url()).searchParams.get('marketId'), '42');
           return route.fulfill({ status: 422, json: { code: 'UNSUPPORTED_MARKET' } });
         }
-        return cfg ? route.fulfill({ json: cfg }) : route.fulfill({ status: 404, json: { error: 'Not found' } });
+        return cfg
+          ? route.fulfill({ json: cfg })
+          : route.fulfill({ status: 404, json: { code: 'NOT_FOUND', message: 'Not found', requestId: 'r' } });
       }
       // Opening an editable Designer warms the tab's session; it is not a private data request.
       if (path.endsWith('/sessions')) {
@@ -1986,20 +1986,18 @@ async function withProductDesigner(
     const trigger = page.locator('insignia-buyer').getByRole('button', { name: 'Customize this product' });
     await trigger.click();
     const ui = page.frameLocator('iframe:not([hidden])');
-    if (opening === 'unsupported-market') {
+    if (opening !== 'editable') {
       await page
         .getByRole('alert')
-        .filter({ hasText: /isn't available for your country or currency/ })
+        .getByText(opening === 'unavailable' ? notCustomizable : unsupported)
         .waitFor(firstLoad);
+      const screen = page.locator('dialog[open]');
+      await screen.getByRole('heading', { name: 'You can’t customize this right now', exact: true }).waitFor();
+      assert.deepEqual(await screen.getByRole('button').allInnerTexts(), ['Close'], 'one screen with one way out');
       await run({ page, ui, trigger, privateRequests: () => privateRequests, sessions: () => sessions });
       return;
     }
-    if (opening === 'unavailable') {
-      await ui.getByRole('heading', { name: 'Unavailable', exact: true }).waitFor(firstLoad);
-      assert.equal(await ui.locator('input,select,textarea').count(), 0);
-      assert.equal(await ui.locator('.app').count(), 0);
-      assert.equal(await ui.getByRole('button', { name: /Review removing/ }).count(), 0);
-    } else await ui.locator('.app').waitFor(firstLoad);
+    await ui.locator('.app').waitFor(firstLoad);
     assert.equal(await page.locator('dialog[open]').isVisible(), true);
     assert.equal(await page.locator('dialog[open] > iframe').isVisible(), true);
     assert.equal(
@@ -2018,10 +2016,9 @@ test('an unsupported storefront Market gives a visible explanation on themes tha
     config,
     async ({ page, trigger, privateRequests, sessions }) => {
       assert.equal(await page.locator('dialog[open] iframe').count(), 0);
-      assert.equal(await page.getByRole('button', { name: 'Retry', exact: true }).count(), 0);
       assert.equal(sessions(), 0);
       assert.equal(privateRequests(), 0);
-      await page.getByRole('button', { name: 'Close customizer', exact: true }).click();
+      await page.getByRole('button', { name: 'Close', exact: true }).click();
       assert.equal(await page.locator('dialog[open]').count(), 0);
       assert.equal(await trigger.evaluate((element) => element === document.activeElement), true);
     },
@@ -2473,7 +2470,7 @@ test('reopening resumes the selected Designer without a developer host page', as
     await ui.locator('.app').waitFor();
     assert.equal(await ui.locator('input[inputmode=numeric]:enabled').first().inputValue(), '3');
     assert.equal(await ui.getByRole('button', { name: 'Personalize', exact: true }).count(), 0);
-    assert.equal(await ui.getByRole('button', { name: 'Start a new design', exact: true }).count(), 0);
+    assert.equal(await ui.getByRole('button', { name: 'Start a new customization', exact: true }).count(), 0);
   });
 });
 
@@ -2726,13 +2723,12 @@ test('republishing during a new empty-cart customization never offers removal of
   });
 });
 
-test('a publication that is not ready requires repair without issuing editable defaults', async () => {
+test('a publication that is not ready shows the one screen without issuing editable defaults', async () => {
   const cfg = { ...structuredClone(config), ready: false };
   await withProductDesigner(
     cfg,
-    async ({ ui, privateRequests, sessions }) => {
-      await ui.getByRole('heading', { name: 'Unavailable', exact: true }).waitFor();
-      assert.equal(await ui.getByRole('button', { name: 'Add artwork', exact: true }).count(), 0);
+    async ({ page, privateRequests, sessions }) => {
+      assert.equal(await page.locator('dialog[open] iframe').count(), 0);
       assert.equal(privateRequests(), 0);
       assert.equal(sessions(), 0, 'an unavailable Designer warms no session');
     },
@@ -2745,9 +2741,7 @@ test('a publication that is not ready requires repair without issuing editable d
 test('a product without published customization explains in buyer terms that customization is unavailable', async () => {
   await withProductDesigner(
     null,
-    async ({ ui, sessions }) => {
-      await ui.getByText("Customization isn't available for this product right now.", { exact: true }).waitFor();
-      assert.equal(await ui.getByRole('button', { name: 'Retry', exact: true }).count(), 1);
+    async ({ sessions }) => {
       assert.equal(sessions(), 0);
     },
     false,
@@ -2756,76 +2750,6 @@ test('a product without published customization explains in buyer terms that cus
   );
 });
 
-test('unavailable-state removal succeeds in a tab whose earlier unknown write was retired (N2)', async () => {
-  const server = await createServer({
-    plugins: [selectedFrameAssets()],
-    server: { host: '127.0.0.1', port: 0, strictPort: true, watch: null },
-  });
-  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
-  try {
-    await server.listen();
-    browser = await chromium.launch({ headless: true });
-    const page = await browser.newPage();
-    const origin = `http://127.0.0.1:${serverPort(server.httpServer)}`;
-    await prepareSelectedPage(page, origin);
-    let items: AjaxItem[] = [
-      { key: 'custom', variant_id: 222, quantity: 1, properties: { _insignia_line_v3: v3Carrier('222') } },
-    ];
-    let updates = 0;
-    await page.route('**/cart.js', (route) => route.fulfill({ json: { items, attributes: {}, currency: 'EUR' } }));
-    await page.route('**/cart/update.js', (route) => {
-      updates++;
-      const body = ajaxBody(route.request().postDataJSON());
-      items = items.filter((item) => body.updates?.[item.key] !== 0);
-      return route.fulfill({ json: { items, attributes: {}, currency: 'EUR' } });
-    });
-    // No configuration at all: only the unavailable Designer's observed removal is offered.
-    await page.route('**/apps/insignia/v1/config**', (route) => route.fulfill({ status: 503, json: {} }));
-    await installDesignBoundary(page);
-    await page.goto(origin);
-    await page.evaluate(() => {
-      // An unrelated abandoned set's tombstone stays for the session (late_effects_possible on every success).
-      const tombstone = 'c'.repeat(64);
-      sessionStorage.setItem(
-        'insignia-cart-intent-v1',
-        JSON.stringify({
-          version: 1,
-          phase: 'abandoned',
-          before: tombstone,
-          goal: tombstone,
-          quote: tombstone,
-          abandoned: [tombstone],
-        }),
-      );
-      sessionStorage.setItem('insignia-cart-unresolved-v2', '1');
-      const buyer = document.createElement('insignia-buyer');
-      buyer.setAttribute('product-id', '111');
-      buyer.setAttribute('country', 'NL');
-      buyer.setAttribute('market-id', '42');
-      document.body.append(buyer);
-    });
-    await page.locator('insignia-buyer').getByRole('button', { name: 'Customize this product' }).click();
-    const ui = page.frameLocator('iframe:not([hidden])');
-    await ui.getByRole('button', { name: 'Review removing all customized items', exact: true }).click();
-    await ui.getByRole('button', { name: 'Confirm cart update', exact: true }).click();
-    await page
-      .locator('dialog[open]')
-      .waitFor({ state: 'detached', timeout: 5000 })
-      .catch(() => {});
-    assert.equal(updates, 1);
-    assert.deepEqual(items, []);
-    assert.equal(await ui.getByRole('alert').count(), 0, 'the confirmed removal is not reported as a failure');
-    assert.equal(await page.locator('dialog[open]').count(), 0, 'the Designer closes after the removal');
-  } finally {
-    await browser?.close();
-    await server.close();
-  }
-});
-
-/** The next main-frame navigation request to Shopify's cart page. */
-function cartNavigation(page: Page) {
-  return page.waitForRequest((request) => request.isNavigationRequest() && new URL(request.url()).pathname === '/cart');
-}
 /**
  * Cart repair for a line signed elsewhere (NL), opened in another storefront context. `unsupported`: the shop's
  * Insignia cannot serve this country or Market (a Canada-like Market), so the config read answers 422. `no-live-setup`:
@@ -2835,14 +2759,12 @@ async function withContextRepair(
   context: 'unsupported' | 'supported' | 'no-live-setup',
   run: (input: {
     page: Page;
-    ui: FrameLocator;
     trigger: Locator;
     items: () => AjaxItem[];
     updates: () => number;
     configReads: () => URLSearchParams[];
     publish: () => void;
     otherRequests: () => string[];
-    cartNavigations: () => number;
   }) => Promise<void>,
 ) {
   const server = await createServer({
@@ -2905,16 +2827,24 @@ async function withContextRepair(
       }
       // Sessions, owned cart state, proposals and acceptances: none may start in an unsupported context.
       otherRequests.push(url.pathname);
-      return route.fulfill({ status: 409, json: { code: 'REVIEW_REQUIRED', details: { reason: 'NOT_OWNED' } } });
+      if (url.pathname.endsWith('/sessions'))
+        return route.fulfill({
+          json: {
+            capability: 'abc.def',
+            sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            expiresAt: new Date(Date.now() + 3600000).toISOString(),
+          },
+        });
+      return route.fulfill({
+        json: {
+          groups: [],
+          labels: {},
+          renewable: false,
+          items: items.map(({ key }) => ({ key, state: 'named' })),
+        },
+      });
     });
     await page.goto(origin);
-    // The native cart is a real 200 document. Navigations are counted as they are requested, not as the route
-    // answers them.
-    let cartNavigations = 0;
-    page.on('request', (request) => {
-      if (request.isNavigationRequest() && new URL(request.url()).pathname === '/cart') cartNavigations++;
-    });
-    await page.route('**/cart', async (route) => route.fulfill(await nativeCartPage(route)));
     await page.evaluate(
       ({ country, marketId }) => {
         const buyer = document.createElement('insignia-buyer');
@@ -2930,7 +2860,6 @@ async function withContextRepair(
     await trigger.click();
     await run({
       page,
-      ui: page.frameLocator('iframe:not([hidden])'),
       trigger,
       items: () => items,
       updates: () => updates,
@@ -2939,7 +2868,6 @@ async function withContextRepair(
         published = true;
       },
       otherRequests: () => otherRequests,
-      cartNavigations: () => cartNavigations,
     });
   } finally {
     await browser?.close();
@@ -2947,204 +2875,44 @@ async function withContextRepair(
   }
 }
 
-test('cart repair in an unsupported country or Market explains it at once and removes by keyboard without signing', async () => {
-  await withContextRepair('unsupported', async (context) => {
-    const { page, ui, trigger, items, updates, configReads, otherRequests, cartNavigations } = context;
-    await ui.getByRole('heading', { name: 'Unavailable', exact: true }).waitFor(firstLoad);
-    await ui
-      .getByText(
-        "Customization isn't available for your country or currency. We didn't change your cart. Try another country or currency if this store offers one.",
-        {
-          exact: true,
-        },
-      )
-      .waitFor();
-    // The repair read carries the storefront Market, so the server decides support before anything opens.
-    assert.equal(configReads()[0]?.get('country'), 'CA');
-    assert.equal(configReads()[0]?.get('marketId'), '77');
-    const remove = ui.getByRole('button', { name: 'Review removing all customized items', exact: true });
-    assert.equal(await remove.getAttribute('class'), 'primary-button', 'removal is the primary action');
-    assert.equal(await ui.getByRole('button', { name: 'Close', exact: true }).count(), 1);
-    assert.equal(await ui.getByRole('button', { name: 'Retry', exact: true }).count(), 0);
-    assert.equal(await ui.locator('input,select,textarea,.app').count(), 0, 'no editable Designer');
-
-    // Close, from the keyboard, leaves the cart untouched and returns focus to the cart entry.
-    await ui.getByRole('button', { name: 'Close', exact: true }).focus();
-    await page.keyboard.press('Enter');
-    await page.locator('dialog[open]').waitFor({ state: 'detached' });
-    assert.equal(await trigger.evaluate((element) => element === document.activeElement), true);
-    assert.equal(updates(), 0);
-    assert.equal(cartNavigations(), 0, 'closing never opens the native cart');
-
-    // Reopened from the keyboard, removal is reviewed and confirmed with Enter.
-    await page.keyboard.press('Enter');
-    await remove.waitFor();
-    await remove.focus();
-    await page.keyboard.press('Enter');
-    const confirm = ui.getByRole('button', { name: 'Confirm cart update', exact: true });
-    await confirm.waitFor();
-    await confirm.focus();
-    // Keep the original document so navigation cannot satisfy the Designer close assertion.
-    await page.route('**/cart', (route) => route.fulfill({ status: 204 }));
-    const navigated = cartNavigation(page);
-    await page.keyboard.press('Enter');
-    await navigated;
-    await page.locator('dialog[open]').waitFor({ state: 'detached' });
-    assert.equal(updates(), 1);
-    assert.deepEqual(items(), []);
-    assert.equal(cartNavigations(), 1, 'the confirmed removal opens the native cart once');
-    assert.deepEqual(otherRequests(), [], 'no session, cart-state, proposal or acceptance request');
+for (const [context, reason, title] of [
+  ['unsupported', unsupported, 'You can’t customize this right now'],
+  ['no-live-setup', notCustomizable, 'You can’t customize this right now'],
+  ['supported', 'Remove it and add a new one.', 'You can’t edit this item'],
+] as const)
+  test(`a cart item that can’t be customized (${context}) gets one screen with one line and Close (#1301)`, async () => {
+    await withContextRepair(context, async ({ page, trigger, items, updates, configReads, otherRequests }) => {
+      const screen = page.locator('dialog[open]');
+      await screen.getByRole('heading', { name: title, exact: true }).waitFor(firstLoad);
+      assert.equal(await screen.getByRole('alert').innerText(), reason);
+      assert.deepEqual(await screen.getByRole('button').allInnerTexts(), ['Close']);
+      assert.equal(await screen.locator('iframe').count(), 0, 'no Designer behind it');
+      // The configuration read carries the storefront Market, so the server decides support before anything opens.
+      const [country, market] = context === 'unsupported' ? ['CA', '77'] : ['DE', '42'];
+      assert.equal(configReads()[0]?.get('country'), country);
+      assert.equal(configReads()[0]?.get('marketId'), market);
+      if (context !== 'supported') assert.deepEqual(otherRequests(), [], 'no session, cart or price request');
+      // Close, from the keyboard, returns to the cart entry.
+      await screen.getByRole('button', { name: 'Close', exact: true }).focus();
+      await page.keyboard.press('Enter');
+      await screen.waitFor({ state: 'detached' });
+      assert.equal(await trigger.evaluate((element) => element === document.activeElement), true);
+      assert.equal(updates(), 0);
+      assert.equal(items().length, 1, 'the cart is unchanged');
+    });
   });
-});
-
-test('cart repair of a product without a live setup says so and names what a removal takes out', async () => {
-  await withContextRepair('no-live-setup', async ({ page, ui, items }) => {
-    await ui.getByRole('heading', { name: 'Unavailable', exact: true }).waitFor(firstLoad);
-    await ui.getByText(/^This product can't be customized right now\./).waitFor();
-    await ui.getByRole('button', { name: 'Review removing all customized items', exact: true }).click();
-    await ui.getByRole('heading', { name: 'To be removed', exact: true }).waitFor();
-    assert.equal(await ui.getByRole('listitem').innerText(), 'Team shirt · 1 item');
-    const navigated = cartNavigation(page);
-    await ui.getByRole('button', { name: 'Confirm cart update', exact: true }).click();
-    await navigated;
-    await page.waitForURL((url) => url.pathname === '/cart');
-    assert.deepEqual(items(), []);
-  });
-});
 
 // While a merchant publishes a product again, the config read answers 404 for a moment.
-for (const again of ['Retry', 'closing and opening it again'])
-  test(`cart repair of a product without a live setup works once it is live, after ${again}`, async () => {
-    await withContextRepair('no-live-setup', async ({ page, ui, trigger, updates, configReads, publish }) => {
-      const notNow = ui.getByText(/^This product can't be customized right now\./);
-      const tryAgain = async () => {
-        const reads = configReads().length;
-        if (again === 'Retry') await ui.getByRole('button', { name: 'Retry', exact: true }).click();
-        else {
-          await ui.getByRole('button', { name: 'Close', exact: true }).click();
-          await page.locator('dialog[open]').waitFor({ state: 'detached' });
-          assert.equal(await trigger.evaluate((element) => element === document.activeElement), true);
-          await trigger.click();
-        }
-        for (let waited = 0; configReads().length === reads; waited += 50) {
-          assert.ok(waited < 10000, 'the product is read again');
-          await page.waitForTimeout(50);
-        }
-      };
-      await notNow.waitFor(firstLoad);
-      await tryAgain();
-      await notNow.waitFor();
-      publish();
-      await tryAgain();
-      await ui.getByRole('heading', { name: 'Customized in an earlier session', exact: true }).waitFor(firstLoad);
-      assert.equal(updates(), 0);
-    });
-  });
-
-test('cart repair of a product without a live setup says what checkout does in the currency of the cart', async () => {
-  await withContextRepair('no-live-setup', async ({ page, ui, items, trigger }) => {
-    const notNow = ui.getByText(/^This product can't be customized right now\./);
-    const remove = ui.getByRole('button', { name: 'Review removing all customized items', exact: true });
-    await notNow.waitFor(firstLoad);
-    for (const { country, currency, accepted } of [
-      { country: 'DE', currency: 'EUR', accepted: true },
-      { country: 'NL', currency: 'EUR', accepted: true },
-      { country: 'US', currency: 'USD', accepted: false },
-    ]) {
-      await ui.getByRole('button', { name: 'Close', exact: true }).click();
-      await page.locator('dialog[open]').waitFor({ state: 'detached' });
-      await page.route('**/cart.js', (route) => route.fulfill({ json: { items: items(), attributes: {}, currency } }));
-      await page.locator('insignia-buyer').evaluate((buyer, value) => buyer.setAttribute('country', value), country);
-      await trigger.click();
-      await notNow.waitFor();
-      assert.equal((await notNow.innerText()).includes('You can still check out'), accepted, country);
-      assert.equal((await remove.getAttribute('class')) === 'primary-button', !accepted, country);
-    }
-  });
-});
-
-// D1 (25 Nov 2026): an NL-signed line reviewed from Canada was removed, but the cart page kept showing it.
-test('confirmed removal in an unsupported country or Market opens the native cart exactly once', async () => {
-  await withContextRepair('unsupported', async ({ page, ui, items, updates, cartNavigations }) => {
-    await ui.getByRole('heading', { name: 'Unavailable', exact: true }).waitFor(firstLoad);
-    await ui.getByRole('button', { name: 'Review removing all customized items', exact: true }).click();
-    assert.equal(updates(), 0, 'reviewing removal does not change the cart');
-    assert.equal(cartNavigations(), 0);
-    const navigated = cartNavigation(page);
-    await ui.getByRole('button', { name: 'Confirm cart update', exact: true }).click();
-    await navigated;
-    await page.waitForURL((url) => url.pathname === '/cart');
-    assert.equal(updates(), 1);
-    assert.deepEqual(items(), []);
-    // Settle: a later, separate navigation from the same confirmation would be requested well within this.
-    await page.waitForTimeout(300);
-    assert.equal(cartNavigations(), 1);
-  });
-});
-
-test('a refused removal in an unsupported country or Market keeps the review open and never opens the native cart', async () => {
-  await withContextRepair('unsupported', async ({ page, ui, items, cartNavigations }) => {
-    await ui.getByRole('heading', { name: 'Unavailable', exact: true }).waitFor(firstLoad);
-    await page.route('**/cart/update.js', (route) =>
-      route.fulfill({ status: 422, json: { status: 422, description: 'Cannot update the cart' } }),
-    );
-    await ui.getByRole('button', { name: 'Review removing all customized items', exact: true }).click();
-    await ui.getByRole('button', { name: 'Confirm cart update', exact: true }).click();
-    await ui.locator('.cart-submit-error').waitFor();
-    assert.equal(await page.locator('dialog[open]').count(), 1, 'the dialog stays open');
-    assert.equal(await ui.getByRole('button', { name: 'Confirm cart update', exact: true }).isVisible(), true);
-    assert.equal(items().length, 1, 'the cart is unchanged');
-    assert.equal(cartNavigations(), 0);
-  });
-});
-
-test('a removal that lands after the cart entry moved on never opens the native cart', async () => {
-  await withContextRepair('unsupported', async ({ page, ui, items, cartNavigations }) => {
-    await ui.getByRole('heading', { name: 'Unavailable', exact: true }).waitFor(firstLoad);
-    let release!: () => void;
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let held!: () => void;
-    const holding = new Promise<void>((resolve) => {
-      held = resolve;
-    });
-    await page.route('**/cart/update.js', async (route) => {
-      held();
-      await released;
-      return route.fallback();
-    });
-    await ui.getByRole('button', { name: 'Review removing all customized items', exact: true }).click();
-    await ui.getByRole('button', { name: 'Confirm cart update', exact: true }).click();
-    await holding;
-    // The storefront context changes while the update is in flight: this Designer is now stale.
-    await page.locator('insignia-buyer').evaluate((buyer) => buyer.setAttribute('market-id', '78'));
-    // The navigation decision follows this event in the same task. Listen first: a missed event would never come again.
-    await page.evaluate(() => {
-      Object.assign(window, {
-        cartUpdated: new Promise<void>((resolve) =>
-          window.addEventListener('insignia-cart-updated', () => resolve(), { once: true }),
-        ),
-      });
-    });
-    release();
-    await page.evaluate(() => (window as unknown as { cartUpdated: Promise<void> }).cartUpdated);
-    await page.waitForTimeout(300);
-    assert.deepEqual(items(), [], 'the confirmed removal still landed');
-    assert.equal(cartNavigations(), 0);
-  });
-});
-
-test('cart repair in a supported country or Market keeps the owned-cart review and never shows the Market explanation', async () => {
-  await withContextRepair('supported', async ({ ui, updates, configReads, otherRequests }) => {
-    // Unchanged owned-cart repair: this tab's session does not own the NL-signed lines.
-    await ui.getByRole('heading', { name: 'Customized in an earlier session', exact: true }).waitFor(firstLoad);
-    assert.equal(configReads()[0]?.get('country'), 'DE');
-    assert.equal(configReads()[0]?.get('marketId'), '42');
-    assert.equal(await ui.getByText(/isn't available for your country or currency/).count(), 0);
-    // The owned-cart path runs as before; it never starts a proposal or acceptance.
-    assert.equal(otherRequests().filter((path) => /quote-proposals/.test(path)).length, 0);
-    assert.equal(updates(), 0);
+test('a product without a live setup opens again once it is live', async () => {
+  await withContextRepair('no-live-setup', async ({ page, trigger, configReads, publish }) => {
+    await page.getByText(notCustomizable, { exact: true }).waitFor(firstLoad);
+    publish();
+    const reads = configReads().length;
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.locator('dialog[open]').waitFor({ state: 'detached' });
+    await trigger.click();
+    await page.getByText('Remove it and add a new one.', { exact: true }).waitFor(firstLoad);
+    assert.ok(configReads().length > reads);
   });
 });
 
@@ -3161,7 +2929,7 @@ test('lost optional captured product preview keeps valid production choices and 
     let quoted: ProposalRequest | undefined,
       accepts = 0,
       writes = 0;
-    await page.route('**/apps/insignia/v1/cart-state', (route) =>
+    await page.route(/\/apps\/insignia\/v1\/cart-state(\?|$)/, (route) =>
       route.fulfill({ json: { groups: [], repairRequired: false } }),
     );
     await page.route('**/apps/insignia/v1/quote-proposals', (route) => {
@@ -3308,7 +3076,7 @@ test('a chosen size that sells out while the Designer is open leads back to Quan
     await ui.getByRole('button', { name: 'Review', exact: true }).last().click();
     // Retrying the same selection cannot help: the one action is to change it.
     await ui.locator('.panel-footer .primary-button').getByText('Edit quantities', { exact: true }).waitFor();
-    assert.equal(await ui.getByRole('button', { name: 'Retry', exact: true }).count(), 0);
+    assert.equal(await ui.getByRole('button', { name: 'Try again', exact: true }).count(), 0);
     await ui
       .getByRole('alert')
       .getByText('Something in your selection is sold out or no longer available. Change your selection to continue.', {
@@ -3512,7 +3280,7 @@ test("design totals name the garments of this product's designs so same-product 
   await withRetainedBuyer(
     async ({ host, mutations }) => {
       await reviewRetained(host);
-      const totals = host.getByRole('region', { name: 'Design totals', exact: true });
+      const totals = host.getByRole('region', { name: 'Totals per customization', exact: true });
       await totals.waitFor();
       await totals.locator('.review-group-detail').first().waitFor();
       const rows = await totals.locator('li').evaluateAll((items) =>
@@ -3538,9 +3306,9 @@ test('switching a dirty cart design offers the baseline cancel/discard decision 
       await host.getByRole('button', { name: 'Choose quantities', exact: true }).click();
       await host.locator('input[inputmode=numeric]:enabled').first().fill('4');
       await host.getByRole('button', { name: 'Review', exact: true }).last().click();
-      await host.getByRole('region', { name: 'Design totals', exact: true }).waitFor();
+      await host.getByRole('region', { name: 'Totals per customization', exact: true }).waitFor();
       await host
-        .getByRole('region', { name: 'Design totals', exact: true })
+        .getByRole('region', { name: 'Totals per customization', exact: true })
         .getByRole('button', { name: /^Other synthetic shirt\b/ })
         .click();
       await host.getByRole('dialog', { name: 'Discard changes?', exact: true }).waitFor();
@@ -3551,17 +3319,17 @@ test('switching a dirty cart design offers the baseline cancel/discard decision 
       await host.getByRole('button', { name: 'Edit quantities', exact: true }).click();
       assert.equal(await host.locator('input[inputmode=numeric]:enabled').first().inputValue(), '4');
       await host.getByRole('button', { name: 'Review', exact: true }).last().click();
-      await host.getByRole('region', { name: 'Design totals', exact: true }).waitFor();
+      await host.getByRole('region', { name: 'Totals per customization', exact: true }).waitFor();
       await host
-        .getByRole('region', { name: 'Design totals', exact: true })
+        .getByRole('region', { name: 'Totals per customization', exact: true })
         .getByRole('button', { name: /^Other synthetic shirt\b/ })
         .click();
       await host.getByRole('button', { name: 'Discard and edit', exact: true }).click();
       await host.getByRole('heading', { name: 'Other synthetic shirt', exact: true }).waitFor();
       await reviewRetained(host);
-      await host.getByRole('region', { name: 'Design totals', exact: true }).waitFor();
+      await host.getByRole('region', { name: 'Totals per customization', exact: true }).waitFor();
       await host
-        .getByRole('region', { name: 'Design totals', exact: true })
+        .getByRole('region', { name: 'Totals per customization', exact: true })
         .getByRole('button', { name: /^Synthetic shirt\b/ })
         .click();
       await host.getByRole('button', { name: 'Choose quantities', exact: true }).click();
@@ -3618,13 +3386,13 @@ for (const width of [390, 1280])
     await withRetainedBuyer(
       async ({ page, host, mutations, proposals }) => {
         await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
-        const designs = host.getByRole('region', { name: 'Designs in your cart', exact: true });
+        const designs = host.getByRole('region', { name: 'Customized items in your cart', exact: true });
         const rows = designs.getByRole('listitem');
         await rows.nth(1).waitFor();
         assert.deepEqual(
           (await rows.allInnerTexts()).map((text) => text.split(/\s*\n\s*/)),
           [
-            ['Synthetic shirt', 'Current design'],
+            ['Synthetic shirt', 'Current customization'],
             ['Other synthetic shirt', '2 items', 'Edit'],
           ],
         );
@@ -3668,7 +3436,7 @@ for (const width of [390, 1280])
           (await rows.allInnerTexts()).map((text) => text.split(/\s*\n\s*/)),
           [
             ['Synthetic shirt', '3 items', 'Edit'],
-            ['Other synthetic shirt', 'Current design'],
+            ['Other synthetic shirt', 'Current customization'],
           ],
         );
         assert.equal(mutations(), 0);
@@ -3681,7 +3449,9 @@ for (const width of [390, 1280])
 test('two designs of one product are told apart by their garments and follow the cart when reopened', async () => {
   await withRetainedBuyer(
     async ({ page, host, trigger, editCart }) => {
-      const rows = host.getByRole('region', { name: 'Designs in your cart', exact: true }).getByRole('listitem');
+      const rows = host
+        .getByRole('region', { name: 'Customized items in your cart', exact: true })
+        .getByRole('listitem');
       const other = rows.getByRole('button');
       assert.match(await other.innerText(), /^Synthetic shirt\s+Blue \/ L\s+2 items\s+Edit$/);
       await other.click();
@@ -3751,7 +3521,7 @@ test('a long list of designs starts at the open one without moving the page or t
       const last = list.getByRole('button', { name: /Blue \/ L/ });
       await last.click();
       await last.waitFor({ state: 'detached' });
-      const current = list.getByText('Current design', { exact: true });
+      const current = list.getByText('Current customization', { exact: true });
       const check = async () => {
         await current.waitFor();
         const [row, box] = [required(await current.boundingBox()), required(await list.boundingBox())];
@@ -3781,7 +3551,7 @@ test('switching an unchanged cart design skips discard confirmation and disconne
   await withRetainedBuyer(
     async ({ page, host, mutations }) => {
       await reviewRetained(host);
-      await host.getByRole('region', { name: 'Design totals', exact: true }).waitFor();
+      await host.getByRole('region', { name: 'Totals per customization', exact: true }).waitFor();
       await page.route('**/apps/insignia/v1/config*', (route) =>
         new URL(route.request().url()).searchParams.get('productId') === '333'
           ? new Promise<void>(() => {})
@@ -3791,7 +3561,7 @@ test('switching an unchanged cart design skips discard confirmation and disconne
         (request) => new URL(request.url()).searchParams.get('productId') === '333',
       );
       await host
-        .getByRole('region', { name: 'Design totals', exact: true })
+        .getByRole('region', { name: 'Totals per customization', exact: true })
         .getByRole('button', { name: /^Other synthetic shirt\b/ })
         .click();
       await requesting;

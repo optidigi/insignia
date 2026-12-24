@@ -270,7 +270,7 @@ test('quantity validation focuses a named summary and lets buyers reach the inva
     await page.goto(`${origin}/scripts/fixtures/preview-selectors.html`);
     await page.getByRole('button', { name: 'Quantities', exact: true }).click();
     await page.locator('.panel-footer .primary-button').press('Enter');
-    const summary = page.getByRole('region', { name: 'Check your design' });
+    const summary = page.getByRole('region', { name: 'Check your customization' });
     await summary.waitFor({ timeout: 3000 });
     await page.waitForFunction(() => document.activeElement?.classList.contains('validation-summary'));
     await summary.getByRole('link', { name: 'Enter a quantity.' }).press('Enter');

@@ -106,10 +106,19 @@ async function renderTheme(
         'insignia.cart_review.renew_label': 'Renew prices',
         'insignia.cart_review.expired_message': 'Customization prices expired.',
         'insignia.cart_review.context_message': 'Country or currency changed.',
-        'insignia.cart_review.unsupported_message': 'Not available for this country & currency; remove them.',
+        'insignia.cart_review.unsupported_message': 'Not available for this country & currency; switch back.',
         'insignia.cart_review.renew_failed_message': 'Prices could not be renewed.',
+        'insignia.cart_review.gone_message': 'One item can’t be ordered & must go.',
+        'insignia.cart_review.gone_message_many': '[count] items can’t be ordered & must go.',
+        'insignia.cart_review.remove_label': 'Remove it',
+        'insignia.cart_review.remove_label_many': 'Remove them',
+        'insignia.cart_review.remove_failed_message': 'Cart not updated.',
+        'insignia.cart_review.removed_message': '1 item left & can’t be ordered.',
+        'insignia.cart_review.removed_message_many': '[count] items left & can’t be ordered.',
+        'insignia.cart_review.removed_message_named': '[product] left & can’t be ordered.',
         'insignia.cart_review.line_label': 'Customized',
         'insignia.cart_review.line_review_label': 'Customized · needs review',
+        'insignia.cart_review.line_gone_label': 'Can’t be ordered anymore',
         'insignia.cart_review.line_edit_label': 'Edit customization',
       };
   engine.registerFilter('t', (key: unknown) => {
@@ -426,12 +435,9 @@ test('Shopify localization redirect keeps required purchase controls hidden and 
       await dialog.frameLocator('iframe[srcdoc]').locator('.app').waitFor();
     } else {
       await dialog
-        .getByText(
-          "Customization isn't available for your country or currency. We didn't change your cart. Try another country or currency if this store offers one.",
-          {
-            exact: true,
-          },
-        )
+        .getByText('Not available for your country or currency.', {
+          exact: true,
+        })
         .waitFor();
       assert.equal(
         await dialog.locator('iframe').count(),
@@ -609,14 +615,14 @@ async function openReviewDesigner(t: TestContext) {
   const page = await browserFixture(t, [selectedFrameAssets()]);
   let items = [reviewLine(222), reviewLine(111)];
   await page.route('**/cart.js', (route) => route.fulfill({ json: { items, attributes: {}, currency: 'USD' } }));
-  // Any review Designer will do; the one for an unsupported context needs no session.
+  // Any screen opened from the review entry will do; the one for an unsupported context needs no session.
   await page.route('**/apps/insignia/v1/**', (route) =>
     route.fulfill({ status: 422, json: { code: 'UNSUPPORTED_MARKET', message: 'Unsupported', requestId: 'r' } }),
   );
   await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
   const repair = page.locator('insignia-cart-repair');
   await repair.getByRole('button', { name: 'Review customized items', exact: true }).click();
-  const close = page.frameLocator('iframe:not([hidden])').getByRole('button', { name: 'Close', exact: true });
+  const close = page.locator('dialog[open]').getByRole('button', { name: 'Close', exact: true });
   await close.waitFor({ timeout: 30_000 });
   const setItems = async (next: typeof items) => {
     items = next;
@@ -759,7 +765,7 @@ test('the embed marks a cart with no designed line clean, so cart repair skips i
   ];
   await page.evaluate(() => fetch('/cart/add.js', { method: 'POST', body: '{}' }));
   await page.getByRole('button', { name: 'Review customized items', exact: true }).waitFor();
-  assert.equal(reads, 1);
+  assert.equal(reads, 2, 'the second read asks what can be done about its items');
 
   // Started late (the bootstrap defers it where Insignia is not needed at once): a cart change the theme made before
   // the element connected is still read.
@@ -1477,7 +1483,7 @@ test('cart repair names a currency or Market change and repairs in the current s
   await repair.getByText('Country or currency changed.').waitFor();
 });
 
-test('cart repair says plainly when the current country or Market is not supported and offers removal', async (t) => {
+test('cart repair says plainly when the current country or Market is not supported, without advice to remove', async (t) => {
   const html = await renderTheme(t, null);
   const page = await browserFixture(t);
   // An NL-signed line, viewed in a storefront Market the shop's Insignia does not serve (Canada-like).
@@ -1508,9 +1514,9 @@ test('cart repair says plainly when the current country or Market is not support
   });
   await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
   const repair = page.locator('insignia-cart-repair');
-  await repair.getByText('Not available for this country & currency; remove them.').waitFor();
+  await repair.getByText('Not available for this country & currency; switch back.').waitFor();
   assert.equal(await repair.getByText('Country or currency changed.').count(), 0);
-  assert.equal(await repair.getByRole('button', { name: 'Review customized items', exact: true }).count(), 1);
+  assert.equal(await repair.getByRole('button').count(), 0);
   // The storefront's own country and Market decide support; nothing private is read or started.
   assert.equal(configReads[0]?.get('productId'), '111');
   assert.equal(configReads[0]?.get('country'), 'US');
@@ -1575,11 +1581,11 @@ test('cart repair shows the context wording at once, asks support once per conte
   await refresh();
   assert.equal(configReads, 2, 'a pending read is shared');
   release?.();
-  await repair.getByText('Not available for this country & currency; remove them.').waitFor();
+  await repair.getByText('Not available for this country & currency; switch back.').waitFor();
   assert.equal(await repair.getByText('Country or currency changed.').count(), 0);
   for (let index = 0; index < 3; index++) {
     await refresh();
-    assert.equal(await repair.getByText('Not available for this country & currency; remove them.').count(), 1);
+    assert.equal(await repair.getByText('Not available for this country & currency; switch back.').count(), 1);
   }
   assert.equal(configReads, 2, 'the answer holds for the page lifetime');
 });
@@ -1692,7 +1698,7 @@ test('an expired offer renews in one click at the edited cart quantity and other
       },
       variants: [{ variantId: '101', quantity: 1 }],
     };
-    await page.route('**/apps/insignia/v1/cart-state', (route) =>
+    await page.route(/\/apps\/insignia\/v1\/cart-state(\?|$)/, (route) =>
       outcome === 'other-session'
         ? route.fulfill({
             status: 409,
@@ -1745,8 +1751,9 @@ test('an expired offer renews in one click at the edited cart quantity and other
     await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
     const repair = page.locator('insignia-cart-repair');
     const renew = repair.getByRole('button', { name: 'Renew prices', exact: true });
-    // A returning buyer without a stored session cannot renew; the generic Designer repair remains.
-    await repair.getByText('Country or currency changed.').waitFor();
+    // Without a stored session nobody can renew it: it can't be ordered anymore, which only the cart page says (#1301).
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('.insignia-cart-review').count(), 0);
     assert.equal(await renew.isVisible(), false);
 
     await page.evaluate(() =>
@@ -1759,7 +1766,7 @@ test('an expired offer renews in one click at the edited cart quantity and other
         }),
       ),
     );
-    const checked = page.waitForRequest('**/apps/insignia/v1/cart-state');
+    const checked = page.waitForRequest(/\/apps\/insignia\/v1\/cart-state(\?|$)/);
     await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
     if (outcome === 'not-renewable' || outcome === 'other-session') {
       // A session that cannot renew these lines is not offered Renew: only the Designer review remains.
@@ -1814,21 +1821,28 @@ test('without a renewal, the notice on the last day and after it says what is tr
   const html = await renderTheme(t, null);
   const page = await browserFixture(t);
   const line = (original_price: number, carrier: Parameters<typeof v3Line>[0]) => ({
+    key: '222:a',
     product_id: 111,
+    variant_id: 222,
     quantity: 1,
     original_price,
     properties: { _insignia_line_v3: v3Line({ signsBase: true, ...carrier }) },
   });
   let items = [line(995, { country: 'CA', validThroughDay: utcDay() })];
-  await page.route('**/cart.js', (route) => route.fulfill({ json: { currency: 'USD', items } }));
+  await page.route('**/cart.js', (route) => route.fulfill({ json: { currency: 'USD', items, attributes: {} } }));
   await page.route('**/apps/insignia/v1/config?*', (route) => route.fulfill({ json: {} }));
   await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
   const repair = page.locator('insignia-cart-repair');
   await repair.getByText('Country or currency changed.').waitFor();
-  // A free decoration keeps its price after its days are over, but checkout refuses it.
+  // Its days can be over here and not yet in the shop's time zone.
+  items = [line(995, { validThroughDay: utcDay() - 1 })];
+  await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
+  await repair.getByText('Customized items changed & need review.').waitFor();
+  // A free decoration keeps its price after its days are over everywhere, but checkout refuses it: only the cart page
+  // says so (#1301).
   items = [line(1745, { validThroughDay: utcDay() - 2 })];
   await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
-  await repair.getByText('Prices could not be renewed.').waitFor();
+  await repair.locator('.insignia-cart-review').waitFor({ state: 'detached' });
 });
 
 async function expectEventually(check: () => boolean) {
@@ -1837,7 +1851,7 @@ async function expectEventually(check: () => boolean) {
 }
 
 for (const [locale, expected] of [
-  ['en.default', "Customization isn't available for your country or currency."],
+  ['en.default', 'Customization isn’t available for your country or currency.'],
   ['fr', 'La personnalisation n’est pas disponible pour votre pays ou votre devise.'],
 ] as const) {
   test(`cart repair shows ${locale} translations once escaped, with literal apostrophes (D2)`, async (t) => {
@@ -1882,8 +1896,7 @@ const companyCustomer = {
   current_company: { name: 'Acme Workwear' },
   current_location: { id: 77 },
 };
-const companyRefusal =
-  "This product can't be customized for your company. We didn't change your cart. Contact the store to order it.";
+const companyRefusal = 'Not available for your company. Contact the store to order.';
 
 test('the theme only gives the company location a customer buys for, never who or which company (B2B)', async (t) => {
   const guest = await renderTheme(t, 'required', true);
@@ -1942,7 +1955,7 @@ test('Customise tells a company why its volume prices are not available, before 
   }
 });
 
-test('the cart asks a company to review items priced for another buyer, and can remove them (B2B)', async (t) => {
+test('the cart asks a company to review items priced for another buyer, and says why it can’t customize them (B2B)', async (t) => {
   const html = await renderTheme(t, null, false, { customer: companyCustomer });
   const page = await browserFixture(t, [selectedFrameAssets()]);
   const customized = (companyLocationId?: string) => ({
@@ -1976,14 +1989,9 @@ test('the cart asks a company to review items priced for another buyer, and can 
   items = [plain, customized()];
   await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
   await repair.getByRole('button', { name: 'Review customized items', exact: true }).click();
-  const ui = page.frameLocator('dialog[open] iframe');
-  await ui.getByText(companyRefusal, { exact: true }).waitFor();
-  await ui.getByRole('button', { name: 'Review removing all customized items', exact: true }).click();
-  await Promise.all([
-    page.waitForURL('**/cart'),
-    ui.getByRole('button', { name: 'Confirm cart update', exact: true }).click(),
-  ]);
-  assert.deepEqual(items, [plain], 'the ordinary line stays');
+  await page.locator('dialog[open]').getByText(companyRefusal, { exact: true }).waitFor();
+  assert.deepEqual(await page.locator('dialog[open]').getByRole('button').allInnerTexts(), ['Close']);
+  assert.equal(items.length, 2, 'the theme’s own cart controls remove an item');
 });
 
 test('the manual Customise block falls back to its translated label, escaped once (D2)', async (t) => {
