@@ -2440,6 +2440,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_chrome_unavailable': object;
   'settings:translations.fields.customer_chrome_viewCart': object;
   'settings:translations.fields.customer_close_help': object;
+  'settings:translations.fields.customer_close_helpFromCart': object;
   'settings:translations.fields.customer_close_keepEditing': object;
   'settings:translations.fields.customer_close_leave': object;
   'settings:translations.fields.customer_close_title': object;
@@ -2847,6 +2848,7 @@ export interface CustomerMessageTable {
   'customer:chrome.unavailable': object;
   'customer:chrome.viewCart': object;
   'customer:close.help': object;
+  'customer:close.helpFromCart': object;
   'customer:close.keepEditing': object;
   'customer:close.leave': object;
   'customer:close.title': object;

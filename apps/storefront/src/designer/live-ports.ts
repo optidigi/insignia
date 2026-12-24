@@ -160,11 +160,11 @@ export function createLiveDesignerPorts(input: {
   const draftSaves = new Map<string, { group: DesiredGroup; original?: DesiredGroup }>();
   /** The design last sent to Review. */
   let reviewedId: string | undefined;
-  const autosave = createDraftAutosave((id, group: DesiredGroup, signal) => {
+  const autosave = createDraftAutosave((id, group: DesiredGroup, signal, closing) => {
     const original = designs.get(id);
     draftSaves.set(id, { group, original });
     // The same custody save as Review: same draft ID, CAS version and reopen pointers. Unchanged content writes nothing.
-    return custody.save(id, group, original, signal, { onlyChanges: true });
+    return custody.save(id, group, original, signal, { onlyChanges: true, closing });
   });
   function draftChanged(design: Design) {
     autosave.queue(design.id, () =>
@@ -887,6 +887,8 @@ export function createLiveDesignerPorts(input: {
     input.onApplied?.(reviewed.accepted?.desired ?? []);
     window.dispatchEvent(new CustomEvent('insignia-cart-updated'));
   }
+  /** The Designer closes: the buyer may leave the page before the next autosave. */
+  const saveDraftNow = () => autosave.flush();
   async function discardDrafts() {
     autosave.cancel();
     for (const [id, saved] of draftSaves) {
@@ -899,6 +901,7 @@ export function createLiveDesignerPorts(input: {
     ports,
     observe,
     readCart: cart.read,
+    saveDraftNow,
     restoreArtwork,
     async restoreSaved(group: DesiredGroup, signal?: AbortSignal) {
       const restored = await custody.restore(group, signal, (id) => {

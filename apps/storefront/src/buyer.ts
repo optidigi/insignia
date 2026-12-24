@@ -146,6 +146,7 @@ export function createBuyerApi({
     signal?: AbortSignal,
     method: 'POST' | 'PUT' = 'POST',
   ): Promise<T> {
+    const encoded = body === undefined ? undefined : JSON.stringify(body);
     const response = await fetchImpl(url, {
       method: body === undefined ? 'GET' : method,
       // Shopify's storefront access gate needs its same-origin cookie.
@@ -155,7 +156,11 @@ export function createBuyerApi({
       redirect: 'error',
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000),
       headers: { Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(encoded === undefined ? {} : { body: encoded }),
+      // Only a design is saved with PUT: its save survives leaving the page. Browsers refuse larger keepalive bodies.
+      ...(method === 'PUT' && encoded && new TextEncoder().encode(encoded).byteLength <= 48 * 1024
+        ? { keepalive: true }
+        : {}),
     });
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));

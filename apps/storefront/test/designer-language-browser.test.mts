@@ -90,16 +90,16 @@ for (const engine of [chromium, firefox])
     await frame.locator('#customer-language').selectOption('it');
     await expectTitle('it', 'Personalizza il modello Shirt');
     const italian = await closeDialog();
-    // The help names the same thing as its title, not the artwork ("Grafica") step.
-    assert.match(italian.title, /personalizzazione/);
+    // The help names the whole customization, not the artwork ("Grafica") step.
+    assert.equal(italian.title, 'Chiudere senza aggiungere al carrello?');
     assert.match(italian.help, /personalizzazione/);
     assert.doesNotMatch(italian.help, /design/);
 
     await frame.locator('#customer-language').selectOption('es');
     await expectTitle('es', 'Personalizar Shirt');
     const spanish = await closeDialog();
-    assert.equal(spanish.title, '¿Cerrar la personalización?');
-    // "diseño" is the artwork in Spanish; the help names the whole customization like its title.
+    assert.equal(spanish.title, '¿Cerrar sin añadir al carrito?');
+    // "diseño" is the artwork in Spanish; the help names the whole customization.
     assert.match(spanish.help, /personalización/);
     assert.doesNotMatch(spanish.help, /diseño/);
 
@@ -109,7 +109,7 @@ for (const engine of [chromium, firefox])
     await expectTitle('it', 'Personalizza il modello Shirt');
 
     await frame.locator('.header-actions > button.icon-button').click();
-    await frame.getByRole('button', { name: 'Chiudi personalizzazione', exact: true }).click();
+    await frame.getByRole('button', { name: 'Chiudi', exact: true }).click();
     await page.locator('body > dialog').waitFor({ state: 'hidden' });
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'open');
     await page.locator('#open').click();

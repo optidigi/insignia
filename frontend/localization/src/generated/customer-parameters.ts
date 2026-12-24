@@ -103,6 +103,7 @@ export const customerParameterContracts = {
   'customer:chrome.unavailable': {},
   'customer:chrome.viewCart': {},
   'customer:close.help': {},
+  'customer:close.helpFromCart': {},
   'customer:close.keepEditing': {},
   'customer:close.leave': {},
   'customer:close.title': {},

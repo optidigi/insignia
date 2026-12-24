@@ -205,20 +205,22 @@ export function createSelectedDesignCustody(input: {
      * Saves of one draft run one after another, in call order, so a debounced autosave and a Review's save never
      * race each other's CAS version (#366). With `onlyChanges` (autosave), a design the server already holds writes
      * nothing at all: its hints and reopen pointer stay as they are, even if another tab has dropped the pointer.
+     * With `closing` the hints are written before the answer too: the page may be gone by then. A hint to a draft the
+     * server never got leads nowhere and is dropped.
      */
     save(
       id: string,
       group: BuyerDraftGroup,
       original: BuyerDesiredGroup | undefined,
       signal?: AbortSignal,
-      options: { onlyChanges?: boolean } = {},
+      options: { onlyChanges?: boolean; closing?: boolean } = {},
     ) {
       const run = (saving.get(id) ?? Promise.resolve()).then(() => {
         // Cancelled while it waited: it was never sent, so the acknowledged version stays known (#366).
         signal?.throwIfAborted();
         const saved = known.get(id);
         if (options.onlyChanges && saved && desiredGroupKey(saved.value) === desiredGroupKey(group)) return;
-        return write(id, group, original, signal);
+        return write(id, group, original, signal, options.closing);
       });
       const settled = run.then(
         () => {},
@@ -236,6 +238,7 @@ export function createSelectedDesignCustody(input: {
     group: BuyerDraftGroup,
     original: BuyerDesiredGroup | undefined,
     signal?: AbortSignal,
+    closing = false,
   ) {
     // Unknown UUIDs can only create with CAS0; they never overwrite a row.
     // Conflict/lost-response recovery performs the scoped ownership read.
@@ -243,6 +246,7 @@ export function createSelectedDesignCustody(input: {
     const previousValue = saved?.value;
     const wanted = desiredGroupKey(group);
     let expectedVersion = saved?.version ?? 0;
+    if (closing) await remember();
     if (!saved || desiredGroupKey(saved.value) !== wanted)
       for (let replaced = false; ; replaced = true) {
         try {
@@ -278,23 +282,27 @@ export function createSelectedDesignCustody(input: {
           expectedVersion = observed.version;
         }
       }
-    const pointer = await key(group);
-    const originalPointer = original ? await key(original) : undefined;
-    const base = original ? await quantities(original) : '';
-    const previous = previousValue ? await key(previousValue) : undefined;
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    // Earlier contents of this draft no longer lead to it: only the current contents and the cart line do (#366).
-    for (const stale of new Set([...(hints.get(id) ?? []), ...(previous ? [previous] : [])]))
-      if (stale !== pointer && stale !== originalPointer && input.storage.getItem(stale) === id)
-        input.storage.setItem(stale, '');
-    hints.set(id, new Set([pointer, ...(originalPointer ? [originalPointer] : [])]));
-    input.storage.setItem(pointer, id);
-    if (originalPointer) input.storage.setItem(originalPointer, id);
-    input.storage.setItem(baseKey(id), base);
-    keepNames(id, group);
-    // A design not yet in the cart becomes the product's latest unfinished one, for this session only.
-    const session = input.session?.();
-    if (!original && shared && session)
-      attempt(() => shared.setItem(latestKey(group.productId), JSON.stringify({ session, id })));
+    await remember();
+
+    async function remember() {
+      const pointer = await key(group);
+      const originalPointer = original ? await key(original) : undefined;
+      const base = original ? await quantities(original) : '';
+      const previous = previousValue ? await key(previousValue) : undefined;
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      // Earlier contents of this draft no longer lead to it: only the current contents and the cart line do (#366).
+      for (const stale of new Set([...(hints.get(id) ?? []), ...(previous ? [previous] : [])]))
+        if (stale !== pointer && stale !== originalPointer && input.storage.getItem(stale) === id)
+          input.storage.setItem(stale, '');
+      hints.set(id, new Set([pointer, ...(originalPointer ? [originalPointer] : [])]));
+      input.storage.setItem(pointer, id);
+      if (originalPointer) input.storage.setItem(originalPointer, id);
+      input.storage.setItem(baseKey(id), base);
+      keepNames(id, group);
+      // A design not yet in the cart becomes the product's latest unfinished one, for this session only.
+      const session = input.session?.();
+      if (!original && shared && session)
+        attempt(() => shared.setItem(latestKey(group.productId), JSON.stringify({ session, id })));
+    }
   }
 }

@@ -507,28 +507,32 @@ test('closing and reopening on the same page load restores the design without as
   });
 });
 
-test('a change made just before closing is still saved, and offered after a reload', async () => {
-  await withStorefront(async ({ openPage, drafts }) => {
+test('work done just before Close survives leaving the page at once', async () => {
+  await withStorefront(async ({ openPage }) => {
     const page = await openPage();
-    const ui = await openDesigner(page);
-    await buildToReview(ui);
-    await expectEventually(() => drafts.size === 1, 'Review saves the draft');
-    const savedQuantity = () =>
-      (required([...drafts.values()][0]).value as SavedGroup).variants.map((variant) => variant.quantity);
-    await ui.getByRole('button', { name: 'Previous step', exact: true }).last().click();
-    await ui.locator('input[inputmode=numeric]:enabled').first().fill('5');
-    await ui.getByRole('button', { name: 'Close customizer', exact: true }).click();
-    await ui.getByRole('button', { name: 'Close', exact: true }).click();
-    await page.locator('iframe:not([hidden])').waitFor({ state: 'detached' });
-    assert.deepEqual(savedQuantity(), [3], 'closed before the change was saved');
-    await expectEventually(() => savedQuantity()[0] === 5, 'the change is saved after Close');
-    await page.reload();
-    const resumed = await openDesigner(page);
-    await prompt(resumed).waitFor();
-    await resumed.getByRole('button', { name: 'Continue', exact: true }).click();
-    await prompt(resumed).waitFor({ state: 'detached' });
-    await resumed.getByRole('button', { name: 'Choose quantities', exact: true }).click();
-    assert.equal(await resumed.locator('input[inputmode=numeric]:enabled').first().inputValue(), '5');
+    let ui = await openDesigner(page);
+    const closeAndReload = async () => {
+      await ui.getByRole('button', { name: 'Close customizer', exact: true }).click();
+      await ui.getByRole('button', { name: 'Close', exact: true }).click();
+      await page.locator('iframe:not([hidden])').waitFor({ state: 'detached' });
+      await page.reload();
+      ui = await openDesigner(page);
+      await prompt(ui).waitFor();
+      await ui.getByRole('button', { name: 'Continue', exact: true }).click();
+      await prompt(ui).waitFor({ state: 'detached' });
+    };
+    const quantity = () => ui.locator('input[inputmode=numeric]:enabled').first();
+    // A design never saved before.
+    await ui.getByRole('button', { name: 'Add artwork', exact: true }).first().click();
+    await ui.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
+    await closeAndReload();
+    assert.equal(await ui.locator('article.print-card').count(), 1);
+    // A change long before the next autosave is due.
+    await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+    await quantity().fill('5');
+    await closeAndReload();
+    await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+    assert.equal(await quantity().inputValue(), '5');
   });
 });
 

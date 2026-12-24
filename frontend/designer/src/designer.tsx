@@ -2423,7 +2423,7 @@ function DesignerSession({
             </div>
             {modalKind === 'confirm-close' && (
               <DialogDecision
-                help={t('customer:close.help')}
+                help={t(editing ? 'customer:close.helpFromCart' : 'customer:close.help')}
                 leave={t('customer:close.leave')}
                 onLeave={returnToProduct}
                 keep={t('customer:close.keepEditing')}

@@ -13,6 +13,7 @@ export const customerWordingLabels = {
   'customer:close.title': 'settings:translations.fields.customer_close_title',
   'customer:close.titleFromCart': 'settings:translations.fields.customer_close_titleFromCart',
   'customer:close.help': 'settings:translations.fields.customer_close_help',
+  'customer:close.helpFromCart': 'settings:translations.fields.customer_close_helpFromCart',
   'customer:close.keepEditing': 'settings:translations.fields.customer_close_keepEditing',
   'customer:close.leave': 'settings:translations.fields.customer_close_leave',
   'customer:resume.title': 'settings:translations.fields.customer_resume_title',

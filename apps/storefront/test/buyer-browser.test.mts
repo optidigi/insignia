@@ -1340,6 +1340,19 @@ test('a cart line edited and then changed back to the cart reopens from the cart
     assert.equal(await host.locator('input[inputmode=numeric]:enabled').first().inputValue(), '3');
   });
 });
+test('a cart line changed just before Close keeps the change after an immediate reload', async () => {
+  await withRetainedBuyer(async ({ page, host, trigger }) => {
+    await host.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+    await host.locator('input[inputmode=numeric]:enabled').first().fill('4');
+    await host.getByRole('button', { name: 'Close customizer', exact: true }).click();
+    await host.getByText('Your changes are kept until you close this tab.', { exact: true }).waitFor();
+    await host.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.locator('dialog:modal').waitFor({ state: 'detached' });
+    await reopenOwned(page, trigger, host);
+    await host.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+    assert.equal(await host.locator('input[inputmode=numeric]:enabled').first().inputValue(), '4');
+  });
+});
 test('reopening on the same cart page follows a native Ajax quantity change (#397)', async () => {
   await withRetainedBuyer(
     async ({ page, host, trigger, editCart, proposals, accepts, mutations }) => {

@@ -299,6 +299,7 @@
       "customer_close_title": "Close customization confirmation heading",
       "customer_close_titleFromCart": "Close customization confirmation heading, item from the cart",
       "customer_close_help": "Close customization explanation",
+      "customer_close_helpFromCart": "Close customization explanation, item from the cart",
       "customer_close_keepEditing": "Keep customizing button",
       "customer_close_leave": "Close customization button",
       "customer_resume_title": "Continue design heading",

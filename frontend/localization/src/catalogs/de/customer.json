@@ -329,6 +329,7 @@
     "title": "Schließen, ohne in den Warenkorb zu legen?",
     "titleFromCart": "Schließen, ohne den Warenkorb zu aktualisieren?",
     "help": "Ihre Personalisierung bleibt bis zu 7 Tage in diesem Browser gespeichert.",
+    "helpFromCart": "Ihre Änderungen bleiben gespeichert, bis Sie diesen Tab schließen.",
     "keepEditing": "Weiter personalisieren",
     "leave": "Schließen"
   },

@@ -329,6 +329,7 @@
     "title": "Sluiten zonder toe te voegen aan winkelwagen?",
     "titleFromCart": "Sluiten zonder winkelwagen bij te werken?",
     "help": "Je personalisatie blijft maximaal 7 dagen bewaard in deze browser.",
+    "helpFromCart": "Je wijzigingen blijven bewaard tot je dit tabblad sluit.",
     "keepEditing": "Verder personaliseren",
     "leave": "Sluiten"
   },

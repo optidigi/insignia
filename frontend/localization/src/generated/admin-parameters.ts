@@ -2479,6 +2479,7 @@ export const adminParameterContracts = {
   'settings:translations.fields.customer_chrome_unavailable': {},
   'settings:translations.fields.customer_chrome_viewCart': {},
   'settings:translations.fields.customer_close_help': {},
+  'settings:translations.fields.customer_close_helpFromCart': {},
   'settings:translations.fields.customer_close_keepEditing': {},
   'settings:translations.fields.customer_close_leave': {},
   'settings:translations.fields.customer_close_title': {},

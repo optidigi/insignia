@@ -329,6 +329,7 @@
     "title": "Close without adding to cart?",
     "titleFromCart": "Close without updating your cart?",
     "help": "Your customization stays in this browser for up to 7 days.",
+    "helpFromCart": "Your changes are kept until you close this tab.",
     "keepEditing": "Keep customizing",
     "leave": "Close"
   },

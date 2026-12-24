@@ -32,9 +32,12 @@ function rateLimit(error: unknown): 'stop' | { pauseMs: number } | undefined {
  * - a save is refused by the per-minute limit: pause, then the newest draft is saved;
  * - a save fails otherwise: it waits once more, unless something newer replaced it;
  * - a save is refused for good: stopped, nothing is saved any more;
+ * - `flush`: the buyer closes the Designer and may leave the page, so a waiting draft is saved now, except in a pause;
  * - `cancel`: nothing waits, and running saves are aborted and not retried.
  */
-export function createDraftAutosave<Draft>(save: (id: string, draft: Draft, signal: AbortSignal) => Promise<unknown>) {
+export function createDraftAutosave<Draft>(
+  save: (id: string, draft: Draft, signal: AbortSignal, closing: boolean) => Promise<unknown>,
+) {
   /** The draft is built when it is sent. One that cannot be built is dropped. */
   type Pending = { id: string; draft: () => Draft; retried: boolean };
   let waiting: (Pending & { timer: ReturnType<typeof setTimeout> }) | undefined;
@@ -59,7 +62,7 @@ export function createDraftAutosave<Draft>(save: (id: string, draft: Draft, sign
     const ms = Math.max(DELAY_MS, lastStart + SPACING_MS - now, notBefore - now);
     waiting = { ...pending, timer: setTimeout(() => void start(), ms) };
   }
-  async function start() {
+  async function start(closing = false) {
     const pending = waiting;
     waiting = undefined;
     if (!pending || stopped) return;
@@ -74,7 +77,7 @@ export function createDraftAutosave<Draft>(save: (id: string, draft: Draft, sign
     running.add(controller);
     lastStart = Date.now();
     try {
-      await save(pending.id, draft, controller.signal);
+      await save(pending.id, draft, controller.signal, closing);
     } catch (error) {
       const refusal = rateLimit(error);
       const newest = number === started && !controller.signal.aborted;
@@ -95,6 +98,11 @@ export function createDraftAutosave<Draft>(save: (id: string, draft: Draft, sign
   }
   return {
     queue: (id: string, draft: () => Draft) => wait({ id, draft, retried: false }),
+    flush() {
+      if (!waiting || Date.now() < notBefore) return;
+      clearTimeout(waiting.timer);
+      void start(true);
+    },
     /** Drop the waiting draft and fence any save in flight: its late answer no longer sets a reopen pointer. */
     cancel() {
       if (waiting) clearTimeout(waiting.timer);
