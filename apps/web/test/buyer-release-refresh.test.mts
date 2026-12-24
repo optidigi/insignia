@@ -188,7 +188,13 @@ test('Partner subscription reads are reused per shop for 60 s, single-flight, an
       reads++;
       await new Promise((resolve) => setImmediate(resolve));
       if (fail) throw new Error('Synthetic Partner outage');
-      return { shopId: target.shopId, active: false, observedAt: new Date(now).toISOString() };
+      return {
+        shopId: target.shopId,
+        active: false,
+        trialEndsAt: null,
+        currentBillingCycle: null,
+        observedAt: new Date(now).toISOString(),
+      };
     },
     65_000,
     () => now,

@@ -336,15 +336,58 @@ test('"not paid" stops both shopper checks at once, and a later failure does not
   assert.deepEqual(await both(), NO_ANSWER);
 });
 
-test('the paid period in the last answer still counts', async () => {
+test('after the paid period or trial in the last answer there is no access, but the retryable failure', async () => {
   const { state, both } = shopperChecks();
   state.paidUntil = START + 2 * HOUR;
   assert.deepEqual(await both(), ALLOWED);
   state.answer = noAnswer();
   state.now = state.paidUntil - 1;
   assert.deepEqual(await both(), ALLOWED);
+  // Also while waiting for the next try.
   state.now = state.paidUntil;
-  assert.deepEqual(await both(), DENIED);
+  assert.deepEqual(await both(), NO_ANSWER);
+  // The plan has renewed and Shopify answers 2 seconds later: allowed at once.
+  state.paidUntil += 700 * HOUR;
+  state.answer = 'paid';
+  state.now += 2_000;
+  assert.deepEqual(await both(), ALLOWED);
+});
+
+test('a failure just after the renewal is not held against a paying shop', async () => {
+  const { state, both } = shopperChecks();
+  state.paidUntil = START + 2 * HOUR;
+  assert.deepEqual(await both(), ALLOWED);
+  state.now = state.paidUntil + 1;
+  state.answer = noAnswer();
+  assert.deepEqual(await both(), NO_ANSWER);
+  state.paidUntil += 700 * HOUR;
+  state.answer = 'paid';
+  state.now += 2_000;
+  assert.deepEqual(await both(), ALLOWED);
+});
+
+test('a trial in the last answer ends the same way', async () => {
+  let now = START,
+    down = false;
+  const trial = {
+    ...snapshot(TARGET, START, true, 0),
+    trialEndsAt: new Date(START + HOUR).toISOString(),
+    currentBillingCycle: null,
+  };
+  const read = createSubscriptionCache(
+    async () => {
+      if (down) throw noAnswer();
+      return trial;
+    },
+    65_000,
+    () => now,
+  );
+  await read(TARGET);
+  down = true;
+  now = START + HOUR - 1;
+  assert.equal(await read(TARGET), trial);
+  now += 1;
+  await assert.rejects(read(TARGET), PartnerSubscriptionError);
 });
 
 test('the last answer gives nothing after an uninstall, nor after a reinstall', async () => {

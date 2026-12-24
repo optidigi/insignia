@@ -1,4 +1,4 @@
-import { PartnerSubscriptionError } from '@insignia/shopify';
+import { type ActiveSubscriptionSnapshot, PartnerSubscriptionError } from '@insignia/shopify';
 
 /** Owner decision 10 Nov 2026: a shop's Partner subscription read is reused for 60 s. */
 export const SUBSCRIPTION_CACHE_MS = 60_000;
@@ -31,13 +31,16 @@ export type SubscriptionTarget = {
  * (and never past the policy's maxAgeMs minus 5 s) after its own observation. A cancelled merchant can
  * therefore receive new quotes for at most 60 s after cancellation.
  *
- * When a later read fails, the last answer is given back while it is active and younger than 24 hours,
- * and Shopify is asked again after 60 s (#1305). The snapshot keeps its original observation time, so
- * projection applies the paid period and the age bound to the true age. Every answer replaces the one
+ * When a later read fails, the last answer is given back while it is active, its paid period or trial
+ * runs and it is younger than 24 hours, and Shopify is asked again after 60 s (#1305). Once the period
+ * has ended the failure is thrown instead: the shop may have renewed, so the shopper gets the retryable
+ * error and not a refusal. The snapshot keeps its original observation time for projection. Every answer replaces the one
  * before it, so "not paid" also ends what a later failure can fall back on; "shop not found" is such an
  * answer too. Without a usable answer the failure is thrown and never cached.
  */
-export function createSubscriptionCache<T extends { observedAt: string; active: boolean }>(
+export function createSubscriptionCache<
+  T extends Pick<ActiveSubscriptionSnapshot, 'observedAt' | 'active' | 'trialEndsAt' | 'currentBillingCycle'>,
+>(
   read: (target: SubscriptionTarget) => Promise<T>,
   policyMaxAgeMs: number,
   clock: () => number = Date.now,
@@ -63,7 +66,7 @@ export function createSubscriptionCache<T extends { observedAt: string; active: 
       return answer;
     } catch (error) {
       const refused = error instanceof PartnerSubscriptionError && error.kind === 'shop_not_found';
-      if (refused || !last?.active || !withinLastGood(last)) {
+      if (refused || !last || !lastGood(last)) {
         entries.delete(key);
         throw error;
       }
@@ -72,15 +75,22 @@ export function createSubscriptionCache<T extends { observedAt: string; active: 
       return answer;
     }
   }
-  function withinLastGood(value: T): boolean {
-    const age = clock() - Date.parse(value.observedAt);
-    return age >= 0 && age < LAST_GOOD_ANSWER_MS;
+  function lastGood(value: T): boolean {
+    const now = clock();
+    const age = now - Date.parse(value.observedAt);
+    const paidUntil = Date.parse(value.currentBillingCycle?.endTime ?? value.trialEndsAt ?? '');
+    return value.active && now < paidUntil && age >= 0 && age < LAST_GOOD_ANSWER_MS;
   }
 
   return async (target: SubscriptionTarget): Promise<T> => {
     const key = JSON.stringify([target.appId, target.shopId, target.tenantShopId, target.installationGeneration]);
     const entry = entries.get(key);
-    const reusable = entry?.answer && clock() < entry.until && withinLastGood(entry.answer.value);
+    const now = clock();
+    const reusable =
+      entry?.answer &&
+      now < entry.until &&
+      now >= Date.parse(entry.answer.value.observedAt) &&
+      (!entry.answer.afterFailure || lastGood(entry.answer.value));
     let answer = entry?.pending ?? (reusable ? entry.answer : undefined);
     if (!answer) {
       answer = settle(key, read(target), entry?.answer?.value);
