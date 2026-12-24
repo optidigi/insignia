@@ -38,7 +38,7 @@
   },
   "permissions": {
     "products": "Je account heeft geen toegang tot de productconfiguratie.",
-    "orders": "Voor bestellingen en ontwerpen heb je het account van de winkeleigenaar en toegang tot bestellingen nodig.",
+    "orders": "Voor bestellingen en ontwerpen heb je toegang tot bestellingen in Shopify nodig.",
     "review": "App-machtigingen controleren"
   },
   "welcome": {

@@ -142,7 +142,6 @@
       "returnedOrderUnverified": "Non è stato possibile verificare l'ordine restituito.",
       "batchFull": "Il gruppo è completo. Prepara questo ordine separatamente.",
       "orderExceedsBatch": "Questo ordine supera la capacità rimanente del gruppo. Preparalo separatamente.",
-      "batchExpiredDuringPreparation": "L'accesso alla grafica è scaduto durante la preparazione del gruppo. Prepara meno ordini alla volta.",
       "noReadyOrders": "Nessun ordine ha una scheda di lavoro disponibile.",
       "artworkExpired": "L'accesso alla grafica è scaduto. Prepara di nuovo le schede.",
       "orderChangedSupplied": "{{orderName}} è cambiato. Prepara di nuovo le schede prima di scaricarle.",

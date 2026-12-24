@@ -137,7 +137,6 @@
       "returnedOrderUnverified": "De ontvangen bestelling kon niet worden gecontroleerd.",
       "batchFull": "Deze batch is vol. Maak het productieblad voor deze bestelling apart.",
       "orderExceedsBatch": "Deze bestelling past niet binnen de resterende batchgrootte. Maak het productieblad apart.",
-      "batchExpiredDuringPreparation": "De toegang tot het ontwerp is verlopen tijdens het voorbereiden van de batch. Bereid minder bestellingen tegelijk voor.",
       "noReadyOrders": "Geen van de bestellingen heeft een productieblad beschikbaar.",
       "artworkExpired": "De toegang tot een ontwerp is verlopen. Maak de productiebladen opnieuw.",
       "orderChangedSupplied": "{{orderName}} is gewijzigd. Maak de productiebladen opnieuw voordat je ze downloadt.",

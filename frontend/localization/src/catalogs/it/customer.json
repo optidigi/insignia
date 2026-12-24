@@ -90,7 +90,7 @@
     "uploadFailed": "Caricamento non riuscito. Riprova o scegli un altro file.",
     "processingFailed": "Impossibile verificare il file. Riprova.",
     "processingTimeout": "La verifica richiede più tempo del previsto. Riprova.",
-    "inspectionRejected": "Questa immagine è stata rifiutata. Scegli un’immagine statica supportata.",
+    "inspectionRejected": "Non possiamo usare questo file. Salvalo come PNG e riprova.",
     "dimensionsTooLarge": "Questa immagine è troppo grande (massimo {{maxEdgePx}} px per lato e {{maxMegapixels}} megapixel). Ridimensionala e riprova.",
     "tooLargeToProcess": "Questa immagine è troppo grande per essere verificata. Ridimensionala e riprova.",
     "artworkExpired": "Questo file è scaduto. Caricalo di nuovo.",

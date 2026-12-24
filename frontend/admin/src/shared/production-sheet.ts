@@ -39,7 +39,6 @@ export type ProductionSheetErrorCode =
   | 'selectionRange'
   | 'batchFull'
   | 'orderExceedsBatch'
-  | 'batchExpiredDuringPreparation'
   | 'noReadyOrders'
   | 'orderChangedSupplied'
   | 'orderChangedGenerated';

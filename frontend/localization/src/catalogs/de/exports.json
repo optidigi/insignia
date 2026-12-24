@@ -137,7 +137,6 @@
       "returnedOrderUnverified": "Die zurückgegebene Bestellung konnte nicht geprüft werden.",
       "batchFull": "Diese Zusammenstellung ist vollständig. Bereiten Sie die Bestellung separat vor.",
       "orderExceedsBatch": "Diese Bestellung überschreitet den verbleibenden Umfang. Bereiten Sie sie separat vor.",
-      "batchExpiredDuringPreparation": "Der Zugriff auf Motive ist während der Vorbereitung abgelaufen. Bereiten Sie weniger Bestellungen auf einmal vor.",
       "noReadyOrders": "Für keine Bestellung ist ein Arbeitsblatt verfügbar.",
       "artworkExpired": "Der Zugriff auf Motive ist abgelaufen. Bereiten Sie die Arbeitsblätter erneut vor.",
       "orderChangedSupplied": "{{orderName}} wurde geändert. Bereiten Sie die Arbeitsblätter vor dem Download erneut vor.",

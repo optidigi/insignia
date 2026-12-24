@@ -90,7 +90,7 @@
     "uploadFailed": "L’importation a échoué. Réessayez ou choisissez un autre fichier.",
     "processingFailed": "Le fichier n’a pas pu être vérifié. Réessayez.",
     "processingTimeout": "La vérification prend plus de temps que prévu. Réessayez.",
-    "inspectionRejected": "Cette image a été refusée. Choisissez une image statique prise en charge.",
+    "inspectionRejected": "Nous ne pouvons pas utiliser ce fichier. Enregistrez-le au format PNG et réessayez.",
     "dimensionsTooLarge": "Cette image est trop grande (maximum {{maxEdgePx}} px par côté et {{maxMegapixels}} mégapixels). Redimensionnez-la et réessayez.",
     "tooLargeToProcess": "Cette image est trop grande pour être vérifiée. Redimensionnez-la et réessayez.",
     "artworkExpired": "Ce fichier a expiré. Envoyez-le à nouveau.",

@@ -280,7 +280,9 @@ export function productionVectors(runner: string) {
       for (const [label, mutate] of Object.entries(alterations)) {
         const changed = structuredClone(base);
         mutate(changed);
-        replay(target, `${entry.name}-${label}`, changed, target === 'transform' ? 0 : 1);
+        // A line without its carrier is a plain product: the other designs keep their price, and Validation refuses.
+        const priced = label === 'missing-carrier' ? count - 1 : 0;
+        replay(target, `${entry.name}-${label}`, changed, target === 'transform' ? priced : 1, entry);
       }
       let changed = structuredClone(base),
         config = publicConfig(changed.shop.publicConfig.value);

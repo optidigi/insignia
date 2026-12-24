@@ -87,6 +87,8 @@ export const PurchaseViewSchema = z.strictObject({
   exceptions: z.array(z.string().max(160)).max(128),
   canUploadArtwork: z.boolean().optional(),
   canShareCustomerArtwork: z.boolean().optional(),
+  /** This staff member may add artwork, but only the store owner may lock it or check the order in Shopify again. */
+  ownerActionsUnavailable: z.literal(true).optional(),
   artworkVersion: z.number().int().nonnegative(),
   artworkState: z.enum(['PENDING_ARTWORK', 'READY', 'ARTWORK_LOCKED', 'ERASED']),
   refunds: z

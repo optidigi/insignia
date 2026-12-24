@@ -38,7 +38,7 @@
   },
   "permissions": {
     "products": "Ihr Konto hat keinen Zugriff auf die Produkteinrichtung.",
-    "orders": "Für Bestellungen und Motive benötigen Sie das Konto der Shop-Inhaber:innen und Zugriff auf Bestellungen.",
+    "orders": "Für Bestellungen und Motive benötigen Sie Zugriff auf Bestellungen in Shopify.",
     "review": "App-Berechtigungen prüfen"
   },
   "welcome": {

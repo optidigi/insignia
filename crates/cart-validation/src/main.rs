@@ -614,6 +614,67 @@ mod tests {
         }
     }
 
+    /// The designs beside it keep their price in Transform, so this refusal alone stops the checkout.
+    #[test]
+    fn a_plain_product_beside_designs_is_refused_in_any_order() {
+        let field = |generation: &str, rest: &str| json!({"value": format!("{}:{rest}", generation.repeat(32))});
+        let ready = field("1", "1:ready");
+        for step in checkout_steps() {
+            // Three designs at their signed prices.
+            let mut designs = named("10-signed-190-ordinary");
+            designs["buyerJourney"]["step"] = step.into();
+            designs["cart"]["lines"].as_array_mut().unwrap().truncate(3);
+            assert!(accepted(designs.clone()), "designs alone at {step}");
+            for (registration, policy, message) in [
+                (
+                    &ready,
+                    field("1", "1:required"),
+                    Some(required_message("EN")),
+                ),
+                (&ready, field("1", "1:optional"), None),
+                (&Value::Null, Value::Null, None),
+                (&ready, Value::Null, Some(review_message("EN"))),
+                (
+                    &Value::Null,
+                    field("1", "1:required"),
+                    Some(review_message("EN")),
+                ),
+                (
+                    &field("1", "2:pending"),
+                    field("1", "2:required"),
+                    Some(review_message("EN")),
+                ),
+                (&ready, field("1", "2:required"), Some(review_message("EN"))),
+                (&ready, json!({"value": "bad"}), Some(review_message("EN"))),
+                (
+                    &field("2", "1:ready"),
+                    field("2", "1:required"),
+                    Some(review_message("EN")),
+                ),
+            ] {
+                let mut plain = designs["cart"]["lines"][0].clone();
+                plain["line"] = Value::Null;
+                plain["merchandise"]["product"] =
+                    json!({"registration": registration, "policy": policy});
+                for first in 0..=3 {
+                    for second in 0..=4 {
+                        let mut cart = designs.clone();
+                        let lines = cart["cart"]["lines"].as_array_mut().unwrap();
+                        lines.insert(first, plain.clone());
+                        lines.insert(second, plain.clone());
+                        let output = run(cart);
+                        assert_eq!(
+                            output["operations"][0]["validationAdd"]["errors"][0]["message"]
+                                .as_str(),
+                            message,
+                            "{registration} / {policy} at {first} and {second}, {step}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_company_checks_out_only_the_prices_signed_for_its_location() {
         for step in checkout_steps() {

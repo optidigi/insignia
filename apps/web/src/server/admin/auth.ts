@@ -711,6 +711,9 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
     const canEdit = [grant.appScopes, grant.userScopes, installation.grantedScopes].every((scopes) =>
       scopes.includes('write_products'),
     );
+    const canReadOrders = [grant.appScopes, grant.userScopes, installation.grantedScopes].every((scopes) =>
+      scopes.includes('read_orders'),
+    );
     diagnostic('AUTHENTICATION_SUCCEEDED');
     return {
       grant,
@@ -727,13 +730,10 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
         sessionTokenExpiresAtMs: identity.expiresAtMs,
         canRead,
         canEdit,
-        canReadArtwork: grant.accountOwner === true && canRead,
-        canUploadArtwork: grant.accountOwner === true && canEdit,
-        canReadOrders:
-          grant.accountOwner === true &&
-          [grant.appScopes, grant.userScopes, installation.grantedScopes].every((scopes) =>
-            scopes.includes('read_orders'),
-          ),
+        isAccountOwner: grant.accountOwner === true,
+        canReadOrders,
+        canReadArtwork: canReadOrders,
+        canUploadArtwork: canReadOrders && canEdit,
       },
     };
   };
