@@ -30,6 +30,7 @@ import {
 } from '../shared/products-return-path';
 import { showAfterDialog } from '../shared/scroll-in-page.ts';
 import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
+import { useProductPicker } from '../shared/use-product-picker.ts';
 import type { SetupNotRemoved, SetupToRemove } from './product-setup-removal.ts';
 import {
   type ConfigurationFilter,
@@ -40,14 +41,6 @@ import {
 import RemoveSetupDialog, { RemovalResult } from './remove-setup.tsx';
 import { installSelectedProductActions } from './selected-product-actions';
 import { customerPreviewProblem } from './selected-product-notices.ts';
-
-type ProductPicker = (options: {
-  type: 'product';
-  action: 'select';
-  multiple: false;
-  filter: { variants: false; hidden: true; archived: false; query: string };
-}) => Promise<{ id: string }[] | undefined>;
-type Bridge = { shopify?: { resourcePicker?: ProductPicker } };
 
 type ConfigurationState = 'draft' | 'published' | 'unavailable';
 function configurationState(product: CatalogProduct): ConfigurationState {
@@ -93,13 +86,9 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     if (removalShown) return showAfterDialog(() => removalNotice.current);
   }, [removalShown]);
   const [setupCopyAvailable, setSetupCopyAvailable] = useState(false);
-  const [picker, setPicker] = useState<'unavailable' | 'idle' | 'picking' | 'failed'>('unavailable');
-  const activePicker = useRef(false);
+  const { picker, configureProduct } = useProductPicker();
   const [creation, setCreation] = useState<'idle' | 'creating' | 'created' | 'failed'>('idle');
   const activeCreation = useRef(false);
-  useEffect(() => {
-    if (typeof (window as unknown as Bridge).shopify?.resourcePicker === 'function') setPicker('idle');
-  }, []);
   useEffect(() => {
     let disposeActions: (() => void) | undefined;
     if (document.documentElement.dataset.previewSetupCopy === 'true') setSetupCopyAvailable(true);
@@ -233,9 +222,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     };
     const show = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
-      // A page restored by Back still holds the pick or creation that left it.
-      activePicker.current = false;
-      setPicker((value) => (value === 'picking' ? 'idle' : value));
+      // A page restored by Back still holds the creation that left it.
       activeCreation.current = false;
       setCreation((value) => (value === 'creating' ? 'idle' : value));
       restore();
@@ -323,31 +310,6 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
       billing.refresh(chosen ? { freeProductId: id, freeProductDeleted: false } : undefined);
       freeChoiceBusy.current = false;
     }
-  }
-  async function configureProduct() {
-    const bridge = (window as unknown as Bridge).shopify;
-    if (!bridge?.resourcePicker || activePicker.current) return;
-    activePicker.current = true;
-    setPicker('picking');
-    try {
-      // No `draft` filter: draft products are listed, with Shopify's Draft badge. Gift cards can't be customized.
-      const selected = await bridge.resourcePicker({
-        type: 'product',
-        action: 'select',
-        multiple: false,
-        filter: { variants: false, hidden: true, archived: false, query: 'gift_card:false' },
-      });
-      if (selected) {
-        const id = productNumber(selected[0]?.id ?? '');
-        if (!id) throw new Error('Invalid product selection');
-        location.assign(withEmbeddedContext(productConfigHref(id), location.href));
-        return; // Stays busy until the page has left.
-      }
-      setPicker('idle');
-    } catch {
-      setPicker('failed');
-    }
-    activePicker.current = false;
   }
   async function addProduct() {
     if (activeCreation.current) return;

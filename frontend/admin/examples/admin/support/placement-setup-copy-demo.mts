@@ -37,22 +37,27 @@ export function createDemoPlacementSetupCopyPorts(): PlacementSetupCopyPorts {
   return {
     scope: () => example,
     reportStorage,
-    async loadCatalog(signal) {
+    async load(signal) {
       const response = await fetch('/__preview/placement-workflow/catalog', {
         signal,
         headers: { accept: 'application/json' },
       });
       if (!response.ok) throw new Error('Demo catalog unavailable');
       catalog = placementProductSchema.array().parse(await response.json());
-      return catalog.map((product) => {
-        const inspected = inspect(product);
-        return {
-          id: product.id,
-          title: product.title,
-          images: product.images,
-          configured: inspected.readiness === 'unavailable' ? null : inspected.readiness === 'configured',
-        };
-      });
+      const host = globalThis as unknown as { shopify?: { resourcePicker?: unknown } };
+      if (host.shopify?.resourcePicker) return;
+      // The demo has no Shopify: this stand-in shows no window and answers with the products still without a setup.
+      host.shopify = {
+        ...host.shopify,
+        resourcePicker: async () => {
+          const ready = catalog.filter((product) => inspect(product).readiness === 'ready');
+          return (ready.length ? ready : catalog).map(({ id, title, images }) => ({
+            id,
+            title,
+            images: images.map(({ url }) => ({ originalSrc: url })),
+          }));
+        },
+      };
     },
     async hydrate(ids, signal) {
       signal.throwIfAborted();

@@ -820,14 +820,9 @@
     "sizeFallback": "formaat"
   },
   "placementSetupCopyDialog": {
-    "someProductsCanTReceiveThisSetup": "Sommige producten kunnen deze configuratie niet overnemen",
-    "remove": "Verwijderen",
     "loadingProducts": "Producten laden",
     "productsCouldNotBeLoaded": "Producten konden niet worden geladen",
     "tryAgain": "Opnieuw proberen",
-    "previousProducts": "Vorige producten",
-    "nextProducts": "Volgende producten",
-    "existingSetupsAreProtected": "Bestaande configuraties blijven behouden.",
     "previousCopyResults": "Vorige kopieerresultaten",
     "chooseAtLeastOneDestinationProduct": "Kies ten minste één bestemmingsproduct.",
     "theSourceSetupCouldNotBeVerifiedReopenThisCopyTaskToTryAgain": "De bronconfiguratie kon niet worden gecontroleerd. Open deze kopieertaak opnieuw om het nog eens te proberen.",
@@ -847,35 +842,17 @@
       "checkSourceSetup": "Bronconfiguratie controleren",
       "addViewFirst": "Voeg eerst een aanzicht toe"
     },
-    "search": {
-      "destinationProducts": "Bestemmingsproducten zoeken",
-      "productsPlaceholder": "Producten zoeken"
-    },
     "selection": {
-      "targetProducts": "Doelproducten",
-      "removeFromSelection": "{{productName}} uit selectie verwijderen",
-      "showAll": "Alles weergeven",
-      "destinationCount_one": "Naar · {{formattedCount}} product geselecteerd",
-      "destinationCount_other": "Naar · {{formattedCount}} producten geselecteerd",
-      "showSelected_one": "Geselecteerde weergeven ({{formattedCount}})",
-      "showSelected_other": "Geselecteerde weergeven ({{formattedCount}})"
+      "chooseProducts": "Producten kiezen",
+      "changeProducts": "Producten wijzigen",
+      "pickerFailed": "De productlijst van Shopify kon niet worden geopend. Probeer het opnieuw of laad de pagina opnieuw."
     },
     "status": {
       "copied": "Gekopieerd",
       "failed": "Mislukt",
       "blocked": "Geblokkeerd",
       "alreadyConfigured": "Al geconfigureerd",
-      "unavailable": "Niet beschikbaar",
-      "setupExists": "Configuratie bestaat al",
-      "couldNotVerify": "Kon niet worden gecontroleerd"
-    },
-    "empty": {
-      "noMatchesFound": "Geen overeenkomsten gevonden",
-      "noProductsSelected": "Geen producten geselecteerd",
-      "noOtherProducts": "Geen andere producten",
-      "tryAnotherSearch": "Probeer een andere zoekopdracht.",
-      "showAllProducts": "Geef alle producten weer om bestemmingen te kiezen.",
-      "addProductFirst": "Voeg eerst een product toe aan je catalogus."
+      "unavailable": "Niet beschikbaar"
     },
     "counts": {
       "product_one": "{{formattedCount}} product",
@@ -886,30 +863,24 @@
       "view_other": "{{formattedCount}} aanzichten",
       "placement_one": "{{formattedCount}} decoratieplek",
       "placement_other": "{{formattedCount}} decoratieplekken",
-      "sourceSummary": "{{viewSummary}} · {{placementSummary}}",
-      "pagination": "{{start}}–{{end}} van {{total}}"
+      "sourceSummary": "{{viewSummary}} · {{placementSummary}}"
     },
     "source": {
-      "unavailableProduct": "Niet-beschikbaar product",
       "reportTitle": "Van · {{sourceTitle}}"
     },
     "results": {
       "copiedTo_one": "Configuratie gekopieerd naar {{formattedCount}} product.",
       "copiedTo_other": "Configuratie gekopieerd naar {{formattedCount}} producten.",
       "copiedMessage": "Concept gekopieerd. Kies doelafbeeldingen en controleer de uitlijning.",
-      "sameProduct": "Het bronproduct is ook als doel geselecteerd.",
-      "productUnavailable": "Product niet beschikbaar in deze catalogus.",
+      "sameProduct": "Je kopieert vanuit dit product.",
       "targetAlreadyConfigured": "Dit product heeft al een configuratie.",
       "targetStateCouldNotBeChecked": "De opgeslagen configuratie kon niet worden gecontroleerd.",
-      "noTargetsCopied": "Er zijn geen configuraties naar de geselecteerde producten gekopieerd, omdat een ander geselecteerd product aandacht nodig heeft.",
-      "retryAfterReview": "Niet gekopieerd. Probeer dit product opnieuw nadat je de andere resultaten hebt gecontroleerd.",
       "draftStorageFailed": "De browseropslag kon dit concept niet bewaren. Het doel is ongewijzigd gebleven.",
       "unexpectedCopyFailure": "Het concept kon niet worden gekopieerd. Controleer de browseropslag en probeer het opnieuw."
     },
     "errors": {
       "invalidSourceValues": "Corrigeer de ongeldige waarden in deze configuratie voordat je deze kopieert.",
       "sourceNeedsView": "Voeg ten minste één aanzicht toe voordat je de configuratie kopieert.",
-      "reviewTargetList": "Controleer de doellijst. Er zijn geen concepten gekopieerd.",
       "copyFailureFallback": "De configuratie kon niet worden gekopieerd.",
       "copyReason_sameProduct": "Het bronproduct is ook als doel geselecteerd.",
       "copyReason_targetHasViews": "Dit product heeft al een configuratie.",
@@ -922,10 +893,17 @@
       "copyReason_idCollision": "De configuratie kon geen unieke ID’s krijgen."
     },
     "actions": {
-      "back": "Terug",
       "copyTo_one": "Naar {{formattedCount}} product kopiëren",
       "copyTo_other": "Naar {{formattedCount}} producten kopiëren",
       "reviewCopiedSetup": "Configuratie voor {{productName}} controleren"
+    },
+    "skipped": {
+      "heading_one": "{{formattedCount}} product wordt overgeslagen",
+      "heading_other": "{{formattedCount}} producten worden overgeslagen",
+      "unchecked_one": "{{formattedCount}} product kon niet worden gecontroleerd en krijgt geen kopie",
+      "unchecked_other": "{{formattedCount}} producten konden niet worden gecontroleerd en krijgen geen kopie",
+      "show": "Producten tonen",
+      "nothingToCopyTo": "Geen van de gekozen producten kan een kopie krijgen."
     }
   },
   "placementSetupCopyReview": {

@@ -21,6 +21,7 @@ import type {
   MerchantHomeModel,
 } from '../shared/merchant-home.js';
 import { storePreparingNoticeText, useStorePreparingUntil } from '../shared/store-preparing.js';
+import { useProductPicker } from '../shared/use-product-picker.ts';
 import '../styles/merchant-home.css';
 
 export interface MerchantHomeProps {
@@ -299,6 +300,7 @@ export default function MerchantHome({
   const retrying = actions.retrying;
   const creatingProduct = actions.creation === 'pending';
   const createProductFailed = actions.creation === 'failed';
+  const { picker, configureProduct } = useProductPicker();
   const retryClaim = useRef<HomePanel | null>(null);
   const createClaim = useRef(false);
   const mounted = useRef(true);
@@ -463,6 +465,28 @@ export default function MerchantHome({
     </s-stack>
   );
 
+  /** Opens Shopify's product picker here; the Products page is the way without one. */
+  const configureProductAction = (align: 'start' | 'center' = 'center') => (
+    <s-stack gap="base" alignItems={align}>
+      {picker === 'unavailable' ? (
+        <s-button key="link" variant="primary" href="/admin/products">
+          {t('home:products.configure')}
+        </s-button>
+      ) : (
+        <s-button
+          key="picker"
+          variant="primary"
+          loading={picker === 'picking'}
+          disabled={picker === 'picking'}
+          onClick={() => void configureProduct()}
+        >
+          {t('home:products.configure')}
+        </s-button>
+      )}
+      {picker === 'failed' && <s-banner tone="warning">{t('products:errors.selectionFailed')}</s-banner>}
+    </s-stack>
+  );
+
   const products = (panel: HomeProductsPanel) => {
     if (panel.state === 'loading')
       return (
@@ -503,10 +527,10 @@ export default function MerchantHome({
             action={
               needsProduct ? (
                 createProductAction(panel)
+              ) : panel.canConfigure ? (
+                configureProductAction()
               ) : (
-                <s-button variant={panel.canConfigure ? 'primary' : 'auto'} href="/admin/products">
-                  {t(panel.canConfigure ? 'home:products.configure' : 'home:products.view')}
-                </s-button>
+                <s-button href="/admin/products">{t('home:products.view')}</s-button>
               )
             }
           >
@@ -775,18 +799,12 @@ export default function MerchantHome({
               action: t(model.products.canConfigure ? 'home:guidance.product.continue' : 'home:guidance.product.view'),
               href: model.products.canConfigure ? draft.href : '/admin/products',
             }
-          : {
-              action: t(model.products.canConfigure ? 'home:guidance.product.configure' : 'home:guidance.product.view'),
-            }
+          : model.products.canConfigure
+            ? { content: configureProductAction('start') }
+            : { action: t('home:guidance.product.view') }
       : undefined;
 
   const tasks = model.orders.state === 'ready' ? model.orders.tasks.slice(0, 3) : [];
-  const showConfigure =
-    model.products.state === 'ready' &&
-    model.products.canConfigure &&
-    !productSetupMissing &&
-    !knownNoOrders &&
-    tasks.length === 0;
   const canTestProduct =
     model.products.state === 'ready' &&
     model.products.hasPublishedProduct === true &&
@@ -795,16 +813,11 @@ export default function MerchantHome({
     );
   const emptyOrderAction =
     canTestProduct && !draft ? (
-      <s-button
-        variant={model.products.state === 'ready' && model.products.canConfigure ? 'primary' : 'auto'}
-        href="/admin/products"
-      >
-        {t(
-          model.products.state === 'ready' && model.products.canConfigure
-            ? 'home:products.configure'
-            : 'home:products.view',
-        )}
-      </s-button>
+      model.products.state === 'ready' && model.products.canConfigure ? (
+        configureProductAction()
+      ) : (
+        <s-button href="/admin/products">{t('home:products.view')}</s-button>
+      )
     ) : undefined;
   const orderPanel = (
     <section
@@ -851,11 +864,6 @@ export default function MerchantHome({
       {model.products.state === 'ready' && model.guidance?.dismissed && restoreGuidance && (
         <s-button slot="secondary-actions" onClick={restoreGuidance}>
           {t('home:guidance.dismissGuide')}
-        </s-button>
-      )}
-      {showConfigure && (
-        <s-button slot="primary-action" variant="primary" href="/admin/products">
-          {t('home:products.configure')}
         </s-button>
       )}
       <section

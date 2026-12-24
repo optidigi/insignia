@@ -83,20 +83,6 @@ function fixture(loseReply = false) {
   const writes: { key: string | null; body: string }[] = [];
   const request = async (path: string, init?: RequestInit): Promise<unknown> => {
     if (path === '/api/admin/preferences') return authority;
-    if (path.startsWith('/api/admin/products?'))
-      return {
-        products: [
-          {
-            id: targetId,
-            title: 'Target',
-            status: 'ACTIVE',
-            imageUrl: null,
-            variants: [],
-            configurationSummary: { state: 'not_configured', methods: [], locations: [] },
-          },
-        ],
-        nextCursor: null,
-      };
     if (!init?.method)
       return {
         product: { id: targetId, title: 'Target', status: 'ACTIVE', imageUrl: null, images: [], variants: [] },
@@ -144,7 +130,7 @@ function prepare(target: ReturnType<typeof placementProductSchema.parse>) {
 test('real copy saves an independent product-owned snapshot with new identities and required alignment review', async () => {
   const f = fixture(),
     ports = createSelectedProductCopyPorts(f);
-  await ports.loadCatalog(new AbortController().signal);
+  await ports.load(new AbortController().signal);
   const [{ product: target } = { product: null }] = await ports.hydrate([targetId], new AbortController().signal);
   assert.ok(target);
   assert.equal(ports.inspect(target).readiness, 'ready');
@@ -167,12 +153,12 @@ test('real copy saves an independent product-owned snapshot with new identities 
 test('a partial copy retry settles only its original exact saved intent, not freshly regenerated ids', async () => {
   const f = fixture(true),
     ports = createSelectedProductCopyPorts(f);
-  await ports.loadCatalog(new AbortController().signal);
+  await ports.load(new AbortController().signal);
   const [{ product: target } = { product: null }] = await ports.hydrate([targetId], new AbortController().signal);
   if (!target) throw new Error('Target expected');
   await assert.rejects(() => ports.save(prepare(target), intent), /lost/);
   const reloaded = createSelectedProductCopyPorts(f);
-  await reloaded.loadCatalog(new AbortController().signal);
+  await reloaded.load(new AbortController().signal);
   const [{ product: observedTarget } = { product: null }] = await reloaded.hydrate(
     [targetId],
     new AbortController().signal,
@@ -190,6 +176,24 @@ test('a partial copy retry settles only its original exact saved intent, not fre
     'a retry uses original CAS/key/snapshot despite regenerated local copy ids',
   );
   assert.equal(reloaded.inspect(observedTarget).readiness, 'configured');
+});
+
+test('the time limit for reading a product does not cut off the copy saved after it', async () => {
+  const f = fixture();
+  const reading = new AbortController();
+  const ports = createSelectedProductCopyPorts({
+    ...f,
+    request: async (path, init) => {
+      init?.signal?.throwIfAborted();
+      return f.request(path, init);
+    },
+  });
+  await ports.load(new AbortController().signal);
+  const [{ product: target } = { product: null }] = await ports.hydrate([targetId], reading.signal);
+  assert.ok(target);
+  reading.abort();
+  await ports.save(prepare(target), intent);
+  assert.equal(f.writes.length, 1);
 });
 
 test('independent copied methods do not share mutable translated descriptions with the source', () => {
@@ -236,35 +240,21 @@ test('independent copy preserves retained production definitions and labels usin
   assert.equal(retained.productionChoices.labels.options.thread, 'Thread colour');
 });
 
-test('catalog discovery uses existing summaries without loading product snapshots', async () => {
+test('opening reads no product, and a product chosen twice is read once', async () => {
   const f = fixture();
-  let details = 0;
+  const reads: string[] = [];
   const ports = createSelectedProductCopyPorts({
     ...f,
     request: async (path, init) => {
-      if (path.startsWith('/api/admin/products?'))
-        return {
-          products: Array.from({ length: 20 }, (_, index) => ({
-            id: `gid://shopify/Product/${111 + index}`,
-            title: `Product ${index}`,
-            status: 'ACTIVE',
-            imageUrl: null,
-            variants: [],
-            configurationSummary: { state: 'not_configured', methods: [], locations: [] },
-          })),
-          nextCursor: null,
-        };
-      if (path !== '/api/admin/preferences') details++;
+      reads.push(path);
       return f.request(path, init);
     },
   });
-  const discovery = await ports.loadCatalog(new AbortController().signal);
-  assert.equal(discovery.length, 20);
-  assert.equal(details, 0);
-  assert.equal('views' in discovery[0]!, false);
+  await ports.load(new AbortController().signal);
+  assert.deepEqual(reads, ['/api/admin/preferences']);
   const snapshots = await ports.hydrate([targetId, targetId], new AbortController().signal);
   assert.equal(snapshots.length, 1);
-  assert.equal(details, 1);
+  assert.equal(reads.length, 2);
   assert.equal(f.writes.length, 0);
 });
 
@@ -277,36 +267,12 @@ test('unavailable selected snapshots stay explicit and cancellation cannot admit
       return f.request(path, init);
     },
   });
-  await ports.loadCatalog(new AbortController().signal);
+  await ports.load(new AbortController().signal);
   assert.deepEqual(await ports.hydrate([targetId], new AbortController().signal), [{ id: targetId, product: null }]);
   const controller = new AbortController();
   controller.abort();
   await assert.rejects(ports.hydrate([targetId], controller.signal));
   assert.equal(f.writes.length, 0);
-});
-
-test('discovery rejects duplicate products and looping cursors', async () => {
-  for (const duplicate of [true, false]) {
-    const f = fixture();
-    const ports = createSelectedProductCopyPorts({
-      ...f,
-      request: async (path, init) => {
-        if (path.startsWith('/api/admin/products?'))
-          return {
-            products: duplicate
-              ? [{ id: targetId, title: 'Target', status: 'ACTIVE', imageUrl: null, variants: [] }]
-              : [],
-            nextCursor: 'same',
-          };
-        return f.request(path, init);
-      },
-    });
-    await assert.rejects(
-      ports.loadCatalog(new AbortController().signal),
-      duplicate ? /Duplicate catalog/ : /cursor did not advance/,
-    );
-    assert.equal(f.writes.length, 0);
-  }
 });
 
 test('hydration retains concurrency four and does not admit a cancelled late response', async () => {
@@ -325,7 +291,7 @@ test('hydration retains concurrency four and does not admit a cancelled late res
       return f.request(path, init);
     },
   });
-  await ports.loadCatalog(new AbortController().signal);
+  await ports.load(new AbortController().signal);
   await ports.hydrate(
     Array.from({ length: 8 }, (_, i) => `gid://shopify/Product/${111 + i}`),
     new AbortController().signal,
@@ -348,42 +314,11 @@ test('fresh authority loss refuses saving a reviewed target without replacing wr
       return f.request(path, init);
     },
   });
-  await ports.loadCatalog(new AbortController().signal);
+  await ports.load(new AbortController().signal);
   const [snapshot] = await ports.hydrate([targetId], new AbortController().signal);
   assert.ok(snapshot?.product);
   changed = true;
   await assert.rejects(ports.save(prepare(snapshot.product), intent), /authority changed/);
-  assert.equal(f.writes.length, 0);
-});
-
-test('a draft summary stays provisional until its empty snapshot establishes target eligibility', async () => {
-  const f = fixture();
-  const ports = createSelectedProductCopyPorts({
-    ...f,
-    request: async (path, init) => {
-      const value = await f.request(path, init);
-      if (path.startsWith('/api/admin/products?'))
-        return {
-          products: [
-            {
-              id: targetId,
-              title: 'Empty draft',
-              status: 'ACTIVE',
-              imageUrl: null,
-              variants: [],
-              configurationSummary: { state: 'draft', methods: [], locations: [] },
-            },
-          ],
-          nextCursor: null,
-        };
-      return value;
-    },
-  });
-  const [discovery] = await ports.loadCatalog(new AbortController().signal);
-  assert.equal(discovery?.configured, null);
-  const [snapshot] = await ports.hydrate([targetId], new AbortController().signal);
-  assert.ok(snapshot?.product);
-  assert.equal(ports.inspect(snapshot.product).readiness, 'ready');
   assert.equal(f.writes.length, 0);
 });
 
@@ -408,7 +343,7 @@ test('a removed setup that was published before can be copied to, one still in e
         return view;
       },
     });
-    await ports.loadCatalog(new AbortController().signal);
+    await ports.load(new AbortController().signal);
     const [snapshot] = await ports.hydrate([targetId], new AbortController().signal);
     assert.ok(snapshot?.product);
     assert.equal(ports.inspect(snapshot.product).readiness, ready ? 'ready' : 'configured');
@@ -418,7 +353,7 @@ test('a removed setup that was published before can be copied to, one still in e
   }
 });
 
-test('demo discovery, hydration and inspection use saved or example state exactly once', async (t) => {
+test('demo hydration and inspection use saved or example state exactly once', async (t) => {
   const memory = new Map<string, string>([['insignia-placement-example', 'copy-ready']]);
   const storage = {
     getItem: (key: string) => memory.get(key) ?? null,
@@ -439,15 +374,21 @@ test('demo discovery, hydration and inspection use saved or example state exactl
   const original = { ...source, id };
   t.mock.method(globalThis, 'fetch', async () => Response.json([original]));
   const ports = createDemoPlacementSetupCopyPorts();
-  assert.equal((await ports.loadCatalog(new AbortController().signal))[0]?.configured, false);
+  const readiness = async () => {
+    await ports.load(new AbortController().signal);
+    const [snapshot] = await ports.hydrate([id], new AbortController().signal);
+    assert.ok(snapshot?.product);
+    return ports.inspect(snapshot.product).readiness;
+  };
+  assert.equal(await readiness(), 'ready');
   const saved = { ...original, views: original.views.map((view) => ({ ...view, id: 'saved-front' })) };
   await ports.save(saved, intent);
-  assert.equal((await ports.loadCatalog(new AbortController().signal))[0]?.configured, true);
+  assert.equal(await readiness(), 'configured');
   const [snapshot] = await ports.hydrate([id], new AbortController().signal);
   assert.equal(snapshot?.product?.views[0]?.id, 'saved-front');
   memory.set('insignia-placement-example', 'many-methods');
   const many = createDemoPlacementSetupCopyPorts();
-  await many.loadCatalog(new AbortController().signal);
+  await many.load(new AbortController().signal);
   const [expanded] = await many.hydrate([id], new AbortController().signal);
   assert.ok(expanded?.product);
   assert.ok(expanded.product.methods.length > original.methods.length);
@@ -482,7 +423,7 @@ test('cancelled hydration drains dispatched siblings and cannot replace a later 
       return f.request(path, init);
     },
   });
-  await ports.loadCatalog(new AbortController().signal);
+  await ports.load(new AbortController().signal);
   const controller = new AbortController();
   let settled = false;
   const pending = ports.hydrate([targetId, source.id], controller.signal).finally(() => {

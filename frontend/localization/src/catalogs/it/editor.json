@@ -575,14 +575,9 @@
     "sizeFallback": "dimensione"
   },
   "placementSetupCopyDialog": {
-    "someProductsCanTReceiveThisSetup": "Questa configurazione non è compatibile con alcuni prodotti",
-    "remove": "Rimuovi",
     "loadingProducts": "Caricamento dei prodotti",
     "productsCouldNotBeLoaded": "Impossibile caricare i prodotti",
     "tryAgain": "Riprova",
-    "previousProducts": "Prodotti precedenti",
-    "nextProducts": "Prodotti successivi",
-    "existingSetupsAreProtected": "Le configurazioni esistenti sono protette.",
     "previousCopyResults": "Risultati della copia precedente",
     "chooseAtLeastOneDestinationProduct": "Scegli almeno un prodotto di destinazione.",
     "theSourceSetupCouldNotBeVerifiedReopenThisCopyTaskToTryAgain": "Non è stato possibile verificare la configurazione di origine. Riapri questa attività di copia per riprovare.",
@@ -602,37 +597,17 @@
       "checkSourceSetup": "Controlla la configurazione di origine",
       "addViewFirst": "Aggiungi prima una vista"
     },
-    "search": {
-      "destinationProducts": "Cerca i prodotti di destinazione",
-      "productsPlaceholder": "Cerca prodotti"
-    },
     "selection": {
-      "targetProducts": "Prodotti di destinazione",
-      "removeFromSelection": "Rimuovi {{productName}} dalla selezione",
-      "showAll": "Mostra tutti",
-      "destinationCount_one": "Destinazione · {{formattedCount}} prodotto selezionato",
-      "destinationCount_many": "Destinazione · {{formattedCount}} prodotti selezionati",
-      "destinationCount_other": "Destinazione · {{formattedCount}} prodotti selezionati",
-      "showSelected_one": "Mostra selezione ({{formattedCount}})",
-      "showSelected_many": "Mostra selezione ({{formattedCount}})",
-      "showSelected_other": "Mostra selezione ({{formattedCount}})"
+      "chooseProducts": "Scegli i prodotti",
+      "changeProducts": "Modifica i prodotti",
+      "pickerFailed": "Impossibile aprire l’elenco dei prodotti di Shopify. Riprova o ricarica la pagina."
     },
     "status": {
       "copied": "Copiata",
       "failed": "Non riuscita",
       "blocked": "Bloccata",
       "alreadyConfigured": "Già configurato",
-      "unavailable": "Non disponibile",
-      "setupExists": "Configurazione esistente",
-      "couldNotVerify": "Impossibile verificare"
-    },
-    "empty": {
-      "noMatchesFound": "Nessuna corrispondenza trovata",
-      "noProductsSelected": "Nessun prodotto selezionato",
-      "noOtherProducts": "Nessun altro prodotto",
-      "tryAnotherSearch": "Prova un'altra ricerca.",
-      "showAllProducts": "Mostra tutti i prodotti per scegliere le destinazioni.",
-      "addProductFirst": "Aggiungi prima un prodotto al catalogo."
+      "unavailable": "Non disponibile"
     },
     "counts": {
       "product_one": "{{formattedCount}} prodotto",
@@ -647,11 +622,9 @@
       "placement_one": "{{formattedCount}} area di decorazione",
       "placement_many": "{{formattedCount}} aree di decorazione",
       "placement_other": "{{formattedCount}} aree di decorazione",
-      "sourceSummary": "{{viewSummary}} · {{placementSummary}}",
-      "pagination": "{{start}}–{{end}} di {{total}}"
+      "sourceSummary": "{{viewSummary}} · {{placementSummary}}"
     },
     "source": {
-      "unavailableProduct": "Prodotto non disponibile",
       "reportTitle": "Da · {{sourceTitle}}"
     },
     "results": {
@@ -659,19 +632,15 @@
       "copiedTo_many": "Configurazione copiata in {{formattedCount}} prodotti.",
       "copiedTo_other": "Configurazione copiata in {{formattedCount}} prodotti.",
       "copiedMessage": "Bozza copiata. Scegli le immagini di destinazione e controlla l'allineamento.",
-      "sameProduct": "Il prodotto di origine è selezionato anche come destinazione.",
-      "productUnavailable": "Il prodotto non è disponibile in questo catalogo.",
+      "sameProduct": "Stai copiando da questo prodotto.",
       "targetAlreadyConfigured": "Questo prodotto ha già una configurazione.",
       "targetStateCouldNotBeChecked": "Non è stato possibile controllare la configurazione salvata.",
-      "noTargetsCopied": "Non è stato copiato alcun prodotto perché un'altra destinazione selezionata richiede attenzione.",
-      "retryAfterReview": "Non copiato. Riprova questo prodotto dopo aver controllato gli altri risultati.",
       "draftStorageFailed": "Il browser non è riuscito a salvare questa bozza. La destinazione non è stata modificata.",
       "unexpectedCopyFailure": "Non è stato possibile copiare la bozza. Controlla lo spazio di archiviazione del browser e riprova."
     },
     "errors": {
       "invalidSourceValues": "Correggi i valori non validi di questa configurazione prima di copiarla.",
       "sourceNeedsView": "Aggiungi almeno una vista prima di copiare la configurazione.",
-      "reviewTargetList": "Controlla l'elenco delle destinazioni. Non è stata copiata alcuna bozza.",
       "copyFailureFallback": "Impossibile copiare la configurazione.",
       "copyReason_sameProduct": "Il prodotto di origine è selezionato anche come destinazione.",
       "copyReason_targetHasViews": "Questo prodotto ha già una configurazione.",
@@ -684,11 +653,20 @@
       "copyReason_idCollision": "Non è stato possibile creare ID univoci per la configurazione copiata."
     },
     "actions": {
-      "back": "Indietro",
       "copyTo_one": "Copia in {{formattedCount}} prodotto",
       "copyTo_many": "Copia in {{formattedCount}} prodotti",
       "copyTo_other": "Copia in {{formattedCount}} prodotti",
       "reviewCopiedSetup": "Controlla la configurazione per {{productName}}"
+    },
+    "skipped": {
+      "heading_one": "{{formattedCount}} prodotto verrà ignorato",
+      "heading_other": "{{formattedCount}} prodotti verranno ignorati",
+      "unchecked_one": "Non è stato possibile controllare {{formattedCount}} prodotto, che non riceverà una copia",
+      "unchecked_other": "Non è stato possibile controllare {{formattedCount}} prodotti, che non riceveranno una copia",
+      "show": "Mostra i prodotti",
+      "nothingToCopyTo": "Nessuno dei prodotti scelti può ricevere una copia.",
+      "heading_many": "{{formattedCount}} prodotti verranno ignorati",
+      "unchecked_many": "Non è stato possibile controllare {{formattedCount}} prodotti, che non riceveranno una copia"
     }
   },
   "placementSetupCopyReview": {
