@@ -41,7 +41,7 @@ const rows = (page: Page) =>
     elements.map((row) => {
       const box = (element: Element | null | undefined) => element?.getBoundingClientRect();
       const [first, second, third] = Array.from(row.children).filter(
-        (child) => !child.matches('.placement-outline-issue'),
+        (child) => !child.matches('.placement-outline-issue') && child.getClientRects().length,
       );
       const middle = (element: Element | undefined) => {
         const rect = box(element);
@@ -157,15 +157,13 @@ test('on a phone, a tapped row opens its settings with the full name', { timeout
   ]);
   await f.page.setViewportSize({ width: 390, height: 844 });
   const devtools = await f.context.newCDPSession(f.page);
-  await devtools.send('Emulation.setEmulatedMedia', {
-    features: [
-      { name: 'pointer', value: 'coarse' },
-      { name: 'hover', value: 'none' },
-    ],
-  });
+  await devtools.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  assert.ok(await f.page.evaluate(() => matchMedia('(hover: none), (pointer: coarse)').matches));
   await f.page.locator('[data-panel="placements"]').click();
   for (const row of await rows(f.page))
     assert.ok(row.oneLine && row.numberInLine && row.numberFree, `the buttons leave the number free: ${row.name}`);
+  assert.ok(await f.page.locator('.placement-row-dimensions').count(), 'a placement has a size');
+  assert.equal(await f.page.locator('.placement-row-dimensions:visible').count(), 0, 'its name gets that room');
   await f.page.locator('[data-outline-select-view-id="view-1"]').click();
   const field = f.page.getByRole('textbox', { name: /^View name/ });
   await field.waitFor();

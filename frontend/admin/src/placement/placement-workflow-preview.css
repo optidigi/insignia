@@ -1789,12 +1789,15 @@
   padding-inline-end: 4px;
   gap: 6px;
 }
-/* Touch shows the larger row buttons all the time. */
+/* Touch shows the larger row buttons all the time, so the size gives way to them, as it does under a pointer. */
 @media (hover: none), (pointer: coarse) {
   .placement-workflow .placement-view-heading > .placement-view,
   .placement-workflow .placement-row-shell > .placement-row,
   .placement-workflow .placement-row-shell > .placement-row.has-estimate {
     padding-inline-end: 80px;
+  }
+  .placement-workflow .placement-row-dimensions {
+    display: none;
   }
 }
 .placement-workflow .placement-row-dimensions {
