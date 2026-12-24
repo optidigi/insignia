@@ -641,7 +641,9 @@ test("a company buys and renews at its own location's price, and a wrong price t
   const answers = await Promise.all(refusals.map(async (response) => [response.status, await response.json()]));
   assert.equal(answers[0]?.[0], 409);
   assert.equal(answers[0]?.[1].code, 'REVIEW_REQUIRED');
-  assert.doesNotMatch(JSON.stringify(answers), /800|8\.00/);
+  // A random request id can contain "800" by chance; it is no price.
+  const texts = answers.map(([, body]) => JSON.stringify({ ...body, requestId: undefined }));
+  assert.doesNotMatch(texts.join(), /800|8\.00/);
   for (const answer of answers) assert.deepEqual(Object.keys(answer[1]), Object.keys(answers[0]?.[1]));
   // After 20 refusals the session gets no answer for a company any more, not even to a right guess.
   for (let refused = refusals.length; refused < 20; refused++) {
