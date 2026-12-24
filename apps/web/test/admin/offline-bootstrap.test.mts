@@ -112,7 +112,9 @@ for (const mode of [
         assert.equal(new URL(typeof url === 'string' || url instanceof URL ? url : url.url).host, shop);
         const { query, variables } = JSON.parse(String(init?.body));
         if (query.includes('InsigniaOrderPresentations'))
-          return Response.json({ data: { nodes: [{ id: orderId, name: '#1001' }] } });
+          return Response.json({
+            data: { nodes: [{ id: orderId, name: '#1001', displayFulfillmentStatus: 'UNFULFILLED' }] },
+          });
         if (query.includes('InsigniaOrderPresentation')) {
           const nodes = [{ id: orderLineId, title: 'Shirt', variantTitle: 'Blue' }];
           return Response.json({
@@ -170,7 +172,9 @@ for (const mode of [
         assert.equal(actor.canUploadArtwork, false);
         await services.assertPurchaseAccess(actor);
         assert.equal(await services.shopTimeZone(actor), 'UTC');
-        assert.deepEqual(await services.orderNames(actor, [orderId]), { [orderId]: '#1001' });
+        assert.deepEqual(await services.orderSummaries(actor, [orderId]), {
+          [orderId]: { name: '#1001', fulfillmentStatus: 'UNFULFILLED' },
+        });
         assert.deepEqual(await services.orderPresentation(actor, { orderId, lines: [{ orderLineId }] }), {
           orderName: '#1001',
           lines: [{ orderLineId, title: 'Shirt', variantTitle: 'Blue' }],
