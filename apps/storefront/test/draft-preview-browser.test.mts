@@ -179,7 +179,6 @@ test('a draft opens in the Designer on the product page, can be tried but not or
   assert.doesNotMatch(await designer(tab).locator('body').innerText(), /7[.,]31|€|\$|add to cart/i);
 
   await designer(tab).getByRole('button', { name: 'Add artwork', exact: true }).first().click();
-  await designer(tab).getByRole('button', { name: 'Choose artwork', exact: true }).click();
   await designer(tab)
     .locator('input[type=file]')
     .setInputFiles(new URL('../../../frontend/designer/public/trail-logo.svg', import.meta.url).pathname);

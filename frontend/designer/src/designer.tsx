@@ -874,6 +874,16 @@ function DesignerSession({
     dialog?.showModal();
     if (modal.kind === 'confirm-close' || modal.kind === 'confirm-upload-cancel' || modal.kind === 'resume-draft')
       dialog?.querySelector<HTMLButtonElement>('[data-keep-editing]')?.focus();
+    // This window followed the press that added a position. Focus its title, which names the position, and ignore the
+    // pointer for the length of a double press, so that a second press does nothing here (#1298).
+    let release: number | undefined;
+    if (dialog && modal.kind === 'artwork' && !opener.current && workflowRef.current.upload.kind === 'idle') {
+      const title = dialog.querySelector<HTMLElement>('#dialog-title');
+      if (title) title.tabIndex = -1;
+      title?.focus();
+      dialog.style.pointerEvents = 'none';
+      release = window.setTimeout(() => dialog.style.removeProperty('pointer-events'), 500);
+    }
     const listener = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -882,7 +892,11 @@ function DesignerSession({
       if (event.key === 'Tab' && dialog) wrapTab(event, dialog);
     };
     document.addEventListener('keydown', listener);
-    return () => document.removeEventListener('keydown', listener);
+    return () => {
+      window.clearTimeout(release);
+      dialog?.style.removeProperty('pointer-events');
+      document.removeEventListener('keydown', listener);
+    };
   }, [modal, designerOpen]);
   useEffect(() => {
     // The host dialog cannot see keys pressed in this frame: Tab past the last control would leave
@@ -998,7 +1012,9 @@ function DesignerSession({
   function addPosition(id: PositionId) {
     dispatch({ type: 'position-added', print: initialPrint(id) });
     selectPosition(id);
-    closeModal();
+    // The pressed button is no place to return to: closing the artwork window goes to the new position's card.
+    opener.current = null;
+    dispatch({ type: 'modal-opened', modal: { kind: 'artwork', positionId: id } });
   }
   function requestPosition(viewId?: View) {
     const available = positions.filter(

@@ -272,10 +272,6 @@ async function withRefusedAdd(
 
 async function designTwo(ui: FrameLocator) {
   await ui.getByRole('button', { name: 'Add artwork', exact: true }).first().click();
-  const card = ui.locator('article.print-card').first();
-  const heading = card.locator('.print-card-heading');
-  if ((await heading.getAttribute('aria-expanded')) === 'false') await heading.click();
-  await card.locator('.artwork-choice').click();
   await ui.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
 }
 async function reviewTwo(ui: FrameLocator) {
