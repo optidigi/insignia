@@ -35,16 +35,15 @@ after(async () => {
 
 test('phone view and colour names fit together, retain full labels and dispatch actual selections', async () => {
   for (const width of [320, 390])
-    for (const views of [2, 3, 4])
+    for (const viewCount of [2, 3, 4])
       for (const palette of ['swatch', 'named', 'missing']) {
         const page = await browser.newPage({ viewport: { width, height: 844 } });
         try {
-          await page.goto(`${origin}/scripts/fixtures/preview-selectors.html?views=${views}&palette=${palette}`);
-          const select = page.getByRole('combobox', { name: 'Product view', exact: true });
-          await select.waitFor({ state: 'visible' });
-          assert.equal(await select.locator('option').count(), views);
-          assert.equal(await select.getAttribute('title'), 'Front with a very long merchant supplied view name');
-          assert.equal(await select.evaluate((el) => getComputedStyle(el).textOverflow), 'ellipsis');
+          await page.goto(`${origin}/scripts/fixtures/preview-selectors.html?views=${viewCount}&palette=${palette}`);
+          const views = page.getByRole('group', { name: 'Product view', exact: true }).getByRole('button');
+          await views.first().waitFor();
+          assert.equal(await views.count(), viewCount);
+          assert.equal(await views.first().getAttribute('title'), 'Front with a very long merchant supplied view name');
           const trigger = page.locator('.mobile-color-trigger');
           const box = await trigger.boundingBox();
           assert.ok(box && box.height >= 44 && box.width >= 44);
@@ -79,9 +78,8 @@ test('phone view and colour names fit together, retain full labels and dispatch 
             (await trigger.getAttribute('title')) ?? '',
             /Midnight navy with a very long merchant supplied finish name/,
           );
-          await select.selectOption('back');
-          assert.equal(await select.inputValue(), 'back');
-          assert.equal(await select.getAttribute('title'), 'Back with a very long merchant supplied view name');
+          await views.nth(1).click();
+          assert.equal(await views.nth(1).getAttribute('aria-pressed'), 'true');
           await page.getByRole('img', { name: /Back with a very long merchant supplied view name/ }).waitFor();
         } finally {
           await page.close();
@@ -119,24 +117,114 @@ test('a one-option product names its option instead of "Selection Selection" on 
   }
 });
 
-test('desktop retains up to three view tabs and uses a select for four views', async () => {
-  for (const views of [1, 2, 3, 4]) {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-    try {
-      await page.goto(`${origin}/scripts/fixtures/preview-selectors.html?views=${views}`);
+test('every side has its own button, in one row that slides sideways when the names do not fit', async () => {
+  const names = [
+    'Vorderseite',
+    'Rückseite',
+    'Linke Brustseite außen',
+    'Linker Ärmel innen',
+    'Nackenetikett innen',
+    'Kapuze',
+    'Rechte Brustseite außen',
+    'Donaudampfschifffahrtsgesellschaft',
+  ];
+  const page = await browser.newPage();
+  try {
+    for (const [count, palette] of [
+      [1, 'swatch'],
+      [2, 'swatch'],
+      [3, 'swatch'],
+      [5, 'swatch'],
+      [8, 'swatch'],
+      [8, 'named'],
+    ] as const) {
+      await page.setViewportSize({ width: 320, height: 667 });
+      const query = new URLSearchParams([
+        ['views', String(count)],
+        ['palette', palette],
+      ]);
+      for (const name of names) query.append('name', name);
+      await page.goto(`${origin}/scripts/fixtures/preview-selectors.html?${query}`);
       await page.locator('.app').waitFor();
-      const viewGroup = page.getByRole('group', { name: 'Product view', exact: true });
-      assert.equal(await viewGroup.isVisible(), views === 2 || views === 3);
-      assert.equal(await page.getByRole('combobox', { name: 'Product view', exact: true }).isVisible(), views === 4);
-      if (views === 2 || views === 3) {
-        const back = viewGroup.getByRole('button', { name: /^Back/ });
-        await back.press('Space');
-        assert.equal(await back.getAttribute('aria-pressed'), 'true');
-        await page.getByRole('img', { name: /Back with a very long merchant supplied view name/ }).waitFor();
+      const group = page.getByRole('group', { name: 'Product view', exact: true });
+      assert.equal(await group.count(), count > 1 ? 1 : 0);
+      if (count === 1) continue;
+      for (const width of [320, 360, 375, 390, 1280]) {
+        await page.setViewportSize({ width, height: 667 });
+        const result = await group.evaluate(async (row) => {
+          const buttons = [...row.querySelectorAll('button')];
+          const box = (element: Element) => element.getBoundingClientRect();
+          const inSight = (button: Element) =>
+            box(button).left >= box(row).left - 1 && box(button).right <= box(row).right + 1;
+          const problems: string[] = [];
+          for (const button of buttons) {
+            // A mouse without a wheel can only press what it sees: each side must bring the next one into sight.
+            const seen = Math.min(box(button).right, box(row).right) - Math.max(box(button).left, box(row).left);
+            if (button !== buttons[0] && seen < 8) problems.push(`${button.title} is out of sight`);
+            button.click();
+            for (let turn = 0; turn < 100 && button.ariaPressed !== 'true'; turn++)
+              await new Promise((resolve) => setTimeout(resolve, 5));
+            if (!inSight(button)) problems.push(`${button.title} is chosen but cut off`);
+            if (box(button).width < 44 || box(button).height < 44) problems.push(`${button.title} is too small`);
+            const options = document.querySelector('.preview-options');
+            if (options?.childElementCount && box(row).right > box(options).left) problems.push('controls overlap');
+          }
+          const page = document.documentElement;
+          if (page.scrollWidth > page.clientWidth) problems.push('the page is too wide');
+          return problems;
+        });
+        assert.deepEqual(result, [], `${count} sides, ${palette}, ${width}px`);
+        await group
+          .getByRole('button')
+          .first()
+          .click({ position: { x: 5, y: 22 } });
       }
-    } finally {
-      await page.close();
     }
+  } finally {
+    await page.close();
+  }
+});
+
+test('the row of sides follows the keyboard, stays still under a mouse and keeps the chosen side in sight', async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 667 } });
+  try {
+    await page.goto(`${origin}/scripts/fixtures/preview-selectors.html?views=8`);
+    const row = page.getByRole('group', { name: 'Product view', exact: true });
+    const buttons = row.getByRole('button');
+    await buttons.first().waitFor();
+    const scrolled = () => row.evaluate((element) => element.scrollLeft);
+    const next = await buttons.nth(1).boundingBox();
+    assert.ok(next);
+    await page.mouse.move(next.x + 10, next.y + 20);
+    await page.mouse.down();
+    assert.equal(await scrolled(), 0, 'pressing does not move the row away from the pointer');
+    await page.mouse.up();
+    await page.waitForFunction(() => (document.querySelector('.view-tabs')?.scrollLeft ?? 0) > 0);
+    for (let index = 2; index < 8; index++) {
+      await page.keyboard.press('Tab');
+      const button = buttons.nth(index);
+      assert.equal(await button.evaluate((element) => element === document.activeElement), true);
+      const [outer, inner] = [await row.boundingBox(), await button.boundingBox()];
+      assert.ok(
+        outer && inner && inner.x >= outer.x && inner.x + inner.width <= outer.x + outer.width,
+        `side ${index}`,
+      );
+    }
+    await page.keyboard.press('Enter');
+    await page.getByRole('img', { name: /Side 8/ }).waitFor();
+    // A wider window and back: the row gets narrower without a new choice.
+    await page.setViewportSize({ width: 1280, height: 667 });
+    await row.evaluate((element) => {
+      element.scrollLeft = 0;
+    });
+    await page.setViewportSize({ width: 320, height: 667 });
+    await page.waitForFunction(() => {
+      const row = document.querySelector('.view-tabs');
+      const chosen = row?.querySelector('[aria-pressed="true"]');
+      return row && chosen && chosen.getBoundingClientRect().right <= row.getBoundingClientRect().right + 1;
+    });
+  } finally {
+    await page.close();
   }
 });
 

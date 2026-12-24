@@ -687,12 +687,10 @@ test('the actual mobile artwork toolbar keeps view names readable beside the pre
       await control.waitFor();
       assert.ok(await control.getAttribute('aria-label'), 'icon-only control keeps its translated accessible name');
       assert.equal(await control.locator('span').isVisible(), false);
-      const select = page.locator('.view-select select');
-      assert.equal(await select.isVisible(), true);
-      assert.deepEqual(await select.locator('option').allTextContents(), ['Front', 'Back', 'Sleeve']);
-      assert.equal(await page.locator('.view-tabs').isVisible(), false);
-      await select.selectOption('back');
-      assert.equal(await select.inputValue(), 'back');
+      const views = page.locator('.view-tabs button');
+      assert.deepEqual(await views.allTextContents(), ['Front', 'Back', 'Sleeve']);
+      await views.nth(1).click();
+      assert.equal(await views.nth(1).getAttribute('aria-pressed'), 'true');
     }
   } finally {
     await page.close();

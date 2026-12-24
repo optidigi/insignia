@@ -68,7 +68,7 @@
   --border-swatch: #00000020;
   --border-mini-swatch: #00000025;
   --border-mobile-swatch: #00000030;
-  --shadow-tab: #0000000d;
+  --shadow-more: #0003;
   --shadow-dialog: #17213133;
   --shadow-toast: #1c334218;
   --backdrop: #11182766;
@@ -144,7 +144,7 @@
   --border-swatch: #ffffff40;
   --border-mini-swatch: #ffffff40;
   --border-mobile-swatch: #ffffff40;
-  --shadow-tab: #00000030;
+  --shadow-more: #000000b3;
   --shadow-dialog: #00000050;
   --shadow-toast: #00000050;
   --backdrop: #00000099;

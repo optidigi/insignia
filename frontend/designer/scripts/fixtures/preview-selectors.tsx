@@ -15,6 +15,7 @@ const missingSwatches = parameters.get('palette') === 'missing';
 // A one-option product (e.g. only "Color"): its single row is the generic "Selection" and the option is the column.
 const oneOption = parameters.get('palette') === 'one-option';
 const count = Number(parameters.get('views') ?? 3);
+const viewNames = parameters.getAll('name');
 const longPickers = parameters.has('longPickers');
 // Four sizes switch the quantity step from the compact stepper layout to the plain grid.
 const sizes = (
@@ -96,12 +97,15 @@ const config = configSchema.parse({
       ids.map((columnId, column) => ({ rowId, columnId, variantId: String(100 + 10 * row + column), available: true })),
     ),
   }),
-  views: [
-    { id: 'front', label: 'Front with a very long merchant supplied view name', illustration: 'front' },
-    { id: 'back', label: 'Back with a very long merchant supplied view name', illustration: 'back' },
-    { id: 'left', label: 'Left sleeve', illustration: 'left' },
-    { id: 'right', label: 'Right sleeve', illustration: 'right' },
-  ].slice(0, count),
+  views: Array.from({ length: count }, (_, index) => ({
+    ...([
+      { id: 'front', label: 'Front with a very long merchant supplied view name', illustration: 'front' },
+      { id: 'back', label: 'Back with a very long merchant supplied view name', illustration: 'back' },
+      { id: 'left', label: 'Left sleeve', illustration: 'left' },
+      { id: 'right', label: 'Right sleeve', illustration: 'right' },
+    ][index] ?? { id: `view-${index + 1}`, label: `Side ${index + 1}` }),
+    ...(viewNames[index] && { label: viewNames[index] }),
+  })),
   positions: [
     {
       id: 'front-print',
