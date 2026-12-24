@@ -89,14 +89,7 @@ for (let iteration = 1; iteration <= iterations; iteration++) {
         'Preserve local edit across activation',
       );
       const modal = await openPublication(f.page);
-      await modal
-        .getByText(
-          'Replace the live setup with this one? Shoppers can customize this product with the new setup once it is live. Later edits stay in a draft until published.',
-          {
-            exact: true,
-          },
-        )
-        .waitFor();
+      await modal.getByText('This replaces the live setup.', { exact: true }).waitFor();
       assert.equal(f.mutations.length, 0);
     },
   );

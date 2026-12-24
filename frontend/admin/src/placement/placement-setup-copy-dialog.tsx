@@ -355,6 +355,13 @@ function productEditorHref(productId: string): string {
   return numericId ? `/admin/products/${encodeURIComponent(numericId)}/config` : '/admin/products';
 }
 
+/** Focus that is already on something in the dialog stays there: a quick keyboard user got ahead of it. */
+function focusStage(dialog: HTMLElement | null, options?: FocusOptions) {
+  const focused = document.activeElement;
+  if (focused !== dialog && dialog?.contains(focused)) return;
+  dialog?.querySelector<HTMLElement>('[data-copy-stage]')?.focus(options);
+}
+
 export default function PlacementSetupCopyDialog({
   ports: providedPorts,
   source: currentSource,
@@ -425,7 +432,7 @@ export default function PlacementSetupCopyDialog({
   useLayoutEffect(() => {
     if (loading || hydrating || !shown.current) return;
     const frame = requestAnimationFrame(() => {
-      stageRoot.current?.focus({ preventScroll: true });
+      focusStage(modal.current, { preventScroll: true });
       stageRoot.current?.scrollIntoView({ block: 'nearest' });
     });
     return () => cancelAnimationFrame(frame);
@@ -903,7 +910,7 @@ export default function PlacementSetupCopyDialog({
           changeButton.current?.focus();
           if (document.activeElement === changeButton.current) return;
         }
-        modal.current?.querySelector<HTMLElement>('[data-copy-stage]')?.focus();
+        focusStage(modal.current);
       }}
       onAfterHide={() => {
         if (!active.current) return;

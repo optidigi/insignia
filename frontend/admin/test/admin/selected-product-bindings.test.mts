@@ -7,7 +7,9 @@ import {
 } from '@insignia/contracts';
 import {
   applyMethodImport,
+  bindNewProductCells,
   currentProductMethodReviews,
+  followableMethodPrice,
   overrideProductPrice,
   reviewProductMethod,
 } from '../../src/islands/selected-product-bindings.ts';
@@ -31,6 +33,16 @@ const record = VersionedMethodConfigurationSchema.parse({
   },
 });
 const change = { methodIds: [methodId], sizes: [{ id: 'small', name: 'Small', widthPercent: '100', prices: {} }] };
+const linked = () =>
+  MethodDraftBindingSchema.parse({
+    catalogMethodId: methodId,
+    observedVersion: '1',
+    name: { source: 'catalog', value: 'Print' },
+    explanation: { source: 'catalog', value: 'Full colour' },
+    translations: {},
+    prices: {},
+    review: null,
+  });
 test('only explicit new catalogue import inherits defaults; an existing equal-valued independent method stays independent', () => {
   const args = {
     bindings: {},
@@ -40,6 +52,7 @@ test('only explicit new catalogue import inherits defaults; an existing equal-va
     choices: [{ id: methodId, name: 'Print', pricing: 'fixed' as const, amount: '3.50' }],
     editedIds: [],
     editedCells: [],
+    followed: [],
     catalog: [record],
     currency: 'EUR',
   };
@@ -73,6 +86,95 @@ test('equal-valued explicit price overrides survive undo with their provenance, 
     reviewProductMethod(product, { [methodId]: pending }, methodId, 'keep').bindings[methodId]?.review?.decision,
     'keep',
   );
+});
+
+test('the method price is followable only through a link to a library price in the shop currency', () => {
+  const link = { ...linked(), prices: { default: { source: 'product' as const, value: '9.00' } } };
+  const setup: typeof product = {
+    ...product,
+    methods: [{ id: methodId, name: 'Print', pricing: 'fixed', amount: '9.00' }],
+  };
+  const price = (bindings: Record<string, typeof link>, catalog = [record], currency = 'EUR', of = setup) =>
+    followableMethodPrice(methodId, bindings, of, catalog, currency);
+  assert.equal(price({ [methodId]: link }), '3.50');
+  assert.equal(price({}, [record], 'EUR', product), '3.50', 'a method that Done will import');
+  assert.equal(price({}), null, 'an independent copy has no link');
+  assert.equal(price({ [methodId]: link }, []), null);
+  assert.equal(price({ [methodId]: link }, [record], 'USD'), null);
+  const unpriced = { ...record, configuration: { ...record.configuration, pricing: 'product' as const, amount: '' } };
+  assert.equal(price({ [methodId]: link }, [unpriced]), null);
+  const kept = { reason: 'deleted' as const, catalogVersion: '1', decision: 'keep' as const };
+  assert.equal(price({ [methodId]: { ...link, review: kept } }), null);
+});
+
+test('using the method price for the whole method leaves no own price behind, also where the method is off', () => {
+  const own = { source: 'product' as const, value: '9.00' };
+  const prices = { default: own, '["chest","small"]': own, '["back","small"]': own };
+  const bindings = applyMethodImport({
+    bindings: { [methodId]: { ...linked(), prices } },
+    product,
+    placementId: 'chest',
+    change,
+    choices: [{ id: methodId, name: 'Print', pricing: 'fixed', amount: '3.50' }],
+    editedIds: [methodId],
+    editedCells: [],
+    followed: [{ methodId }],
+    catalog: [record],
+    currency: 'EUR',
+  });
+  const follows = { source: 'catalog', value: '3.50' };
+  assert.deepEqual(bindings[methodId]?.prices, {
+    default: follows,
+    '["chest","small"]': follows,
+    '["back","small"]': follows,
+  });
+});
+
+test('only an own price that one shown price hides is dropped', () => {
+  const placed = (pricing: 'fixed' | 'product') =>
+    placementProductSchema.parse({
+      ...product,
+      methods: [{ id: methodId, name: 'Print', pricing, amount: pricing === 'fixed' ? '3.50' : '' }],
+      views: [
+        {
+          id: 'front',
+          name: 'Front',
+          imageUrl: 'https://cdn.shopify.com/front.jpg',
+          imageWidth: 100,
+          imageHeight: 100,
+          placements: [
+            {
+              id: 'chest',
+              name: 'Chest',
+              rect: { centerX: 0.5, centerY: 0.5, width: 0.2, height: 0.2 },
+              widthCm: '10',
+              heightCm: '10',
+              methodIds: [methodId],
+              logoLaterAllowed: false,
+              customPlacementAllowed: false,
+              sizes: [{ id: 'small', name: 'Small', widthPercent: '100', prices: { [methodId]: '8.00' } }],
+            },
+          ],
+        },
+      ],
+    });
+  const cell = '["chest","small"]';
+  const own = { source: 'product' as const, value: '8.00' };
+  const bindings = (source: 'catalog' | 'product') => ({
+    [methodId]: { ...linked(), prices: { default: { source, value: '3.50' }, [cell]: own } },
+  });
+  const inherited = bindings('catalog');
+  const shownOnce = bindNewProductCells(placed('fixed'), inherited);
+  assert.deepEqual(shownOnce.bindings[methodId]?.prices[cell], { source: 'catalog', value: '3.50' });
+  assert.deepEqual(inherited[methodId]?.prices[cell], own, 'Undo keeps the state before');
+  // A price per size is shown, and one own price for the whole method already decides alone.
+  for (const [pricing, source] of [
+    ['product', 'catalog'],
+    ['fixed', 'product'],
+  ] as const) {
+    const before = bindings(source);
+    assert.equal(bindNewProductCells(placed(pricing), before).bindings, before);
+  }
 });
 
 test('library methods need no assignment review; only a deletion asks keep/remove before save', () => {

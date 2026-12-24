@@ -7,8 +7,10 @@ import { priceProblemText } from '../methods/price-problem.ts';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import {
   createPlacementMethodManagerState,
+  includesPrice,
   type PlacementMethodManagerEvent,
   type PlacementMethodNameError,
+  type PriceTarget,
   placementMethodManagerReducer,
 } from './placement-method-manager-state.mts';
 import type { EditorMethod, EditorPlacement, PlacementProduct } from './placement-workflow-model.mts';
@@ -73,6 +75,8 @@ export default function PlacementMethodManager({
   onApply,
   loadCatalog,
   currency,
+  ownPrice,
+  methodPrice,
 }: {
   currency: string;
   loadCatalog: (signal: AbortSignal) => Promise<PlacementMethodCatalog>;
@@ -90,7 +94,12 @@ export default function PlacementMethodManager({
     choices: EditorMethod[],
     editedIds: string[],
     editedCells: { sizeId: string; methodId: string }[],
+    followed: PriceTarget[],
   ): void;
+  /** Whether the product has its own price here, before the changes in this window. */
+  ownPrice(target: PriceTarget): boolean;
+  /** The method's price, when this product can follow it. */
+  methodPrice(methodId: string): string | null;
 }) {
   const locale = useAdminLocale();
   const { t: translateUi, formatLocale } = locale;
@@ -279,6 +288,46 @@ export default function PlacementMethodManager({
     send({ type: 'size-price-edited', sessionId, sizeId, methodId, value });
   }
 
+  /** Under a price of the product's own: the method's price, and the way back to it. */
+  function methodPriceRow(target: PriceTarget, sizeName?: string) {
+    const edited =
+      target.sizeId === undefined
+        ? state.editedMethodIds.includes(target.methodId)
+        : includesPrice(state.editedPriceCells, target);
+    const amount = methodPrice(target.methodId);
+    if (amount === null || includesPrice(state.followedPrices, target) || !(edited || ownPrice(target))) return null;
+    return (
+      <div class="pm-manager__method-price">
+        <s-text color="subdued">
+          {translateUi('editor:placementMethodManager.methodPrice', {
+            price: priceLabel(amount, translateUi, formatLocale, currency),
+          })}
+        </s-text>
+        <div>
+          <s-button
+            variant="tertiary"
+            disabled={library === 'loading'}
+            {...(sizeName
+              ? {
+                  accessibilityLabel: translateUi('editor:placementMethodManager.useMethodPriceForSize', { sizeName }),
+                }
+              : {})}
+            onClick={(event) => {
+              // The row goes away with its button.
+              event.currentTarget
+                .closest('[data-method-price]')
+                ?.querySelector<HTMLElement>('[data-method-price-field]')
+                ?.focus({ preventScroll: true });
+              send({ type: 'method-price-used', sessionId, target, amount });
+            }}
+          >
+            {translateUi('editor:placementMethodManager.useMethodPrice')}
+          </s-button>
+        </div>
+      </div>
+    );
+  }
+
   function apply() {
     const current = stateRef.current;
     if (current.status !== 'open' || claimedCommit.current) return;
@@ -300,6 +349,7 @@ export default function PlacementMethodManager({
       next.applied.choices,
       next.applied.editedIds,
       next.applied.editedCells,
+      next.applied.followed,
     );
     onClose();
   }
@@ -572,7 +622,7 @@ export default function PlacementMethodManager({
             )}
             <div class={activeMethod?.pricing === 'fixed' ? 'pm-manager__price-form' : 'pm-manager__price-list'}>
               {activeMethod?.pricing === 'fixed' ? (
-                <s-stack gap="base">
+                <s-stack gap="base" data-method-price="">
                   <s-paragraph>
                     {translateUi('editor:placementMethodManager.fixedPriceDetails', { methodName: activeMethod.name })}
                   </s-paragraph>
@@ -593,6 +643,7 @@ export default function PlacementMethodManager({
                       });
                     }}
                   />
+                  {methodPriceRow({ methodId: activeMethod.id })}
                 </s-stack>
               ) : draft.sizes.length ? (
                 draft.sizes.map((size) => {
@@ -601,7 +652,7 @@ export default function PlacementMethodManager({
                   const error = errors[key] && priceProblemText(value, currency, locale);
                   const stateReason = priceState(value, currency);
                   return (
-                    <div class="pm-manager__price-row" key={size.id}>
+                    <div class="pm-manager__price-row" key={size.id} data-method-price="">
                       <div class="pm-manager__size-label">
                         <s-text type="strong">
                           {size.name || translateUi('editor:placementMethodManager.unnamedSize')}
@@ -621,6 +672,10 @@ export default function PlacementMethodManager({
                         data-method-price-invalid={!!error}
                         onValue={(text) => updatePrice(size.id, screen.methodId, text)}
                       />
+                      {methodPriceRow(
+                        { methodId: screen.methodId, sizeId: size.id },
+                        size.name || translateUi('editor:placementMethodManager.sizeFallback'),
+                      )}
                     </div>
                   );
                 })

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 import { assertFits } from './support/fits.mts';
 import { editName, fixture } from './support/selected-browser.mts';
 
@@ -12,10 +12,10 @@ test('a failed read of the methods keeps the general message and its Retry', { t
   await f.page.getByRole('button', { name: 'Retry' }).waitFor();
 });
 
-const customizedOnly =
-  'Once live, this product can only be bought customized. Customers who buy for a company (Shopify B2B) can’t customize or buy it yet.';
-const companyPrices =
-  'Once live, this product can only be bought customized. A company (Shopify B2B) with volume prices or a quantity rule for this product can’t customize or buy it. Approve company orders submitted as drafts quickly: the artwork may be deleted 3 days after it was added to the cart.';
+const customizedOnly = [
+  'This product can only be bought customized.',
+  'It’s unavailable for a moment while publishing.',
+];
 const storeCurrency =
   'Prices are in your store currency. Shoppers who pay in another currency see them converted at Shopify’s rate.';
 
@@ -25,6 +25,7 @@ const clickPublish = (page: Page) =>
     .locator('s-button[slot="primary-action"]')
     .filter({ hasText: publishLabel })
     .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
+const lines = async (list: Locator) => (await list.locator('s-list-item').allInnerTexts()).map((line) => line.trim());
 async function openReview(page: Page) {
   await clickPublish(page);
   const line = page.locator('[data-publish-limit]');
@@ -37,18 +38,14 @@ test('the first publish says the product is only sold customized; replacing a li
 }, async (t) => {
   const f = await fixture(t);
   await f.open();
-  assert.equal((await (await openReview(f.page)).innerText()).trim(), customizedOnly);
+  assert.deepEqual(await lines(await openReview(f.page)), [...customizedOnly, 'Companies (B2B) can’t buy it yet.']);
   const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
-  assert.equal(
-    (await modal.locator('[data-unavailable-meanwhile]').innerText()).trim(),
-    'While Insignia makes the change, the product is unavailable in your store for a moment.',
-  );
   await modal.getByRole('button', { name: 'Publish', exact: true }).click();
   await modal.waitFor({ state: 'hidden' });
   assert.equal(f.mutations.filter(({ body }) => JSON.parse(body).action === 'publish').length, 1);
   await editName(f.page, 'Left chest');
   await clickPublish(f.page);
-  await modal.getByText('Replace the live setup with this one?', { exact: false }).waitFor();
+  await modal.getByText('This replaces the live setup.', { exact: true }).waitFor();
   assert.equal(await f.page.locator('[data-publish-limit], [data-unavailable-meanwhile]').count(), 0);
 });
 
@@ -67,7 +64,11 @@ test('once checkout sells at company prices, the first publish names only the co
     });
   });
   await f.open();
-  assert.equal((await (await openReview(f.page)).innerText()).trim(), companyPrices);
+  assert.deepEqual(await lines(await openReview(f.page)), [
+    ...customizedOnly,
+    'Companies (B2B) with volume prices or quantity rules can’t buy it.',
+    'Approve company draft orders quickly: artwork may be deleted after 3 days.',
+  ]);
 });
 
 test('where a product’s prices are entered, their currency and its conversion are said once', {

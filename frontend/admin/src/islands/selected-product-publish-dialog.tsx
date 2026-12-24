@@ -141,6 +141,7 @@ export default function ProductPublishDialog({
             {defaultNames.length > 0 && (
               <s-banner tone="warning" data-default-names="">
                 {translateUi('editor:placementWorkflowPreview.defaultNamesNotice', {
+                  count: defaultNames.length,
                   names: new Intl.ListFormat(formatLocale, { type: 'conjunction' }).format(defaultNames),
                 })}
               </s-banner>
@@ -169,32 +170,42 @@ export default function ProductPublishDialog({
               </s-banner>
             ) : (
               <>
-                <s-paragraph>
-                  {translateUi(
-                    published
-                      ? production
-                        ? 'editor:placementWorkflowPreview.realReplacePublishedQuestion'
-                        : 'editor:placementWorkflowPreview.publishQuestions.replacePublishedPreview'
-                      : production
-                        ? 'editor:placementWorkflowPreview.realPublishQuestion'
-                        : 'editor:placementWorkflowPreview.publishQuestions.publishPreview',
-                  )}
-                </s-paragraph>
-                {/* Turning customization on takes the product off sale while its rules are written (publication-flow.md). */}
-                {production && !published && !hiddenInShopify && (
-                  <s-paragraph data-unavailable-meanwhile="">
-                    {translateUi('editor:placementWorkflowPreview.unavailableMeanwhile')}
-                  </s-paragraph>
-                )}
-                {production && !published && (
-                  <s-paragraph data-publish-limit="">
-                    {translateUi('editor:placementWorkflowPreview.realPublishCustomizedOnly')}{' '}
+                {!production && (
+                  <s-paragraph>
                     {translateUi(
-                      companyPrices
-                        ? 'editor:placementWorkflowPreview.realPublishCompanyBuyers'
-                        : 'editor:placementWorkflowPreview.realPublishNoCompanyBuyers',
+                      published
+                        ? 'editor:placementWorkflowPreview.publishQuestions.replacePublishedPreview'
+                        : 'editor:placementWorkflowPreview.publishQuestions.publishPreview',
                     )}
                   </s-paragraph>
+                )}
+                {production && published && (
+                  <s-paragraph>{translateUi('editor:placementWorkflowPreview.realReplacesPublished')}</s-paragraph>
+                )}
+                {production && !published && (
+                  <s-unordered-list data-publish-limit="">
+                    <s-list-item>
+                      {translateUi('editor:placementWorkflowPreview.realPublishCustomizedOnly')}
+                    </s-list-item>
+                    {/* Turning customization on takes the product off sale while its rules are written (publication-flow.md). */}
+                    {!hiddenInShopify && (
+                      <s-list-item data-unavailable-meanwhile="">
+                        {translateUi('editor:placementWorkflowPreview.unavailableMeanwhile')}
+                      </s-list-item>
+                    )}
+                    <s-list-item>
+                      {translateUi(
+                        companyPrices
+                          ? 'editor:placementWorkflowPreview.realPublishCompanyBuyers'
+                          : 'editor:placementWorkflowPreview.realPublishNoCompanyBuyers',
+                      )}
+                    </s-list-item>
+                    {companyPrices && (
+                      <s-list-item>
+                        {translateUi('editor:placementWorkflowPreview.realPublishCompanyDrafts')}
+                      </s-list-item>
+                    )}
+                  </s-unordered-list>
                 )}
               </>
             )}
@@ -204,13 +215,9 @@ export default function ProductPublishDialog({
           <s-banner tone="info">{translateUi('editor:placementWorkflowPreview.realPublicationProgress')}</s-banner>
         )}
         {error && <s-banner tone={review.error === 'pending' ? 'info' : 'critical'}>{error}</s-banner>}
-        {!review.issues.length && !planFull && (
+        {!review.issues.length && !planFull && !production && (
           <s-text color="subdued">
-            {translateUi(
-              production
-                ? 'editor:placementWorkflowPreview.realPublicationNotice'
-                : 'editor:placementWorkflowPreview.localPreviewOnlyShopifyIsnTUpdated',
-            )}
+            {translateUi('editor:placementWorkflowPreview.localPreviewOnlyShopifyIsnTUpdated')}
           </s-text>
         )}
       </s-stack>

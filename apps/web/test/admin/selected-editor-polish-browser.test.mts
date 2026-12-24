@@ -37,7 +37,7 @@ const serveLive = (f: Fixture, value: MerchantDraft, fresh: Partial<ConfigView['
 const clickPublish = (f: Fixture) =>
   publishButton(f).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
 
-test('#442 item 1: the publish dialog says plainly that shoppers can customize the product once it is live', {
+test('#442 item 1: the publish dialog speaks of the real product, never of a preview', {
   timeout: 20000,
 }, async (t) => {
   const f = await fixture(t);
@@ -46,7 +46,7 @@ test('#442 item 1: the publish dialog says plainly that shoppers can customize t
   const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
   await modal.waitFor({ state: 'visible' });
   const text = await modal.innerText();
-  assert.match(text, /Shoppers will be able to customize this product/);
+  assert.match(text, /This product can only be bought customized\./);
   assert.doesNotMatch(text, /preview/i);
   await modal.getByRole('button', { name: 'Publish', exact: true }).waitFor();
 });
@@ -341,7 +341,7 @@ test('T2-6: the publish review points out a placement name that is still the def
   await modal.locator('[data-default-names]').waitFor();
   assert.match(
     await modal.locator('[data-default-names]').innerText(),
-    /Shoppers see view and placement names as written\. These still have their default name: Placement 1\./,
+    /Shoppers will see this default name: Placement 1\./,
   );
   await modal.getByRole('button', { name: 'Publish', exact: true }).waitFor();
 });

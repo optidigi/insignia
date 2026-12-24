@@ -584,6 +584,7 @@ export interface AdminMessageTable {
   'editor:placementMethodManager.methodFallback': object;
   'editor:placementMethodManager.methodName': object;
   'editor:placementMethodManager.methodNameDetails': object;
+  'editor:placementMethodManager.methodPrice': { price: string };
   'editor:placementMethodManager.methodsUnavailable': object;
   'editor:placementMethodManager.nameDuplicate': object;
   'editor:placementMethodManager.nameInvalid': object;
@@ -612,6 +613,8 @@ export interface AdminMessageTable {
   'editor:placementMethodManager.unavailableMethod': { count: number; number: string };
   'editor:placementMethodManager.uncheckToRemoveThisMissingMethod': object;
   'editor:placementMethodManager.unnamedSize': object;
+  'editor:placementMethodManager.useMethodPrice': object;
+  'editor:placementMethodManager.useMethodPriceForSize': { sizeName: string };
   'editor:placementMethodManager.variablePriceHeading': { methodName: string };
   'editor:placementSetupCopyDialog.actions.copyTo': { count: number; formattedCount: string };
   'editor:placementSetupCopyDialog.actions.reviewCopiedSetup': { productName: string };
@@ -841,7 +844,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.defaultNames.size': object;
   'editor:placementWorkflowPreview.defaultNames.standardSize': object;
   'editor:placementWorkflowPreview.defaultNames.view': object;
-  'editor:placementWorkflowPreview.defaultNamesNotice': { names: string };
+  'editor:placementWorkflowPreview.defaultNamesNotice': { count: number; names: string };
   'editor:placementWorkflowPreview.destinationView': object;
   'editor:placementWorkflowPreview.discardChanges': object;
   'editor:placementWorkflowPreview.discardChanges2': object;
@@ -1051,18 +1054,17 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.realKeepMethod': object;
   'editor:placementWorkflowPreview.realPublicationBlocked': object;
   'editor:placementWorkflowPreview.realPublicationFailed': object;
-  'editor:placementWorkflowPreview.realPublicationNotice': object;
   'editor:placementWorkflowPreview.realPublicationPending': object;
   'editor:placementWorkflowPreview.realPublicationProgress': object;
   'editor:placementWorkflowPreview.realPublish': object;
   'editor:placementWorkflowPreview.realPublishCompanyBuyers': object;
+  'editor:placementWorkflowPreview.realPublishCompanyDrafts': object;
   'editor:placementWorkflowPreview.realPublishCustomizedOnly': object;
   'editor:placementWorkflowPreview.realPublished': object;
   'editor:placementWorkflowPreview.realPublishNoCompanyBuyers': object;
-  'editor:placementWorkflowPreview.realPublishQuestion': object;
   'editor:placementWorkflowPreview.realReloadDraft': object;
   'editor:placementWorkflowPreview.realRemoveMethod': object;
-  'editor:placementWorkflowPreview.realReplacePublishedQuestion': object;
+  'editor:placementWorkflowPreview.realReplacesPublished': object;
   'editor:placementWorkflowPreview.realReviewCurrency': object;
   'editor:placementWorkflowPreview.realReviewMethods': object;
   'editor:placementWorkflowPreview.realSaveFailed': object;
