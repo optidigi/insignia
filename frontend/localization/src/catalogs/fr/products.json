@@ -81,11 +81,9 @@
     "unavailable": "Indisponible"
   },
   "shopifyStatus": {
-    "active": "Shopify : Actif",
     "archived": "Shopify : Archivé",
     "draft": "Shopify : Brouillon",
     "unlisted": "Shopify : Non répertorié",
-    "unknown": "Shopify : Statut inconnu",
     "hidden": "Non visible par les clients dans Shopify"
   },
   "results": {

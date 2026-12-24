@@ -40,6 +40,20 @@ test('the Products list marks products the plan leaves out and products shoppers
             isGiftCard: true,
             configurationSummary: { state: 'draft', methods: [], locations: [] },
           },
+          {
+            ...product,
+            id: 'gid://shopify/Product/304',
+            title: 'Secret mug',
+            status: 'UNLISTED',
+            configurationSummary: { state: 'draft', methods: [], locations: [] },
+          },
+          {
+            ...product,
+            id: 'gid://shopify/Product/305',
+            title: 'Future bag',
+            status: 'A_STATUS_SHOPIFY_ADDS_LATER',
+            configurationSummary: { state: 'draft', methods: [], locations: [] },
+          },
         ],
         nextCursor: null,
       },
@@ -78,6 +92,12 @@ test('the Products list marks products the plan leaves out and products shoppers
     0,
     'an active product is not warned',
   );
+  // Customers can still buy an unlisted product with a direct link: grey text, no warning. An active product and a
+  // status this list doesn't know say nothing (#1355).
+  await row('Secret mug').locator('s-text[color="subdued"]', { hasText: 'Shopify: Unlisted' }).waitFor();
+  assert.equal(await row('Secret mug').locator('s-badge[tone="warning"]').count(), 0);
+  for (const title of ['Heavyweight', 'Future bag'])
+    assert.doesNotMatch(await row(title).innerText(), /Shopify/, `${title}: no Shopify status`);
   for (const width of [390, 320]) {
     await f.page.setViewportSize({ width, height: 900 });
     assert.ok(
