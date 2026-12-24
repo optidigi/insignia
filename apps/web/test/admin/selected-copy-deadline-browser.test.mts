@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MerchantDraftSchema } from '@insignia/contracts';
+import { type MerchantDraft, MerchantDraftSchema, type SelectedProductSetup } from '@insignia/contracts';
 import { required } from './support/fixtures.mts';
 import { fixture, pickerDouble, product } from './support/selected-browser.mts';
 
@@ -19,6 +19,14 @@ const openCopy = (page: Page, label = copyLabels.en) =>
     .locator('s-menu#placement-page-actions s-button')
     .filter({ hasText: label })
     .evaluate((button: HTMLElement) => button.click());
+const emptyDraft = {
+  selectedSetup: undefined,
+  methods: [],
+  placements: [],
+  pricingRules: [],
+  labels: undefined,
+  geometry: { version: 'm5-geometry-v1', views: [{ id: 'front', variantImages: [], placements: [] }], steps: [] },
+};
 const numberOf = (url: string) => required(new URL(url).pathname.split('/').at(-2));
 
 test('Copy writes only the chosen products without a setup, and names the ones it skips', {
@@ -300,6 +308,97 @@ test('the Products list copies the saved setup of the selected product to chosen
   await f.page.getByRole('button', { name: 'Copy setup to products' }).click();
   await failed.waitFor();
   assert.equal((await picker.calls()).length, 3, 'the picker does not open over what is left to finish');
+});
+
+test('the editor, with an unsaved own price, and the Products list copy the same method links', {
+  timeout: 45000,
+}, async (t) => {
+  const f = await fixture(t);
+  const picker = await pickerDouble(f.page);
+  const { config } = f.view();
+  assert.ok(config);
+  const draft = MerchantDraftSchema.parse(config.draft);
+  const setup = required(draft.selectedSetup);
+  const [method] = setup.product.methods;
+  const placement = required(required(setup.product.views[0]).placements[0]);
+  const [small] = placement.sizes;
+  assert.ok(method && small);
+  const { prices } = required(setup.methodBindings[method.id]);
+  // Two sizes with a price each: both follow the method, until the merchant types one of them.
+  Object.assign(method, { pricing: 'product', amount: '' });
+  small.prices = { [method.id]: '3.50' };
+  placement.sizes.push({ ...small, id: 'large', name: 'Large' });
+  prices['["chest","large"]'] = { source: 'catalog', value: '3.50' };
+  let source = draft;
+  const written: SelectedProductSetup[] = [];
+  const stored = new Map<string, MerchantDraft>();
+  await f.page.route(/\/api\/admin\/products\/\d+\/config$/, (route) => {
+    const number = numberOf(route.request().url());
+    if (route.request().method() === 'GET')
+      return route.fulfill({
+        json:
+          number === '111'
+            ? { product, config: { ...config, draft: source } }
+            : {
+                product: { ...product, id: gid(number), title: 'Cap' },
+                config: {
+                  ...config,
+                  configId: `config-${number}`,
+                  draftVersion: stored.has(number) ? '2' : '1',
+                  draft: stored.get(number) ?? { ...draft, ...emptyDraft },
+                },
+              },
+      });
+    if (number === '111') return route.fallback();
+    const saved = MerchantDraftSchema.parse(route.request().postDataJSON().draft);
+    stored.set(number, saved);
+    written.push(required(saved.selectedSetup));
+    return route.fulfill({ json: { kind: 'saved', draftVersion: '2' } });
+  });
+  const dialog = f.page.locator('s-modal').filter({ has: f.page.locator('.placement-setup-copy') });
+  const copyTo = async (pick: number, number: number) => {
+    await picker.answer(pick, [{ id: gid(number), title: 'Cap' }]);
+    const prices = dialog.locator('s-checkbox[name="copySetupPrices"]');
+    await prices.waitFor({ state: 'attached' });
+    await prices.evaluate((element: HTMLElementTagNameMap['s-checkbox']) => {
+      element.checked = true;
+      element.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await dialog.locator('s-button', { hasText: 'Copy to 1 product' }).getByRole('button').click();
+    await f.page.locator('s-modal[heading="Setup copied"]').waitFor({ state: 'attached' });
+  };
+  await f.open();
+  await f.page.getByRole('textbox', { name: 'Price for Large' }).fill('8.00');
+  await openCopy(f.page);
+  await copyTo(1, 222);
+
+  // The same edit, now saved, copied from the list.
+  source = structuredClone(draft);
+  const saved = required(source.selectedSetup);
+  required(required(saved.product.views[0]).placements[0]?.sizes[1]).prices = { [method.id]: '8.00' };
+  required(saved.methodBindings[method.id]).prices['["chest","large"]'] = { source: 'product', value: '8.00' };
+  await f.page.route('**/api/admin/products?*', (route) =>
+    route.fulfill({ json: { products: [product], nextCursor: null } }),
+  );
+  await f.page.goto(`${f.base}/admin/products?locale=en`);
+  await f.page.getByRole('checkbox', { name: `Select ${product.title}` }).click();
+  await f.page.getByRole('button', { name: 'Copy setup to products' }).click();
+  await copyTo(1, 223);
+
+  const links = written.map(({ product, methodBindings }) => {
+    const { id, sizes } = required(required(product.views[0]).placements[0]);
+    const { prices, ...texts } = required(methodBindings[method.id]);
+    assert.equal(Object.keys(prices).length, 3);
+    return { texts, own: prices.default, sizes: sizes.map((size) => prices[JSON.stringify([id, size.id])]) };
+  });
+  const { prices: _, ...texts } = required(saved.methodBindings[method.id]);
+  const follows = { source: 'catalog', value: '3.50' };
+  const expected = { texts, own: follows, sizes: [follows, { source: 'product', value: '8.00' }] };
+  assert.deepEqual(links, [expected, expected]);
+  assert.deepEqual(
+    written.map((setup) => setup.product.id),
+    [gid(222), gid(223)],
+  );
 });
 
 test('Change products works while the chosen product is still being read', { timeout: 30000 }, async (t) => {

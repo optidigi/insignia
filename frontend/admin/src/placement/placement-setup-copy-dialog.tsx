@@ -10,6 +10,7 @@ import {
   type CopyPlacementSetupError,
   type CopyPlacementSetupSummary,
   copyPlacementSetup,
+  type MethodLinks,
 } from './placement-setup-copy.mts';
 import PlacementSetupCopyReview from './placement-setup-copy-review.tsx';
 import {
@@ -70,8 +71,12 @@ export interface PlacementSetupCopyPorts {
   /** Reads whose setups these are; comes before `hydrate`. */
   load(signal: AbortSignal): Promise<void>;
   hydrate(ids: readonly string[], signal: AbortSignal): Promise<PlacementProductSnapshot[]>;
-  inspect(product: PlacementProduct): { product: PlacementProduct; readiness: PlacementSetupCopyReadiness };
-  save(product: PlacementProduct, intent: PlacementSetupCopyIntent): Promise<void>;
+  inspect(product: PlacementProduct): {
+    product: PlacementProduct;
+    readiness: PlacementSetupCopyReadiness;
+    links?: MethodLinks;
+  };
+  save(product: PlacementProduct, intent: PlacementSetupCopyIntent, links: MethodLinks): Promise<void>;
 }
 const unavailablePorts: PlacementSetupCopyPorts = {
   scope: () => null,
@@ -92,6 +97,8 @@ export interface PlacementSetupCopyDialogProps {
   ports?: PlacementSetupCopyPorts;
   /** The editor's current valid snapshot. */
   source?: PlacementProduct;
+  /** The method links of `source`, from the same moment. */
+  sourceLinks?: MethodLinks;
   /** Without `source`: the product whose saved draft is copied. */
   sourceId?: string;
   onClose(): void;
@@ -351,6 +358,7 @@ function productEditorHref(productId: string): string {
 export default function PlacementSetupCopyDialog({
   ports: providedPorts,
   source: currentSource,
+  sourceLinks: currentLinks,
   sourceId,
   onClose,
   onComplete,
@@ -365,7 +373,9 @@ export default function PlacementSetupCopyDialog({
   const [loadError, setLoadError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [savedSource, setSavedSource] = useState<PlacementProduct>();
+  const [savedLinks, setSavedLinks] = useState<MethodLinks>();
   const source = currentSource ?? savedSource;
+  const sourceLinks = currentSource ? currentLinks : savedLinks;
   const sourceKind = currentSource ? 'current' : 'saved';
   const [targets, setTargets] = useState<CopyTarget[]>([]);
   const selectedTargetIds = targets.map(({ id }) => id);
@@ -458,7 +468,10 @@ export default function PlacementSetupCopyDialog({
           const inspected = saved?.product ? ports.inspect(saved.product) : null;
           if (!inspected || inspected.readiness === 'unavailable') throw new Error('Source setup unavailable');
           loaded = placementProductSchema.parse(inspected.product);
-          if (current) setSavedSource(loaded);
+          if (current) {
+            setSavedSource(loaded);
+            setSavedLinks(inspected.links);
+          }
         }
         if (!current || !loaded) return;
         if (resume) {
@@ -713,6 +726,8 @@ export default function PlacementSetupCopyDialog({
                   selectedViewIds: copyViewIds,
                   includeMethods: copyMethods,
                   includePrices: copyPrices,
+                  ...(sourceLinks ? { sourceLinks } : {}),
+                  ...(target.links ? { targetLinks: target.links } : {}),
                   defaultSizeName: translateUi('editor:placementWorkflowPreview.defaultNames.standardSize'),
                 })
               : null;
@@ -729,12 +744,16 @@ export default function PlacementSetupCopyDialog({
               reason: copied.reason,
             };
           } else {
-            await ports.save(copied.product, {
-              sourceSignature,
-              selectedViewIds: [...copyViewIds],
-              includeMethods: copyMethods,
-              includePrices: copyPrices,
-            });
+            await ports.save(
+              copied.product,
+              {
+                sourceSignature,
+                selectedViewIds: [...copyViewIds],
+                includeMethods: copyMethods,
+                includePrices: copyPrices,
+              },
+              copied.links,
+            );
             result = {
               targetId: id,
               title,

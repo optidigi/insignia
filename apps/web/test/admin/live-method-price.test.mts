@@ -16,6 +16,10 @@ import {
 } from '@insignia/database';
 import { createShopifyAvailabilityHoldV3Port } from '@insignia/shopify';
 import { Pool } from 'pg';
+import {
+  copyPlacementSetup,
+  type MethodLinks,
+} from '../../../../frontend/admin/src/placement/placement-setup-copy.mts';
 import { createMethodLibrary } from '../../src/server/admin/methods.ts';
 import { createServerActivationReadiness } from '../../src/server/admin/release-evidence.ts';
 import { reconcileIncomingSelectedSetup } from '../../src/server/selected-method-reconciliation.ts';
@@ -1093,6 +1097,184 @@ test('while a price waits: a newer one replaces it, an own price stays, and a re
     assert.equal(await s.live('813'), null);
     assert.equal((await s.config('813')).effectiveRevisionId, null);
     assert.equal(await versions(), before);
+  } finally {
+    await s.core.close();
+  }
+});
+
+type Product = SelectedProductSetup['product'];
+type CopyClient = {
+  load(signal: AbortSignal): Promise<void>;
+  hydrate(ids: string[], signal: AbortSignal): Promise<{ product: Product | null }[]>;
+  inspect(product: Product): { product: Product; readiness: string; links?: MethodLinks };
+  save(product: Product, intent: object, links: MethodLinks): Promise<void>;
+};
+type CreateCopyClient = (input: {
+  storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+  request(path: string, init?: RequestInit): Promise<unknown>;
+}) => CopyClient;
+// Loaded at run time: its types lead to the window's .tsx, which this project has no JSX for.
+const copyClient = new URL('../../../../frontend/admin/src/islands/selected-product-copy.ts', import.meta.url).href;
+
+/** Copies a saved setup as the copy window does: the real client, against the real services. */
+async function copySetup(
+  s: Awaited<ReturnType<typeof shop>>,
+  sourceId: string,
+  targetIds: string[],
+  options: { includePrices?: boolean; before1399?: boolean } = {},
+) {
+  const scope = required(
+    await s.core.tenants.getActiveAuthorizationScope({ shopId: s.shopId, installationGeneration: '1' }),
+  );
+  const memory = new Map<string, string>();
+  const { createSelectedProductCopyPorts }: { createSelectedProductCopyPorts: CreateCopyClient } = await import(
+    copyClient
+  );
+  const ports = createSelectedProductCopyPorts({
+    storage: {
+      getItem: (key) => memory.get(key) ?? null,
+      setItem: (key, value) => void memory.set(key, value),
+      removeItem: (key) => void memory.delete(key),
+    },
+    async request(path, init) {
+      if (path === '/api/admin/preferences')
+        return {
+          version: 'merchant-preferences-v1',
+          authority: sha256CanonicalJson(scope),
+          canEdit: true,
+          shop: s.actor.shop,
+          guidanceVersion: '0',
+          wordingVersion: '0',
+          notificationsVersion: '0',
+          notifications: { customerArtworkEmail: true },
+          guidance: { dismissed: false, completedSteps: [] },
+          overlays: { en: { locale: 'en', messages: {} } },
+        };
+      if (path === '/api/admin/methods?view=catalog') return required(s.methods.catalog)(s.actor);
+      const productId = `gid://shopify/Product/${path.split('/').at(-2)}`;
+      if (!init?.method) return JSON.parse(JSON.stringify(await s.configs.read(s.actor, productId)));
+      const headers = new Headers(init.headers);
+      const key = required(headers.get('Idempotency-Key'));
+      const permit = required(headers.get('X-Insignia-Setup-Authority'));
+      if (init.method === 'POST') return s.configs.create(s.actor, productId, key, permit);
+      const { action: _, ...body } = JSON.parse(String(init.body));
+      const saved = await s.configs.save(s.actor, productId, { ...body, idempotencyKey: key, authority: permit });
+      assert.equal(saved.kind, 'saved', JSON.stringify(saved));
+      return saved;
+    },
+  });
+  const { signal } = new AbortController();
+  const gid = (id: string) => `gid://shopify/Product/${id}`;
+  await ports.load(signal);
+  const read = async (id: string) =>
+    ports.inspect(required(required((await ports.hydrate([gid(id)], signal))[0]).product));
+  const source = await read(sourceId);
+  for (const id of targetIds) {
+    const target = await read(id);
+    assert.equal(target.readiness, 'ready');
+    const chosen = {
+      selectedViewIds: source.product.views.map((view) => view.id),
+      includePrices: options.includePrices ?? true,
+    };
+    const copied = copyPlacementSetup(source.product, target.product, {
+      ...chosen,
+      defaultSizeName: 'Standard',
+      sourceLinks: required(source.links),
+      targetLinks: required(target.links),
+    });
+    assert.ok(copied.kind === 'copied');
+    await ports.save(
+      copied.product,
+      { ...chosen, includeMethods: true, sourceSignature: 'a'.repeat(64) },
+      options.before1399 ? {} : copied.links,
+    );
+  }
+}
+const savedSetup = async (s: Awaited<ReturnType<typeof shop>>, productId: string) =>
+  required(MerchantDraftSchema.parse((await s.config(productId)).draftValue).selectedSetup);
+/** What is left to do for a copy: a photo, a look at the placement, and publishing. */
+async function finishCopy(s: Awaited<ReturnType<typeof shop>>, productId: string) {
+  const value = await savedSetup(s, productId);
+  const [image] = setup(productId, [randomUUID()], '1.00', small).product.images;
+  value.product.images = [required(image)];
+  for (const view of value.product.views)
+    Object.assign(view, { imageUrl: image?.url, imageWidth: 1000, imageHeight: 1200, needsAlignmentReview: false });
+  await s.draft(productId, value);
+  active(await s.publish(productId));
+}
+/** A setup made in the editor, where a method keeps its library id. */
+const editorSetup = (productId: string, id: string, own?: 'method' | 'one-size') =>
+  SelectedProductSetupSchema.parse(
+    JSON.parse(JSON.stringify(setup(productId, [id], '5.00', small, own)).replaceAll('"print"', JSON.stringify(id))),
+  );
+
+test('#1399: in a copy a followed size gets the new method price, and an own size price stays', {
+  skip: !database,
+}, async () => {
+  const s = await shop();
+  try {
+    const id = randomUUID();
+    await s.method(id, '5.00', null);
+    await s.draft('901', editorSetup('901', id, 'one-size'));
+    await copySetup(s, '901', ['902']);
+    await copySetup(s, '901', ['903'], { includePrices: false });
+    await finishCopy(s, '902');
+    await finishCopy(s, '903');
+    const live = async (productId: string) => required(await s.live(productId)).prices.sort();
+    assert.deepEqual(await live('902'), ['5.00', '9.00']);
+    // The own price was not copied, so that size isn't offered; the other has the method's price.
+    assert.deepEqual(await live('903'), ['5.00']);
+
+    assert.deepEqual(liveOf(await s.method(id, '6.00', '1')), { changed: 2, own: 0 });
+    assert.deepEqual(await live('902'), ['6.00', '9.00']);
+    assert.deepEqual(await live('903'), ['6.00']);
+    const sizes = (await savedSetup(s, '903')).product.views[0]?.placements[0]?.sizes;
+    assert.deepEqual(
+      sizes?.map((size) => size.prices[id]),
+      ['', '6.00'],
+    );
+    // A copy made now, of a setup that has seen neither price since, starts with the current one.
+    await copySetup(s, '901', ['904']);
+    await finishCopy(s, '904');
+    assert.deepEqual(await live('904'), ['6.00', '9.00']);
+  } finally {
+    await s.core.close();
+  }
+});
+
+test('#1399: one save reaches 40 copies; own prices, own names and copies from before stay, and all are counted', {
+  skip: !database,
+}, async () => {
+  const s = await shop();
+  try {
+    const id = randomUUID();
+    await s.method(id, '5.00', null);
+    const named = editorSetup('950', id);
+    required(named.methodBindings[id]).name = field('Our print', 'product');
+    await s.draft('949', editorSetup('949', id));
+    await s.draft('950', named);
+    await s.draft('951', editorSetup('951', id, 'method'));
+    const copies = Array.from({ length: 40 }, (_, index) => String(1001 + index));
+    const old = ['1101', '1102'];
+    await copySetup(s, '949', copies.slice(1));
+    await copySetup(s, '950', copies.slice(0, 1));
+    await copySetup(s, '951', ['1201']);
+    await copySetup(s, '949', old, { before1399: true });
+    for (const productId of [...copies, '1201', ...old]) await finishCopy(s, productId);
+
+    const expected = { changed: 40, own: 3 };
+    assert.deepEqual(await s.methods.livePrices?.(s.actor, id), expected);
+    assert.deepEqual(liveOf(await s.method(id, '6.00', '1', { name: 'Printing on fabric' })), expected);
+    for (const productId of copies)
+      assert.deepEqual(required(await s.live(productId)).prices, ['6.00', '6.00'], productId);
+    assert.deepEqual(required(await s.live('1201')).prices, ['9.00', '9.00']);
+    for (const productId of old) assert.deepEqual(required(await s.live(productId)).prices, ['5.00', '5.00']);
+    const nameOf = async (productId: string) => (await savedSetup(s, productId)).product.methods[0]?.name;
+    assert.equal(await nameOf('1001'), 'Our print');
+    for (const productId of copies.slice(1)) assert.equal(await nameOf(productId), 'Printing on fabric');
+    assert.equal(await nameOf('1101'), 'Print');
+    // The name still goes live by publishing.
+    assert.equal((await s.view('1002')).publishedSetup?.product.methods[0]?.name, 'Print');
   } finally {
     await s.core.close();
   }

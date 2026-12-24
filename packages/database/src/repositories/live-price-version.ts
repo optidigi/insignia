@@ -28,13 +28,14 @@ export function withInheritedPrice<P extends Rules & { shopCurrency: string }>(
   const next = structuredClone(setup);
   const inherited = new Set<string>();
   let offers = false;
-  for (const [localId, binding] of Object.entries(next.methodBindings)) {
-    if (binding.catalogMethodId !== price.methodId) continue;
-    const local = next.product.methods.find((item) => item.id === localId);
-    if (!local) continue;
+  for (const local of next.product.methods) {
+    const localId = local.id;
+    const binding = next.methodBindings[localId];
+    // A copy from before #1399 has no link: the method keeps its library id, and its prices are the product's own.
+    if ((binding?.catalogMethodId ?? localId) !== price.methodId) continue;
     // One price for the whole method, or a price per size.
     const whole = local.pricing === 'fixed';
-    const wholeInherits = whole && binding.prices.default?.source !== 'product';
+    const wholeInherits = whole && binding && binding.prices.default?.source !== 'product';
     for (const placement of next.product.views.flatMap((view) => view.placements)) {
       if (!placement.methodIds.includes(localId)) continue;
       const rules = published.pricingRules.flatMap(({ id, scope }) =>
@@ -48,14 +49,14 @@ export function withInheritedPrice<P extends Rules & { shopCurrency: string }>(
         const rule = rules.find((item) => item.stepId === step);
         if (!rule) continue;
         offers = true;
-        const inherits = binding.prices[JSON.stringify([placement.id, size.id])]?.source === 'catalog';
+        const inherits = binding?.prices[JSON.stringify([placement.id, size.id])]?.source === 'catalog';
         if (!(whole ? wholeInherits : inherits)) continue;
         inherited.add(rule.id);
         // Also with one price for the whole method: the draft gets it here too, and the editor compares the two.
         if (inherits) size.prices[localId] = price.amount;
       }
     }
-    for (const field of Object.values(binding.prices))
+    for (const field of Object.values(binding?.prices ?? {}))
       if (field.source === 'catalog' && field.value !== '') field.value = price.amount;
     if (wholeInherits) local.amount = price.amount;
   }

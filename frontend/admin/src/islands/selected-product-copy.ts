@@ -1,8 +1,14 @@
-import { MerchantPreferencesViewSchema, placementProductSchema } from '@insignia/contracts';
+import {
+  MerchantDraftSchema,
+  MerchantPreferencesViewSchema,
+  MethodCatalogViewSchema,
+  placementProductSchema,
+} from '@insignia/contracts';
 import type { z } from 'zod';
 import type { PlacementProductSnapshot, PlacementSetupCopyPorts } from '../placement/placement-setup-copy-dialog.tsx';
 import { authenticatedJson } from '../shared/admin-request.ts';
 import type { ConfigView } from '../shared/admin-view.ts';
+import { copyableBindings } from './selected-product-bindings.ts';
 import { createSelectedProductClient } from './selected-product-client.ts';
 import { isBlankSetup, selectedProductFromConfig } from './selected-product-view.ts';
 
@@ -16,7 +22,10 @@ function isConfigured({ config }: ConfigView, viewCount: number): boolean {
   return !!inEffect || (!isBlankSetup(config.draft) && !!(revisionId || activeRevisionId));
 }
 
-/** Loads real snapshots and saves independent copies using each target's original CAS/journal. */
+const methodLinks = ({ config }: ConfigView) =>
+  (config && MerchantDraftSchema.parse(config.draft).selectedSetup?.methodBindings) || {};
+
+/** Loads real snapshots and saves copies, with their links to the methods, using each target's original CAS/journal. */
 export function createSelectedProductCopyPorts(input: {
   storage: Custody;
   request?: Request;
@@ -24,6 +33,7 @@ export function createSelectedProductCopyPorts(input: {
   const request = input.request ?? authenticatedJson;
   let scope: string | null = null;
   let authority: z.infer<typeof MerchantPreferencesViewSchema> | null = null;
+  let methods: z.infer<typeof MethodCatalogViewSchema> | null = null;
   const entries = new Map<string, { view: ConfigView; client: ReturnType<typeof createSelectedProductClient> }>();
   const pendingIntentKey = (id: string) => `insignia:selected-copy-intent:v1:${scope}:${id}`;
   const copyCustody: Custody = {
@@ -41,6 +51,7 @@ export function createSelectedProductCopyPorts(input: {
       signal.throwIfAborted();
       authority = current;
       scope = `${authority.shop}:${authority.authority}`;
+      methods = null;
       entries.clear();
     },
     async hydrate(ids, signal) {
@@ -99,9 +110,10 @@ export function createSelectedProductCopyPorts(input: {
       return {
         product: value,
         readiness: isConfigured(entry.view, value.views.length) ? 'configured' : 'ready',
+        links: methodLinks(entry.view),
       };
     },
-    async save(value, intent) {
+    async save(value, intent, links) {
       const product = placementProductSchema.parse(value);
       const entry = entries.get(product.id);
       if (!entry || !authority) throw new Error('Load the target before copying');
@@ -119,9 +131,11 @@ export function createSelectedProductCopyPorts(input: {
       }
       const before = selectedProductFromConfig(entry.view);
       if (isConfigured(entry.view, before.views.length)) throw new Error('Target is already configured');
+      if (Object.keys(links).length)
+        methods ??= MethodCatalogViewSchema.parse(await request('/api/admin/methods?view=catalog'));
+      const methodBindings = methods ? copyableBindings(links, methodLinks(entry.view), methods) : {};
       input.storage.setItem(pendingIntentKey(product.id), signature);
-      // Copy is an explicit independent snapshot, not inferred catalog inheritance.
-      entry.view = await entry.client.save({ version: 'selected-product-setup-v1', product, methodBindings: {} });
+      entry.view = await entry.client.save({ version: 'selected-product-setup-v1', product, methodBindings });
       if (!entry.client.hasPending()) input.storage.removeItem(pendingIntentKey(product.id));
     },
   };

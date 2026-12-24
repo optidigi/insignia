@@ -1,6 +1,7 @@
 /** Explicit interaction and dialog transitions for the local placement editor. */
 
 import type { PlacementPublicationIssue } from '../islands/selected-product-publication.ts';
+import type { MethodLinks } from './placement-setup-copy.mts';
 import type { EditorPlacement, PlacementProduct, PlacementRect } from './placement-workflow-model.mts';
 
 export type PlacementWorkspaceMode =
@@ -241,7 +242,7 @@ export type PlacementDialogState =
       source: { kind: 'placement'; id: string; viewId: string };
       targetViewId: string;
     }
-  | { kind: 'copy-setup'; id: string; source: PlacementProduct }
+  | { kind: 'copy-setup'; id: string; source: PlacementProduct; links: MethodLinks }
   | {
       kind: 'method-manager';
       id: string;
@@ -278,7 +279,7 @@ export type PlacementDialogEvent =
       targetViewId: string;
     }
   | { type: 'copy-placement-target-changed'; id: string; targetViewId: string }
-  | { type: 'copy-setup-opened'; id: string; source: PlacementProduct }
+  | { type: 'copy-setup-opened'; id: string; source: PlacementProduct; links: MethodLinks }
   | {
       type: 'method-manager-opened';
       id: string;
@@ -323,7 +324,12 @@ export function placementDialogReducer(state: PlacementDialogState, event: Place
     case 'copy-placement-opened':
       return { kind: 'copy-placement', id: event.id, source: { ...event.source }, targetViewId: event.targetViewId };
     case 'copy-setup-opened':
-      return { kind: 'copy-setup', id: event.id, source: structuredClone(event.source) };
+      return {
+        kind: 'copy-setup',
+        id: event.id,
+        source: structuredClone(event.source),
+        links: structuredClone(event.links),
+      };
     case 'method-manager-opened':
       return {
         kind: 'method-manager',
