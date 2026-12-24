@@ -61,6 +61,14 @@ const entries = [
     maxLineFlags: 0,
   },
   {
+    name: 'staging-insignia-staging-23-3c41ce41',
+    activeVersionRef: '1310958288897',
+    functionsSourceCommit: '3c41ce4142d5ffd24acaaedb76a3ee6395d66e4d',
+    app: SHOPIFY_APPS.staging,
+    admitsPurchases: true,
+    maxLineFlags: 3,
+  },
+  {
     name: 'staging-insignia-staging-22-0ec4130b',
     activeVersionRef: '1310881447937',
     functionsSourceCommit: 'aa356e16eaf871fa94bbf539a9838a3dc6dda9c2',
@@ -68,6 +76,7 @@ const entries = [
     admitsPurchases: true,
     maxLineFlags: 3,
   },
+  // The rollback of Staging 22. Remove it, its build in profiles.mts and its binding file once Staging 23 is live.
   {
     name: 'staging-insignia-staging-21-6dab481b',
     activeVersionRef: '1308119007233',
