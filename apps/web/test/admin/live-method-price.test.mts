@@ -736,10 +736,21 @@ const stopOffSale = async (
 };
 /** What the worker does when nobody sends a stopped request again. */
 const undo = async (s: Awaited<ReturnType<typeof shop>>) => {
+  // Quiet for an hour. Only this shop's: other tests publish in the same database.
+  const client = await s.pool.connect();
+  await client.query('BEGIN; SET LOCAL session_replication_role=replica');
+  for (const [table, column] of [
+    ['publication_operations', 'requested_at'],
+    ['m4_publication_progress', 'updated_at'],
+    ['m5_activation_state', 'updated_at'],
+  ])
+    await client.query(`UPDATE ${table} SET ${column}=${column}-interval '1 hour' WHERE shop_id=$1`, [s.shopId]);
+  await client.query('COMMIT');
+  client.release();
   const pass = s.core.publicationAbandonment.create({
     appClientId: 'a'.repeat(32),
     mode: 'restore',
-    abandonAfterMs: 0,
+    abandonAfterMs: 600_000,
     releaseWaitFlagMs: 3_600_000,
     claimStaleMs: 600_000,
     acquireToken: async () => ({
