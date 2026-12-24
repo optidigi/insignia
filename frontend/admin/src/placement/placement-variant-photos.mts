@@ -73,9 +73,14 @@ export function getRegroupedVariantPhotoGroupKey(
   );
 }
 
-export function resolveVariantPhotoView(product: PlacementProduct, viewId: string, groupKey?: string) {
+export function resolveVariantPhotoView(
+  product: PlacementProduct,
+  viewId: string,
+  groupKey?: string,
+  groups?: readonly VariantPhotoGroup[],
+) {
   if (!product.views.some((view) => view.id === viewId)) throw new VariantPhotoError('view-required');
-  return resolveSharedVariantPhotoView(product, viewId, groupKey);
+  return resolveSharedVariantPhotoView(product, viewId, groupKey, groups);
 }
 
 function updateAssignment(
@@ -184,8 +189,9 @@ export function confirmVariantPhotoAlignments(
   const setup = product.variantPhotos;
   if (!setup) return product;
   const keys = new Set(groupKeys);
+  const groups = getVariantPhotoGroups(product);
   for (const key of keys) {
-    const resolved = resolveVariantPhotoView(product, viewId, key);
+    const resolved = resolveVariantPhotoView(product, viewId, key, groups);
     if (resolved.status !== 'ready' || !resolved.alignmentValid) throw new VariantPhotoError('areas-outside-image');
   }
   // One pass over the choices: a product can have hundreds of photos to confirm.
@@ -295,9 +301,10 @@ export type VariantPhotoCoverageIssue = {
 };
 
 export function variantPhotoCoverageIssues(product: PlacementProduct): VariantPhotoCoverageIssue[] {
-  return getVariantPhotoGroups(product).flatMap((group) =>
+  const groups = getVariantPhotoGroups(product);
+  return groups.flatMap((group) =>
     product.views.flatMap<VariantPhotoCoverageIssue>((view) => {
-      const resolved = resolveVariantPhotoView(product, view.id, group.key);
+      const resolved = resolveVariantPhotoView(product, view.id, group.key, groups);
       return resolved.status === 'missing'
         ? [
             {
@@ -347,12 +354,14 @@ export function getVariantPhotoGroupingImpact(
       group.variantIds.some((variantId) => nextGroup.variantIds.includes(variantId)),
     );
     for (const view of product.views) {
-      const resolved = resolveVariantPhotoView(regrouped, view.id, nextGroup.key);
+      const resolved = resolveVariantPhotoView(regrouped, view.id, nextGroup.key, nextGroups);
       if (resolved.status === 'ready' && resolved.needsAlignmentReview) {
         alignmentReviewAssignments += 1;
       } else if (
         resolved.imageSource === 'shared' &&
-        sourceGroups.some((group) => resolveVariantPhotoView(product, view.id, group.key).imageSource === 'assigned')
+        sourceGroups.some(
+          (group) => resolveVariantPhotoView(product, view.id, group.key, currentGroups).imageSource === 'assigned',
+        )
       ) {
         sharedImageAssignments += 1;
       }

@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type PlacementProduct, placementProductSchema } from '@insignia/contracts';
+import { placementPublicationIssues } from '../../src/islands/selected-product-publication.ts';
 import {
-  hasOtherShape,
   linkedPhotoGrouping,
   linkedPhotosOf,
+  mainPhotoGroupKey,
   regroupWithLinkedPhotos,
+  variantPhotoCards,
   withLinkedPhotos,
 } from '../../src/placement/placement-linked-photos.mts';
 import {
@@ -205,8 +207,45 @@ test('another shape is more than 2% difference in width divided by height', () =
     ...filled,
     images: filled.images.map((image) => ({ ...image, height: heights[image.id] ?? image.height })),
   };
-  const shapes = getVariantPhotoGroups(product).map(({ key }) => hasOtherShape(product, 'front', key));
+  const shapes = variantPhotoCards(product, 'front').map(({ otherShape }) => otherShape);
   assert.deepEqual(shapes, [false, false, true]);
+});
+
+test('a filled-in product starts on the group that shows the main photo, wherever that is in the list', () => {
+  const { filled, linked } = shop({ Colour: ['Red', 'Blue', 'White'] }, ({ Colour }) => Colour!, 'White');
+  assert.equal(mainPhotoGroupKey(filled, 'front'), JSON.stringify([['Colour', 'White']]));
+  assert.equal(mainPhotoGroupKey(regroupWithLinkedPhotos(filled, [], linked), 'front'), undefined);
+});
+
+test('a replaced main photo is checked on the view; groups that show it have nothing of their own to confirm', () => {
+  const { filled } = shop({ Colour: ['Red', 'Blue', 'White'] }, ({ Colour }) => Colour!, 'White');
+  const [red, blue, white] = getVariantPhotoGroups(filled).map(({ key }) => key);
+  const shared = setVariantPhotoImage(filled, 'front', [red!], null, { useShared: true });
+  const replaced = {
+    ...shared,
+    views: [{ ...shared.views[0]!, imageUrl: url('own'), needsAlignmentReview: true }],
+  };
+  const asked = variantPhotoCoverageIssues(replaced).map(({ groupKey }) => groupKey);
+  assert.deepEqual(asked, [blue, white]);
+  assert.deepEqual(variantPhotoCoverageIssues(confirmVariantPhotoAlignments(replaced, 'front', asked)), []);
+  const reasons = placementPublicationIssues(replaced, 'EUR').map(({ reason }) => reason);
+  assert.ok(reasons.includes('alignment-review'), 'the view itself still blocks publishing');
+});
+
+test('going through 250 groups groups the variants once, not once per group', () => {
+  const { filled } = shop(
+    { Colour: list(25, 'Colour'), Size: list(10, 'Size') },
+    ({ Colour, Size }) => `${Colour} ${Size}`,
+  );
+  let reads = 0;
+  const setup = setupOf(filled);
+  const counted = {
+    ...filled,
+    variantPhotos: Object.defineProperty({ ...setup }, 'variants', { get: () => (reads++, setup.variants) }),
+  };
+  assert.equal(variantPhotoCards(counted, 'front').length, 250);
+  assert.equal(variantPhotoCoverageIssues(counted).length, 249);
+  assert.ok(reads <= 2, `${reads} times`);
 });
 
 test('250 variants are filled in quickly', () => {

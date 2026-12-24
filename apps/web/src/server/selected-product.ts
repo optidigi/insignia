@@ -332,9 +332,10 @@ export function selectedPublicationProblems(draft: MerchantDraft, catalog?: Cata
     );
   if (!product.views.length) add('view-required', 'Add a product view.');
   if (!product.views.some((view) => view.placements.length > 0)) add('placement-required', 'Add an artwork placement.');
-  for (const group of getVariantPhotoGroups(product))
+  const photoGroups = getVariantPhotoGroups(product);
+  for (const group of photoGroups)
     for (const view of product.views) {
-      const resolved = resolveVariantPhotoView(product, view.id, group.key);
+      const resolved = resolveVariantPhotoView(product, view.id, group.key, photoGroups);
       const names = { groupName: group.label, viewName: view.name };
       if (resolved.status !== 'ready')
         add('variant-image-required', `Add an image for ${group.label} · ${view.name}.`, names);

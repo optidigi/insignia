@@ -19,6 +19,8 @@ export type PlacementVariantEditorSelection = {
 type PlacementVariantEditorSelectionView = {
   id: string;
   placementIds: readonly string[];
+  /** The variant photo to start on: the one that is the view's own photo, where the shared area is drawn. */
+  mainAppearanceKey?: string | undefined;
 };
 
 type ResolvePlacementVariantEditorSelectionInput = {
@@ -105,7 +107,7 @@ export function resolvePlacementVariantEditorSelection({
         ? null
         : saved?.appearanceKey && appearanceKeys.includes(saved.appearanceKey)
           ? saved.appearanceKey
-          : (appearanceKeys[0] ?? null);
+          : (view?.mainAppearanceKey ?? appearanceKeys[0] ?? null);
 
   return {
     viewId: view?.id ?? '',

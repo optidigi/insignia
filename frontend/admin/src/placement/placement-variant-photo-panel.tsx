@@ -3,10 +3,10 @@ import type { AdminTranslator } from '@insignia/ui-localization/admin';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import {
-  hasOtherShape,
   type LinkedPhotos,
   linkedGroupPhotos,
   regroupWithLinkedPhotos,
+  variantPhotoCards,
 } from './placement-linked-photos.mts';
 import type { PhotoLoads } from './placement-photo-load.mts';
 import {
@@ -15,7 +15,6 @@ import {
   getRegroupedVariantPhotoGroupKey,
   getVariantPhotoGroupingImpact,
   getVariantPhotoGroups,
-  resolveVariantPhotoView,
   setVariantPhotoImage,
   VariantPhotoError,
   type VariantPhotoErrorReason,
@@ -165,11 +164,7 @@ export default function PlacementVariantPhotoPanel({
 
   const view = product.views.find((item) => item.id === viewId);
   const selected = selectedKeys.filter((key) => groups.some((group) => group.key === key));
-  const cards = groups.map((group) => {
-    const resolved = resolveVariantPhotoView(product, viewId, group.key);
-    const imageUrl = resolved.status === 'ready' ? resolved.view.imageUrl : '';
-    return { group, resolved, imageUrl, otherShape: hasOtherShape(product, viewId, group.key) };
-  });
+  const cards = variantPhotoCards(product, viewId);
   const missing = cards.filter(({ resolved }) => resolved.status === 'missing');
   const review = cards.filter(({ resolved }) => resolved.needsAlignmentReview);
   const found = new Set(filterVariantPhotoGroups(product, query, formatLocale).map(({ key }) => key));
@@ -179,17 +174,15 @@ export default function PlacementVariantPhotoPanel({
   // Photos of another shape come first: there the area is the most likely to sit wrong.
   const visibleCards = [...shown.filter(({ otherShape }) => otherShape), ...shown.filter((card) => !card.otherShape)];
   const visibleGroups = visibleCards.map(({ group }) => group);
-  const toConfirm = visibleCards.filter(({ group, resolved, imageUrl, otherShape }) => {
-    const load = imageLoads[imageUrl]?.status;
-    return (
+  // Only a photo that is there to look at can be confirmed.
+  const toConfirm = visibleCards.filter(
+    ({ group, resolved, imageUrl, otherShape }) =>
       resolved.needsAlignmentReview &&
       resolved.status === 'ready' &&
       resolved.alignmentValid &&
-      load !== 'failed' &&
-      load !== 'retrying' &&
-      (selected.length ? selected.includes(group.key) : !otherShape)
-    );
-  });
+      imageLoads[imageUrl]?.status === 'ready' &&
+      (selected.length ? selected.includes(group.key) : !otherShape),
+  );
   const linked = linkedGroupPhotos(product, linkedPhotos).photos;
   const fromShopify = setup.assignments.some(
     ({ viewId: id, groupKey, imageId }) => id === viewId && !!imageId && linked.get(groupKey) === imageId,
@@ -504,7 +497,6 @@ export default function PlacementVariantPhotoPanel({
                             key={`${imageUrl}:${load?.retries ?? 0}`}
                             src={smallCopy(imageUrl)}
                             alt=""
-                            loading="lazy"
                             aspectRatio={`${imageWidth}/${imageHeight}`}
                             onLoad={() => onImageStatus?.(imageUrl, false)}
                             onError={() => onImageStatus?.(imageUrl, true)}

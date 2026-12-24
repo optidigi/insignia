@@ -13,7 +13,7 @@ const button = (page: Page, name: string | RegExp) =>
   page.getByRole('button', { name, ...(typeof name === 'string' ? { exact: true } : {}) });
 
 /** A product nobody set up, with a photo per colour; the first colour's is the main photo. */
-async function shop(t: Parameters<typeof fixture>[0], photos: Photo[], broken = new Set<string>()) {
+async function shop(t: Parameters<typeof fixture>[0], photos: Photo[], broken = new Set<string>(), main = 0) {
   const shape = photos.map(({ width = 1000, height = 1000 }) => ({ width, height }));
   const f = await fixture(t, { absent: true });
   await f.page.route('https://cdn.shopify.com/synthetic-selected/**', (route) => {
@@ -28,12 +28,10 @@ async function shop(t: Parameters<typeof fixture>[0], photos: Photo[], broken = 
     });
   });
   const facts: Partial<ConfigView['product']> = {
-    images: photos.map(({ name }, index) => ({
-      id: `image_${index + 1}`,
-      url: urlOf(index),
-      ...shape[index]!,
-      alt: name,
-    })),
+    // The first image is the product's main photo.
+    images: photos
+      .map(({ name }, index) => ({ id: `image_${index + 1}`, url: urlOf(index), ...shape[index]!, alt: name }))
+      .sort((a, b) => Number(b.url === urlOf(main)) - Number(a.url === urlOf(main))),
     options: [
       { id: 'size', name: 'Size', values: sizes },
       { id: 'colour', name: 'Colour', values: photos.map(({ name }) => name) },
@@ -168,6 +166,30 @@ test('Confirm leaves out a photo of another shape and one that did not load; a s
   await button(page, 'Confirm 1 photo').click();
   await card('Blue').getByText('Different shape', { exact: true }).waitFor({ state: 'detached' });
   await card('Red').getByText('Image unavailable', { exact: true }).waitFor();
+});
+
+test('60 colours: all photos load without scrolling, and a broken one far down is never confirmed', {
+  timeout: 90_000,
+}, async (t) => {
+  const photos = Array.from({ length: 60 }, (_, index) => ({ name: `Colour ${index + 1}.` }));
+  const { f, page, card, place } = await shop(t, photos, new Set(['Colour 50.']));
+  await place();
+  await button(page, 'Confirm 58 photos').click();
+  await button(page, /^Confirm/).waitFor({ state: 'detached' });
+  await card('Colour 50.').getByText('Image unavailable', { exact: true }).waitFor();
+  await hostSave(page);
+  await saved(f);
+  const { assignments } = required(required(f.read().selectedSetup).product.variantPhotos);
+  const waiting = assignments.filter(({ needsAlignmentReview }) => needsAlignmentReview);
+  assert.deepEqual(
+    waiting.map(({ groupKey }) => groupKey).filter((key) => !key.includes('Colour 1.')),
+    [JSON.stringify([['colour', 'Colour 50.']])],
+  );
+});
+
+test('a new product opens on the colour of the main photo, not on the first colour', { timeout: 60_000 }, async (t) => {
+  const { panel } = await shop(t, mugs, new Set(), 2);
+  await panel.locator('.is-previewing[data-photo-group-key*="Red"]').waitFor();
 });
 
 test('a colour without a linked photo shows the main one and asks for nothing; the grid asks for small copies', {

@@ -117,10 +117,26 @@ function fillLinkedPhotos(product: PlacementProduct, regrouped: PlacementProduct
 /** How far width divided by height may differ before a photo counts as another shape than the view's photo. */
 const sameShape = 0.02;
 
-/** A photo of another shape, on which the shared artwork area can sit elsewhere on the product. */
-export function hasOtherShape(product: PlacementProduct, viewId: string, groupKey: string): boolean {
+/** Every group's photo on a view. Another shape: the shared artwork area can sit elsewhere on the product. */
+export function variantPhotoCards(product: PlacementProduct, viewId: string) {
   const { view: main } = resolveVariantPhotoView(product, viewId);
-  const { view, imageSource } = resolveVariantPhotoView(product, viewId, groupKey);
-  if (imageSource !== 'assigned') return false;
-  return Math.abs(view.imageWidth / view.imageHeight / (main.imageWidth / main.imageHeight) - 1) > sameShape;
+  const groups = getVariantPhotoGroups(product);
+  return groups.map((group) => {
+    const resolved = resolveVariantPhotoView(product, viewId, group.key, groups);
+    const { imageWidth, imageHeight } = resolved.view;
+    return {
+      group,
+      resolved,
+      imageUrl: resolved.status === 'ready' ? resolved.view.imageUrl : '',
+      otherShape:
+        resolved.imageSource === 'assigned' &&
+        Math.abs(imageWidth / imageHeight / (main.imageWidth / main.imageHeight) - 1) > sameShape,
+    };
+  });
+}
+
+/** The first group that shows the view's own photo. */
+export function mainPhotoGroupKey(product: PlacementProduct, viewId: string): string | undefined {
+  const main = resolveVariantPhotoView(product, viewId).view.imageUrl;
+  return variantPhotoCards(product, viewId).find(({ imageUrl }) => imageUrl && imageUrl === main)?.group.key;
 }
