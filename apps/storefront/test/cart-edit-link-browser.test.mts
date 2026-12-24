@@ -68,7 +68,7 @@ const button = (page: Page) => page.getByRole('button', { name: /^(Edit|Review) 
 const lineKey = ({ variant = 222, line }: Item, index: number) =>
   `${variant}:${String(line ?? index).padStart(32, 'a')}`;
 /** A shop with a cart; the test draws the theme's rows (`draw`), and changes the cart (`change`). */
-async function shop(t: TestContext, options: { items: Item[]; path?: string; phone?: boolean }) {
+async function shop(t: TestContext, options: { items: Item[]; path?: string; phone?: boolean; session?: boolean }) {
   const server = await createStorefrontTestServer({
     plugins: [selectedFrameAssets()],
     server: { host: '127.0.0.1', port: 0, strictPort: true, watch: null },
@@ -87,6 +87,10 @@ async function shop(t: TestContext, options: { items: Item[]; path?: string; pho
   let { items } = options;
   let held: Promise<void> | undefined;
   let failing = false;
+  /** Items whose product's customization the merchant took off; the server answers per line then. */
+  let off: Item[] | undefined;
+  let silent = false;
+  let asked = 0;
   const today = Math.floor(Date.now() / 86_400_000);
   const signed = (set: number, validThroughDay: number) =>
     lineCarriers(
@@ -134,6 +138,14 @@ async function shop(t: TestContext, options: { items: Item[]; path?: string; pho
         },
       });
     if (path.endsWith('/cart-state')) {
+      asked++;
+      if (silent) return route.fulfill({ status: 503, json: { code: 'BUSY', message: 'Later', requestId: 'r' } });
+      if (off) {
+        const { lines } = route.request().postDataJSON() as { lines: { key: string }[] };
+        const gone = items.flatMap((item, at) => (off?.includes(item) ? [lineKey(item, at)] : []));
+        const answers = lines.map(({ key }) => ({ key, state: gone.includes(key) ? 'gone' : 'keep' }));
+        return route.fulfill({ json: { items: answers, groups: [], renewable: false } });
+      }
       // As the server: each line by its signed property, the lines of one design together.
       const { lines } = route.request().postDataJSON() as {
         lines: { variantId: string; quantity: number; properties: Record<string, string> }[];
@@ -170,10 +182,23 @@ async function shop(t: TestContext, options: { items: Item[]; path?: string; pho
     return route.fulfill({ status: 404, json: { code: 'NOT_FOUND', message: 'Not found', requestId: 'r' } });
   });
   await page.goto(`http://127.0.0.1:${serverPort(server.httpServer)}`);
-  await page.evaluate((path) => {
-    history.replaceState(null, '', path);
-    document.body.innerHTML = '';
-  }, options.path ?? '/cart');
+  await page.evaluate(
+    ({ path, session }) => {
+      history.replaceState(null, '', path);
+      document.body.innerHTML = '';
+      if (session) localStorage.setItem('insignia-buyer-session:/apps/insignia', session);
+    },
+    {
+      path: options.path ?? '/cart',
+      session: options.session
+        ? JSON.stringify({
+            capability: 'abc.def',
+            sessionId: '11111111-1111-4111-8111-111111111111',
+            expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+          })
+        : undefined,
+    },
+  );
   return {
     page,
     carriers,
@@ -219,6 +244,16 @@ async function shop(t: TestContext, options: { items: Item[]; path?: string; pho
       refusing = value;
     },
     titles: () => items.map(({ title }) => title),
+    /** The merchant takes customization off these items' product, or publishes it again. */
+    takeOff: (taken: Item[]) => {
+      off = taken;
+    },
+    /** The server answers no question about the cart. */
+    silence: (value: boolean) => {
+      silent = value;
+    },
+    /** How often the page asked the server about its cart. */
+    asked: () => asked,
   };
 }
 /** Rows as Dawn and Horizon write them: an image link without text, and a title link. */
@@ -451,6 +486,88 @@ for (const [name, over, text, label] of [
     await cartPageLoaded;
     assert.deepEqual(cart.titles(), ['New tee', 'Mug']);
   });
+
+test('the cart page says that customization was taken off an item, asks once per cart, and removes only that (#1387)', async (t) => {
+  const cap = { ...frontTee, title: 'Cap' };
+  const items = [cap, { ...backTee, title: 'Tee' }, mug];
+  const cart = await shop(t, { items, session: true });
+  const { page } = cart;
+  cart.takeOff([cap]);
+  await cart.start(
+    cartPage(items).replace(
+      rows(items),
+      namedRows(
+        items.map((item, at) => ({ item, at })),
+        'key',
+      ),
+    ),
+  );
+  const notice = page.locator('.insignia-cart-review');
+  await notice.getByText('One customized item can’t be ordered anymore.', { exact: true }).waitFor();
+  assert.deepEqual(await notice.getByRole('button').allInnerTexts(), ['Remove it']);
+  const said = () => page.locator('.insignia-cart-line-marker').allTextContents();
+  await eventually(said, ['Can’t be ordered anymore', 'Customized']);
+  assert.equal(cart.asked(), 1);
+  // The theme reads and draws the same cart again: nothing new to ask.
+  for (let time = 0; time < 3; time++) await cart.change(items);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('insignia-cart-updated')));
+  await page.waitForTimeout(500);
+  assert.equal(cart.asked(), 1, 'one question per cart');
+  assert.equal(await notice.count(), 1);
+  // Shopify doesn't answer the update: that is said, and the same button tries again.
+  cart.refuse(true);
+  const remove = notice.getByRole('button', { name: 'Remove it', exact: true });
+  await remove.click();
+  await notice.getByText('Your cart couldn’t be updated. Try again.', { exact: true }).waitFor();
+  await page.waitForTimeout(300);
+  assert.equal(await notice.locator('p').innerText(), 'Your cart couldn’t be updated. Try again.');
+  cart.refuse(false);
+  await page.route('**/cart', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Native cart</h1>' }));
+  await remove.click();
+  await page.getByRole('heading', { name: 'Native cart' }).waitFor();
+  assert.deepEqual(cart.titles(), ['Tee', 'Mug']);
+});
+
+test('a page shown again after checkout asks anew, and a cart that is fine or gets no answer says nothing (#1387)', async (t) => {
+  const items = [frontTee, mug];
+  const cart = await shop(t, { items, session: true });
+  const { page } = cart;
+  cart.takeOff([]);
+  await cart.start(cartPage(items));
+  await eventually(async () => cart.asked(), 1);
+  const notice = page.locator('.insignia-cart-review');
+  await eventually(() => linkedRows(page), ['Edit customization: Blue tee', '']);
+  assert.equal(await notice.count(), 0);
+  const back = () =>
+    page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  cart.takeOff([frontTee]);
+  await back();
+  await notice.getByText('One customized item can’t be ordered anymore.', { exact: true }).waitFor();
+  assert.equal(cart.asked(), 2);
+  cart.silence(true);
+  await back();
+  await notice.waitFor({ state: 'detached' });
+  await page.waitForTimeout(300);
+  assert.equal(cart.asked(), 3, 'no answer is not asked for again');
+  assert.equal(cart.titles().length, 2, 'and removes nothing');
+});
+
+test('a cart is not asked about without a session, without a customized item or on another page (#1387)', async (t) => {
+  for (const options of [
+    { items: [frontTee, mug] },
+    { items: [mug], session: true },
+    { items: [frontTee, mug], session: true, path: '/blogs/news' },
+  ]) {
+    const cart = await shop(t, options);
+    cart.takeOff([frontTee]);
+    const read = cart.page.waitForResponse('**/cart.js');
+    await cart.start(cartPage(options.items));
+    await read;
+    await cart.page.waitForTimeout(500);
+    assert.equal(cart.asked(), 0);
+    assert.equal(await cart.page.locator('.insignia-cart-review').count(), 0);
+  }
+});
 
 test('while the cart is read again, a row the theme uses for another item says nothing of the old one (#1301)', async (t) => {
   const old: Item = { ...frontTee, title: 'Old tee', over: true };

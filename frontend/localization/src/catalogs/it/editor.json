@@ -1077,9 +1077,8 @@
     "takeOff": {
       "action": "Disattiva la personalizzazione",
       "heading": "Disattivare la personalizzazione?",
-      "effect": "I clienti potranno poi acquistare questo prodotto normalmente, senza personalizzazione.",
+      "effect": "I clienti potranno poi acquistare questo prodotto senza personalizzazione. Gli articoli personalizzati nei carrelli non potranno più essere ordinati. La configurazione resta salvata.",
       "setupKept": "La configurazione resta salvata, quindi puoi pubblicarla di nuovo in qualsiasi momento.",
-      "carts": "Gli articoli personalizzati già nei carrelli possono essere ordinati ancora per due giorni al massimo. Gli ordini e le relative grafiche restano invariati.",
       "progress": "Disattivazione della personalizzazione in corso. Può richiedere uno o due minuti; questa pagina si aggiornerà al termine.",
       "done": "La personalizzazione è disattivata. I clienti possono acquistare questo prodotto normalmente.",
       "failed": "Non è stato possibile confermare che la personalizzazione sia stata disattivata. Riprova.",

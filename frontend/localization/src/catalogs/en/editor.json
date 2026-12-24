@@ -1042,9 +1042,8 @@
     "takeOff": {
       "action": "Take off customization",
       "heading": "Take off customization?",
-      "effect": "Customers can then buy this product normally, without customization.",
+      "effect": "Customers can then buy this product without customization. Customized items in carts can’t be ordered anymore. Your setup is kept.",
       "setupKept": "Your setup is kept, so you can publish it again at any time.",
-      "carts": "Customized items already in carts can still be ordered for up to two days. Orders and their artwork stay as they are.",
       "progress": "Taking customization off. This can take a minute or two; this page updates when it finishes.",
       "done": "Customization is off. Customers can buy this product normally.",
       "failed": "We couldn’t confirm that customization was taken off. Try again.",

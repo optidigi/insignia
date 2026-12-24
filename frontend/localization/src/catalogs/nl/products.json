@@ -125,7 +125,7 @@
     "effect": "De aanzichten, decoratieplekken, prijzen en geüploade foto’s worden verwijderd. Je kunt dit niet ongedaan maken. Het product blijft in Shopify staan.",
     "effectMany": "De aanzichten, decoratieplekken, prijzen en geüploade foto’s worden verwijderd. Je kunt dit niet ongedaan maken. De producten blijven in Shopify staan.",
     "orders": "Bestellingen die je al hebt ontvangen, houden hun ontwerp, productieblad en downloads.",
-    "carts": "Gepersonaliseerde artikelen die al in een winkelwagen zitten, kunnen nog maximaal twee dagen worden besteld.",
+    "carts": "Gepersonaliseerde artikelen in winkelwagens kunnen niet meer worden besteld.",
     "progress": "De configuratie wordt verwijderd.",
     "progressMany": "Configuratie {{current}} van {{total}} wordt verwijderd: {{productName}}.",
     "takingOff": "Personalisatie wordt uitgeschakeld. Dit kan een minuut of twee duren.",

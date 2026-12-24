@@ -21,7 +21,7 @@ const temporary = await mkdtemp(join(tmpdir(), 'insignia-cart-renewal-'));
 const moduleFile = join(temporary, 'renewal.mjs');
 await writeFile(moduleFile, source.text);
 after(() => rm(temporary, { recursive: true, force: true }));
-const { cartStanding, removeGoneItems, renewCartPrices } = (await import(
+const { cartStanding, cartStandingOnce, removeGoneItems, renewCartPrices } = (await import(
   pathToFileURL(moduleFile).href
 )) as typeof import('../src/renewal.ts');
 
@@ -158,10 +158,15 @@ function fixture(
   };
   const run = () => withEvents(renewCartPrices);
   const standing = (session = true) => withEvents((input) => cartStanding({ ...input, session, signedLine }));
+  const standingOnce = () => {
+    const lines = items.map(({ key, quantity }) => ({ key, quantity }));
+    return withEvents((input) => cartStandingOnce({ ...input, session: true, signedLine }, lines, false));
+  };
   const remove = (session = true) => withEvents((input) => removeGoneItems({ ...input, session, signedLine }));
   return {
     run,
     standing,
+    standingOnce,
     remove,
     calls,
     writes,
@@ -417,4 +422,23 @@ test('"Renew prices" stays for an expired set that this session can renew (#1301
   const f = fixture({ cartState: () => answers(['custom-0', 'custom-2'], ['keep', 'keep'], true) });
   assert.deepEqual((await f.standing()).result, { gone: 0, goneKeys: [], renewable: true });
   assert.equal((await f.run()).result, true);
+});
+
+test('a failed answer about the cart is forgotten, and the next one is kept (#1387)', async () => {
+  let fails = true;
+  const f = fixture({
+    cartState: () =>
+      fails
+        ? new Response('{}', { status: 500 })
+        : Response.json({ groups: [group], quoteId, repairRequired: true, renewable: true }),
+  });
+  const asked = () => f.calls.filter((path) => path.endsWith('/v1/cart-state')).length;
+  await assert.rejects(f.standingOnce());
+  assert.equal(asked(), 1, 'a failure is not asked for again by itself');
+  fails = false;
+  const known = { gone: 0, goneKeys: [], renewable: true };
+  assert.deepEqual((await f.standingOnce()).result, known);
+  assert.equal(asked(), 2);
+  assert.deepEqual((await f.standingOnce()).result, known);
+  assert.equal(asked(), 2, 'an answer is asked for once');
 });

@@ -135,7 +135,7 @@
     "effect": "Le viste, le posizioni, i prezzi e le foto caricate vengono rimossi. L'operazione non può essere annullata. Il prodotto resta in Shopify.",
     "effectMany": "Le viste, le posizioni, i prezzi e le foto caricate vengono rimossi. L'operazione non può essere annullata. I prodotti restano in Shopify.",
     "orders": "Gli ordini già ricevuti conservano la grafica, la scheda di produzione e i download.",
-    "carts": "Gli articoli personalizzati già nei carrelli possono essere ordinati ancora per due giorni al massimo.",
+    "carts": "Gli articoli personalizzati nei carrelli non potranno più essere ordinati.",
     "progress": "Rimozione della configurazione in corso.",
     "progressMany": "Rimozione della configurazione {{current}} di {{total}}: {{productName}}.",
     "takingOff": "Disattivazione della personalizzazione in corso. Può richiedere uno o due minuti.",
