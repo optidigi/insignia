@@ -110,6 +110,7 @@ async function renderTheme(
         'insignia.cart_review.renew_failed_message': 'Prices could not be renewed.',
         'insignia.cart_review.line_label': 'Customized',
         'insignia.cart_review.line_review_label': 'Customized · needs review',
+        'insignia.cart_review.line_edit_label': 'Edit customization',
       };
   engine.registerFilter('t', (key: unknown) => {
     assert.ok(typeof key === 'string' && key in translations, `unexpected translation key ${String(key)}`);
@@ -494,7 +495,11 @@ test('cart repair ignores native quantity edits and prompts only when a line los
   let extra: (typeof line)[] = [];
   await page.route('**/cart.js', (route) => route.fulfill({ json: { items: [line, ...extra] } }));
   await page.route('**/cart/change.js', (route) => route.fulfill({ json: {} }));
-  await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
+  // The cart page of a theme whose rows aren't recognized.
+  await page.evaluate((markup) => {
+    history.replaceState(null, '', '/cart');
+    document.body.insertAdjacentHTML('beforeend', markup);
+  }, html);
   const repair = page.locator('insignia-cart-repair');
   // Nothing to review: the entry only offers to change the customized items.
   const trigger = repair.getByRole('button', { name: 'Edit customized items', exact: true });
@@ -552,21 +557,21 @@ const reviewLine = (product_id: number) => ({
 const reviewedProducts = (repair: Locator) =>
   repair.locator('insignia-buyer').evaluateAll((buyers) => buyers.map((buyer) => buyer.getAttribute('product-id')));
 
-test('on a product page the cart entry opens that product, not the newest line in the cart', async (t) => {
+test('on a product page the review entry opens that product, not the newest line in the cart', async (t) => {
   const html = await renderTheme(t, null);
   const page = await browserFixture(t);
   const signed = (product_id: number) => ({ ...reviewLine(product_id), original_price: 1745 });
-  let items = [signed(222), signed(111)];
+  let items = [reviewLine(222), reviewLine(111)];
   await page.route('**/cart.js', (route) => route.fulfill({ json: { items } }));
   await page.route('**/cart/change.js', (route) => route.fulfill({ json: {} }));
   await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
   const repair = page.locator('insignia-cart-repair');
-  await repair.getByRole('button', { name: 'Edit customized items', exact: true }).waitFor();
+  await repair.getByRole('button', { name: 'Review customized items', exact: true }).waitFor();
   assert.deepEqual(await reviewedProducts(repair), ['111']);
   // A line that needs review still comes first, whatever the page.
   items = [reviewLine(222), signed(111)];
   await page.evaluate(() => fetch('/cart/change.js', { method: 'POST', body: '{}' }));
-  await repair.getByRole('button', { name: 'Review customized items', exact: true }).waitFor();
+  await repair.locator('insignia-buyer[product-id="222"]').waitFor({ state: 'attached' });
   assert.deepEqual(await reviewedProducts(repair), ['222']);
 });
 
@@ -667,7 +672,10 @@ test('a page that Back restores is loaded again only when its customized items n
     reads++;
     return failing ? route.fulfill({ status: 503, json: {} }) : route.fulfill({ json: { items } });
   });
-  await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
+  await page.evaluate((markup) => {
+    history.replaceState(null, '', '/cart');
+    document.body.insertAdjacentHTML('beforeend', markup);
+  }, html);
   await page.getByRole('button', { name: 'Edit customized items', exact: true }).waitFor();
   const restore = await restoredPage(page);
   reads = 0;
@@ -891,10 +899,30 @@ test('cart page marks each customized line and offers review above checkout, not
     'Customized',
   );
 
-  // The review entry sits right above the checkout group, before checkout and the footer in reading/tab order.
+  // Its own link is the way in, so there is no button.
+  const edit = page.getByRole('button', { name: 'Edit customization: Tee', exact: true });
+  await edit.waitFor();
+  assert.equal(await edit.count(), 1);
   const trigger = page.getByRole('button', { name: /^(Edit|Review) customized items$/ });
+  assert.equal(await trigger.count(), 0);
+
+  // A theme re-render of the cart rows drops the marker; it is restored without another cart request.
+  await page.evaluate((cart) => {
+    const list = document.querySelector('cart-items');
+    if (list) list.innerHTML = cart;
+  }, rows());
+  await markers.first().waitFor();
+  assert.deepEqual(await markers.allTextContents(), ['Customized']);
+
+  // A line that lost its signed price says so on the line itself.
+  items = [{ ...designed, original_price: 995 }, plain, other];
+  await page.evaluate(() => fetch('/cart/change.js', { method: 'POST', body: '{}' }));
+  await page.locator('cart-items .insignia-cart-line-marker', { hasText: 'needs review' }).waitFor();
+  assert.deepEqual(await markers.allTextContents(), ['Customized · needs review']);
+
+  // The review entry sits right above the checkout group, before checkout and the footer in reading/tab order.
   await trigger.waitFor();
-  assert.equal(await trigger.textContent(), 'Edit customized items');
+  assert.equal(await trigger.textContent(), 'Review customized items');
   assert.equal(
     await page.evaluate(() => document.querySelector('#page-ctas')?.previousElementSibling?.className),
     'insignia-cart-review',
@@ -911,24 +939,9 @@ test('cart page marks each customized line and offers review above checkout, not
   await page.keyboard.press('Shift+Tab');
   assert.equal(await trigger.evaluate((button) => button === document.activeElement), true);
 
-  // A theme re-render of the cart rows drops the marker; it is restored without another cart request.
-  await page.evaluate((cart) => {
-    const list = document.querySelector('cart-items');
-    if (list) list.innerHTML = cart;
-  }, rows());
-  await markers.first().waitFor();
-  assert.deepEqual(await markers.allTextContents(), ['Customized']);
-
-  // A line that lost its signed price says so on the line itself.
-  items = [{ ...designed, original_price: 995 }, plain, other];
-  await page.evaluate(() => fetch('/cart/change.js', { method: 'POST', body: '{}' }));
-  await page.locator('cart-items .insignia-cart-line-marker', { hasText: 'needs review' }).waitFor();
-  assert.deepEqual(await markers.allTextContents(), ['Customized · needs review']);
-
-  // Its review entry stays reachable in a theme that keeps the checkout column in a stacking context of its own and
+  // It stays reachable in a theme that keeps the checkout column in a stacking context of its own and
   // draws a later section (Horizon: "You may also like") over the bottom of the window.
   await page.locator('.insignia-cart-review[data-needs-review]').waitFor();
-  assert.equal(await trigger.textContent(), 'Review customized items');
   await page.addStyleTag({
     content:
       '.cart__footer { position: sticky; top: 0; } footer { position: relative; height: 200vh; background: white; }',
@@ -1625,7 +1638,7 @@ test('cart repair keeps the context wording when the new country or Market is su
   cart = { ...cart, items: [elsewhere(true)] };
   await refresh();
   await repair.getByText('Country or currency changed.').waitFor({ state: 'hidden' });
-  await repair.getByRole('button', { name: 'Edit customized items', exact: true }).waitFor();
+  assert.equal(await repair.getByRole('button').count(), 0);
 });
 
 test('an expired offer renews in one click at the edited cart quantity and otherwise falls back to Designer repair', async (t) => {
@@ -1953,9 +1966,12 @@ test('the cart asks a company to review items priced for another buyer, and can 
   );
   // Checkout can't sell at company prices here: the answer names no handle.
   await page.route('**/apps/insignia/v1/config?*', (route) => route.fulfill({ json: shirtConfig }));
+  const read = page.waitForResponse('**/cart.js');
   await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
   const repair = page.locator('insignia-cart-repair');
-  await repair.getByRole('button', { name: 'Edit customized items', exact: true }).waitFor();
+  await read;
+  await page.waitForTimeout(200);
+  assert.equal(await repair.getByRole('button').count(), 0, 'nothing to review');
   // Added before logging in, at a price that happens to match.
   items = [plain, customized()];
   await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
