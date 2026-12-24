@@ -588,7 +588,7 @@
       "ready": "Productafbeelding geladen.",
       "missing-image": "Productafbeelding niet beschikbaar.",
       "missing-geometry": "Geometrie van decoratieplek niet beschikbaar.",
-      "image-error": "De productafbeelding kon niet worden geladen. Controleer de afbeeldings-URL en probeer het opnieuw.",
+      "image-error": "Afbeelding niet geladen. Wijzig de afbeelding of laad de pagina opnieuw.",
       "preview-error": "Canvasvoorbeeld niet beschikbaar. Controleer de productafbeelding en laad het voorbeeld opnieuw."
     },
     "drawFeedback": {

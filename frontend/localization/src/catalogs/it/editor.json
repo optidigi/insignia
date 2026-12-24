@@ -339,7 +339,7 @@
       "ready": "Immagine del prodotto caricata.",
       "missing-image": "Immagine del prodotto non disponibile.",
       "missing-geometry": "Geometria della posizione non disponibile.",
-      "image-error": "Non è stato possibile caricare l'immagine del prodotto. Controlla l'URL dell'immagine e riprova.",
+      "image-error": "Immagine non caricata. Cambia l'immagine o ricarica la pagina.",
       "preview-error": "Anteprima dell'area di lavoro non disponibile. Controlla l'immagine del prodotto e ricarica l'anteprima."
     },
     "drawFeedback": {

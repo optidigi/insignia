@@ -74,6 +74,7 @@ import {
   removedPhotoIssues,
   selectedProductFromConfig,
   UnsupportedHistoricalPricingError,
+  withFirstPhoto,
   withoutGoneUploads,
 } from './selected-product-view';
 import TakeOffCustomizationDialog from './take-off-customization';
@@ -171,6 +172,8 @@ function SelectedProductContainer({
   const currentProduct = useRef<PlacementProduct | null>(null);
   /** The publish problems of the views and appearances whose uploaded photo is gone, by key. */
   const goneUploads = useRef<ReadonlySet<string>>(new Set());
+  /** One for the page: a new one at each read would make an untouched page look changed. */
+  const firstViewId = useRef(crypto.randomUUID());
   const records = useRef<VersionedMethodConfiguration[]>([]);
   const currency = useRef<string | null>(null);
   /** The catalogue's write authority, sent with an editor-created library method. */
@@ -370,7 +373,9 @@ function SelectedProductContainer({
   }
   async function openPhotos(value: ConfigView, target: Media) {
     const product = selectedProductFromConfig(value);
-    return withoutGoneUploads(product, await target.hydrate(product.images));
+    const opened = withoutGoneUploads(product, await target.hydrate(product.images));
+    const name = t('editor:placementWorkflowPreview.defaultNames.view');
+    return { ...opened, product: withFirstPhoto(value, opened.product, firstViewId.current, name) };
   }
   async function hydrate(value: ConfigView, target: Media = media.current!) {
     const opened = await openPhotos(value, target);

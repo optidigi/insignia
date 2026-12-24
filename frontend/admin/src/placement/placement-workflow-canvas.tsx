@@ -1323,7 +1323,7 @@ export default function PlacementCanvas({
         id={statusId}
         role="status"
         aria-live="polite"
-        class={`placement-canvas-status ${status === 'ready' ? 'is-ready' : ''}`}
+        class={`placement-canvas-status ${status === 'ready' ? 'is-ready' : status === 'loading' ? '' : 'is-problem'}`}
       >
         {canvasStatusMessage(status, translateUi)}
       </p>

@@ -117,7 +117,11 @@ export function defaultNamesIn(product: PlacementProduct, bases: readonly string
     const match = /^(.+) \d+$/.exec(name.trim().toLowerCase());
     return !!match?.[1] && words.has(match[1]);
   };
-  const views = product.views.filter((view) => isDefault(view.name)).map((view) => view.name.trim());
+  // The name of an only view is not shown to shoppers; just a screen reader says it.
+  const views =
+    product.views.length > 1
+      ? product.views.filter((view) => isDefault(view.name)).map((view) => view.name.trim())
+      : [];
   const placements = product.views.flatMap((view) =>
     view.placements.filter((placement) => isDefault(placement.name)).map((placement) => placement.name.trim()),
   );
