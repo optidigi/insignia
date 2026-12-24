@@ -50,8 +50,8 @@ export function createMerchantBillingReader(ports: {
       places: number,
       inForce: boolean,
     ): Promise<{ productIds: readonly string[]; freedIds: readonly string[]; chosen: boolean }>;
-    /** A plan that every product fits was seen in force at this moment: earlier choices were for an earlier plan. */
-    endChoices(actor: AdminActor, seenAt: string): Promise<void>;
+    /** This plan was seen in force at this moment: when every product fits it, earlier choices are over. */
+    endChoices(actor: AdminActor, places: number | null, seenAt: string): Promise<void>;
     /** Every published product's number. */
     published(actor: AdminActor): Promise<readonly string[]>;
   };
@@ -70,7 +70,7 @@ export function createMerchantBillingReader(ports: {
     const { products } = ports;
     if (!products) return undefined;
     if (!plan.noPlan && plan.current === null && plan.next.places === null) {
-      if (plan.stays) await products.endChoices(actor, plan.stays);
+      if (plan.stays) await products.endChoices(actor, null, plan.stays);
       return undefined;
     }
     const published = await products.published(actor);
@@ -81,7 +81,7 @@ export function createMerchantBillingReader(ports: {
       return { places, productIds: [...productIds], outside, chosen, deleted: freedIds.length > 0 };
     };
     const current = await limited(plan.current, true);
-    if (current?.outside === 0 && plan.stays) await products.endChoices(actor, plan.stays);
+    if (current?.outside === 0 && plan.stays) await products.endChoices(actor, current.places, plan.stays);
     const next = await limited(plan.next.places, false);
     return {
       published: published.length,

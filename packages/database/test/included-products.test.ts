@@ -222,7 +222,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     const scope = await shop();
     const other = await shop();
     const over = (target: Scope, ago = 0) =>
-      core.includedProducts.endChoices(target, new Date(Date.now() - ago).toISOString());
+      core.includedProducts.endChoices(target, null, new Date(Date.now() - ago).toISOString());
     await over(scope);
     await publish(scope, ['41', '42', '43'], "clock_timestamp()-interval '1 hour'");
     await choose(scope, 1, ['42']);
@@ -253,9 +253,23 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     const scope = await shop();
     await publish(scope, ['91', '92'], "clock_timestamp()-interval '1 hour'");
     await olderImageChooses(scope, '92');
-    await core.includedProducts.endChoices(scope, new Date(Date.now() + 1000).toISOString());
+    await core.includedProducts.endChoices(scope, null, new Date(Date.now() + 1000).toISOString());
     expect(await core.includedProducts.read(scope, 1)).toEqual({ productIds: ['92'], freedIds: [], chosen: false });
     expect(await freeProduct(scope)).toBe('92');
+  });
+
+  test('a choice stays while a product outside it is being taken off, because that can be undone', async () => {
+    const scope = await shop();
+    const seenNow = () => core.includedProducts.endChoices(scope, 1, new Date().toISOString());
+    await publish(scope, ['41', '42']);
+    await choose(scope, 1, ['41']);
+    await command(scope, '42', 'optional', 'working');
+    expect(await core.includedProducts.published(scope.shopId)).toEqual([{ productId: '41', orders: 0 }]);
+    await seenNow();
+    expect((await core.includedProducts.read(scope, 1)).chosen).toBe(true);
+    await command(scope, '42', 'optional', 'done');
+    await seenNow();
+    expect(await core.includedProducts.read(scope, 1)).toEqual({ productIds: ['41'], freedIds: [], chosen: false });
   });
 
   test('a choice is saved only over the one that was seen', async () => {

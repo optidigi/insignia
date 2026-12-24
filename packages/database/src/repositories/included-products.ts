@@ -5,6 +5,7 @@ import {
   bestSellingPublished,
   configuredAmong,
   customizationOff,
+  inEffectOutside,
   type PublishedProduct,
   publishedOutside,
 } from './config-summary.js';
@@ -168,15 +169,21 @@ export function createIncludedProductsRepository(db: Kysely<Database>) {
         ? { productIds: await withBestSellers(tx, scope, places, state), freedIds: [], chosen: false, version }
         : { ...answer(state), version };
     },
-    /** A plan was seen in force that every product fits, with no smaller one coming: the owner's choices made before
-     * that moment are over, so the next smaller plan asks again. The products stay as an automatic choice. */
-    async endChoices(scope: IncludedProductsScope, before: string): Promise<void> {
+    /** A plan with this many places (null: no limit) was seen in force, with no smaller one coming. When every product
+     * fits it, the owner's choices made before that moment are over, so the next smaller plan asks again. The products
+     * stay as an automatic choice. */
+    async endChoices(scope: IncludedProductsScope, places: number | null, before: string): Promise<void> {
       const generation = sql`${scope.installationGeneration}::bigint`;
       const over = sql`p.shop_id=${scope.shopId} AND EXISTS (SELECT 1 FROM ${choices(generation)}
         WHERE c.chosen AND c.at<${before}::timestamptz)`;
       if (!(await sql`SELECT 1 FROM merchant_preferences p WHERE ${over}`.execute(db)).rows.length) return;
       await withTransaction(db, async (tx) => {
         if (!(await createTenantRepository(tx).lockActiveAuthorizationScope(scope))) return;
+        // A take-off that still runs can be undone, and then its product doesn't fit.
+        if (places !== null) {
+          const { productIds } = await readState(tx, scope, places);
+          if (await inEffectOutside(tx, scope.shopId, productIds)) return;
+        }
         await sql`UPDATE merchant_preferences p SET included_products_generation=${generation},
             included_products=(SELECT jsonb_object_agg(c.places, jsonb_build_object('products', c.products,
               'chosen', c.chosen AND c.at>=${before}::timestamptz, 'at', c.at)) FROM ${choices(generation)})

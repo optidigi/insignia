@@ -208,7 +208,8 @@ test('#1332: billing says which products the plans keep for sale, from stored fa
           asked.push([places, inForce]);
           return stored;
         },
-        endChoices: async (_actor, seenAt) => {
+        endChoices: async (_actor, places, seenAt) => {
+          assert.equal(places, ended ? 3 : null);
           assert.equal(seenAt, snapshot().observedAt);
           ended++;
         },
