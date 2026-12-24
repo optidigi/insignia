@@ -7,8 +7,6 @@ const target = {
   lines: [
     {
       orderLineId: 'gid://shopify/LineItem/2',
-      productId: 'gid://shopify/Product/3',
-      variantId: 'gid://shopify/ProductVariant/4',
     },
   ],
 };
@@ -21,8 +19,6 @@ const order = {
         id: required(target.lines[0]).orderLineId,
         title: 'Purchased shirt',
         variantTitle: 'Blue / L',
-        product: { id: required(target.lines[0]).productId },
-        variant: { id: required(target.lines[0]).variantId },
       },
     ],
     pageInfo: { hasNextPage: false },
@@ -38,7 +34,7 @@ test('retained order labels bind to exact order and purchased line identities', 
     readOrderPresentation({ read: async () => ({ order: { ...order, id: 'gid://shopify/Order/9' } }) }, target),
   ).rejects.toThrow();
   const foreign = structuredClone(order);
-  required(foreign.lineItems.nodes[0]).variant.id = 'gid://shopify/ProductVariant/9';
+  required(foreign.lineItems.nodes[0]).id = 'gid://shopify/LineItem/9';
   expect((await readOrderPresentation({ read: async () => ({ order: foreign }) }, target))?.lines).toEqual([]);
 });
 
@@ -51,29 +47,6 @@ test('a single-variant (Default Title) line keeps its product title without a va
   expect((await readOrderPresentation({ read: async () => ({ order: single }) }, target))?.lines).toEqual([
     { orderLineId: 'gid://shopify/LineItem/2', title: 'Purchased shirt', variantTitle: null },
   ]);
-});
-
-test.each([
-  ['3', '4'],
-  ['3', 'gid://shopify/ProductVariant/4'],
-  ['gid://shopify/Product/3', '4'],
-])('purchased numeric identities %s / %s bind to the same Shopify GIDs', async (productId, variantId) => {
-  const purchased = { ...target, lines: [{ ...required(target.lines[0]), productId, variantId }] };
-  expect((await readOrderPresentation({ read: async () => ({ order }) }, purchased))?.lines).toEqual([
-    { orderLineId: 'gid://shopify/LineItem/2', title: 'Purchased shirt', variantTitle: 'Blue / L' },
-  ]);
-});
-
-test.each([
-  ['03', '4'],
-  ['3', '04'],
-  ['gid://shopify/Shop/3', '4'],
-  ['3', 'gid://shopify/Product/4'],
-  ['3?foreign=1', '4'],
-  ['3', '9'],
-])('malformed or foreign identities %s / %s cannot borrow purchased labels', async (productId, variantId) => {
-  const purchased = { ...target, lines: [{ ...required(target.lines[0]), productId, variantId }] };
-  expect((await readOrderPresentation({ read: async () => ({ order }) }, purchased))?.lines).toEqual([]);
 });
 
 test('presentation transport uses pinned read-only query and rejects revoked authorization', async () => {
@@ -89,7 +62,10 @@ test('presentation transport uses pinned read-only query and rejects revoked aut
     },
   });
   expect((await readOrderPresentation(transport, target))?.orderName).toBe('#1001');
-  expect(graphqlRequest(String(request?.body)).query).not.toMatch(/mutation|customer|email|shippingAddress/);
+  const { query } = graphqlRequest(String(request?.body));
+  expect(query).not.toMatch(/mutation|customer|email|shippingAddress/);
+  // Staff with order access only may not read products; asking for them could cost every name.
+  expect(query).not.toMatch(/product|variant \{/);
   const denied = createOrderPresentationTransport({
     shop: 'fixture.myshopify.com',
     accessToken: 'synthetic',

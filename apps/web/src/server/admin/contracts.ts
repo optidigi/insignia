@@ -41,11 +41,14 @@ export interface AdminActor {
   sessionTokenExpiresAtMs?: number;
   canRead: boolean;
   canEdit: boolean;
-  /** Private artwork uses an explicit grant; product scopes alone never suffice. */
-  canReadArtwork?: boolean;
-  canUploadArtwork?: boolean;
-  /** Account-owner order access verified against online and installation grants. */
+  /** The store's owner, whatever their scopes. Order rights never imply it. */
+  isAccountOwner?: boolean;
+  /** Order access (`read_orders`) of the app, this staff member and the current installation. */
   canReadOrders?: boolean;
+  /** Private artwork follows order access; product scopes alone never suffice. */
+  canReadArtwork?: boolean;
+  /** Order access together with product editing. */
+  canUploadArtwork?: boolean;
 }
 
 export type MethodTemplate = { id: string; name: string; version: string };

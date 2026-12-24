@@ -2,19 +2,14 @@ import { SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
 import { withAdminDeadline } from '../admin-deadline.js';
 export type OrderPresentationTarget = {
   orderId: string;
-  lines: { orderLineId: string; productId: string; variantId: string }[];
+  lines: { orderLineId: string }[];
 };
 export type OrderPresentation = {
   orderName: string | null;
   lines: { orderLineId: string; title: string | null; variantTitle: string | null }[];
 };
-const query = `query InsigniaOrderPresentation($id: ID!) { order(id: $id) { id name lineItems(first: 250) { nodes { id title variantTitle product { id } variant { id } } pageInfo { hasNextPage } } } }`;
-function resourceId(value: unknown, resource: 'Product' | 'ProductVariant'): string | null {
-  if (typeof value !== 'string') return null;
-  const prefix = `gid://shopify/${resource}/`;
-  const id = value.startsWith(prefix) ? value.slice(prefix.length) : value;
-  return /^[1-9][0-9]{0,19}$/.test(id) ? `${prefix}${id}` : null;
-}
+/** No product or variant fields: Shopify may refuse those to staff without product access, and with them every name. */
+const query = `query InsigniaOrderPresentation($id: ID!) { order(id: $id) { id name lineItems(first: 250) { nodes { id title variantTitle } pageInfo { hasNextPage } } } }`;
 const label = (value: unknown): string | null =>
   typeof value === 'string' &&
   value.trim().length > 0 &&
@@ -37,8 +32,6 @@ export async function readOrderPresentation(
           id: string;
           title: unknown;
           variantTitle: unknown;
-          product: { id: string } | null;
-          variant: { id: string } | null;
         }[];
         pageInfo: { hasNextPage: boolean };
       };
@@ -59,10 +52,7 @@ export async function readOrderPresentation(
   for (const line of order.lineItems.nodes) {
     if (!line || typeof line.id !== 'string' || ids.has(line.id)) throw new Error('Invalid order line identity');
     ids.add(line.id);
-    const purchased = target.lines.find((item) => item.orderLineId === line.id);
-    const productId = purchased && resourceId(purchased.productId, 'Product');
-    const variantId = purchased && resourceId(purchased.variantId, 'ProductVariant');
-    if (productId && variantId && line.product?.id === productId && line.variant?.id === variantId)
+    if (target.lines.some((item) => item.orderLineId === line.id))
       lines.push({ orderLineId: line.id, title: label(line.title), variantTitle: label(line.variantTitle) });
   }
   return { orderName: label(order.name), lines };

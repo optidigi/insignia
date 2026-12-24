@@ -138,7 +138,6 @@
       "returnedOrderUnverified": "No se pudo verificar el pedido devuelto.",
       "batchFull": "Este lote está completo. Prepara este pedido por separado.",
       "orderExceedsBatch": "Este pedido supera el tamaño restante del lote. Prepáralo por separado.",
-      "batchExpiredDuringPreparation": "El acceso al diseño caducó mientras se preparaba el lote. Prepara menos pedidos cada vez.",
       "noReadyOrders": "No hay hojas de trabajo disponibles para ningún pedido.",
       "artworkExpired": "El acceso al diseño ha caducado. Vuelve a preparar las hojas.",
       "orderChangedSupplied": "{{orderName}} ha cambiado. Vuelve a preparar las hojas antes de descargarlas.",

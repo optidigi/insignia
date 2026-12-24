@@ -264,6 +264,7 @@ export function createPurchaseServices(input: {
       // a problem a later observation no longer finds, such as a payment fact fixed by #539, clears.
       exceptions: latest?.exception ? [latest.exception] : [],
       canUploadArtwork: actor.canUploadArtwork,
+      ...(actor.canUploadArtwork && !actor.isAccountOwner && { ownerActionsUnavailable: true }),
       canShareCustomerArtwork:
         actor.canUploadArtwork &&
         // A customer link belongs to one installation. The merchant can still replace the artwork.

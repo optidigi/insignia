@@ -17,6 +17,7 @@ const actor = {
   expiresAtMs: Date.now() + 60000,
   canRead: true,
   canEdit: true,
+  isAccountOwner: true,
   canReadOrders: true,
   canReadArtwork: true,
   canUploadArtwork: true,
