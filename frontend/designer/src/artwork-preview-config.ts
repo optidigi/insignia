@@ -231,7 +231,6 @@ export function buildCustomerPreviewConfig(product: PlacementProductSnapshot): P
                 width: (area.width * width) / 100,
                 height: (area.height * (heightFactors[index] ?? width)) / 100,
               })),
-              printedSizeKnown: true as const,
             }
           : {}),
         sizePrices: widthFactors.map(() => 0),

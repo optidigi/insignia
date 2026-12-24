@@ -1,3 +1,5 @@
+import { fitSize } from './fit.js';
+
 /** Browser-safe M5 sidecar. IDs bridge to M2 PublishedConfig; no Konva or URLs are persisted. */
 export const GEOMETRY_VERSION = 'm5-geometry-v1' as const;
 /** Most variants of one product, so also most variant photos of a view and variant positions of a placement. */
@@ -271,12 +273,6 @@ export function renderedToNormalized(rect: PixelRect, content: PixelRect): Norma
   };
   validateRect(normalized);
   return normalized;
-}
-
-/** Artwork fills its area as far as its shape allows: in every preview and on the production sheet. */
-export function fitSize(area: { width: number; height: number }, aspectRatio: number) {
-  const width = Math.min(area.width, area.height * aspectRatio);
-  return { width, height: width / aspectRatio };
 }
 
 function fitAspect(bounds: PixelRect, aspectRatio: number): PixelRect {

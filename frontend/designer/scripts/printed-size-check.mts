@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fitSize } from '@insignia/visualizer/geometry';
+import { fitSize } from '@insignia/visualizer/fit';
 import { printedSizeText } from '../src/printed-size.ts';
 
 const locale = (formatLocale = 'en') =>
@@ -9,8 +9,8 @@ const locale = (formatLocale = 'en') =>
     t: (key: string, values: Record<string, string>) =>
       key === 'customer:artwork.upToSize' ? `Up to ${values.size}` : `${values.dimension} cm`,
   }) as never;
-const position = (width: number, height: number, printedSizeKnown: true | undefined = true) =>
-  ({ dimensions: [width], printAreasMm: [{ width, height }], printedSizeKnown }) as never;
+const position = (width: number, height: number) =>
+  ({ dimensions: [width], printAreasMm: [{ width, height }] }) as never;
 
 test('shows the artwork as it is fitted into the area, in half centimetres', () => {
   const text = (width: number, height: number) => printedSizeText(position(300, 240), 0, { width, height }, locale());
@@ -44,11 +44,7 @@ test('without artwork it is the largest possible size, never rounded up', () => 
   assert.equal(text(299.999, 244.9), 'Up to 30 × 24 cm');
 });
 
-test('shows nothing unless the real size is known for every photo', () => {
+test('shows nothing unless the real size is known', () => {
   const art = { width: 300, height: 180 };
   assert.equal(printedSizeText({ dimensions: [100] } as never, 0, art, locale()), '');
-  assert.equal(
-    printedSizeText({ ...(position(300, 240) as object), printedSizeKnown: undefined } as never, 0, art, locale()),
-    '',
-  );
 });

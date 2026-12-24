@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { fitSize } from '@insignia/visualizer/fit';
+import { useRef } from 'preact/hooks';
 import type { useLocale } from './customer-locale';
 import type { Artwork, Position } from './model';
 
@@ -9,18 +10,8 @@ type Shape = Pick<Artwork, 'width' | 'height'>;
 const halfCentimetres = (mm: number, round: (value: number) => number) => Math.max(1, round(mm / 5)) / 2;
 
 /**
- * As `fitSize` of `@insignia/visualizer/geometry`, which the production sheet uses; the check compares them. Importing
- * it here would split the files that open the Designer.
- */
-function fitted(area: Shape, artwork: Shape): Shape {
-  const ratio = artwork.width / artwork.height;
-  const width = Math.min(area.width, area.height * ratio);
-  return { width, height: width / ratio };
-}
-
-/**
  * The printed size of the artwork at one decoration size, the same as on the production sheet, or the largest
- * possible one without artwork. Empty unless the product's real sizes are known.
+ * possible one without artwork. Empty where the merchant didn't measure the photo.
  */
 export function printedSizeText(
   position: Position,
@@ -29,8 +20,8 @@ export function printedSizeText(
   { t, formatLocale }: Locale,
 ): string {
   const area = position.printAreasMm?.[size];
-  if (!area || !position.printedSizeKnown) return '';
-  const printed = artwork ? fitted(area, artwork) : area;
+  if (!area) return '';
+  const printed = artwork ? fitSize(area, artwork.width / artwork.height) : area;
   const number = new Intl.NumberFormat(formatLocale);
   // The margin keeps a measured 29.9999 cm at 30.
   const centimetres = (mm: number) =>
@@ -41,16 +32,19 @@ export function printedSizeText(
   return artwork ? text : t('customer:artwork.upToSize', { size: text });
 }
 
-/** The placement whose printed size changed last. Opening the Designer or adding a placement is no change. */
+/**
+ * The placement whose printed size changed last. Opening the Designer, adding a placement or another language is no
+ * change. Known in the render that shows the new size, so the live text changes once.
+ */
 export function useChangedPrintedSize(sizes: Readonly<Record<string, string>>, language: string) {
-  const previous = useRef({ sizes, language });
-  const [changed, setChanged] = useState<{ id: string } | null>(null);
-  useEffect(() => {
-    const before = previous.current;
-    previous.current = { sizes, language };
-    if (before.language !== language) return;
-    const id = Object.keys(sizes).find((id) => sizes[id] && before.sizes[id] && before.sizes[id] !== sizes[id]);
-    if (id) setChanged({ id });
-  }, [JSON.stringify(sizes), language]);
+  const last = useRef<{ sizes: typeof sizes; language: string; changed: { id: string } | null }>({
+    sizes,
+    language,
+    changed: null,
+  });
+  const before = last.current;
+  const id = Object.keys(sizes).find((id) => sizes[id] && before.sizes[id] && before.sizes[id] !== sizes[id]);
+  const changed = before.language !== language ? null : id ? { id } : before.changed;
+  last.current = { sizes, language, changed };
   return changed;
 }

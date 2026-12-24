@@ -17,9 +17,7 @@ const product = (count: number, { movable = false, measured = true, scale = 1 } 
         sizePrices: widths.map(() => 0),
         sizeLabels: names.slice(0, count),
         sizeBounds: widths.map((_, index) => ({ width: 10 + index, maximumHeight: 10 + index })),
-        ...(measured
-          ? { printAreasMm: widths.map((width) => ({ width, height: width * 0.8 })), printedSizeKnown: true }
-          : {}),
+        ...(measured ? { printAreasMm: widths.map((width) => ({ width, height: width * 0.8 })) } : {}),
         ...(movable ? { movementArea: { x: 50, y: 50, width: 60, height: 60 } } : {}),
       },
     ],
@@ -64,6 +62,33 @@ test('the printed size stands beside every kind of size choice and is said once 
         assert.equal(await spoken.count(), 1, `${label}: said once`);
       });
 
+  // Every change, not only the first, writes the live text once: a second write is read out again.
+  await open({ config: product(5), ...placed }, async (ui) => {
+    for (const [name, text] of [
+      ['Medium', '20 × 12 cm'],
+      ['Large', '25 × 15 cm'],
+      ['XL', '30 × 18 cm'],
+    ] as const) {
+      await ui.locator('.app').evaluate((app) => {
+        const live = [...app.ownerDocument.querySelectorAll('[aria-live="polite"]')];
+        const writes: string[] = [];
+        const observer = new MutationObserver((records) => {
+          for (const { target } of records) writes.push(target.textContent ?? '');
+        });
+        for (const region of live) observer.observe(region, { childList: true, characterData: true, subtree: true });
+        Object.assign(window, { sizeWrites: writes, sizeObserver: observer });
+      });
+      await ui.getByRole('button', { name: new RegExp(`^${name}`) }).click();
+      await ui.locator('.printed-size').filter({ hasText: text }).waitFor();
+      const writes = await ui.locator('.app').evaluate(async () => {
+        await new Promise((done) => setTimeout(done, 300));
+        const scope = window as unknown as { sizeWrites: string[]; sizeObserver: MutationObserver };
+        scope.sizeObserver.disconnect();
+        return scope.sizeWrites;
+      });
+      assert.deepEqual(writes.map((write) => write.trim()).filter(Boolean), [`Chest: ${text}`], name);
+    }
+  });
   await open({ config: product(3), ...placed }, async (ui) => {
     await ui.locator('.artwork-choice').click();
     await ui.getByRole('button', { name: 'Square.png', exact: true }).click();
