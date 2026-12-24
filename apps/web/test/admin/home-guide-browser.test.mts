@@ -1019,6 +1019,17 @@ test('Home warns when Insignia is off in the live theme after the first day, unt
   await themeOff(page).waitFor({ state: 'detached' });
 });
 
+test('with the guide still open, the message that Insignia is off has the only main button', {
+  timeout: 30000,
+}, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', { embed: 'off', product: 'published', liveForHours: 25 });
+  await themeOff(page).waitFor({ state: 'attached' });
+  const step = page.locator('[data-home-section="guidance"] s-button[href="/admin/settings/storefront"]');
+  assert.equal(await step.getAttribute('variant'), 'secondary');
+  const main = page.locator('#admin-route-content s-button[variant="primary"]');
+  assert.equal(await main.evaluateAll((buttons) => buttons.filter((button) => !button.closest('[hidden]')).length), 1);
+});
+
 test('on the first day Home keeps only the calm theme step, also with the guide closed', {
   timeout: 30000,
 }, async (t) => {

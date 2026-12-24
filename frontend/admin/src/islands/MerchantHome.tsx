@@ -852,6 +852,7 @@ export default function MerchantHome({
               }
         }
         testReady={canTestProduct}
+        urgentElsewhere={Boolean(model.themeOff)}
         preferredStep={preferredGuideStep}
         productStep={guideProductStep}
         toggleRef={guideToggle}
