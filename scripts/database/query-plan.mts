@@ -1,6 +1,6 @@
 /** Synthetic PostgreSQL 18 benchmark. Runs the actual built public read seams and
  * EXPLAINs the SQL captured from their pg client, rather than hand-copying queries.
- * Run only against a disposable DATABASE_URL; no Shopify calls or credentials.
+ * Run only against a disposable, empty DATABASE_URL; no Shopify calls or credentials.
  */
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
@@ -14,7 +14,15 @@ const { Pool }: typeof import('pg') = require('pg');
 const { createDurableCore, revisionContentHash } = await import('../../packages/database/dist/index.js');
 const connectionString = process.env.DATABASE_URL;
 assert(connectionString, 'disposable DATABASE_URL required');
-const setup = new Pool({ connectionString });
+// Each statement takes seconds. A stuck one fails within minutes and is named, instead of ending the whole job.
+const setup = new Pool({ connectionString, statement_timeout: 120_000 });
+{
+  const query = setup.query.bind(setup) as (text: string, values?: unknown[]) => Promise<never>;
+  setup.query = ((sql: string, values?: unknown[]) =>
+    query(sql, values).catch((error: unknown) => {
+      throw new Error(`Statement failed: ${sql.slice(0, 120)}`, { cause: error });
+    })) as typeof setup.query;
+}
 const version = required(
   (await setup.query<{ server_version_num: string }>('SHOW server_version_num')).rows[0],
 ).server_version_num;
