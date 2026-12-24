@@ -1134,6 +1134,9 @@ test('rows the theme leaves alone keep their text during a cart change', async (
       for (const { addedNodes } of records) for (const node of addedNodes) seen.push(node.textContent);
     }).observe(document.querySelector('cart-items') ?? document.body, { childList: true, subtree: true });
   });
+  // Adding the labels queues one more pass on the next frame. Under load it could still wait here, and run during the
+  // change, when no position is certain.
+  await cart.page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   const release = cart.hold();
   const asked = cart.page.waitForRequest('**/cart.js');
   await cart.change([front, back]);
