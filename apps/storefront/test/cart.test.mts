@@ -1533,7 +1533,7 @@ function clamping(initial: AjaxItem[], stock: Record<string, number>) {
       const left = gone.find(({ item }) => item.key === key);
       if (!left) return undefined;
       gone = gone.filter((other) => other !== left);
-      items.splice(items.findLastIndex((item) => left.before.includes(item)) + 1, 0, left.item);
+      items.splice(Math.max(-1, ...left.before.map((item) => items.indexOf(item))) + 1, 0, left.item);
       return left.item;
     };
     /** The line a write names by `key`. */
