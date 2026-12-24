@@ -131,13 +131,6 @@ const functionBuilds = [
       targetModules: targetModules('ebf7d20b-a1a5-488f-9e80-9bbe85f6a87f', '802108e5-2898-49bc-be61-665f1a422918'),
     },
   },
-  {
-    app: SHOPIFY_APPS.staging,
-    functions: {
-      ...COMPANY_PRICE_BUILD,
-      targetModules: targetModules('1a85c81b-2c5d-40fc-8f7b-d851f0e06d1e', '352cc8f5-61b8-4889-8259-7c3a619c4528'),
-    },
-  },
 ];
 function freeze<T>(value: T): T {
   if (value && typeof value === 'object') {
