@@ -9,7 +9,7 @@ Updated 25 December 2026.
 **One hardening round before the resubmission** (owner, 25 December). Everything below is built and reviewed on staging first; production gets it in one release with one Shopify app version.
 
 1. **Side by side: done**, except that the visible artwork limit of 20 MB ([#1268](https://github.com/optidigi/insignia/issues/1268)) still has to be tested on staging with a file over 5 MB.
-2. **Simplify publishing.** The [publish hold](../architecture/publication-flow.md) goes: measured on staging on 25 December over 67 publishes, Shopify applies new product fields within about 4 seconds, and 2 went back to the old ones for at most 2.3 seconds. The code that skips it only on staging must not reach production; the removal replaces it. After that the release verifier goes: web and worker compare their own live reads.
+2. **Simplify publishing: built.** The publish hold and the release verifier are gone; web and worker [check each store themselves](../architecture/implementation-plan.md#store-check). Left: remove what infra still has of both after the production release, and the unused `read_publications` scope with the next app version ([backlog](../backlog/README.md)).
 3. **Shorten the docs and the code comments:** one owner per fact, no diaries. Left: the runtime README, publication-flow and the comments.
 4. **One complete review** of everything since the last production commit, with one test round (merchant, shopper, Shopify reviewer) and the checks below.
 5. **Release**, with company prices (`maxLineFlags` 3). **Condition:** the company check on `insignia-t3-b2b-1222` (staging), due on 25 December: approve draft #D19 (one item, €545.00) unchanged, then edit and approve #D20 (two items, €1,090.00) after their signed days; price and design stay. If it fails, production stays at 1.
@@ -128,7 +128,7 @@ One infra tracker commit moves the app and site pins together. The infra deploy 
 
 Long-lived staging development stores: `insignia-staging-us-review` and `insignia-staging-u8gmwyhx`. The test stores are in the [active assignment](#active-assignment).
 
-**Staging boundaries.** The Shopify Admin API IP allowlist stays enforced on staging, as on production; manual Admin calls from the host must use IPv4 ([runtime README](../../deployment/m5-runtime/README.md)). Staging and production run the same per-store verifier image with their own release profiles. Reconcile journals before a verifier rollback across journal versions. See the [verifier runbook](https://github.com/optidigi/insignia/blob/061e201be7de6f7b3e2853e36364f518ba99bed4/deployment/release-verifier/README.md).
+**Staging boundaries.** The Shopify Admin API IP allowlist stays enforced on staging, as on production; manual Admin calls from the host must use IPv4 ([runtime README](../../deployment/m5-runtime/README.md)).
 
 ### Production custody
 
@@ -160,7 +160,7 @@ Long-lived staging development stores: `insignia-staging-us-review` and `insigni
 **Limits.**
 - The signer's 120 signatures per minute per shop (burst 60) is the next per-shop throughput cap.
 - Emergency revoke needs a staff session in the embedded admin. The signing page locks itself read-only in a browser after one start, so a second run needs another browser profile or cleared site data. An operator-only path without a staff session would need new owner decisions ([runtime README](../../deployment/m5-runtime/README.md#signing-wrapping-key-kek-custody)).
-- A theme release (a new Shopify app version) pauses signing for about a minute. The pause runs from the infra change that switches the release profile until web, worker and verifier all run the new profile and a fresh release record is collected. Creating the inactive candidate changes nothing at runtime ([runtime README](../../deployment/m5-runtime/README.md#deploy-next)).
+- A new Shopify app version pauses signing only when its Functions' API version or required scopes differ, until the running profile agrees, about a minute ([runtime README](../../deployment/m5-runtime/README.md#signing-pause)).
 - The production `snapshot` service logs `heartbeat_snapshot_incomplete`. The backup marker is still an owner item ([checklist](#owneroperator-checklist)). `stalledCount` is 0 since the 19 December erasure.
 - With unsaved changes, a clicked link is held, and after Discard the merchant clicks it again. Shopify's App Bridge stops link clicks while its save bar is visible, before the app sees them, so this is the same in every embedded app.
 - **A new store's cart Functions fail open until ready ([spec §6.2](../architecture/implementation-plan.md#62-function-installation-and-projections)).** Both are created without blocking, so ordinary carts work while Shopify has not yet run them. Nothing is signed or published meanwhile: a publish answers `STORE_PREPARING` with the local time to retry. A publish at least 30 minutes after creation turns blocking on; nothing does this in the background. **Remaining risk:** if Shopify still has not run the Functions then, every cart on the store fails until it does.

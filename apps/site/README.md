@@ -8,11 +8,11 @@ served by nginx (`nginx.conf`, clean URLs).
   The `site` job of `.github/workflows/ci.yml` builds and smoke-tests the image on every full CI
   route (pull requests, merge groups and full main pushes); for each main commit,
   `.github/workflows/images.yml` publishes the archive of its merge-group run (or full push run) as
-  `ghcr.io/optidigi/insignia-site:sha-<commit>` next to the five app images. `:main` for all six
-  then moves to the newest main commit that has all six (checked first, then moved together).
+  `ghcr.io/optidigi/insignia-site:sha-<commit>` next to the four app images. `:main` for all five
+  then moves to the newest main commit that has all five (checked first, then moved together).
 - The prod server runs it as app `insignia-site` (Optidigi/infra): staging at
   `staging.insigniacustomizer.com` follows `:main` automatically; prod follows `:stable`, which
-  `.github/workflows/release.yml` moves for all six images to one commit. Rolling back means
+  `.github/workflows/release.yml` moves for all five images to one commit. Rolling back means
   releasing an older commit, which rolls back the app and the site together. The site no longer
   has a release of its own (git tag `site-stable` is retired); see
   [release channels](../../deployment/m5-runtime/README.md#release-channels).
