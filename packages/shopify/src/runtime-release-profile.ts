@@ -76,15 +76,6 @@ const entries = [
     admitsPurchases: true,
     maxLineFlags: 3,
   },
-  // The rollback of Staging 25. Remove it and its binding file once Staging 26 is live; its Function build is the current one.
-  {
-    name: 'staging-insignia-staging-24-df4691ea',
-    activeVersionRef: '1311171805185',
-    functionsSourceCommit: '3c41ce4142d5ffd24acaaedb76a3ee6395d66e4d',
-    app: SHOPIFY_APPS.staging,
-    admitsPurchases: true,
-    maxLineFlags: 3,
-  },
 ] as const satisfies readonly ReleaseProfileEntry[];
 export type RuntimeReleaseProfileName = (typeof entries)[number]['name'];
 export type RuntimeReleaseProfile = ReleaseProfileEntry & { readonly name: RuntimeReleaseProfileName };
