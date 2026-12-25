@@ -5,7 +5,7 @@
  * `scrollIntoView` also scrolls the frames around the app: with "start" or "center" it moved Shopify's clipped
  * container, which the merchant cannot scroll back, and cut off the editor toolbar.
  */
-export function scrollInPage(element: Element | null | undefined, block: 'start' | 'center'): void {
+export function scrollInPage(element: Element | null | undefined, block: 'start' | 'center' | 'nearest'): void {
   if (!element) return;
   const ancestors: Element[] = [];
   for (let parent = element.parentElement; parent; parent = parent.parentElement) ancestors.push(parent);
@@ -26,8 +26,8 @@ export function scrollInPage(element: Element | null | undefined, block: 'start'
     const top = edge + (Number.parseFloat(scrollPaddingTop) || 0);
     const height = edge + size - (Number.parseFloat(scrollPaddingBottom) || 0) - top;
     const bounds = item.getBoundingClientRect();
-    if (placedIn) {
-      const visible = placedIn.getBoundingClientRect();
+    if (placedIn || block === 'nearest') {
+      const visible = placedIn?.getBoundingClientRect() ?? bounds;
       const above = Math.max(bounds.top, visible.top) - top;
       const below = Math.min(bounds.bottom, visible.bottom) - (top + height);
       // Content meant to be read from its start is shown as soon as its top is: it may be taller than the window.
@@ -61,7 +61,7 @@ export function showAfterDialog(notice: () => HTMLElement | null): () => void {
   let frame = requestAnimationFrame(() => {
     frame = requestAnimationFrame(() => {
       const element = notice();
-      scrollInPage(element, 'start');
+      scrollInPage(element, 'nearest');
       element?.focus({ preventScroll: true });
     });
   });
