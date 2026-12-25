@@ -141,9 +141,6 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
     const mixed = structuredClone(valid);
     required(mixed.cart.lines[1]).line = { value: carrierOf(other, 32) };
     check(`two-sets-${label}`, mixed, rejected);
-    const legacy = structuredClone(valid);
-    required(legacy.cart.lines[1]).legacy = { value: 'AAEAIAAAAAAAAQAAAAEAAAAAAAAL2g' };
-    check(`legacy-v2-line-${label}`, legacy, rejected);
     const forged = structuredClone(valid),
       bytes = Buffer.from(carrierOf(valid, 1));
     bytes[236 + 30] = bytes[236 + 30] === 65 ? 66 : 65;
@@ -184,7 +181,7 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
   check('10-plus-190', fixture(target, '10-signed-190-ordinary'), transform ? 10 : 0);
   check('32-plus-168', fixture(target, '32-signed-168-ordinary'), transform ? 32 : 0);
   check('33-over-cap-rejected', other, rejected);
-  // Signed with base prices in another country: the signed price only while every garment costs its signed base there.
+  // In another country: the signed price only while every garment costs its signed base there.
   const elsewhere = fixture(target, 'other-country');
   check('other-country', elsewhere, transform ? 2 : 0, transform ? ['30.33', '30.34'] : undefined);
   const otherPrice = structuredClone(elsewhere),

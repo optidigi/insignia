@@ -35,7 +35,7 @@ function must<T>(value: T | undefined): T {
   return value;
 }
 
-async function fixture(signedFor: QuoteContext = { country: 'DE', marketId: '42' }, signsBasePrices = false) {
+async function fixture(signedFor: QuoteContext = { country: 'DE', marketId: '42' }) {
   // Synthetic labelled test key; never a merchant key.
   const pair = generateKeyPairSync('ed25519');
   const publicKey = pair.publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
@@ -52,7 +52,7 @@ async function fixture(signedFor: QuoteContext = { country: 'DE', marketId: '42'
     index,
     variantId: line.variantId,
     unitMinor: line.unitMinor,
-    ...(signsBasePrices && { baseMinor: '900' }),
+    baseMinor: '900',
   }));
   const issued = await issueLineSetV3(
     {
@@ -238,7 +238,7 @@ describe('cart-line v3 purchase reconciliation', () => {
     expect(ports.offers.get).toHaveBeenCalledWith(expect.objectContaining({ quoteId, authorizationSetId: setId }));
   });
 
-  it('binds a set renewed for another country and Market to an order placed there, and to no other', async () => {
+  it('binds a set renewed for another country and Market to an order placed there', async () => {
     const context = { country: 'NL', marketId: '7' };
     const { ports, order, offer } = await fixture(context);
     order.country = 'NL';
@@ -249,13 +249,10 @@ describe('cart-line v3 purchase reconciliation', () => {
     const observation = await run(ports);
     expect(observation.exception).toBeNull();
     expect(observation.bindings[0]).toMatchObject({ context, quote: { country: 'DE', marketId: '42' } });
-    order.country = 'DE';
-    order.marketId = '42';
-    expect((await run(ports)).exception).toBe('ORDER_CONTEXT_MISMATCH');
   });
 
-  it('binds a set with signed base prices to an order from another country at its signed prices only', async () => {
-    const { ports, order } = await fixture(undefined, true);
+  it('binds a set to an order from another country at its signed prices only', async () => {
+    const { ports, order } = await fixture();
     expect((await run(ports)).exception).toBeNull();
     for (const [country, marketId] of [
       ['NL', '7'],
@@ -279,7 +276,7 @@ describe('cart-line v3 purchase reconciliation', () => {
 
   it('binds a company set at its signed prices, and only as the set of the location its quote names', async () => {
     const context = { country: 'DE', marketId: '42', companyLocationId: '5210341642' };
-    const { ports, order, offer } = await fixture(context, true);
+    const { ports, order, offer } = await fixture(context);
     expect((await run(ports)).exception).toBe('AUTHORIZATION_HISTORY_MISMATCH');
     offer.quote = { ...offer.quote, companyLocationId: '5210341642' };
     expect((await run(ports)).exception).toBeNull();
@@ -480,13 +477,6 @@ describe('cart-line v3 purchase reconciliation', () => {
       },
     ],
     [
-      'order context differs',
-      'ORDER_CONTEXT_MISMATCH',
-      ({ order }) => {
-        order.country = 'NL';
-      },
-    ],
-    [
       'malformed carrier',
       'INVALID_ORDER_CARRIERS',
       ({ order, orderLine }) => {
@@ -571,7 +561,7 @@ describe('cart-line v3 purchase reconciliation', () => {
 describe('orders made from a draft by the merchant’s staff', () => {
   /** As Shopify reports an approved draft (staging, 22 December 2026): no context, and the approval as creation time. */
   async function draft(change: Partial<NonNullable<VerifiedOrder['checkoutOrigin']>> = {}) {
-    const f = await fixture(undefined, true);
+    const f = await fixture();
     const checkoutOrigin = {
       creatorAppId: 'gid://shopify/App/1354745',
       sourceName: 'shopify_draft_order',

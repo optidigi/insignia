@@ -479,7 +479,6 @@ function v3Line(context: {
   marketId?: string;
   validThroughDay: number;
   set?: number;
-  signsBase?: boolean;
   companyLocationId?: string;
 }) {
   return (
@@ -489,7 +488,6 @@ function v3Line(context: {
       marketId: context.marketId ?? '42',
       validThroughDay: context.validThroughDay,
       set: context.set ?? 1,
-      signsBase: context.signsBase,
       companyLocationId: context.companyLocationId,
     }).carriers[0] ?? ''
   );
@@ -1600,17 +1598,17 @@ test('cart repair keeps the context wording when the new country or Market is su
   await repair.getByText('Country or currency changed.').waitFor({ state: 'hidden' });
   assert.equal(configReads, 1);
 
-  // A set signed for one country is refused elsewhere at any price; one with signed base prices is not.
+  // A set signed for another country that keeps its prices here needs nothing either.
   const [line] = cart.items;
   assert.ok(line);
-  const elsewhere = (signsBase: boolean) => ({
+  const elsewhere = {
     ...line,
-    properties: { _insignia_line_v3: v3Line({ country: 'CA', validThroughDay: utcDay() + 2, signsBase }) },
-  });
-  cart = { ...cart, items: [elsewhere(false)] };
+    properties: { _insignia_line_v3: v3Line({ country: 'CA', validThroughDay: utcDay() + 2 }) },
+  };
+  cart = { ...cart, items: [{ ...elsewhere, original_price: 995 }] };
   await refresh();
   await repair.getByText('Country or currency changed.').waitFor();
-  cart = { ...cart, items: [elsewhere(true)] };
+  cart = { ...cart, items: [elsewhere] };
   await refresh();
   await repair.getByText('Country or currency changed.').waitFor({ state: 'hidden' });
   assert.equal(await repair.getByRole('button').count(), 0);
@@ -1631,7 +1629,7 @@ test('an expired offer renews in one click at the edited cart quantity and other
         quantity: 3,
         original_price: 995,
         // By now the buyer shops from another country: the renewal is for that one.
-        properties: { _insignia_line_v3: v3Line({ country: 'CA', validThroughDay: utcDay() - 3, signsBase: true }) },
+        properties: { _insignia_line_v3: v3Line({ country: 'CA', validThroughDay: utcDay() - 3 }) },
       },
     ];
     const attributes: Record<string, string> = {};
@@ -1795,7 +1793,7 @@ test('without a renewal, the notice on the last day and after it says what is tr
     variant_id: 222,
     quantity: 1,
     original_price,
-    properties: { _insignia_line_v3: v3Line({ signsBase: true, ...carrier }) },
+    properties: { _insignia_line_v3: v3Line(carrier) },
   });
   let items = [line(995, { country: 'CA', validThroughDay: utcDay() })];
   await page.route('**/cart.js', (route) => route.fulfill({ json: { currency: 'USD', items, attributes: {} } }));

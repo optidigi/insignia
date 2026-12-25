@@ -256,7 +256,7 @@ function shopperChecks() {
     expectedFunctions: { appKey: 'synthetic-app-key' },
     clock,
     maxObservationAgeMs: 30_000,
-    maxLineFlags: 0,
+    maxLineFlags: 1,
   });
   /** `allowed` means the check let the shopper through: this fixture stops right after it, at the catalog. */
   const open = async () => {
@@ -288,7 +288,7 @@ function shopperChecks() {
     catalogTransport: { execute: unused },
     storeConversions: unused,
     signing: { keyId: 1, signer: { signLineSet: unused } },
-    maxLineFlags: 0,
+    maxLineFlags: 1,
     readiness: { assertReady: unused },
     clock,
   });

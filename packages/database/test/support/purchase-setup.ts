@@ -281,7 +281,7 @@ export function signQuote(
   setId: string,
   validThroughDay = quote.validThroughDay,
 ) {
-  const records = linearLineRecordsV3(quote.economics, true);
+  const records = linearLineRecordsV3(quote.economics);
   const header = {
     flags: 1,
     keyId: 7,

@@ -121,7 +121,7 @@ async function ownedUsdQuote(owner: Pool, web: Pool) {
       catalog: async () => ({ variants: [{ id: '1', label: 'Fixture garment', available: true }], imageUrls: {} }),
       ports(authority) {
         const ports = createQuoteAuthorityPorts({
-          maxLineFlags: 0,
+          maxLineFlags: 1,
           core,
           clock,
           appId: 'gid://shopify/App/7',
@@ -307,7 +307,7 @@ async function stagingRenewalGrant(owner: Pool, web: Pool, webAddress: URL, name
     currency: 'USD',
     validThroughDay: renewed.validThroughDay,
   });
-  expect(signed.records).toEqual([{ index: 0, variantId: '1', unitMinor: '1100' }]);
+  expect(signed.records).toEqual([{ index: 0, variantId: '1', unitMinor: '1100', baseMinor: '1000' }]);
 
   const fresh = new Pool({ connectionString: webAddress.href, max: 1, connectionTimeoutMillis: 5000 });
   try {

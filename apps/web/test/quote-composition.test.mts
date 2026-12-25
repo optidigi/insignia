@@ -210,7 +210,7 @@ test('production quote composition rejects unsupported prices and signs complete
     },
     // This isolated composition fixture explicitly supplies synthetic readiness.
     readiness: { assertReady: async () => {} },
-    maxLineFlags: 0,
+    maxLineFlags: 1,
   };
   const ports = createQuoteAuthorityPorts(composition);
   const request: QuoteRequest = {
@@ -268,7 +268,7 @@ test('production quote composition rejects unsupported prices and signs complete
   assert.equal(verified.header.generationHex, '11111111111141118111111111111111');
   assert.equal(verified.header.count, 1);
   assert.equal(verified.header.validThroughDay, result.quote.validThroughDay);
-  assert.deepEqual(verified.records, [{ index: 0, variantId, unitMinor: '1' }]);
+  assert.deepEqual(verified.records, [{ index: 0, variantId, unitMinor: '1', baseMinor: '0' }]);
   // v3 signs a unit price valid at any quantity: quantity-dependent economics never reach the signer.
   const linear = result.quote.economics;
   const nonLinear = [
@@ -320,13 +320,13 @@ test('production quote composition rejects unsupported prices and signs complete
   signatures = 1;
 
   // The country and Market are the request's claim. Both are signed with the price read for that country, so a claim
-  // that is not the live cart's yields a header both Functions refuse ("wrong country" and "wrong market" in
-  // crates/cart-validation; context_expiry_variant_policy_and_marker_changes_are_enforced in crates/cart-transform).
+  // that is not the live cart's only passes where every garment costs that same price (`countries` in
+  // cart-line-v3.json).
   prices = { US: { amount: '20.00', currencyCode: 'USD' }, CA: { amount: '5.00', currencyCode: 'USD' } };
-  for (const [country, marketId, unitMinor] of [
-    ['CA', '43', '501'],
-    ['CA', '42', '501'],
-    ['US', '43', '2001'],
+  for (const [country, marketId, unitMinor, baseMinor] of [
+    ['CA', '43', '501', '500'],
+    ['CA', '42', '501', '500'],
+    ['US', '43', '2001', '2000'],
   ] as const) {
     saved = null;
     const claimed = await acceptQuote({ ...request, country, marketId }, ports);
@@ -335,23 +335,7 @@ test('production quote composition rejects unsupported prices and signs complete
       raw,
     );
     assert.deepEqual([header.country, header.marketId, header.currency], [country, marketId, 'USD']);
-    assert.equal(header.flags, 0);
-    assert.deepEqual(records, [{ index: 0, variantId, unitMinor }]);
-  }
-  // Once the active Functions read it, the garment price of the claimed country is signed too. A claim that is not
-  // the live cart's then only passes where every garment costs that same price (`countries` in cart-line-v3.json).
-  const withBase = createQuoteAuthorityPorts({ ...composition, maxLineFlags: 1 });
-  for (const [country, unitMinor, baseMinor] of [
-    ['CA', '501', '500'],
-    ['US', '2001', '2000'],
-  ] as const) {
-    saved = null;
-    const claimed = await acceptQuote({ ...request, country }, withBase);
-    const { header, records } = verifyLineSetV3(
-      claimed.authorization.members.map((item) => item.carrier),
-      raw,
-    );
-    assert.deepEqual([header.flags, header.country, header.marketId], [1, country, '42']);
+    assert.equal(header.flags, 1);
     assert.deepEqual(records, [{ index: 0, variantId, unitMinor, baseMinor }]);
   }
   // A company's own price is signed for its location, and only once the active Functions read such a set.
@@ -359,11 +343,11 @@ test('production quote composition rejects unsupported prices and signs complete
   const company = { ...request, companyLocationId: '5210341642' };
   signatures = 0;
   saved = null;
-  await assert.rejects(acceptQuote(company, withBase), { code: 'REVIEW_REQUIRED' });
+  await assert.rejects(acceptQuote(company, ports), { code: 'REVIEW_REQUIRED' });
   assert.equal(signatures, 0);
   const bought = await acceptQuote(company, createQuoteAuthorityPorts({ ...composition, maxLineFlags: 3 }));
   signatures = 0;
-  await assert.rejects(withBase.authorization.issue({ quote: bought.quote }), { code: 'REVIEW_REQUIRED' });
+  await assert.rejects(ports.authorization.issue({ quote: bought.quote }), { code: 'REVIEW_REQUIRED' });
   assert.equal(signatures, 0);
   const signed = verifyLineSetV3(
     bought.authorization.members.map((item) => item.carrier),
@@ -395,7 +379,7 @@ test('default artwork composition binds verified guest authority and denies unsc
   };
   const input: Parameters<typeof createQuoteAuthorityPorts>[0] = {
     core: coreFixture({ artwork: { readUsability: async () => [row] } }),
-    maxLineFlags: 0,
+    maxLineFlags: 1,
     clock: () => now,
     appId: 'gid://shopify/App/1',
     entitlementPolicy: { policyVersion: 'test', maxAgeMs: 1000, plans: [] },

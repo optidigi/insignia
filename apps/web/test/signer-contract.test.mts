@@ -128,7 +128,7 @@ test('signer contract: a v3 header for the active key is signed and verifies und
   try {
     const issued = await issueLineSetV3(
       claims(),
-      [{ index: 0, variantId: '42', unitMinor: '1745' }],
+      [{ index: 0, variantId: '42', unitMinor: '1745', baseMinor: '1745' }],
       today,
       h.client.authorizationSigner(scope),
     );
@@ -189,7 +189,7 @@ test('signer contract: only exact v3 headers matching scope, key and day are sig
       let captured: Buffer | undefined;
       await issueLineSetV3(
         claims({ ...override, validThroughDay: day + 2 }),
-        [{ index: 0, variantId: '42', unitMinor: '1' }],
+        [{ index: 0, variantId: '42', unitMinor: '1', baseMinor: '1' }],
         day,
         {
           async signLineSet(input) {
@@ -213,7 +213,7 @@ test('signer contract: only exact v3 headers matching scope, key and day are sig
     assert.ok(key);
     key.state = 'retiring';
     await assert.rejects(
-      issueLineSetV3(claims(), [{ index: 0, variantId: '42', unitMinor: '1' }], today, signer),
+      issueLineSetV3(claims(), [{ index: 0, variantId: '42', unitMinor: '1', baseMinor: '1' }], today, signer),
       (error: unknown) => error instanceof SignerUnavailableError && error.code === 'KEY_UNAVAILABLE',
     );
   } finally {
@@ -227,7 +227,7 @@ test('signer contract: rate limits refuse with a retryable error and a stopped s
     const sign = () =>
       issueLineSetV3(
         claims(),
-        [{ index: 0, variantId: '42', unitMinor: '1' }],
+        [{ index: 0, variantId: '42', unitMinor: '1', baseMinor: '1' }],
         today,
         h.client.authorizationSigner(scope),
       );
@@ -244,7 +244,7 @@ test('signer contract: rate limits refuse with a retryable error and a stopped s
   await assert.rejects(
     issueLineSetV3(
       claims(),
-      [{ index: 0, variantId: '42', unitMinor: '1' }],
+      [{ index: 0, variantId: '42', unitMinor: '1', baseMinor: '1' }],
       today,
       h.client.authorizationSigner(scope),
     ),
@@ -291,7 +291,7 @@ test('signer contract: a signer that never answers fails closed as TRANSPORT at 
     await assert.rejects(
       issueLineSetV3(
         claims(),
-        [{ index: 0, variantId: '42', unitMinor: '1' }],
+        [{ index: 0, variantId: '42', unitMinor: '1', baseMinor: '1' }],
         today,
         client.authorizationSigner(scope),
       ),

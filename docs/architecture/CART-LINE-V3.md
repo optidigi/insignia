@@ -14,7 +14,7 @@ All integers are big-endian. Encoding is canonical unpadded base64url; alternate
 |---|---|---|---|
 | 0 | 4 | magic | `ISG3` |
 | 4 | 1 | version | `3` |
-| 5 | 1 | flags | `0`, `1` (every record also signs its base price, so record R is 25 bytes) or `3` (as `1`, for a [company](#company-prices)); any other value rejects |
+| 5 | 1 | flags | `1`, or `3` for a [company](#company-prices); any other value rejects. Only reconciliation also reads [`0`](#sets-without-base-prices) |
 | 6 | 2 | key ID | installation key registry |
 | 8 | 16 | authorization generation UUID | equals Function configuration |
 | 24 | 4 | authorization epoch | equals Function configuration |
@@ -24,17 +24,17 @@ All integers are big-endian. Encoding is canonical unpadded base64url; alternate
 | 61 | 1 | proof depth `d` | exactly `ceil(log2 n)`; 0 when `n = 1` |
 | 62 | 3 | presentment currency | uppercase, in the currency table |
 | 65 | 1 | exponent | matches the currency table |
-| 66 | 2 | buyer country | uppercase; what it binds depends on `flags` ([other countries](#other-countries-at-the-same-garment-price)) |
-| 68 | 8 | Shopify Market numeric ID | `0` only where configuration allows no Market; enforced only with `flags = 0`. With `flags = 3` it holds the numeric Shopify company location ID instead, which is always enforced |
+| 66 | 2 | buyer country | uppercase; the country of the signed prices ([other countries](#other-countries-at-the-same-garment-price)) |
+| 68 | 8 | Shopify Market numeric ID | evidence only, not enforced. With `flags = 3` it holds the numeric Shopify company location ID instead, which is always enforced |
 | 76 | 4 | valid-through shop-local day | Unix day ordinal, issuance day D + 2 |
 | 80 | 32 | Merkle root | below |
 | 112 | 1 | reserved | `0` |
 
 **Signature S, 64 bytes:** ordinary Ed25519 with strict verification over `"Insignia\0CartLineAuthorization\0v3\0" || H`.
 
-**Line record R, 17 or 25 bytes:** line index u8 (`< n`, the quote-global index of the accepted economics line), real variant ID u64 (non-zero), pre-discount unit price in minor units u64. Unless `flags = 0` follows the base price in minor units u64: Shopify's own unit price of the garment that the quote used, without the customization surcharge. The flag is in the signed header and fixes the record length for the whole set, so a record of one kind never passes as the other.
+**Line record R, 25 bytes:** line index u8 (`< n`, the quote-global index of the accepted economics line), real variant ID u64 (non-zero), pre-discount unit price in minor units u64, base price in minor units u64: Shopify's own unit price of the garment that the quote used, without the customization surcharge.
 
-**Carrier** (cart line property `_insignia_line_v3`): `base64url(H || S || R || proof)`, where `proof` is `d` sibling hashes of 32 bytes, leaf to root. `H || S` is 177 bytes, so its 236-character encoding (the *prefix*) is identical on every line of a set and the tail encodes independently. Lengths are exact, for `d = 0..5`: 259, 302, 344, 387, 430 or 472 characters with `flags = 0`, and 270, 312, 355, 398, 440 or 483 otherwise.
+**Carrier** (cart line property `_insignia_line_v3`): `base64url(H || S || R || proof)`, where `proof` is `d` sibling hashes of 32 bytes, leaf to root. `H || S` is 177 bytes, so its 236-character encoding (the *prefix*) is identical on every line of a set and the tail encodes independently. Lengths are exact, for `d = 0..5`: 270, 312, 355, 398, 440 or 483 characters.
 
 **Child reference** (`_insignia_ref_v3`, written by Transform on the expanded child): `base64url(set UUID || index)`, 23 characters. Order reading takes the full carrier from the parent line-item group and requires the child reference to match it.
 
@@ -53,20 +53,20 @@ The tags separate leaves, nodes and padding (no second preimage between roles). 
 Both Functions, independently, once per cart:
 
 1. Lines carrying `_insignia_line_v3` are the customized lines. No marker anywhere: the ordinary product-policy path.
-2. From the first customized line: decode the prefix; check magic, version, flags, reserved byte, count, depth, currency/exponent and uppercase country; check generation, epoch, currency and `current ≤ validThrough ≤ current + 2`. The live cart's company location must be the signed one with `flags = 3`, and absent otherwise. With `flags = 0`, also check country and Market. Otherwise only Transform looks at the country, in step 3.
-3. Every customized line must carry the byte-identical prefix (one set per cart) and the exact length the depth and flags imply. Per line: canonical tail, `index < n`, signed variant equals the real variant, no selling plan, Merkle inclusion reproduces the signed root, and (Validation) the observed pre-discount unit (`subtotal / quantity`, exact) equals the signed unit. When a set with base prices is in another country than the signed one, Transform also requires the line's current garment price from Shopify (`cost.amountPerQuantity`, exact) to equal the signed base price. An index may appear on several cart lines only as a [split line](#split-lines): every line with that index carries the byte-identical carrier. A different carrier on an index already seen rejects.
+2. From the first customized line: decode the prefix; check magic, version, flags, reserved byte, count, depth, currency/exponent and uppercase country; check generation, epoch, currency and `current ≤ validThrough ≤ current + 2`. The live cart's company location must be the signed one with `flags = 3`, and absent otherwise. Only Transform looks at the country, in step 3.
+3. Every customized line must carry the byte-identical prefix (one set per cart) and the exact length the depth implies. Per line: canonical tail, `index < n`, signed variant equals the real variant, no selling plan, Merkle inclusion reproduces the signed root, and (Validation) the observed pre-discount unit (`subtotal / quantity`, exact) equals the signed unit. In another country than the signed one, Transform also requires the line's current garment price from Shopify (`cost.amountPerQuantity`, exact) to equal the signed base price. An index may appear on several cart lines only as a [split line](#split-lines): every line with that index carries the byte-identical carrier. A different carrier on an index already seen rejects.
 4. The key must be admitted for the current day; verify the signature exactly once.
 5. Plain engineering bounds, not signed claims: at most 32 customized cart lines. The cap counts cart lines, not signed indices, so every split part counts: a set of 32 signed lines (issuance admits up to 32) that a discount splits even once is 33 lines and is refused. The owner kept the cap at 32 on 21 December 2026, because each line is one more Function operation and the Designer does not build sets near 32 lines in practice. At most 10,000 customized units summed over every line (configuration, capped by the compiled constant), at most 200 cart lines, the Transform output bound, checked `unit × quantity` and running sums.
 
 Transform remains all-or-nothing: any failure returns no operations. It skips a line without a marker, whatever its product, so a product that must be customized but is in the cart plain takes no price from the designs beside it ([#1295](https://github.com/optidigi/insignia/issues/1295)); Validation refuses that cart. Validation rejects at checkout steps and allows cart interaction so repair stays possible.
 
-Purchase reconciliation verifies independently: the stored set's prefix and carriers, the historical key fingerprint and revocation, one signature, inclusion, one carrier per index (split order lines carry it identically), economics line product/variant, signed unit equals the order's original unit price, no selling plan, `1 ≤ quantity` per order line and `≤ 10,000` in total, at least one line and at most `n` distinct indices, currency, country and Market when the order names them (only for `flags = 0`), installation window and `D ≤ order day ≤ D+2`. The ordered quantity is recorded; a subset of the quote is admitted. Each order line is one purchase line, so a split signed line is several purchase lines with the same index, product, variant and unit, whose quantities sum to the ordered quantity of that index. An order that staff made from a draft may be later than D+2 and have another unit price, which is then the recorded one ([Orders submitted as drafts](implementation-plan.md#company-buyers-shopify-b2b)).
+Purchase reconciliation verifies independently: the stored set's prefix and carriers, the historical key fingerprint and revocation, one signature, inclusion, one carrier per index (split order lines carry it identically), economics line product/variant, signed unit equals the order's original unit price, no selling plan, `1 ≤ quantity` per order line and `≤ 10,000` in total, at least one line and at most `n` distinct indices, currency, installation window and `D ≤ order day ≤ D+2`. The ordered quantity is recorded; a subset of the quote is admitted. Each order line is one purchase line, so a split signed line is several purchase lines with the same index, product, variant and unit, whose quantities sum to the ordered quantity of that index. An order that staff made from a draft may be later than D+2 and have another unit price, which is then the recorded one ([Orders submitted as drafts](implementation-plan.md#company-buyers-shopify-b2b)).
 
 ## Issuance
 
 The server signs only linear Lean economics: no setup allocation, no quantity-selected component, one bucket per design and variant, and `line total = quantity × unit`. Anything else is refused before signing, so quantity-dependent pricing can never be signed as if it were linear. The Designer still accepts the complete customized subset of the cart as one set on every Add, and renewal re-signs every line of the original accepted request as a new set.
 
-It never sets higher `flags` than the running Functions understand, as the active release profile says (`maxLineFlags` in `packages/shopify/src/runtime-release-profile.ts`); older Functions reject them. A company's buyer is refused while that is below 3, and renewing a company's set then asks for a review. The signed base price must add up with the accepted surcharge to the signed unit price, or nothing is signed.
+It signs for a company only when the running Functions read `flags = 3`, as the active release profile says (`maxLineFlags` in `packages/shopify/src/runtime-release-profile.ts`). A company's buyer is refused while that is 1, and renewing a company's set then asks for a review. The signed base price must add up with the accepted surcharge to the signed unit price, or nothing is signed.
 
 ## Guarantees that changed (owner-accepted, 10 November 2026)
 
@@ -75,11 +75,11 @@ It never sets higher `flags` than the running Functions understand, as the activ
 3. The 10,000-unit, 32-line and 200-cart-line caps are plain Function bounds, not signed claims.
 4. Quantity-dependent pricing (tiers, minimums, setup, volume discounts) cannot be expressed; reintroducing it needs a new protocol. The issuer refuses non-linear economics.
 5. Production quantities come from the order (purchase lines). The accepted quote is reviewed-offer evidence.
-6. Offer reuse widens: until D+2 a valid set prices any subset and quantity of its lines, for the same variants, designs, unit prices and currency, in the signed country and, with signed base prices, in every country with the same garment prices. It is never cheaper and never longer.
-7. Carriers grow from 30 characters per line (plus a shared 208-character envelope) to 259–483 characters per line, and the Merkle construction is new security-relevant code covered by shared TypeScript/Rust vectors.
+6. Offer reuse widens: until D+2 a valid set prices any subset and quantity of its lines, for the same variants, designs, unit prices and currency, in the signed country and in every country with the same garment prices. It is never cheaper and never longer.
+7. Carriers grow from 30 characters per line (plus a shared 208-character envelope) to 270–483 characters per line, and the Merkle construction is new security-relevant code covered by shared TypeScript/Rust vectors.
 8. Transform pricing stays all-or-nothing over the customized lines and the cart's bounds; with "one set per cart" it is the only remaining cross-line coupling. A plain line never stops it (since 23 December 2026).
 
-Retained: strict Ed25519; generation and epoch; currency lock; country and Market lock for `flags = 0`, country or equal garment prices otherwise; company location lock; D..D+2 shop-local expiry and key windows; real variant; observed pre-discount unit price (Validation); selling-plan ban; required-product enforcement; rejection of a second, different carrier on a signed index; one set per cart; independent verification by both Functions and by reconciliation; installation-scoped keys.
+Retained: strict Ed25519; generation and epoch; currency lock; signed country or equal garment prices; company location lock; D..D+2 shop-local expiry and key windows; real variant; observed pre-discount unit price (Validation); selling-plan ban; required-product enforcement; rejection of a second, different carrier on a signed index; one set per cart; independent verification by both Functions and by reconciliation; installation-scoped keys.
 
 ## Split lines
 
@@ -95,12 +95,12 @@ Owner decision, 21 December 2026 (the engineering lead, as sole owner). Checkout
 
 Decision of 22 December 2026 (the engineering lead, as acting owner; [#1237](https://github.com/optidigi/insignia/issues/1237)). Many shoppers start in the shop's own country and enter their real one in checkout. The signature named one country, so both Functions refused there although every price was the same.
 
-**Rule.** The set also signs each line's base price (`flags = 1`).
+**Rule.** The set also signs each line's base price.
 
 - **Transform** accepts the signed country as before: a signed price holds until its last day, also when the merchant changes the garment price meanwhile. In another country it accepts only when the garment price of *every* customized line there equals its signed base price. Otherwise it returns no operations, and the lines keep Shopify's plain price.
 - **Validation** doesn't compare the country or Market. It requires the price after Transform to equal the signed unit, on every line.
 - **Market** is evidence only. In the signed country another Market means that the merchant changed something after signing, and the signed price is honoured.
-- **`flags = 0`** sets mean what they always did, byte for byte. Functions from before this decision reject `flags = 1`, so no old reader misreads a record; that is why the protocol stays v3.
+- Functions from before this decision reject `flags = 1`, so no old reader misreads a record; that is why the protocol stays v3.
 
 **Why this is safe.** A cart that passes Validation charges exactly the signed unit for every customized line, in the signed currency, within the signed days. So no country change can produce a price that Insignia did not sign.
 
@@ -110,11 +110,15 @@ Decision of 22 December 2026 (the engineering lead, as acting owner; [#1237](htt
 - **Accepted gap** (the same decision). With a surcharge, the garment price in country B can equal the unit signed for country A. If that holds for every customized line, Transform refuses in B but Validation accepts, because no Function input tells it what Transform did. A shopper can aim for this: claim A, pick a design whose surcharge bridges the two garment prices exactly on every line, and check out in B. The shopper pays the total that was signed, which is B's plain garment price; the merchant loses exactly the surcharge.
 - Each part of a split line is checked on its own. Validation uses the subtotal before discounts. Amounts are compared exactly, whatever the currency's number of decimals.
 
+### Sets without base prices
+
+Until 23 December 2026 sets were signed with `flags = 0`: a record R of 17 bytes without the base price, so carriers of 259, 302, 344, 387, 430 or 472 characters. The last one expired on 24 December 2026. Nothing signs them any more, and both Functions and the storefront refuse them. Purchase reconciliation keeps reading them, because a refund or an edit makes it read an old order again. For such a set the order's country and Market, when it names them, must be the signed ones.
+
 ## Company prices
 
 A customer who buys for a company (Shopify B2B, [#1228](https://github.com/optidigi/insignia/issues/1228)) gets the garment prices that Shopify gives that company's location. The set signs them with `flags = 3` and the location (owner decision, 22 December 2026).
 
-**Rule.** Both Functions read the location from `cart.buyerIdentity.purchasingCompany.location`. It must equal the signed one. A set with other flags is valid only without a company, and a location that can't be read rejects. Everything else is as for `flags = 1`, so another country works at the same company prices.
+**Rule.** Both Functions read the location from `cart.buyerIdentity.purchasingCompany.location`. It must equal the signed one. A set with `flags = 1` is valid only without a company, and a location that can't be read rejects. Everything else is as for `flags = 1`, so another country works at the same company prices.
 
 **Why this is safe.** Shopify decides for which location a cart buys, so a company's prices are of no use to anyone else, even when they are sent to our server by hand. The location is compared, not the price, so a company price that happens to equal another buyer's changes nothing. Functions from before this reject `flags = 3`, so no old reader takes a location for a Market.
 
@@ -155,6 +159,6 @@ Since [#1387](https://github.com/optidigi/insignia/issues/1387) Validation also 
 
 - TypeScript: `packages/cart-authorization/src/line-v3.ts` (issuer, decoder, set verifier, linearity and base prices).
 - Rust: `crates/cart-authorization/src/line_v3.rs` (`verify_lines_v3`).
-- Shared vectors: `packages/cart-authorization/fixtures/cart-line-v3.json`, generated by the production issuer (`generate-line-v3-vectors.mts --check`); both languages run every positive case, every negative vector and every split case. The `countries` cases cover other countries, Markets and company locations with each value of `flags`; Rust and both built Functions run them. Rust asserts the exact rejection rule and the summed quantity per index, and both built Functions replay them.
+- Shared vectors: `packages/cart-authorization/fixtures/cart-line-v3.json`, generated by the production issuer (`generate-line-v3-vectors.mts --check`); both languages run every positive case, every negative vector and every split case. The `countries` cases cover other countries and company locations; `withoutBasePrices` is a set with `flags = 0`, which TypeScript reads and Rust refuses; Rust and both built Functions run them. Rust asserts the exact rejection rule and the summed quantity per index, and both built Functions replay them.
 
 Any incompatible change to these bytes, carrier semantics or field meanings requires a new protocol version and an owner decision. The split-line rule changes no bytes or field meanings; the owner decision above keeps it on v3. The base price uses the header's reserved flags, which every earlier reader rejects; the decision above keeps it on v3. The company location uses one more value of those flags in the same way. The readable label is outside the protocol: nothing verifies it.

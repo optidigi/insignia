@@ -3,7 +3,13 @@ import { test } from 'node:test';
 import { admitCandidate, transformOutputUpperBytes } from '../src/admission.ts';
 
 const members = (n: number, qty = 1) =>
-  Array.from({ length: n }, (_, i) => ({ index: i, variantId: String(i + 1), quantity: qty, unitMinor: '100' }));
+  Array.from({ length: n }, (_, i) => ({
+    index: i,
+    variantId: String(i + 1),
+    quantity: qty,
+    unitMinor: '100',
+    baseMinor: '100',
+  }));
 test('hard subset bounds and untrusted ordinary-line hints', () => {
   assert.equal(admitCandidate(members(10), { ordinaryLineHint: 190 }).status, 'ADMIT');
   assert.equal(admitCandidate(members(32), { ordinaryLineHint: 168 }).status, 'ADMIT');
@@ -39,6 +45,7 @@ test('33 lines are refused before the v3 signer is called', async () => {
         throw Error('must not sign');
       },
     }),
+    /count/,
   );
   assert.equal(called, 0);
 });

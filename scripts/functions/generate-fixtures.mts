@@ -72,7 +72,6 @@ function cartLine(target: Target, id: string, quantity: number, unitMinor: bigin
     id: `gid://shopify/CartLine/${id}`,
     quantity,
     line: carrier === null ? null : { value: carrier },
-    legacy: null,
     cost: { amountPerQuantity: { currencyCode: 'EUR' } },
     sellingPlanAllocation: null,
     merchandise: {
@@ -112,7 +111,6 @@ function input(
     localization: {
       country: { isoCode: country },
       ...(target === 'validation' ? { language: { isoCode: 'EN' } } : {}),
-      market: { id: 'gid://shopify/Market/42' },
     },
     shop: { localTime: { date: FIXTURE_DATE }, publicConfig: { value: compact(config).toString() } },
     ...(target === 'validation' ? { buyerJourney: { step: 'CHECKOUT_COMPLETION' } } : {}),
@@ -122,7 +120,7 @@ function input(
 /**
  * `count` signed lines (one set, same real variant, unit 30.33 except the valid fixture) at `quantity`,
  * then `ordinary` unmanaged lines. `extraSet` adds one more customized line from a second set
- * (the 33-line over-cap case). `country` signs base prices for a set issued in DE and lets a buyer in that country check out.
+ * (the 33-line over-cap case). `country` lets a buyer in that country check out with a set issued in DE.
  * `managed` is a very heavy real cart: a company buyer, UUID line IDs, the longest label Transform copies on every signed line, ordinary
  * lines of products published with Insignia too, and the two keys of a rotation. A store normally has one key; after a rotation the outgoing one stays for its last three days.
  */
@@ -149,7 +147,7 @@ export async function generatedFixture(
       index,
       variantId: FIXTURE_VARIANT,
       unitMinor: unit.toString(),
-      ...(options.country && { baseMinor: GARMENT_MINOR.toString() }),
+      baseMinor: GARMENT_MINOR.toString(),
     })),
     undefined,
     options.managed ? COMPANY_LOCATION : undefined,
@@ -166,7 +164,10 @@ export async function generatedFixture(
   if (options.managed && target === 'transform')
     for (const line of lines) line.label = { value: `Customized: ${'x'.repeat(120 - 'Customized: '.length)}` };
   if (options.extraSet) {
-    const other = await issueSet([{ index: 0, variantId: FIXTURE_VARIANT, unitMinor: '3033' }], '4');
+    const other = await issueSet(
+      [{ index: 0, variantId: FIXTURE_VARIANT, unitMinor: '3033', baseMinor: GARMENT_MINOR.toString() }],
+      '4',
+    );
     lines.push(cartLine(target, String(count), quantity, 3033n, other.carriers[0] ?? ''));
   }
   for (let index = 0; index < ordinary; index++) {
@@ -202,7 +203,7 @@ export const FIXTURES = {
   // 33 customized lines cannot be one set (32-line cap); 32 from one set plus one from another must reject.
   '33-signed-0-ordinary': (target: Target) => generatedFixture(target, 32, 0, 1, { extraSet: true, maxBuckets: 32 }),
   '10k-physical': (target: Target) => generatedFixture(target, 2, 0, 5000),
-  // Signed with base prices in DE, checked out from FR at the same garment prices.
+  // Signed in DE, checked out from FR at the same garment prices.
   'other-country': (target: Target) =>
     generatedFixture(target, 2, 0, 1, { units: [3033n, 3034n], quantities: [2, 1], country: 'FR' }),
   '32-signed-168-managed': (target: Target) => generatedFixture(target, 32, 168, 1, { country: 'FR', managed: true }),

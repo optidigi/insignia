@@ -249,7 +249,7 @@ async function buy(country: string, currency: string, own: string, others: strin
     clock: () => now,
     fetchImpl,
     maxObservationAgeMs: 30_000,
-    maxLineFlags: 0,
+    maxLineFlags: 1,
   }).config(new Request(`https://app.invalid/v1/config?${new URLSearchParams({ ...query, signature })}`));
   const configReads = reads.splice(0);
 
@@ -340,7 +340,6 @@ async function buy(country: string, currency: string, own: string, others: strin
         input.shop.publicConfig.value = buildPublicConfig({ scope: authority, keys: [key] }).value;
         input.shop.localTime.date = quote.acceptedDate;
         input.localization.country.isoCode = buyerCountry;
-        input.localization.market.id = 'gid://shopify/Market/42';
         input.cart.lines = [
           {
             ...line,
