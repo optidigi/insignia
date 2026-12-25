@@ -307,9 +307,8 @@
     "placementAccessibilityName": "Decoratieplek {{placementName}}",
     "publishHeadings": {
       "finishSetup": "Rond de configuratie af voordat je publiceert",
-      "publishSetup": "Configuratie publiceren"
+      "publishSetup": "Personalisatie publiceren?"
     },
-    "publishSummary": "Aanzichten: {{views}} · Decoratieplekken: {{placements}}",
     "publishQuestions": {
       "replacePublishedPreview": "Het gepubliceerde voorbeeld vervangen door deze configuratie? Latere wijzigingen blijven een concept totdat je ze publiceert.",
       "publishPreview": "Deze configuratie als voorbeeld publiceren? Latere wijzigingen blijven een concept totdat je ze publiceert."
@@ -350,9 +349,7 @@
     "realPublicationPending": "Publicatie wordt nog verwerkt. Ga door met het oorspronkelijke verzoek om de status te controleren.",
     "realPublicationProgress": "Bezig met publiceren. Dit kan een minuut of twee duren; deze pagina wordt bijgewerkt zodra het klaar is.",
     "realPublish": "Publiceren",
-    "realPublishCustomizedOnly": "Dit product is alleen gepersonaliseerd te koop.",
-    "realPublishCompanyBuyers": "Bedrijven (B2B) met staffelprijzen of hoeveelheidsregels kunnen het niet kopen.",
-    "realPublishCompanyDrafts": "Keur conceptbestellingen van bedrijven snel goed: ontwerpen kunnen na 3 dagen worden verwijderd.",
+    "realPublishCustomizedOnly": "Klanten kunnen dit product daarna alleen gepersonaliseerd kopen.",
     "realPublishNoCompanyBuyers": "Bedrijven (B2B) kunnen het nog niet kopen.",
     "realReplacesPublished": "Dit vervangt de live configuratie.",
     "realSaveFailed": "Je wijzigingen konden niet worden bevestigd. Probeer het oorspronkelijke verzoek opnieuw voordat je andere wijzigingen opslaat.",
@@ -640,7 +637,7 @@
     "removeLastOption": "Laatste optie verwijderen",
     "cancel": "Annuleren",
     "applyGrouping": "Groepering toepassen",
-    "findVariantImages": "Variantafbeeldingen zoeken",
+    "findVariantImages": "Afbeeldingen zoeken",
     "showVariantImages": "Variantafbeeldingen weergeven",
     "clear": "Wissen",
     "useOneImage": "Eén afbeelding gebruiken",
@@ -669,7 +666,7 @@
       "shared-failed": "De gedeelde afbeelding kon niet worden gebruikt. Probeer het opnieuw."
     },
     "productVariant": "Productvariant",
-    "viewImages": "Afbeeldingen van {{viewName}}",
+    "viewImages": "Afbeeldingen",
     "alsoVariesBy": "Verschilt ook op basis van",
     "additionalOption": "Extra afbeeldingsoptie",
     "onePhotoPerCombination": "Eén foto per combinatie van {{options}}.",
@@ -687,7 +684,6 @@
     "reviewAlignment": "Uitlijning van {{groupName}} controleren",
     "retryImage": "Afbeelding van {{groupName}} opnieuw proberen",
     "chooseImage": "Afbeelding kiezen voor {{groupName}}",
-    "change": "Wijzigen",
     "clearSearch": "Zoekopdracht wissen",
     "showAllImages": "Alle afbeeldingen weergeven",
     "variants_one": "{{formattedCount}} variant",
@@ -821,8 +817,7 @@
     "variablePriceHeading": "Prijzen van {{methodName}}",
     "noMethodsAvailable": "Geen methoden beschikbaar",
     "selectDecorationMethods": "Decoratiemethoden selecteren",
-    "fixedPriceDetails": "Deze prijs geldt voor elke decoratieplek op dit product waar {{methodName}} wordt gebruikt. Prijzen voor andere producten en standaardprijzen uit de bibliotheek blijven ongewijzigd.",
-    "freePriceDetails": "Vul 0 in voor gratis decoratie.",
+    "fixedPriceDetails": "Voor elke decoratieplek met {{methodName}} op dit product. Vul 0 in om het gratis te maken.",
     "methodPrice": "Methodeprijs: {{price}}",
     "useMethodPrice": "Methodeprijs gebruiken",
     "useMethodPriceForSize": "Methodeprijs gebruiken voor {{sizeName}}",

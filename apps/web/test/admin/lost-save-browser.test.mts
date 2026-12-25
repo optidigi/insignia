@@ -310,7 +310,7 @@ for (const arrives of [true, false]) {
       .locator('s-button[slot="primary-action"]')
       .filter({ hasText: /^Publish$/ })
       .evaluate((element: HTMLElementTagNameMap['s-button']) => element.click());
-    const modal = e.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+    const modal = e.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
     await modal.getByRole('button', { name: 'Publish', exact: true }).click();
     await modal.waitFor({ state: 'hidden' });
     await settled(e.page);
@@ -357,7 +357,7 @@ test('a publish whose save gets no answer closes its dialog and keeps the edit; 
       .locator('s-button[slot="primary-action"]')
       .filter({ hasText: /^Publish$/ })
       .evaluate((element: HTMLElementTagNameMap['s-button']) => element.click());
-    const modal = e.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+    const modal = e.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
     await modal.getByRole('button', { name: 'Publish', exact: true }).click();
     return modal;
   };

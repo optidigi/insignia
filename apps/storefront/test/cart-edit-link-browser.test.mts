@@ -103,6 +103,7 @@ async function shop(t: TestContext, options: { items: Item[]; path?: string; pho
       key: lineKey(item, index),
       product_id: item.variant === 900 ? 9 : 111,
       variant_id: item.variant ?? 222,
+      product_title: item.title,
       quantity: item.quantity ?? 1,
       original_price: item.lost ? 2000 : 3000,
       properties: item.design ? { _insignia_line_v3: (item.over ? old : carriers)[item.line ?? index] } : {},
@@ -405,23 +406,17 @@ test('other pages show no button; items that need review still show their warnin
   assert.equal(await old.page.locator('.insignia-cart-review p').isVisible(), true);
 });
 
-for (const [name, over, text, label] of [
-  [
-    'one',
-    [{ ...frontTee, title: 'Old tee', over: true }],
-    'One customized item can’t be ordered anymore.',
-    'Remove it',
-  ],
+for (const [name, over, text] of [
+  ['one', [{ ...frontTee, title: 'Old tee', over: true }], 'Old tee can’t be ordered anymore. Remove it to check out.'],
   [
     'several',
     [
       { ...frontTee, title: 'Old tee', over: true },
       { ...backTee, title: 'Old polo', over: true },
     ],
-    '3 customized items can’t be ordered anymore.',
-    'Remove them',
+    '3 customized items can’t be ordered anymore. Remove them to check out.',
   ],
-] as [string, Item[], string, string][])
+] as [string, Item[], string][])
   test(`only the cart page says that ${name} can’t be ordered anymore, and removes only that (#1301)`, async (t) => {
     const items = [...over, { ...backTee, title: 'New tee' }, mug];
     const elsewhere = await shop(t, { items, path: '/blogs/news' });
@@ -436,7 +431,7 @@ for (const [name, over, text, label] of [
     await cart.start(cartPage(items));
     const notice = page.locator('.insignia-cart-review');
     await notice.getByText(text, { exact: true }).waitFor();
-    assert.deepEqual(await notice.getByRole('button').allInnerTexts(), [label], 'one button');
+    assert.deepEqual(await notice.getByRole('button').allInnerTexts(), ['Remove'], 'one button');
     const GONE = 'Can’t be ordered anymore';
     const said = () => page.locator('.insignia-cart-line-marker').allTextContents();
     const shown = items.map((item, at) => ({ item, at }));
@@ -465,7 +460,7 @@ for (const [name, over, text, label] of [
     }
     // An update that Shopify doesn't answer removes nothing, and the same button tries again.
     cart.refuse(true);
-    const remove = notice.getByRole('button', { name: label, exact: true });
+    const remove = notice.getByRole('button', { name: 'Remove', exact: true });
     await remove.click();
     await notice.getByText('Your cart couldn’t be updated. Try again.', { exact: true }).waitFor();
     assert.equal(cart.titles().length, items.length);
@@ -494,8 +489,8 @@ test('the cart page says that customization was taken off an item, asks once per
     ),
   );
   const notice = page.locator('.insignia-cart-review');
-  await notice.getByText('One customized item can’t be ordered anymore.', { exact: true }).waitFor();
-  assert.deepEqual(await notice.getByRole('button').allInnerTexts(), ['Remove it']);
+  await notice.getByText('Cap can’t be ordered anymore. Remove it to check out.', { exact: true }).waitFor();
+  assert.deepEqual(await notice.getByRole('button').allInnerTexts(), ['Remove']);
   const said = () => page.locator('.insignia-cart-line-marker').allTextContents();
   await eventually(said, ['Can’t be ordered anymore', 'Customized']);
   assert.equal(cart.asked(), 1);
@@ -507,7 +502,7 @@ test('the cart page says that customization was taken off an item, asks once per
   assert.equal(await notice.count(), 1);
   // Shopify doesn't answer the update: that is said, and the same button tries again.
   cart.refuse(true);
-  const remove = notice.getByRole('button', { name: 'Remove it', exact: true });
+  const remove = notice.getByRole('button', { name: 'Remove', exact: true });
   await remove.click();
   await notice.getByText('Your cart couldn’t be updated. Try again.', { exact: true }).waitFor();
   await page.waitForTimeout(300);
@@ -533,7 +528,7 @@ test('a page shown again after checkout asks anew, and a cart that is fine or ge
     page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
   cart.takeOff([frontTee]);
   await back();
-  await notice.getByText('One customized item can’t be ordered anymore.', { exact: true }).waitFor();
+  await notice.getByText('Blue tee can’t be ordered anymore. Remove it to check out.', { exact: true }).waitFor();
   assert.equal(cart.asked(), 2);
   cart.silence(true);
   await back();
@@ -1005,7 +1000,7 @@ test('what left the cart is not said beside an item that can’t be ordered anym
   await cart.tookOut(2);
   await cart.start(cartPage(items), texts);
   const notice = cart.page.locator('.insignia-cart-review');
-  await notice.getByText('One customized item can’t be ordered anymore.', { exact: true }).waitFor();
+  await notice.getByText('Old tee can’t be ordered anymore. Remove it to check out.', { exact: true }).waitFor();
   assert.equal(await cart.page.getByText('were removed').count(), 0);
   // Once that item is out, the older news doesn't come up after all.
   await cart.change(items.slice(1));

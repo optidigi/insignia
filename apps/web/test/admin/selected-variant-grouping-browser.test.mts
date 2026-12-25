@@ -235,7 +235,7 @@ test('a colour image that does not load holds publishing until a retry loads it'
   release();
   await retry.waitFor({ state: 'detached' });
   assert.equal(await row.getByText(/Image unavailable|Loading image/).count(), 0);
-  await review('Publish setup');
+  await review('Publish customization?');
   assert.equal(requests, 3, 'One request per try');
 });
 

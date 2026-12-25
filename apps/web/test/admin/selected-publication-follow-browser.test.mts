@@ -57,7 +57,7 @@ async function noAnswerPublication(
     .locator('s-button[slot="primary-action"]')
     .filter({ hasText: /^Publish$/ })
     .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
   const unanswered = f.page.waitForEvent(
     'requestfailed',
     (request) => request.method() === 'POST' && JSON.parse(request.postData() ?? '{}').action === 'publish',
@@ -206,7 +206,7 @@ test('#436: a publish that was never sent is a failure, not followed progress', 
     .locator('s-button[slot="primary-action"]')
     .filter({ hasText: /^Publish$/ })
     .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
   await modal.getByRole('button', { name: 'Publish', exact: true }).click();
   await modal.getByText(/could not be published/).waitFor();
   assert.equal(publishes, 0, 'no publish request was sent');

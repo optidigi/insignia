@@ -26,7 +26,7 @@ test('the editor says when a new store can publish as soon as it opens, before a
   assert.equal(await f.page.getByText(/nothing was published/).count(), 0);
   // A publish now would be refused (T1-2): the review opens and says so, and cannot be confirmed.
   await publishButton(f.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
   assert.match(await modal.locator('[data-publish-wait]').innerText(), /You can publish from /);
   const confirm = modal.locator('s-button[slot="primary-action"]');
   assert.equal(await confirm.evaluate((button: HTMLElementTagNameMap['s-button']) => button.disabled), true);
@@ -86,7 +86,7 @@ test('the first publish review asks for a wait the editor does not know, before 
   });
   await f.open();
   await publishButton(f.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
   const confirm = modal.locator('s-button[slot="primary-action"]');
   const disabled = () => confirm.evaluate((button: HTMLElementTagNameMap['s-button']) => button.disabled);
   await asked;
@@ -123,7 +123,7 @@ test('when that check fails the publish can still be confirmed, and its refusal 
   });
   await f.open();
   await publishButton(f.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
   const confirm = modal.getByRole('button', { name: 'Publish', exact: true });
   await confirm.click({ trial: true });
   assert.equal(await modal.locator('[data-publish-wait]').count(), 0, 'nothing is claimed about a wait');
@@ -223,7 +223,7 @@ test('a wait that becomes known while the publish review is open is said there, 
   await f.page.clock.install();
   await f.open();
   await publishButton(f.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
   await modal.waitFor();
   const wait = modal.locator('[data-publish-wait]');
   assert.equal(await wait.count(), 0);
@@ -263,7 +263,7 @@ test('a publish that stops after its save because the store is still set up show
   await f.open();
   await editName(f.page, 'Stopped after the save');
   await publishButton(f.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
   await modal.getByRole('button', { name: 'Publish', exact: true }).click();
   await modal.waitFor({ state: 'hidden' });
   await f.page
@@ -335,7 +335,7 @@ test('a publish refused while the store is set up brings its one explanation int
     await scrollDown(f.page);
     assert.equal(await f.page.evaluate((selector) => document.activeElement?.matches(selector), refusalNotice), false);
     await publishButton(f.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-    const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+    const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
     await modal.getByRole('button', { name: 'Publish', exact: true }).click();
     await modal.waitFor({ state: 'hidden' });
     await refusalShown(f.page, shorter.height);

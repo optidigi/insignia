@@ -303,10 +303,8 @@ export default function PlacementMethodManager({
             price: priceLabel(amount, translateUi, formatLocale, currency),
           })}
         </s-text>
-        <div>
-          <s-button
-            variant="tertiary"
-            disabled={library === 'loading'}
+        {library !== 'loading' && (
+          <s-link
             {...(sizeName
               ? {
                   accessibilityLabel: translateUi('editor:placementMethodManager.useMethodPriceForSize', { sizeName }),
@@ -322,8 +320,8 @@ export default function PlacementMethodManager({
             }}
           >
             {translateUi('editor:placementMethodManager.useMethodPrice')}
-          </s-button>
-        </div>
+          </s-link>
+        )}
       </div>
     );
   }
@@ -623,15 +621,14 @@ export default function PlacementMethodManager({
             <div class={activeMethod?.pricing === 'fixed' ? 'pm-manager__price-form' : 'pm-manager__price-list'}>
               {activeMethod?.pricing === 'fixed' ? (
                 <s-stack gap="base" data-method-price="">
-                  <s-paragraph>
-                    {translateUi('editor:placementMethodManager.fixedPriceDetails', { methodName: activeMethod.name })}
-                  </s-paragraph>
                   <DecimalField
                     currency={currency}
                     label={translateUi('editor:placementMethodManager.pricePerPlacementPerGarment')}
                     value={activeMethod.amount}
                     error={errors[activeMethod.id] && priceProblemText(activeMethod.amount, currency, locale)}
-                    details={translateUi('editor:placementMethodManager.freePriceDetails')}
+                    details={translateUi('editor:placementMethodManager.fixedPriceDetails', {
+                      methodName: activeMethod.name,
+                    })}
                     data-method-price-field
                     data-method-price-invalid={!!errors[activeMethod.id]}
                     onValue={(amount) => {

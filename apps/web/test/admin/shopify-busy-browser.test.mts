@@ -175,7 +175,7 @@ async function busyEditor(t: TestContext, step: Step, times: number) {
     return ++sent[action] <= times && action === step ? busy(route) : route.fallback();
   });
   await f.open();
-  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
   return {
     ...f,
     passWaits,

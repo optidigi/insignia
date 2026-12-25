@@ -99,7 +99,7 @@ test('#1161: another tab continues a stopped publish; its unsaved edits stay and
     .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
   await first.page
     .locator('s-modal')
-    .filter({ hasText: 'Publish setup' })
+    .filter({ hasText: 'Publish customization?' })
     .getByRole('button', { name: 'Publish', exact: true })
     .click();
   await first.page.getByText(progress, { exact: true }).first().waitFor();

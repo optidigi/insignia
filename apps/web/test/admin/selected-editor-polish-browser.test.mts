@@ -43,10 +43,10 @@ test('#442 item 1: the publish dialog speaks of the real product, never of a pre
   const f = await fixture(t);
   await f.open();
   await clickPublish(f);
-  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
   await modal.waitFor({ state: 'visible' });
   const text = await modal.innerText();
-  assert.match(text, /This product can only be bought customized\./);
+  assert.match(text, /customers can only buy this product customized\./);
   assert.doesNotMatch(text, /preview/i);
   await modal.getByRole('button', { name: 'Publish', exact: true }).waitFor();
 });
@@ -93,7 +93,7 @@ async function fieldBoxes(f: Fixture) {
 }
 async function publishFromDialog(f: Fixture) {
   await clickPublish(f);
-  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
   await modal.getByRole('button', { name: 'Publish', exact: true }).click();
   await modal.waitFor({ state: 'hidden' });
 }
@@ -337,7 +337,7 @@ test('T2-6: the publish review points out a placement name that is still the def
   const f = await fixture(t, { initialDraft: MerchantDraftSchema.parse(value) });
   await f.open();
   await clickPublish(f);
-  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
   await modal.locator('[data-default-names]').waitFor();
   assert.match(
     await modal.locator('[data-default-names]').innerText(),
@@ -443,7 +443,7 @@ test('a product that is a draft or archived in Shopify says before and after pub
     await f.open();
     if (badge) await f.page.getByText(badge, { exact: true }).waitFor();
     await clickPublish(f);
-    const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+    const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
     const publish = modal.getByRole('button', { name: 'Publish', exact: true });
     await publish.waitFor();
     const warning = modal.locator('[data-not-active-in-shopify]');
@@ -474,7 +474,7 @@ test('an image can be published without measuring it; its settings offer it as o
   const f = await fixture(t, { initialDraft: MerchantDraftSchema.parse(value) });
   await f.open();
   await clickPublish(f);
-  const review = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  const review = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
   await review.getByRole('button', { name: 'Cancel', exact: true }).click();
   await review.waitFor({ state: 'detached' });
   const offer = f.page.locator('[data-measurement-offer]');

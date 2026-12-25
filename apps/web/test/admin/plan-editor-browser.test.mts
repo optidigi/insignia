@@ -218,7 +218,7 @@ test('a full plan is said in the publish dialog, which leads to the window with 
   await openReview(page);
   const publish = page
     .locator('s-modal')
-    .filter({ hasText: 'Publish setup' })
+    .filter({ hasText: 'Publish customization?' })
     .getByRole('button', { name: 'Publish', exact: true, disabled: false });
   await publish.waitFor();
   assert.equal(await page.locator('[data-plan-full]').count(), 0);
@@ -286,7 +286,7 @@ test('a publish refused because the plan is full says so, and the next publish r
   state.chosen = ['1001', '1002', '1003', '1004'];
   await editName(page, 'Refused, then chosen');
   await openReview(page);
-  const review = page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  const review = page.locator('s-modal').filter({ hasText: 'Publish customization?' });
   await review.getByRole('button', { name: 'Publish', exact: true }).click();
   await notice(page).getByText(used(4), { exact: true }).waitFor();
   assert.equal(await notice(page).getAttribute('heading'), reached);
@@ -364,7 +364,7 @@ test('a product can be published in an open tab as soon as another one frees its
   await full.waitFor({ state: 'detached' });
   await page
     .locator('s-modal')
-    .filter({ hasText: 'Publish setup' })
+    .filter({ hasText: 'Publish customization?' })
     .getByRole('button', { name: 'Publish', exact: true, disabled: false })
     .waitFor();
 });
@@ -394,7 +394,7 @@ test('an upgrade in another tab ends the refusal of a full plan', { timeout: 400
   await openReview(page);
   await page
     .locator('s-modal')
-    .filter({ hasText: 'Publish setup' })
+    .filter({ hasText: 'Publish customization?' })
     .getByRole('button', { name: 'Publish', exact: true })
     .click();
   await notice(page).getByText(used(4), { exact: true }).waitFor();

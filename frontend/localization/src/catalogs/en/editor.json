@@ -375,7 +375,7 @@
     "removeLastOption": "Remove last option",
     "cancel": "Cancel",
     "applyGrouping": "Apply grouping",
-    "findVariantImages": "Find variant images",
+    "findVariantImages": "Search images",
     "showVariantImages": "Show variant images",
     "clear": "Clear",
     "useOneImage": "Use one image",
@@ -404,7 +404,7 @@
       "shared-failed": "Could not use the shared image. Try again."
     },
     "productVariant": "Product variant",
-    "viewImages": "{{viewName}} images",
+    "viewImages": "Images",
     "alsoVariesBy": "Also varies by",
     "additionalOption": "Additional image option",
     "onePhotoPerCombination": "One photo per {{options}} combination.",
@@ -422,7 +422,6 @@
     "reviewAlignment": "Review alignment for {{groupName}}",
     "retryImage": "Retry {{groupName}} image",
     "chooseImage": "Choose image for {{groupName}}",
-    "change": "Change",
     "clearSearch": "Clear search",
     "showAllImages": "Show all images",
     "variants_one": "{{formattedCount}} variant",
@@ -556,8 +555,7 @@
     "variablePriceHeading": "{{methodName}} prices",
     "noMethodsAvailable": "No methods available",
     "selectDecorationMethods": "Select decoration methods",
-    "fixedPriceDetails": "This price applies to every placement using {{methodName}} on this product. Other products and library defaults stay unchanged.",
-    "freePriceDetails": "Enter 0 for free decoration.",
+    "fixedPriceDetails": "For every {{methodName}} placement on this product. Enter 0 to make it free.",
     "methodPrice": "Method price: {{price}}",
     "useMethodPrice": "Use method price",
     "useMethodPriceForSize": "Use method price for {{sizeName}}",
@@ -986,9 +984,8 @@
     "placementAccessibilityName": "{{placementName}} placement",
     "publishHeadings": {
       "finishSetup": "Finish setup before publishing",
-      "publishSetup": "Publish setup"
+      "publishSetup": "Publish customization?"
     },
-    "publishSummary": "Views: {{views}} · Placements: {{placements}}",
     "publishQuestions": {
       "replacePublishedPreview": "Replace the published preview with this setup? Later edits stay in a draft until published.",
       "publishPreview": "Publish this setup as the preview? Later edits stay in a draft until published."
@@ -1029,9 +1026,7 @@
     "realPublicationPending": "Publication is still processing. Continue the original request to check its status.",
     "realPublicationProgress": "Publishing. This can take a minute or two; this page updates when it finishes.",
     "realPublish": "Publish",
-    "realPublishCustomizedOnly": "This product can only be bought customized.",
-    "realPublishCompanyBuyers": "Companies (B2B) with volume prices or quantity rules can’t buy it.",
-    "realPublishCompanyDrafts": "Approve company draft orders quickly: artwork may be deleted after 3 days.",
+    "realPublishCustomizedOnly": "After this, customers can only buy this product customized.",
     "realPublishNoCompanyBuyers": "Companies (B2B) can’t buy it yet.",
     "realReplacesPublished": "This replaces the live setup.",
     "realSaveFailed": "Your changes could not be confirmed. Retry the original request before saving different changes.",
