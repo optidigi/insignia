@@ -1,6 +1,5 @@
 import type {
   AcceptedQuote,
-  AcceptedQuoteResult,
   ExpectedFunctionBuild,
   FunctionArtifactAttestation,
   QuoteRequest,
@@ -18,9 +17,7 @@ import { createHash, createHmac, createPrivateKey, randomUUID, sign } from 'node
 import { test } from 'node:test';
 import { buildPublicConfig, materialHash, publicKeyFingerprint, publicKeyFromSeed } from '@insignia/application';
 import { decodeLineCarrierV3, issueLineSetV3 } from '@insignia/cart-authorization';
-import { createContext } from 'astro/middleware';
 import { PRODUCTION } from '../../../scripts/release/profile-fixture.mts';
-import { onRequest } from '../src/middleware.ts';
 import { handleBuyerRequest } from '../src/server/buyer/http.ts';
 import { createProductionBuyerServices, type ProductionBuyerInputs } from '../src/server/buyer/production.ts';
 import { runSigningFence } from '../src/server/buyer/signing-fence.ts';
@@ -164,7 +161,7 @@ test('production factory requires server-owned resource, commercial and readines
 
 const ACTIVE_ACQUISITIONS = 4;
 
-test('valid Lean acceptance reads provider facts once before its lock and rejects acceptance-time drift without a fact', async (t) => {
+test('valid Lean acceptance reads provider facts once before its lock and rejects acceptance-time drift without a fact', async () => {
   for (const drift of [
     false,
     'currency',
@@ -188,7 +185,7 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
     'rate',
   ] as const) {
     const eur = drift === 'eur';
-    const { input, authority, advance } = catalogFixture([]);
+    const { input, authority } = catalogFixture([]);
     const now = input.clock();
     const { shopId, installationGeneration, authorizationGeneration, authorizationEpoch, shopifyShopId } = authority;
     const shopGid = `gid://shopify/Shop/${shopifyShopId}`;
@@ -204,7 +201,6 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
     const currency = eur ? 'EUR' : 'USD';
     const marketId = eur ? '77' : '42';
     // Infra may still set the retired EUR value for a rollback; nothing reads it.
-    if (eur) input.env.INSIGNIA_EUR_NL_QUALIFICATION = '{';
     const appId = required(input.env.INSIGNIA_SHOPIFY_APP_ID);
     const appKey = input.expectedFunctions.appKey;
     const publicKey = publicKeyFromSeed(signerSeed);
@@ -250,7 +246,6 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       subscriptionReads = 0,
       artifactCollectionStarted = false,
       refreshReadsInsideLock = 0,
-      storedAcceptance: AcceptedQuoteResult | undefined,
       proposal: Awaited<ReturnType<MutableCore['buyers']['getProposal']>> = null;
     const originalCredential = input.credentials.acquire;
     input.credentials.acquire = async (target) => {
@@ -269,7 +264,6 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
         try {
           const result = await commit();
           facts++;
-          storedAcceptance = result;
           return result;
         } finally {
           insideLock = false;
@@ -580,91 +574,6 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       );
       assert.equal(carrier.record.unitMinor, '1300');
       assert.equal(facts, 1);
-      await t.test('a stored provisional set is replayed until its deadline, never after it', async () => {
-        const provisionalIssuanceExpiresAt = new Date(+input.clock() + 10_000);
-        const stored = required(storedAcceptance);
-        input.core.acceptedQuotes.findCompleted = async () => ({ ...stored, provisionalIssuanceExpiresAt });
-        const original = stored.quote;
-        const ownedRequest = required(proposal).request;
-        input.core.buyers.getOwnedRequest = async () => ({ quote: original, request: ownedRequest });
-        input.core.renewalQuotes = {
-          getOwned: async () => original,
-          findCompleted: async () => ({
-            quote: original,
-            authorization: stored.authorization,
-            issuance: {
-              issuedAt: original.acceptedAt,
-              issuedDay: original.acceptedDay,
-              validThroughDay: original.validThroughDay,
-              shopTimezone: 'Europe/Amsterdam',
-            },
-            provisionalIssuanceExpiresAt,
-          }),
-          renew: async () => assert.fail('a completed renewal is replayed'),
-        };
-        const renew = () => services.renew(scope, original.quoteId, { ...desired, idempotencyKey: 'eur-renewal' });
-        advance(9_999);
-        assert.deepEqual((await accept('eur')).buckets, accepted.buckets);
-        assert.deepEqual((await renew()).buckets, accepted.buckets);
-        // The deadline also holds while the response leaves: the middleware sets its last header, then decides.
-        input.core.buyers.finishApplication = async () => ({ applicationId: randomUUID() });
-        const verify = async () => ({ ...scope, kind: 'guest' as const, productId: '111' });
-        const outcomes: string[] = [];
-        const replay = async (route: string, body: object) => {
-          const url = `https://app.invalid/api/artwork/v1/${route}`;
-          const request = new Request(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...body, capability: 'synthetic.test' }),
-          });
-          const buyer = { ...services, guest: { ...services.guest, verify } };
-          const response = await onRequest(createContext({ request, defaultLocale: 'en' }), () =>
-            handleBuyerRequest(
-              request,
-              buyer,
-              route,
-              () => {},
-              (timing) => outcomes.push(timing.outcome),
-            ),
-          );
-          assert.ok(response);
-          return { status: response.status, body: record(await response.json()) };
-        };
-        const replays = [
-          [`quote-proposals/${reviewed.proposalId}/accept`, { hash: reviewed.hash, idempotencyKey: randomUUID() }],
-          [`quotes/${original.quoteId}/renew`, { ...desired, idempotencyKey: randomUUID() }],
-        ] as const;
-        for (const [route, body] of replays) {
-          const open = await replay(route, body);
-          assert.equal(open.status, 200, route);
-          assert.deepEqual(open.body.buckets, accepted.buckets);
-        }
-        const setHeader = Headers.prototype.set;
-        const lastHeader = t.mock.method(
-          Headers.prototype,
-          'set',
-          function (this: Headers, name: string, value: string) {
-            setHeader.call(this, name, value);
-            if (name === 'Strict-Transport-Security') advance(1);
-          },
-        );
-        for (const [route, body] of replays) {
-          const late = await replay(route, body);
-          assert.equal(late.status, 422, route);
-          assert.equal(late.body.code, 'UNSUPPORTED_MARKET');
-          assert.equal(late.body.buckets, undefined);
-          advance(-1);
-        }
-        lastHeader.mock.restore();
-        await new Promise((resolve) => setImmediate(resolve));
-        assert.deepEqual(outcomes, ['success', 'success', 'failure', 'failure']);
-        for (const ms of [1, 1]) {
-          advance(ms);
-          await assert.rejects(() => accept('eur'), { code: 'UNSUPPORTED_MARKET' });
-          await assert.rejects(renew, { code: 'UNSUPPORTED_MARKET' });
-        }
-        assert.equal(facts, 1);
-      });
       continue;
     }
     const excessive = structuredClone(desired);

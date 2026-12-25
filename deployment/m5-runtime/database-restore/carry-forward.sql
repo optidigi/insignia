@@ -74,7 +74,7 @@ INSERT INTO carried (grp, tbl, mode) VALUES
   ('config', 'm5_current_publication_pointer', 'replace'), ('config', 'method_catalog', 'replace'),
   ('config', 'merchant_preferences', 'replace'),
   ('quotes', 'accepted_quotes', 'add'), ('quotes', 'quote_authorization_sets', 'add'),
-  ('quotes', 'quote_authorization_renewals', 'add'), ('quotes', 'quote_issuance_confirmations', 'add'),
+  ('quotes', 'quote_authorization_renewals', 'add'),
   ('quotes', 'purchase_offer_payloads', 'replace'), ('quotes', 'buyer_quote_ownership', 'add'),
   ('orders', 'purchase_orders', 'replace'), ('orders', 'purchase_bindings', 'replace'),
   ('orders', 'purchase_lines', 'replace'), ('orders', 'purchase_design_payloads', 'replace'),
@@ -121,7 +121,6 @@ DO $$ DECLARE t record; names text; scope text; BEGIN
       AND NOT EXISTS (SELECT 1 FROM carry.%1$I s WHERE %2$s)', t.tbl, carry.same_key(t.tbl, 'c', 's'));
   END LOOP;
   -- The same for what belongs to those rows but names no shop itself.
-  DELETE FROM public.quote_issuance_confirmations WHERE set_id NOT IN (SELECT set_id FROM public.quote_authorization_sets);
   DELETE FROM public.uninstall_destination_events WHERE capability_digest NOT IN (SELECT capability_digest FROM public.uninstall_destinations);
   DELETE FROM public.uninstall_delivery_authority WHERE capability_digest NOT IN (SELECT capability_digest FROM public.uninstall_destinations);
   DELETE FROM public.customer_artwork_submissions WHERE capability_hash NOT IN (SELECT capability_hash FROM public.customer_artwork_grants)
@@ -135,7 +134,6 @@ DO $$ DECLARE t record; names text; scope text; BEGIN
       WHERE attrelid = format('public.%I', t.tbl)::regclass AND attnum > 0 AND NOT attisdropped AND attgenerated = '';
     scope := CASE
       WHEN t.tbl = 'uninstall_destination_events' THEN 'capability_digest IN (SELECT capability_digest FROM public.uninstall_destinations)'
-      WHEN t.tbl = 'quote_issuance_confirmations' THEN 'set_id IN (SELECT set_id FROM public.quote_authorization_sets)'
       WHEN t.tbl = 'uninstall_delivery_authority' THEN 'inbox_id IN (SELECT id FROM public.inbox_messages)
         AND capability_digest IN (SELECT capability_digest FROM public.uninstall_destinations)'
       WHEN t.tbl = 'inbox_messages' THEN '(shop_id IS NULL OR shop_id IN (SELECT shop_id FROM live_shop))'

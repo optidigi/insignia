@@ -665,9 +665,8 @@ export default function MerchantHome({
                 productNames.length > 0 ? listFormatter.format(productNames) : t('home:orders.customizedProduct');
               const exactCount = formatExactCount(order.itemCount, formatLocale);
               const pluralCount = safePluralCount(order.itemCount);
-              const itemCount = order.refunded
-                ? t('orders:items.leftToMake', { formattedCount: exactCount.formatted })
-                : pluralCount === undefined
+              const itemCount =
+                pluralCount === undefined
                   ? t('home:orders.itemCountExact', { formattedCount: exactCount.formatted })
                   : t('home:orders.itemCount', { count: pluralCount, formattedCount: exactCount.formatted });
               const createdAt = dateFormatter.format(new Date(order.orderCreatedAt));

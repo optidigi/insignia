@@ -1,270 +1,116 @@
-# Restricted operational alerts
+# Operational alerts
 
-The relay permits only `Insignia Alerts <alerts@insigniacustomizer.com>` to `insignia@optidigi.nl`. [Delivery state](../../docs/delivery/state.md) owns installed wiring, observed drills/email delivery, outstanding authentication evidence and permitted next actions. Source and local tests do not establish provider deployment or application readiness; do not repeat consumed drills or verification messages.
+A small Cloudflare Worker mails `insignia@optidigi.nl` from `alerts@insigniacustomizer.com` when production stops reporting or reports a problem. Two containers on the server feed it: `snapshot` counts problems in the database and backups, and `heartbeat` sends the counts every minute. What is deployed is in [delivery state](../../docs/delivery/state.md#deployed-identities).
 
-Run local behavioral checks from the repository root:
+An "ok" here never means that the app or a merchant's shop works: it means that these four signals are fine.
 
-```sh
-node node_modules/typescript/bin/tsc -p deployment/alerts/tsconfig.json
-node --test deployment/alerts/worker.test.mts
-```
+## The Worker
 
-The strict compiler project covers the Worker and its tests. Node24 executes the
-erasable test source; it does not replace the separate compiler check. Wrangler's
-`main` points to `worker.mts` and produces the deployment JavaScript from typed
-source. No handwritten JavaScript Worker entrypoint is maintained.
+[`wrangler.toml`](wrangler.toml) is a template: one SQLite Durable Object and a cron every minute. The deployed configuration is private and adds `account_id` and the HTTPS route. The sender and recipient are fixed.
 
-The Node tests exercise public HTTP, scheduled monitor transitions and producer
-contracts with a transactional storage double and email-binding double. The owned
-PostgreSQL18 recovery integration test also exercises actual aggregate SQL against
-all current migrations, specific outstanding cleanup fixtures and a dedicated
-column-only monitor role; payload reads and mutations reject under that role.
-The packaging tests additionally execute the relocated collector with private
-synthetic inputs, load the actual R2/pg module closure and execute the copied
-backup helper to a deliberately rejected database boundary and copied replica
-pruner to a deliberately rejected transport boundary without provider calls.
-Set `M5_WORKER_PACKAGE_ENTRY` to the current portable worker entrypoint to run the
-actual artifact case. CI must build and
-qualify the standalone operations image. These checks do not prove Cloudflare
-transaction behavior, binding restrictions
-or email delivery.
+Every request needs `Authorization: Bearer <RELAY_SECRET>`: 32–128 printable ASCII characters, the same in the Worker and on the server. To change it, replace both; requests fail in between.
 
-## Worker contract
+| Endpoint | Does |
+| --- | --- |
+| `POST /v1/heartbeat` | Records the four signals. Sends no mail itself |
+| `POST /v1/alerts` | Opens or closes one incident of a component |
+| `GET /v1/status` | Shows the last signals, counters and the last mail's provider ID (for 7 days). `readiness` is always `unqualified` |
 
-`wrangler.toml` configures one SQLite-backed Durable Object and minute cron.
-Authenticated `POST /v1/heartbeat` records evidence without sending mail;
-`POST /v1/alerts` handles component incidents. Authenticated `GET /v1/status`
-reports arming, latest aggregate observations, duplicate/cap counters and the latest acknowledged provider message reference. Successful explicit-alert responses and exact duplicates also return that opaque reference so an authenticated operator can query actual provider delivery; acknowledgement still does not establish inbox receipt. The latest reference expires after seven days. It always
-reports readiness unqualified; a live heartbeat is not application acceptance.
-The configured route must terminate HTTPS. There is no public tick endpoint.
+JSON is at most 4,096 bytes and has exactly these fields:
 
-Provision a dedicated random printable ASCII `RELAY_SECRET`, 32–128 characters,
-privately in the Worker and the VPS credential file. Rotation is replacement on
-both ends; transient mismatch intentionally rejects requests. No Cloudflare account
-email token goes on the VPS. Authenticate before reading content. JSON bodies
-are bounded to 4096 bytes; unknown fields, arbitrary text/URLs/mail fields and
-noncanonical event types reject. Timestamps are integer Unix milliseconds within
-five minutes of Worker time; clocks must be synchronized. Event and incident IDs
-are opaque 1–128 ASCII letters/digits/underscore/hyphen, never customer identifiers.
-Counts are integers from zero through one billion.
+- **Heartbeat:** `version: 1`, `eventId`, `timestamp`, `signals`. `signals` has `availability`, `backup`, `processing` and `deletion`, each `{"status": "ok"|"problem"|"unknown", "count": <integer>}`.
+- **Alert:** `version: 1`, `eventId`, `timestamp`, `component` (one of those four), `event` (`problem` or `recovery`), `severity` (`warning` or `critical` for a problem, `info` for a recovery), `incidentId`, `count`.
+- `timestamp` is in Unix milliseconds, within 5 minutes of the Worker's clock. IDs are 1–128 letters, digits, `_` or `-`, never something about a customer. A count is 0 to 1 billion.
 
-Heartbeat JSON has exactly `version:1`, `eventId`, `timestamp`, `signals`.
-`signals` contains exactly `availability`, `backup`, `processing`, `deletion`, each
-with `{status:"ok"|"problem"|"unknown",count:<integer>}`. Alerts have exactly
-`version:1`, `eventId`, `timestamp`, `component` (one of those four),
-`event:"problem"|"recovery"`, `severity` (`warning`/`critical` for problem,
-`info` for recovery), `incidentId`, `count`. One active incident per component is
-maintained; same-incident repetition is suppressed for six hours and recovery must
-match it. Heartbeat aggregates are authoritative for the current component state;
-configure their source accordingly rather than mix unrelated incident producers.
-Unknown aggregate observations warn and never count as recovery.
+**When it mails**
 
-Before the first heartbeat the watchdog is unarmed. At five minutes since the
-last accepted source timestamp, cron claims one outage notice. It reminds at most
-once per six hours and claims one recovery after heartbeat resumes. Heartbeat
-ordering is monotonic; delayed evidence cannot move the clock backwards. Cron
-also translates aggregate problems/unknowns and recoveries to notices. An explicit
-alert may operate while the watchdog remains unarmed.
+- 5 minutes without a heartbeat: one mail, a reminder every 6 hours, and one when it returns. Before the first heartbeat ever, this watch is off.
+- A signal that is `problem` or `unknown`: the same rhythm per component. `unknown` never counts as recovered.
+- At most 20 mails per UTC day. What goes over is recorded, not sent later.
 
-Transactions persist claims and incident/cap transitions **before** external send.
-No email send occurs inside a retriable transaction. Submitted records retain the
-provider message ID; this means submission, never inbox receipt. A thrown or
-malformed send result becomes unknown. A crash can leave a durable claimed record;
-replay exposes that as unknown and never resends. Reconcile provider activity
-before deliberate intervention; later six-hour reminders have separate identities
-and may duplicate an earlier ambiguous delivery. No undocumented provider error
-is assumed to prove rejection/no effect.
+**It never sends the same mail twice.** The decision is stored before the mail goes out. If the provider gives no clear answer, the result is `unknown`: check the provider's log before you act. A later reminder can repeat such a mail. "Submitted" means that the provider took it, not that it arrived.
 
-Canonical payload hashes bind event IDs across both endpoints. Conflicting ID
-reuse returns409, exact replay returns its prior result. Event identities, claims,
-suppression and cap results persist seven days. Expiry is swept in bounded batches;
-20,000 retained records is a hard admission limit, reserving space for monitor
-notices. Healthy one-minute heartbeats fit seven days. Exhaustion returns429 and
-remains an operational fault, never permission to evict live dedup identities.
-The shared UTC cap is20 mail attempts/day, including outage and recovery. Capped
-notices are recorded, not silently queued or automatically retried. Inspect and
-resolve persistent faults; this is a small single-installation monitor.
+Event IDs are kept for 7 days. The same ID with the same content returns the earlier answer; with other content, or a heartbeat older than the last, `409`. Above 20,000 stored events it answers `429`.
 
 ## VPS producer and aggregate sources
 
-Create the immutable operations package from the existing built portable worker:
+### Package and image
 
 ```sh
 node scripts/ci/package-operations.mts WORKER_PACKAGE NEW_BUILD_CONTEXT/operations-package
 ```
 
-This packages the validated portable worker at `apps/worker`, allowlisted operation
-and privacy sources (including the replica transport/pruner), Node24 binary/license and a controlled `packages/storage`
-link into that closure. It also carries every migration in `packages/database/migrations`, the pinned `dbmate`
-(`bin/dbmate`) and the guarded migration command, so the image is the migrator
-([runbook](../m5-runtime/README.md#apply-a-migration-through-the-guarded-schema-owner)). The backup helper resolves the physical installed storage
-package for its aws4fetch dependency. Every runtime/dependency file and link is
-inventoried in a head/tree-bound SHA256 manifest; receipt.json reports packaging
-only, never native qualification. No credentials, snapshots, private inputs or
-historical evidence enter the artifact. Retain the external CI manifest digest.
+This packs the built worker, the operation and privacy scripts, Node, and all migrations with the pinned `dbmate`, with a checksum manifest: the image is also the [migrator](../m5-runtime/README.md#apply-a-migration-through-the-guarded-schema-owner). `Dockerfile.heartbeat` builds the image from that folder. CI does both; `heartbeat` and `snapshot` in [infra's Compose file](https://github.com/Optidigi/infra/blob/main/apps/insignia/compose.yaml) run it.
 
-Build `Dockerfile.heartbeat` with that new directory as its context. It uses the
-same Node base digest pinned in the build source as the web/worker images and copies only the
-operations package, preserving complete module paths. Reference the resulting
-image in the `heartbeat` and `snapshot` services of [the production stack](https://github.com/Optidigi/infra/blob/main/apps/insignia/compose.yaml). The snapshot service executes
-the packaged Node binary and collector path. No mutable checkout or host
-application-service dependency is required. Linux host networking reaches the
-configured existing worker loopback `/ready` probe; this is a worker/durable
-readiness observation, not complete merchant readiness.
-The template's port9464 is an example and must match the actual qualified worker.
-No probe configured means availability unknown.
+### Heartbeat
 
-Copy/adapt `heartbeat.example.json` into protected deployment configuration. The
-backup24-hour policy is an **example requiring an agreed actual backup schedule**,
-not an assertion that backups run. It must be explicitly configured between one
-minute and seven days. Secret custody must be regular file, UID1000, mode0600,
-maximum128 bytes, without a newline; mount it read-only. Protect configuration and
-aggregate parent directories against untrusted replacement. Configuration contains
-paths/origin/policy only. Aggregate sources must atomically replace bounded JSON
-files (maximum4096 bytes), using trustworthy maintenance observations:
+`heartbeat.mts --loop` reads `/run/insignia/heartbeat.json` (another path: `INSIGNIA_HEARTBEAT_CONFIG`); start from [`heartbeat.example.json`](heartbeat.example.json).
 
-* `backup.json`: `{ "completedAt": <last verified successful backup Unix ms> }`;
-  a failed attempt must not refresh this timestamp.
-* `processing.json`: `{ "observedAt": <Unix ms>, "stalledCount": <aggregate> }`;
-  derive from actual overdue/failed processing under the qualified worker policy,
-  not merely process existence.
-* `deletion.json`: `{ "observedAt": <Unix ms>, "overdueCount": <aggregate> }`;
-  derive from actual privacy deadlines, including outstanding object/payload work.
+- **`endpoint`:** the Worker's HTTPS origin, without a path.
+- **`secretFile`:** a regular file with the relay secret, UID 1000, mode 0600, at most 128 bytes, no newline, mounted read-only.
+- **`backupMaxAgeSeconds`:** 1 minute to 7 days. Set it to the real backup schedule; the example has 24 hours.
+- **`availabilityProbe`:** the worker's `/ready` on the host's loopback. Run the worker with `INSIGNIA_WORKER_HEALTH_HOST=0.0.0.0` and publish the port there only (`ports: ["127.0.0.1:9464:4301"]`); the probe is then `http://127.0.0.1:9464/ready`. Never publish it on a public interface. Without a probe, availability is unknown.
+- **`aggregateFiles`:** the three files that `snapshot` writes.
 
-**Availability probe.** The worker serves `/ready` on port 4301 on its own loopback by default.
-For the heartbeat producer (host networking), run the worker with `INSIGNIA_WORKER_HEALTH_HOST=0.0.0.0`
-and publish the port on the host loopback only (`ports: ["127.0.0.1:9464:4301"]`); the producer's
-`availabilityProbe` is then `http://127.0.0.1:9464/ready`. Only `127.0.0.1` (default) and `0.0.0.0`
-are accepted; never publish the port on a public interface.
+It never repeats a failed request: the next minute has a new event. It logs fixed codes only, and has no database or provider access.
 
-Processing/deletion snapshots expire after120 seconds. Missing, malformed, future
-or stale evidence is unknown. Backup age above the configured policy is a problem.
-The producer probes, reads these local aggregates and sends one heartbeat per
-minute. Responses/timeouts are not retried; the next interval has a new event ID.
-It follows no redirects, sends only to the configured HTTPS origin's fixed
-heartbeat path and emits only fixed acknowledgement/configuration log codes.
-The producer reads no database, customer payloads or provider account credentials.
+### Aggregate sources
 
-`scripts/operations/heartbeat-snapshot.mts` is the implemented aggregate exporter.
-The separate snapshot container uses the existing pinned pg8.23 dependency from
-the qualified application runtime and a dedicated SELECT-only role. Its protected
-startup JSON has exactly the operational connection setting
-`{"databaseUrl":"<private monitor connection>"}`; never use the app/owner credential.
-`monitor-grants.sql` is a reviewable column-level grant template for separately
-authorized provisioning, not an applied migration. No payload columns are granted.
+`heartbeat-snapshot.mts --loop` reads `/run/insignia/heartbeat-snapshot.json` (another path: `INSIGNIA_HEARTBEAT_SNAPSHOT_CONFIG`), the 0600 file of [this example](heartbeat-snapshot.example.json). It writes three small files, each replaced in one step, 0600, in its own 0700 folder:
 
-The exporter queries actual application tables in one repeatable-read read-only
-transaction, with a5-second statement timeout. `stalledAfterSeconds` is explicit
-(default/example900 seconds, configurable60–86400); it counts failed inbox/outbox,
-expired queue leases, dispatchable pending work beyond that age, overdue artwork
-inspection work and stale preview WRITING claims. It also counts every publish or
-take-off without a new step for 10 minutes that is not live (view `unfinished_publications`;
-[find it](../m5-runtime/README.md#unfinished-publishes)). Outbox rows (failed, expired-lease
-and pending alike) count only for the event types in `DISPATCHED_OUTBOX_EVENT_TYPES`,
-which is empty while no dispatcher exists. The age is an operator alert
-threshold and does not change retry/lease/deletion contracts. It counts actual
-privacy/retention deadlines in inbox/outbox, retained webhook obligation facts,
-artwork (including abandoned uploads, rejected assets and uncleaned quarantine),
-previews, purchase offers,
-designs and attachments, buyer sessions/drafts/proposals and inactive-generation
-cleanup, including unexpired sessions whose installation is inactive. Order data that is
-kept after an uninstall counts only once it must be deleted (view `order_data_ended`). Multiple rows/copies may count separately: these are outstanding work
-items, never unique customers. No usage table or contiguous migration assumption
-is used. Query failures, missing schema/grants and unqualified database clock
-replace old healthy snapshots with unknown; they never fabricate zero backlog.
+| File | Content | Problem when |
+| --- | --- | --- |
+| `backup.json` | `{"completedAt": <Unix ms>}` of the last good backup | Older than `backupMaxAgeSeconds` |
+| `processing.json` | `{"observedAt": <Unix ms>, "stalledCount": n}` | Above 0 |
+| `deletion.json` | `{"observedAt": <Unix ms>, "overdueCount": n}` | Above 0 |
 
-The backup source scans a private bounded inventory of the actual typed backup operator store,
-validates UUID intents/successful receipts and matching private ciphertext file
-sizes,
-uses their successful completedAt (older createdAt is conservative fallback) and
-includes expired retained artifacts and interrupted intents/ciphertext in
-overdue-deletion count. Orphan ciphertext or malformed/unaccounted inventory
-makes the source unknown, even when another completed backup exists. It does not decrypt
-or rehash full backup ciphertext on each heartbeat, so metadata freshness is not a
-restore/integrity proof. Malformed/missing artifacts make the source unknown.
-Actual backup scheduling and restore qualification remain required separately.
-For the required off-host route, the snapshot configuration sets
-`replicaRequired:true`, `replicaJournalDirectory` and the exact approved
-`replicaRemoteIdentity` (`endpoint`, `bucket`, `prefix`). The example target is a
-placeholder requiring authorized configuration. Mount only that private replica
-journal read-only into the collector; no remote credential is needed by monitoring.
-A local backup refreshes required backup freshness only with its unexpired
-`<id>.complete.json` marker binding the original source hash, byte count, expiry,
-source completion time and exact remote identity. Replication completion does not
-reset the original backup's age. Missing, malformed, wrong-source or wrong-target
-completion keeps that backup unqualified; an older genuinely qualified backup
-may still contribute its original freshness.
+A missing, damaged or future file, and a count older than 2 minutes, is `unknown`. A failed reading replaces the old file with unknown; it never invents a zero.
 
-Required remote retention is independently observed through target-bound
-`retention.json`, with a nonnegative count and observation no more than120 seconds
-old. The replica pruner writes unknown before provider work and zero only after
-qualified completion. Missing, stale, null or wrong-target evidence makes deletion
-unknown even when local backup and database aggregates are healthy. Numeric remote
-backlog joins the local/database deletion aggregate. This consumes protected local
-receipts only; the collector makes no remote calls. Qualify native completion/prune source
-custody and the actual independent destination before admission.
+**Database access.** `databaseStartupFile` is a 0600 file with exactly `{"databaseUrl": "<connection>"}` of a separate role that can only read. [`monitor-grants.sql`](monitor-grants.sql) gives that role single columns and no private content; it is not a migration, so run it yourself. Never use the app's or the owner's credential. Each reading is one read-only transaction with a limit of 5 seconds.
 
-**Owner-run backups (external marker).** When backups are run by the owner's own tooling instead
-of Insignia's backup store (owner decision 16 Nov 2026: one backup job for all apps, Insignia's data
-in `/srv/data/insignia/prod`), configure the snapshot with
-`"backupSource": {"kind": "external-marker", "markerFile": "/run/insignia/backup-marker/insignia-backup.json"}`
-and **omit** `backupStore`, `replicaRequired`, `replicaJournalDirectory` and `replicaRemoteIdentity`
-(mixing them is refused at startup); see
-[heartbeat-snapshot.external-marker.example.json](heartbeat-snapshot.external-marker.example.json).
-The owner's backup job, **only after a backup of `/srv/data/insignia/prod` completed and was verified**,
-atomically replaces the marker (write a temporary file in the same directory, then rename) with exactly:
+**`stalledCount`** adds up:
+
+- at once: webhooks that failed or whose worker disappeared, artwork e-mails with an unknown result, and blocked shop erasure requests;
+- after 10 minutes without a new step: every publish or take-off that isn't live ([find it](../m5-runtime/README.md#unfinished-publishes));
+- after `stalledAfterSeconds` (60–86400, default 900): webhooks and artwork e-mails that still wait, artwork that waits for inspection, and merchant photos that were never finished.
+
+`outbox_events` don't count: nothing sends them (`DISPATCHED_OUTBOX_EVENT_TYPES` is empty).
+
+**`overdueCount`** adds up everything that is past its deletion deadline: webhooks, outbox events, artwork, previews, designs, quotes, sessions, drafts, customer links, and data of uninstalled shops. Order data that is kept after an uninstall counts once it must go. These are pieces of work, not customers: one customer can count several times.
+
+### Backups in Insignia's own store
+
+`backupStore` points at the [backup store](../backup/README.md). The reading checks each receipt against its archive's name and size, without decrypting. Expired backups and expired unfinished ones count as overdue deletion. An unexplained file makes backup and deletion unknown.
+
+With `replicaRequired: true`, also set `replicaJournalDirectory` (mounted read-only) and `replicaRemoteIdentity` (`endpoint`, `bucket`, `prefix`). A backup then counts only with its matching `UUID.complete.json`, and deletion only with a `retention.json` for that same target, at most 2 minutes old. No credential for the target is needed.
+
+### Owner-run backups (external marker)
+
+For a backup job outside Insignia, as planned for production, use [this example](heartbeat-snapshot.external-marker.example.json): `backupSource` names the marker file. Leave out `backupStore`, `replicaRequired`, `replicaJournalDirectory` and `replicaRemoteIdentity`; together they are refused at startup.
+
+The job writes this file **only after a backup of `/srv/data/insignia/prod` completed and was verified**. It writes a temporary file in the same folder and renames it:
 
 ```json
 {"version":1,"completedAt":1794850000000,"target":"owner-offsite"}
 ```
 
-On production the marker's host path is
-`/srv/data/insignia/prod/monitor/backup-marker/insignia-backup.json` (the snapshot service in
-[the production stack](https://github.com/Optidigi/infra/blob/main/apps/insignia/compose.yaml) mounts that directory read-only).
-`completedAt` is that backup's completion time in Unix milliseconds; `target` is a short label
-(1–64 of `A–Z a–z 0–9 . _ -`). The marker is a regular file (no symlink), owned by UID 1000,
-mode 0600, at most 512 bytes, in a directory mounted read-only into the snapshot container. A failed
-attempt must not touch it. A missing, malformed or future marker reports the backup as unknown; a
-marker older than the heartbeat's `backupMaxAgeSeconds` reports a backup problem. The marker proves
-only that the owner's job reported a verified completion, not restorability: restore rehearsals stay
-separate. In this mode the deletion aggregate has no backup-store component (the owner's tooling owns
-backup retention).
+- **Path on the production host:** `/srv/data/insignia/prod/monitor/backup-marker/insignia-backup.json`, mounted read-only into the container.
+- `completedAt` is the completion time in Unix milliseconds. `target` is a label of 1–64 `A–Z a–z 0–9 . _ -`.
+- A regular file, no link, UID 1000, mode 0600, at most 512 bytes, with exactly these three fields.
+- A failed backup leaves it alone.
 
-Snapshot files are atomically replaced mode0600 in an owned0700 directory. No
-exporter starts or external grants are applied merely by adding these templates.
-Only qualified native monitor-role/source wiring, actual backup scheduling and
-source observations can establish the respective signal as healthy.
+A missing, malformed or future marker is unknown; an old one is a problem. It proves only that the job reported success, not that the backup can be restored. The job also owns deleting old backups, so these don't count as overdue here.
 
-## Qualification procedure
+## Changing the Worker or the wiring
 
-Use only the effects allocated by the [current checklist](../../docs/delivery/state.md) and operating model; these steps describe dependencies, not fresh grants or a second backlog.
+1. Run the local checks:
+   ```sh
+   node node_modules/typescript/bin/tsc -p deployment/alerts/tsconfig.json
+   node --test deployment/alerts/worker.test.mts
+   ```
+   They use a simulated mail service and storage. Validate and bundle the Wrangler configuration without deploying.
+2. Leave the domain's MX, SPF, DKIM and DMARC records as they are. The recipient must be a verified Email Routing address; only the owner verifies it.
+3. Deploy, which needs its own permission ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)). A changed cron can take 15 minutes.
+4. Test a real outage: stop the producer, wait for the mail, start it, and see one recovery mail. Confirm that both arrived and passed SPF, DKIM and DMARC.
 
-1. Pin/qualify Wrangler and generated Env types supporting the documented structured
-   Email Sending binding; validate/bundle this config without deploying. Qualify
-   the real SQLite Durable Object runtime, concurrent requests and process crash
-   windows. No new dependencies or provider entitlement are inferred here.
-2. Establish account entitlement and scoped deployment/binding permission without a
-   paid upgrade. Preserve existing root MX/SPF/DKIM/DMARC and preview policy.
-   Confirm the existing sender domain and exact fixed-recipient destination.
-   Read existing/pending verification state first; the owner completes any required
-   mailbox verification. Do not initiate/resend verification implicitly.
-3. Provision protected relay custody, the exact HTTPS route, synchronized clocks,
-   qualified immutable producer image and actual loopback port. Provision the dedicated column-level monitor grants, and wire/qualify the
-   implemented backup, stalled-processing and overdue-deletion exporter/policies.
-4. Under separate effect permission, qualify the actual binding's rejection of
-   alternative recipient/sender behavior, malformed/auth/replay cases, durable
-   dedup and ambiguous dispatch. Obtain sanitized inbox receipt with SPF/DKIM/DMARC
-   headers and distinguish submission, recipient-server acceptance and inbox receipt.
-5. Confirm minute cron execution (changes may take15 minutes to propagate), arm
-   with a real heartbeat, stop the producer for an outage drill, observe outage,
-   restart and observe one recovery. Verify duplicate/reminder/cap behavior and
-   independent VPS failure coverage. Monitor this external route's own operation;
-   it cannot prove its own email/Cloudflare outage absent another observation.
-
-Contract provenance: [agreed research](https://github.com/Optidigi/insignia/blob/9d69dd5f440a383400e6e8af3bb93678d66f3b9f/docs/delivery/notes/cloudflare-alert-worker-contract-2026-10-18.md).
-Current official contracts checked during implementation:
-[storage and transactions](https://developers.cloudflare.com/durable-objects/api/legacy-kv-storage-api/),
-[namespace binding](https://developers.cloudflare.com/durable-objects/api/namespace/),
-[structured send API](https://developers.cloudflare.com/email-service/api/send-emails/workers-api/).
-SQLite-backed objects support the asynchronous storage KV API used here; the
-migration explicitly selects SQLite, without introducing a separate KV service.
+Nothing watches Cloudflare or the mail service itself: if they fail, no mail comes.

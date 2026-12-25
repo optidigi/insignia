@@ -1,68 +1,29 @@
-# Unattended lifecycle runtime
+# Uninstall lifecycle
 
-Source enrollment runs at verified merchant authentication and independently in
-worker reconciliation, one current tenant per pass. Worker and web require the
-same canonical HTTPS `APP_URL`, client ID and client secret. Use the qualified immutable
-runtime artifact and schema-owner migration/grant workflow; this document does
-not authorize a release, scope change, deployment or store uninstall.
+How Insignia learns that a store uninstalled it, and what then happens by itself. No operator step is needed. The rules are in [shop erasure](../../docs/architecture/shop-erasure-reinstalled-shops.md); the open case of the protected VAT store is in the [checklist](../../docs/delivery/state.md#owneroperator-checklist). This page permits no uninstall or retry.
 
-An active installation whose offline credential is missing, needs reauthorization or
-is no longer active is skipped and logged as `lifecycle_credential_unavailable` at
-warn level, with its `shopId` and a `LIFECYCLE_*` class, at most once per installation
-per hour (per worker process). It needs the merchant to reauthorize or the
-installation to be retired; retries cannot fix it. Every other enrollment failure
-is `queue_job_rejected` with `UNINSTALL_ENROLLMENT_UNAVAILABLE`, an error except
-while another holder is refreshing the credential (`failureKind` `credential.busy`
-or `credential.stale`): that is a warning, and an error once the same installation
-still meets it five minutes later.
+## The private address
 
-Before native qualification, verify that access, request, proxy and exception
-logs exclude `/api/webhooks/uninstall/*` destination values. Treat a leaked
-destination as a credential incident. Never expose subscription URIs through
-merchant DTOs, telemetry, support output or public evidence. Only its digest is
-stored locally; the provider subscription necessarily retains the private URI.
+Each installation gets its own secret webhook address, `/api/webhooks/uninstall/<secret>`. Only a signed call to that address ends that installation, never a newer one. A general `app/uninstalled` can't tell which installation it means.
 
-The web service in infra's [live Compose file](https://github.com/Optidigi/infra/blob/main/apps/insignia/compose.yaml) has an exclusive
-canonical-host `/api/webhooks/uninstall/` router with priority1100, the existing
-web service, and access logs/tracing disabled for that router.
-The base canonical router and global proxy settings remain unchanged. Verify
-the rendered Compose file, then prove suppression with a non-secret sentinel
-on the actual route before registering any private destination. A parsed Compose
-PASS does not prove the native proxy or upstream logging configuration.
+- **Registering** happens when a merchant opens the app, and in the worker for one store per pass. Web and worker need the same `APP_URL`, client ID and client secret. The attempt is stored before Shopify is called; a lost answer is settled by reading the address back, never by registering blindly again.
+- **The address is a secret.** We store only its digest; Shopify holds the full address. It may not appear in logs, screens, support output or evidence. If it leaks, treat that as a leaked credential.
+- **Logging is off for this path** in the web service of [infra's Compose file](https://github.com/Optidigi/infra/blob/main/apps/insignia/compose.yaml), which has its own router for it. After a change to the proxy, call the path with a harmless test value and check that no log holds it.
+- **Rights** are in [`runtime-grants.sql`](runtime-grants.sql). The web role binds an address, the worker ends the installation and erases. Neither can change an address or a decision.
 
-Use `runtime-grants.sql` with explicit existing role identifiers. The web role
-receives authenticated webhook bytes and binds immutable destination authority;
-the worker performs expected-generation deactivation and bounded erasure
-recovery. Neither role can rewrite destination identity, authority or decisions.
-Existing tenant/credential/inbox grants remain necessary and are not widened by
-this template. Verify actual effective roles before native use.
+## What the worker logs
 
-Registration records dispatch before IO. A lost response is reconciled by exact
-topic/URI readback; it is never recreated blindly. A genuine HMAC callback on the
-exclusive dispatched destination can qualify that generation even before create
-acknowledgment, without inventing a provider subscription ID. A definitive
-no-effect rejection can retry; confirmed missing/drifted registration gets a
-new capability while retaining the old immutable binding. Failed provider reads
-never establish uninstall.
+| Log | Meaning |
+| --- | --- |
+| `lifecycle_credential_unavailable` (warning, at most hourly per installation) | The store's credential is missing, inactive or must be renewed. Trying again doesn't help: the merchant must open the app, or the installation must end |
+| `queue_job_rejected` with `UNINSTALL_ENROLLMENT_UNAVAILABLE` | Any other failure to register. A warning while another process renews the credential, an error after 5 minutes of that |
+| `ORDER_FILE_RELEASE_UNAVAILABLE` | Files of ended installations could not be marked for deletion. The deletion of designs goes on |
 
-An authoritative callback affects its exact generation. A newer installation
-survives delayed callbacks. Actual shop-privacy receipts can obtain separate
-recovery decisions for independently inactive generations; an original BLOCKED
-decision is never rewritten. A successor generation (2 or higher) qualifies
-only when one of its own private callbacks was collected no later than the
-request, or within the 5-minute uninstall window of migration 88, and it has
-been inactive for 48 hours (design:
-`docs/architecture/shop-erasure-reinstalled-shops.md`).
-Customer/privacy cleanup and physical object deletion retain their existing
-isolated workers and deadlines.
+## After an uninstall
 
-The uninstall ends all access at once, but the designs and artwork of orders are
-deleted later: when `shop/redact` arrives, or after 72 hours without a reinstall.
-Uploads that no order needs go at once. No operator step is needed. The worker clears the
-designs every 30 seconds. A separate step marks the files that no order uses any more, 1,000
-per pass; it reports `ORDER_FILE_RELEASE_UNAVAILABLE` when it fails, and the clearing goes on
-without it. The artwork inspector then deletes the files.
-Which installations are due (identifiers only, read-only):
+Access ends at once, and uploads that no order needs are deleted. The designs and files of orders go when `shop/redact` arrives, or after 72 hours without a reinstall. The worker clears designs every 30 seconds and marks 1,000 files per pass; the artwork inspector deletes them.
+
+Which installations still have designs to delete (IDs only, read-only):
 
 ```sql
 SELECT e.shop_id, e.installation_generation, count(*) AS designs
@@ -70,26 +31,8 @@ FROM order_data_ended e JOIN purchase_design_payloads p USING (shop_id, installa
 WHERE p.erased_at IS NULL GROUP BY 1, 2;
 ```
 
-Rows that stay longer than a few minutes mean that the worker's cleanup does not run; the
-deletion alert counts them too
-([rules](../../docs/architecture/shop-erasure-reinstalled-shops.md#order-data-between-uninstall-and-erasure-migration-96)).
+Rows that stay longer than a few minutes mean that the worker's cleanup doesn't run. The deletion alert counts them too.
 
-Generic callbacks cannot identify an installation. Their accounting freezes a
-trusted local generation ceiling and can record **generation-private cleanup
-staged** only after every generation through that ceiling is independently
-inactive and has an actual immutable privacy fence. This does not verify that
-generic event's purpose, establish physical deletion, or claim erasure of shared
-merchant defaults belonging to a newer installation. Without fences, the
-receipt is only marked processed once every generation through its ceiling is
-inactive and either fenced or proven uninstalled by its own processed private
-callback. This records no disposition, erases nothing early (the payload keeps
-its seven-day deadline) and has no installation effect. It stops a
-never-fenced receipt from staying pending, alerting hourly and, after its route
-expires, holding shop erasure as unresolved transport. Expired/unbound legacy
-evidence stays an explicit HOLD. The current global subscription is not removed
-by source implementation; any app configuration release remains separately
-authorized and qualified.
+**General callbacks** end nothing. One is only marked processed once every installation up to the one that was current is inactive, and is fenced for erasure or proven uninstalled by its own private callback. Otherwise it would stay open, alert every hour and hold back the shop's erasure. An old one that can't be tied to an installation stays on hold.
 
-Qualify native registration, delivery, immediate uninstall/response-loss races,
-reinstall and cleanup only on an explicitly allocated disposable installation.
-Protect rewrite-dev. Local HTTP/PostgreSQL/SDK tests are not native evidence. The [current checklist](../../docs/delivery/state.md) owns installation-specific status, unresolved effects, protected fixtures and exact next owner/operator actions; this runbook does not grant another uninstall or retry.
+Try uninstalls, reinstalls and lost answers only on a store that you may use for it, never on `insignia-rewrite-dev`. Local tests don't prove Shopify's side.

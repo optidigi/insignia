@@ -1,6 +1,6 @@
 # Backlog
 
-Open work that nobody has started, unless a section says otherwise. [Delivery state](../delivery/state.md) owns current status and deployed identities. The finished items and measurements of the 26 November audit are in [Git](https://github.com/optidigi/insignia/blob/f8774cc21d32612428b13fc852f8a921ba3bef0e/docs/history/technical-audit-2026-11-26.md).
+Open work that nobody has started, unless a section says otherwise. [Delivery state](../delivery/state.md) owns current status and deployed identities. The measurements of the 26 November audit are in [Git](https://github.com/optidigi/insignia/blob/f8774cc21d32612428b13fc852f8a921ba3bef0e/docs/history/technical-audit-2026-11-26.md).
 
 ## Dependency updates
 
@@ -29,22 +29,9 @@ The [procedure](../../deployment/m5-runtime/database-restore/README.md) exists a
 
 - **Decide what to do when the live database cannot be read**, or its volume is lost. The procedure needs the live database for erasures, access tokens and signing keys, and the deploy snapshots are on the same volume. An encrypted backup off the host, which is still [owner work](../delivery/state.md#owneroperator-checklist), covers the data but not the last day of tokens and erasures.
 - **Split the backup archive before stored artwork nears 1 GiB.** It is capped there because OpenSSL can't decrypt much larger ones, and it holds only about 50 of the largest (20 MiB) files, all shops together.
+- **Let `backup.mts restore` apply missing migrations** before it imports the erasures. Now it refuses a backup from before a later migration, so after a release the older backups can't be restored with it. Do this, or drop Insignia's own backup tools, when the owner has chosen the backup system.
 - **Not provable without a live restore:** that the real services start on the swapped database, that Shopify accepts the carried tokens and keys, that the worker reads all orders again, and that the bucket cleanup removes what was left over.
 
-## Technical audit items
+## Technical audit decisions
 
-IDs are from the 26 November audit. Four were decided as "keep as is": release evidence is at most 30 seconds old at signing (INS-11); stored economics and their verification stay when the generic price evaluator is simplified (15); safe reads retry provider errors (39); calibration uses the base image (43).
-
-| ID | Open work |
-| --- | --- |
-| INS-05 | **Measured, deferred.** The production Vite Designer open path changed from 187,989 to 187,967 gzip bytes in an in-memory narrow artwork import experiment. The 40,405-byte [contracts chunk](../../packages/contracts/src/v1/index.ts) remained in both builds because callers also use its schemas. |
-| INS-08 | **Measure.** [Trusted-release reader](../../packages/database/src/repositories/trusted-release.ts) queries current privileges and evidence separately. Keep refusal for writable consumers if combining the reads. |
-| INS-09 | **Measure.** [Trusted-release reader](../../packages/database/src/repositories/trusted-release.ts) hashes and parses evidence on read. Profile before caching immutable content. Preserve live authority and expiry checks. |
-| INS-10 | **Deferred.** [Collection](../../scripts/release/collector.mts) repeats app observations for different shops. Any sharing must preserve the opening and closing agreement and installation-specific evidence. |
-| INS-13 | **Measured, deferred.** Synthetic [Lean pricing](../../packages/domain/src/pricing/lean.ts) used 0.35 ms p95 for 12 rules, 4.58 ms for 384 and 25.49 ms for 1,920. Repeated config validation and cloning show up in the CPU profile. Collect live rule counts and quote timings before changing the shared validation path. |
-| INS-14 | **Measured, deferred.** The same profile includes [rule selection](../../packages/domain/src/pricing/evaluate.ts). Collect evidence on real rule counts before introducing an index and changing the historical evaluator. |
-| INS-19 | **Measured, deferred.** In a local six-image presign fixture, [loading the profile](../../packages/storage/src/profile.ts) per image took 4.165 ms median per request versus 1.813 ms with per-request reuse. The probe used synthetic credentials, no R2 requests and no Orders SQL. On AY, read-only preview queries for 11 USD groups and 5 distinct revisions took 3.28 ms median versus 1.57 ms when deduplicated. The EUR fixture had 5 groups and 5 distinct revisions, with about 1.6 ms either way. Keep the existing reads for this pass. |
-| INS-20 | **Measured, deferred.** The [theme observer](../../apps/storefront/src/theme-integration.ts) ran 80 scans for 80 isolated class changes in a local Chromium fixture with 30 unrelated forms. Mutation-to-microtask time was 0.5 ms p95. Check live theme churn before narrowing a path that maintains purchase-control replacement and style. |
-| INS-21 | **Retain pending measurement.** [Designer startup](../../apps/storefront/src/designer/frame.tsx) bounds the Latin font wait and loads other faces after open. Measure cold start, fallback and layout shift before changing typography behavior. |
-| INS-27 | **Measure.** [Rust decoder](../../crates/cart-authorization/src/line_v3.rs) checks canonical base64 beyond decoding. Require differential rejection tests and Wasm instruction evidence before simplifying. |
-| INS-34 | **Deferred cleanup.** [Verifier receipts](../../scripts/release/collector.mts) mark the deployed digest and SDK HTTP attempts unasserted. Clarify legacy OAuth counts without rewriting historical receipts. |
+The 26 November audit measured several small speed-ups (design opening, price rules, image links, the theme observer) and none was worth its code. Four things stay on purpose: release evidence is at most 30 seconds old at signing (INS-11); stored economics and their verification stay when the generic price evaluator is simplified (15); safe reads retry provider errors (39); calibration uses the base image (43).

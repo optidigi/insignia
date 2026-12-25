@@ -82,7 +82,6 @@ function orderedPresentation({ version, labels, selectedSetup }: MerchantPresent
   };
 }
 export type PurchaseServices = ReturnType<typeof createPurchaseServices>;
-/** Only composition roots supply provider authority. Browser input never selects a tenant or storage key. */
 /** Absent when they don't add up to the total, such as with a tip, duties or cash rounding. */
 function chargedAmounts(charged: OrderCharges | undefined, currency: string, exponent: number, total: string) {
   if (charged?.currency !== currency) return undefined;
@@ -101,6 +100,7 @@ function chargedAmounts(charged: OrderCharges | undefined, currency: string, exp
     return undefined;
   }
 }
+/** Only composition roots supply provider authority. Browser input never selects a tenant or storage key. */
 export function createPurchaseServices(input: {
   core: DurableCore;
   appOrigin: string;

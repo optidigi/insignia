@@ -145,17 +145,9 @@ export type QuoteAuthorizationSet = {
   /** Cart-line v3: one complete line carrier per economics line. */
   members: readonly { lineIndex: number; carrier: string }[];
 };
-/** The server-owned guard used while persisting a fresh provisional authorization. */
-export type QuotePersistenceDeadline = {
-  expiresAt: Date;
-  assertOpen(): void;
-};
 export type AcceptedQuoteResult = {
   quote: AcceptedQuote;
   authorization: QuoteAuthorizationSet;
-  persistenceDeadline?: QuotePersistenceDeadline;
-  /** Stored cutoff of a replayed provisional authorization set. */
-  provisionalIssuanceExpiresAt?: Date;
 };
 
 /** The store serializes the command, locks the active installation and effective revisions,
