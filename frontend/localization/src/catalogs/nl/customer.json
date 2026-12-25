@@ -133,6 +133,8 @@
     "soldOut": "Uitverkocht",
     "noMatchingOptions": "Geen overeenkomende opties",
     "addOption": "+ Optie toevoegen",
+    "cartLinesUsed": "{{formattedCount}} van {{formattedMax}} gepersonaliseerde regels gebruikt. Elke optie is één regel.",
+    "cartLinesExceeded": "Limiet van winkelwagen overschreden: {{formattedCount}} van {{formattedMax}} gepersonaliseerde regels. Elke optie is één regel.",
     "noOptionsAvailable": "Er zijn momenteel geen opties beschikbaar."
   },
   "options": {

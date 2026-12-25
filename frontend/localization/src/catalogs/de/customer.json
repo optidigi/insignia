@@ -133,6 +133,8 @@
     "soldOut": "Ausverkauft",
     "noMatchingOptions": "Keine passenden Optionen",
     "addOption": "+ Option hinzufügen",
+    "cartLinesUsed": "{{formattedCount}} von {{formattedMax}} personalisierten Warenkorbpositionen belegt. Jede Option ist eine Position.",
+    "cartLinesExceeded": "Warenkorblimit überschritten: {{formattedCount}} von {{formattedMax}} personalisierten Positionen. Jede Option ist eine Position.",
     "noOptionsAvailable": "Derzeit sind keine Optionen verfügbar."
   },
   "options": {

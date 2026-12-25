@@ -136,6 +136,8 @@
     "soldOut": "Agotado",
     "noMatchingOptions": "No hay opciones que coincidan",
     "addOption": "+ Añadir opción",
+    "cartLinesUsed": "{{formattedCount}} de {{formattedMax}} líneas personalizadas usadas. Cada opción es una línea.",
+    "cartLinesExceeded": "Límite del carrito superado: {{formattedCount}} de {{formattedMax}} líneas personalizadas. Cada opción es una línea.",
     "noOptionsAvailable": "No hay opciones disponibles en este momento."
   },
   "options": {

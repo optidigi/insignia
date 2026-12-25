@@ -894,6 +894,45 @@ test('internal merchant navigation shows silent placeholders until destination d
   }
 });
 
+test('Settings lists App permissions only while one is missing that the merchant can allow', {
+  timeout: 30000,
+}, async (t) => {
+  const { source, server, browser } = await browserFixture(t);
+  for (const missing of [false, true]) {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(8000);
+    await page.addInitScript((missing) => {
+      const granted = ['write_products', 'read_publications', 'write_cart_transforms'];
+      window.shopify = {
+        idToken: async () => 'synthetic-settings',
+        scopes: {
+          query: async () => {
+            window.scopeQueries = 1;
+            return missing
+              ? { granted, required: [], optional: ['read_validations'] }
+              : { granted: [...granted, 'write_validations'], required: [], optional: [] };
+          },
+          request: async () => {
+            throw new Error('Settings never asks');
+          },
+        },
+      };
+    }, missing);
+    await routePolaris(page, source);
+    await page.route('https://cdn.shopify.com/shopifycloud/app-bridge.js', (r) => r.fulfill({ body: '' }));
+    await page.goto(`${server.base}/admin/settings`);
+    const row = page.getByRole('link', { name: 'App permissions', exact: true });
+    await page.getByRole('link', { name: 'Billing', exact: true }).waitFor();
+    if (missing) await row.waitFor();
+    else {
+      await page.waitForFunction(() => window.scopeQueries === 1);
+      await page.waitForTimeout(100);
+      assert.equal(await row.count(), 0);
+    }
+    await page.close();
+  }
+});
+
 test('cancelled merchant navigation keeps the current page usable without a stuck skeleton', {
   timeout: 15000,
 }, async (t) => {

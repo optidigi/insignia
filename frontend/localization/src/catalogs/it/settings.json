@@ -388,6 +388,8 @@
       "customer_quantities_unavailableSelection": "Selezione non disponibile",
       "customer_quantities_selectionName": "Nome della selezione",
       "customer_quantities_removeUnavailableToContinue": "Rimuovi le selezioni non disponibili per continuare",
+      "customer_quantities_cartLinesExceeded": "Limite del carrello superato",
+      "customer_quantities_cartLinesUsed": "Righe del carrello usate",
       "customer_quantities_checkQuantity": "Controlla la quantità",
       "customer_quantities_useWholeNumbers": "Usa numeri interi",
       "customer_quantities_fieldLabel": "Etichetta del campo",

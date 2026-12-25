@@ -386,6 +386,8 @@
       "customer_quantities_unavailableSelection": "Unavailable selection",
       "customer_quantities_selectionName": "Selection name",
       "customer_quantities_removeUnavailableToContinue": "Remove unavailable to continue",
+      "customer_quantities_cartLinesExceeded": "Cart limit exceeded",
+      "customer_quantities_cartLinesUsed": "Cart lines used",
       "customer_quantities_checkQuantity": "Check quantity",
       "customer_quantities_useWholeNumbers": "Use whole numbers",
       "customer_quantities_fieldLabel": "Field label",

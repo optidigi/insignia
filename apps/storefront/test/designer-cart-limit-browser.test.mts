@@ -66,3 +66,42 @@ test('a cart over the signed-set capacity crosses the frame bridge as a cart lim
     action: 'Edit quantities',
   });
 });
+
+test('Quantities says how much of the cart limit is used once it is near, with what the cart already holds', async (t) => {
+  const sizes = Array.from({ length: 8 }, (_, index) => ({ id: `s${index}`, label: `Size ${index + 1}` }));
+  const config = {
+    ...designerProduct,
+    sizes,
+    colors: [{ ...designerProduct.colors[0], availableSizeIds: sizes.map(({ id }) => id) }],
+    variantMatrix: sizes.map(({ id }, index) => ({
+      rowId: 'white',
+      columnId: id,
+      variantId: String(101 + index),
+      available: true,
+    })),
+  };
+  const html = `<!doctype html><html><body><script type="module">
+ import {createDesignerFrame} from '/host.js';
+ createDesignerFrame({config:${JSON.stringify(config)},locale:'en',...${JSON.stringify(placedLogo)},ports:{artwork:{upload:()=>new Promise(()=>{})},cart:{commit:()=>new Promise(()=>{}),otherLines:async()=>26}},onClose(){}});
+ </script></body></html>`;
+  const { browser, origin } = await openShop(t, chromium, html, await designerScripts());
+  const page = await browser.newPage({ viewport: { width: 360, height: 740 } });
+  page.setDefaultTimeout(10000);
+  await page.goto(origin);
+  const ui = page.frameLocator('dialog > iframe');
+  await ui.locator('.steps button').nth(1).click();
+  const limit = ui.locator('.quantity-cart-limit');
+  const fill = (index: number) => ui.locator(`#quantity-white-s${index}`).fill('2');
+  await fill(0);
+  assert.equal(await limit.count(), 0);
+  await fill(1);
+  await ui
+    .locator('.quantity-cart-limit', { hasText: '28 of 32 customized cart lines used. Each option is one line.' })
+    .waitFor();
+  for (const index of [2, 3, 4, 5, 6]) await fill(index);
+  await ui
+    .locator('.quantity-cart-limit.exceeded', { hasText: 'Cart limit exceeded: 33 of 32 customized lines.' })
+    .waitFor();
+  await ui.locator('#quantity-white-s6').fill('0');
+  await ui.locator('.quantity-cart-limit:not(.exceeded)', { hasText: /^32 of 32 / }).waitFor();
+});

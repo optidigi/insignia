@@ -3304,3 +3304,36 @@ test('an order offers staff only what their rights allow: view it, or add artwor
   person = 'staff';
   assert.deepEqual(await offered(), { upload: 1, link: 1, shopify: 1 });
 });
+
+test('the order says once when its files are deleted, with the first day', { timeout: 20000 }, async (t) => {
+  const { page, base } = await fixture(t);
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  const days = (count: number) => new Date(Date.now() + count * 86400000).toISOString();
+  const order = view();
+  const group = required(order.groups[0]);
+  const placement = {
+    ...required(group.placements[0]),
+    currentAssetId: '0829a06c-e8c5-40aa-9167-4fb47e443231',
+    currentExpiresAt: days(20),
+  };
+  order.groups = [
+    { ...group, payloadExpiresAt: days(40), placements: [placement, { ...placement, id: 'back' }] },
+    {
+      ...group,
+      index: 1,
+      payloadExpiresAt: days(40),
+      placements: [
+        { ...placement, currentExpiresAt: '2026-10-12T12:00:00Z' },
+        { ...placement, id: 'back', currentExpiresAt: days(12) },
+      ],
+    },
+  ];
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => r.fulfill({ json: order }));
+  await page.goto(`${base}/admin/orders/${id}`);
+  const notice = page.locator('s-banner').filter({ hasText: 'before deletion on' });
+  await notice.first().waitFor();
+  assert.equal(await notice.count(), 1);
+  const day = new Intl.DateTimeFormat('en', { day: 'numeric', timeZone: 'UTC' }).format(new Date(days(12)));
+  assert.match(await notice.innerText(), new RegExp(`\\b${day}\\b`));
+  assert.equal(await notice.getAttribute('tone'), 'warning');
+});

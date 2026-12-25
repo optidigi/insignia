@@ -185,6 +185,8 @@ export const customerParameterContracts = {
   'customer:postOrder.title': {},
   'customer:postOrder.unavailable': {},
   'customer:quantities.addOption': {},
+  'customer:quantities.cartLinesExceeded': { formattedCount: 'string', formattedMax: 'string' },
+  'customer:quantities.cartLinesUsed': { formattedCount: 'string', formattedMax: 'string' },
   'customer:quantities.checkQuantity': {},
   'customer:quantities.decreaseQuantity': { quantityName: 'string' },
   'customer:quantities.fieldLabel': { rowName: 'string', sizeLabel: 'string' },

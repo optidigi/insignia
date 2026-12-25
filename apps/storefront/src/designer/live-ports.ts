@@ -580,6 +580,11 @@ export function createLiveDesignerPorts(input: {
       },
     },
     cart: {
+      // Each customized line is one variant of one design, as the limit counts them.
+      async otherLines({ requestId, signal }) {
+        const { customized } = await cart.read(signal);
+        return Math.max(0, customized.length - (designs.get(requestId)?.variants.length ?? 0));
+      },
       async commit(request) {
         // Review saved this design; a late autosave must not race the cart write or re-point it as unfinished.
         autosave.cancel();
