@@ -138,11 +138,4 @@ DO $$ BEGIN
     GRANT SELECT ON public.leftover_product_fields TO insignia_runtime;
   END IF;
 END $$;
--- A fresh install can migrate before the web LOGIN exists. Use the same
--- owner-only setup as upgrades without requiring schema 81 on old installs.
-DO $$ BEGIN
-  IF to_regprocedure('public.configure_quote_issuance_web_role(name)') IS NOT NULL THEN
-    PERFORM public.configure_quote_issuance_web_role('insignia_runtime');
-  END IF;
-END $$;
 COMMIT;

@@ -384,15 +384,9 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       });
 
       await applyMigrations(owner, [issuanceMigration]);
-      await web.query('SELECT set_id FROM public.quote_issuance_confirmations LIMIT 0');
-      await owner.query('REVOKE SELECT ON public.quote_issuance_confirmations FROM insignia_runtime');
-      await expect(web.query('SELECT set_id FROM public.quote_issuance_confirmations LIMIT 0')).rejects.toMatchObject({
-        code: '42501',
-      });
       const script = await runtimeSql('m8-journey/web-runtime-grants.sql');
       await owner.query(script);
       await owner.query(script);
-      await web.query('SELECT set_id FROM public.quote_issuance_confirmations LIMIT 0');
       expect(await renewalInsertPrivileges(web)).toEqual(renewalInsertColumns);
       // The current code reads the current schema.
       await applyMigrations(owner, names.slice(issuance + 1));
@@ -458,8 +452,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         `CREATE ROLE ${login} LOGIN PASSWORD '${webPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; CREATE ROLE ${queue} NOLOGIN; CREATE ROLE ${extra} NOLOGIN; CREATE ROLE ${enqueue} NOLOGIN; GRANT ${enqueue} TO ${login}`,
       );
       const names = await migrationNames();
-      expect(names).toHaveLength(104);
-      expect(names.slice(-45)).toEqual([
+      expect(names).toHaveLength(105);
+      expect(names.slice(-46)).toEqual([
         '20261112000400_buyer_visitor_issued_optional.sql',
         '20261112000500_buyer_visitor_drop_issued.sql',
         '20261112000600_buyer_session_quota_indexes.sql',
@@ -505,6 +499,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261224000400_customer_artwork_taken.sql',
         '20261225000100_cart_design_retention.sql',
         '20261225000200_larger_artwork.sql',
+        '20261225000250_remove_provisional_quote_issuance.sql',
       ]);
       await applyMigrations(owner, names.slice(0, 20));
       await owner.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
@@ -586,9 +581,6 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       const script = (await runtimeSql('m8-journey/web-runtime-grants.sql'))
         .replaceAll('insignia_runtime', login)
         .replaceAll('insignia_queue_enqueue', enqueue);
-      await expect(web.query('SELECT set_id FROM quote_issuance_confirmations')).rejects.toMatchObject({
-        code: '42501',
-      });
       await owner.query(script);
       await owner.query(script); // Reapplication must retain the same bounded authority.
       expect((await web.query('SELECT current_user')).rows[0].current_user).toBe(login);
@@ -624,125 +616,6 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       expect(
         (await web.query('SELECT * FROM quote_authorization_renewals WHERE set_id=$1', [initialSetId])).rows,
       ).toEqual([]);
-      const webRole = web;
-      const seedTimedSetSql = `INSERT INTO quote_authorization_sets(set_id,quote_id,shop_id,installation_generation,
-        authorization_generation,authorization_epoch,key_id,public_key_fingerprint,first_valid_day,
-        last_valid_day,valid_through_day,envelope_carrier,member_carriers,provisional_issuance_expires_at)
-        SELECT $1,quote_id,shop_id,installation_generation,authorization_generation,authorization_epoch,
-          key_id,public_key_fingerprint,first_valid_day,last_valid_day,valid_through_day,envelope_carrier,member_carriers,$3
-        FROM quote_authorization_sets WHERE set_id=$2`;
-      const seedTimedSet = (setId: string, expiresAt: Date) =>
-        webRole.query(seedTimedSetSql, [setId, initialSetId, expiresAt]);
-
-      const [, issuanceDown] = (await readFile(new URL(issuanceMigration, migrations), 'utf8')).split(
-        '-- migrate:down',
-      );
-      if (!issuanceDown) throw new Error(`Missing down SQL in ${issuanceMigration}`);
-      await owner.query(`BEGIN; ${issuanceDown} COMMIT;`);
-      expect((await owner.query("SELECT to_regclass('public.quote_issuance_confirmations') AS witness")).rows).toEqual([
-        { witness: null },
-      ]);
-      expect(
-        (await web.query('SELECT set_id FROM quote_authorization_sets WHERE set_id=$1', [initialSetId])).rows,
-      ).toEqual([{ set_id: initialSetId }]);
-      await applyMigrations(owner, [issuanceMigration]);
-      await owner.query(script);
-
-      const expiredSetId = randomUUID();
-      const rollback = await owner.connect();
-      const writer = await web.connect().catch((error: unknown) => {
-        rollback.release();
-        throw error;
-      });
-      try {
-        const writerPid = (await writer.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]?.pid;
-        const rollbackPid = (await rollback.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]?.pid;
-        await writer.query('BEGIN');
-        await writer.query(seedTimedSetSql, [expiredSetId, initialSetId, new Date(+now - 1000)]);
-        const outcome = rollback.query(`BEGIN; SET LOCAL statement_timeout='5s'; ${issuanceDown} COMMIT;`).then(
-          () => 'schema rollback committed',
-          (error: unknown) => error,
-        );
-        try {
-          let waiting = false;
-          for (let attempt = 0; attempt < 100 && !waiting; attempt++) {
-            waiting =
-              (
-                await owner.query<{ waiting: boolean }>('SELECT $1::integer=ANY(pg_blocking_pids($2)) AS waiting', [
-                  writerPid,
-                  rollbackPid,
-                ])
-              ).rows[0]?.waiting ?? false;
-            if (!waiting) await new Promise((resolve) => setTimeout(resolve, 10));
-          }
-          expect(waiting).toBe(true);
-          await writer.query('COMMIT');
-          expect(await outcome).toMatchObject({
-            code: 'P0001',
-            message: 'cannot remove quote issuance guards while unconfirmed sets exist',
-          });
-        } finally {
-          await writer.query('ROLLBACK');
-          await outcome;
-        }
-      } finally {
-        rollback.release(true);
-        writer.release(true);
-      }
-      expect(
-        (await owner.query('SELECT set_id FROM quote_authorization_sets WHERE set_id=$1', [expiredSetId])).rows,
-      ).toEqual([{ set_id: expiredSetId }]);
-      expect(
-        (await web.query('SELECT set_id FROM quote_authorization_sets WHERE set_id=$1', [expiredSetId])).rows,
-      ).toEqual([]);
-      expect(
-        (
-          await web.query('INSERT INTO quote_issuance_confirmations(set_id) VALUES ($1) RETURNING set_id', [
-            expiredSetId,
-          ])
-        ).rows,
-      ).toEqual([]);
-
-      const future = new Date(+now + 60000);
-      const uncommitted = randomUUID();
-      const client = await web.connect();
-      try {
-        await client.query('BEGIN');
-        await client.query('SAVEPOINT before_candidate');
-        await client.query(seedTimedSetSql, [uncommitted, initialSetId, future]);
-        expect(
-          (
-            await client.query('INSERT INTO quote_issuance_confirmations(set_id) VALUES ($1) RETURNING set_id', [
-              uncommitted,
-            ])
-          ).rows,
-        ).toEqual([]);
-      } finally {
-        await client.query('ROLLBACK').finally(() => client.release());
-      }
-      const liveSetId = randomUUID();
-      await seedTimedSet(liveSetId, future);
-      expect(
-        (await web.query('SELECT set_id FROM quote_authorization_sets WHERE set_id=$1', [liveSetId])).rows,
-      ).toEqual([]);
-      const confirmation = await web.query(
-        'INSERT INTO quote_issuance_confirmations(set_id) VALUES ($1) RETURNING set_id,expires_at,commit_observed_at',
-        [liveSetId],
-      );
-      expect(confirmation.rows[0]).toMatchObject({ set_id: liveSetId, expires_at: future });
-      expect(+confirmation.rows[0].commit_observed_at).toBeLessThan(+future);
-      expect(
-        (await web.query('SELECT set_id FROM quote_authorization_sets WHERE set_id=$1', [liveSetId])).rows,
-      ).toEqual([{ set_id: liveSetId }]);
-      await expect(
-        web.query('INSERT INTO quote_issuance_confirmations(set_id,expires_at) VALUES ($1,$2)', [expiredSetId, future]),
-      ).rejects.toMatchObject({ code: '42501' });
-      await expect(
-        web.query('DELETE FROM quote_issuance_confirmations WHERE set_id=$1', [liveSetId]),
-      ).rejects.toMatchObject({ code: '42501' });
-      await expect(web.query('SELECT public.configure_quote_issuance_web_role(current_user)')).rejects.toMatchObject({
-        code: '42501',
-      });
       expect((await core.artwork.create(asset)).assetId).toBe(assetId);
       expect((await core.artwork.complete(authority, assetId, now)).state).toBe('QUEUED');
       expect((await core.artwork.get(authority, assetId))?.originalKey).toBe(asset.originalKey);
