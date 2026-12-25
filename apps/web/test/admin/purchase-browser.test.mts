@@ -1921,13 +1921,14 @@ test('names stay when Shopify is busy; one lost read is silent, three offer Try 
     status === 200 ? r.fulfill({ json: current }) : r.fulfill({ status, json: { error: 'NO' } }),
   );
   const reads = countReads(page);
-  const minute = async (reading = true) => {
-    const answer =
-      reading && page.waitForResponse((response) => response.url().endsWith(`/purchases/v1/${id}?pixels=1`));
-    await page.clock.fastForward(61_000);
+  const answered = async (action: () => Promise<unknown>) => {
+    const answer = page.waitForResponse((response) => response.url().endsWith(`/purchases/v1/${id}?pixels=1`));
+    await action();
     await answer;
     await settle(page);
   };
+  const pass = () => page.clock.fastForward(61_000);
+  const minute = () => answered(pass);
   await page.goto(`${base}/admin/orders/${id}`);
   await page.getByRole('heading', { name: '#1001', exact: true }).waitFor();
   const date = page.locator('s-text[data-date-time="2026-10-12T12:00:00Z"]');
@@ -1969,7 +1970,7 @@ test('names stay when Shopify is busy; one lost read is silent, three offer Try 
   await minute();
   assert.equal(await failed.count(), 1);
   status = 200;
-  await retry.click();
+  await answered(() => retry.click());
   await failed.waitFor({ state: 'detached' });
 
   // It also ends by itself.
@@ -1987,7 +1988,7 @@ test('names stay when Shopify is busy; one lost read is silent, three offer Try 
     .waitFor();
   assert.equal(await page.getByText('Purchased shirt', { exact: true }).count(), 0);
   const before = reads();
-  await minute(false);
+  await pass();
   await setHidden(page, false);
   await settle(page);
   assert.equal(reads(), before, 'nothing is asked after access ended');
