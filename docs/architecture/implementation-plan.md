@@ -577,6 +577,8 @@ A step that joined a collection it did not start, which ended without a record (
 
 **Card on Shopify's order page** (`extensions/insignia-order-card`). It shows the first three designs with photo, the quantity without refunded or removed units, and per placement the logo, name, method and size, in the words of our own order page, with **Open in Insignia**. It never shows customer data or the order note. It reads one route, `GET /api/purchases/v1/order-card/{Shopify order number ID}`, with the same rights as the order page; only this route answers Shopify's extension origin. An order that isn't recorded yet but has `_insignia_` properties says that it isn't ready. An order that needs review says so without designs. An unknown order gives 404. Each store adds and pins the card itself; Shopify shows it on desktop only and cuts it at about 300 pixels with "Show more".
 
+After a temporary failure the card asks once more, then shows its error; a refusal shows the error at once.
+
 **Billing and settings.** The current contract, its dates and the technical limits, with a button to Shopify's own plan page. There is no usage screen.
 
 **Narrow screens.** Where the Orders or Products table is at most 760 px wide, each order or product is a block that never scrolls sideways, and an order's artwork status is its first label.

@@ -127,12 +127,14 @@
     "steps": {
       "product": "Configura un prodotto",
       "storefront": "Collega il tema",
-      "test": "Prova una personalizzazione"
+      "test": "Prova una personalizzazione",
+      "order-card": "Mostra le personalizzazioni negli ordini Shopify"
     },
     "stepLabels": {
       "product": "configurazione del prodotto",
       "storefront": "collegamento del negozio online",
-      "test": "prova con un cliente"
+      "test": "prova con un cliente",
+      "order-card": "scheda dell’ordine"
     },
     "product": {
       "addTitle": "Aggiungi un prodotto",
@@ -151,6 +153,10 @@
       "action": "Prova un prodotto",
       "blocked": "Pubblica un prodotto personalizzato e completa la configurazione del tema prima di fare una prova.",
       "markDone": "Segna come completato"
+    },
+    "order-card": {
+      "description": "Su un computer, apri un ordine in Shopify. In “Blocchi”, fai clic su “+ Blocco”, scegli Insignia e fissa il blocco.",
+      "action": "Apri gli ordini"
     },
     "hideAction": "Nascondi",
     "showAction": "Mostra",

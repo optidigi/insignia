@@ -10,7 +10,7 @@ import { browserFixture, preferences, routePolaris } from './support/selected-br
 /** Built Home and storefront-setup pages against synthetic Shopify theme and store reads. */
 
 type Embed = 'active' | 'available' | 'off' | 'manual-block' | 'unreadable' | 'rejected';
-type GuideStep = 'product' | 'storefront' | 'test';
+type GuideStep = 'product' | 'storefront' | 'test' | 'order-card';
 
 const embedOff = { handle: 'cart-repair', target: 'body', status: 'available', activations: [] };
 const manualBlock = { handle: 'customize', target: 'section', status: 'available', activations: [] };
@@ -342,7 +342,7 @@ test('Home guide ticks the theme and published-product steps from the same store
   timeout: 30000,
 }, async (t) => {
   const page = await openMerchantPage(t, '/admin/home', { embed: 'active', product: 'published' });
-  await page.getByText('2 of 3 complete', { exact: true }).waitFor();
+  await page.getByText('2 of 4 complete', { exact: true }).waitFor();
   assert.equal(await page.getByRole('heading', { name: 'Get started with Insignia' }).count(), 1);
   const test = stepCheckbox(page, 'Mark customer test as complete');
   await test.click({ trial: true }); // waits until the merchant's preferences are loaded and editable
@@ -368,7 +368,7 @@ test('Home guide leaves the theme step open while the embed is disabled and the 
   timeout: 30000,
 }, async (t) => {
   const page = await openMerchantPage(t, '/admin/home', { embed: 'available', product: 'draft' });
-  await page.getByText('0 of 3 complete', { exact: true }).waitFor();
+  await page.getByText('0 of 4 complete', { exact: true }).waitFor();
   const storefront = stepCheckbox(page, 'Mark storefront connection as complete');
   await storefront.click({ trial: true }); // enabled: the merchant can still acknowledge an open step
   assert.equal(await storefront.isChecked(), false);
@@ -383,7 +383,7 @@ test('Home guide never ticks the theme step from an unreadable theme check and k
     product: 'published',
     acknowledged: ['storefront'],
   });
-  await page.getByText('2 of 3 complete', { exact: true }).waitFor();
+  await page.getByText('2 of 4 complete', { exact: true }).waitFor();
   const storefront = stepCheckbox(page, 'Mark storefront connection as incomplete');
   assert.equal(await storefront.isChecked(), true);
   await storefront.click({ trial: true }); // enabled: a merchant-acknowledged step can be reopened
@@ -393,10 +393,10 @@ test('Home guide completes when every step is observed or acknowledged', { timeo
   const page = await openMerchantPage(t, '/admin/home', {
     embed: 'active',
     product: 'published',
-    acknowledged: ['test'],
+    acknowledged: ['test', 'order-card'],
   });
   await page.getByRole('heading', { name: 'Setup guide complete' }).waitFor();
-  await page.getByText('3 of 3 complete', { exact: true }).waitFor();
+  await page.getByText('4 of 4 complete', { exact: true }).waitFor();
 });
 
 test('storefront setup asks for a theme save only while a theme change is still needed', {
@@ -501,9 +501,14 @@ test('Home order tiles say that test orders count and cancelled orders do not, i
 test('a recorded order, even a test order, ticks the test step; without one it stays a manual step', {
   timeout: 30000,
 }, async (t) => {
-  const page = await openMerchantPage(t, '/admin/home', { embed: 'active', product: 'published', orders: 'test-only' });
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'active',
+    product: 'published',
+    acknowledged: ['order-card'],
+    orders: 'test-only',
+  });
   await page.getByRole('heading', { name: 'Setup guide complete' }).waitFor();
-  await page.getByText('3 of 3 complete', { exact: true }).waitFor();
+  await page.getByText('4 of 4 complete', { exact: true }).waitFor();
   await assertMenusAnnounced(page, ['Last 30 days']);
   await page.getByRole('button', { name: 'Show getting started guide' }).click();
   const test = stepCheckbox(page, 'Complete: customer test (detected from your store)');
@@ -511,7 +516,7 @@ test('a recorded order, even a test order, ticks the test step; without one it s
   assert.equal(await test.isDisabled(), true, 'an observed order is not a manual acknowledgement');
 
   const none = await openMerchantPage(t, '/admin/home', { embed: 'active', product: 'published', orders: 'none' });
-  await none.getByText('2 of 3 complete', { exact: true }).waitFor();
+  await none.getByText('2 of 4 complete', { exact: true }).waitFor();
   assert.equal(await stepCheckbox(none, 'Mark customer test as complete').isChecked(), false);
 });
 
@@ -522,7 +527,7 @@ test('a published product beyond the first catalog page still ticks the product 
     embed: 'available',
     product: 'published',
   });
-  await page.getByText('1 of 3 complete', { exact: true }).waitFor();
+  await page.getByText('1 of 4 complete', { exact: true }).waitFor();
   assert.equal(await stepCheckbox(page, 'Complete: product setup (detected from your store)').isChecked(), true);
 });
 
@@ -530,7 +535,7 @@ test('a rejected theme read leaves the theme step open without breaking the rest
   timeout: 30000,
 }, async (t) => {
   const page = await openMerchantPage(t, '/admin/home', { embed: 'rejected', product: 'published' });
-  await page.getByText('1 of 3 complete', { exact: true }).waitFor();
+  await page.getByText('1 of 4 complete', { exact: true }).waitFor();
   assert.equal(await stepCheckbox(page, 'Mark storefront connection as complete').isChecked(), false);
 });
 
@@ -538,21 +543,26 @@ test('completing Home guidance with the keyboard saves the acknowledgement and r
   timeout: 30000,
 }, async (t) => {
   const saves: unknown[] = [];
-  const page = await openMerchantPage(t, '/admin/home', { embed: 'active', product: 'published', saves });
-  await page.getByText('2 of 3 complete', { exact: true }).waitFor();
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'active',
+    product: 'published',
+    acknowledged: ['order-card'],
+    saves,
+  });
+  await page.getByText('3 of 4 complete', { exact: true }).waitFor();
   const check = stepCheckbox(page, 'Mark customer test as complete');
   await check.click({ trial: true }); // preferences loaded
   await page.getByRole('button', { name: 'Connect your theme', exact: true }).focus();
   await page.keyboard.press('Tab');
   assert.ok(await check.evaluate((element) => element.matches(':focus-visible')));
   await page.keyboard.press('Space');
-  await page.getByText('3 of 3 complete', { exact: true }).waitFor();
+  await page.getByText('4 of 4 complete', { exact: true }).waitFor();
   await check.waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: 'Show getting started guide' }).and(page.locator(':focus-within')).waitFor();
   assert.equal(saves.length, 1);
   const [command] = saves as { action: string; guidance: { completedSteps: string[] } }[];
   assert.equal(command?.action, 'guidance');
-  assert.deepEqual(command?.guidance.completedSteps, ['test']);
+  assert.deepEqual(command?.guidance.completedSteps, ['test', 'order-card']);
 });
 
 for (const press of ['keyboard', 'mouse'] as const)
@@ -562,11 +572,12 @@ for (const press of ['keyboard', 'mouse'] as const)
     const page = await openMerchantPage(t, '/admin/home', {
       embed: 'active',
       product: 'published',
+      acknowledged: ['order-card'],
       orders: 'test-only',
       embedded: true,
     });
     const app = appFrame(page);
-    await app.getByText('3 of 3 complete', { exact: true }).waitFor();
+    await app.getByText('4 of 4 complete', { exact: true }).waitFor();
     await app.getByRole('button', { name: 'Dismiss getting started' }).focus();
     await page.keyboard.press('Enter');
     await app.getByRole('button', { name: 'Dismiss getting started' }).waitFor({ state: 'detached' });
@@ -592,7 +603,12 @@ for (const press of ['keyboard', 'mouse'] as const)
 test('completing the guide inside Shopify Admin keeps focus on the toggle, also after visiting the title bar', {
   timeout: 30000,
 }, async (t) => {
-  const page = await openMerchantPage(t, '/admin/home', { embed: 'active', product: 'published', embedded: true });
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'active',
+    product: 'published',
+    acknowledged: ['order-card'],
+    embedded: true,
+  });
   const app = appFrame(page);
   const check = stepCheckbox(app, 'Mark customer test as complete');
   await check.click({ trial: true }); // preferences loaded
@@ -612,17 +628,22 @@ test('the test step offers an explicit Mark as done, and testing stays available
   timeout: 30000,
 }, async (t) => {
   const saves: unknown[] = [];
-  const page = await openMerchantPage(t, '/admin/home', { embed: 'active', product: 'published', saves });
-  await page.getByText('2 of 3 complete', { exact: true }).waitFor();
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'active',
+    product: 'published',
+    acknowledged: ['order-card'],
+    saves,
+  });
+  await page.getByText('3 of 4 complete', { exact: true }).waitFor();
   await stepCheckbox(page, 'Mark customer test as complete').click({ trial: true }); // preferences loaded
   assert.match(
     (await page.getByRole('link', { name: 'Test a product' }).getAttribute('href')) ?? '',
     /^\/admin\/products(?:\?|$)/,
   );
   await page.getByRole('button', { name: 'Mark as done', exact: true }).click();
-  await page.getByText('3 of 3 complete', { exact: true }).waitFor();
+  await page.getByText('4 of 4 complete', { exact: true }).waitFor();
   const [command] = saves as { guidance: { completedSteps: string[] } }[];
-  assert.deepEqual(command?.guidance.completedSteps, ['test']);
+  assert.deepEqual(command?.guidance.completedSteps, ['test', 'order-card']);
   // The completed guide can be reopened: the test is still there, the done button is not.
   await page.getByRole('button', { name: 'Show getting started guide' }).click();
   await page.getByRole('button', { name: 'Test a customization' }).click();
@@ -631,9 +652,32 @@ test('the test step offers an explicit Mark as done, and testing stays available
   assert.equal(await stepCheckbox(page, 'Mark customer test as incomplete').isChecked(), true);
 });
 
+test('the order card step opens Shopify orders and is done once the merchant says so', {
+  timeout: 30000,
+}, async (t) => {
+  const saves: unknown[] = [];
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'active',
+    product: 'published',
+    orders: 'test-only',
+    saves,
+  });
+  await page.getByText('3 of 4 complete', { exact: true }).waitFor();
+  // With orders the guide starts closed.
+  await page.getByRole('button', { name: 'Show getting started guide' }).click();
+  await stepCheckbox(page, 'Mark order card as complete').click({ trial: true }); // preferences loaded
+  const open = page.locator('s-button[href="shopify://admin/orders"]');
+  await open.waitFor();
+  assert.equal(await open.getAttribute('target'), '_top');
+  await page.getByRole('button', { name: 'Mark as done', exact: true }).click();
+  await page.getByText('4 of 4 complete', { exact: true }).waitFor();
+  const [command] = saves as { guidance: { completedSteps: string[] } }[];
+  assert.deepEqual(command?.guidance.completedSteps, ['order-card']);
+});
+
 test('Mark as done is not offered before the store can be tested', { timeout: 30000 }, async (t) => {
   const page = await openMerchantPage(t, '/admin/home', { embed: 'available', product: 'published' });
-  await page.getByText('1 of 3 complete', { exact: true }).waitFor();
+  await page.getByText('1 of 4 complete', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Test a customization' }).click();
   await page.getByText('Publish a customized product and finish theme setup before testing.').waitFor();
   assert.equal(await page.getByRole('button', { name: 'Mark as done', exact: true }).count(), 0);
@@ -648,7 +692,7 @@ test('Home reads its newest drafts, and asks for the store’s products only whe
     ['not_configured', ['?configuration=draft&limit=3', '?limit=1']],
   ] as const) {
     const page = await openMerchantPage(t, '/admin/home', { embed: 'active', product });
-    const settled = page.getByText(product === 'published' ? '2 of 3 complete' : '1 of 3 complete', { exact: true });
+    const settled = page.getByText(product === 'published' ? '2 of 4 complete' : '1 of 4 complete', { exact: true });
     await settled.waitFor();
     const reads: string[] = [];
     page.on('request', (request) => {
@@ -663,7 +707,7 @@ test('Home reads its newest drafts, and asks for the store’s products only whe
 
 test('Home keeps its guide when it cannot tell whether the store has products', { timeout: 30000 }, async (t) => {
   const page = await openMerchantPage(t, '/admin/home', { embed: 'available', products: 'catalog-fails' });
-  await page.getByText('0 of 3 complete', { exact: true }).waitFor();
+  await page.getByText('0 of 4 complete', { exact: true }).waitFor();
   await page
     .getByRole('link', { name: 'Configure product' })
     .or(page.getByRole('button', { name: 'Configure product' }))
@@ -680,7 +724,7 @@ test('an unanswered setup status never ticks the product step', {
     product: 'published',
     setupStatusFails: true,
   });
-  await page.getByText('0 of 3 complete', { exact: true }).waitFor();
+  await page.getByText('0 of 4 complete', { exact: true }).waitFor();
   assert.equal(await stepCheckbox(page, 'Mark product setup as complete').isChecked(), false);
 });
 
@@ -874,7 +918,7 @@ test('Home says when a new store can publish while its checkout setup is still p
       product: 'draft',
       ...(storePreparingUntil ? { storePreparingUntil } : {}),
     });
-    await page.getByText('1 of 3 complete', { exact: true }).waitFor();
+    await page.getByText('1 of 4 complete', { exact: true }).waitFor();
     assert.equal(await page.locator('[data-home-section="store-preparing"]').count(), 0, String(storePreparingUntil));
     assert.equal(await page.getByText(/still being set up/).count(), 0);
     await page.close();
@@ -884,7 +928,7 @@ test('Home says when a new store can publish while its checkout setup is still p
 test('Home stays complete and claims no time when starting a new store’s wait fails', { timeout: 30000 }, async (t) => {
   const page = await openMerchantPage(t, '/admin/home', { embed: 'active', product: 'draft', prepareFails: true });
   await page.waitForResponse((response) => response.request().method() === 'POST' && response.status() === 503);
-  await page.getByText('1 of 3 complete', { exact: true }).waitFor();
+  await page.getByText('1 of 4 complete', { exact: true }).waitFor();
   assert.equal(await page.locator('[data-home-section="store-preparing"]').count(), 0);
   assert.equal(await page.getByRole('button', { name: 'Try again', exact: true }).count(), 0);
 });
@@ -1088,7 +1132,7 @@ test('axe: the message that Insignia is off fits a phone in German', { timeout: 
 
 test('axe: the Home setup guide has no violations', { timeout: 60000 }, async (t) => {
   const page = await openMerchantPage(t, '/admin/home', { embed: 'active', product: 'published' });
-  await page.getByText('2 of 3 complete', { exact: true }).waitFor();
+  await page.getByText('2 of 4 complete', { exact: true }).waitFor();
   await stepCheckbox(page, 'Mark customer test as complete').click({ trial: true }); // preferences loaded
   await assertAccessible(page);
 });
@@ -1101,7 +1145,7 @@ test('axe: the Home setup guide at phone width in German has no violations', { t
     viewport: { width: 390, height: 844 },
   });
   assert.equal(await page.locator('html').getAttribute('lang'), 'de');
-  await page.getByText('2 von 3 abgeschlossen', { exact: true }).waitFor();
+  await page.getByText('2 von 4 abgeschlossen', { exact: true }).waitFor();
   await stepCheckbox(page, 'Kundentest als abgeschlossen markieren').click({ trial: true }); // preferences loaded
   await assertAccessible(page);
 });
@@ -1228,7 +1272,7 @@ test('Home of a store with orders has no Configure product button, also without 
       });
       await page.getByText('#1001', { exact: true }).waitFor();
       if (guideDismissed) await page.locator('s-button[slot="secondary-actions"]').waitFor({ state: 'attached' });
-      else await page.getByText('3 of 3 complete', { exact: true }).waitFor();
+      else await page.getByText('3 of 4 complete', { exact: true }).waitFor();
       assert.equal(await page.locator('s-button[slot="primary-action"]').count(), 0);
       assert.equal(await configureButton(page).count(), 0);
     }

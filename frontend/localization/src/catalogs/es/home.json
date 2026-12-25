@@ -127,12 +127,14 @@
     "steps": {
       "product": "Configurar un producto",
       "storefront": "Conectar el tema",
-      "test": "Probar una personalización"
+      "test": "Probar una personalización",
+      "order-card": "Mostrar los diseños en los pedidos de Shopify"
     },
     "stepLabels": {
       "product": "configuración del producto",
       "storefront": "conexión de la tienda online",
-      "test": "prueba para clientes"
+      "test": "prueba para clientes",
+      "order-card": "tarjeta del pedido"
     },
     "product": {
       "addTitle": "Añadir un producto",
@@ -151,6 +153,10 @@
       "action": "Probar un producto",
       "blocked": "Publica un producto personalizable y termina la configuración del tema antes de hacer la prueba.",
       "markDone": "Marcar como hecho"
+    },
+    "order-card": {
+      "description": "En un ordenador, abre un pedido en Shopify. En «Bloques», haz clic en «+ Bloque», elige Insignia y fija el bloque.",
+      "action": "Abrir pedidos"
     },
     "hideAction": "Ocultar",
     "showAction": "Mostrar",

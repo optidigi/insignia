@@ -126,12 +126,14 @@
     "steps": {
       "product": "Produkt konfigurieren",
       "storefront": "Theme verbinden",
-      "test": "Produktanpassung testen"
+      "test": "Produktanpassung testen",
+      "order-card": "Gestaltungen in Shopify-Bestellungen anzeigen"
     },
     "stepLabels": {
       "product": "Produkteinrichtung",
       "storefront": "Shop-Verbindung",
-      "test": "Kundentest"
+      "test": "Kundentest",
+      "order-card": "Bestellkarte"
     },
     "product": {
       "addTitle": "Produkt hinzufügen",
@@ -150,6 +152,10 @@
       "action": "Produkt testen",
       "blocked": "Veröffentlichen Sie ein Produkt mit Produktanpassung und schließen Sie die Theme-Einrichtung ab, bevor Sie testen.",
       "markDone": "Als erledigt markieren"
+    },
+    "order-card": {
+      "description": "Öffnen Sie am Computer eine Bestellung in Shopify. Klicken Sie unter „Blöcke“ auf „+ Block“, wählen Sie Insignia und heften Sie den Block an.",
+      "action": "Bestellungen öffnen"
     },
     "hideAction": "Ausblenden",
     "showAction": "Anzeigen",

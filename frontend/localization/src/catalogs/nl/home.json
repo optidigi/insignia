@@ -126,12 +126,14 @@
     "steps": {
       "product": "Product configureren",
       "storefront": "Je thema koppelen",
-      "test": "Personalisatie testen"
+      "test": "Personalisatie testen",
+      "order-card": "Ontwerpen tonen bij Shopify-bestellingen"
     },
     "stepLabels": {
       "product": "productconfiguratie",
       "storefront": "themakoppeling",
-      "test": "klanttest"
+      "test": "klanttest",
+      "order-card": "bestelkaart"
     },
     "product": {
       "addTitle": "Een product toevoegen",
@@ -150,6 +152,10 @@
       "action": "Product testen",
       "blocked": "Publiceer een product met personalisatie en rond de thema-instellingen af voordat je gaat testen.",
       "markDone": "Markeren als voltooid"
+    },
+    "order-card": {
+      "description": "Open op een computer een bestelling in Shopify. Klik onder Blokken op + Blok, kies Insignia en maak het blok vast.",
+      "action": "Bestellingen openen"
     },
     "hideAction": "Verbergen",
     "showAction": "Weergeven",
