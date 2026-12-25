@@ -25,3 +25,4 @@ frontend/*/.astro/
 # Local Claude Code files
 .claude/worktrees/
 .claude/settings.local.json
+extensions/insignia-order-card/dist/

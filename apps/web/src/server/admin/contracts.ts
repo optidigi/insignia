@@ -107,6 +107,8 @@ export interface AdminServices {
     actor: AdminActor,
     target: import('@insignia/shopify').OrderPresentationTarget,
   ): Promise<import('@insignia/shopify').OrderPresentation | null>;
+  /** Whether Shopify's order has a customized line; null when Shopify doesn't return it. */
+  orderCustomized?(actor: AdminActor, orderId: string): Promise<boolean | null>;
   appOrigin: string;
   /** Read-only authoritative subscription observation; never creates or changes a plan. */
   billing?(actor: AdminActor): Promise<BillingView>;

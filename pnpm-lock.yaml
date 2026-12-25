@@ -396,6 +396,19 @@ importers:
         specifier: 7.1.2
         version: 7.1.2
 
+  extensions/insignia-order-card:
+    dependencies:
+      '@shopify/ui-extensions':
+        specifier: 2026.10.3
+        version: 2026.10.3(@preact/signals@2.12.0(preact@11.3.0))(preact@11.3.0)
+      preact:
+        specifier: 11.3.0
+        version: 11.3.0(preact-render-to-string@6.8.4)
+    devDependencies:
+      typescript:
+        specifier: 7.1.2
+        version: 7.1.2
+
   frontend/admin:
     dependencies:
       '@astrojs/node':
@@ -1824,6 +1837,17 @@ packages:
   '@shopify/storefront-api-client@2.0.1':
     resolution: {integrity: sha512-GsEb5L3y8ffqWHr7LPyrs8tFtfZJPlyC1kS3YClGQXX1eWS3HqWysvMwnEiXbYwCA0pUkthvAcqLZj/xXx3wCQ==}
 
+  '@shopify/ui-extensions@2026.10.3':
+    resolution: {integrity: sha512-p/m+Oq1/nSro6Ay5l91+rNjEDyN3EO3cSyTGUwQE2ZuYe/75nmnpgkwfsekm/CEdNJG0ABhOwK/wcFmXImVxSQ==}
+    peerDependencies:
+      '@preact/signals': '*'
+      preact: '*'
+    peerDependenciesMeta:
+      '@preact/signals':
+        optional: true
+      preact:
+        optional: true
+
   '@swc/core-darwin-arm64@1.16.32':
     resolution: {integrity: sha512-9KXC4ynhUASF2ZNGiALlGm52bcpSc/Fi9AVBdCDE75gHkxnE2n7pJkzLJ9MQb7AX3tNhobUtirfw93/lQOQtYA==}
     engines: {node: '>=10'}
@@ -2656,6 +2680,9 @@ packages:
   he@1.2.0:
     resolution: {integrity: sha512-F/1DnUGPopORZi0ni+CvrCgHQ5FyEAHRLSApuYWMmrbSwoN2Mn/7k+Gl38gJnR7yyDZk6WLXwiGod1JOWNDKGw==}
     hasBin: true
+
+  htm@3.1.1:
+    resolution: {integrity: sha512-983Vyg8NwUE7JkZ6NmOqpCZ+sh1bKv2iYTlUkzlWmA5JD2acKoxd4KVxbMmxX/85mtfdnDmTFoNKcg5DGAvxNQ==}
 
   html-escaper@3.0.3:
     resolution: {integrity: sha512-RuMffC89BOWQoY0WKGpIhn5gX3iI54O6nRA0yC124NYVtzjmFWBIiFd8M0x+ZdX0P9R4lADg1mgP8C7PxGOWuQ==}
@@ -4788,6 +4815,13 @@ snapshots:
     dependencies:
       '@shopify/graphql-client': 2.0.1
 
+  '@shopify/ui-extensions@2026.10.3(@preact/signals@2.12.0(preact@11.3.0))(preact@11.3.0)':
+    dependencies:
+      htm: 3.1.1
+    optionalDependencies:
+      '@preact/signals': 2.12.0(preact@11.3.0)
+      preact: 11.3.0(preact-render-to-string@6.8.4)
+
   '@swc/core-darwin-arm64@1.16.32':
     optional: true
 
@@ -5585,6 +5619,8 @@ snapshots:
       '@types/hast': 3.0.5
 
   he@1.2.0: {}
+
+  htm@3.1.1: {}
 
   html-escaper@3.0.3: {}
 

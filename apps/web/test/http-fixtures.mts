@@ -198,6 +198,7 @@ export function purchaseHttpFixture(overrides: Partial<PurchaseServices>): Purch
     list: deny,
     statistics: deny,
     get: deny,
+    orderCard: deny,
     attach: deny,
     download: deny,
     preview: deny,

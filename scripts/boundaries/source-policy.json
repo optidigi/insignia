@@ -38,6 +38,7 @@
     "scripts/release/tsconfig.json",
     "scripts/worker/tsconfig.json",
     "tsconfig.tooling.json",
+    "extensions/insignia-order-card/tsconfig.json",
     "frontend/admin/tsconfig.json",
     "frontend/admin/tsconfig.examples.json",
     "frontend/designer/tsconfig.json",

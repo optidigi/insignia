@@ -22,6 +22,7 @@ import {
 } from '../admin/http.ts';
 import { artworkJsonBody } from '../artwork/body.ts';
 import { canReadPrivacyRecords, canReadPurchaseRecords } from './access.ts';
+import { unrecordedOrderCard } from './order-card.ts';
 import type { PurchaseServices } from './service.ts';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -74,6 +75,7 @@ export async function handlePurchaseRequest(
     const sensitive =
       request.method !== 'GET' ||
       /^[^/]+\/artwork\//.test(route) ||
+      route.startsWith('order-card/') ||
       route === 'privacy' ||
       route.startsWith('privacy/');
     let actor: AdminActor | null;
@@ -119,6 +121,17 @@ export async function handlePurchaseRequest(
       if (request.method !== 'GET') throw new HttpError(405, 'METHOD_NOT_ALLOWED');
       if (url.searchParams.size) throw new HttpError(400, 'INVALID_REQUEST');
       return respond(PurchaseStatisticsSchema.parse(await services.statistics(actor)));
+    }
+    if (route.startsWith('order-card/')) {
+      if (request.method !== 'GET') throw new HttpError(405, 'METHOD_NOT_ALLOWED');
+      const orderId = route.slice('order-card/'.length);
+      if (!/^[1-9][0-9]{0,19}$/.test(orderId)) throw new HttpError(404, 'NOT_FOUND');
+      const locale = url.searchParams.get('locale');
+      const card = await readWithCurrentGrant(request, services, actor, (current) =>
+        services.orderCard(current, `gid://shopify/Order/${orderId}`, locale),
+      );
+      // Shopify doesn't return this order: another store's, or one too old to read that Insignia never recorded.
+      return card ? respond(card) : respond(unrecordedOrderCard(false, locale), 404);
     }
     const [id, action, assetId, purpose, ...extra] = route.split('/');
     // Older pages don't ask for the order note or the pixels, and refuse a field they don't know.

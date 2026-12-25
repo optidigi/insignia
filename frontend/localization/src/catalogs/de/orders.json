@@ -305,5 +305,11 @@
       "copied": "Upload-Link kopiert. Teilen Sie ihn vertraulich mit der Kundschaft.",
       "failed": "Der Link konnte nicht kopiert werden. Prüfen Sie den Zugriff auf die Zwischenablage und versuchen Sie es erneut oder laden Sie die Druckdaten hier hoch."
     }
+  },
+  "orderCard": {
+    "notCustomized": "Diese Bestellung enthält keine angepassten Artikel.",
+    "notReady": "Diese Bestellung ist noch nicht bereit. Versuchen Sie es in einer Minute erneut.",
+    "moreDesigns_one": "{{formattedCount}} weitere Gestaltung in Insignia",
+    "moreDesigns_other": "{{formattedCount}} weitere Gestaltungen in Insignia"
   }
 }

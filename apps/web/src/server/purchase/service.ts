@@ -6,6 +6,7 @@ import {
   orderPriceDiffers,
   type PurchaseArtworkUse,
   purchaseArtworkDownload,
+  purchaseArtworkPreview,
   purchaseArtworkStorePreview,
   purchaseConversions,
 } from '@insignia/application';
@@ -21,11 +22,13 @@ import {
 } from '@insignia/contracts';
 import type { DurableCore, PurchaseRecord, PurchaseScope } from '@insignia/database';
 import type { GeometryV1 } from '@insignia/visualizer/geometry';
+import type { OrderCard } from '../../../../../extensions/insignia-order-card/src/order-card.ts';
 import type { AdminAuthenticationOptions } from '../admin/auth.js';
 import type { AdminActor, OrderSummary } from '../admin/contracts.js';
 import { scopeCustomerArtworkGeometry } from '../customer-artwork/presentation.ts';
 import { buyerGeometry } from '../merchant-preview/geometry.ts';
 import type { FrozenPreviewReader } from '../merchant-preview/read.ts';
+import { orderCard, unrecordedOrderCard } from './order-card.ts';
 
 const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
@@ -88,6 +91,7 @@ export function createPurchaseServices(input: {
     actor: AdminActor,
     target: import('@insignia/shopify').OrderPresentationTarget,
   ) => Promise<import('@insignia/shopify').OrderPresentation | null>;
+  orderCustomized?: (actor: AdminActor, orderId: string) => Promise<boolean | null>;
   timeZone?: (actor: AdminActor) => Promise<string>;
   storage?: Pick<ArtworkStorage, 'presignRead'>;
   previewImages?: FrozenPreviewReader;
@@ -524,6 +528,23 @@ export function createPurchaseServices(input: {
         }
       await currentAccess(actor);
       return result && timeZone ? { ...result, timeZone } : result;
+    },
+    /** What to make for a Shopify order, for the card on Shopify's order page; null for an order of another store. */
+    async orderCard(actor: AdminActor, orderId: string, locale: string | null): Promise<OrderCard | null> {
+      await currentAccess(actor);
+      const purchase = await store.getByOrder(scope(actor), orderId);
+      if (!purchase) {
+        const customized = await input.orderCustomized?.(actor, orderId);
+        if (customized === undefined) throw new Error('UNAVAILABLE');
+        return customized === null ? null : unrecordedOrderCard(customized, locale);
+      }
+      const card = await orderCard(await view(actor, purchase), locale, async (assetId) => {
+        const file = { purchaseId: purchase.purchaseId, assetId };
+        // Looking at the card doesn't take the file: the shopper can still change it.
+        return (await purchaseArtworkPreview(scope(actor), file, artworkPorts())).url;
+      });
+      await currentAccess(actor);
+      return card;
     },
     async attach(
       actor: AdminActor,

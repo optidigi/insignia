@@ -1,7 +1,7 @@
 import { currencyExponent } from '@insignia/cart-authorization';
 import { OrderFulfillmentStatusSchema } from '@insignia/contracts';
 import { parseShopifyMinor } from '@insignia/domain';
-import { createOrderPresentationTransport, readOrderPresentation } from '@insignia/shopify';
+import { createOrderPresentationTransport, readOrderCustomized, readOrderPresentation } from '@insignia/shopify';
 import type { AdminServices, OrderSummary } from './contracts.js';
 import type { StaffSessions } from './staff-session.ts';
 
@@ -23,7 +23,9 @@ function currentTotal(value: unknown): OrderSummary['currentTotal'] {
 export function createOrderPresentation({
   active,
   grant,
-}: Pick<StaffSessions, 'active' | 'grant'>): Required<Pick<AdminServices, 'orderSummaries' | 'orderPresentation'>> {
+}: Pick<StaffSessions, 'active' | 'grant'>): Required<
+  Pick<AdminServices, 'orderSummaries' | 'orderPresentation' | 'orderCustomized'>
+> {
   return {
     async orderSummaries(actor, orderIds) {
       await active(actor);
@@ -78,6 +80,12 @@ export function createOrderPresentation({
       grant(actor);
       if (!actor.canReadOrders || actor.expiresAtMs <= Date.now()) throw new Error('Order access unavailable');
       return result;
+    },
+    async orderCustomized(actor, orderId) {
+      await active(actor);
+      if (!actor.canReadOrders || actor.expiresAtMs <= Date.now()) throw new Error('Order access unavailable');
+      const { accessToken } = grant(actor);
+      return readOrderCustomized(createOrderPresentationTransport({ shop: actor.shop, accessToken }), orderId);
     },
   };
 }

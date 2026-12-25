@@ -312,5 +312,12 @@
       "copied": "Enlace de carga copiado. Compártelo en privado con el cliente.",
       "failed": "No se pudo copiar el enlace. Comprueba el acceso al portapapeles y reintenta, o carga los archivos aquí."
     }
+  },
+  "orderCard": {
+    "notCustomized": "Este pedido no tiene artículos personalizados.",
+    "notReady": "Este pedido aún no está listo. Vuelve a intentarlo en un minuto.",
+    "moreDesigns_one": "{{formattedCount}} diseño más en Insignia",
+    "moreDesigns_many": "{{formattedCount}} diseños más en Insignia",
+    "moreDesigns_other": "{{formattedCount}} diseños más en Insignia"
   }
 }

@@ -305,5 +305,11 @@
       "copied": "Upload link copied. Share it privately with the customer.",
       "failed": "Could not copy the link. Check clipboard access and retry, or upload the artwork here."
     }
+  },
+  "orderCard": {
+    "notCustomized": "This order has no customized items.",
+    "notReady": "This order isn't ready yet. Try again in a minute.",
+    "moreDesigns_one": "+{{formattedCount}} more design in Insignia",
+    "moreDesigns_other": "+{{formattedCount}} more designs in Insignia"
   }
 }

@@ -2,6 +2,7 @@ packages:
   - 'apps/*'
   - 'packages/*'
   - 'frontend/*'
+  - 'extensions/insignia-order-card'
 
 allowBuilds:
   esbuild: true

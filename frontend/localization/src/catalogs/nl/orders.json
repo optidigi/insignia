@@ -305,5 +305,11 @@
       "copied": "Uploadlink gekopieerd. Deel deze privé met de klant.",
       "failed": "De link kon niet worden gekopieerd. Controleer toegang tot het klembord en probeer opnieuw, of upload het ontwerp hier."
     }
+  },
+  "orderCard": {
+    "notCustomized": "Deze bestelling heeft geen gepersonaliseerde artikelen.",
+    "notReady": "Deze bestelling is nog niet klaar. Probeer het over een minuut opnieuw.",
+    "moreDesigns_one": "Nog {{formattedCount}} ontwerp in Insignia",
+    "moreDesigns_other": "Nog {{formattedCount}} ontwerpen in Insignia"
   }
 }

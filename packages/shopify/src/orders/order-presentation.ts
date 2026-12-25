@@ -118,6 +118,35 @@ export async function readOrderPresentation(
     lines,
   };
 }
+const customizedQuery =
+  'query InsigniaOrderCustomized($id: ID!) { order(id: $id) { id lineItems(first: 250) { nodes { customAttributes { key } lineItemGroup { customAttributes { key } } } pageInfo { hasNextPage } } } }';
+/** Whether a line of the order carries an Insignia property; null when Shopify doesn't return the order. */
+export async function readOrderCustomized(
+  transport: { read(variables: Record<string, unknown>, query?: string): Promise<unknown> },
+  orderId: string,
+): Promise<boolean | null> {
+  if (!/^gid:\/\/shopify\/Order\/[1-9][0-9]*$/.test(orderId)) throw new Error('Invalid order');
+  type Attributes = { customAttributes: { key: string }[] };
+  const { order } = (await transport.read({ id: orderId }, customizedQuery)) as {
+    order: {
+      id: string;
+      lineItems: {
+        nodes: (Attributes & { lineItemGroup: Attributes | null })[];
+        pageInfo: { hasNextPage: boolean };
+      };
+    } | null;
+  };
+  if (order === null) return null;
+  if (order?.id !== orderId) throw new Error('Invalid order identity');
+  const customized = order.lineItems.nodes.some((line) =>
+    [...line.customAttributes, ...(line.lineItemGroup?.customAttributes ?? [])].some(({ key }) =>
+      key.startsWith('_insignia_'),
+    ),
+  );
+  // A line that wasn't read can still be a customized one, so there is no "none" to give.
+  if (!customized && order.lineItems.pageInfo.hasNextPage) throw new Error('Order lines incomplete');
+  return customized;
+}
 /** A non-OK HTTP answer to an order presentation read; 401 means Shopify refused the online grant. */
 export class OrderPresentationReadError extends Error {
   constructor(readonly status: number) {
@@ -134,7 +163,7 @@ export function createOrderPresentationTransport(input: {
   if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(input.shop) || !input.accessToken)
     throw new Error('Invalid order transport scope');
   return {
-    async read<T>(variables: Record<string, unknown>): Promise<T> {
+    async read<T>(variables: Record<string, unknown>, document?: string): Promise<T> {
       let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
       return withAdminDeadline(
         async (signal) => {
@@ -144,9 +173,11 @@ export function createOrderPresentationTransport(input: {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': input.accessToken },
               body: JSON.stringify({
-                query: Array.isArray(variables.ids)
-                  ? `query InsigniaOrderPresentations($ids: [ID!]!) { nodes(ids: $ids) { ... on Order { id name displayFulfillmentStatus currentTotalPriceSet { presentmentMoney { amount currencyCode } } } } }`
-                  : query,
+                query:
+                  document ??
+                  (Array.isArray(variables.ids)
+                    ? `query InsigniaOrderPresentations($ids: [ID!]!) { nodes(ids: $ids) { ... on Order { id name displayFulfillmentStatus currentTotalPriceSet { presentmentMoney { amount currencyCode } } } } }`
+                    : query),
                 variables,
               }),
               signal,
