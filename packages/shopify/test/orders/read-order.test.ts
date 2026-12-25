@@ -87,62 +87,6 @@ describe('independent Shopify order reconciliation', () => {
     }
   });
 
-  it('reads the associated native bundle parent envelope alongside child member without asserting execution or context', async () => {
-    const d = fixture();
-    const child = {
-      ...line(),
-      customAttributes: [{ key: '_insignia_member_v2', value: 'signed-child-member' }],
-      lineItemGroup: {
-        id: 'gid://shopify/LineItemGroup/700',
-        customAttributes: [{ key: '_insignia_quote_v2', value: 'signed-parent-envelope' }],
-      },
-    };
-    d.fetchImpl.mockImplementation(
-      async () => new Response(JSON.stringify({ data: { order: { ...order(), lineItems: connection([child]) } } })),
-    );
-    const result = await readShopifyOrder(target, d);
-    expect(result.lines[0]?.attributes).toEqual([
-      { key: '_insignia_member_v2', value: 'signed-child-member' },
-      { key: '_insignia_quote_v2', value: 'signed-parent-envelope' },
-    ]);
-    expect(result.contextVerified).toBe(false);
-    expect(String(d.fetchImpl.mock.calls[0]?.[1]?.body)).toContain('lineItemGroup');
-  });
-
-  it('parent carrier conflicts, duplicates, malformed identity and missing child members refuse independently read orders', async () => {
-    const d = fixture();
-    const parent = {
-      id: 'gid://shopify/LineItemGroup/700',
-      customAttributes: [{ key: '_insignia_quote_v2', value: 'parent' }],
-    };
-    for (const changed of [
-      {
-        ...line(),
-        customAttributes: [
-          { key: '_insignia_member_v2', value: 'member' },
-          { key: '_insignia_quote_v2', value: 'other' },
-        ],
-        lineItemGroup: parent,
-      },
-      { ...line(), lineItemGroup: parent },
-      {
-        ...line(),
-        customAttributes: [{ key: '_insignia_member_v2', value: 'member' }],
-        lineItemGroup: { ...parent, id: 'gid://shopify/Order/700' },
-      },
-      {
-        ...line(),
-        customAttributes: [{ key: '_insignia_member_v2', value: 'member' }],
-        lineItemGroup: { ...parent, customAttributes: [...parent.customAttributes, ...parent.customAttributes] },
-      },
-    ]) {
-      d.fetchImpl.mockImplementation(
-        async () => new Response(JSON.stringify({ data: { order: { ...order(), lineItems: connection([changed]) } } })),
-      );
-      await expect(readShopifyOrder(target, d)).rejects.toThrow('invalid_provider_shape');
-    }
-  });
-
   it.each([
     ['shortest', 194],
     ['longest without base prices', 354],
@@ -252,14 +196,14 @@ describe('independent Shopify order reconciliation', () => {
     await expect(readShopifyOrder(target, d)).rejects.toThrow('invalid_provider_shape');
   });
 
-  it('provider-read parent/child carriers reach unchanged whole-quote purchase verification with original economics and unknown context', async () => {
+  it('a provider-read parent carrier and child reference reach purchase verification with original economics and unknown context', async () => {
     const vectors = jsonRecord(
-      await readFile(new URL('../../../cart-authorization/fixtures/whole-quote-v2.json', import.meta.url), 'utf8'),
+      await readFile(new URL('../../../cart-authorization/fixtures/cart-line-v3.json', import.meta.url), 'utf8'),
     );
     const c = required(
       array(vectors.cases)
         .map(record)
-        .find((value) => value.name === 'one_bucket'),
+        .find((value) => value.name === 'one_line'),
     );
     const h = record(c.header),
       date = '2026-12-13T12:00:00.000Z',
@@ -331,8 +275,8 @@ describe('independent Shopify order reconciliation', () => {
         firstValidDay: 20800,
         lastValidDay: 20802,
         validThroughDay: 20802,
-        envelopeCarrier: string(c.envelope),
-        members: [{ carrier: string(required(array(c.memberCarriers)[0])), lineIndex: 0 }],
+        envelopeCarrier: string(c.prefix),
+        members: [{ carrier: string(required(array(c.carriers)[0])), lineIndex: 0 }],
       },
       issuance: { issuedAt: '2026-12-13T11:00:00Z', issuedDay: 20800, validThroughDay: 20802, shopTimezone: 'UTC' },
       publicKey,
@@ -359,10 +303,10 @@ describe('independent Shopify order reconciliation', () => {
           quantity: 1,
           currentQuantity: 1,
           originalUnitPriceSet: money('19.99'),
-          customAttributes: [{ key: '_insignia_member_v2', value: string(required(array(c.memberCarriers)[0])) }],
+          customAttributes: [{ key: '_insignia_ref_v3', value: string(required(array(c.refs)[0])) }],
           lineItemGroup: {
             id: 'gid://shopify/LineItemGroup/700',
-            customAttributes: [{ key: '_insignia_quote_v2', value: string(c.envelope) }],
+            customAttributes: [{ key: '_insignia_line_v3', value: string(required(array(c.carriers)[0])) }],
           },
         },
       ]),
@@ -392,13 +336,10 @@ describe('independent Shopify order reconciliation', () => {
     expect(bound.order.country).toBeNull();
     expect(bound.bindings[0]?.evidence).toMatchObject({ kind: 'signed_offer_order_match', checkoutContext: null });
     for (const changed of [
-      { ...facts, lines: [{ ...required(facts.lines[0]), quantity: 2 }] },
       { ...facts, lines: [{ ...required(facts.lines[0]), originalUnitPriceMinor: '2000' }] },
       {
         ...facts,
-        lines: [
-          { ...required(facts.lines[0]), attributes: [{ key: '_insignia_quote_v2', value: string(c.envelope) }] },
-        ],
+        lines: [{ ...required(facts.lines[0]), attributes: [{ key: '_insignia_line_v3', value: string(c.prefix) }] }],
       },
     ]) {
       const rejected = (await reconcilePurchase(target, {

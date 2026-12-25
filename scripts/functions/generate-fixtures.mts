@@ -5,11 +5,11 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  type AuthorizationSigner,
   type HeaderV3Claims,
   issueLineSetV3,
   type LineRecordV3,
 } from '../../packages/cart-authorization/src/line-v3.ts';
-import type { AuthorizationSigner } from '../../packages/cart-authorization/src/whole-quote.ts';
 import {
   buyerOf,
   compact,
@@ -33,7 +33,7 @@ const publicHex = (key: KeyObject) =>
 const key = syntheticKey(1);
 export const FIXTURE_PUBLIC_HEX = publicHex(key);
 const signer: AuthorizationSigner = {
-  signWholeQuote: async (input) => ({
+  signLineSet: async (input) => ({
     keyId: 7,
     publicKeyFingerprint: 'synthetic-function-fixture',
     firstValidDay: 20800,

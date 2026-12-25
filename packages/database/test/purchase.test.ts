@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
-import { createHash, randomUUID, sign } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { type PurchaseObservation, type PurchasePorts, reconcilePurchase } from '@insignia/application';
-import { decodeEnvelope, decodeMember, encodeHeader, wholeQuoteSignBytes } from '@insignia/cart-authorization';
 import { canonicalDesignIdentity } from '@insignia/domain';
 import { sql } from 'kysely';
 import { Pool } from 'pg';
@@ -20,7 +19,7 @@ import {
 import { createTenantRepository } from '../src/repositories/tenant.js';
 import { createTestShop, openTestDatabase } from './support/postgres.js';
 import { purchaseFixture, unverifiedCustomizedLine } from './support/purchase-fixture.js';
-import { purchaseOffer, purchaseQuote } from './support/purchase-setup.js';
+import { purchaseOffer, purchaseQuote, signQuote } from './support/purchase-setup.js';
 
 function requirePurchase(value: Awaited<ReturnType<ReturnType<typeof createPurchaseRepository>['reconcile']>>) {
   assert('purchaseId' in value, 'Expected materialized purchase');
@@ -50,7 +49,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         currentQuantity: line.quantity,
         originalUnitPriceMinor: line.unitPriceMinor,
         sellingPlanId: null,
-        attributes: [{ key: '_insignia_quote_v2', value: 'application-verified-at-this-repository-seam' }],
+        attributes: [{ key: '_insignia_line_v3', value: 'application-verified-at-this-repository-seam' }],
       })),
     );
     return input;
@@ -1738,22 +1737,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
           },
         ],
       };
-    const header = {
-      ...decodeEnvelope(fixture.authorization.envelopeCarrier).header,
-      quoteHex: quoteId.replaceAll('-', ''),
-      setHex: setId.replaceAll('-', ''),
-    };
-    const members = fixture.authorization.members.map((member) =>
-      decodeMember(Buffer.from(member.carrier, 'base64url')),
-    );
-    const authorization = {
-      ...fixture.authorization,
-      setId,
-      envelopeCarrier: Buffer.concat([
-        encodeHeader(header),
-        sign(null, wholeQuoteSignBytes(header, members), fixture.keys.privateKey),
-      ]).toString('base64url'),
-    };
+    const authorization = { ...fixture.authorization, setId, ...signQuote(fixture, quote, setId) };
     await new PgAcceptedQuoteRepository(db).accept(
       {
         shopId: fixture.shopId,

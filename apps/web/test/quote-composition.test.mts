@@ -196,7 +196,7 @@ test('production quote composition rejects unsupported prices and signs complete
     signing: {
       keyId: 7,
       signer: {
-        signWholeQuote: async (input) => {
+        signLineSet: async (input) => {
           signatures++;
           return {
             keyId: input.keyId,
@@ -403,7 +403,7 @@ test('default artwork composition binds verified guest authority and denies unsc
     credentials: { acquire: unexpected },
     catalogTransport: { execute: unexpected },
     storeConversions: unexpected,
-    signing: { keyId: 1, signer: { signWholeQuote: unexpected } },
+    signing: { keyId: 1, signer: { signLineSet: unexpected } },
     readiness: { assertReady: unexpected },
   };
   const request = {

@@ -587,7 +587,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL aut
             records,
             quote.acceptedDay,
             {
-              signWholeQuote: async (input) => {
+              signLineSet: async (input) => {
                 signatures++;
                 return {
                   keyId: input.keyId,

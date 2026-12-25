@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { reconcilePurchase } from '@insignia/application';
-import { currencyExponent } from '@insignia/cart-authorization';
+import { currencyExponent, LINE_ATTRIBUTE } from '@insignia/cart-authorization';
 import type { PurchaseDiscoverySkip } from '@insignia/database';
 import { createDurableCore } from '@insignia/database';
 import { readShopifyOrder, ShopifyOrderReadError } from '@insignia/shopify';
@@ -559,10 +559,7 @@ test("a reinstalled generation records an earlier generation's customized order 
           currentQuantity: 1,
           originalUnitPriceMinor: line.unitPriceMinor,
           sellingPlanId: null,
-          attributes: [
-            { key: '_insignia_quote_v2', value: fixture.authorization.envelopeCarrier },
-            { key: '_insignia_member_v2', value: fixture.authorization.members[line.lineIndex]?.carrier ?? '' },
-          ],
+          attributes: [{ key: LINE_ATTRIBUTE, value: fixture.authorization.members[line.lineIndex]?.carrier ?? '' }],
         })),
       });
     const scope1 = { shopId: fixture.shopId, installationGeneration: '1' };
@@ -657,10 +654,7 @@ test("a reinstalled generation records an earlier generation's customized order 
               sellingPlanId: null,
               attributes: plain
                 ? []
-                : [
-                    { key: '_insignia_quote_v2', value: fixture.authorization.envelopeCarrier },
-                    { key: '_insignia_member_v2', value: fixture.authorization.members[line.lineIndex]?.carrier ?? '' },
-                  ],
+                : [{ key: LINE_ATTRIBUTE, value: fixture.authorization.members[line.lineIndex]?.carrier ?? '' }],
             })),
           });
         },
@@ -770,8 +764,7 @@ test("first discovery does not record a customized order created before the shop
               originalUnitPriceMinor: line.unitPriceMinor,
               sellingPlanId: null,
               attributes: [
-                { key: '_insignia_quote_v2', value: elsewhere.authorization.envelopeCarrier },
-                { key: '_insignia_member_v2', value: elsewhere.authorization.members[line.lineIndex]?.carrier ?? '' },
+                { key: LINE_ATTRIBUTE, value: elsewhere.authorization.members[line.lineIndex]?.carrier ?? '' },
               ],
             })),
           });

@@ -1,8 +1,8 @@
 # Cart-line v3 wire contract
 
-This document owns the exact authorization bytes and carrier semantics of the current protocol. The [specification](implementation-plan.md#5-signed-cart-authorization-protocol) owns product behavior; [current state](../delivery/state.md) owns qualified contexts and remaining work. [Whole-quote v2](WHOLE-QUOTE-V2-ADOPTED.md) is historical: it is no longer issued or accepted at checkout, and purchase reconciliation verifies it permanently for historical orders.
+This document owns the exact authorization bytes and carrier semantics of the current protocol. The [specification](implementation-plan.md#5-signed-cart-authorization-protocol) owns product behavior; [current state](../delivery/state.md) owns qualified contexts and remaining work.
 
-Adopted by the owner on 10 November 2026: each customized cart line carries its own authorization; quantity is not signed; one acceptance (one signed set) per cart; single cutover with no dual-format Function. Adoption grants neither deployment nor merchant capacity.
+Adopted by the owner on 10 November 2026: each customized cart line carries its own authorization; quantity is not signed; one acceptance (one signed set) per cart. Adoption grants neither deployment nor merchant capacity.
 
 ## Bytes
 
@@ -15,7 +15,7 @@ All integers are big-endian. Encoding is canonical unpadded base64url; alternate
 | 0 | 4 | magic | `ISG3` |
 | 4 | 1 | version | `3` |
 | 5 | 1 | flags | `0`, `1` (every record also signs its base price, so record R is 25 bytes) or `3` (as `1`, for a [company](#company-prices)); any other value rejects |
-| 6 | 2 | key ID | installation key registry (as v2) |
+| 6 | 2 | key ID | installation key registry |
 | 8 | 16 | authorization generation UUID | equals Function configuration |
 | 24 | 4 | authorization epoch | equals Function configuration |
 | 28 | 16 | accepted quote UUID | |
@@ -30,7 +30,7 @@ All integers are big-endian. Encoding is canonical unpadded base64url; alternate
 | 80 | 32 | Merkle root | below |
 | 112 | 1 | reserved | `0` |
 
-**Signature S, 64 bytes:** ordinary Ed25519 with strict verification over `"Insignia\0CartLineAuthorization\0v3\0" || H`. The v2 domain differs, so no signature crosses protocols.
+**Signature S, 64 bytes:** ordinary Ed25519 with strict verification over `"Insignia\0CartLineAuthorization\0v3\0" || H`.
 
 **Line record R, 17 or 25 bytes:** line index u8 (`< n`, the quote-global index of the accepted economics line), real variant ID u64 (non-zero), pre-discount unit price in minor units u64. Unless `flags = 0` follows the base price in minor units u64: Shopify's own unit price of the garment that the quote used, without the customization surcharge. The flag is in the signed header and fixes the record length for the whole set, so a record of one kind never passes as the other.
 
@@ -52,7 +52,7 @@ The tags separate leaves, nodes and padding (no second preimage between roles). 
 
 Both Functions, independently, once per cart:
 
-1. Lines carrying `_insignia_line_v3` are the customized lines. A line still carrying a v2 marker is an invalid carrier. No marker anywhere: the ordinary product-policy path; a leftover v2 cart attribute is ignored.
+1. Lines carrying `_insignia_line_v3` are the customized lines. No marker anywhere: the ordinary product-policy path.
 2. From the first customized line: decode the prefix; check magic, version, flags, reserved byte, count, depth, currency/exponent and uppercase country; check generation, epoch, currency and `current ≤ validThrough ≤ current + 2`. The live cart's company location must be the signed one with `flags = 3`, and absent otherwise. With `flags = 0`, also check country and Market. Otherwise only Transform looks at the country, in step 3.
 3. Every customized line must carry the byte-identical prefix (one set per cart) and the exact length the depth and flags imply. Per line: canonical tail, `index < n`, signed variant equals the real variant, no selling plan, Merkle inclusion reproduces the signed root, and (Validation) the observed pre-discount unit (`subtotal / quantity`, exact) equals the signed unit. When a set with base prices is in another country than the signed one, Transform also requires the line's current garment price from Shopify (`cost.amountPerQuantity`, exact) to equal the signed base price. An index may appear on several cart lines only as a [split line](#split-lines): every line with that index carries the byte-identical carrier. A different carrier on an index already seen rejects.
 4. The key must be admitted for the current day; verify the signature exactly once.
@@ -78,7 +78,6 @@ It never sets higher `flags` than the running Functions understand, as the activ
 6. Offer reuse widens: until D+2 a valid set prices any subset and quantity of its lines, for the same variants, designs, unit prices and currency, in the signed country and, with signed base prices, in every country with the same garment prices. It is never cheaper and never longer.
 7. Carriers grow from 30 characters per line (plus a shared 208-character envelope) to 259–483 characters per line, and the Merkle construction is new security-relevant code covered by shared TypeScript/Rust vectors.
 8. Transform pricing stays all-or-nothing over the customized lines and the cart's bounds; with "one set per cart" it is the only remaining cross-line coupling. A plain line never stops it (since 23 December 2026).
-9. Single cutover: Functions accept v3 only. A cart still holding v2 carriers at checkout is rejected like any invalid carrier and repaired through the Designer.
 
 Retained: strict Ed25519; generation and epoch; currency lock; country and Market lock for `flags = 0`, country or equal garment prices otherwise; company location lock; D..D+2 shop-local expiry and key windows; real variant; observed pre-discount unit price (Validation); selling-plan ban; required-product enforcement; rejection of a second, different carrier on a signed index; one set per cart; independent verification by both Functions and by reconciliation; installation-scoped keys.
 

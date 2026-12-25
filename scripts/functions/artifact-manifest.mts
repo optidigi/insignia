@@ -14,9 +14,7 @@ const requiredInputs: string[] = [
   'crates/cart-authorization/src/line_v3.rs',
   'crates/cart-authorization/src/capacity.rs',
   'crates/cart-authorization/tests/line_v3.rs',
-  'crates/cart-authorization/tests/production_vectors.rs',
   'crates/cart-authorization/tests/currency_matrix.rs',
-  'packages/cart-authorization/src/whole-quote.ts',
   'packages/cart-authorization/src/line-v3.ts',
   'packages/cart-authorization/src/admission.ts',
   'packages/cart-authorization/src/currency.ts',
@@ -48,12 +46,8 @@ const requiredInputs: string[] = [
   '.m4-002-artifacts/production-vectors-replay.json',
   '.m1-artifacts/m4-003-public-config-replay.json',
   'packages/cart-authorization/fixtures/currency-matrix-v2.json',
-  'packages/cart-authorization/fixtures/whole-quote-v2.json',
   'packages/cart-authorization/fixtures/cart-line-v3.json',
   'packages/cart-authorization/fixtures/generate-line-v3-vectors.mts',
-  'packages/cart-authorization/fixtures/accepted-quote-example.json',
-  'packages/cart-authorization/fixtures/persisted-negative-vector.json',
-  'packages/cart-authorization/fixtures/QUOTE-PROVENANCE.json',
 ];
 export function artifactManifest(root = ROOT): number {
   const required = [

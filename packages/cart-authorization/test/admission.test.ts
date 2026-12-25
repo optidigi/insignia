@@ -34,7 +34,7 @@ test('33 lines are refused before the v3 signer is called', async () => {
   };
   await assert.rejects(
     issueLineSetV3(claims, members(33), 20800, {
-      signWholeQuote: async () => {
+      signLineSet: async () => {
         called++;
         throw Error('must not sign');
       },

@@ -2,15 +2,11 @@
 
 /** The per-line v3 authorization property (layout owner: packages/cart-authorization/src/line-v3.ts). */
 export const LINE = '_insignia_line_v3';
-/** Historical v2 carriers. Never written any more; an apply replaces leftover lines and clears the
- * cart attribute. */
-export const LEGACY_QUOTE = '_insignia_quote_v2';
-const LEGACY_MEMBER = '_insignia_member_v2';
 /** Shared signed header + signature: the first 236 characters of every line carrier of one set. */
 export const PREFIX_CHARS = 236;
 /** A line Insignia wrote, whether or not its content is still valid. */
 export const isCustomized = (line: { properties?: Record<string, unknown> }) =>
-  !!line.properties && [LINE, LEGACY_QUOTE, LEGACY_MEMBER].some((key) => Object.hasOwn(line.properties ?? {}, key));
+  !!line.properties && Object.hasOwn(line.properties, LINE);
 
 /**
  * A readable line beside the signed carrier, such as `Customized: Front, Left chest`. The cart shows it on the line, and

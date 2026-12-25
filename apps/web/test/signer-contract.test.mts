@@ -172,10 +172,10 @@ test('signer contract: only exact v3 headers matching scope, key and day are sig
           ...extra,
         }),
       );
-    // Arbitrary bytes, a v2 domain and a bare header are refused.
+    // Arbitrary bytes, another domain and a bare header are refused.
     for (const message of [
       randomBytes(147),
-      Buffer.concat([Buffer.from('Insignia\0WholeQuote\0v2\0'), randomBytes(113)]),
+      Buffer.concat([Buffer.from('Insignia\0OtherDomain\0v3\0'), randomBytes(113)]),
     ])
       assert.equal((await sign(message)).status, 400);
     // A header for another key, generation, epoch or expiry is refused.
@@ -192,7 +192,7 @@ test('signer contract: only exact v3 headers matching scope, key and day are sig
         [{ index: 0, variantId: '42', unitMinor: '1' }],
         day,
         {
-          async signWholeQuote(input) {
+          async signLineSet(input) {
             captured = Buffer.from(input.message);
             throw new Error('captured');
           },

@@ -66,7 +66,7 @@ export type CartReviewReason = 'changed' | 'context' | 'expired';
  * - `expired`: the shared valid-through day may have passed. The day is shop-local and the browser cannot know
  *   the shop zone, so this only excludes sets that are certainly still valid (any zone is within one day of
  *   UTC). The server decides renewal;
- * - `changed`: anything else (an undecodable or legacy v2 line, mixed sets, a different observed unit price), and a set
+ * - `changed`: anything else (an undecodable line, mixed sets, a different observed unit price), and a set
  *   signed for another company location, or for a company while this customer buys for none, or the other way round.
  *   Checkout refuses that at any price, and renewal keeps the set's buyer, so it goes before `expired`.
  */

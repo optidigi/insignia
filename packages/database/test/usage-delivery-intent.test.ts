@@ -67,7 +67,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('permanent local billing deliv
           currentQuantity: 1,
           originalUnitPriceMinor: line.unitPriceMinor,
           sellingPlanId: null,
-          attributes: [{ key: '_insignia_quote_v2', value: 'application-verified-at-repository-seam' }],
+          attributes: [{ key: '_insignia_line_v3', value: 'application-verified-at-repository-seam' }],
         })),
         transactions: [],
         refunds: [],

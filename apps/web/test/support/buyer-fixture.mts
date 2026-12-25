@@ -229,7 +229,7 @@ export async function fixture(
       signing: {
         keyId: 7,
         signer: {
-          async signWholeQuote(input) {
+          async signLineSet(input) {
             signAttempts++;
             if (signerFault) throw signerFault;
             signings++;

@@ -346,17 +346,6 @@ export async function readShopifyOrder(
               const serialized = JSON.stringify([...parent].sort((a, b) => a.key.localeCompare(b.key)));
               if (groups.has(groupId) && groups.get(groupId) !== serialized) return fail('order_changed');
               groups.set(groupId, serialized);
-              const envelope = parent.find((a) => a.key === '_insignia_quote_v2');
-              const childEnvelope = attributes.find((a) => a.key === '_insignia_quote_v2');
-              const member = attributes.find((a) => a.key === '_insignia_member_v2');
-              if (envelope && (!member || !envelope.value)) return fail();
-              if (envelope && childEnvelope && envelope.value !== childEnvelope.value) return fail();
-              // Only associated provider-read parent quote is carried forward. Child
-              // member, original merchandise/economics and signature checks stay exact.
-              if (envelope && member && !childEnvelope) {
-                if (!envelope.value) return fail();
-                attributes.push(envelope);
-              }
               // Cart-line v3: Transform copies only a short set/index reference to the child. The parent
               // carrier is carried forward when that reference names it; reconciliation verifies it fully.
               const lineCarrier = parent.find((a) => a.key === '_insignia_line_v3');
