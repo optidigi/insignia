@@ -3,7 +3,7 @@ import { adminFrameAncestors } from './frame-ancestors.ts';
 const cdn = 'https://cdn.shopify.com';
 const foundations = `${cdn}/shopifycloud/admin-ui-foundations`;
 // Astro inlines its island runtime and the `client:polaris` bootstrap; the policy allows those two scripts by hash.
-const inlineScripts = `'sha256-7Kx2FI/YDPBd7xu2wdR0JpTXl3VRA74S2DMe071cLSA=' 'sha256-xKBggZ2csD5Lp4tQr9izOLUTCZc1Nf4gged/rUHQ2+Y='`;
+const inlineScripts = `'sha256-jhGSUCvcMvCYqWDeLC25tZj/9bI8dLUE6SEdoepo1gE=' 'sha256-xKBggZ2csD5Lp4tQr9izOLUTCZc1Nf4gged/rUHQ2+Y='`;
 
 /** The artwork storage origin, when ARTWORK_R2_ENDPOINT is a bare HTTPS origin. */
 function storageOrigin(): string | undefined {
