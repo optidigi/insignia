@@ -53,8 +53,8 @@
       unavailable-variant-ids="{{ unavailable_variant_ids }}"
     {% endif %}
     {% if sold_out_label != blank %}sold-out="{{ sold_out_label }}"{% endif %}
+    variant-ids="{{ product.variants | map: 'id' | join: ',' }}"
     {% if control == 'automatic' %}
-      variant-ids="{{ product.variants | map: 'id' | join: ',' }}"
       auto-placement="{{ block.settings.auto_placement }}"
     {% else %}
       {{ block.shopify_attributes }}

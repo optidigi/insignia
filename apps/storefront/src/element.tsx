@@ -38,6 +38,7 @@ const contextAttributes = [
   'store-name',
   'repair',
   'unavailable-variant-ids',
+  'variant-ids',
   'company-location',
 ];
 // Shadow styles yield to the theme's own disabled-button rules on the slotted trigger.
@@ -378,13 +379,15 @@ export class InsigniaBuyer extends HTMLElement {
       repair: this.hasAttribute('repair'),
       line: this.line,
       productPageSelection: () => this.productPageSelection(),
-      unavailableVariantIds: new Set(
-        (this.getAttribute('unavailable-variant-ids') ?? '').split(',').filter((id) => /^[1-9][0-9]{0,19}$/.test(id)),
-      ),
+      unavailableVariantIds: this.variantIds('unavailable-variant-ids'),
+      listedVariantIds: this.variantIds('variant-ids'),
       isCurrent: () => generation === this.generation,
       onClose: () => this.left(),
       onError: () => this.unavailableNotice(),
     });
+  }
+  private variantIds(attribute: 'unavailable-variant-ids' | 'variant-ids') {
+    return new Set((this.getAttribute(attribute) ?? '').split(',').filter((id) => /^[1-9][0-9]{0,19}$/.test(id)));
   }
   private unavailableNotice() {
     const notice = this.root.querySelector('[role=alert]') ?? document.createElement('p');

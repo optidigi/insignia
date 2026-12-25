@@ -238,3 +238,43 @@ test('only a variant without stock is sold out, not one that the theme says this
     ['223', true, undefined],
   ]);
 });
+
+test('a variant that the theme leaves out is not offered, unless its list may be cut off or fits nothing', () => {
+  const source = fixture();
+  const [first] = source.variants;
+  assert.ok(first);
+  const all = ['Blue', 'Red'].flatMap((color, row) =>
+    ['S', 'M'].map((size, column) => ({
+      ...first,
+      id: `${221 + row * 2 + column}`,
+      label: `${color} / ${size}`,
+      selectedOptions: [
+        { name: 'Color', value: color },
+        { name: 'Size', value: size },
+      ],
+    })),
+  );
+  source.variants = all;
+  const offered = (listed?: string[], unavailable: string[] = []) => {
+    const { config } = buildBuyerDesigner(source, {
+      locale: 'en',
+      storeName: 'Store',
+      ...(listed ? { listedVariantIds: new Set(listed) } : {}),
+      unavailableVariantIds: new Set(unavailable),
+    });
+    return config.variantMatrix?.map(({ variantId, available }) => `${variantId}${available ? '' : ' off'}`);
+  };
+  const everything = ['221', '222', '223', '224'];
+  assert.deepEqual(offered(['221', '222', '223']), ['221', '222', '223'], 'one size');
+  assert.deepEqual(offered(['222', '223', '224']), ['222', '223', '224'], 'the first variant');
+  assert.deepEqual(offered(['221', '222']), ['221', '222'], 'every size of a colour');
+  assert.deepEqual(offered(['221', '222', '223', '224'], ['224']), ['221', '222', '223', '224 off'], 'sold out');
+  // An older theme file has no list, and a page kept from before the product changed has one that fits nothing.
+  assert.deepEqual(offered(), everything);
+  assert.deepEqual(offered([]), everything);
+  assert.deepEqual(offered(['901', '902']), everything);
+  // Liquid lists at most 250 variants: a list that long says nothing about the variants it leaves out.
+  const others = (count: number) => Array.from({ length: count }, (_, index) => `${1000 + index}`);
+  assert.deepEqual(offered(['221', ...others(249)]), everything);
+  assert.deepEqual(offered(['221', ...others(248)]), ['221']);
+});

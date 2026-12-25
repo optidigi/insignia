@@ -32,6 +32,7 @@ async function withStorefront(
     /** Design groups this session owns in the cart; each adds one signed line. */
     cartGroups: unknown[];
   }) => Promise<void>,
+  offered = config,
 ) {
   const server = await createServer({
     plugins: [
@@ -98,7 +99,7 @@ async function withStorefront(
     await context.route('**/apps/insignia/v1/**', (route) => {
       const path = new URL(route.request().url()).pathname;
       const body = record(route.request().postData() ? route.request().postDataJSON() : {});
-      if (path.endsWith('/config')) return route.fulfill({ json: config });
+      if (path.endsWith('/config')) return route.fulfill({ json: offered });
       if (path.endsWith('/sessions')) {
         minted++;
         return route.fulfill({
@@ -182,17 +183,18 @@ async function withStorefront(
 }
 
 /** Mounts the product page's Designer element (again, after a navigation) and opens it. */
-async function openDesigner(page: Page): Promise<FrameLocator> {
-  await page.evaluate(() => {
+async function openDesigner(page: Page, listed?: string): Promise<FrameLocator> {
+  await page.evaluate((variantIds) => {
     let host = document.querySelector('insignia-buyer');
     if (!host) {
       host = document.createElement('insignia-buyer');
       host.setAttribute('product-id', '111');
       host.setAttribute('country', 'NL');
       host.setAttribute('market-id', '42');
+      if (variantIds) host.setAttribute('variant-ids', variantIds);
       document.body.append(host);
     }
-  });
+  }, listed);
   await page.locator('insignia-buyer').getByRole('button').first().click();
   const ui = page.frameLocator('iframe:not([hidden])');
   // Each new page loads the Designer frame again; a loaded runner needs longer than the action default.
@@ -647,6 +649,37 @@ test('a design one tab added is not offered again after another tab continued an
     await expectCleanStart(await openDesigner(third), 'the design is already in the cart');
     assert.equal(await third.evaluate((key) => localStorage.getItem(key), LATEST_KEY), null);
   });
+});
+
+test('a size that left the Online Store is dropped from the unfinished design, which keeps its artwork', async () => {
+  const blue = required(config.variants[0]);
+  const large = {
+    ...blue,
+    id: '223',
+    label: 'Blue / L',
+    selectedOptions: [
+      { name: 'Color', value: 'Blue' },
+      { name: 'Size', value: 'L' },
+    ],
+  };
+  await withStorefront(
+    async ({ openPage, drafts }) => {
+      const page = await openPage();
+      await buildToReview(await openDesigner(page));
+      await expectEventually(() => drafts.size > 0, 'the eager review saves the draft');
+      await page.reload();
+      const ui = await openDesigner(page, '223');
+      await prompt(ui).waitFor();
+      await ui.getByRole('button', { name: 'Continue', exact: true }).click();
+      await prompt(ui).waitFor({ state: 'detached' });
+      await ui.locator('article.print-card').first().waitFor();
+      await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+      const field = ui.locator('input[inputmode=numeric]:enabled');
+      await field.first().waitFor();
+      assert.deepEqual([await field.count(), await field.first().inputValue()], [1, '0'], 'only L, not chosen yet');
+    },
+    { ...config, variants: [blue, large] },
+  );
 });
 
 test('a draft whose choices are no longer offered is discarded with a notice, and the Designer starts clean', async () => {

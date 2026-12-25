@@ -49,6 +49,7 @@ export async function mountLiveDesigner(input: {
   productPageSelection?(): ProductPageSelection | undefined;
   /** Shopify Liquid observations for the product page in this buyer's country. */
   unavailableVariantIds?: ReadonlySet<string>;
+  listedVariantIds?: ReadonlySet<string>;
 }) {
   if (input.initiallyHidden && input.repair) throw new Error('Background cart recovery is unavailable');
   await prepareDesignerLanguage(input.locale);
@@ -101,10 +102,9 @@ export async function mountLiveDesigner(input: {
     const options = {
       locale: input.locale,
       storeName: input.storeName,
-      unavailableVariantIds:
-        !input.repair && !group && source.productId === input.source.productId
-          ? input.unavailableVariantIds
-          : undefined,
+      ...(!input.repair && !group && source.productId === input.source.productId
+        ? { unavailableVariantIds: input.unavailableVariantIds, listedVariantIds: input.listedVariantIds }
+        : {}),
     };
     let mapped = designerFor(source, options);
     let record: DesignerRecord;
@@ -189,14 +189,15 @@ export async function mountLiveDesigner(input: {
             // Its choices are no longer offered: it is discarded, and the clean Designer says why (owner decision).
             await live.discardDrafts();
             draftUnavailable = true;
-          } else if (
-            draft &&
-            (draft.value.design.placements.length > 0 || draft.value.variants.some((variant) => variant.quantity > 0))
-          )
-            resumed = {
-              resumeDraft: mapped.restore(draft.value, draft.id),
-              initialArtworks: await live.restoreArtwork(draft.value, signal),
-            };
+          } else if (draft) {
+            // A size that left the Online Store since then is dropped; the artwork and the other sizes are kept.
+            const { design } = mapped.fit(draft.value, draft.id);
+            if (design.prints.length > 0 || design.variants?.some((variant) => variant.quantity > 0))
+              resumed = {
+                resumeDraft: design,
+                initialArtworks: await live.restoreArtwork(draft.value, signal),
+              };
+          }
         } catch {
           // A draft that cannot be read now is not offered; the Designer starts clean.
         }
