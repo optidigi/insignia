@@ -9,16 +9,16 @@ Updated 25 December 2026.
 **One hardening round before the resubmission** (owner, 25 December). Everything below is built and reviewed on staging first; production gets it in one release with one Shopify app version.
 
 1. **Side by side: done**, except that the visible artwork limit of 20 MB ([#1268](https://github.com/optidigi/insignia/issues/1268)) still has to be tested on staging with a file over 5 MB.
-2. **Simplify publishing: built.** The publish hold and the release verifier are gone; web and worker [check each store themselves](../specification.md#store-check). Left: remove what infra still has of both after the production release, and the unused `read_publications` scope with the next app version ([backlog](../backlog/README.md)).
-3. **Shorten the docs and the code comments:** one owner per fact, no diaries. Left: the runtime README, publication-flow and the comments.
+2. **Simplify publishing: done on staging,** tested live with publishes that were cut off halfway. The publish hold, the release verifier and the unused `read_publications` scope are gone from the code. The [next production release](../../deployment/m5-runtime/README.md#next-production-release) has a fixed order of migrations, and infra keeps leftovers of both until after it.
+3. **Shorten the docs: done** (about 70,000 words). **The code comments** are being shortened, one part of the code at a time.
 4. **One complete review** of everything since the last production commit, with one test round (merchant, shopper, Shopify reviewer) and the checks below.
-5. **Release**, with company prices (`maxLineFlags` 3). **Condition:** the company check on `insignia-t3-b2b-1222` (staging), due on 25 December: approve draft #D19 (one item, €545.00) unchanged, then edit and approve #D20 (two items, €1,090.00) after their signed days; price and design stay. If it fails, production stays at 1.
+5. **Release**, with company prices (`maxLineFlags` 3). **Condition:** draft #D23 on `insignia-t3-b2b-1222` (staging), submitted by the company customer on 25 December (one item, €545.00), is approved unchanged on 28 December or later, after its signed days, and keeps its price and design. #D19 and #D20, copies by staff, showed on 25 December what [other drafts](../specification.md#company-buyers-shopify-b2b) do. If it fails, production stays at 1.
 6. **Owner: the resubmission.** Do the owner's steps of the [Shopify review checklist](shopify-review-resubmission.md), and set up the [encrypted backups](#owneroperator-checklist) before it: the public pages and the answers to Shopify already say that they exist. There is no deadline; the last resubmission was on 30 November.
 
 The [engineering lead decides](operating-model.md#effective-resource-scope) everything except the resubmission, within the limits listed there. Checklist rows that name the owner need the owner's access, custody or acceptance.
 
 **Unverified.**
-- **Company buyers:** the check of 25 December above, any company order on production, and a visitor's cart that is taken into a company login.
+- **Company buyers:** the check of 28 December above, any company order on production, and a visitor's cart that is taken into a company login.
 - **Preview in store:** Safari, Firefox and the Shopify mobile app.
 - **Reviewer access (4.5.4, 4.5.5):** opening the Shopify admin with a reviewer's own login.
 - **Artwork chooser (2.1.1):** the native Safari file panel on macOS and iOS. The owner chose to skip it unless a Mac or iPhone check becomes available. The [WebKit check](shopify-review-resubmission.md#what-the-last-reviewer-found) passed.
@@ -26,7 +26,7 @@ The [engineering lead decides](operating-model.md#effective-resource-scope) ever
 - **Accessibility:** NVDA, JAWS and VoiceOver, and any screen reader inside a real store. Orca was run against local pages on 20 December; where the focus goes during an upload and after Open request changed after that. Also a configured sold-out product and missing variant-cell descriptions on live staging.
 
 **Order for the next production release.** One Shopify app version carries the Functions, the theme files and the order card.
-- **The Shopify app version before the server:** required by [#1318](https://github.com/optidigi/insignia/pull/1318), [#1401](https://github.com/optidigi/insignia/pull/1401) and [#1387](https://github.com/optidigi/insignia/issues/1387) below. Release the server soon after.
+- **The Shopify app version before the server:** required by [#1318](https://github.com/optidigi/insignia/pull/1318), [#1401](https://github.com/optidigi/insignia/pull/1401) and [#1387](https://github.com/optidigi/insignia/issues/1387) below. Release the server right after it: production's present server stops signing, publishing and admitting orders in a store that no longer has `read_publications`, which this version drops ([#1464](https://github.com/optidigi/insignia/pull/1464)).
 - **What shops see in between:** the order card can't load ([#1424](https://github.com/optidigi/insignia/pull/1424)), and a cart with an old item shows an error with "Try again" in Review ([#1383](https://github.com/optidigi/insignia/pull/1383)). [#1353](https://github.com/optidigi/insignia/pull/1353) behaves as before.
 - **To decide first:** the [activation steps](../../deployment/m5-runtime/README.md#activate-a-production-shopify-version) want server images with the new version's binding live before the Shopify release. Those images come from `main`, so they also contain the server changes that must wait. Either the server and the profile change together right after the Shopify release, with a longer signing pause, or a separate server release brings only the binding first.
 
