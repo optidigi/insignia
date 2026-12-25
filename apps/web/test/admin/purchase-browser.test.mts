@@ -1872,8 +1872,11 @@ test('names stay when Shopify is busy; one lost read is silent, three offer Try 
     status === 200 ? r.fulfill({ json: current }) : r.fulfill({ status, json: { error: 'NO' } }),
   );
   const reads = countReads(page);
-  const minute = async () => {
+  const minute = async (reading = true) => {
+    const answer =
+      reading && page.waitForResponse((response) => response.url().endsWith(`/purchases/v1/${id}?pixels=1`));
     await page.clock.fastForward(61_000);
+    await answer;
     await settle(page);
   };
   await page.goto(`${base}/admin/orders/${id}`);
@@ -1935,7 +1938,7 @@ test('names stay when Shopify is busy; one lost read is silent, three offer Try 
     .waitFor();
   assert.equal(await page.getByText('Purchased shirt', { exact: true }).count(), 0);
   const before = reads();
-  await minute();
+  await minute(false);
   await setHidden(page, false);
   await settle(page);
   assert.equal(reads(), before, 'nothing is asked after access ended');
