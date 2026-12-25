@@ -1,7 +1,7 @@
 import {
-  ARTWORK_MAX_BYTES,
   type EditorProductImage,
   editorProductImageSchema,
+  MERCHANT_PHOTO_MAX_BYTES,
   type PlacementProduct,
 } from '@insignia/contracts';
 import { z } from 'zod';
@@ -184,7 +184,7 @@ export function createSelectedProductMedia(
       bitmap.close();
     }
     active();
-    if (!png.size || png.size > ARTWORK_MAX_BYTES) throw new Error('Prepared photo exceeds supported size');
+    if (!png.size || png.size > MERCHANT_PHOTO_MAX_BYTES) throw new Error('Prepared photo exceeds supported size');
     const result = descriptorSchema.parse(
       await json(endpoint, {
         method: 'POST',

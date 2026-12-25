@@ -11,12 +11,17 @@ import { IconArrowLeft, IconArrowRight, IconChevronDown } from './legacy-icons';
 import { LiveMessage } from './live-message';
 import type { Artwork, Position, Print } from './model';
 import {
+  allowedCenters,
   artworkFootprint,
-  availablePrintSizesForImages,
-  clampArtworkCenterForImages,
+  availablePrintSizes,
+  clampArtworkCenter,
+  type PhotoPlacement,
+  printAtCenter,
+  printAtSize,
   printSizeLabel,
   printWidthPercentForArtwork,
   resolvePrintCenter,
+  samePoint,
 } from './position-geometry';
 import { priceFormatter } from './price-format';
 import { printedSizeText } from './printed-size';
@@ -28,7 +33,8 @@ interface SharedProps {
   print: Print;
   artwork: Artwork;
   imageAspectRatio: number;
-  imageAspectRatios: readonly number[];
+  /** The chosen colours, the shown one first. Empty until every photo's shape is known. */
+  photos: readonly PhotoPlacement[];
   constraintMessage?: string | undefined;
   onChange: (nextPrint: Print) => void;
 }
@@ -40,9 +46,11 @@ export interface InlineArtworkProps extends Omit<SharedProps, 'config'> {
 }
 
 export interface InlinePositionControlsProps extends SharedProps {
+  /** Why the artwork can't stay where it is, or can't be moved. */
+  notice?: string | undefined;
   canUndo: boolean;
   onUndo: () => void;
-  priceForSize?: ((sizeIndex: number) => number | null) | undefined;
+  priceForSize: (sizeIndex: number) => number | null;
 }
 
 interface Point {
@@ -113,28 +121,9 @@ function positioningAnnouncementText(
 }
 
 const KEY_NUDGE_PERCENT = 1.5;
-const CHANGE_EPSILON = 0.000001;
 
 function isPositiveAspect(value: number): boolean {
   return Number.isFinite(value) && value > 0;
-}
-
-function hasAspectConstraints(ratios: readonly number[]): boolean {
-  return ratios.length > 0 && ratios.every((ratio) => Number.isFinite(ratio) && ratio > 0);
-}
-
-function samePoint(left: Point, right: Point): boolean {
-  return Math.abs(left.x - right.x) <= CHANGE_EPSILON && Math.abs(left.y - right.y) <= CHANGE_EPSILON;
-}
-
-function withCenter(print: Print, position: Position, center: Point): Print {
-  const updated: Print = { ...print };
-  if (Math.abs(center.x - position.x) <= CHANGE_EPSILON && Math.abs(center.y - position.y) <= CHANGE_EPSILON) {
-    delete updated.position;
-  } else {
-    updated.position = center;
-  }
-  return updated;
 }
 
 function contentSize(imageAspectRatio: number) {
@@ -144,20 +133,23 @@ function contentSize(imageAspectRatio: number) {
   };
 }
 
-function useGeometry(position: Position, print: Print, artwork: Artwork, imageAspectRatios: readonly number[]) {
+/** One step of the arrow keys or buttons; null where the artwork can't be moved. */
+function nudged(
+  { position, print, artwork, photos }: Pick<SharedProps, 'position' | 'print' | 'artwork' | 'photos'>,
+  deltaX: number,
+  deltaY: number,
+  direction: MoveDirection,
+): { next?: Print; announcement: PositioningAnnouncement } | null {
   const artworkAspectRatio = artwork.width / artwork.height;
-  const constraintsReady = hasAspectConstraints(imageAspectRatios);
-  const validSizes = constraintsReady
-    ? availablePrintSizesForImages(position, artworkAspectRatio, imageAspectRatios)
-    : [];
+  const clamp = (point: Point) => clampArtworkCenter(point, photos, print.size, artworkAspectRatio);
   const center = resolvePrintCenter(position, print);
-  const selectedSizeIsValid = validSizes.includes(print.size);
+  const start = clamp(center);
+  const next = clamp({ x: center.x + deltaX, y: center.y + deltaY });
+  if (!start || !next) return null;
+  if (samePoint(next, center)) return { announcement: { reason: 'at-edge' } };
   return {
-    artworkAspectRatio,
-    constraintsReady,
-    validSizes,
-    center,
-    selectedSizeIsValid,
+    next: printAtCenter(print, photos, next),
+    announcement: samePoint(start, center) ? { reason: 'artwork-moved', direction } : { reason: 'nearest-fit' },
   };
 }
 
@@ -166,7 +158,7 @@ export function InlineArtwork({
   print,
   artwork,
   imageAspectRatio,
-  imageAspectRatios,
+  photos,
   constraintMessage,
   onChange,
   selected,
@@ -184,35 +176,18 @@ export function InlineArtwork({
   const [artworkReady, setArtworkReady] = useState(false);
   const [artworkFailed, setArtworkFailed] = useState(false);
   const [announcement, setAnnouncement] = useState<PositioningAnnouncement | null>(null);
-  const area = position.movementArea;
-  const { artworkAspectRatio, constraintsReady, center, selectedSizeIsValid } = useGeometry(
-    position,
-    print,
-    artwork,
-    imageAspectRatios,
-  );
+  const artworkAspectRatio = artwork.width / artwork.height;
+  const center = resolvePrintCenter(position, print);
+  const range = allowedCenters(photos, print.size, artworkAspectRatio);
   const aspectReady = isPositiveAspect(imageAspectRatio);
   const imageContent = aspectReady ? contentSize(imageAspectRatio) : null;
   const widthPercent = printWidthPercentForArtwork(position, print.size, artworkAspectRatio, imageAspectRatio);
-  const boundedCenter =
-    area && constraintsReady && aspectReady && selectedSizeIsValid
-      ? clampArtworkCenterForImages(center, position, print.size, artworkAspectRatio, imageAspectRatios)
-      : null;
   const renderCenter = dragCenter ?? center;
   const footprint =
     aspectReady && imageContent
       ? artworkFootprint(renderCenter, widthPercent, artworkAspectRatio, imageAspectRatio)
       : null;
-  const canMove = Boolean(
-    selected &&
-      area &&
-      aspectReady &&
-      constraintsReady &&
-      artworkReady &&
-      !artworkFailed &&
-      !constraintMessage &&
-      boundedCenter,
-  );
+  const canMove = Boolean(selected && range && aspectReady && artworkReady && !artworkFailed && !constraintMessage);
 
   useEffect(() => {
     setArtworkReady(false);
@@ -237,7 +212,7 @@ export function InlineArtwork({
   }
 
   function startDrag(event: ReactPointerEvent<HTMLButtonElement>) {
-    if (!canMove || !boundedCenter || event.button !== 0 || event.isPrimary === false || dragRef.current) return;
+    if (!canMove || event.button !== 0 || event.isPrimary === false || dragRef.current) return;
     const wrapper = event.currentTarget.offsetParent;
     if (!(wrapper instanceof HTMLElement)) return;
     const bounds = wrapper.getBoundingClientRect();
@@ -261,14 +236,7 @@ export function InlineArtwork({
   function sampleDragPoint(event: ReactPointerEvent<HTMLButtonElement>) {
     const drag = dragRef.current;
     const wrapper = event.currentTarget.offsetParent;
-    if (
-      !drag ||
-      drag.pointerId !== event.pointerId ||
-      !(wrapper instanceof HTMLElement) ||
-      !area ||
-      !imageContent ||
-      !canMove
-    )
+    if (!drag || drag.pointerId !== event.pointerId || !(wrapper instanceof HTMLElement) || !imageContent || !canMove)
       return null;
     const bounds = wrapper.getBoundingClientRect();
     if (!bounds.width || !bounds.height) return null;
@@ -277,15 +245,14 @@ export function InlineArtwork({
     drag.moved = drag.moved || Math.hypot(deltaX, deltaY) >= 2;
     // Do not show motion that will be discarded as a click on release.
     if (!drag.moved) return null;
-    const next = clampArtworkCenterForImages(
+    const next = clampArtworkCenter(
       {
         x: drag.startCenter.x + (deltaX / (bounds.width * imageContent.width)) * 100,
         y: drag.startCenter.y + (deltaY / (bounds.height * imageContent.height)) * 100,
       },
-      position,
+      photos,
       print.size,
       artworkAspectRatio,
-      imageAspectRatios,
     );
     if (next) drag.latestCenter = next;
     return next;
@@ -305,7 +272,7 @@ export function InlineArtwork({
     setDragCenter(null);
     if (buttonRef.current?.hasPointerCapture(pointerId)) buttonRef.current.releasePointerCapture(pointerId);
     if (!canMove || !drag.moved || samePoint(drag.latestCenter, drag.originalCenter)) return;
-    onChange(withCenter(print, position, drag.latestCenter));
+    onChange(printAtCenter(print, photos, drag.latestCenter));
     setAnnouncement({ reason: 'position-updated' });
   }
 
@@ -316,19 +283,10 @@ export function InlineArtwork({
   }
 
   function nudge(deltaX: number, deltaY: number, direction: MoveDirection) {
-    if (!canMove || !area || !constraintsReady) return;
-    const requested = {
-      x: center.x + deltaX,
-      y: center.y + deltaY,
-    };
-    const next = clampArtworkCenterForImages(requested, position, print.size, artworkAspectRatio, imageAspectRatios);
-    if (!next) return;
-    if (samePoint(next, center)) {
-      setAnnouncement({ reason: 'at-edge' });
-      return;
-    }
-    onChange(withCenter(print, position, next));
-    setAnnouncement({ reason: 'artwork-moved', direction });
+    const step = canMove && nudged({ position, print, artwork, photos }, deltaX, deltaY, direction);
+    if (!step) return;
+    if (step.next) onChange(step.next);
+    setAnnouncement(step.announcement);
   }
 
   function onArtworkKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
@@ -353,12 +311,12 @@ export function InlineArtwork({
   }
 
   const areaStyle: CSSProperties | undefined =
-    selected && area && imageContent && !constraintMessage
+    selected && range && footprint && imageContent && !constraintMessage
       ? {
-          left: `${(0.5 - imageContent.width / 2 + ((area.x - area.width / 2) / 100) * imageContent.width) * 100}%`,
-          top: `${(0.5 - imageContent.height / 2 + ((area.y - area.height / 2) / 100) * imageContent.height) * 100}%`,
-          width: `${area.width * imageContent.width}%`,
-          height: `${area.height * imageContent.height}%`,
+          left: `${(0.5 - imageContent.width / 2 + ((range.minX - footprint.width / 2) / 100) * imageContent.width) * 100}%`,
+          top: `${(0.5 - imageContent.height / 2 + ((range.minY - footprint.height / 2) / 100) * imageContent.height) * 100}%`,
+          width: `${(range.maxX - range.minX + footprint.width) * imageContent.width}%`,
+          height: `${(range.maxY - range.minY + footprint.height) * imageContent.height}%`,
         }
       : undefined;
   const artworkStyle: CSSProperties | undefined =
@@ -449,30 +407,27 @@ export function InlinePositionControls({
   print,
   artwork,
   imageAspectRatio,
-  imageAspectRatios,
+  photos,
   constraintMessage,
   onChange,
+  notice,
   canUndo,
   onUndo,
   priceForSize,
 }: InlinePositionControlsProps) {
   const { t, formatLocale, moneyLocale } = useLocale();
   const hintId = useId();
-  const area = position.movementArea;
-  const {
-    artworkAspectRatio,
-    constraintsReady,
-    validSizes: geometryValidSizes,
-    center,
-    selectedSizeIsValid: geometrySelectedSizeIsValid,
-  } = useGeometry(position, print, artwork, imageAspectRatios);
-  const validSizes = geometryValidSizes.filter((sizeIndex) => priceForSize?.(sizeIndex) !== null);
-  const selectedSizeIsValid = geometrySelectedSizeIsValid && validSizes.includes(print.size);
+  const artworkAspectRatio = artwork.width / artwork.height;
+  const validSizes = availablePrintSizes(print, photos, artworkAspectRatio).filter(
+    (sizeIndex) => priceForSize(sizeIndex) !== null,
+  );
+  const selectedSizeIsValid = validSizes.includes(print.size);
   const imageReady = isPositiveAspect(imageAspectRatio);
   const money = priceFormatter(config.currency, moneyLocale);
   const canEdit = Boolean(
-    area && imageReady && constraintsReady && !constraintMessage && artwork.width > 0 && artwork.height > 0,
+    imageReady && photos.length > 0 && !constraintMessage && artwork.width > 0 && artwork.height > 0,
   );
+  const canNudge = canEdit && selectedSizeIsValid && allowedCenters(photos, print.size, artworkAspectRatio) !== null;
   const [announcement, setAnnouncement] = useState<PositioningAnnouncement | null>(null);
   const printedSize = selectedSizeIsValid ? printedSizeText(position, print.size, artwork, { t, formatLocale }) : '';
   const [sizeNotice, setSizeNotice] = useState<PositioningAnnouncement | null>(null);
@@ -484,63 +439,34 @@ export function InlinePositionControls({
   }
 
   function chooseSize(sizeIndex: number) {
-    if (!canEdit || !area || !validSizes.includes(sizeIndex)) return;
-    const nextCenter = clampArtworkCenterForImages(center, position, sizeIndex, artworkAspectRatio, imageAspectRatios);
-    if (!nextCenter) return;
-    const wasRepositioned = !samePoint(nextCenter, center);
-    onChange({
-      ...withCenter(print, position, nextCenter),
-      size: sizeIndex,
-    });
+    if (!canEdit || !validSizes.includes(sizeIndex)) return;
+    const next = printAtSize(print, sizeIndex, photos, artworkAspectRatio);
+    const wasRepositioned = next.position !== print.position;
+    onChange(next);
     setSizeNotice(wasRepositioned ? { reason: 'moved-to-fit' } : null);
     setAnnouncement(wasRepositioned ? { reason: 'size-changed-and-moved' } : { reason: 'size-changed', sizeIndex });
   }
 
   function resetPosition() {
-    if (!canEdit || !area || !selectedSizeIsValid) return;
-    const requested = { x: position.x, y: position.y };
-    const nextCenter = clampArtworkCenterForImages(
-      requested,
-      position,
-      print.size,
-      artworkAspectRatio,
-      imageAspectRatios,
-    );
-    if (!nextCenter) return;
-    onChange(withCenter(print, position, nextCenter));
-    const wasConstrained = !samePoint(nextCenter, requested);
+    if (!canEdit || !selectedSizeIsValid) return;
+    const next = printAtSize({ ...print, position: undefined }, print.size, photos, artworkAspectRatio);
+    onChange(next);
     setSizeNotice(null);
-    setAnnouncement(wasConstrained ? { reason: 'nearest-fit' } : { reason: 'position-reset' });
+    setAnnouncement({ reason: next.position ? 'nearest-fit' : 'position-reset' });
   }
 
   function nudge(deltaX: number, deltaY: number, direction: MoveDirection) {
-    if (!canEdit || !area || !selectedSizeIsValid) return;
-    const nextCenter = clampArtworkCenterForImages(
-      { x: center.x + deltaX, y: center.y + deltaY },
-      position,
-      print.size,
-      artworkAspectRatio,
-      imageAspectRatios,
-    );
-    if (!nextCenter) return;
-    if (samePoint(nextCenter, center)) {
-      setSizeNotice(null);
-      setAnnouncement({ reason: 'at-edge' });
-      return;
-    }
-    onChange(withCenter(print, position, nextCenter));
+    const step = canNudge && nudged({ position, print, artwork, photos }, deltaX, deltaY, direction);
+    if (!step) return;
+    if (step.next) onChange(step.next);
     setSizeNotice(null);
-    setAnnouncement({ reason: 'artwork-moved', direction });
+    setAnnouncement(step.announcement);
   }
 
   const priceLabel = (sizeIndex: number) => {
     if (config.artworkOnly) return '';
-    if (priceForSize) {
-      const cents = priceForSize(sizeIndex);
-      if (cents === null) return t('customer:chrome.unavailable');
-      return cents > 0 ? `+${money(cents)}` : t('customer:chrome.included');
-    }
-    const cents = position.sizePrices[sizeIndex] ?? 0;
+    const cents = priceForSize(sizeIndex);
+    if (cents === null) return t('customer:chrome.unavailable');
     return cents > 0 ? `+${money(cents)}` : t('customer:chrome.included');
   };
 
@@ -549,7 +475,7 @@ export function InlinePositionControls({
       className="inline-position-controls"
       id={`adjust-position-${position.id}`}
       tabIndex={-1}
-      aria-describedby={hintId}
+      aria-describedby={notice ? undefined : hintId}
     >
       <fieldset className="inline-position-controls__sizes width-options" disabled={!canEdit || !validSizes.length}>
         <legend>
@@ -609,20 +535,28 @@ export function InlinePositionControls({
         )}
       </fieldset>
 
+      {notice && (
+        <p className="inline-position-controls__message" role="status">
+          {notice}
+        </p>
+      )}
+
       <details className="position-adjustments">
         <summary>
           <span>{t('customer:positioning.adjustPosition')}</span>
           <IconChevronDown size={16} aria-hidden="true" />
         </summary>
-        <p className="inline-position-controls__hint" id={hintId}>
-          {t('customer:positioning.dragInsideAreaInstructions')}
-        </p>
+        {!notice && (
+          <p className="inline-position-controls__hint" id={hintId}>
+            {t('customer:positioning.dragInsideAreaInstructions')}
+          </p>
+        )}
         <div className="inline-position-controls__move-tools">
           <fieldset className="inline-position-controls__nudge-row" aria-label={t('customer:positioning.nudgeArtwork')}>
             <button
               type="button"
               aria-label={t('customer:positioning.moveLeft')}
-              disabled={!canEdit || !selectedSizeIsValid}
+              disabled={!canNudge}
               onClick={() => nudge(-KEY_NUDGE_PERCENT, 0, 'left')}
             >
               <IconArrowLeft size={18} aria-hidden="true" />
@@ -630,7 +564,7 @@ export function InlinePositionControls({
             <button
               type="button"
               aria-label={t('customer:positioning.moveUp')}
-              disabled={!canEdit || !selectedSizeIsValid}
+              disabled={!canNudge}
               onClick={() => nudge(0, -KEY_NUDGE_PERCENT, 'up')}
             >
               <IconArrowRight size={18} style={{ transform: 'rotate(-90deg)' }} />
@@ -638,7 +572,7 @@ export function InlinePositionControls({
             <button
               type="button"
               aria-label={t('customer:positioning.moveDown')}
-              disabled={!canEdit || !selectedSizeIsValid}
+              disabled={!canNudge}
               onClick={() => nudge(0, KEY_NUDGE_PERCENT, 'down')}
             >
               <IconArrowRight size={18} style={{ transform: 'rotate(90deg)' }} />
@@ -646,7 +580,7 @@ export function InlinePositionControls({
             <button
               type="button"
               aria-label={t('customer:positioning.moveRight')}
-              disabled={!canEdit || !selectedSizeIsValid}
+              disabled={!canNudge}
               onClick={() => nudge(KEY_NUDGE_PERCENT, 0, 'right')}
             >
               <IconArrowRight size={18} aria-hidden="true" />

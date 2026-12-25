@@ -13,7 +13,7 @@ import {
   type View,
 } from './model';
 import type { PercentPoint } from './position-geometry';
-import { resolvePrintCenter } from './position-geometry';
+import { samePoint } from './position-geometry';
 import type { CartReceipt } from './runtime';
 
 type DesignerStep = 0 | 1 | 2;
@@ -362,8 +362,7 @@ function ownTerms({ prints, quantities, productionChoices }: Choices, product: P
         position?.printAreasMm?.[size],
         position?.sizeBounds?.[size],
         method?.defaultLabel ?? method?.label,
-        position?.methodSizePrices?.[methodId]?.[size] ??
-          (position?.price ?? 0) + (position?.sizePrices[size] ?? 0) + (method?.surcharge ?? 0),
+        position?.methodSizePrices[methodId]?.[size],
       ];
     }),
     (product.variantMatrix ?? []).flatMap(({ rowId, columnId, variantId, available }) =>
@@ -1089,23 +1088,18 @@ function undoRecovery(state: DesignerState): DesignerState {
 
 function commitPosition(state: DesignerState, nextPrint: Print): DesignerState {
   const current = state.prints.find((entry) => entry.id === nextPrint.id);
-  const position = state.rules.positions.find((entry) => entry.id === nextPrint.id);
   if (
     !current ||
-    !position ||
     current.method !== nextPrint.method ||
     current.artworkId !== nextPrint.artworkId ||
     !isAllowedPrint(state, nextPrint)
   )
     return state;
-  const before = resolvePrintCenter(position, current);
-  const after = resolvePrintCenter(position, nextPrint);
-  if (
-    current.size === nextPrint.size &&
-    Math.abs(before.x - after.x) < 0.000001 &&
-    Math.abs(before.y - after.y) < 0.000001
-  )
-    return state;
+  const samePosition =
+    current.position && nextPrint.position
+      ? samePoint(current.position, nextPrint.position)
+      : current.position === nextPrint.position;
+  if (current.size === nextPrint.size && samePosition) return state;
   const prior: Pick<Print, 'size' | 'position'> = {
     size: current.size,
     position: current.position,
@@ -1332,15 +1326,7 @@ function isAvailableSize(state: DesignerState, color: ColorId, size: string): bo
 
 function isAllowedPrint(state: Pick<DesignerState, 'rules'>, print: Print): boolean {
   const position = state.rules.positions.find((entry) => entry.id === print.id);
-  if (
-    !position ||
-    !Number.isInteger(print.size) ||
-    position.dimensions[print.size] === undefined ||
-    !position.methodIds.includes(print.method)
-  )
-    return false;
-  const prices = position.methodSizePrices?.[print.method];
-  return prices === undefined || (prices[print.size] !== null && prices[print.size] !== undefined);
+  return typeof position?.methodSizePrices[print.method]?.[print.size] === 'number';
 }
 
 function selectPrintSize(state: DesignerState, positionId: PositionId, size: number): DesignerState {

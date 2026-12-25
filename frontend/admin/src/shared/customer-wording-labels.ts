@@ -201,6 +201,7 @@ export const customerWordingLabels = {
   'customer:positioning.chooseSize': 'settings:translations.fields.customer_positioning_chooseSize',
   'customer:positioning.noSizeFits': 'settings:translations.fields.customer_positioning_noSizeFits',
   'customer:positioning.chooseSizeThatFits': 'settings:translations.fields.customer_positioning_chooseSizeThatFits',
+  'customer:positioning.noCommonArea': 'settings:translations.fields.customer_positioning_noCommonArea',
   'customer:positioning.nudgeArtwork': 'settings:translations.fields.customer_positioning_nudgeArtwork',
   'customer:positioning.moveLeft': 'settings:translations.fields.customer_positioning_moveLeft',
   'customer:positioning.moveUp': 'settings:translations.fields.customer_positioning_moveUp',
@@ -258,6 +259,8 @@ export const customerWordingLabels = {
     'settings:translations.fields.customer_validation_chooseArtworkForPosition',
   'customer:validation.adjustArtworkForPosition':
     'settings:translations.fields.customer_validation_adjustArtworkForPosition',
+  'customer:validation.artworkOutsideAreaOfSelection':
+    'settings:translations.fields.customer_validation_artworkOutsideAreaOfSelection',
   'customer:validation.quantityForSelection': 'settings:translations.fields.customer_validation_quantityForSelection',
   'customer:validation.enterQuantity': 'settings:translations.fields.customer_validation_enterQuantity',
   'customer:validation.removeUnavailableSelections':

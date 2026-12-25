@@ -99,7 +99,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('separate signer grants and is
           marketId: '1',
           validThroughDay: today + 2,
         },
-        [{ index: 0, variantId: '42', unitMinor: '1745' }],
+        [{ index: 0, variantId: '42', unitMinor: '1745', baseMinor: '1745' }],
         today,
         signerForScope,
       );
@@ -145,7 +145,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('separate signer grants and is
       ]);
       // A retired key no longer signs; the active one does.
       await expect(
-        client.authorizationSigner(scope).signWholeQuote({
+        client.authorizationSigner(scope).signLineSet({
           message: Buffer.alloc(0),
           keyId: 1,
           issuanceDay: today,

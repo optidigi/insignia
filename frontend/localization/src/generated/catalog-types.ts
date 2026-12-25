@@ -2513,6 +2513,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_positioning_moveLeft': object;
   'settings:translations.fields.customer_positioning_moveRight': object;
   'settings:translations.fields.customer_positioning_moveUp': object;
+  'settings:translations.fields.customer_positioning_noCommonArea': object;
   'settings:translations.fields.customer_positioning_noSizeFits': object;
   'settings:translations.fields.customer_positioning_nudgeArtwork': object;
   'settings:translations.fields.customer_positioning_positionReset': object;
@@ -2654,6 +2655,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_theme_switchToLight': object;
   'settings:translations.fields.customer_validation_addArtwork': object;
   'settings:translations.fields.customer_validation_adjustArtworkForPosition': object;
+  'settings:translations.fields.customer_validation_artworkOutsideAreaOfSelection': object;
   'settings:translations.fields.customer_validation_check': object;
   'settings:translations.fields.customer_validation_checkDesign': object;
   'settings:translations.fields.customer_validation_checkIssueCount': object;
@@ -2922,6 +2924,7 @@ export interface CustomerMessageTable {
   'customer:positioning.moveLeft': object;
   'customer:positioning.moveRight': object;
   'customer:positioning.moveUp': object;
+  'customer:positioning.noCommonArea': { rowName: string };
   'customer:positioning.noSizeFits': object;
   'customer:positioning.nudgeArtwork': object;
   'customer:positioning.positionReset': object;
@@ -3063,6 +3066,7 @@ export interface CustomerMessageTable {
   'customer:theme.switchToLight': object;
   'customer:validation.addArtwork': object;
   'customer:validation.adjustArtworkForPosition': { positionName: string };
+  'customer:validation.artworkOutsideAreaOfSelection': { positionName: string; rowName: string };
   'customer:validation.check': object;
   'customer:validation.checkDesign': object;
   'customer:validation.checkIssueCount': { count: number };

@@ -1,7 +1,6 @@
 {
   "schemaVersion": "m4-002-synthetic-quote-example-v1",
   "context": "synthetic provider, synthetic plan, deterministic synthetic test key; no live quote or Shopify write",
-  "publicKeyHex": "c4e4f23af31c948279bbe92bd2c1a10b85b2bf5acee072d096fd63ef31541082",
   "quote": {
     "schemaVersion": "m4-accepted-quote-v1",
     "quoteId": "22222222-2222-4222-8222-222222222222",
@@ -191,65 +190,5 @@
         }
       ]
     }
-  },
-  "authorization": {
-    "setId": "33333333-3333-4333-8333-333333333333",
-    "keyId": "7",
-    "publicKeyFingerprint": "synthetic",
-    "firstValidDay": 20758,
-    "lastValidDay": 20760,
-    "validThroughDay": 20760,
-    "envelopeCarrier": "SVNHMgIAAAcRERERERFBEYERERERERERAAAABCIiIiIiIkIigiIiIiIiIiIzMzMzMzNDM4MzMzMzMzMzAAJVU0QCVVMAAAAAAAAAKgAAURgAAAACAAAAAAAAAAFM11fnUXkdD4AvHAvl4BmI5V_mYKesnC3IEj9tpk69aKNnJYIMR7im_ePnrdg3W3ZwSqoVrf4zGbeoEoXRHlED",
-    "members": [
-      {
-        "lineIndex": 0,
-        "carrier": "AAAAAAAAAAACvAAAAAEAAAAAAAAAAQ"
-      },
-      {
-        "lineIndex": 1,
-        "carrier": "AAEAAAAAAAACvAAAAAEAAAAAAAAAAA"
-      }
-    ]
-  },
-  "functionVector": {
-    "name": "accepted_negative_adjustment",
-    "header": {
-      "keyId": 7,
-      "generationHex": "11111111111141118111111111111111",
-      "epoch": 4,
-      "quoteHex": "22222222222242228222222222222222",
-      "setHex": "33333333333343338333333333333333",
-      "count": 2,
-      "currency": "USD",
-      "exponent": 2,
-      "country": "US",
-      "marketId": "42",
-      "validThroughDay": 20760,
-      "totalQuantity": 2,
-      "totalMinor": "1"
-    },
-    "members": [
-      {
-        "index": 0,
-        "variantId": "700",
-        "quantity": 1,
-        "unitMinor": "1"
-      },
-      {
-        "index": 1,
-        "variantId": "700",
-        "quantity": 1,
-        "unitMinor": "0"
-      }
-    ],
-    "envelope": "SVNHMgIAAAcRERERERFBEYERERERERERAAAABCIiIiIiIkIigiIiIiIiIiIzMzMzMzNDM4MzMzMzMzMzAAJVU0QCVVMAAAAAAAAAKgAAURgAAAACAAAAAAAAAAFM11fnUXkdD4AvHAvl4BmI5V_mYKesnC3IEj9tpk69aKNnJYIMR7im_ePnrdg3W3ZwSqoVrf4zGbeoEoXRHlED",
-    "memberCarriers": [
-      "AAAAAAAAAAACvAAAAAEAAAAAAAAAAQ",
-      "AAEAAAAAAAACvAAAAAEAAAAAAAAAAA"
-    ],
-    "ordinaryLines": 0,
-    "acceptedDate": "2026-11-01",
-    "firstValidDay": 20758,
-    "lastValidDay": 20760
   }
 }

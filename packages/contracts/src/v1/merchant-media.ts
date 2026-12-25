@@ -14,3 +14,5 @@ export type MerchantMediaDescriptor = z.infer<typeof MerchantMediaDescriptorSche
 export const MERCHANT_PHOTO_TOKEN_MARGIN_MS = 5_000;
 /** The 401 code when it does not. Nothing was stored; it says nothing about the merchant's access. */
 export const MERCHANT_PHOTO_LATE = 'PHOTO_LATE';
+/** The browser shrinks a photo before it sends it. */
+export const MERCHANT_PHOTO_MAX_BYTES = 5 * 1024 * 1024;

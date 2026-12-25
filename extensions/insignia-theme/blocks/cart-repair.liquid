@@ -1,16 +1,13 @@
 {%- liquid
   assign storefront_root = routes.root_url | append: '/' | replace: '//', '/'
-  # cart-clean: this page's cart has no designed line (an Insignia line property, as isCustomized in element.tsx)
-  # and no leftover v2 quote attribute, so cart repair has nothing to read and skips its first /cart.js request.
+  # cart-clean: this page's cart has no designed line (an Insignia line property, as isCustomized in element.tsx),
+  # so cart repair has nothing to read and skips its first /cart.js request.
   # Cart changes after this render still reload the cart (element.tsx). Without a cart object the element reads as before.
   assign cart_clean = false
   if cart
     assign cart_clean = true
-    if cart.attributes['_insignia_quote_v2'] != blank
-      assign cart_clean = false
-    endif
     for item in cart.items
-      if item.properties['_insignia_line_v3'] != nil or item.properties['_insignia_quote_v2'] != nil or item.properties['_insignia_member_v2'] != nil
+      if item.properties['_insignia_line_v3'] != nil
         assign cart_clean = false
         break
       endif

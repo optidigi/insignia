@@ -79,7 +79,6 @@ const currentDocuments = new Set([
   'AGENTS.md',
   '.agents/skills/PROJECT-ADAPTATIONS.md',
   'docs/architecture/implementation-plan.md',
-  'docs/architecture/WHOLE-QUOTE-V2-ADOPTED.md',
   'docs/delivery/operating-model.md',
   'docs/delivery/state.md',
 ]);

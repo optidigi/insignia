@@ -119,7 +119,7 @@ fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Outpu
         .cart()
         .lines()
         .iter()
-        .any(|line| line.line().is_some() || line.legacy().is_some())
+        .any(|line| line.line().is_some())
     {
         return Ok(empty());
     }
@@ -143,11 +143,6 @@ fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Outpu
     let Ok(today) = parse_shop_local_day(input.shop().local_time().date()) else {
         return Ok(empty());
     };
-    // Only a set without base prices (flags = 0) is bound to its Market. `localization.market` is deprecated: stop
-    // querying it when no such set can be in a cart any more.
-    let Ok(market) = parse_gid_suffix(input.localization().market().id(), "Market") else {
-        return Ok(empty());
-    };
     let Ok(company_location) = input
         .cart()
         .buyer_identity()
@@ -169,10 +164,6 @@ fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Outpu
     let mut sources = Vec::with_capacity(signed_capacity);
     let mut currency: Option<([u8; 3], u8)> = None;
     for line in input.cart().lines() {
-        // A leftover v2 line is no longer a valid authorization; never price around it.
-        if line.legacy().is_some() {
-            return Ok(empty());
-        }
         let schema::run::cart_transform_run_input::cart::lines::Merchandise::ProductVariant(
             variant,
         ) = line.merchandise()
@@ -244,12 +235,10 @@ fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Outpu
         epoch: config.epoch,
         currency,
         country,
-        market,
         company_location,
         current_day: today,
         max_buckets: config.max_buckets,
         max_physical_quantity: config.max_physical_quantity,
-        allow_no_market: config.allow_no_market,
         keys: &config.keys,
     };
     let Ok(verified) = verify_lines_v3(&lines, &expected, Stage::Transform) else {
@@ -441,9 +430,6 @@ mod tests {
         empty_carrier["cart"]["lines"][1]["line"]["value"] = Value::Null;
         let mut changed = fixture();
         changed["cart"]["lines"][1]["line"]["value"] = "bad".into();
-        let mut old_format = fixture();
-        old_format["cart"]["lines"][1]["legacy"] =
-            json!({"value": "AAEAIAAAAAAAAQAAAAEAAAAAAAAL2g"});
         let mut second_set = fixture();
         second_set["cart"]["lines"][1]["line"]["value"] =
             carrier(&named("33-signed-0-ordinary"), 32).into();
@@ -455,7 +441,6 @@ mod tests {
         for (name, input) in [
             ("empty carrier", empty_carrier),
             ("changed", changed),
-            ("old format", old_format),
             ("second set", second_set),
             ("expired", expired),
             ("company", company),
@@ -470,12 +455,6 @@ mod tests {
                 assert_eq!(count(cart), 0, "{name} at {at}");
             }
         }
-        // The old format also counts on the plain product itself.
-        let mut cart = fixture();
-        let mut line = required_line(&cart, 7);
-        line["legacy"] = json!({"value": "AAEAIAAAAAAAAQAAAAEAAAAAAAAL2g"});
-        cart["cart"]["lines"].as_array_mut().unwrap().push(line);
-        assert_eq!(count(cart), 0);
     }
 
     #[test]
@@ -498,33 +477,6 @@ mod tests {
                 assert_eq!(count(input), expected, "{buyer}");
             }
         }
-    }
-
-    #[test]
-    fn stale_v2_cart_attribute_is_not_read() {
-        let mut input = fixture();
-        input["cart"]["quote"] = json!({"value": "SVNHMgIAAAc"});
-        assert_eq!(count(input.clone()), 2);
-        for line in input["cart"]["lines"].as_array_mut().unwrap() {
-            line["line"] = Value::Null;
-            line["merchandise"]["product"]["policy"]["value"] =
-                "11111111111111111111111111111111:1:optional".into();
-        }
-        assert_eq!(count(input), 0);
-    }
-
-    #[test]
-    fn leftover_v2_line_is_an_invalid_carrier() {
-        let mut input = fixture();
-        input["cart"]["lines"][1]["legacy"] = json!({"value": "AAEAIAAAAAAAAQAAAAEAAAAAAAAL2g"});
-        assert_eq!(count(input.clone()), 0);
-        // Even beside an unmanaged product with no v3 line at all.
-        input["cart"]["lines"][0]["line"] = Value::Null;
-        input["cart"]["lines"][0]["merchandise"]["product"]["registration"] = Value::Null;
-        input["cart"]["lines"][0]["merchandise"]["product"]["policy"] = Value::Null;
-        input["cart"]["lines"].as_array_mut().unwrap().truncate(1);
-        input["cart"]["lines"][0]["legacy"] = json!({"value": "AAEAIAAAAAAAAQAAAAEAAAAAAAAL2g"});
-        assert_eq!(count(input), 0);
     }
 
     #[test]
@@ -884,8 +836,8 @@ mod tests {
         }
         assert_eq!(count(currency), 0);
         // Two sets never mix, whichever comes first.
-        let plain = fixture();
-        for (cart, other) in [(&input, &plain), (&plain, &input)] {
+        let second = named("10k-physical");
+        for (cart, other) in [(&input, &second), (&second, &input)] {
             let mut mixed = cart.clone();
             mixed["cart"]["lines"][1]["line"]["value"] = carrier(other, 1).into();
             assert_eq!(count(mixed), 0);
@@ -893,7 +845,7 @@ mod tests {
     }
 
     #[test]
-    fn a_set_without_base_prices_stays_in_its_country_at_any_garment_price() {
+    fn the_garment_price_counts_only_in_another_country() {
         for amount in ["10.00", "30.33"] {
             let mut input = fixture();
             for line in input["cart"]["lines"].as_array_mut().unwrap() {
@@ -912,16 +864,6 @@ mod tests {
                 let mut x = fixture();
                 x["cart"]["lines"][1]["merchandise"]["id"] =
                     "gid://shopify/ProductVariant/9007199254740994".into();
-                x
-            },
-            {
-                let mut x = fixture();
-                x["localization"]["country"]["isoCode"] = "US".into();
-                x
-            },
-            {
-                let mut x = fixture();
-                x["localization"]["market"]["id"] = "gid://shopify/Market/43".into();
                 x
             },
             {

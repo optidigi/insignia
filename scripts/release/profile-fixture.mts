@@ -8,11 +8,13 @@ export const PRODUCTION = required(RUNTIME_RELEASE_PROFILES.find(({ app }) => ap
 export const STAGING = required(RUNTIME_RELEASE_PROFILES.find(({ app }) => app === SHOPIFY_APPS.staging));
 /** The Function build the running production release names. */
 export const PRODUCTION_FUNCTIONS = releaseProfile(PRODUCTION.name).functions;
-// The running Validation predates the product title and the short names that make room for it; drop the replacements once
-// production runs a build with them. They change nothing in Transform's query.
+// The running build still asks for the Market and for the marker of the first signing format, and its Validation predates
+// the product title and the short names that make room for it. Drop the replacements once production runs a newer build.
 const query = (path: string) =>
   readFileSync(new URL(`../../extensions/${path}.graphql`, import.meta.url), 'utf8')
     .replace(/^#.*\n/, '')
+    .replace(/^( *)line: attribute.*\n/m, '$&$1legacy: attribute(key: "_insignia_member_v2") { value }\n')
+    .replace(/^ {2}localization \{.*(?= \}$)/m, '$& market { id }')
     .replace(
       '      cost { sum: subtotalAmount { amount code: currencyCode } }\n',
       '      cost {\n        amountPerQuantity { currencyCode }\n        subtotalAmount { amount currencyCode }\n      }\n',

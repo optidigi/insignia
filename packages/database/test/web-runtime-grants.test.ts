@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, randomUUID, sign } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { ArtworkError, createArtworkUsabilityPort, createMerchantPreviewCapture } from '@insignia/application';
-import { encodeHeader, LINE_ATTRIBUTE, verifyLineSetV3, wholeQuoteSignBytes } from '@insignia/cart-authorization';
+import { LINE_ATTRIBUTE, verifyLineSetV3 } from '@insignia/cart-authorization';
 import type { BuyerDesired } from '@insignia/contracts';
 import { verifyShopifyWebhook } from '@insignia/shopify';
 import { Pool } from 'pg';
@@ -13,6 +13,7 @@ import { createDurableCore as createWebDurableCore } from '../dist/durable-core.
 import { createDatabase } from '../src/client/database.js';
 import { createDurableCore } from '../src/index.js';
 import { purchaseFixture } from './support/purchase-fixture.js';
+import { signQuote } from './support/purchase-setup.js';
 
 function qualificationAddress() {
   const address = new URL(process.env.WEB_RUNTIME_GRANTS_TEST_URL ?? '');
@@ -120,7 +121,7 @@ async function ownedUsdQuote(owner: Pool, web: Pool) {
       catalog: async () => ({ variants: [{ id: '1', label: 'Fixture garment', available: true }], imageUrls: {} }),
       ports(authority) {
         const ports = createQuoteAuthorityPorts({
-          maxLineFlags: 0,
+          maxLineFlags: 1,
           core,
           clock,
           appId: 'gid://shopify/App/7',
@@ -134,7 +135,7 @@ async function ownedUsdQuote(owner: Pool, web: Pool) {
           signing: {
             keyId: 7,
             signer: {
-              async signWholeQuote(input) {
+              async signLineSet(input) {
                 return {
                   keyId: 7,
                   publicKeyFingerprint: fixture.publicKeyFingerprint,
@@ -306,7 +307,7 @@ async function stagingRenewalGrant(owner: Pool, web: Pool, webAddress: URL, name
     currency: 'USD',
     validThroughDay: renewed.validThroughDay,
   });
-  expect(signed.records).toEqual([{ index: 0, variantId: '1', unitMinor: '1100' }]);
+  expect(signed.records).toEqual([{ index: 0, variantId: '1', unitMinor: '1100', baseMinor: '1000' }]);
 
   const fresh = new Pool({ connectionString: webAddress.href, max: 1, connectionTimeoutMillis: 5000 });
   try {
@@ -457,8 +458,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         `CREATE ROLE ${login} LOGIN PASSWORD '${webPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; CREATE ROLE ${queue} NOLOGIN; CREATE ROLE ${extra} NOLOGIN; CREATE ROLE ${enqueue} NOLOGIN; GRANT ${enqueue} TO ${login}`,
       );
       const names = await migrationNames();
-      expect(names).toHaveLength(102);
-      expect(names.slice(-43)).toEqual([
+      expect(names).toHaveLength(104);
+      expect(names.slice(-45)).toEqual([
         '20261112000400_buyer_visitor_issued_optional.sql',
         '20261112000500_buyer_visitor_drop_issued.sql',
         '20261112000600_buyer_session_quota_indexes.sql',
@@ -502,6 +503,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261224000200_waiting_method_prices.sql',
         '20261224000300_edited_order_quantities.sql',
         '20261224000400_customer_artwork_taken.sql',
+        '20261225000100_cart_design_retention.sql',
+        '20261225000200_larger_artwork.sql',
       ]);
       await applyMigrations(owner, names.slice(0, 20));
       await owner.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
@@ -602,31 +605,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       // Initial authorization inserts execute the renewal-aware trigger even when
       // no renewal exists. Exercise it as the real restricted LOGIN, not the owner.
       const initialSetId = randomUUID();
-      const initialHeader = {
-        keyId: fixture.authorization.keyId,
-        generationHex: fixture.authorizationGeneration.replaceAll('-', ''),
-        epoch: fixture.authorizationEpoch,
-        quoteHex: fixture.quote.quoteId.replaceAll('-', ''),
-        setHex: initialSetId.replaceAll('-', ''),
-        count: fixture.quote.economics.lines.length,
-        currency: fixture.quote.presentmentCurrency,
-        exponent: fixture.quote.presentmentExponent,
-        country: fixture.quote.country,
-        marketId: fixture.quote.marketId,
-        validThroughDay: fixture.quote.validThroughDay,
-        totalQuantity: fixture.quote.economics.customizedQuantity,
-        totalMinor: fixture.quote.economics.totalMinor,
-      };
-      const initialMembers = fixture.quote.economics.lines.map((line) => ({
-        index: line.lineIndex,
-        variantId: line.variantId,
-        quantity: line.quantity,
-        unitMinor: line.unitPriceMinor,
-      }));
-      const initialEnvelope = Buffer.concat([
-        encodeHeader(initialHeader),
-        sign(null, wholeQuoteSignBytes(initialHeader, initialMembers), fixture.keys.privateKey),
-      ]).toString('base64url');
+      const initial = signQuote(fixture, fixture.quote, initialSetId);
       expect(
         (
           await web.query(
@@ -634,13 +613,13 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
               authorization_generation,authorization_epoch,key_id,public_key_fingerprint,first_valid_day,
               last_valid_day,valid_through_day,envelope_carrier,member_carriers)
             SELECT $1,quote_id,shop_id,installation_generation,authorization_generation,authorization_epoch,
-              key_id,public_key_fingerprint,first_valid_day,last_valid_day,valid_through_day,$2,member_carriers
-            FROM quote_authorization_sets WHERE set_id=$3 RETURNING set_id,envelope_carrier,member_carriers`,
-            [initialSetId, initialEnvelope, fixture.authorization.setId],
+              key_id,public_key_fingerprint,first_valid_day,last_valid_day,valid_through_day,$2,$3::jsonb
+            FROM quote_authorization_sets WHERE set_id=$4 RETURNING set_id,envelope_carrier,member_carriers`,
+            [initialSetId, initial.envelopeCarrier, JSON.stringify(initial.members), fixture.authorization.setId],
           )
         ).rows,
       ).toEqual([
-        { set_id: initialSetId, envelope_carrier: initialEnvelope, member_carriers: fixture.authorization.members },
+        { set_id: initialSetId, envelope_carrier: initial.envelopeCarrier, member_carriers: initial.members },
       ]);
       expect(
         (await web.query('SELECT * FROM quote_authorization_renewals WHERE set_id=$1', [initialSetId])).rows,

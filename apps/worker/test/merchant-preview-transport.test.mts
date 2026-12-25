@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createObservability } from '@insignia/observability';
+import { INSPECTION_INPUT_LIMIT } from '../dist/artwork/inspection-wire.js';
 import { createWorkerHealthServer } from '../dist/health.js';
 
 function parseRecord(text: string): Record<string, unknown> {
@@ -97,7 +98,7 @@ test('public client binds response to captured bytes, enforces private ownership
     await assert.rejects(inspectArtworkPrivately(f.socketPath, bytes), { code: 'UNAVAILABLE' });
     await chmod(f.socketPath, 0o600);
     await assert.rejects(inspectArtworkPrivately('https://example.com/inspection', bytes), { code: 'UNAVAILABLE' });
-    await assert.rejects(inspectArtworkPrivately(f.socketPath, Buffer.alloc(5 * 1024 * 1024 + 1)), {
+    await assert.rejects(inspectArtworkPrivately(f.socketPath, Buffer.alloc(INSPECTION_INPUT_LIMIT + 1)), {
       code: 'REJECTED',
     });
     const origin = await f.server.listen(0);
@@ -141,7 +142,7 @@ test('unready, unsupported and oversized requests never reach the decoder; priva
   try {
     assert.equal(await raw(f.socketPath, { headers: { 'content-type': 'application/json' } }), 415);
     assert.equal(await raw(f.socketPath, { headers: { 'content-encoding': 'gzip' } }), 415);
-    assert.equal(await raw(f.socketPath, { headers: { 'content-length': 5 * 1024 * 1024 + 1 } }), 413);
+    assert.equal(await raw(f.socketPath, { headers: { 'content-length': INSPECTION_INPUT_LIMIT + 1 } }), 413);
     assert.equal(await raw(f.socketPath, { body: Buffer.alloc(0) }), 400);
     assert.equal(await raw(f.socketPath, { path: '/metrics', method: 'GET' }), 404);
     assert.equal(calls, 0);

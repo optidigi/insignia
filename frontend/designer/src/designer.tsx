@@ -47,11 +47,11 @@ import type { Artwork, ColorId, Design, Position, PositionId, Print, ProductPage
 import { createProductModel, isValidQuantity } from './model';
 import { resolveOptionPresentation } from './option-presentation';
 import {
-  isArtworkCenterAllowed,
+  allowedCenters,
+  isPrintAllowed,
   printSizeLabel,
   printWidthPercent,
   printWidthPercentForArtwork,
-  resolvePrintCenter,
 } from './position-geometry';
 import { PositionPicker } from './position-picker';
 import { blurryPlacements, printQualityAnnouncement, printQualityMessage } from './print-quality';
@@ -679,14 +679,6 @@ function DesignerSession({
     }
   }
 
-  function positionConstraintMessage(
-    reason: 'preview-unavailable' | 'loading-previews' | undefined,
-  ): string | undefined {
-    if (reason === 'preview-unavailable') return t('customer:artwork.selectedPreviewFailed');
-    if (reason === 'loading-previews') return t('customer:artwork.loadingPreviews');
-    return undefined;
-  }
-
   function colorName(entry: ProductConfig['colors'][number] | undefined): string {
     if (!entry) return t('customer:options.genericLabel');
     // The single generic row of a one-option product is named by that option (e.g. "Color"), as in Quantities/Review.
@@ -760,47 +752,49 @@ function DesignerSession({
     [model, positions, color, colorRows],
   );
   const { photoSizes, setPhotoSize } = usePhotoSizes(movementImageSources, onPreviewFailure);
-  function positionImageConstraints(position: Position) {
-    const colorIds = positioningColorIds();
-    const aspects = colorIds.map((id) => imageAspectFor(position, id));
+  /** The photos of the chosen colours, the shown one first in step 0. Empty until the shape of each is known. */
+  function chosenPhotos(position: Position) {
+    const photos = positioningColorIds().flatMap((colorId) => {
+      const imageAspectRatio = imageAspectFor(position, colorId);
+      return imageAspectRatio === null
+        ? []
+        : [{ colorId, position: model.positionFor(position.id, colorId), imageAspectRatio }];
+    });
+    return photos.length === positioningColorIds().length ? photos : [];
+  }
+  function photosMessage(position: Position): string | undefined {
     const unavailable =
       config.preview === 'photo' &&
-      colorIds.some((id) => {
+      positioningColorIds().some((id) => {
         const src = imageFor(id, position.view);
         return !src || photoSizes[src] === null;
       });
-    const complete = aspects.every((aspect): aspect is number => aspect !== null);
-    return {
-      aspects: complete ? aspects : [],
-      messageReason: unavailable ? 'preview-unavailable' : !complete ? 'loading-previews' : undefined,
-    } satisfies {
-      aspects: number[];
-      messageReason: 'preview-unavailable' | 'loading-previews' | undefined;
-    };
+    if (unavailable) return t('customer:artwork.selectedPreviewFailed');
+    return chosenPhotos(position).length ? undefined : t('customer:artwork.loadingPreviews');
   }
   function positionIsValid(print: Print): boolean {
     const position = positionFor(print.id);
-    const movementArea = position.movementArea;
     const art = artworks.find((entry) => entry.id === print.artworkId);
     if (!art) return true;
     if (failedArtworks.has(art.id)) return false;
-    if (!movementArea) return true;
-    return positioningColorIds().every((colorId) => {
-      const rowPosition = model.positionFor(print.id, colorId);
-      const movementArea = rowPosition.movementArea;
-      if (!movementArea) return !print.position;
-      const aspect = imageAspectFor(rowPosition, colorId);
-      return (
-        aspect !== null &&
-        isArtworkCenterAllowed(
-          resolvePrintCenter(rowPosition, print),
-          movementArea,
-          printWidthPercentForArtwork(rowPosition, print.size, art.width / art.height, aspect),
-          art.width / art.height,
-          aspect,
-        )
-      );
-    });
+    return !position.movementArea || isPrintAllowed(print, chosenPhotos(position), art.width / art.height);
+  }
+  /** Which chosen colour the artwork is outside of, or keeps it from moving. One colour alone needs no naming. */
+  function positionNotice(print: Print): string | undefined {
+    const position = positionFor(print.id);
+    const art = artworks.find((entry) => entry.id === print.artworkId);
+    const photos = chosenPhotos(position);
+    if (!position.movementArea || !art || photos.length < 2) return undefined;
+    const aspect = art.width / art.height;
+    const nameOf = (photo: (typeof photos)[number]) => colorName(colors.find((entry) => entry.id === photo.colorId));
+    const outside = photos.find((photo) => !isPrintAllowed(print, [photo], aspect));
+    if (outside)
+      return t('customer:validation.artworkOutsideAreaOfSelection', {
+        positionName: position.name,
+        rowName: nameOf(outside),
+      });
+    const other = photos.find((_, index) => !allowedCenters(photos.slice(0, index + 1), print.size, aspect));
+    return other && t('customer:positioning.noCommonArea', { rowName: nameOf(other) });
   }
   const productionReady = isProductionChoicesValid(workflow);
   const ready =
@@ -823,7 +817,8 @@ function DesignerSession({
         ? t('customer:validation.chooseArtworkForPosition', {
             positionName: positionFor(p.id).name,
           })
-        : (positionConstraintMessage(positionImageConstraints(positionFor(p.id)).messageReason) ??
+        : (photosMessage(positionFor(p.id)) ??
+          positionNotice(p) ??
           t('customer:validation.adjustArtworkForPosition', {
             positionName: positionFor(p.id).name,
           })),
@@ -1045,58 +1040,27 @@ function DesignerSession({
   }
   function sizePriceLabel(position: Position, print: Print, sizeIndex: number): string {
     if (artworkOnly) return '';
-    if (position.methodSizePrices) {
-      if (!isCombinationAvailable(position.id, sizeIndex, print.method)) return t('customer:chrome.unavailable');
-      const exact = printPrice({ ...print, size: sizeIndex });
-      return exact === 0 ? t('customer:chrome.included') : `+${money(exact)}`;
-    }
-    const price = position.sizePrices[sizeIndex] ?? 0;
-    return price > 0 ? `+${money(price)}` : '';
+    if (!isCombinationAvailable(position.id, sizeIndex, print.method)) return t('customer:chrome.unavailable');
+    const exact = printPrice({ ...print, size: sizeIndex });
+    return exact === 0 ? t('customer:chrome.included') : `+${money(exact)}`;
   }
   function methodPriceLabel(position: Position, methodId: string): string {
     if (artworkOnly) return '';
-    if (position.methodSizePrices) {
-      const prices = position.dimensions.flatMap((_, sizeIndex) =>
-        isCombinationAvailable(position.id, sizeIndex, methodId)
-          ? [
-              printPrice({
-                ...initialPrint(position.id),
-                size: sizeIndex,
-                method: methodId,
-              }),
-            ]
-          : [],
-      );
-      if (!prices.length) return t('customer:chrome.unavailable');
-      return Math.max(...prices) === 0
-        ? t('customer:chrome.included')
-        : t('customer:chrome.fromPrice', { price: money(Math.min(...prices)) });
-    }
-    const surcharge = methodFor(methodId).surcharge;
-    return surcharge > 0 ? `+${money(surcharge)}` : '';
-  }
-  function artworkFitsSize(position: Position, print: Print, sizeIndex: number, art: Artwork | undefined): boolean {
-    if (!art) return true;
-    if (failedArtworks.has(art.id)) return false;
-    return positioningColorIds().every((colorId) => {
-      const rowPosition = model.positionFor(print.id, colorId);
-      const movementArea = rowPosition.movementArea;
-      if (!movementArea) return !print.position;
-      const aspect = imageAspectFor(rowPosition, colorId);
-      if (aspect === null) return false;
-      const width = printWidthPercentForArtwork(position, sizeIndex, art.width / art.height, aspect);
-      return (
-        width > 0 &&
-        (!position.movementArea ||
-          isArtworkCenterAllowed(
-            resolvePrintCenter(position, print),
-            position.movementArea,
-            width,
-            art.width / art.height,
-            aspect,
-          ))
-      );
-    });
+    const prices = position.dimensions.flatMap((_, sizeIndex) =>
+      isCombinationAvailable(position.id, sizeIndex, methodId)
+        ? [
+            printPrice({
+              ...initialPrint(position.id),
+              size: sizeIndex,
+              method: methodId,
+            }),
+          ]
+        : [],
+    );
+    if (!prices.length) return t('customer:chrome.unavailable');
+    return Math.max(...prices) === 0
+      ? t('customer:chrome.included')
+      : t('customer:chrome.fromPrice', { price: money(Math.min(...prices)) });
   }
   function commitPosition(next: Print) {
     dispatch({
@@ -1110,12 +1074,10 @@ function DesignerSession({
     dispatch({ type: 'position-undone', positionId: id });
   }
   function inlineConstraints(position: Position, art: Artwork) {
-    const constraints = positionImageConstraints(position);
+    const failed = failedArtworks.has(art.id);
     return {
-      aspects: failedArtworks.has(art.id) ? [] : constraints.aspects,
-      message: failedArtworks.has(art.id)
-        ? t('customer:artwork.unavailable')
-        : positionConstraintMessage(constraints.messageReason),
+      photos: failed ? [] : chosenPhotos(position),
+      constraintMessage: failed ? t('customer:artwork.unavailable') : photosMessage(position),
     };
   }
   function addPosition(id: PositionId) {
@@ -1646,7 +1608,6 @@ function DesignerSession({
                   const contentWidth = Math.min(1, imageAspect);
                   const contentHeight = Math.min(1, 1 / imageAspect);
                   if (pos.movementArea && art) {
-                    const constraints = inlineConstraints(pos, art);
                     return (
                       <InlineArtwork
                         key={`${p.id}:${art.id}`}
@@ -1654,8 +1615,7 @@ function DesignerSession({
                         print={p}
                         artwork={art}
                         imageAspectRatio={imageAspect}
-                        imageAspectRatios={constraints.aspects}
-                        constraintMessage={constraints.message}
+                        {...inlineConstraints(pos, art)}
                         selected={step === 0 && expanded === p.id}
                         onSelect={() => {
                           if (receivedArtwork) return changeReceived(p.id);
@@ -1937,7 +1897,8 @@ function DesignerSession({
                                   ? t('customer:validation.chooseArtworkForPosition', {
                                       positionName: pos.name,
                                     })
-                                  : (positionConstraintMessage(positionImageConstraints(pos).messageReason) ??
+                                  : (photosMessage(pos) ??
+                                    positionNotice(p) ??
                                     t('customer:artwork.adjustArtworkInstructions'))}
                               </p>
                             )}
@@ -1948,15 +1909,16 @@ function DesignerSession({
                                 print={p}
                                 artwork={art}
                                 imageAspectRatio={imageAspectFor(pos) ?? 1}
-                                imageAspectRatios={inlineConstraints(pos, art).aspects}
-                                constraintMessage={inlineConstraints(pos, art).message}
-                                priceForSize={
-                                  pos.methodSizePrices
-                                    ? (sizeIndex) =>
-                                        isCombinationAvailable(pos.id, sizeIndex, p.method)
-                                          ? printPrice({ ...p, size: sizeIndex })
-                                          : null
-                                    : undefined
+                                {...inlineConstraints(pos, art)}
+                                notice={
+                                  validationIssues.some((issue) => issue.position === p.id)
+                                    ? undefined
+                                    : positionNotice(p)
+                                }
+                                priceForSize={(sizeIndex) =>
+                                  isCombinationAvailable(pos.id, sizeIndex, p.method)
+                                    ? printPrice({ ...p, size: sizeIndex })
+                                    : null
                                 }
                                 onChange={commitPosition}
                                 canUndo={positionUndo[p.id] !== undefined}
@@ -1999,11 +1961,8 @@ function DesignerSession({
                                       key={pos.sizeBounds ? i : cm}
                                       value={i}
                                       disabled={
-                                        !(pos.methodSizePrices
-                                          ? isCombinationAvailable(pos.id, i, p.method)
-                                          : pos.methodIds.some((method) =>
-                                              isCombinationAvailable(pos.id, i, method),
-                                            )) || !artworkFitsSize(pos, p, i, art)
+                                        !isCombinationAvailable(pos.id, i, p.method) ||
+                                        (!!art && failedArtworks.has(art.id))
                                       }
                                     >
                                       {printSizeDisplayLabel(pos, i)}
@@ -2034,11 +1993,8 @@ function DesignerSession({
                                       key={pos.sizeBounds ? i : cm}
                                       aria-pressed={p.size === i}
                                       disabled={
-                                        !(pos.methodSizePrices
-                                          ? isCombinationAvailable(pos.id, i, p.method)
-                                          : pos.methodIds.some((method) =>
-                                              isCombinationAvailable(pos.id, i, method),
-                                            )) || !artworkFitsSize(pos, p, i, art)
+                                        !isCombinationAvailable(pos.id, i, p.method) ||
+                                        (!!art && failedArtworks.has(art.id))
                                       }
                                       onClick={() =>
                                         dispatch({

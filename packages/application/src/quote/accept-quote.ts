@@ -140,9 +140,9 @@ export type QuoteAuthorizationSet = {
   firstValidDay: number;
   lastValidDay: number;
   validThroughDay: number;
-  /** Cart-line v3: the shared signed 236-character prefix (historical v2: the cart envelope). */
+  /** Cart-line v3: the shared signed 236-character prefix. */
   envelopeCarrier: string;
-  /** Cart-line v3: one complete line carrier per economics line (historical v2: member records). */
+  /** Cart-line v3: one complete line carrier per economics line. */
   members: readonly { lineIndex: number; carrier: string }[];
 };
 /** The server-owned guard used while persisting a fresh provisional authorization. */

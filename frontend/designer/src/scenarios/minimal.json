@@ -41,17 +41,15 @@
       "x": 50,
       "y": 27,
       "width": 12,
-      "price": 900,
       "dimensions": [12],
-      "sizePrices": [0],
+      "methodSizePrices": { "print": [900] },
       "methodIds": ["print"]
     }
   ],
   "methods": [
     {
       "id": "print",
-      "label": "Print",
-      "surcharge": 0
+      "label": "Print"
     }
   ],
   "optionPresentation": {

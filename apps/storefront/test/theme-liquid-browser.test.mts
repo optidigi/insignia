@@ -478,7 +478,6 @@ function v3Line(context: {
   marketId?: string;
   validThroughDay: number;
   set?: number;
-  signsBase?: boolean;
   companyLocationId?: string;
 }) {
   return (
@@ -488,7 +487,6 @@ function v3Line(context: {
       marketId: context.marketId ?? '42',
       validThroughDay: context.validThroughDay,
       set: context.set ?? 1,
-      signsBase: context.signsBase,
       companyLocationId: context.companyLocationId,
     }).carriers[0] ?? ''
   );
@@ -727,20 +725,16 @@ test('a cart emptied behind an open review Designer keeps it open and removes th
 
 test('the embed marks a cart with no designed line clean, so cart repair skips its first read and reads after any cart change', async (t) => {
   const designedProperties = { _insignia_line_v3: 'carrier' };
-  const carts: Record<'empty' | 'ordinary' | 'designed' | 'legacyMember' | 'leftoverQuote', ThemeCart> = {
+  const carts: Record<'empty' | 'ordinary' | 'designed', ThemeCart> = {
     empty: { item_count: 0, items: [], attributes: {} },
     ordinary: { item_count: 2, items: [{ properties: { gift: 'yes' } }, { properties: {} }], attributes: {} },
     designed: { item_count: 2, items: [{ properties: {} }, { properties: designedProperties }], attributes: {} },
-    legacyMember: { item_count: 1, items: [{ properties: { _insignia_member_v2: 'm' } }], attributes: {} },
-    leftoverQuote: { item_count: 0, items: [], attributes: { _insignia_quote_v2: 'stale' } },
   };
   const clean = async (cart: ThemeCart) =>
     /<insignia-cart-repair cart-clean /.test(await renderTheme(t, null, false, { cart }));
   assert.equal(await clean(carts.empty), true);
   assert.equal(await clean(carts.ordinary), true, 'ordinary lines need no repair');
   assert.equal(await clean(carts.designed), false);
-  assert.equal(await clean(carts.legacyMember), false);
-  assert.equal(await clean(carts.leftoverQuote), false, 'a leftover quote attribute is still cleared');
 
   const page = await browserFixture(t);
   let reads = 0;
@@ -1413,40 +1407,6 @@ test('removing a customized line in a cart drawer outside any section never move
   }
 });
 
-test('a leftover cart quote without designed lines is cleared unless this tab has an unresolved Insignia write', async (t) => {
-  const html = await renderTheme(t, null);
-  for (const unresolved of [false, true]) {
-    const page = await browserFixture(t);
-    const updates: unknown[] = [];
-    let attributes: Record<string, string> = { _insignia_quote_v2: 'stale', gift: 'keep' };
-    await page.route('**/cart.js', (route) =>
-      route.fulfill({ json: { items: [{ product_id: 9, quantity: 1, properties: {} }], attributes } }),
-    );
-    await page.route('**/cart/update.js', (route) => {
-      const body = route.request().postDataJSON() as { attributes: Record<string, string> };
-      updates.push(body);
-      attributes = { ...attributes, ...body.attributes };
-      return route.fulfill({ json: { items: [], attributes } });
-    });
-    if (unresolved) await page.evaluate(() => sessionStorage.setItem('insignia-cart-unresolved-v2', '1'));
-    const loaded = page.waitForResponse((response) => response.url().endsWith('/cart.js'));
-    const cleared = unresolved
-      ? undefined
-      : page.waitForRequest((request) => request.url().endsWith('/cart/update.js'));
-    await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
-    await loaded;
-    if (cleared) {
-      await cleared;
-      await expectEventually(() => updates.length === 1);
-      assert.deepEqual(updates, [{ attributes: { _insignia_quote_v2: '' } }], 'only the stale quote is cleared');
-    } else {
-      await page.waitForTimeout(300);
-      assert.deepEqual(updates, [], 'an unresolved Insignia operation keeps the cart for its own recovery');
-    }
-    assert.equal(await page.locator('insignia-cart-repair insignia-buyer').count(), 0);
-  }
-});
-
 test('cart repair names a currency or Market change and repairs in the current storefront context', async (t) => {
   const html = await renderTheme(t, null);
   const page = await browserFixture(t);
@@ -1637,17 +1597,17 @@ test('cart repair keeps the context wording when the new country or Market is su
   await repair.getByText('Country or currency changed.').waitFor({ state: 'hidden' });
   assert.equal(configReads, 1);
 
-  // A set signed for one country is refused elsewhere at any price; one with signed base prices is not.
+  // A set signed for another country that keeps its prices here needs nothing either.
   const [line] = cart.items;
   assert.ok(line);
-  const elsewhere = (signsBase: boolean) => ({
+  const elsewhere = {
     ...line,
-    properties: { _insignia_line_v3: v3Line({ country: 'CA', validThroughDay: utcDay() + 2, signsBase }) },
-  });
-  cart = { ...cart, items: [elsewhere(false)] };
+    properties: { _insignia_line_v3: v3Line({ country: 'CA', validThroughDay: utcDay() + 2 }) },
+  };
+  cart = { ...cart, items: [{ ...elsewhere, original_price: 995 }] };
   await refresh();
   await repair.getByText('Country or currency changed.').waitFor();
-  cart = { ...cart, items: [elsewhere(true)] };
+  cart = { ...cart, items: [elsewhere] };
   await refresh();
   await repair.getByText('Country or currency changed.').waitFor({ state: 'hidden' });
   assert.equal(await repair.getByRole('button').count(), 0);
@@ -1668,7 +1628,7 @@ test('an expired offer renews in one click at the edited cart quantity and other
         quantity: 3,
         original_price: 995,
         // By now the buyer shops from another country: the renewal is for that one.
-        properties: { _insignia_line_v3: v3Line({ country: 'CA', validThroughDay: utcDay() - 3, signsBase: true }) },
+        properties: { _insignia_line_v3: v3Line({ country: 'CA', validThroughDay: utcDay() - 3 }) },
       },
     ];
     const attributes: Record<string, string> = {};
@@ -1832,7 +1792,7 @@ test('without a renewal, the notice on the last day and after it says what is tr
     variant_id: 222,
     quantity: 1,
     original_price,
-    properties: { _insignia_line_v3: v3Line({ signsBase: true, ...carrier }) },
+    properties: { _insignia_line_v3: v3Line(carrier) },
   });
   let items = [line(995, { country: 'CA', validThroughDay: utcDay() })];
   await page.route('**/cart.js', (route) => route.fulfill({ json: { currency: 'USD', items, attributes: {} } }));

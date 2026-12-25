@@ -60,9 +60,8 @@
       "x": 63,
       "y": 28,
       "width": 10,
-      "price": 650,
       "dimensions": [10, 12],
-      "sizePrices": [0, 200],
+      "methodSizePrices": { "print": [650, 850] },
       "methodIds": ["print"]
     },
     {
@@ -72,17 +71,15 @@
       "x": 50,
       "y": 40,
       "width": 15,
-      "price": 1100,
       "dimensions": [15, 21, 28],
-      "sizePrices": [0, 250, 500],
+      "methodSizePrices": { "print": [1100, 1350, 1600] },
       "methodIds": ["print"]
     }
   ],
   "methods": [
     {
       "id": "print",
-      "label": "Screen print",
-      "surcharge": 0
+      "label": "Screen print"
     }
   ],
   "optionPresentation": {

@@ -28,6 +28,7 @@ import {
   durable,
   HOLD,
   jsonFile,
+  MAX_ARCHIVE_BYTES,
   privateDirectory,
   record,
   remove,
@@ -176,6 +177,7 @@ export async function backup(args: BackupOptions): Promise<Record<string, unknow
         encrypted,
         args.recipient,
       ]);
+      check(lstatSync(encrypted).size <= MAX_ARCHIVE_BYTES, 'archive too large to restore');
       const encryptedFd = openSync(encrypted, constants.O_RDONLY);
       try {
         fsyncSync(encryptedFd);

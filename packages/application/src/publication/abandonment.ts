@@ -1,6 +1,6 @@
 /**
  * #466 part B: automatic release of an abandoned publication hold. Pure decisions only; the
- * database triggers are the authority (design-466 §3.1, §3.2) and tests compare the two tables.
+ * database triggers are the authority (docs/architecture/publication-flow.md) and tests compare the two tables.
  */
 import { type ActivationStateKind, activationDigest, restorationSettled } from './activation.js';
 import {
@@ -50,7 +50,7 @@ export type AbandonmentFlagReason =
 export type AbandonmentSkipReason =
   'not_candidate' | 'superseded' | 'not_quiet' | 'observation_unavailable' | 'observation_empty';
 
-/** Facts read under the six-row lock (design §2.3). Times come from the database clock. */
+/** Facts read under the six-row lock. Times come from the database clock. */
 export type AbandonmentCandidate = Readonly<{
   operationId: string;
   kind: ActivationStateKind;
@@ -231,7 +231,7 @@ export function abandonmentReceiptReason(receipt: AvailabilityRestorationReceipt
   return receipt.kind === 'RESTORATION_PENDING' ? 'restore_ambiguous' : 'restore_conflict';
 }
 
-/** Startup validation of the worker bounds (design §6). A value outside its range is an error. */
+/** Startup validation of the worker bounds. A value outside its range is an error. */
 export function parseAbandonmentConfig(env: Record<string, string | undefined>): {
   mode: 'off' | 'flag' | 'restore';
   abandonAfterMs: number;

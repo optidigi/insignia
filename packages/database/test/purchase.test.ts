@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
-import { createHash, randomUUID, sign } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { type PurchaseObservation, type PurchasePorts, reconcilePurchase } from '@insignia/application';
-import { decodeEnvelope, decodeMember, encodeHeader, wholeQuoteSignBytes } from '@insignia/cart-authorization';
 import { canonicalDesignIdentity } from '@insignia/domain';
 import { sql } from 'kysely';
 import { Pool } from 'pg';
@@ -20,7 +19,7 @@ import {
 import { createTenantRepository } from '../src/repositories/tenant.js';
 import { createTestShop, openTestDatabase } from './support/postgres.js';
 import { purchaseFixture, unverifiedCustomizedLine } from './support/purchase-fixture.js';
-import { purchaseOffer, purchaseQuote } from './support/purchase-setup.js';
+import { purchaseOffer, purchaseQuote, signQuote } from './support/purchase-setup.js';
 
 function requirePurchase(value: Awaited<ReturnType<ReturnType<typeof createPurchaseRepository>['reconcile']>>) {
   assert('purchaseId' in value, 'Expected materialized purchase');
@@ -50,7 +49,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         currentQuantity: line.quantity,
         originalUnitPriceMinor: line.unitPriceMinor,
         sellingPlanId: null,
-        attributes: [{ key: '_insignia_quote_v2', value: 'application-verified-at-this-repository-seam' }],
+        attributes: [{ key: '_insignia_line_v3', value: 'application-verified-at-this-repository-seam' }],
       })),
     );
     return input;
@@ -1738,22 +1737,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
           },
         ],
       };
-    const header = {
-      ...decodeEnvelope(fixture.authorization.envelopeCarrier).header,
-      quoteHex: quoteId.replaceAll('-', ''),
-      setHex: setId.replaceAll('-', ''),
-    };
-    const members = fixture.authorization.members.map((member) =>
-      decodeMember(Buffer.from(member.carrier, 'base64url')),
-    );
-    const authorization = {
-      ...fixture.authorization,
-      setId,
-      envelopeCarrier: Buffer.concat([
-        encodeHeader(header),
-        sign(null, wholeQuoteSignBytes(header, members), fixture.keys.privateKey),
-      ]).toString('base64url'),
-    };
+    const authorization = { ...fixture.authorization, setId, ...signQuote(fixture, quote, setId) };
     await new PgAcceptedQuoteRepository(db).accept(
       {
         shopId: fixture.shopId,
@@ -2538,7 +2522,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       await pool.end();
     }
   });
-  it('an order recorded after the 7-day deadline but within 72 hours of acceptance keeps its artwork', async () => {
+  it('an order recorded 80 days after the design was added to the cart keeps its artwork', async () => {
     const { input, fixture, now } = await bound(),
       repo = createPurchaseRepository(db),
       pool = new Pool({ connectionString: process.env.DATABASE_URL }),
@@ -2560,17 +2544,17 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
           db,
         )
       ).rows[0]!;
-      expect(+offer.expires_at).toBeGreaterThan(+now + 71 * 3600000);
-      expect(+offer.expires_at).toBeLessThanOrEqual(Date.now() + 72 * 3600000);
+      expect(+offer.expires_at).toBeGreaterThan(+now + 89 * 86400000);
+      expect(+offer.expires_at).toBeLessThan(+now + 91 * 86400000);
       expect(offer.asset_until).toEqual(offer.expires_at);
-      // Never recorded: the inspector deletes it once the grace ends, not before.
-      expect(await store.markDeleting(art, new Date(+now + 86400000))).toBeNull();
-      // orders/create processed a day later, past the original 7-day deadline.
+      // Not ordered yet: the inspector leaves it alone until the 90 days are over.
+      expect(await store.markDeleting(art, new Date(+now + 80 * 86400000))).toBeNull();
+      // Staff approve the draft 80 days later.
       const binding = input.bindings[0]!;
       binding.payloadCollectedAt = collected.toISOString();
       binding.payloadExpiresAt = offer.expires_at.toISOString();
       (binding.designPayload as { collectedAt: string }).collectedAt = collected.toISOString();
-      input.order.observedAt = new Date(+now + 86400000).toISOString();
+      input.order.observedAt = new Date(+now + 80 * 86400000).toISOString();
       const p = requirePurchase(await repo.reconcile(input));
       expect(p.bindings[0]?.designPayload).not.toBeNull();
       const { payload, assets } = await retention(p.purchaseId, [art]);
@@ -2581,7 +2565,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       await pool.end();
     }
   });
-  it('an accepted quote never ordered loses its artwork when the 72-hour grace ends', async () => {
+  it('a design in a cart that is never ordered loses its artwork after 90 days', async () => {
     const fixture = await purchaseFixture(db),
       now = new Date(),
       pool = new Pool({ connectionString: process.env.DATABASE_URL }),
@@ -2607,10 +2591,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         )
       ).rows;
       const graceEnd = until.find((r) => r.asset_id === art)!.expires_at;
-      expect(+graceEnd).toBeLessThanOrEqual(Date.now() + 72 * 3600000);
-      expect(+graceEnd).toBeGreaterThan(+now + 71 * 3600000);
-      // An upload already kept past the grace is not changed.
-      expect(+until.find((r) => r.asset_id === fresh)!.expires_at).toBe(+now + 7 * 86400000);
+      expect(+graceEnd).toBeGreaterThan(+now + 89 * 86400000);
+      expect(+graceEnd).toBeLessThan(+now + 91 * 86400000);
+      expect(until.find((r) => r.asset_id === fresh)!.expires_at).toEqual(graceEnd);
+      // An upload that never reached a cart keeps its 7 days.
+      const loose = await asset(fixture.shopId, 'guest', now);
+      expect((await store.markDeleting(loose, new Date(+now + 7 * 86400000 + 1000)))?.assetId).toBe(loose);
       expect(await store.markDeleting(art, new Date(+graceEnd - 1000))).toBeNull();
       expect((await store.markDeleting(art, new Date(+graceEnd + 1000)))?.assetId).toBe(art);
     } finally {

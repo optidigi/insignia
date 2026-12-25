@@ -148,8 +148,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL aut
       validThroughDay: acceptedDay + 2,
     };
     const signedMembers = [
-      { index: 0, variantId: '1', unitMinor: '1001' },
-      { index: 1, variantId: '2', unitMinor: '1000' },
+      { index: 0, variantId: '1', unitMinor: '1001', baseMinor: '1000' },
+      { index: 1, variantId: '2', unitMinor: '1000', baseMinor: '900' },
     ];
     const authorization = {
       setId,
@@ -215,19 +215,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL aut
       })),
     ).rejects.toThrow(/signer does not match active durable key/);
     // A signed base price must be the one the quote was calculated from.
-    const withBases = (...bases: string[]) => ({
-      quote,
-      authorization: {
-        ...authorization,
-        ...signLinesV3(
-          signedHeader,
-          signedMembers.map((member, index) => ({ ...member, baseMinor: bases[index] })),
-          value.keys.privateKey,
-        ),
-      },
-    });
+    const wrongBase = signedMembers.map((member) => ({ ...member, baseMinor: '1000' }));
     await expect(
-      repo.accept({ ...input, idempotencyKey: 'wrong-base' }, async () => withBases('1000', '1000')),
+      repo.accept({ ...input, idempotencyKey: 'wrong-base' }, async () => ({
+        quote,
+        authorization: { ...authorization, ...signLinesV3(signedHeader, wrongBase, value.keys.privateKey) },
+      })),
     ).rejects.toThrow(/member does not match immutable quote/);
     await sql`UPDATE signing_keys SET state='retiring', retired_at=clock_timestamp(), private_envelope=NULL, wrapping_key_id=NULL
       WHERE shop_id=${value.shopId} AND key_id=7`.execute(database);
@@ -259,8 +252,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL aut
           ...signLinesV3(
             { ...signedHeader, quoteHex: otherQuoteId.replaceAll('-', '') },
             [
-              { index: 0, variantId: '1', unitMinor: '1001' },
-              { index: 1, variantId: '2', unitMinor: '999' },
+              { index: 0, variantId: '1', unitMinor: '1001', baseMinor: '1000' },
+              { index: 1, variantId: '2', unitMinor: '999', baseMinor: '900' },
             ],
             value.keys.privateKey,
           ),
@@ -570,7 +563,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL aut
         },
         issue: async ({ quote }: Parameters<QuoteAuthorityPorts['authorization']['issue']>[0]) => {
           const setId = randomUUID();
-          const records = linearLineRecordsV3(quote.economics, false);
+          const records = linearLineRecordsV3(quote.economics);
           const issued = await issueLineSetV3(
             {
               keyId: 7,
@@ -587,7 +580,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL aut
             records,
             quote.acceptedDay,
             {
-              signWholeQuote: async (input) => {
+              signLineSet: async (input) => {
                 signatures++;
                 return {
                   keyId: input.keyId,
@@ -623,7 +616,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL aut
         keys.publicKey.export({ format: 'der', type: 'spki' }).subarray(-32),
       );
       expect(verified.records).toEqual([
-        { index: 0, variantId: accepted.quote.economics.lines[0]?.variantId, unitMinor: '1' },
+        { index: 0, variantId: accepted.quote.economics.lines[0]?.variantId, unitMinor: '1', baseMinor: '0' },
       ]);
       const persisted = await sql<{ quote_value: unknown; envelope_carrier: string; member_carriers: unknown }>`
         SELECT q.quote_value, a.envelope_carrier, a.member_carriers FROM accepted_quotes q

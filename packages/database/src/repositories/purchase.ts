@@ -22,7 +22,6 @@ import { normalizeCustomizationGroups, type PublishedConfig } from '@insignia/do
 import { type Kysely, sql } from 'kysely';
 import type { Database } from '../client/database.js';
 import { sha256CanonicalJson } from '../hash/canonical.js';
-import { isWholeQuoteV2 } from './accepted-quote.js';
 import { orderDataReadable } from './order-data.js';
 import { createPurchaseCursorRepository } from './purchase-cursors.js';
 import { beingMatched, createPurchaseListRepository, RETIRED_PAYMENT_EXCEPTIONS } from './purchase-list.js';
@@ -126,6 +125,7 @@ export type PurchaseRecord = {
       unitPriceMinor: string;
     }[];
     designPayload: PurchaseDesignPayload | null;
+    payloadCollectedAt: string;
     payloadExpiresAt: string;
     erasedAt: string | null;
     /** When the installation that stored the design ended (uninstall); null while it is the current one. */
@@ -164,7 +164,7 @@ function bounded(value: unknown, max = 1048576) {
   if (!text || Buffer.byteLength(text) > max) fail('INVALID');
   return text;
 }
-/** Where the set of a stored v3 prefix is valid. */
+/** Where the set of a stored prefix is valid. */
 function signedContext(prefix: string, quote: AcceptedQuote): QuoteContext {
   const { flags, country, marketId } = decodePrefixV3(prefix).header;
   // A company's set names its location where another set names the Market.
@@ -354,11 +354,12 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       quote_id: string;
       economics: unknown;
       payload: PurchaseDesignPayload | null;
+      collected_at: Date;
       expires_at: Date;
       erased_at: Date | null;
       installation_ended_at: Date | null;
       erased_for_customer: boolean;
-    }>`SELECT b.purchase_id::text,b.set_id::text,b.quote_id::text,b.economics,CASE WHEN p.expires_at>clock_timestamp() AND ${orderDataReadable('p', shopId)} THEN p.payload ELSE NULL END AS payload,p.expires_at,p.erased_at,g.deactivated_at AS installation_ended_at,EXISTS(SELECT 1 FROM customer_order_erasure_fences f JOIN purchase_orders o ON o.shop_id=f.shop_id AND o.order_id=f.order_id WHERE o.purchase_id=b.purchase_id) AND NOT EXISTS(SELECT 1 FROM shop_privacy_fences f WHERE f.shop_id=p.shop_id AND f.installation_generation=p.installation_generation) AS erased_for_customer FROM purchase_bindings b JOIN purchase_design_payloads p USING(purchase_id,set_id) JOIN installation_generations g ON g.shop_id=p.shop_id AND g.generation=p.installation_generation WHERE b.purchase_id=ANY(${purchaseIds}::uuid[]) ORDER BY b.set_id`.execute(
+    }>`SELECT b.purchase_id::text,b.set_id::text,b.quote_id::text,b.economics,CASE WHEN p.expires_at>clock_timestamp() AND ${orderDataReadable('p', shopId)} THEN p.payload ELSE NULL END AS payload,p.collected_at,p.expires_at,p.erased_at,g.deactivated_at AS installation_ended_at,EXISTS(SELECT 1 FROM customer_order_erasure_fences f JOIN purchase_orders o ON o.shop_id=f.shop_id AND o.order_id=f.order_id WHERE o.purchase_id=b.purchase_id) AND NOT EXISTS(SELECT 1 FROM shop_privacy_fences f WHERE f.shop_id=p.shop_id AND f.installation_generation=p.installation_generation) AS erased_for_customer FROM purchase_bindings b JOIN purchase_design_payloads p USING(purchase_id,set_id) JOIN installation_generations g ON g.shop_id=p.shop_id AND g.generation=p.installation_generation WHERE b.purchase_id=ANY(${purchaseIds}::uuid[]) ORDER BY b.set_id`.execute(
       executor,
     );
     const lines = await sql<{
@@ -408,6 +409,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
           authorizationSetId: b.set_id,
           economics: b.economics,
           designPayload: b.payload,
+          payloadCollectedAt: b.collected_at.toISOString(),
           payloadExpiresAt: b.expires_at.toISOString(),
           erasedAt: b.erased_at?.toISOString() ?? null,
           installationEndedAt: b.installation_ended_at?.toISOString() ?? null,
@@ -1029,11 +1031,8 @@ export function createPurchaseRepository(db: Kysely<Database>) {
           members: result.member_carriers,
         },
         // Only a renewal (`issued_at`) can be for another country or Market than its quote. The stored prefix is
-        // immutable and signed, so it is the record of where. v2 sets were never renewed for another one.
-        ...(result.issued_at &&
-          !isWholeQuoteV2(result.envelope_carrier) && {
-            context: signedContext(result.envelope_carrier, result.quote_value),
-          }),
+        // immutable and signed, so it is the record of where.
+        ...(result.issued_at && { context: signedContext(result.envelope_carrier, result.quote_value) }),
         publicKey: new Uint8Array(result.public_key),
         keyRevokedAt: result.revoked_at?.toISOString() ?? null,
         installationWindow: {

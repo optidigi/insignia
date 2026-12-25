@@ -54,7 +54,6 @@ type Item = {
   lost?: boolean;
   /** Signed ten days ago: its price is over, and so is the session of that visit. */
   over?: boolean;
-  legacy?: boolean;
 };
 const [frontTee, backTee, mug]: [Item, Item, Item] = [
   { title: 'Blue tee', design: 'front' },
@@ -107,11 +106,7 @@ async function shop(t: TestContext, options: { items: Item[]; path?: string; pho
       product_title: item.title,
       quantity: item.quantity ?? 1,
       original_price: item.lost ? 2000 : 3000,
-      properties: item.legacy
-        ? { _insignia_member_v2: 'm' }
-        : item.design
-          ? { _insignia_line_v3: (item.over ? old : carriers)[item.line ?? index] }
-          : {},
+      properties: item.design ? { _insignia_line_v3: (item.over ? old : carriers)[item.line ?? index] } : {},
     }));
   await page.route('**/cart.js', async (route) => {
     const json = { items: cartLines(), attributes: {}, currency: 'EUR' };
@@ -409,11 +404,6 @@ test('other pages show no button; items that need review still show their warnin
   await button(old.page).waitFor();
   assert.equal(await button(old.page).textContent(), 'Review customized items');
   assert.equal(await old.page.locator('.insignia-cart-review p').isVisible(), true);
-  // An older line can't have a link; its warning has the button.
-  const legacy = await shop(t, { items: [{ ...frontTee, legacy: true }, mug] });
-  await legacy.start(cartPage([frontTee, mug]));
-  await button(legacy.page).waitFor();
-  assert.equal(await legacy.page.locator(EDIT).count(), 0);
 });
 
 for (const [name, over, text] of [

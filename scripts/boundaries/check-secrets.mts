@@ -61,18 +61,6 @@ function scanClient(relative: string) {
 scanClient('apps/web/dist/client');
 scanClient('apps/storefront/dist');
 scanClient('extensions/insignia-theme/assets');
-const vector: unknown = JSON.parse(
-  readFileSync(resolve(root, 'crates/cart-authorization/fixtures/vectors.json'), 'utf8'),
-);
-assert(
-  vector &&
-    typeof vector === 'object' &&
-    'provenance' in vector &&
-    typeof vector.provenance === 'string' &&
-    'seedHex' in vector,
-);
-assert.match(vector.provenance, /Synthetic RFC 8032 test seed/);
-assert.equal(vector.seedHex, '9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60');
 const fixtureFiles: string[] = [];
 function scanFixture(relative: string) {
   const full = resolve(root, relative);
@@ -83,12 +71,10 @@ function scanFixture(relative: string) {
   if (!/\.(?:ts|tsx|mts|cts|js|mjs|rs|json|py)$/.test(relative)) return;
   const content = readFileSync(full, 'utf8');
   assert.ok(!forbidden.test(content), `test/fixture contains forbidden identity or credential marker: ${relative}`);
-  if (relative !== 'crates/cart-authorization/fixtures/vectors.json') {
-    assert.ok(
-      !/"(?:seedHex|privateKey|clientSecret)"\s*:/i.test(content),
-      `unproven test credential material: ${relative}`,
-    );
-  }
+  assert.ok(
+    !/"(?:seedHex|privateKey|clientSecret)"\s*:/i.test(content),
+    `unproven test credential material: ${relative}`,
+  );
   fixtureFiles.push(relative);
 }
 for (const top of ['apps', 'packages', 'crates']) {
