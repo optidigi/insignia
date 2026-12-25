@@ -8,9 +8,9 @@ Updated 25 December 2026.
 
 **One hardening round before the resubmission** (owner, 25 December). Everything below is built and reviewed on staging first; production gets it in one release with one Shopify app version.
 
-1. **Side by side.** Artwork up to 20 MB ([#1268](https://github.com/optidigi/insignia/issues/1268)); artwork in the Designer stays inside the print area of every chosen colour; delete the usage billing code (its tables stay), the erasure rehearsal, the Designer's second price system, quote format v2 with the deprecated Market query, and the check that stores fingerprints of standard HTML; work off the [backlog](../backlog/README.md).
-2. **Simplify publishing.** Measure on staging how fast Shopify applies new product fields. If it is a few seconds without going back, drop the [publish hold](../architecture/publication-flow.md); otherwise keep it. Then remove the release verifier: web and worker compare their own live reads.
-3. **Shorten the docs and the code comments:** one owner per fact, no diaries.
+1. **Side by side: done**, except that the visible artwork limit of 20 MB ([#1268](https://github.com/optidigi/insignia/issues/1268)) still has to be tested on staging with a file over 5 MB.
+2. **Simplify publishing.** The [publish hold](../architecture/publication-flow.md) goes: measured on staging on 25 December over 67 publishes, Shopify applies new product fields within about 4 seconds, and 2 went back to the old ones for at most 2.3 seconds. The code that skips it only on staging must not reach production; the removal replaces it. After that the release verifier goes: web and worker compare their own live reads.
+3. **Shorten the docs and the code comments:** one owner per fact, no diaries. Left: the runtime README, publication-flow and the comments.
 4. **One complete review** of everything since the last production commit, with one test round (merchant, shopper, Shopify reviewer) and the checks below.
 5. **Release**, with company prices (`maxLineFlags` 3). **Condition:** the company check on `insignia-t3-b2b-1222` (staging), due on 25 December: approve draft #D19 (one item, €545.00) unchanged, then edit and approve #D20 (two items, €1,090.00) after their signed days; price and design stay. If it fails, production stays at 1.
 6. **Owner: the resubmission.** Do the owner's steps of the [Shopify review checklist](shopify-review-resubmission.md), and set up the [encrypted backups](#owneroperator-checklist) before it: the public pages and the answers to Shopify already say that they exist. There is no deadline; the last resubmission was on 30 November.
@@ -19,7 +19,6 @@ The [engineering lead decides](operating-model.md#effective-resource-scope) ever
 
 **Unverified.**
 - **Company buyers:** the check of 25 December above, any company order on production, and a visitor's cart that is taken into a company login.
-- **Erasure after an uninstall:** Shopify's `shop/redact` for `insignia-r4-keep-1222` is due around 24 December, 13:37 UTC. Check that its orders' designs and files are gone.
 - **Preview in store:** Safari, Firefox and the Shopify mobile app.
 - **Reviewer access (4.5.4, 4.5.5):** opening the Shopify admin with a reviewer's own login.
 - **Artwork chooser (2.1.1):** the native Safari file panel on macOS and iOS. The owner chose to skip it unless a Mac or iPhone check becomes available. The [WebKit check](shopify-review-resubmission.md#what-the-last-reviewer-found) passed.
