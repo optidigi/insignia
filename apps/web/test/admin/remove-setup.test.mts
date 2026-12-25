@@ -116,16 +116,9 @@ async function shop(t: { after(callback: () => Promise<void>): void }) {
         ],
       );
       await pool.query(
-        `INSERT INTO m4_publication_progress (shop_id,config_id,operation_id,phase,mode,activation_evidence)
-         VALUES ($1,$2,$3,$4,$5,$6)`,
-        [
-          shopId,
-          configId,
-          id,
-          { open: 'prepared', live: 'active', closed: 'pending-written' }[state],
-          mode,
-          activated ? 'test' : null,
-        ],
+        `INSERT INTO m4_publication_progress (shop_id,config_id,operation_id,phase,mode)
+         VALUES ($1,$2,$3,$4,$5)`,
+        [shopId, configId, id, { open: 'prepared', live: 'active', closed: 'pending-written' }[state], mode],
       );
       await pool.query('UPDATE product_configs SET publication_sequence=$3 WHERE shop_id=$1 AND config_id=$2', [
         shopId,

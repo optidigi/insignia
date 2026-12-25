@@ -12,7 +12,6 @@ export const tenant = {
 };
 export const expected = {
   appKey: 'synthetic-client',
-  observationVersion: 2 as const,
   transformInputQuerySha256: createHash('sha256').update('query{}').digest('hex'),
   validationInputQuerySha256: createHash('sha256').update('query{}').digest('hex'),
 };

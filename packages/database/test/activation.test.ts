@@ -509,28 +509,4 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 production activation', 
       await owner.end();
     }
   });
-
-  it('migrating down lets the previous image finish and read every publish, and up again keeps them', async () => {
-    const f = await fixture();
-    const finished = await f.publish('required');
-    const stopped = await f.prepare('optional');
-    await f.run(stopped, 2);
-    const file = await readFile(
-      new URL('../migrations/20261225000400_publish_without_activation_evidence.sql', import.meta.url),
-      'utf8',
-    );
-    const [up, down] = file.split('-- migrate:down') as [string, string];
-    const rollback = new Error('rollback');
-    await expect(
-      database.transaction().execute(async (tx) => {
-        await sql.raw(down).execute(tx);
-        const progress = await sql`SELECT operation_id, activation_evidence FROM m4_publication_progress
-          WHERE shop_id=${f.shopId} AND phase='active'`.execute(tx);
-        expect(progress.rows).toEqual([{ operation_id: finished.operationId, activation_evidence: 'none' }]);
-        await sql.raw(up).execute(tx);
-        throw rollback;
-      }),
-    ).rejects.toBe(rollback);
-    expect(await f.run(stopped)).toBe('ACTIVE');
-  });
 });

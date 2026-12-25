@@ -11,10 +11,9 @@ import { clearRestoredWebhookJobs } from '../privacy/restore-webhook-queue.mts';
 export async function replayExpiry(client: PoolClient) {
   await client.query('BEGIN');
   try {
-    // Production's release records belong to their own role; the schema owner owns every other table.
     const owner = (
       await client.query<{ allowed: boolean }>(
-        `SELECT current_database() ~ '^insignia_recovery_[a-z0-9_]{1,40}$' AND current_user=session_user AND NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND pg_get_userbyid(c.relowner)<>current_user AND NOT (c.relname='trusted_release_records' AND pg_get_userbyid(c.relowner)='insignia_release_owner')) AS allowed`,
+        `SELECT current_database() ~ '^insignia_recovery_[a-z0-9_]{1,40}$' AND current_user=session_user AND NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND pg_get_userbyid(c.relowner)<>current_user) AS allowed`,
       )
     ).rows[0]?.allowed;
     if (

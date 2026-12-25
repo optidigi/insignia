@@ -15,13 +15,13 @@ Renovate opens dependency PRs daily (lock file maintenance weekly) under the [sh
 
 The owner plans a server-wide refactor of app and database naming after the App Store review. Fold these leftovers into it; each needs a restart.
 
-- **Old database alias `insignia-rewrite-m5-019-database`.** Pinned in `deployment/release-verifier/artifact.mts` (startup file host), `scripts/release/collector-native.mts`, their tests (`scripts/ci/release-verifier-artifact.test.mts`, `scripts/release/owner-boundaries.test.mts`) and the [verifier README](../../deployment/release-verifier/README.md). The live startup file `/srv/secrets/insignia/<env>/files/verifier-startup.json` uses it. Change code and tests to the new host name, release the new verifier image, change the startup file, then remove the alias from infra's `apps/insignia/compose.yaml`. Removing an alias recreates the database container (about one minute offline with its clients). The owner's `/srv/ops/infra/scripts/backup-server.sh` listed the alias only in its Insignia skip rule (19 November; not re-read since the move to infra).
+- **Old database alias `insignia-rewrite-m5-019-database`.** Only the release verifier's startup file used it. Once that container is gone, remove the alias from infra's `apps/insignia/compose.yaml`. That recreates the database container (about one minute offline with its clients).
 - **Fixed address `10.0.7.250`** (staging `10.250.7.250`). The host artwork inspector reaches the database by IP from `inspection.env`, which infra installs from `secrets/insignia/<env>.files/`. Keep a fixed address or give the inspector another route.
 - **Folder name.** `deployment/m5-runtime` is a historical name for the live runbook and grants.
 
 ## Drop the `read_publications` permission
 
-Only the publish hold used it. Removing it takes the app TOMLs, the release verifier's exact scope list, the admin's permission page and a new app version ([scopes](../architecture/implementation-plan.md#scopes)).
+Only the publish hold used it. Removing it takes the app TOMLs, the admin's permission page and a new app version ([scopes](../architecture/implementation-plan.md#scopes)).
 
 ## Rehearsed live restore
 

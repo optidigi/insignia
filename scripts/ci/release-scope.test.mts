@@ -12,7 +12,7 @@ test('release-path changes select packaging and images on pull requests', () => 
     'deployment/alerts/Dockerfile.heartbeat',
     'scripts/worker/build-worker.sh',
     'scripts/runtime/build-web.sh',
-    'scripts/release/launch.mts',
+    'scripts/release/promote-check.mts',
     'scripts/ci/package-operations.mts',
     'scripts/operations/heartbeat-snapshot.mts',
     'apps/site/Dockerfile',

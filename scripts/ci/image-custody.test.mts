@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { archiveJobs } from './release-source.mts';
 import { runOf, stepsOf, workflowSource } from './workflow-source.mts';
 
-const appImages = ['web', 'worker', 'verifier', 'heartbeat', 'inspector-host'];
+const appImages = ['web', 'worker', 'heartbeat', 'inspector-host'];
 const allImages = [...appImages, 'site'];
 test('custody follows the CI workflow and the job names it reads', () => {
   const workflow = workflowSource('ci');
@@ -54,25 +54,18 @@ function stubbed(command: string, body: string) {
   writeFileSync(join(bin, command), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
   return { bin, PATH: `${bin}:${process.env.PATH}` };
 }
-test('custody publishes all six images under sha-<commit>', () => {
+test('custody publishes all five images under sha-<commit>', () => {
   const workflow = workflowSource('images');
   assert.match(
     workflow,
-    /pattern: '\{m5-web-image,m5-024-worker-image,release-verifier,operations-runtime,artwork-inspector,site-image\}-\$\{\{ steps\.source\.outputs\.run-id \}\}-\*'/,
+    /pattern: '\{m5-web-image,m5-024-worker-image,operations-runtime,artwork-inspector,site-image\}-\$\{\{ steps\.source\.outputs\.run-id \}\}-\*'/,
   );
   assert.match(workflow, /app_tags=\("sha-\$SOURCE_SHA" "\$SOURCE_SHA"\)/);
   for (const name of appImages)
     assert.match(workflow, new RegExp(`\\n {10}push ${name} \\S+ "\\$\\{app_tags\\[@\\]\\}"\\n`));
   assert.match(workflow, /\n {10}push site site-image\.tar "sha-\$SOURCE_SHA"\n/);
   const push = runOf(workflow, 'Push archives to GHCR with preserved digests');
-  for (const file of [
-    'web-image.tar',
-    'worker-image.tar',
-    'verifier-image.tar',
-    'heartbeat-image.tar',
-    'inspector.tar',
-    'site-image.tar',
-  ])
+  for (const file of ['web-image.tar', 'worker-image.tar', 'heartbeat-image.tar', 'inspector.tar', 'site-image.tar'])
     assert.ok(push.includes(` ${file}`), `custody must require ${file}`);
   // Only a docs-route push has no source (release-source.mts refuses everything else); a source run
   // whose archives cannot be downloaded fails.
@@ -116,24 +109,24 @@ test('custody keeps only the newest attempt of each archive after re-running fai
       'site-image-77-1',
       'm5-web-image-77-1',
       'm5-web-image-77-2',
-      'release-verifier-77-3',
-      'release-verifier-77-10',
+      'artwork-inspector-77-3',
+      'artwork-inspector-77-10',
       'operations-runtime-77-2',
     ];
     for (const name of present) mkdirSync(join(dir, name), { recursive: true });
     const result = bash(script, { RUNNER_TEMP: temp, RUN_ID: '77' });
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(readdirSync(dir).sort(), [
+      'artwork-inspector-77-10',
       'm5-web-image-77-2',
       'operations-runtime-77-2',
-      'release-verifier-77-10',
       'site-image-77-1',
     ]);
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
 });
-test(':main is serialized, converges on the newest complete commit and checks all six first', () => {
+test(':main is serialized, converges on the newest complete commit and checks all five first', () => {
   const workflow = workflowSource('images');
   const job = workflow.slice(workflow.indexOf('\n  main:\n'));
   assert.match(job, /\n {4}needs: images\n/);

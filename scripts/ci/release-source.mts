@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util';
 //   images.yml (--trigger RUN): publish only archives of a run that qualifies for this exact commit.
 // A run qualifies when it is a completed, successful CI run of this repository for exactly that commit,
 // from a merge group or a push (never a pull request, so never a fork), whose archive jobs all
-// succeeded and whose six archives still exist (CI artifacts expire after three days).
+// succeeded and whose five archives still exist (CI artifacts expire after three days).
 
 /** CI jobs that keep release archives; ci.yml names them, images.yml downloads what they keep. */
 export const archiveJobs = [
@@ -17,11 +17,10 @@ export const archiveJobs = [
   'Runtime / web and worker images',
   'Runtime / site image',
 ] as const;
-/** Artifact name prefixes of the six archives, each kept as `<prefix>-<run id>-<attempt>`. */
+/** Artifact name prefixes of the five archives, each kept as `<prefix>-<run id>-<attempt>`. */
 export const archiveFamilies = [
   'm5-web-image',
   'm5-024-worker-image',
-  'release-verifier',
   'operations-runtime',
   'artwork-inspector',
   'site-image',
@@ -64,7 +63,7 @@ export function keptArchives(jobs: Job[]) {
   return archiveJobs.every((name) => jobs.some((job) => job.name === name && job.conclusion === 'success'));
 }
 
-/** Each of the six archives of run `id` still exists (in some attempt). */
+/** Each of the five archives of run `id` still exists (in some attempt). */
 export function archivesPresent(artifacts: Artifact[], id: number) {
   return archiveFamilies.every((family) =>
     artifacts.some((artifact) => !artifact.expired && new RegExp(`^${family}-${id}-\\d+$`).test(artifact.name)),

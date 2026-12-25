@@ -1,7 +1,7 @@
 name: Release image custody
 
 # Durable image custody (owner decision D6). After a successful CI run (ci.yml) for a push to main,
-# copy the exact qualified image archives of that commit to GHCR: the five app images (private) and
+# copy the exact qualified image archives of that commit to GHCR: the four app images (private) and
 # the marketing site image insignia-site (public). The archives come from a CI run that qualifies for
 # exactly that commit (scripts/ci/release-source.mts): the merge-group run a `reused` push attempt names
 # in its release-source marker (only the triggering attempt's counts), or the push run's own when it ran
@@ -12,7 +12,7 @@ name: Release image custody
 # plain <commit> tag. Manifest digests must match their qualified archives. The inspector's
 # qualified host tar is wrapped without changing its bytes. Runs only from the default branch's
 # workflow file. The main job then points :main (staging follows it) at the newest main commit that has
-# all six images; it is serialized and converges, so overlapping runs cannot split or rewind :main.
+# all five images; it is serialized and converges, so overlapping runs cannot split or rewind :main.
 # release.yml later tags the same digests :stable (prod follows it); nothing is rebuilt.
 on:
   workflow_run:
@@ -58,7 +58,7 @@ jobs:
         with:
           run-id: ${{ steps.source.outputs.run-id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          pattern: '{m5-web-image,m5-024-worker-image,release-verifier,operations-runtime,artwork-inspector,site-image}-${{ steps.source.outputs.run-id }}-*'
+          pattern: '{m5-web-image,m5-024-worker-image,operations-runtime,artwork-inspector,site-image}-${{ steps.source.outputs.run-id }}-*'
           path: ${{ runner.temp }}/images
       - name: Keep the newest attempt of each archive
         env:
@@ -67,7 +67,7 @@ jobs:
           set -euo pipefail
           dir="$RUNNER_TEMP/images"
           mkdir -p "$dir"
-          for base in m5-web-image m5-024-worker-image release-verifier operations-runtime artwork-inspector site-image; do
+          for base in m5-web-image m5-024-worker-image operations-runtime artwork-inspector site-image; do
             newest=0
             for path in "$dir/$base-$RUN_ID-"*; do
               [ -d "$path" ] || continue
@@ -104,8 +104,8 @@ jobs:
             echo "::error::Run $RUN_ID kept every release archive but none could be downloaded."
             exit 1
           fi
-          # All six archives or none: a run with app images but no site image (or the reverse) pushes nothing.
-          for file in web-image.tar worker-image.tar verifier-image.tar heartbeat-image.tar inspector.tar site-image.tar; do
+          # All five archives or none: a run with app images but no site image (or the reverse) pushes nothing.
+          for file in web-image.tar worker-image.tar heartbeat-image.tar inspector.tar site-image.tar; do
             if [ "$(find "$dir" -name "$file" -print | grep -c .)" != 1 ]; then
               echo "::error::Run $RUN_ID does not hold exactly one $file; nothing pushed."
               exit 1
@@ -159,7 +159,6 @@ jobs:
           app_tags=("sha-$SOURCE_SHA" "$SOURCE_SHA") # the plain <commit> tag is kept for older readers
           push web web-image.tar "${app_tags[@]}"
           push worker worker-image.tar "${app_tags[@]}"
-          push verifier verifier-image.tar "${app_tags[@]}"
           push heartbeat heartbeat-image.tar "${app_tags[@]}"
           # The host inspector package (deployment/artwork-inspector) travels as a minimal image that only
           # carries the CI tar, its sha256 and receipt, so the server installs it with the same pull access.
@@ -200,7 +199,7 @@ jobs:
           set -euo pipefail
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           public=0
-          for name in web worker verifier heartbeat; do
+          for name in web worker heartbeat; do
             token=$(curl -sS --max-time 20 "https://ghcr.io/token?scope=repository:$owner/insignia-$name:pull" | jq -r '.token // empty')
             if [ -n "$token" ]; then
               echo "::error::ghcr.io/$owner/insignia-$name is publicly pullable; set the package to private"
@@ -210,7 +209,7 @@ jobs:
           exit "$public"
 
   main:
-    # Points :main at the newest main commit whose six sha-<commit> images all exist. Serialized, and it
+    # Points :main at the newest main commit whose five sha-<commit> images all exist. Serialized, and it
     # converges: every run computes the target from main itself, so a run that overlaps, finishes late or
     # is cancelled while pending cannot split :main across commits or move it back for long; the next
     # run repairs a failure partway through.
@@ -235,7 +234,7 @@ jobs:
         run: |
           set -euo pipefail
           owner="${GITHUB_REPOSITORY_OWNER,,}"
-          names=(web worker verifier heartbeat inspector-host site)
+          names=(web worker heartbeat inspector-host site)
           # exists REF: 0 if the tag exists, 1 if the registry reports it unknown; any other error fails.
           exists() {
             local err
@@ -269,10 +268,10 @@ jobs:
             if has_all "$sha"; then target=$sha; break; fi
           done
           if [ -z "$target" ]; then
-            echo "No main commit among the last 50 has all six images; :main unchanged." >> "$GITHUB_STEP_SUMMARY"
+            echo "No main commit among the last 50 has all five images; :main unchanged." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          # Check all six first, then move them together.
+          # Check all five first, then move them together.
           declare -A want
           for name in "${names[@]}"; do
             want[$name]="sha256:$(skopeo inspect --raw --retry-times 2 "docker://ghcr.io/$owner/insignia-$name:sha-$target" | sha256sum | cut -d' ' -f1)"
@@ -290,4 +289,4 @@ jobs:
             fi
           done
           skopeo logout ghcr.io
-          echo "All six images are tagged :main at $target." >> "$GITHUB_STEP_SUMMARY"
+          echo "All five images are tagged :main at $target." >> "$GITHUB_STEP_SUMMARY"

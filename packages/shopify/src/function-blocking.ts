@@ -1,7 +1,7 @@
 import {
   createFunctionOwnershipReconciler,
   type ExpectedFunctionOwnership,
-  type FunctionDeploymentOwnership,
+  type FunctionOwnership,
 } from './function-ownership.js';
 import { createFunctionProvisioningPort, type FunctionBlockingStep } from './function-provision.js';
 import type { PublicationAdminTransport, PublicationTenant } from './publication-admin.js';
@@ -57,13 +57,13 @@ export async function promoteOwnedFunctionBlocking(input: {
     deadline = (await input.verifyAuthority()).getTime();
     if (!Number.isFinite(deadline) || deadline > before + 30_000 || !live()) throw new Error('authority');
   }
-  async function read(): Promise<FunctionDeploymentOwnership> {
+  async function read(): Promise<FunctionOwnership> {
     const owned = await reconciler.readDeployments(input.tenant, input.expected);
     if (!live()) throw new Error('authority');
     return owned;
   }
   /** The next write for what the store shows, or a final outcome. */
-  function next(owned: FunctionDeploymentOwnership): FunctionBlockingStep | FunctionBlockingResult {
+  function next(owned: FunctionOwnership): FunctionBlockingStep | FunctionBlockingResult {
     const { transform, validation } = owned;
     const ids = owned.deployments;
     if (transform === 'present' && validation === 'present') return { outcome: 'BLOCKING' };
@@ -79,12 +79,7 @@ export async function promoteOwnedFunctionBlocking(input: {
     return 'transform_create_blocking';
   }
   /** What the store must show after a step's acknowledged write. */
-  function settled(
-    step: FunctionBlockingStep,
-    owned: FunctionDeploymentOwnership,
-    before: FunctionDeploymentOwnership,
-    id: string,
-  ) {
+  function settled(step: FunctionBlockingStep, owned: FunctionOwnership, before: FunctionOwnership, id: string) {
     const after = owned.deployments;
     if (owned.validation !== 'present') return false;
     if (step === 'validation_block')
@@ -101,8 +96,8 @@ export async function promoteOwnedFunctionBlocking(input: {
     let owned = await read();
     const first = next(owned);
     if (typeof first !== 'string') return first;
-    const transformFunction = owned.observation?.transform?.functionId;
-    const validationFunction = owned.observation?.validation?.functionId;
+    const transformFunction = owned.functionIds.transform;
+    const validationFunction = owned.functionIds.validation;
     if (!transformFunction || !validationFunction) return { outcome: 'OWNER_ACTION_REQUIRED' };
     const port = createFunctionProvisioningPort({
       transport: input.transport,

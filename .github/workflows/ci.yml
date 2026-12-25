@@ -321,10 +321,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/postgres
       - uses: ./.github/actions/restore-workspace
-      - name: Owner trusted-release collector local accounting and process controls
-        run: node --test --test-concurrency=1 scripts/release/collector.test.mts scripts/release/owner-boundaries.test.mts scripts/release/launch.test.mts scripts/release/launch-archive.test.mts scripts/release/profiles.test.mts scripts/release/tenant-binding.test.mts scripts/release/promote-check.test.mts scripts/release/immutable-code.test.mts scripts/release/private-pipe.test.mts
+      - name: Release profiles and promote check
+        run: node --test scripts/release/profiles.test.mts scripts/release/promote-check.test.mts
       - name: Current signing and historical settlement controls
-        run: node --test --test-concurrency=1 scripts/database/owner-settlement.test.mts scripts/release/append.test.mts scripts/runtime/signing-provision.test.mts scripts/runtime/signing-automatic.test.mts
+        run: node --test --test-concurrency=1 scripts/database/owner-settlement.test.mts scripts/runtime/signing-provision.test.mts scripts/runtime/signing-automatic.test.mts
       - name: Initialize runtime schema
         # The database job owns migration idempotence and the full database suite on the same image.
         run: corepack pnpm db:migrate
@@ -436,29 +436,6 @@ jobs:
         with:
           name: operations-runtime-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/insignia-operations-artifact
-          if-no-files-found: error
-          retention-days: 3
-      - name: Independent immutable verifier package and offline image qualification
-        env:
-          M5_WORKER_PACKAGE_ENTRY: /tmp/insignia-m5-024-worker/dist/main.js
-        run: |
-          node --test scripts/ci/release-verifier-artifact.test.mts scripts/ci/verifier-private-input.test.mts
-          mkdir -m 700 "$RUNNER_TEMP/insignia-verifier-context" "$RUNNER_TEMP/insignia-verifier-artifact"
-          node scripts/ci/package-release-verifier.mts /tmp/insignia-m5-024-worker "$RUNNER_TEMP/insignia-verifier-context/verifier-package"
-          cp deployment/release-verifier/Dockerfile "$RUNNER_TEMP/insignia-verifier-context/Dockerfile"
-          bash scripts/ci/docker-build.sh --network none --iidfile "$RUNNER_TEMP/insignia-verifier-artifact/image.id" "$RUNNER_TEMP/insignia-verifier-context"
-          image_id=$(cat "$RUNNER_TEMP/insignia-verifier-artifact/image.id")
-          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --entrypoint /srv/insignia/verifier/bin/node "$image_id" --input-type=module -e "import {readFile} from 'node:fs/promises';import {assertFixedRuntime,qualifyLaunchInputs} from './scripts/release/launch.mts';assertFixedRuntime();const result=await qualifyLaunchInputs(JSON.parse(await readFile('identity.json','utf8')));console.log(JSON.stringify({classification:'OFFLINE_IMAGE_CODE_QUALIFIED_NOT_NATIVE',...result,providerCalls:0}));" > "$RUNNER_TEMP/insignia-verifier-artifact/offline-image-probe.json"
-          cp "$RUNNER_TEMP/insignia-verifier-context/verifier-package/receipt.json" "$RUNNER_TEMP/insignia-verifier-artifact/receipt.json"
-          docker image inspect "$image_id" > "$RUNNER_TEMP/insignia-verifier-artifact/image-inspect.json"
-          docker save --platform=linux/amd64 --output "$RUNNER_TEMP/insignia-verifier-artifact/verifier-image.tar" "$image_id"
-          sha256sum "$RUNNER_TEMP/insignia-verifier-artifact/verifier-image.tar" > "$RUNNER_TEMP/insignia-verifier-artifact/verifier-image.tar.sha256"
-      - name: Preserve independent verifier immutable image (native handover remains unqualified)
-        if: env.KEEP_RUNTIME_ARCHIVES == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-verifier-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/insignia-verifier-artifact
           if-no-files-found: error
           retention-days: 3
 

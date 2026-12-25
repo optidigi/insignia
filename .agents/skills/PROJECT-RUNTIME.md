@@ -35,4 +35,4 @@ Throw `BuyerRejectedError` and map it in the one table `REJECTIONS` in `apps/web
 - Shopify returns GIDs where stored quotes have numeric IDs. Normalize where you read, then compare exactly. Never replace an accepted order's names with today's.
 - The artwork scan runs in the separate inspector package, one file at a time, not in the worker container. Test that package when you change its timing.
 - The inspector's service being `active` does not mean its socket is ready. Check the socket; a connection refused at startup proves that nothing was sent and is no reason to restart it.
-- A new Shopify app version needs a [release profile](../../deployment/release-verifier/README.md#adding-a-release-profile). Keep the running and the rollback profile of each environment.
+- A new Shopify app version needs a [release profile](../../deployment/m5-runtime/README.md#adding-a-release-profile). Keep the running and the rollback profile of each environment.

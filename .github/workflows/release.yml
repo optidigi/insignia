@@ -1,7 +1,7 @@
 name: release
 
 # Insignia variant of the shared Optidigi release template. One product, one release, one git tag:
-# the Shopify app's five images and the marketing site (apps/site, insignia-site) are released
+# the Shopify app's four images and the marketing site (apps/site, insignia-site) are released
 # together from one commit, and an older commit rolls both back. Differences from the template: APP_PATHS
 # and STABLE_GIT_TAG (here the whole repository and `stable`), walking back to the newest commit that
 # has all images when the chosen one lacks any, and no scheduled release: a schedule would undo a
@@ -40,7 +40,6 @@ env:
   IMAGES: >-
     ghcr.io/optidigi/insignia-web
     ghcr.io/optidigi/insignia-worker
-    ghcr.io/optidigi/insignia-verifier
     ghcr.io/optidigi/insignia-heartbeat
     ghcr.io/optidigi/insignia-inspector-host
     ghcr.io/optidigi/insignia-site

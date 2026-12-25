@@ -84,8 +84,8 @@ export async function provisionOwnedFunctions(input: {
     const owned = await reconciler.readDeployments(input.tenant, input.expected);
     live();
     requireFact(
-      owned.observation?.transform?.functionId === input.functionIds.transform &&
-        owned.observation.validation?.functionId === input.functionIds.validation,
+      owned.functionIds.transform === input.functionIds.transform &&
+        owned.functionIds.validation === input.functionIds.validation,
     );
     const data = jsonObject(jsonObject(body)?.data);
     const transforms = jsonObject(data?.cartTransforms)?.nodes;

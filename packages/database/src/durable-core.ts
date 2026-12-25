@@ -104,7 +104,6 @@ import {
   type ManagedInstallationState,
   type ShopRecord,
 } from './repositories/tenant.js';
-import { createTrustedReleaseReader } from './repositories/trusted-release.js';
 import { createUninstallLifecycleRepository } from './repositories/uninstall-lifecycle.js';
 import { createUninstallPrivacyRepository } from './repositories/uninstall-privacy.js';
 
@@ -208,7 +207,6 @@ export interface DurableCore {
   readonly purchases: PurchaseRepository;
   readonly buyers: BuyerRepository;
   readonly renewalQuotes: QuoteRenewalStore;
-  readonly trustedReleaseRecords: ReturnType<typeof createTrustedReleaseReader>;
   readonly signingKeys: SigningKeyStore;
   readonly productionActivations: {
     create(options: ProductionActivationOptions): ReturnType<typeof createProductionActivation>;
@@ -519,7 +517,6 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
     merchantPreviews: createMerchantPreviewRepository(pool),
     buyers: createBuyerRepository(database),
     renewalQuotes: new PgQuoteRenewalRepository(database),
-    trustedReleaseRecords: createTrustedReleaseReader(database),
     signingKeys,
     productionActivations: { create: (options) => createProductionActivation(database, options) },
     acceptedQuotes: {

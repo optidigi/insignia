@@ -73,18 +73,6 @@ export function databaseRestoreFixture(owner: Pool) {
       [sale.shopId, sale.quote.quoteId, request(assetId)],
     );
   }
-  async function releaseRecord(shopId: string) {
-    const recordId = `synthetic/${randomUUID()}`;
-    const scope = { shopId, installationGeneration: '1', appClientId: 'synthetic', appVersionRef: 'version-1' };
-    await owner.query(
-      `INSERT INTO trusted_release_records(record_id,shop_id,installation_generation,app_client_id,active_app_version_ref,
-         expected_build,trusted_record,active_version_observed_at,active_version_evidence_sha256,evidence_digest)
-       SELECT $1,$2,1,'synthetic','version-1',$3::jsonb,jsonb_build_object('version','m5-trusted-release-v1','recordId',$1::text,
-         'activeAppVersionRef','version-1','attestation',$3::jsonb||jsonb_build_object('evidenceKind','RELEASE_BOUND','observedAt',at)),at,$4,$4
-       FROM (SELECT date_trunc('milliseconds',clock_timestamp()-interval '1 second') AS at) t`,
-      [recordId, shopId, scope, 'e'.repeat(64)],
-    );
-  }
   async function pointer(shop: PublishedShop, revisionId: string) {
     await owner.query(
       `INSERT INTO m5_current_publication_pointer VALUES($1,$2,$3,1,1,$4)
@@ -176,7 +164,6 @@ export function databaseRestoreFixture(owner: Pool) {
     await offer(sale, oldAsset);
     const oldOrder = await order(sale, oldAsset);
     await pointer(sale, sale.revisionId);
-    await releaseRecord(sale.shopId);
     // Shopify asks to erase this customer's order after the copy was taken.
     const customer = await purchaseFixture(db);
     await credential(customer.shopId);
@@ -274,7 +261,6 @@ export function databaseRestoreFixture(owner: Pool) {
        SELECT gen_random_uuid(),shop_id,1,$2,1,'ATTACH',0,'front',asset_id,expires_at FROM artwork_assets WHERE asset_id=$1`,
       [attached, state.oldOrder.purchaseId],
     );
-    await releaseRecord(shopId);
     await owner.query(
       `UPDATE shop_credentials SET credential_version=credential_version+1,access_envelope=$2,refresh_envelope=$2,
          access_expires_at=clock_timestamp()+interval '1 hour',updated_at=clock_timestamp() WHERE shop_id=$1`,
