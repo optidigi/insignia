@@ -72,7 +72,6 @@ test('a worker erasure pass keeps its budget but erases at most a few full sessi
        INSERT INTO installation_generations(shop_id,generation) VALUES($1,1)`,
       [shopId],
     );
-    // One session holds up to 1,600 rows, so a statement may take only ten of them.
     expect(BUYER_SESSION_POLICY.cleanupSessionsPerStatement).toBe(10);
     // Expired long before any other test's sessions, so this pass takes them first.
     await pool.query(

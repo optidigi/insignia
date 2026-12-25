@@ -1,6 +1,5 @@
 import type { VerifiedOrder } from '@insignia/application';
 
-/** Complete independent-read DTO for scenarios that exercise only the explicitly overridden boundary. */
 export function orderFixture(overrides: Partial<VerifiedOrder>): VerifiedOrder {
   return {
     shopId: 'synthetic',

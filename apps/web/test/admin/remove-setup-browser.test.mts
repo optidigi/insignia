@@ -42,14 +42,12 @@ const stayLive =
 const takingOff = 'Taking customization off. This can take a minute or two.';
 const dialog = (page: Page) => page.locator('s-modal[data-method-dialog]');
 const confirm = (page: Page) => dialog(page).locator('s-button[slot="primary-action"]');
-/** The footer button; the dialog's own × is always named Close. */
 const cancel = (page: Page, name = 'Cancel') =>
   dialog(page)
     .locator('s-button[slot="secondary-actions"]')
     .filter({ hasText: new RegExp(`^${name}$`) });
 const progress = (page: Page) => dialog(page).getByRole('status');
 const notice = (page: Page, tone: string) => page.locator(`s-page > div[tabindex="-1"] > s-banner[tone="${tone}"]`);
-/** The reason a listed product's setup is still there. */
 const reason = (within: Locator, title: string) =>
   within
     .locator('s-list-item')
@@ -62,13 +60,9 @@ type Item = {
   inEffect: boolean;
   takingOff?: boolean;
   quiet?: boolean;
-  /** The saved draft's version, also in the list. */
   version?: string;
-  /** Removed on the server, whatever the page was told. */
   gone?: boolean;
-  /** What the server does with a take-off or its continuation; by default it finishes at once. */
   takeOff?: (item: Item) => Promise<Answer | undefined> | Answer | undefined;
-  /** Answers a removal instead of the server's own rule. */
   remove?: () => Answer | undefined;
 };
 type Answer = { status: number; json: object } | 'lost';
@@ -83,7 +77,6 @@ const blank = MerchantDraftSchema.parse({
 const finish = (item: Item) => Object.assign(item, { state: 'DRAFT', inEffect: false, takingOff: false, quiet: false });
 const open = new Set<PublicationState>(['REMOTE_PENDING', 'FAILED']);
 
-/** The Products page over a server that, like the real one, refuses to remove a setup in effect or being published. */
 async function productsPage(
   t: TestContext,
   items: Record<string, Item>,
@@ -209,15 +202,12 @@ test('the Products list removes the setup of a product that isn’t live, and sa
   await f.button.and(f.page.locator(':focus')).waitFor();
 
   assert.equal(await attempt(), 'The setup couldn’t be removed. Try again.');
-  // A busy Shopify answers 409 as well, but says nothing about this product.
   answer = { status: 409, json: { error: 'Shopify is busy', code: 'BUSY' } };
   assert.equal(await attempt(), 'Shopify is busy right now, so nothing was changed. Wait a few seconds and try again.');
-  // Published in another tab meanwhile: customization is not taken off without asking.
   answer = { status: 409, json: { error: 'Live' } };
   assert.equal(await attempt(), publishing);
   assert.deepEqual(f.sent, Array(5).fill('remove 111'), 'a busy Shopify is asked three times');
 
-  // An answer that got lost is asked for again.
   let lost = false;
   answer = undefined;
   const removal = f.page.waitForRequest((request) => request.postData()?.includes('remove') === true);
@@ -241,7 +231,6 @@ test('one confirmation takes a live product’s customization off, waits until t
 }, async (t) => {
   const answered = Promise.withResolvers<void>();
   const tee = liveItem('Tee', {
-    // Its answer is lost, and Shopify still works on it: only the later reads show that it finished.
     async takeOff(item) {
       await answered.promise;
       Object.assign(item, { state: 'REMOTE_PENDING', takingOff: true });
@@ -288,7 +277,6 @@ test('several products go one after another; what fails is named, kept and stays
     {
       111: draftItem('Tee'),
       222: liveItem('Hoodie', {
-        // Refused before anything was recorded.
         async takeOff() {
           await refused.promise;
           return { status: 503, json: { error: 'Unavailable' } };
@@ -418,7 +406,7 @@ test('stopping or leaving halfway removes nothing more', { timeout: 60_000 }, as
 
   await away.page.goto(new URL('/live', away.page.url()).href);
   done.resolve(undefined);
-  await stop.page.waitForTimeout(3_500); // Longer than the time between two reads.
+  await stop.page.waitForTimeout(3_500);
   for (const f of [stop, away]) assert.deepEqual(f.sent, ['remove 111', 'take-off 222']);
 });
 
@@ -464,7 +452,6 @@ test('after stopping, the list shows the real state by itself once the take-off 
     await notice(f.page, 'warning').waitFor();
     const row = f.page.locator('tbody tr').filter({ hasText: 'Tee' });
     await row.getByText('Published', { exact: true }).waitFor();
-    /** Lets the time between two reads of the list pass, this many times. */
     const wait = async (times: number) => {
       for (let time = 0; time < times; time++) {
         await f.page.clock.fastForward(5_000);
@@ -492,7 +479,6 @@ test('after stopping, the list shows the real state by itself once the take-off 
   await dialog(f.page).getByText(effect, { exact: true }).waitFor();
   assert.equal(await dialog(f.page).getByText(live, { exact: true }).count(), 0);
 
-  // One that never finishes is not read for ever.
   const g = await start();
   const before = g.listReads();
   await g.wait(45);
@@ -505,7 +491,6 @@ test('after stopping, the list shows the real state by itself once the take-off 
 test('a take-off whose answer is lost is followed until the server can no longer be working on it', {
   timeout: 60_000,
 }, async (t) => {
-  // The first read is too early: the server records the request only after it.
   const late = liveItem('Tee', { takeOff: () => 'lost' });
   const never = liveItem('Tee', { takeOff: () => 'lost' });
   const reads = (page: Page, count: number) => {
@@ -555,7 +540,7 @@ test('after the time limit, one more read says how the take-off ended', { timeou
     await sent;
     await f.page.waitForResponse((response) => response.url().endsWith('/111/config'));
     if (done) finish(tee);
-    await f.page.clock.fastForward('10:00'); // The computer slept.
+    await f.page.clock.fastForward('10:00');
     if (done) await notice(f.page, 'success').waitFor();
     else {
       await cancel(f.page, 'Close').waitFor();
@@ -702,7 +687,6 @@ test('a removal without any answer is looked up before it is called failed', { t
 });
 
 test('the dialog fits a phone in every language', { timeout: 60_000 }, async (t) => {
-  /** Everything the dialog shows lies inside it, and nothing in it scrolls sideways. */
   const fits = (page: Page) =>
     dialog(page)
       .getByRole('dialog')
@@ -781,7 +765,6 @@ test('the editor removes a setup that isn’t live and leaves for the Products l
     void leave.accept();
   });
   await f.open();
-  // It names the draft this page saved last.
   await editName(f.page, 'Saved name');
   await hostSave(f.page);
   await f.page.waitForFunction(() => window.saveBarEvents.at(-1)?.[0] === 'hide');
@@ -820,7 +803,6 @@ test('the editor asks about the live product whenever the publication is in effe
 test('the editor takes a live product’s customization off and removes its setup; stopping keeps it', {
   timeout: 60_000,
 }, async (t) => {
-  // Stopped early: the server says that it takes customization off only some reads later.
   for (const stop of [false, true, 'early']) {
     const f = await fixture(t);
     const sent: string[] = [];
@@ -871,7 +853,7 @@ test('the editor takes a live product’s customization off and removes its setu
       assert.deepEqual(sent, ['take-off', 'remove']);
       continue;
     }
-    await f.page.waitForTimeout(3_500); // Longer than the time between two reads.
+    await f.page.waitForTimeout(3_500);
     assert.deepEqual(sent, ['take-off']);
     assert.equal(new URL(f.page.url()).pathname, '/admin/products/111/config');
   }

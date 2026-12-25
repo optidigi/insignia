@@ -2,7 +2,6 @@ import { REJECTION_CODE } from './admin.js';
 import { UUID } from './errors.js';
 import type { RuntimeLogDetails } from './events.js';
 
-/** A new store's checkout Functions: created without blocking, waiting, turned to blocking, or not. */
 export const FUNCTION_BLOCKING_STAGES = [
   'CREATED_NON_BLOCKING',
   'WAITING',

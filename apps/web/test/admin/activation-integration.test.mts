@@ -67,7 +67,6 @@ for (const ending of ['store-unverified', 'interrupted', 'continued-in-two-tabs'
                   placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.3, height: 0.3 } }],
                 },
               ],
-              // Explicit synthetic production dimensions, independent of preview pixel geometry.
               steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 80, height: 60 } }],
             },
           },
@@ -95,11 +94,8 @@ for (const ending of ['store-unverified', 'interrupted', 'continued-in-two-tabs'
       };
       let remoteDown = false;
       let writes = 0;
-      // The server stops right after this write: Shopify has it, and nothing is recorded about it.
       let stopAtWrite = 0;
-      // The look at the store is gone once the first field is written, so the publish waits at its last step.
       let loseStore = ending === 'continued-in-two-tabs';
-      // The merchant changes the store's checkout Functions during a publish, at this write or at the next read.
       const otherApp = { transform: true, validation: true, otherAppTransform: false };
       const functions = store(otherApp);
       let changeAt: number | 'read' | null = null;
@@ -243,8 +239,6 @@ for (const ending of ['store-unverified', 'interrupted', 'continued-in-two-tabs'
           { kind: 'config', productId: `gid://shopify/Product/${productId}` },
         );
       if (ending === 'interrupted') {
-        // A first publish, a take-off and a publish after it. Each stops after every one of its writes; another tab
-        // sees that and continues it at once with what the server tells it.
         const view = async () => required((await configs.read(actor, `gid://shopify/Product/${productId}`)).config);
         for (const [action, expected] of [
           ['publish', 4],
@@ -286,7 +280,6 @@ for (const ending of ['store-unverified', 'interrupted', 'continued-in-two-tabs'
         ] as const) {
           const key = `functions-${action}`;
           const before = writes;
-          // Before its first write, after each write, and between its last two steps.
           for (const [at, written] of [
             ['read', 0],
             ...Array.from({ length: expected }, (_, index) => [before + index + 1, index + 1] as const),
@@ -311,7 +304,6 @@ for (const ending of ['store-unverified', 'interrupted', 'continued-in-two-tabs'
           assert.deepEqual(functions.writes.slice(repairs), ['function_validation_block']);
           assert.equal(writes, before + expected, 'no field is written twice');
         }
-        // Both Functions are gone: Continue creates them, and says from when they can block.
         changeAt = writes + 1;
         const key = 'functions-removed';
         assert.equal((await publish(key)).status, 422);
@@ -325,7 +317,6 @@ for (const ending of ['store-unverified', 'interrupted', 'continued-in-two-tabs'
       }
       const response = await publish('m5-018-first-publication');
       if (ending === 'continued-in-two-tabs') {
-        // #1161: the publish stopped, and its tab is gone. Every other tab reads the same request from the server.
         const view = async () => required((await configs.read(actor, `gid://shopify/Product/${productId}`)).config);
         assert.equal((await response.json()).state, 'REMOTE_PENDING');
         loseStore = false;
@@ -334,11 +325,9 @@ for (const ending of ['store-unverified', 'interrupted', 'continued-in-two-tabs'
         const requestKey = required(stopped.requestKey);
         assert.equal(requestKey, 'm5-018-first-publication');
         assert.equal(stopped.sourceDraftVersion, '1');
-        // It counts as stopped 20 seconds after its last record.
         assert.equal(stopped.quiet, false);
         await quietNow();
         assert.equal((await view()).publication.quiet, true);
-        // Someone saves a newer draft before the publish is continued.
         const newer = await core.transactions.run((tx) =>
           core.configs.updateDraft(tx, {
             shopId,
@@ -349,7 +338,6 @@ for (const ending of ['store-unverified', 'interrupted', 'continued-in-two-tabs'
           }),
         );
         assert.equal(newer.kind, 'updated');
-        // Read-only staff cannot continue it, and the key belongs to the draft it was sent with.
         actor.canEdit = false;
         assert.equal((await publish(requestKey)).status, 403);
         actor.canEdit = true;
@@ -392,7 +380,6 @@ for (const ending of ['store-unverified', 'interrupted', 'continued-in-two-tabs'
         await core.transactions.run((tx) => core.includedProducts.take(tx, scope, 1, productId));
         assert.equal(policy(), 'required');
         assert.ok(await effective());
-        // A newer draft is saved, the plan ended and the shop's currency changed: none of them holds a take-off back.
         const { draft } = await view();
         const newer = await core.transactions.run((tx) =>
           core.configs.updateDraft(tx, {
@@ -414,7 +401,6 @@ for (const ending of ['store-unverified', 'interrupted', 'continued-in-two-tabs'
         assert.equal((await publish('take-off-1', 'take-off')).status, 403);
         actor.canEdit = true;
 
-        // While the worker may still be removing this product's old fields, nothing is recorded or written.
         await pool.query(
           `INSERT INTO leftover_product_fields(shop_id,installation_generation,fenced_products,fenced_until)
            VALUES($1,2,$2,clock_timestamp()+interval '1 minute')`,
@@ -430,7 +416,6 @@ for (const ending of ['store-unverified', 'interrupted', 'continued-in-two-tabs'
         assert.equal((await view()).publication.state, 'ACTIVE');
         await pool.query('DELETE FROM leftover_product_fields WHERE shop_id=$1', [shopId]);
 
-        // One that never got to its first step lapses, and says so.
         remoteDown = true;
         await publish('take-off-0', 'take-off');
         remoteDown = false;
@@ -441,13 +426,11 @@ for (const ending of ['store-unverified', 'interrupted', 'continued-in-two-tabs'
         const lapsed = (await view()).publication;
         assert.deepEqual([lapsed.state, lapsed.takingOff, lapsed.inEffect], ['FAILED', true, true]);
 
-        // A gift card published before this was refused can still be taken off, but not published.
         isGiftCard = true;
         const giftCard = await publish('publish-gift-card');
         assert.equal(giftCard.status, 422);
         assert.equal((await giftCard.json()).code, 'GIFT_CARD_UNSUPPORTED');
 
-        // It stops before the end.
         loseStore = true;
         const stopped = await (await publish('take-off-1', 'take-off')).json();
         isGiftCard = undefined;
@@ -459,7 +442,6 @@ for (const ending of ['store-unverified', 'interrupted', 'continued-in-two-tabs'
         assert.equal((await publish('take-off-2', 'take-off')).status, 409);
         assert.equal((await publish('publish-meanwhile')).status, 409);
 
-        // Any tab continues it as it continues a publish: with the same key.
         loseStore = false;
         storeReady = true;
         const finished = await publish('take-off-1');
@@ -479,13 +461,11 @@ for (const ending of ['store-unverified', 'interrupted', 'continued-in-two-tabs'
         assert.equal(await core.configs.hasPublished(shopId), false);
         assert.deepEqual(await core.configs.getValidatedPublishedRevision(shopId, revisionId), original);
 
-        // A repeated answer changes nothing; there is nothing left to take off.
         const before = writes;
         assert.equal((await (await publish('take-off-1')).json()).revisionId, done.revisionId);
         assert.equal((await publish('take-off-3', 'take-off')).status, 409);
         assert.equal(writes, before);
 
-        // The kept setup is published again.
         eligible = true;
         shopCurrency = 'USD';
         const again = await (await publish('publish-again')).json();
@@ -529,8 +509,6 @@ for (const ending of ['store-unverified', 'interrupted', 'continued-in-two-tabs'
         return draft;
       };
       async function historicalOptionalIntent(draft: MerchantDraft, key: string) {
-        // Arrange a legitimate immutable optional intent admitted by the older
-        // authoring policy. Current HTTP authoring above must still reject it.
         await core.transactions.run(async (tx) => {
           await core.tenants.lockActiveAuthorizationScope(tx, { shopId, installationGeneration: '1' });
           const updated = await core.configs.updateDraft(tx, {
@@ -628,9 +606,7 @@ for (const ending of ['store-unverified', 'interrupted', 'continued-in-two-tabs'
       assert.equal(required(await core.configs.getConfig(shopId, configId)).effectiveRevisionId, changed.revisionId);
       const pendingView = await configs.read(actor, `gid://shopify/Product/${productId}`);
       assert.equal(required(pendingView.config).publication.revisionId, waiting.revisionId);
-      // The historical optional version is live, but customization is not.
       assert.equal(required(pendingView.config).publication.activeRevisionId, null);
-      // The plan ends meanwhile. What was started can be finished; a new publish is refused.
       eligible = false;
       loseStore = false;
       storeReady = true;

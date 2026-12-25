@@ -5,8 +5,6 @@ import type { Locator } from 'playwright';
 import { required } from './support/fixtures.mts';
 import { draft, fixture, methodId, product, selectedConfigView } from './support/selected-browser.mts';
 
-// Scope: where a problem in the publish checklist takes the merchant, in the real built editor with synthetic
-// provider HTTP. These are not native Shopify observations.
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
 const viewports = [
@@ -14,7 +12,6 @@ const viewports = [
   { width: 390, height: 844 },
 ];
 
-/** The first placement is priced per product and none of its sizes has a price yet. */
 function unpricedDraft(sizeCount: number) {
   const value = structuredClone(draft);
   const selected = required(value.selectedSetup);
@@ -44,7 +41,6 @@ async function followIssue(f: Fixture, action: string) {
   await checklist.waitFor({ state: 'hidden' });
 }
 
-/** The control has keyboard focus and is what a pointer would hit: in view, and not under the pinned canvas. */
 async function assertFocusedAndUncovered(control: Locator) {
   await control.evaluate(
     (element) =>
@@ -106,7 +102,6 @@ for (const viewport of viewports) {
     await price.fill('1.234,5');
     await price.blur();
     await setOpen(false);
-    // Phones show the canvas first, so the price was typed at the default desktop size.
     await f.page.setViewportSize(viewport);
     await followIssue(f, 'Review prices');
     await assertFocusedAndUncovered(price);
@@ -150,7 +145,6 @@ for (const viewport of viewports) {
     await publishButton(f).evaluate((button: HTMLElement) => button.click());
     const problems = f.page.locator('.placement-publication-issue s-text');
     await problems.first().waitFor();
-    // Everything the setup still needs, in one list.
     assert.deepEqual((await problems.allInnerTexts()).sort(), [
       'Back · Unnamed placement: Choose at least one method, with a price.',
       'Back · Unnamed placement: Enter a placement name.',
@@ -177,7 +171,6 @@ for (const viewport of viewports) {
   });
 }
 
-// An editor action never leaves a placement without sizes, so the checklist has no missing-size problem to follow.
 test('a movement area being edited is kept when a photo or measurement button is used', {
   timeout: 45000,
 }, async (t) => {
@@ -206,7 +199,6 @@ test('a movement area being edited is kept when a photo or measurement button is
       ? route.fulfill({
           json: {
             ...selectedConfigView(structuredClone(parsed), '1', true, 'ACTIVE', structuredClone(parsed.selectedSetup)),
-            // Only Back's photo is gone from Shopify.
             product: { ...product, images: [required(setup.product.images[0])], imagesTruncated: false },
           },
         })

@@ -1,7 +1,6 @@
 import type { StoreRelease } from '@insignia/application';
 import type { DurableCore } from '@insignia/database';
 
-// TEST ONLY: synthetic looks at a store, never a provider call.
 export const SYNTHETIC_INSTALLATION_ID = 'gid://shopify/AppInstallation/123';
 export const syntheticStoreRelease = (shopId: string, observedAt: Date): StoreRelease => ({
   shopId,

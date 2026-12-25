@@ -134,8 +134,6 @@ test('expiration preserves email-only identity without phones, handles unknown b
       (await pool.query('select captured_fields from webhook_obligation_facts where inbox_id=$1', [malformed.id]))
         .rows[0].captured_fields,
     ).toEqual({ unsupportedBody: true });
-    // A trusted test owner deliberately shortens only this fixed field set's
-    // deadline; the worker cannot mutate it or extend the original collection cap.
     await pool.query('update webhook_obligation_facts set forget_after=clock_timestamp() where inbox_id=$1', [
       email.id,
     ]);
@@ -191,11 +189,9 @@ test('expired order bytes keep no customer identity a later customers/redact can
         await pool.query('select inbox_id,captured_fields from webhook_obligation_facts where inbox_id=any($1)', [ids])
       ).rows.map((row) => [row.inbox_id, row.captured_fields]),
     );
-    // Order receipts keep the order ID the discovery closure matches, never who bought it.
     expect(facts.get(withId.id)).toEqual({ id: '9101', currency: 'EUR', total_price: '12.34' });
     expect(facts.get(emailOnly.id)).toEqual({ id: '9102' });
     expect(facts.get(unsupported.id)).toEqual({ id: '9103' });
-    // A privacy body still keeps the identity its unfinished request must be fulfilled for.
     expect(facts.get(redact.id)).toEqual({
       shop_id: '123',
       customer: { id: '9201' },
@@ -334,8 +330,7 @@ test('JSONB content conversion failures cannot retain expired authenticated byte
   const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
   try {
     const deeplyNested = `{"shop_id":123,"value":${'['.repeat(20000)}0${']'.repeat(20000)}}`;
-    // Valid ~40KiB JSON within ingress limits; PostgreSQL JSONB's recursive
-    // representation can exceed its stack limit without invalid JSON syntax.
+    // Valid JSON within ingress limits (~40 KiB) can still exceed PostgreSQL JSONB's recursive stack limit.
     expect(Buffer.byteLength(deeplyNested)).toBeLessThan(41000);
     expect(JSON.parse(deeplyNested).shop_id).toBe(123);
     await expect(pool.query('select $1::jsonb', [deeplyNested])).rejects.toMatchObject({ code: '54001' });
@@ -394,7 +389,7 @@ test('JSONB content conversion failures cannot retain expired authenticated byte
 });
 
 test('complete diagnostic category counts expose newer privacy obligations beyond 100 immutable erased historical facts after restart', async () => {
-  // Permanent provenance must not pollute unrelated test databases/samples.
+  // Permanent provenance must not pollute other test databases.
   const admin = new Pool({ connectionString: process.env.DATABASE_URL });
   const name = `m5diagnostics_${randomUUID().replaceAll('-', '')}`;
   const url = new URL(process.env.DATABASE_URL ?? '');

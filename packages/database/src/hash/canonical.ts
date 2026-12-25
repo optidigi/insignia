@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-/** Object keys sort lexicographically by JavaScript code unit; array order remains semantic. */
+/** Object keys sort by code unit; array order remains semantic. */
 export function canonicalJson(value: unknown): string {
   const ancestors = new WeakSet<object>();
   function serialize(part: unknown): string {

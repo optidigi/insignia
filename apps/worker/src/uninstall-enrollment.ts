@@ -17,8 +17,10 @@ type Scope = {
   providerShopId: string;
 };
 
-/** Automatic prospective enrollment. No failed API call establishes uninstall.
- * Capabilities must be excluded from proxy/request logs and never sent to UI. */
+/**
+ * No failed API call establishes uninstall. Capabilities must stay out of proxy and request logs
+ * and the UI.
+ */
 export function createAutomaticUninstallEnrollment(input: {
   core: Pick<DurableCore, 'uninstallLifecycle'>;
   appOrigin: string;
@@ -56,10 +58,8 @@ export function createAutomaticUninstallEnrollment(input: {
       installationId: scope.externalInstallationId,
       appClientId: input.appClientId,
     };
-    // After the current-origin subscription is confirmed, an earlier origin's subscription for the
-    // same installation is deleted at Shopify and recorded as superseded, which does not change the
-    // repair version. That happens only once Shopify confirms the deletion or re-reads it as gone;
-    // ambiguous outcomes leave it registered.
+    // An earlier origin's subscription is recorded as superseded only once Shopify confirms it is
+    // gone.
     const retireSuperseded = async () => {
       for (const old of await input.core.uninstallLifecycle.listSuperseded(binding)) {
         const oldBinding = { ...binding, capabilityDigest: old.capabilityDigest };
@@ -76,9 +76,7 @@ export function createAutomaticUninstallEnrollment(input: {
       const current = await client.read(grant, expected, destination.subscriptionId!);
       if (current?.uri === uri) await retireSuperseded();
       if (current?.uri !== uri) {
-        // read() proves the same positive current installation before/after.
-        // Definite missing/drifted subscription gets a new immutable capability;
-        // ambiguous reads throw before retirement and are never recreated.
+        // Ambiguous reads throw before retirement, so nothing is recreated on a guess.
         await input.core.uninstallLifecycle.retire(binding);
         if (repairs >= 1) throw new Error('Automatic lifecycle repair unavailable');
         return enroll(grant, scope, repairs + 1);
@@ -106,9 +104,8 @@ export function createAutomaticUninstallEnrollment(input: {
     throw new Error('Automatic lifecycle enrollment unavailable');
   };
   return async (grant: UninstallSubscriptionGrant, scope: Scope): Promise<void> => {
-    // Verified sessions for the same installation share in-flight enrollment.
-    // Readiness still requires confirmed settlement; other processes retain the
-    // durable dispatch fence and must reconcile rather than recreate a write.
+    // Other processes keep the durable dispatch fence and must reconcile rather than recreate a
+    // write.
     const key = JSON.stringify([
       grant.shop,
       scope.shopId,
@@ -128,8 +125,7 @@ export function createAutomaticUninstallEnrollment(input: {
   };
 }
 
-/** An active installation without a usable offline credential needs reauthorization or retirement, which
- * no retry provides. It is a warning at most once per installation per hour, not an enrollment failure. */
+/** No retry fixes a missing offline credential, so it is a warning, not an enrollment failure. */
 const LIFECYCLE_CREDENTIAL_SIGNAL_PERIOD_MS = 3_600_000;
 const CREDENTIAL_SIGNALS = {
   missing: 'LIFECYCLE_CREDENTIAL_MISSING',
@@ -137,7 +133,7 @@ const CREDENTIAL_SIGNALS = {
   inactive: 'LIFECYCLE_INSTALLATION_INACTIVE',
 } as const;
 
-/** One tenant per pass; advance before IO so an unavailable shop cannot starve others. */
+/** Advance before IO so an unavailable shop cannot starve others. */
 export function createUninstallEnrollmentReconciliation(input: {
   core: { uninstallLifecycle: Pick<DurableCore['uninstallLifecycle'], 'listActive'> };
   credentials: {
@@ -149,7 +145,6 @@ export function createUninstallEnrollmentReconciliation(input: {
       | { kind: 'inactive' | 'missing' | 'reauth_required' }
       | { kind: 'temporarily_unavailable'; cause?: CredentialUnavailableCause }
     >;
-    /** Shopify answered 401 to this version's unexpired access token: force one refresh (#790). */
     rejected?(input: { shopId: string; installationGeneration: string; credentialVersion: string }): Promise<unknown>;
   };
   enroll: ReturnType<typeof createAutomaticUninstallEnrollment>;
@@ -175,7 +170,6 @@ export function createUninstallEnrollmentReconciliation(input: {
         const last = signalledAt.get(installation);
         if (last === undefined || now() - last >= LIFECYCLE_CREDENTIAL_SIGNAL_PERIOD_MS) {
           signalledAt.set(installation, now());
-          // Reporting cannot turn the skipped installation into an enrollment failure.
           try {
             input.logger.warn('lifecycle_credential_unavailable', {
               shopId: scope.shopId,
@@ -186,7 +180,6 @@ export function createUninstallEnrollmentReconciliation(input: {
         return;
       }
       signalledAt.delete(installation);
-      // A failure names this installation and keeps its cause for the worker's failure line.
       try {
         if (acquired.kind !== 'usable') throw credentialFailure(acquired);
         if (acquired.accessExpiresAt.getTime() <= now()) throw new WorkerCredentialError('expired');

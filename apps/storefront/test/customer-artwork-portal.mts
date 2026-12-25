@@ -98,7 +98,6 @@ function configuration(design: PortalDesign, groupIndex: number) {
   };
 }
 
-/** The upload page of an order, with a stand-in for the server that keeps what was sent and what the store took. */
 export async function openPortal(t: Pick<TestContext, 'after'>, browser: Browser, designs: PortalDesign[]) {
   const bundled = await build({
     stdin: {
@@ -122,7 +121,6 @@ export async function openPortal(t: Pick<TestContext, 'after'>, browser: Browser
   const purchaseId = '11111111-1111-4111-8111-111111111111';
   const expiresAt = new Date(Date.now() + 7 * 86400000).toISOString();
   const order = {
-    /** By `groupIndex:placementId`. */
     sent: new Map<string, SentFile>(),
     cancelled: false,
     version: 0,
@@ -130,7 +128,6 @@ export async function openPortal(t: Pick<TestContext, 'after'>, browser: Browser
     actions: [] as string[],
     authorizations: [] as string[],
     previews: 0,
-    /** Runs before an action is answered. */
     before: undefined as ((action: string) => void) | undefined,
     take(key: string) {
       const file = order.sent.get(key);

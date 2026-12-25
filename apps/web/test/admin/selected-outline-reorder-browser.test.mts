@@ -5,20 +5,15 @@ import type { Page } from 'playwright';
 import { required } from './support/fixtures.mts';
 import { draft, fixture, hostSave, imageUrl } from './support/selected-browser.mts';
 
-// Scope: real built merchant UI/Polaris in an isolated browser with synthetic provider HTTP.
-// These are not native Shopify observations.
-
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 type Order = Record<string, string[]>;
 
-/** Front holds three placements (Right chest is open); Back holds one. */
 function outlineDraft() {
   const value = structuredClone(draft);
   const setup = required(value.selectedSetup);
   const front = required(setup.product.views[0]);
   const chest = required(front.placements[0]);
   const { calibration } = front;
-  // Saving derives the rules and geometry from this setup; only the order matters here.
   front.placements = [
     chest,
     { ...structuredClone(chest), id: 'left', name: 'Left chest', methodIds: [] },
@@ -39,7 +34,6 @@ function outlineDraft() {
 async function openOutline(t: Parameters<typeof fixture>[0]) {
   const f = await fixture(t, { initialDraft: outlineDraft() });
   await f.open();
-  // Every row must be on screen to be a drop target.
   await f.page.getByRole('button', { name: 'Expand Back', exact: true }).click();
   assert.deepEqual(await shownOrder(f.page), { front: ['chest', 'left', 'belly'], back: ['spine'] });
   return f;
@@ -62,7 +56,6 @@ function shownOrder(page: Page): Promise<Order> {
       ),
     );
 }
-/** Objects compare without key order, so the view order is asserted on its own. */
 async function assertShown(page: Page, expected: Order) {
   const shown = await shownOrder(page);
   assert.deepEqual(shown, expected);
@@ -78,7 +71,6 @@ async function assertRightChestOpen(page: Page) {
   );
 }
 
-/** Saves once and checks the order in the request, then again in the editor after a reload. */
 async function assertSavedAndReloaded(f: Fixture, expected: Order) {
   const saved = f.page.waitForResponse((response) => response.request().method() === 'PUT');
   await hostSave(f.page);
@@ -95,7 +87,6 @@ async function assertSavedAndReloaded(f: Fixture, expected: Order) {
   await assertRightChestOpen(f.page);
 }
 
-/** Presses the source handle, moves to the upper or lower part of the target row and stays there. */
 async function dragOver(page: Page, source: string, target: string, edge: 'before' | 'after') {
   const from = required(await handle(page, source).boundingBox());
   const to = required(await page.locator(`[data-outline-sort-id="${target}"]`).boundingBox());

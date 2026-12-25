@@ -21,9 +21,7 @@ export type CustomerArtworkHttpServices = {
   authenticate(request: Request, options?: { fresh?: boolean }): Promise<AdminActor | null>;
   assertMerchantAccess?(actor: AdminActor): Promise<void>;
   ensureInspectionReady(): Promise<void>;
-  /** Staff link unexpected-failure (503) observation: route template, method and reduced error only. */
   recordAdminFailure?(failure: AdminFailureDiagnostic): void;
-  /** Customer link unexpected-failure (503) observation: the buyer failure vocabulary and a correlation id only. */
   recordBuyerFailure?(failure: BuyerFailureDiagnostic): void;
 };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -41,7 +39,7 @@ function json(data: unknown, status = 200) {
 function exact(body: Record<string, unknown>, fields: readonly string[]) {
   return Object.keys(body).length === fields.length && fields.every((field) => Object.hasOwn(body, field));
 }
-/** Customer authority is solely the explicit bearer capability, never cookies/query/tenant body fields. */
+/** Customer authority is solely the bearer capability, never cookies, query or body fields. */
 export async function handleCustomerArtworkRequest(
   request: Request,
   services: CustomerArtworkHttpServices | undefined,
@@ -126,7 +124,7 @@ export async function handleCustomerArtworkRequest(
     return json({ error: 'Customer artwork temporarily unavailable' }, 503);
   }
 }
-/** Merchant can share before payment, but must have the same verified order/artwork grants as attachment. */
+/** Merchant can share before payment, but needs the same order and artwork grants as attachment. */
 export async function handleMerchantArtworkLinkRequest(
   request: Request,
   services: CustomerArtworkHttpServices | undefined,
@@ -136,7 +134,7 @@ export async function handleMerchantArtworkLinkRequest(
   if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
   if (!/^Bearer [^\s]{1,8192}$/.test(request.headers.get('Authorization') ?? ''))
     return json({ error: 'Authentication required' }, 401);
-  // Authentication failures are observed by the authenticator (admin_authentication), not recorded here.
+  // The authenticator records authentication failures itself.
   let authenticated = false;
   try {
     // Sharing order artwork is staff-sensitive: fresh online exchange.

@@ -14,7 +14,7 @@ for (const phase of ['catalogue', 'products'] as const)
       requests++;
       started.resolve();
       await release.promise;
-      await route.fallback().catch(() => {}); // The original fixture owns response data; cancellation may retire it.
+      await route.fallback().catch(() => {});
     });
     await f.page.goto(`${f.base}/admin/methods?locale=en`);
     await started.promise;

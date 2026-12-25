@@ -114,7 +114,6 @@ function fixture() {
         previewMimeType: 'image/png',
       };
     },
-    // #656 O3: the decoder is free in these tests, unless a test says otherwise.
     inspectAhead: (bytes) => input.inspect(bytes),
   };
   return {
@@ -394,7 +393,6 @@ test('#656 O3: previews read ahead are only read: no row, claim or object, and c
   assert.equal(f.reads, 2, 'capture used the bytes read ahead');
   assert.equal(f.inspections, 2, 'and their inspections');
   assert.equal(sources.held(), 0, 'and holds none of them afterwards');
-  // The same captured assets as a capture that read everything itself.
   const plain = fixture();
   assert.deepEqual(await createMerchantPublicationCapture(plain.input)(actor, request), captured);
 });
@@ -416,7 +414,6 @@ test("#656 O3: the read-ahead holds at most capture's first group, each source u
   assert.equal(sources.held(), 0);
   assert.equal(await sources.take('image_2'), null);
 
-  // Capture takes the first group and reads the rest itself; afterwards nothing is held.
   const again = fixture();
   const ahead = createMerchantPublicationPreviews(again.input);
   const read = ahead.prefetch(actor, seven);
@@ -426,7 +423,6 @@ test("#656 O3: the read-ahead holds at most capture's first group, each source u
   assert.equal(again.inspections, 7);
   assert.equal(read.held(), 0);
 
-  // A capture that fails drops what it did not take.
   const failing = fixture();
   const failingPreviews = createMerchantPublicationPreviews(failing.input);
   const partial = failingPreviews.prefetch(actor, seven);
@@ -458,7 +454,6 @@ test('#656 O3: an aborted read-ahead stops its image reads, inspects nothing and
   assert.ok(signals.length > 0 && signals.every((signal) => signal.aborted));
   assert.equal(f.inspections, 0);
   assert.equal(sources.held(), 0);
-  // Already aborted: nothing starts.
   const none = fixture();
   const aborted = createMerchantPublicationPreviews(none.input).prefetch(actor, {
     ...request,
@@ -479,7 +474,6 @@ test('#656 O3: a resend whose preview rows are stored reads nothing ahead', asyn
   assert.equal(f.reads, 2, 'the stored rows need no source');
   assert.equal(f.inspections, 2);
   assert.equal(sources.held(), 0);
-  // Another command's rows are its own: its previews are read ahead.
   const other = previews.prefetch(actor, { ...request, idempotencyKey: 'publish-two' });
   await other.settled;
   assert.equal(f.reads, 4);
@@ -503,7 +497,6 @@ test('#656 O3: capture ignores sources for another command or installation, and 
     assert.equal(f.inspections, 4, JSON.stringify(other));
     assert.equal(read.held(), 0, `dropped: ${JSON.stringify(other)}`);
   }
-  // A read ahead whose inspection disagrees with the draft is left out; capture reports it itself, as before.
   const changed = fixture();
   const inspect = changed.input.inspect;
   changed.input.inspect = async (bytes) => ({ ...(await inspect(bytes)), width: 11 });
@@ -519,8 +512,8 @@ test('#656 O3: capture ignores sources for another command or installation, and 
 
 test('#656 O3: a read-ahead inspection stands only for the bytes it inspected', async () => {
   const f = fixture();
-  // This inspector reports the digest of whatever it is given, so the capture's own digest check passes for
-  // any bytes that were really inspected.
+  // This inspector reports the digest of whatever it gets, so the capture's digest check passes for
+  // any inspected bytes.
   const inspected: string[] = [];
   f.input.inspect = async (bytes) => {
     inspected.push(digest(bytes));
@@ -538,7 +531,6 @@ test('#656 O3: a read-ahead inspection stands only for the bytes it inspected', 
   const read = previews.prefetch(actor, request);
   await read.settled;
   assert.equal(inspected.length, 2);
-  // The sources hand over other bytes than the ones their inspection was made for.
   const swapped = Buffer.from('<svg width="10" height="20" />');
   const sources = {
     ...read,
@@ -549,13 +541,11 @@ test('#656 O3: a read-ahead inspection stands only for the bytes it inspected', 
   };
   const captured = await previews.capture(actor, { ...request, sources });
   assert.equal(captured.length, 2);
-  // Capture inspected the bytes it stores, instead of using an inspection of others.
   assert.deepEqual(inspected.slice(2), [digest(swapped), digest(swapped)]);
   assert.ok([...f.rows.values()].every((row) => row.manifest?.sha256 === digest(swapped)));
 });
 
 test('#656 O3: a read-ahead inspection never takes the decoder from another inspection', async () => {
-  // The private host: one decoder, 503 (here: a throw) to a second caller.
   let active = 0;
   let busy = 0;
   const releases: (() => void)[] = [];
@@ -579,13 +569,11 @@ test('#656 O3: a read-ahead inspection never takes the decoder from another insp
   };
   const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
   const gate = createInspectionGate(host);
-  // Busy: a read-ahead inspection is a miss, never queued.
   const needed = gate.inspect(source);
   await tick();
   assert.equal(gate.inspectAhead(source), null);
   releases.shift()?.();
   await needed;
-  // Free: it runs, and an inspection a request needs waits for it instead of finding the decoder busy.
   const ahead = gate.inspectAhead(source);
   assert.ok(ahead);
   await tick();

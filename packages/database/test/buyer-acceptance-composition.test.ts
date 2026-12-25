@@ -16,8 +16,7 @@ import { STORE_INSTALLATION_ID, storeBody } from '../../shopify/test/store-body.
 import { createDurableCore } from '../dist/durable-core.js';
 import { createSignerKeyStore } from '../dist/signer-store.js';
 
-// Diagnostic only: real PostgreSQL repositories and production buyer composition;
-// all Shopify facts are explicitly synthetic.
+// Real PostgreSQL repositories and production buyer composition; all Shopify facts are synthetic.
 describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance composition', () => {
   for (const mode of [
     'current',
@@ -36,9 +35,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
       const cleanup: (() => Promise<void>)[] = [];
       const f = await fixture({ after: (fn: () => Promise<void>) => cleanup.push(fn) }, { clock: () => new Date() });
       const keys = { currentKeyId: 'composition', keys: { composition: Buffer.alloc(32, 23) } };
-      // The signing fence (acceptance or renewal) the current async context runs in, if any.
       const fence = new AsyncLocalStorage<'acceptance' | 'renewal'>();
-      // Provider IO, credential acquisition and pool checkouts observed inside a fence (#386, #390).
       const fenceReads: string[] = [];
       const noteRead = (name: string) => {
         const inside = fence.getStore();
@@ -49,16 +46,14 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
         max: 8,
         options: '-c lock_timeout=500ms -c statement_timeout=2000ms',
       });
-      // The fence holder already has its connection; a stored read inside it that checks out
-      // another pool connection is unrouted and can starve behind lock waiters (#381).
+      // A read in the fence that checks out another pool connection can starve behind lock waiters.
       const connect = corePool.connect.bind(corePool);
       corePool.connect = ((...args: unknown[]) => {
         noteRead('pool-connect');
         return Reflect.apply(connect, corePool, args);
       }) as typeof corePool.connect;
       const core = createDurableCore(corePool, { credentialKeys: keys });
-      // The server owns a long-lived core. This fixture must let rejected
-      // parallel reads finish before destroying its short-lived database pool.
+      // The fixture must let rejected parallel reads finish before destroying its pool.
       const pendingReads = new Set<Promise<unknown>>();
       const trackRead = <T>(read: Promise<T>): Promise<T> => {
         pendingReads.add(read);
@@ -95,7 +90,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
           },
         });
         let accepting = false;
-        // Entitlement binding reads provider scope independently from credentials.
         const getProviderScope = core.tenants.getActiveProviderScope.bind(core.tenants);
         core.tenants.getActiveProviderScope = (target) => trackRead(getProviderScope(target));
         const getScope = core.tenants.getActiveAuthorizationScope.bind(core.tenants);
@@ -132,7 +126,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
           return trackRead(acquireActive(target));
         };
         let amount = '10.00';
-        // How far the buyer server's clock has moved past the reads it did before the signing fence.
         let elapsedMs = 0;
         const shopGid = `gid://shopify/Shop/${scope.shopifyShopId}`;
         const { functions } = PRODUCTION;
@@ -142,7 +135,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
           appKey: 'synthetic-app',
           apiVersion: functions.apiVersion,
         });
-        // Signing goes through a real signer process boundary (Unix socket); web holds no key.
         const signerStore = createSignerKeyStore(new Pool({ connectionString: process.env.DATABASE_URL, max: 2 }));
         const signerDirectory = await mkdtemp(join(tmpdir(), 'insignia-composition-signer-'));
         const signerServer = createSignerServer({ store: signerStore.store, ring: keys });
@@ -302,7 +294,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
           store.data.currentAppInstallation.accessScopes = [{ handle: 'read_products' }];
         const artwork = f.body.groups[0]?.design.placements[0]?.artwork;
         if (artwork?.kind !== 'revision') throw new Error('fixture artwork missing');
-        // The state a committed customer-privacy erasure leaves (customer_privacy_fence_asset).
+        // The state a committed privacy erasure leaves (customer_privacy_fence_asset).
         const eraseArtwork = () =>
           f.pool.query(
             "UPDATE artwork_assets SET state='DELETING',updated_at=clock_timestamp() WHERE shop_id=$1 AND asset_id=$2",
@@ -317,8 +309,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
         const accept = core.acceptedQuotes.accept.bind(core.acceptedQuotes);
         core.acceptedQuotes.accept = async (input, commit) => {
           fenceEntries++;
-          // Changes after the single pre-fence provider pass. Provider facts are not re-read under
-          // the lock (owner decision 10 Nov 2026); the store read's freshness is applied at signing.
           if (mode === 'credential-expiring-after-preparation')
             await f.pool.query(
               "UPDATE shop_credentials SET access_expires_at=clock_timestamp()+interval '20 seconds' WHERE shop_id=$1",
@@ -329,11 +319,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
               mode === 'store-mismatch-and-expired-after-preparation') &&
             fenceEntries === 1
           ) {
-            // The reads before the fence have aged past 30 seconds at the signing instant.
             elapsedMs = 31_000;
           }
           if (mode === 'price-drift-after-preparation') amount = '11.00';
-          // Committed after the pre-fence artwork read, before the fence: noticed at signing (#390).
           if (mode === 'artwork-erased-after-preparation') await eraseArtwork();
           return accept(input, () => fence.run('acceptance', commit));
         };
@@ -362,10 +350,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
           ) {
             if (mode === 'price-drift-before-acceptance')
               await expect(acceptance).rejects.toMatchObject({ acceptanceOutcome: 'declined' });
-            // Lapsed between the pre-fence read and signing: a retryable class, never a mismatch (#345).
             else if (mode === 'store-read-expired-after-preparation')
               await expect(acceptance).rejects.toMatchObject({ name: 'StaleStoreObservationError' });
-            // The stored artwork check inside the fence maps to the buyer's re-upload answer (#358), not 503.
             else if (mode === 'artwork-erased-after-preparation')
               await expect(acceptance).rejects.toMatchObject({ name: 'BuyerRejectedError', code: 'ARTWORK_EXPIRED' });
             else if (mode === 'store-mismatch-and-expired-after-preparation')
@@ -382,7 +368,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
                 : 0,
             );
             expect(signatures).toBe(0);
-            // Refused before signing: no accepted quote or authorization set was stored for the shop.
             if (mode === 'artwork-erased-after-preparation') expect(await shopRows()).toEqual(rowsBefore);
             if (mode === 'price-drift-before-acceptance') {
               amount = '10.00';
@@ -407,7 +392,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
             ]);
             expect(applications.rows).toEqual([]);
             if (mode === 'store-read-expired-after-preparation') {
-              // Nothing was signed or stored: the BUSY retry of the same key reads the store again and signs.
               const retried = await services.accept(f.scope, proposal.proposalId, {
                 hash: proposal.hash,
                 idempotencyKey: acceptanceKey,
@@ -424,7 +408,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
                   hash: proposal.hash,
                   idempotencyKey: acceptanceKey,
                 });
-              // A lost success acknowledgement and duplicate arrivals recover the original receipt/application.
               expect(await Promise.all([retry(), retry()])).toEqual([accepted, accepted]);
               const link = core.buyers.linkQuote;
               core.buyers.linkQuote = async () => {
@@ -438,8 +421,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
               expect(await retry()).toEqual(accepted);
             }
             expect(refreshes).toBe(mode === 'near-expiry' ? 1 : 0);
-            // Renewal prices and observes readiness before its fence, like acceptance; inside it only
-            // stored-fact checks and signing run, so no provider read can start there (#386).
             const renew = core.renewalQuotes.renew.bind(core.renewalQuotes);
             core.renewalQuotes.renew = async (input, commit) => {
               if (mode === 'renewal-artwork-erased-after-preparation') await eraseArtwork();
@@ -464,14 +445,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
               });
               expect(renewed.quoteId).toBe(accepted.quoteId);
               expect(renewed.setId).not.toBe(accepted.setId);
-              // Idempotent replay returns the stored renewal without signing again.
               expect(
                 (await services.renew(f.scope, accepted.quoteId, { ...f.body, idempotencyKey: renewalKey })).setId,
               ).toBe(renewed.setId);
             }
             if (mode === 'price-drift-after-preparation') expect(accepted.buckets.length).toBeGreaterThan(0);
           }
-          // No provider request, credential acquisition or second pool connection inside either fence.
           expect(fenceReads).toEqual([]);
         } catch (error) {
           if (credentialErrors.length) console.error('Synthetic credential errors', credentialErrors);

@@ -1,6 +1,5 @@
 ---
 import { adminRedirect } from '../server/admin/embedded-redirect';
 
-// The bare origin opens Home, like `/admin` and the configured application_url.
 return adminRedirect(Astro.url, '/admin/home');
 ---

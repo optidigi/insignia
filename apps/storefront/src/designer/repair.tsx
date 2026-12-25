@@ -7,9 +7,8 @@ import { repairFailureView } from './repair-failure';
 
 export type RepairAction = 'remove-all' | 'confirm' | 'retry';
 /**
- * A cart write whose outcome is unknown, even with no visible line (#339). For one that Shopify didn't answer, removal
- * is the only remedy, so it is the primary action and the help says why it is needed. After an answered one Retry is
- * enough: it goes on with the cart as it is.
+ * For a write Shopify never answered, removal is the only remedy, so it is the primary action.
+ * After an answered one, Retry is enough.
  */
 export function DesignerRepair({
   locale,
@@ -20,7 +19,6 @@ export function DesignerRepair({
 }: {
   locale?: string;
   wording?: import('@insignia/contracts').MerchantCustomerWordingView;
-  /** Counts the host's close requests (Escape outside this frame, the browser's Back button). */
   requestCloseSignal: number;
   onAction(action: RepairAction): Promise<RemovedItem[] | undefined>;
   onClose(): void;
@@ -31,8 +29,8 @@ export function DesignerRepair({
   const [busy, setBusy] = useState(false),
     [failure, setFailure] = useState<ReturnType<typeof repairFailureView>>(),
     [review, setReview] = useState<RemovedItem[]>();
-  // Escape reads the latest state through a ref: effects flush after paint, so a listener that closed over
-  // `busy`/`review` would act on stale state for a tick after a re-render and drop or misroute a quick key.
+  // Escape reads a ref: effects flush after paint, so a closed-over `busy`/`review` would misroute
+  // a quick key.
   const latest = useRef({ busy, review, onClose });
   latest.current = { busy, review, onClose };
   async function action(kind: RepairAction) {
@@ -48,14 +46,12 @@ export function DesignerRepair({
       setBusy(false);
     }
   }
-  // An open removal confirmation closes first, and nothing happens while an action is pending (Close is disabled then).
   function requestClose() {
     const { busy: pending, review: open, onClose: close } = latest.current;
     if (pending) return;
     if (open) setReview(undefined);
     else close();
   }
-  // A request answered before this view appeared is not its own.
   const answeredClose = useRef(requestCloseSignal);
   useEffect(() => {
     if (requestCloseSignal === answeredClose.current) return;
@@ -63,8 +59,8 @@ export function DesignerRepair({
     requestClose();
   }, [requestCloseSignal]);
   useEffect(() => {
-    // §8.1: Escape does exactly what Close does. Keys pressed in this frame never reach the host dialog,
-    // so the view handles them. Capture on window so the suspended Designer behind this view sees the key as handled.
+    // Keys pressed in this frame never reach the host dialog. Capture on window so the suspended
+    // Designer behind sees Escape as handled.
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       event.preventDefault();

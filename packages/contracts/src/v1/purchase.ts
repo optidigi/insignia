@@ -14,9 +14,9 @@ const line = z.strictObject({
   variantTitle: z.string().min(1).max(512).nullable().optional(),
   productId: id,
   variantId: id,
-  /** As ordered. Of an edited order (`orderEditedAt`) what Shopify counts now, so 0 when it was removed. */
+  /** Of an edited order (`orderEditedAt`), what Shopify counts now: 0 when it was removed. */
   quantity: z.number().int().nonnegative(),
-  /** How many of `quantity` refunds or removals took off the order again; absent for none. */
+  /** How many of `quantity` refunds or removals took off again; absent for none. */
   refundedQuantity: z.number().int().positive().optional(),
   unitPriceMinor: minor,
 });
@@ -34,10 +34,7 @@ export const PurchasePlacementSchema = z.strictObject({
   currentAssetId: id.nullable(),
   currentExpiresAt: date.nullable(),
   expired: z.boolean(),
-  /**
-   * The current file's own size, never of a vector file. Only in an answer to `pixels=1`: a page from before this
-   * refuses an unknown field.
-   */
+  /** Only answered to `pixels=1`: an older page refuses an unknown field. Never of a vector file. */
   pixels: z.strictObject({ width: z.number().int().positive(), height: z.number().int().positive() }).optional(),
 });
 export const PurchaseGroupSchema = z.strictObject({
@@ -77,7 +74,7 @@ const shopTimeZone = z
     }
   });
 
-/** Shopify's own status of an order's shipping (`Order.displayFulfillmentStatus`); shown, never kept or interpreted. */
+/** Shown, never kept or interpreted. */
 export const OrderFulfillmentStatusSchema = z.enum([
   'FULFILLED',
   'FULFILLMENT_NOT_REQUIRED',
@@ -93,7 +90,6 @@ export const OrderFulfillmentStatusSchema = z.enum([
 ]);
 export type OrderFulfillmentStatus = z.infer<typeof OrderFulfillmentStatusSchema>;
 
-/** The most of an order note that leaves the server; a sheet shows far less. */
 export const ORDER_NOTE_MAX = 5000;
 export const PurchaseViewSchema = z.strictObject({
   version: z.literal('m8-purchase-v1'),
@@ -105,18 +101,14 @@ export const PurchaseViewSchema = z.strictObject({
   currency: z.string().regex(/^[A-Z]{3}$/),
   exponent: z.number().int().min(0).max(3),
   originalTotalMinor: minor,
-  /**
-   * What makes up `originalTotalMinor`: the items before discounts, less the discount, plus shipping and tax. The order
-   * detail only, and only when Shopify's amounts add up to it; `taxMinor` is absent when the prices include tax.
-   */
+  /** Only when Shopify's amounts add up to the total; `taxMinor` is absent when the prices include tax. */
   charged: z
     .strictObject({ itemsMinor: minor, discountMinor: minor, shippingMinor: minor, taxMinor: minor.optional() })
     .optional(),
-  /** The orders list only: Shopify's total now, after order edits; absent when Shopify gave no answer. */
+  /** Orders list only: Shopify's total now; absent when Shopify gave no answer. */
   currentTotalMinor: minor.optional(),
   firstPaidAt: date.nullable(),
   financialStatus: z.string().max(80),
-  /** The orders list only; absent when Shopify gave no answer or a status this version doesn't know. */
   fulfillmentStatus: OrderFulfillmentStatusSchema.optional(),
   cancelledAt: date.nullable(),
   exceptions: z.array(z.string().max(160)).max(128),
@@ -138,7 +130,7 @@ export const PurchaseViewSchema = z.strictObject({
     )
     .max(250),
   lines: z.array(line).max(250),
-  /** How the ordered surcharges became the shopper's currency; absent when that is the store's own. */
+  /** Absent when the shopper paid in the store's currency. */
   conversions: z
     .array(
       z.strictObject({
@@ -169,27 +161,19 @@ export const PurchaseViewSchema = z.strictObject({
       }),
     )
     .max(1000),
-  /** The designs were deleted by an uninstall: they belong to an installation of this shop that has ended. */
+  /** The designs belonged to an ended installation, and the uninstall deleted them. */
   erasedByUninstall: z.literal(true).optional(),
-  /** The order charges another unit price than the shopper accepted: staff or Shopify changed it in a draft. */
   priceDiffers: z.literal(true).optional(),
-  /** The design was already deleted when the order was matched to it, so this order never had one. */
+  /** The design was already deleted when the order was matched to it. */
   recordedWithoutDesign: z.literal(true).optional(),
-  /**
-   * When staff last edited the order in Shopify; its quantities are then Shopify's current ones. null when it was edited
-   * but those could not be read: the quantities are then outdated and not to be shown.
-   */
+  /** null: edited, but the current quantities could not be read; the stored ones are outdated and not to be shown. */
   orderEditedAt: date.nullable().optional(),
-  /** Shopify did not confirm what is left to make, so there is no production sheet. The order detail read only. */
+  /** Shopify did not confirm what is left to make, so there is no production sheet. */
   quantitiesUnread: z.literal(true).optional(),
-  /**
-   * The customer's order note, read from Shopify for a production sheet and never stored; empty when there is none, null
-   * when it could not be read. Only in an answer to `note=1`: a page from before the note refuses an unknown field.
-   */
+  /** Never stored; null when unreadable. Only answered to `note=1`: an older page refuses an unknown field. */
   orderNote: z.string().max(ORDER_NOTE_MAX).nullable().optional(),
-  /** Not matched to its design yet, but the next automatic read still can; it has no lines or designs until then. */
+  /** Not matched to its design yet, but the next automatic read still can. */
   beingMatched: z.literal(true).optional(),
-  /** The shop's IANA time zone, on the order detail read only; times show in it (UTC when absent). */
   timeZone: shopTimeZone.optional(),
 });
 export const PurchaseListViewSchema = z.strictObject({
@@ -197,7 +181,6 @@ export const PurchaseListViewSchema = z.strictObject({
   items: z.array(PurchaseViewSchema).max(100),
   nextCursor: z.string().uuid().nullable(),
   timeZone: shopTimeZone.optional(),
-  /** The first order read after an installation has not finished, so recent orders may still be missing. */
   lookingForOrders: z.literal(true).optional(),
 });
 export const PurchaseAttachmentSchema = z.strictObject({

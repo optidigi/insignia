@@ -9,7 +9,7 @@ export type CustomerArtworkSlot = {
   methodId: string;
   stepId: string;
 };
-/** A place whose newest file came from the shopper. `taken`: the store has or replaced that file, so it is final. */
+/** `taken`: the store has or replaced the file, so it is final. */
 export type CustomerArtworkReceived = CustomerArtworkSlot & { assetId: string; taken: boolean };
 export type CustomerArtworkGrant = {
   shopId: string;
@@ -20,7 +20,6 @@ export type CustomerArtworkGrant = {
   purpose: 'merchant' | 'paid-email';
   expiresAt: string;
   artworkVersion: number;
-  /** Places without artwork. */
   slots: CustomerArtworkSlot[];
   received: CustomerArtworkReceived[];
 };
@@ -59,7 +58,7 @@ export const customerArtworkCapabilityHash = (capability: string) =>
 function authority(scope: PurchaseMerchant) {
   if (scope.kind !== 'merchant' || !scope.shopId || !/^[1-9][0-9]*$/.test(scope.installationGeneration)) unavailable();
 }
-/** An opaque, purpose-separated link is distinct from guest sessions and quote authorization. */
+/** An opaque link, separate from guest sessions and quote authorization. */
 export function createCustomerArtworkLinks(input: {
   store: CustomerArtworkStore;
   secret: string;
@@ -83,7 +82,7 @@ export function createCustomerArtworkLinks(input: {
       unavailable();
     return grant;
   }
-  /** Without what was received: open pages from before that field refuse an answer that has it. */
+  /** Open pages from before `received` refuse an answer that has it. */
   function answer(grant: CustomerArtworkGrant): Omit<CustomerArtworkView, 'received'> {
     return {
       purchaseId: grant.purchaseId,

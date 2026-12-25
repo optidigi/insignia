@@ -4,7 +4,6 @@ import { LABEL, LINE, labelFits } from './cart-line.ts';
 
 const clean = (text: string) => text.replace(/[\p{Cc}\s]+/gu, ' ').trim();
 
-/** `heading: first, second`. Names that don't fit are counted (`and 2 more`), and one long name is cut. */
 export function cartLabel(
   heading: string,
   placements: readonly string[],
@@ -20,7 +19,7 @@ export function cartLabel(
     const whole = label(names.slice(0, count).join(', '), count);
     if (labelFits(whole)) return whole;
   }
-  // By visible character, so that a joined emoji isn't cut in half; an old browser cuts by code point.
+  // Cut by grapheme so a joined emoji isn't split; an old browser cuts by code point.
   const letters =
     typeof Intl.Segmenter === 'function'
       ? Array.from(new Intl.Segmenter().segment(first), ({ segment }) => segment)
@@ -33,7 +32,6 @@ export function cartLabel(
   return;
 }
 
-/** A design's placements as the shopper sees them, in the product's order. One that no longer exists has no name. */
 export function placementNames(
   design: { placements: readonly { placementId: string }[] },
   placements: readonly { id: string; label: string }[],
@@ -42,7 +40,7 @@ export function placementNames(
   return placements.flatMap(({ id, label }) => (chosen.has(id) && clean(label)) || []);
 }
 
-/** A cart line's label that is worth writing again; the shopper may have put anything there. */
+/** The shopper may have put anything in this property. */
 export const keptLabel = (value: unknown): string | undefined =>
   typeof value === 'string' && value && labelFits(value) ? value : undefined;
 
@@ -50,15 +48,12 @@ export const withLabel = <T extends Record<string, unknown>>(properties: T, labe
   label ? { ...properties, [LABEL]: label } : properties;
 
 /**
- * Labels an accepted set's lines. The lines follow the proposal's groups and their variants, and pricing splits a
- * variant into two lines when a setup fee doesn't divide evenly over its pieces. So each variant takes the next lines
- * until their quantities add up to its own. A set that doesn't add up exactly stays unlabelled as a whole rather than
- * naming another design's placements.
+ * A variant split into pricing lines takes lines until the quantities add up; a set that
+ * doesn't stays unlabelled rather than naming another design's placements.
  */
 export function labelledBuckets(
   buckets: readonly CartBucket[],
   proposal: QuoteProposal | undefined,
-  /** Each product's placements in the order the shopper sees them. */
   placements: ReadonlyMap<string, readonly { id: string; label: string }[]>,
   heading: string,
   more?: string,

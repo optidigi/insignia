@@ -547,7 +547,6 @@ describe('M3-002 PostgreSQL 18 runtime invariants', () => {
           })
         ).kind,
       ).toBe('usable');
-      // Separate trusted local lifecycle seam; this is not generic webhook authority.
       expect(await core.transactions.run((tx) => core.tenants.deactivateCurrent(tx, shopId, '1'))).toBe('deactivated');
       expect((await config.getConfig(shopId, configId))?.effectiveRevisionId).toBeNull();
       await database.transaction().execute(async (tx) => {

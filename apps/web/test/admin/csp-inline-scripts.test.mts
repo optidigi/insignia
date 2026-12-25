@@ -8,11 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { adminPageHeaders } from '../../src/server/admin/page-headers.ts';
 import { startBuilt } from '../support/built-process.mts';
 
-// Admin pages allow inline scripts only by hash. Astro inlines its island runtime and each client directive's
-// bootstrap, so an Astro or @astrojs/runtime upgrade that changes either script silently stops every island from
-// hydrating. This guard derives the expected hashes from what the build actually ships (the island script from the
-// resolved @astrojs/runtime, directive scripts from the built server manifest) and checks them against the headers the
-// built app really sends.
+// An Astro upgrade that changes an inline script silently stops hydration: the expected hashes come
+// from what the build ships.
 
 const web = fileURLToPath(new URL('../../', import.meta.url));
 const sha256 = (script: string) => `sha256-${createHash('sha256').update(script).digest('base64')}`;
@@ -20,7 +17,6 @@ const sha256 = (script: string) => `sha256-${createHash('sha256').update(script)
 function builtClientDirectives(): Map<string, string> {
   const server = join(web, 'dist/server');
   const key = '"clientDirectives":';
-  // Astro can bundle its manifest in the entrypoint or in a server chunk.
   for (const file of readdirSync(server, { recursive: true, encoding: 'utf8' })) {
     if (!file.endsWith('.mjs')) continue;
     const source = readFileSync(join(server, file), 'utf8');
@@ -56,12 +52,10 @@ const redirects = new Map([
   ['index.astro', '/admin/home'],
   ['products/[productId]/index.astro', '/admin/products/111/config'],
 ]);
-// Pages without islands, by the status they deliberately answer with.
 const staticPages = new Map([
   ['unavailable.astro', 503],
   ['[...path].astro', 404],
 ]);
-// The pages whose islands fetch artwork from storage.
 const storagePages = new Set([
   'orders/index.astro',
   'orders/[purchaseId].astro',
@@ -112,7 +106,6 @@ test('every admin route sends a CSP that allows exactly the inline scripts it sh
     assert.ok(script, `the build lists the ${name} directive`);
     return sha256(script);
   };
-  // Every page allows the island runtime and the baseline polaris bootstrap, also the static ones.
   const assertPolicy = (headers: Headers, route: string, used: Set<string>) => {
     assert.equal(headers.get('cache-control'), 'private, no-store', route);
     assert.equal(headers.get('referrer-policy'), 'no-referrer', route);
@@ -152,7 +145,7 @@ test('every admin route sends a CSP that allows exactly the inline scripts it sh
     }
     checked++;
     const used = clientDirectivesUsed(source);
-    // Without a signing owner the built signing page is a bare 404, so its policy is checked at its owner.
+    // Without a signing owner the built page is a bare 404, so its policy is checked at its owner.
     if (file === 'signing.astro') {
       assert.equal(response.status, 404, route);
       assert.ok(!/<(?:script|astro-island)\b/.test(html), `${route} renders no scripts or islands`);

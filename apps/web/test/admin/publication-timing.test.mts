@@ -54,7 +54,6 @@ test('a failing publish rethrows its own error; a throwing report never changes 
   await assert.rejects(
     timePublication(
       async () => {
-        // A started sibling still running when the request fails is reported as unfinished.
         pending = publicationStage('eligibility', () => new Promise((resolve) => setTimeout(resolve, 5)));
         time.advance(3);
         await publicationStage('command', async () => {
@@ -122,8 +121,6 @@ test('#656 O4: Shopify calls are summed by kind in a fixed-size summary', async 
         await publicationCall('field-read', async () => time.advance(120));
       });
       await publicationStage('publication-advance', async () => {
-        // Overlapping calls each count their own time (started 50 ms apart on this clock, all ending together):
-        // the summary can exceed wall time.
         await Promise.all([1, 2, 3].map(() => publicationCall('field-read', async () => time.advance(50))));
         await publicationCall('field-write', async () => {
           time.advance(90);
@@ -148,7 +145,6 @@ test('#656 O4: Shopify calls are summed by kind in a fixed-size summary', async 
     { kind: 'field-read', count: 104, totalMs: 420, maxMs: 150, failures: 0 },
     { kind: 'field-write', count: 1, totalMs: 90, maxMs: 90, failures: 1 },
   ]);
-  // A request with no counted call has no summary; outside a request a call only runs.
   const plain: PublicationTimingDiagnostic[] = [];
   await timePublication(
     async () => undefined,

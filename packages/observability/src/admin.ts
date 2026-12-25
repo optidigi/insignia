@@ -22,10 +22,10 @@ const ADMIN_AUTH_STAGES = [
   'ONLINE_EXCHANGE_REFRESH_REQUIRED',
   'ONLINE_EXCHANGE_FAILED',
   'ONLINE_GRANT_MISMATCH',
-  /** An online exchange went ahead at its 2 s limit while a publish call of its staff session was still in flight;
-   * Shopify may refuse that call. Logged at info under the exchanging request's correlation id. */
+  /** An online exchange went ahead at its 2 s limit with a publish call of its session in flight; Shopify may
+   * refuse that call. */
   'ONLINE_EXCHANGE_WAIT_LIMIT_REACHED',
-  /** An online exchange was still unanswered after 2 s, so the session's publish calls no longer wait for it. */
+  /** After 2 s unanswered, the session's publish calls stop waiting for the exchange. */
   'PUBLISH_CALL_WAIT_LIMIT_REACHED',
   'INSTALLATION_PROVIDER_READ_FAILED',
   'INSTALLATION_PROVIDER_SHAPE_OR_IDENTITY_MISMATCH',
@@ -38,7 +38,6 @@ const ADMIN_AUTH_STAGES = [
   'INSTALLATION_BOOTSTRAP_STALE_STATE',
   'INSTALLATION_BOOTSTRAP_CONFIRMATION_REQUIRED',
   'INSTALLATION_BOOTSTRAP_WRITE_FAILED',
-  /** Uninstall webhook enrollment, run with the online grant after the installation read, failed. */
   'UNINSTALL_ENROLLMENT_FAILED',
   'INSTALLATION_BOOTSTRAP_CREATED_SUCCEEDED',
   'INSTALLATION_BOOTSTRAP_REUSED_SUCCEEDED',
@@ -47,18 +46,12 @@ const ADMIN_AUTH_STAGES = [
   'INSTALLATION_PROVIDER_READ_SUCCEEDED',
   'TENANT_RECONCILIATION_SUCCEEDED',
   'AUTHENTICATION_SUCCEEDED',
-  /** A verified online grant for the same shop, staff and session was reused within its expiry. */
   'ONLINE_GRANT_REUSED_SUCCEEDED',
-  /** A recent installation observation was reused after its durable generation fence matched. */
   'INSTALLATION_OBSERVATION_REUSED_SUCCEEDED',
-  /** #913: a background refresh replaced a reused installation observation (`durationMs`). */
   'INSTALLATION_REFRESH_AHEAD_SUCCEEDED',
-  /** #913: a background refresh failed; the observation expires on its own (`durationMs`). */
   'INSTALLATION_REFRESH_AHEAD_FAILED',
-  /** #913: a background refresh's online token was refused (401) after a newer exchange had replaced it (#480);
-   * expected, so it carries no provider code and is logged at info (`durationMs`). */
+  /** The refresh's token got a 401 after a newer exchange replaced it: expected, so logged at info. */
   'INSTALLATION_REFRESH_AHEAD_SUPERSEDED',
-  /** #913: a background refresh found the installation no longer valid; the shop was forgotten. */
   'INSTALLATION_REFRESH_AHEAD_REJECTED',
   'OFFLINE_BOOTSTRAP_INSTALLED_SUCCEEDED',
   'OFFLINE_BOOTSTRAP_EXISTING_SUCCEEDED',
@@ -68,7 +61,7 @@ const ADMIN_AUTH_STAGES = [
   'OFFLINE_BOOTSTRAP_REJECTED',
 ] as const;
 export type AdminAuthenticationStage = (typeof ADMIN_AUTH_STAGES)[number];
-/** Bounded Shopify failure codes; never a provider message or body. */
+/** Never a provider message or body. */
 export const ADMIN_PROVIDER_CODES = [
   'THROTTLED',
   'MAX_COST_EXCEEDED',
@@ -88,7 +81,7 @@ export type AdminProviderDiagnosticCode = (typeof ADMIN_PROVIDER_CODES)[number];
 
 const ADMIN_CONFIG_ACTIONS = ['create', 'save', 'publish', 'reconcile', 'command'] as const;
 export type AdminConfigAction = (typeof ADMIN_CONFIG_ACTIONS)[number];
-/** The web app owns the code vocabulary; the log admits only its bounded upper-snake-case shape. */
+/** The web app owns the vocabulary; the log admits only this shape. */
 export const REJECTION_CODE = /^[A-Z][A-Z0-9_]{2,63}$/;
 
 export const ADMIN_FAILURE_ROUTES = [
@@ -108,29 +101,25 @@ export const ADMIN_FAILURE_ROUTES = [
   'artwork-link',
   'purchases',
 ] as const;
-/** Non-user routes: Shopify webhook ingress, its per-request setup, and the operator metrics scrape. */
 export const SYSTEM_FAILURE_ROUTES = ['shopify-webhook', 'shopify-webhook-setup', 'internal-metrics'] as const;
-/** An unexpected admin failure, reduced before it crosses into the log; see describeUnexpectedError. */
 export type AdminFailureDiagnostic = UnexpectedErrorDiagnostic & {
   adminRoute: (typeof ADMIN_FAILURE_ROUTES)[number];
   httpMethod: (typeof HTTP_METHODS)[number];
   /** Shared with the admin_authentication lines of the same request. */
   correlationId?: string;
-  /** The Shopify answer behind the failure, as a bounded HTTP status class or GraphQL code. */
   providerCode?: AdminProviderDiagnosticCode;
-  /** The failing error's own fixed kind or stage identifier (e.g. `http_error`), never its message. */
+  /** Never the error's message. */
   errorKind?: string;
-  /** The answered status when it is not 503; a 4xx is logged at warn. */
+  /** Set when not 503; a 4xx is logged at warn. */
   httpStatus?: number;
-  /** Internal tenant id (UUID). Logs never carry the shop domain. */
+  /** Internal tenant UUID; logs never carry the shop domain. */
   shopId?: string;
 };
-/** An unexpected webhook or operator failure: no method, correlation, shop, topic or payload. */
+/** No method, correlation, shop, topic or payload. */
 export type SystemFailureDiagnostic = UnexpectedErrorDiagnostic & {
   systemRoute: (typeof SYSTEM_FAILURE_ROUTES)[number];
 };
-/** A refused same-origin check: request method, URL path (no query) and the Origin header's host. `none` means the
- * request had no Origin header and `invalid` that it could not be parsed. Never headers, cookies or tokens. */
+/** `none`: no Origin header; `invalid`: unparseable. Never headers, cookies or tokens. */
 export interface OriginDenialDiagnostic {
   httpMethod: (typeof HTTP_METHODS)[number];
   path?: string;
@@ -139,7 +128,6 @@ export interface OriginDenialDiagnostic {
 const ORIGIN_DENIAL_PATH = /^\/[A-Za-z0-9._~/-]{0,255}$/;
 const ORIGIN_DENIAL_HOST = /^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$/;
 
-/** The bounded provider code of a Shopify HTTP status; undefined when it is not one. */
 export function httpProviderCode(status: unknown): AdminProviderDiagnosticCode | undefined {
   if (!Number.isInteger(status) || (status as number) < 100 || (status as number) > 599) return undefined;
   if (status === 400) return 'HTTP_400';
@@ -149,8 +137,6 @@ export function httpProviderCode(status: unknown): AdminProviderDiagnosticCode |
   return (status as number) >= 500 ? 'HTTP_5XX' : 'HTTP_OTHER';
 }
 
-/** The provider side of an admin failure: a bounded provider code from the error's own
- * `providerCode` or HTTP `status`, and its fixed `kind` or `stage` identifier. */
 export function describeAdminFailureCause(error: unknown): Pick<AdminFailureDiagnostic, 'providerCode' | 'errorKind'> {
   if (typeof error !== 'object' || error === null) return {};
   const { providerCode, status, kind, stage } = error as Record<string, unknown>;

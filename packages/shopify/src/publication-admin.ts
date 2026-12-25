@@ -1,5 +1,3 @@
-/** Fixed Admin documents (API 2026-10, spec §6.10) for the app-owned fields consumed by both v2 Functions. */
-
 import { isUsableCredential, SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
 import type { AdminCredentialSource } from './contextual-pricing.js';
 import { jsonObject } from './json-object.js';
@@ -9,7 +7,6 @@ export type PublicationTenant = {
   shopId: string;
   installationGeneration: string;
   shopifyShopId: string;
-  /** Numeric Shopify app ID, from trusted installation configuration. */
   appId: string;
 };
 export type PublicationTarget = PublicationTenant & { field: PublicationField; productId?: string };
@@ -40,7 +37,7 @@ export type PublicationFailureKind =
   | 'readback_mismatch'
   | 'ambiguous_write';
 
-/** Deliberately contains no provider message, body, token or metafield value. */
+/** Deliberately carries no provider message, body, token or metafield value. */
 export class PublicationAdminError extends Error {
   constructor(readonly kind: PublicationFailureKind) {
     super(`Shopify publication Admin operation failed: ${kind}`);
@@ -64,8 +61,7 @@ export const FUNCTION_OWNERSHIP_QUERY = `query InsigniaOwnedFunctions {
     pageInfo { hasNextPage }
   }
 }`;
-/** Fixed internal setup documents; no merchant-supplied handles or metafields. A new store's deployments
- * start without blockOnFailure and turn it on once Shopify runs them (fail open until ready, spec §6.2). */
+/** No merchant-supplied handles or metafields. A new store's deployments fail open until ready (spec §6.2). */
 export const FUNCTION_TRANSFORM_CREATE = `mutation InsigniaCreateOwnedTransform {
   cartTransformCreate(functionHandle: "insignia-experimental-v2-transform", blockOnFailure: false) {
     cartTransform { id functionId blockOnFailure }
@@ -125,7 +121,6 @@ const SET = `mutation InsigniaSetMetafield($metafields: [MetafieldsSetInput!]!) 
   }
 }`;
 
-/** The Insignia fields on the shop's products and when they were written, every status, oldest product first. */
 const READ_PRODUCT_FIELDS = `query InsigniaReadProductFields($after: String) {
   shop { id }
   products(first: 50, after: $after, sortKey: ID) {
@@ -136,7 +131,7 @@ const READ_PRODUCT_FIELDS = `query InsigniaReadProductFields($after: String) {
     pageInfo { hasNextPage endCursor }
   }
 }`;
-/** Has no compare-and-set (2026-10): only for products a fence keeps every publication away from. */
+/** No compare-and-set (2026-10): only for products that a fence keeps every publication away from. */
 const DELETE_PRODUCT_FIELDS = `mutation InsigniaDeleteProductFields($metafields: [MetafieldIdentifierInput!]!) {
   metafieldsDelete(metafields: $metafields) {
     deletedMetafields { ownerId key }
@@ -161,7 +156,7 @@ export type PublicationAdminRequest = {
 };
 export type FunctionBlockingOperation =
   'function_validation_block' | 'function_transform_delete' | 'function_transform_create_blocking';
-/** Every Function deployment write; each needs a final admission callback. */
+/** Each needs a final admission callback. */
 const FUNCTION_WRITES: Record<string, string> = {
   function_transform_create: FUNCTION_TRANSFORM_CREATE,
   function_validation_create: FUNCTION_VALIDATION_CREATE,
@@ -276,7 +271,7 @@ async function execute(
   }
 }
 
-/** The caller supplies a trusted, journaled projection value; field identity is never caller-selectable. */
+/** Field identity is never caller-selectable. */
 export function createPublicationAdminAdapter(config: { transport: PublicationAdminTransport }) {
   if (!config?.transport || typeof config.transport.execute !== 'function') fail('invalid_request');
   const transport = config.transport;
@@ -386,16 +381,14 @@ export type ProductFields = {
   productId: string;
   registration: string | null;
   policy: string | null;
-  /** When Shopify created the product and when either field was last written (ms); null without fields. */
+  /** Milliseconds; null without fields. */
   createdAt: number;
   writtenAt: number | null;
 };
-/** Reads and removes product fields that belong to no publication of their product (publication-flow.md). A page has
- * 50 products. */
 export function createLeftoverProductFieldsAdapter(config: { transport: PublicationAdminTransport }) {
   type Tenant = PublicationAdminRequest['tenant'];
   return {
-    /** `busy`: less than half of the shop's Admin API budget is left, so its own requests need the rest. */
+    /** `busy`: under half of the shop's Admin API budget is left, so its own requests need the rest. */
     async read(
       tenant: Tenant,
       after: string | null,
@@ -449,7 +442,7 @@ export function createLeftoverProductFieldsAdapter(config: { transport: Publicat
       if (typeof next !== 'string' || !next || next.length > 512 || next === after) return fail('provider_shape');
       return { products, next, busy };
     },
-    /** `beforeSend` is the last check before the request leaves; once it answered true, any failure is ambiguous. */
+    /** `beforeSend` is the last check before sending; once it answered true, any failure is ambiguous. */
     async remove(tenant: Tenant, productIds: readonly string[], beforeSend: () => boolean): Promise<void> {
       const data = unwrap(
         await execute(
@@ -555,7 +548,7 @@ function validWireVariables(request: PublicationAdminRequest): boolean {
     return false;
   return true;
 }
-/** HTTP transport for the exact fixed documents. The credential source must fence active installations. */
+/** The credential source must fence active installations. */
 export function createPublicationAdminHttpTransport(config: {
   credentials: AdminCredentialSource;
   fetchImpl?: typeof fetch;

@@ -5,10 +5,8 @@ import type { AdminActor } from '../../src/server/admin/contracts.ts';
 import type { MerchantCatalog } from '../../src/server/admin/merchant-catalog.ts';
 import { createMerchantEntitlement } from '../../src/server/admin/merchant-entitlement.ts';
 
-// #1332: the pages of the window where the store owner chooses, over a store of any size.
 const actor = { tenantShopId: 'tenant', shopId: 'gid://shopify/Shop/1', installationGeneration: '1' } as AdminActor;
 
-/** A store with this many published products, number 1 sells best. Every 100th is a cap; Shopify is asked 50 at a time. */
 function store(count: number, chosen: string[]) {
   const reads = { rows: [] as number[], matching: [] as number[] };
   const { includedProducts } = createMerchantEntitlement({

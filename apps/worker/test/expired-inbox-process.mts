@@ -1,4 +1,3 @@
-/** Fresh process consumer of the real built worker; provider access is forbidden. */
 import assert from 'node:assert/strict';
 import { createDurableCore } from '@insignia/database';
 import { Pool } from 'pg';

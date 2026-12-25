@@ -23,7 +23,6 @@ import { fixtureTransaction } from './admin/support/fixtures.mts';
 import { coreFixture, effectiveRevision, type MutableCore, record, required, text } from './http-fixtures.mts';
 
 const secret = 'synthetic-m7-private-capability';
-/** Stands in for the signer process: signs the exact bytes with a fixed synthetic seed. */
 const signerSeed = Buffer.alloc(32, 2);
 function testSigner(): ProductionBuyerInputs['signer'] {
   const key = createPrivateKey({
@@ -190,7 +189,6 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       authorizationGeneration,
       authorizationEpoch,
     };
-    // A EUR store sells in any of its Markets that pays in EUR, a non-euro country included.
     const country = eur ? 'CH' : 'US';
     const currency = eur ? 'EUR' : 'USD';
     const marketId = eur ? '77' : '42';
@@ -301,7 +299,6 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
         sourceApiVersion: '2026-07',
         appId: `gid://shopify/App/${appId}`,
         shopId: shopGid,
-        // #1305: the EUR store proposes, accepts and renews on an answer of 23 hours old.
         observedAt: new Date(+now - (eur ? 23 * 3_600_000 : 0)).toISOString(),
         active: true,
         billingPeriod: 'EVERY_30_DAYS',
@@ -610,7 +607,6 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
           hash: reviewed.hash,
           idempotencyKey: 'two-products',
         });
-        // v3 signs per-line units, not totals; both lines carry one signed set.
         const carriers = applied.buckets.map((bucket) => decodeLineCarrierV3(bucket.properties._insignia_line_v3));
         assert.deepEqual(
           carriers.map((carrier) => carrier.header.count),
@@ -704,7 +700,6 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
     } else if (drift === 'stock' || drift === 'overflow' || drift === 'deleted') {
       await assert.rejects(
         accept,
-        // Pricing runs first and finds no node; the buyer API answers it with 410 PRODUCT_UNAVAILABLE.
         drift === 'deleted'
           ? { name: 'ContextualPricingError', kind: 'missing_variant' }
           : drift === 'stock'
@@ -719,8 +714,6 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       const carrier = decodeLineCarrierV3(required(accepted.buckets[0]).properties._insignia_line_v3);
       assert.equal(BigInt(carrier.record.unitMinor) * BigInt(required(accepted.buckets[0]).quantity), 1300n);
     }
-    // One reused credential per request source (quote ports and stock) for proposal and acceptance;
-    // failures before the acceptance stock read need one fewer. Previously ten per journey.
     if (drift === false) assert.equal(activeAcquisitions, ACTIVE_ACQUISITIONS);
     else assert.ok(activeAcquisitions <= ACTIVE_ACQUISITIONS, String(drift));
     assert.equal(refreshReadsInsideLock, 0);
@@ -1185,8 +1178,6 @@ test('production frozen-preview mode never fills an uncaptured revision from the
   ]);
 });
 
-// Exercise production composition through the same public proposal/acceptance boundary used by HTTP.
-// Only the external provider and durable repositories are synthetic; no quote ports are replaced.
 test('production buyer checks the price currency, not the Market, before Lean pricing on propose, accept and renew', async () => {
   for (const scenario of [
     'propose',
@@ -1286,7 +1277,6 @@ test('production buyer checks the price currency, not the Market, before Lean pr
         throw new Error('Unexpected proposal write');
       },
     };
-    // Price the retained historical revision with the actual domain engine; the new Lean admission remains excluded below.
     const priced = priceProposal({
       shopId: scope.shopId,
       groups: request.groups.map((item) => item.group),
@@ -1428,7 +1418,6 @@ test('production buyer checks the price currency, not the Market, before Lean pr
       assert.equal(artworkReads, 0);
       continue;
     }
-    // Renewal re-prices the stored accepted request, never the client's groups.
     input.core.buyers.getOwnedRequest = async () => ({ quote: original, request });
     input.core.renewalQuotes = {
       getOwned: async () => original,
@@ -1492,8 +1481,6 @@ test('production buyer checks the price currency, not the Market, before Lean pr
             },
           }),
         );
-      // A proposal's stock read overlaps pricing; it is not a pricing (catalog) read. Stock wins over a
-      // pricing failure (#336), so it reports the variant in stock to expose the context failure under test.
       if (text(body.query).includes('InsigniaAvailabilityProduct')) {
         stockReads++;
         return Response.json({
@@ -1506,7 +1493,6 @@ test('production buyer checks the price currency, not the Market, before Lean pr
           },
         });
       }
-      // No other product shows a rate either, so another currency than the store's is refused.
       if (text(body.query).includes('InsigniaStoreConversions')) {
         assert.equal(contextCase, 'currency');
         storeReads++;
@@ -1611,8 +1597,6 @@ test('production config reads real country-contextual base amounts and selected 
         assert.equal(contextReads, 1);
         assert.equal(result.selectedSetup, undefined);
         assert.equal(result.title, 'Owned');
-        // The handle says that a company can buy at its own prices, so only checkouts that read them send it, and only to
-        // a page that asks: older pages refuse a config with an unknown field.
         assert.equal('handle' in result, false);
         const services = (maxLineFlags: 1 | 3) =>
           createProductionBuyerServices({ ...input, releaseProfile: { ...input.releaseProfile, maxLineFlags } });
@@ -1678,7 +1662,6 @@ test('storefront config opens in any Market and rejects unsupported currencies b
       (value) => logged.push(value),
       () => {},
     );
-  // Shopify shows no rate for these prices, nor for any other product of the store.
   for (const [store, amount, currencyCode, refusalReason] of [
     ['USD', '10.99', 'EUR', 'CURRENCY_RATE_UNAVAILABLE'],
     ['USD', '1500.0', 'JPY', 'CURRENCY_RATE_UNAVAILABLE'],
@@ -1690,11 +1673,9 @@ test('storefront config opens in any Market and rejects unsupported currencies b
     const response = await read();
     assert.equal(response.status, 422, currencyCode);
     assert.equal((await response.json()).code, 'UNSUPPORTED_MARKET');
-    // The log says which check refused and in which Market; the response says neither.
     const entry = required(logged.pop());
     assert.deepEqual([entry.refusalReason, entry.storefrontMarketId], [refusalReason, '43']);
   }
-  // A company's quote only takes the store-wide rate, so the product's own rate doesn't open its Designer.
   shopCurrency = 'USD';
   price = { amount: '9.0', currencyCode: 'EUR' };
   auditTrail = {
@@ -1707,7 +1688,6 @@ test('storefront config opens in any Market and rejects unsupported currencies b
   const company = await read({ marketId: '44', company: '1' });
   assert.deepEqual([company.status, (await company.json()).code], [422, 'UNSUPPORTED_MARKET']);
   auditTrail = undefined;
-  // Shopify writes a yen price as "1500.0"; the shopper's page gets exact whole yen.
   shopCurrency = 'JPY';
   price = { amount: '1500.0', currencyCode: 'JPY' };
   const yen = await read();
@@ -1737,7 +1717,6 @@ test('the expensive store read runs once a minute per country, whatever Market I
       return answer();
     }
     if (!text(query).includes('auditTrail')) return catalogFetch(url, options);
-    // A fixed Market price: it shows no rate, so the store's other products are asked.
     return Response.json({
       data: {
         nodes: [
@@ -1760,17 +1739,14 @@ test('the expensive store read runs once a minute per country, whatever Market I
       () => {},
       () => {},
     ).then((response) => response.status);
-  // A failed read is retryable and not kept.
   answer = () => new Response('{}', { status: 429 }) as ReturnType<typeof answer>;
   assert.equal(await read('1'), 409);
   answer = () => Response.json({ data: { products: { nodes: [] } } });
-  // "No rate" is kept, and reads at the same time share one request.
   assert.deepEqual(await Promise.all(['2', '3', '4'].map((marketId) => read(marketId))), [422, 422, 422]);
   assert.equal(await read('5'), 422);
   assert.deepEqual(storeReads, ['CA', 'CA']);
   assert.equal(await read('5', 'US'), 422);
   assert.deepEqual(storeReads, ['CA', 'CA', 'US'], 'another country is another answer');
-  // Two rates at once: retryable, but the next request doesn't read the store again before the minute is over.
   const shown = (rate: string, amount: string) => ({
     variants: {
       nodes: [
@@ -1859,7 +1835,6 @@ test('an archived or deleted product is unavailable and a throttled catalog read
   }
 });
 
-/** #962: a proposal whose only successful provider read is the stock read, which takes precedence (#336). */
 function marketProposalFixture(
   options: {
     storefront?: (url: string, init: RequestInit) => Response | Promise<Response>;
@@ -1913,7 +1888,6 @@ function marketProposalFixture(
           },
         },
       });
-    // Pricing and Market reads fail: only stock decides these proposals.
     return new Response('{}', { status: 503 });
   };
   const desired = {
@@ -1955,7 +1929,6 @@ test('a hanging Storefront API costs a cart of several products one Market budge
   });
   input.core.credentials.readStorefrontToken = async () => ({ granted: true, token: 'stored-token', expected: null });
   const adminStock = required(input.readVariantAvailability);
-  // Only the last product is sold out: its refusal proves the Admin check ran for every product.
   input.readVariantAvailability = async (target) => {
     const inventory = await adminStock(target);
     const available = target.productId !== 'gid://shopify/Product/115';
@@ -1981,7 +1954,6 @@ test('a hanging Storefront API costs a cart of several products one Market budge
   t.mock.timers.tick(3000);
   await flush();
   const afterOneBudget = outcome;
-  // Let an unfixed proposal finish too, so nothing outlives the test.
   for (const _ of productIds) {
     t.mock.timers.tick(3000);
     await flush();
@@ -2025,7 +1997,6 @@ test("a proposal reads the variant's availability in the buyer's country before 
   ]);
   assert.deepEqual(adminStock, [], 'a Market answer replaces the shop-wide read: one stock read per proposal');
 
-  // No Market answer: the shop-wide Admin check decides exactly as before.
   input.readMarketAvailability = async () => null;
   await assert.rejects(createProductionBuyerServices(input).propose(scope, desired), (error) => {
     assert.notEqual((error as { code?: string }).code, 'REVIEW_REQUIRED');
@@ -2033,7 +2004,6 @@ test("a proposal reads the variant's availability in the buyer's country before 
   });
   assert.deepEqual(adminStock, [['gid://shopify/ProductVariant/222']]);
 
-  // A Market answer is checked like the Admin one: a foreign or stale snapshot is no authority.
   input.readMarketAvailability = async (target) => ({
     ...target,
     installationGeneration: '2',
@@ -2096,7 +2066,6 @@ test('production reads Market availability with the stored Storefront token and 
   });
   assert.deepEqual(adminStock, [['gid://shopify/ProductVariant/222']], 'a locked store keeps the Admin check');
 
-  // Storefront throttling is a THROTTLED error on HTTP 200: the Admin check decides, it is not BUSY.
   answer = () => Response.json({ errors: [{ message: 'Throttled', extensions: { code: 'THROTTLED' } }] });
   await assert.rejects(createProductionBuyerServices(input).propose(scope, desired), (error) => {
     assert.notEqual((error as { code?: string }).code, 'REVIEW_REQUIRED');
@@ -2105,8 +2074,6 @@ test('production reads Market availability with the stored Storefront token and 
   });
   assert.equal(adminStock.length, 2, 'throttling keeps the Admin check');
 
-  // A 403 that is not the locked store is a refused token: replacing it fails here (no creation lease), so the
-  // Admin check decides; and a Storefront outage changes nothing either. Neither refuses the quote by itself.
   for (const refused of [() => new Response('', { status: 403 }), () => new Response('', { status: 503 })]) {
     const before: number = adminStock.length;
     answer = refused;
@@ -2118,7 +2085,6 @@ test('production reads Market availability with the stored Storefront token and 
   }
   answer = () => Response.json({ errors: [{ message: 'Throttled', extensions: { code: 'THROTTLED' } }] });
 
-  // No node in NL, but one without a country: the buyer's Market does not sell the product.
   const visible = {
     id: 'gid://shopify/ProductVariant/222',
     availableForSale: true,
@@ -2131,7 +2097,6 @@ test('production reads Market availability with the stored Storefront token and 
   });
   assert.equal(adminStock.length, 4, 'a product outside the Market is denied without the Admin read');
 
-  // No node either way: the token cannot see the product, so the Admin check decides.
   answer = () => Response.json({ data: { nodes: [null] } });
   await assert.rejects(createProductionBuyerServices(input).propose(scope, desired), (error) => {
     assert.notEqual((error as { code?: string }).code, 'REVIEW_REQUIRED');
@@ -2251,7 +2216,6 @@ test('an unsupported currency keeps its explanation when the Market denies a mix
       });
     return stockOnly(url, init);
   };
-  // The buyer (NL) pays in EUR at a USD store, and Shopify rules out one selected variant there.
   input.readMarketAvailability = async (target) => ({
     ...target,
     observedAt: input.clock().toISOString(),
@@ -2338,15 +2302,12 @@ test('#1332: the Designer and the price check ask for the same included products
       })
     ).includedProductIds;
 
-  // No answer from Shopify is an error to try again, never "not included", and nothing is chosen.
   assert.equal(await opens(), 'provider unavailable');
   await assert.rejects(price(), /provider unavailable/);
-  // No plan: refused, and nothing is chosen either.
   subscription = { handle: 'three', active: false };
   assert.equal(await opens(), 'ENTITLEMENT_DENIED NOT_IN_PLAN');
   assert.equal(await price(), undefined);
   assert.deepEqual(asked, []);
-  // An active plan this server doesn't know says nothing certain about the product.
   subscription = { handle: 'unknown', active: true };
   assert.equal(await opens(), 'ENTITLEMENT_DENIED');
   subscription = { handle: 'three', active: true };
@@ -2360,14 +2321,12 @@ test('#1332: the Designer and the price check ask for the same included products
     assert.deepEqual(await price(), productIds);
   }
   assert.deepEqual(asked, Array(6).fill(['tenant', '1', 3]));
-  // A bigger plan sells it again, with nothing published or chosen.
   productIds = [];
   subscription = { handle: 'insignia-pro', active: true };
   assert.equal(await opens(), 'opens');
   assert.equal(await price(), undefined);
   assert.equal(asked.length, 6);
 
-  // The plan's number counts without a plan called insignia-pro too, and also as the older m5.one-product.
   subscription = { handle: 'three', active: true };
   for (const limited of [plan('three', 3), { ...plan('three'), features: ['m5.one-product'] }]) {
     input.entitlementPolicy = { ...input.entitlementPolicy, plans: [limited] };
@@ -2376,7 +2335,6 @@ test('#1332: the Designer and the price check ask for the same included products
     productIds = ['111'];
     assert.equal(await opens(), 'opens');
   }
-  // When Shopify gives no answer, the last good one (#1305) keeps the plan's number: the same products, not all or none.
   input.entitlementPolicy = { ...input.entitlementPolicy, plans: [plan('insignia-pro'), plan('three', 3)] };
   const answered = input.readSubscription;
   observedAt = new Date(+now - 23 * 3600000);
@@ -2392,7 +2350,6 @@ test('#1332: the Designer and the price check ask for the same included products
     assert.deepEqual(await price(), productIds);
   }
   input.readSubscription = answered;
-  // Only plans without a number, and no insignia-pro: opening the Designer asks Shopify nothing about the plan.
   input.entitlementPolicy = { ...input.entitlementPolicy, plans: [plan('three')] };
   subscription = null;
   assert.equal(await opens(), 'opens');

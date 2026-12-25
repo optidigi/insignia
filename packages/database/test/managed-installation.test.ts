@@ -190,8 +190,6 @@ test('uninstall waits for the shop lock but cannot authorize the committed repla
 test.each(['current', 'historical'])('first bootstrap preserves uninstall ordering: %s', async (era) => {
   const core = createDurableCore(new Pool({ connectionString }));
   const provider = identity();
-  // The trusted server starts a provider observation. The signed uninstall
-  // arrives after that observation but before the tenant transaction exists.
   const observationStartedAt = new Date(Date.now() - 1000);
   const triggeredAt = new Date(observationStartedAt.getTime() + (era === 'current' ? 500 : -500));
   try {

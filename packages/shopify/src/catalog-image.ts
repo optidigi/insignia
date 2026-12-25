@@ -28,10 +28,8 @@ function publicAddress(address: string): boolean {
     (a === 203 && b === 0 && c === 113)
   );
 }
-/** Server-only catalog input: callers authenticate the merchant/product first. No browser URL input.
- * This reads bounded uninspected bytes, not an approved asset or an immutable-history receipt.
- * Unsupported CDN hosts/formats remain explicit; never fall back to an arbitrary fetch.
- */
+/** Callers authenticate merchant and product first; no browser URL input. Unsupported CDN hosts and formats
+ * fail: never fall back to an arbitrary fetch. */
 export function createCatalogImageReader(
   input: {
     lookup?: (hostname: string, options: { family: 4; all: true }) => Promise<{ address: string; family: number }[]>;

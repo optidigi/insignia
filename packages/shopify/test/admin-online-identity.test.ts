@@ -38,13 +38,7 @@ function token(overrides: Record<string, unknown> = {}, signingSecret = secret, 
 
 describe('production Shopify online staff adapter with synthetic transport', () => {
   it('matches canonical and redundant Shopify capabilities without granting writes from reads', () => {
-    const observed = [
-      'read_product_listings',
-      'read_publications',
-      'write_cart_transforms',
-      'write_products',
-      'write_validations',
-    ];
+    const observed = ['read_product_listings', 'write_cart_transforms', 'write_products', 'write_validations'];
     expect(
       canonicalAdminAccessScopes([...observed, 'read_products', 'read_cart_transforms', 'read_validations']),
     ).toEqual(observed);
@@ -60,7 +54,7 @@ describe('production Shopify online staff adapter with synthetic transport', () 
       [token({ aud: 'another-client' }), 'SESSION_TOKEN_AUDIENCE_REJECTED'],
       [token({ exp: Math.floor(Date.now() / 1000) - 60 }), 'SESSION_TOKEN_TIME_REJECTED'],
       [token({ nbf: Math.floor(Date.now() / 1000) + 60 }), 'SESSION_TOKEN_TIME_REJECTED'],
-      // SDK clock tolerance must not disguise strict application expiry as an identity mismatch.
+      // The SDK's clock tolerance must not turn our strict expiry into an identity mismatch.
       [token({ exp: Math.floor(Date.now() / 1000) - 1 }), 'SESSION_TOKEN_TIME_REJECTED'],
       [token({ exp: Math.floor(Date.now() / 1000) }), 'SESSION_TOKEN_TIME_REJECTED'],
       ['synthetic-private-malformed-token', 'SESSION_TOKEN_FORMAT_REJECTED'],

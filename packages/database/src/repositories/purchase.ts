@@ -36,38 +36,22 @@ export type PurchaseReconciliationHint = {
   topic: string;
   status: string;
   attempts: number;
-  /** When a failed receipt is next due (ISO); null when due now. */
+  /** null when due now. */
   nextAttemptAt: string | null;
 };
-/**
- * Spec §11 default transient policy for an order receipt: 12 automated attempts, waiting 5 s after the
- * first failure and doubling to a 15-minute cap. Then the receipt stays failed; recurring discovery
- * reconciles the order independently and the retention alert (#488) covers it after payload erasure.
- * No jitter: the 30-second recovery pass processes due receipts serially and quantizes short delays.
- * The receipt's `next_attempt_at` decides when an attempt may run. The webhook queue job's retry delay
- * is the same base (#794), so a queue retry is not due before the receipt is.
- */
+/** Spec §11: 5 s doubling to the cap, then the receipt stays failed (discovery reconciles the order anyway).
+ * The queue job's retry delay shares the base, so a queue retry is never early. */
 export const PURCHASE_RECEIPT_ATTEMPTS = 12;
-/** Seconds a receipt waits after its first failed attempt; each later failure doubles it. */
 export const PURCHASE_RECEIPT_RETRY_BASE_SECONDS = 5;
-/** The longest wait between two attempts, in seconds. */
 export const PURCHASE_RECEIPT_RETRY_CAP_SECONDS = 900;
 const due = sql`(m.next_attempt_at IS NULL OR m.next_attempt_at<=clock_timestamp())`;
-/** Order webhooks delivered at any accepted API version (spec §6.10). */
 const ORDER_API_VERSIONS = sql.join(ACCEPTED_SHOPIFY_API_VERSIONS.map((version) => sql.lit(version)));
 const ORDER_TOPICS = sql`d.api_version IN (${ORDER_API_VERSIONS}) AND d.topic IN ('orders/create','orders/paid','orders/updated','refunds/create')`;
-/** Receipts a reconciliation hint may come from: retained order receipts of an active, current installation. */
 const RECOVERY_PAGES = 5;
 const hintable = sql`inbox_messages m JOIN shopify_webhook_deliveries d ON d.inbox_id=m.id JOIN shops s ON s.shop_id=m.shop_id AND s.current_generation=m.installation_generation JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE m.source='shopify' AND m.retention_class='shopify-webhook' AND m.erasure_state='retained' AND m.purge_after>clock_timestamp() AND isfinite(m.purge_after) AND i.deactivated_at IS NULL AND m.state<>'processed' AND d.queue_handoff_state<>'exhausted' AND m.last_error_class IS DISTINCT FROM 'RECEIPT_BODY_UNUSABLE' AND ${ORDER_TOPICS}`;
-/** Not processed under a live lease, budget left, due, and its queue handoff confirmed. */
 const recoverable = sql`(m.state IN ('pending','failed') OR (m.state='leased' AND m.lease_until<=clock_timestamp())) AND m.attempts<${PURCHASE_RECEIPT_ATTEMPTS} AND ${due} AND d.queue_handoff_state='confirmed'`;
-/**
- * Whether a failed queue job leaves this receipt to the recovery pass (#903): a receipt the pass may take
- * hints from (`hintable`) with attempts left, or one whose last attempt runs under a live lease (#910). A
- * duplicate delivery's queue handoff then stays confirmed instead of exhausting the receipt, whatever
- * failed the job (a read or claim error, an expired attempt); the attempt in flight ends the receipt itself.
- * The caller holds the inbox row lock.
- */
+/** A receipt the recovery pass can take (attempts left, or the last one under a live lease): a duplicate
+ * delivery's failed queue job then doesn't exhaust it. Caller holds the inbox row lock. */
 export async function purchaseReceiptOutlastsQueueJob(executor: Kysely<Database>, inboxId: string): Promise<boolean> {
   const { rows } =
     await sql`SELECT 1 FROM ${hintable} AND m.id=${inboxId}::uuid AND (m.attempts<${PURCHASE_RECEIPT_ATTEMPTS} OR (m.state='leased' AND m.lease_until>clock_timestamp()))`.execute(
@@ -110,7 +94,6 @@ export type PurchaseRecord = {
   currency: string;
   originalTotalMinor: string;
   isTest: boolean | null;
-  /** Not matched to its design yet, but a next read still can. */
   beingMatched: boolean;
   bindings: readonly {
     quoteId: string;
@@ -128,9 +111,8 @@ export type PurchaseRecord = {
     payloadCollectedAt: string;
     payloadExpiresAt: string;
     erasedAt: string | null;
-    /** When the installation that stored the design ended (uninstall); null while it is the current one. */
+    /** Null while that installation is current. */
     installationEndedAt: string | null;
-    /** Whether a customer's own erasure request covers the order. */
     erasedForCustomer: boolean;
   }[];
   observations: readonly {
@@ -139,7 +121,7 @@ export type PurchaseRecord = {
     financialStatus: string;
     cancelledAt: string | null;
     exception: string | null;
-    /** What each recorded line counts now, by order line ID; only on `ORDER_EDITED`. */
+    /** By order line ID; only on `ORDER_EDITED`. */
     currentQuantities?: Record<string, number>;
   }[];
   firstPaidAt: string | null;
@@ -164,7 +146,6 @@ function bounded(value: unknown, max = 1048576) {
   if (!text || Buffer.byteLength(text) > max) fail('INVALID');
   return text;
 }
-/** Where the set of a stored prefix is valid. */
 function signedContext(prefix: string, quote: AcceptedQuote): QuoteContext {
   const { flags, country, marketId } = decodePrefixV3(prefix).header;
   // A company's set names its location where another set names the Market.
@@ -217,10 +198,7 @@ function economics({ quote, evidence, context }: PurchaseBinding) {
     })),
   };
 }
-/**
- * Signed designs in artwork-event order (set, then request position), each marked whether the order contains it.
- * Indices stay the signed positions; designs that were not ordered need no artwork and are not production work.
- */
+/** Signed designs in set and request order; indices stay the signed positions. Unordered designs need no artwork. */
 export function purchaseDesigns(record: Pick<PurchaseRecord, 'bindings'>) {
   return record.bindings.flatMap((binding) => {
     const ordered = orderedGroups(binding);
@@ -230,7 +208,6 @@ export function purchaseDesigns(record: Pick<PurchaseRecord, 'bindings'>) {
     }));
   });
 }
-/** The file that the order uses for a placement, when one was added after ordering. */
 export function newestAttachment(
   record: Pick<PurchaseRecord, 'artworkEvents'>,
   groupIndex: number,
@@ -240,10 +217,8 @@ export function newestAttachment(
     .filter((event) => event.kind === 'ATTACH' && event.groupIndex === groupIndex && event.placementId === placementId)
     .at(-1);
 }
-/**
- * Whether this runtime's JSON parser exposes numeric source text, which reading a webhook's 64-bit ids exactly
- * requires. Without it no order receipt can yield a hint; a purchase runner must refuse to start.
- */
+/** Reading a webhook's 64-bit ids exactly needs JSON.parse source text. Without it no receipt yields a hint,
+ * so a purchase runner must refuse to start. */
 export function webhookIdParsingSupported() {
   try {
     const body = parseWebhookBody('{"id":18446744073709551615,"order_id":9007199254740993}');
@@ -296,7 +271,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
     try {
       body = parseWebhookBody(row.payload.toString('utf8'));
     } catch (error) {
-      // Without the parser's source text no id can be read exactly; that says nothing about this body.
+      // No id can be read exactly without the source text; that says nothing about this body.
       if (error instanceof Error && error.message === WEBHOOK_ID_SOURCE_UNAVAILABLE) return null;
       return 'unusable';
     }
@@ -304,7 +279,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
     const raw = row.topic === 'refunds/create' ? body.order_id : body.id;
     const numeric = raw;
     if (!canonicalWebhookId(numeric)) return 'unusable';
-    // A routing header cannot turn a signed Shop/privacy body into an order processing purpose.
+    // A routing header can't turn a signed Shop or privacy body into an order.
     const resourceId = body.admin_graphql_api_id;
     if (row.topic === 'refunds/create') {
       const refundId = body.id;
@@ -533,8 +508,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
   function requiredArtworkIds(record: PurchaseRecord): Set<string> | null {
     if (!record.bindings.length || record.bindings.some((binding) => !binding.designPayload)) return null;
     const ids = new Set<string>();
-    // After attachment linkage erasure we cannot safely infer which old source should resume.
-    // A merchant must explicitly recollect the working slots; never restore an earlier choice silently.
+    // After linkage erasure we can't infer which older source should resume: never restore an earlier choice silently.
     const erasedVersion = Math.max(
       0,
       ...record.artworkEvents.filter((e) => e.kind === 'ATTACH' && e.assetId === null).map((e) => e.version),
@@ -584,11 +558,8 @@ export function createPurchaseRepository(db: Kysely<Database>) {
   }
   return {
     ...createPurchaseCursorRepository(db),
-    /**
-     * Whether a new installation certainly has not finished its first order read. A finished or failed read plans the
-     * next one 5 minutes ahead, so an earlier time, or none, means that there was no such read yet. Only the first 10
-     * minutes count: a shop whose orders cannot be read must not say it for ever.
-     */
+    /** A finished or failed read plans the next one 5 minutes ahead; an earlier time, or none, means no read yet.
+     * Only the first 10 minutes count, so a shop whose orders can't be read doesn't say it for ever. */
     async firstOrderReadPending(scope: PurchaseScope): Promise<boolean> {
       const result = await sql`SELECT 1 FROM installation_generations i
         LEFT JOIN purchase_reconciliation_cursors p ON p.shop_id=i.shop_id AND p.installation_generation=i.generation
@@ -768,8 +739,8 @@ export function createPurchaseRepository(db: Kysely<Database>) {
             }
           : null;
         const { exception, firstPaidAt } = purchaseOutcome(input, recorded);
-        // Already read as PAID with nothing else wrong, yet no paid time saved: that was before this status decided.
-        // Saving a time now would email the customer about missing artwork long after the payment.
+        // PAID with nothing else wrong but no paid time: read before Shopify's status decided. Saving one now would
+        // email the customer about missing artwork long after the payment.
         const paidBefore =
           previous &&
           firstPaidAt &&
@@ -832,14 +803,12 @@ export function createPurchaseRepository(db: Kysely<Database>) {
     },
     async selectPurchaseRecoveryHints(limit = 100) {
       if (!Number.isInteger(limit) || limit < 1 || limit > 1000) fail('INVALID');
-      // A worker that stopped during the last allowed attempt leaves an expired lease nothing may reclaim:
-      // close it as failed, keeping its attempts and identity (#496).
+      // A worker that stopped during the last attempt leaves an expired lease nothing may reclaim: close it as failed.
       await sql`UPDATE inbox_messages m SET state='failed',last_error_class='ATTEMPTS_EXHAUSTED_AFTER_LEASE',lease_owner=NULL,lease_until=NULL,next_attempt_at=NULL FROM shopify_webhook_deliveries d WHERE d.inbox_id=m.id AND m.state='leased' AND m.lease_until<=clock_timestamp() AND m.attempts>=${PURCHASE_RECEIPT_ATTEMPTS} AND ${ORDER_TOPICS}`.execute(
         db,
       );
-      // The selection applies every condition hint() can express in SQL, so receipts it would refuse take no
-      // slots (#495). A body hint() refuses is fixed (only erasure rewrites a payload), so such a receipt is
-      // closed and leaves the scan for good; each pass still reads at most RECOVERY_PAGES pages.
+      // Selects with every condition SQL can express, so receipts hint() would refuse take no slots; one whose body
+      // it refuses is closed for good.
       const hints: PurchaseReconciliationHint[] = [];
       let after: string | null = null;
       for (let page = 0; page < RECOVERY_PAGES && hints.length < limit; page++) {
@@ -880,14 +849,12 @@ export function createPurchaseRepository(db: Kysely<Database>) {
     },
     async failPurchaseReconciliation(input: { inboxId: string; claimToken: string; failureClass: string }) {
       if (!/^[A-Z_]{1,64}$/.test(input.failureClass)) fail('INVALID');
-      // `attempts` already counts this attempt (reserved at claim): wait 5 s * 2^(attempts-1), at most
-      // 15 minutes; the last attempt leaves no next one.
+      // `attempts` already counts this attempt (reserved at claim); the last one leaves no next attempt.
       await sql`UPDATE inbox_messages SET state='failed',last_error_class=${input.failureClass},lease_owner=NULL,lease_until=NULL,next_attempt_at=CASE WHEN attempts<${PURCHASE_RECEIPT_ATTEMPTS} THEN clock_timestamp()+make_interval(secs=>LEAST(${PURCHASE_RECEIPT_RETRY_CAP_SECONDS}::int,${PURCHASE_RECEIPT_RETRY_BASE_SECONDS}::int*power(2,attempts-1))) END WHERE id=${input.inboxId}::uuid AND lease_owner=${input.claimToken} AND state='leased'`.execute(
         db,
       );
     },
     get: (scope: Scope, id: string) => get(scope, id),
-    /** The recorded purchase of a Shopify order in this shop, or null. */
     async getByOrder(scope: PurchaseScope, orderId: string): Promise<PurchaseRecord | null> {
       const found = await sql<{
         id: string;
@@ -1030,8 +997,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
           envelopeCarrier: result.envelope_carrier,
           members: result.member_carriers,
         },
-        // Only a renewal (`issued_at`) can be for another country or Market than its quote. The stored prefix is
-        // immutable and signed, so it is the record of where.
+        // Only a renewal (`issued_at`) can be for another country or Market; its signed prefix records where.
         ...(result.issued_at && { context: signedContext(result.envelope_carrier, result.quote_value) }),
         publicKey: new Uint8Array(result.public_key),
         keyRevokedAt: result.revoked_at?.toISOString() ?? null,
@@ -1071,7 +1037,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       },
     ) {
       if (!Number.isInteger(input.expectedVersion) || input.expectedVersion < 0) fail('INVALID');
-      // The merchant response holds at most 1,000 events. The last one was kept for a lock, which old orders can have.
+      // The merchant response holds at most 1,000 events; the last is kept for a lock, which old orders can have.
       if (input.expectedVersion >= 999) fail('CONFLICT');
       if (
         scope.kind !== 'merchant' ||
@@ -1099,8 +1065,8 @@ export function createPurchaseRepository(db: Kysely<Database>) {
           (p) => p.placementId === input.placementId,
         );
         if (!placement) fail('EXPIRED');
-        // The ATTACH insert extends this asset's retention (migration 72): take the update lock now, so two
-        // attachments of one asset queue instead of deadlocking on a shared lock.
+        // The ATTACH insert extends this asset's retention: take the update lock now, so two attachments queue instead
+        // of deadlocking on a shared lock.
         const asset = (
           await sql<{
             expires_at: Date;
@@ -1115,13 +1081,8 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       });
       return (await get(scope, input.purchaseId)) ?? fail('NOT_FOUND');
     },
-    /**
-     * Checks a file before the store gets its link, and with `take` records that the store has it now. A shopper's change
-     * waits for the same order lock, so one of the two is first.
-     * With `place`, the file must be the current one there, and only that place is taken. `history` reads any file of the
-     * order. Neither: a page from before places were sent. It may hold a file that the shopper changed since, so such a
-     * file is refused when it was changed anywhere in the order.
-     */
+    /** `take` records that the store has the file. `place`: it must be current there; `history`: any file of the order.
+     * Neither (a page from before places were sent): refused if anything in the order was changed. */
     async takeArtwork(
       scope: PurchaseScope,
       input: {
@@ -1177,7 +1138,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
     },
     async getAuthorizedArtworkExpirations(scope: PurchaseScope, requested: ReadonlyMap<string, ReadonlySet<string>>) {
       if (scope.kind !== 'merchant') fail('INVALID');
-      // A separate read after projecting the list checks that the retained artwork references still exist.
+      // Read after the list, to check that the retained artwork references still exist.
       const orders = await readOrders(scope, [...requested.keys()], db);
       if (!orders.length) return new Map<string, Map<string, Date>>();
       const records = await readArtworkSources(
@@ -1266,10 +1227,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
           ?.count ?? 0
       );
     },
-    /**
-     * Marks files of uninstalled installations that no stored order data uses for deletion. Looks at `limit` files at
-     * most and returns whether more are left. Apart from cleanupDue, so that erasing designs never waits for it.
-     */
+    /** Looks at `limit` files at most; true while more are left. Apart from cleanupDue: erasing never waits for it. */
     async releaseEndedFiles(limit = 1000) {
       return (
         (await sql<{ more: boolean }>`SELECT public.release_ended_installation_files(${limit}) AS more`.execute(db))

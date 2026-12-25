@@ -6,42 +6,31 @@ import {
 import { createFunctionProvisioningPort, type FunctionBlockingStep } from './function-provision.js';
 import type { PublicationAdminTransport, PublicationTenant } from './publication-admin.js';
 
-/**
- * How long a new store's deployments stay without blockOnFailure (spec §6.2, owner decision 13 December 2026).
- * Shopify exposes no signal that a deployment runs, so this is a wait measured from Shopify's own `createdAt`.
- * Three fresh staging stores (13 December 2026) first ran them after about 18 min, 6 s and 11.5 min; carts
- * failed exactly until that first run. Thirty minutes is about 1.7 times the longest window seen.
- */
+/** Shopify has no signal that a deployment runs, so wait from its `createdAt`. Fresh stores first ran them
+ * after up to 18 minutes, failing carts until then. */
 export const FUNCTION_BLOCKING_WAIT_MS = 30 * 60_000;
 
 export type FunctionBlockingResult =
-  /** Both deployments block; nothing to do. */
   | { outcome: 'BLOCKING' }
-  /** Non-blocking deployments younger than the wait; blocking can be turned on at `readyAt`. */
   | { outcome: 'WAITING'; readyAt: string }
-  /** This pass turned blocking on for both. */
   | { outcome: 'PROMOTED' }
-  /** Authority, a provider read or a write's readback failed; the next pass starts again from the store. */
+  /** The next pass starts again from the store. */
   | { outcome: 'STOPPED' }
-  /** Anything this procedure does not create: left to the owner, unchanged. */
+  /** Anything this procedure doesn't create is left unchanged. */
   | { outcome: 'OWNER_ACTION_REQUIRED' };
 
 const deployed = (presence: string) => presence === 'present' || presence === 'non_blocking';
-/** Each pass makes at most three writes: block the validation, delete and recreate the transform. */
+/** Block the validation, delete and recreate the transform. */
 const MAX_WRITES = 3;
 
-/**
- * Turns blocking on for a store's own deployments once the wait has passed. Every write follows a fresh
- * authority check and store read and is admitted only while that authority holds; the next read is its
- * readback. The store's deployments are the only state, so a stopped or repeated pass resumes safely.
- * A store that already blocks is never changed.
- */
+/** Every write follows a fresh authority check and store read; the next read is its readback. The deployments
+ * are the only state, so a stopped or repeated pass resumes safely. */
 export async function promoteOwnedFunctionBlocking(input: {
   tenant: PublicationTenant;
   expected: ExpectedFunctionOwnership;
   transport: PublicationAdminTransport;
   clock: () => Date;
-  /** Rechecks the installation and staff grant; returns how long both stay current (at most 30 s). */
+  /** Returns how long installation and staff grant stay current (at most 30 s). */
   verifyAuthority: () => Promise<Date>;
   waitMs?: number;
 }): Promise<FunctionBlockingResult> {
@@ -62,7 +51,6 @@ export async function promoteOwnedFunctionBlocking(input: {
     if (!live()) throw new Error('authority');
     return owned;
   }
-  /** The next write for what the store shows, or a final outcome. */
   function next(owned: FunctionOwnership): FunctionBlockingStep | FunctionBlockingResult {
     const { transform, validation } = owned;
     const ids = owned.deployments;
@@ -78,7 +66,6 @@ export async function promoteOwnedFunctionBlocking(input: {
     if (transform === 'non_blocking') return 'transform_delete';
     return 'transform_create_blocking';
   }
-  /** What the store must show after a step's acknowledged write. */
   function settled(step: FunctionBlockingStep, owned: FunctionOwnership, before: FunctionOwnership, id: string) {
     const after = owned.deployments;
     if (owned.validation !== 'present') return false;

@@ -77,7 +77,6 @@ test('every shared negative vector is rejected by the TypeScript set verifier', 
   assert.ok(vector.negatives.length >= 40);
   for (const negative of vector.negatives) {
     const carriers = negative.lines.map((line) => line.carrier);
-    // Context, day and observed price are caller checks; every vector also fails structure, inclusion or signature.
     assert.throws(() => verifyLineSetV3(carriers, publicKey), negative.name);
   }
 });
@@ -115,7 +114,6 @@ test('a split signed line verifies once per identical carrier; a different carri
       assert.throws(() => verifyLineSetV3(carriers, publicKey), split.name);
       continue;
     }
-    // One record per carrier, in input order: callers check each part's variant, price and quantity.
     const { records } = verifyLineSetV3(carriers, publicKey);
     assert.deepEqual(
       records.map((record) => record.variantId),
@@ -134,7 +132,6 @@ test('proofs are bound to the signed line count, index path and hash domains', (
   assert.throws(() => proofRootV3(must(records[3]), [...proof, must(proof[0])], 5), /proof length/);
   assert.throws(() => proofRootV3({ ...must(records[3]), index: 5 }, proof, 5), /index outside/);
   assert.notEqual(proofRootV3({ ...must(records[3]), index: 2 }, proof, 5).toString('hex'), entry.header.rootHex);
-  // Tags separate leaves, nodes and padding: the same bytes never collide across roles.
   const leaf = leafHashV3(must(records[0]));
   assert.notDeepEqual(leaf, EMPTY_SLOT_V3);
   assert.notDeepEqual(nodeHashV3(leaf, leaf), leaf);
@@ -225,7 +222,6 @@ test('issuer signs domain-separated header bytes once and refuses incomplete or 
   await assert.rejects(issueLineSetV3(claims, [{ ...must(records[0]), unitMinor: '-1' }], 20800, signer));
   await assert.rejects(issueLineSetV3({ ...claims, currency: 'XXX' }, records, 20800, signer));
   assert.equal(messages.length, 1, 'no rejected set reached the signer');
-  // The signer's key must cover all three days.
   for (const short of [{ firstValidDay: 20801 }, { lastValidDay: 20801 }]) {
     const late = async (input: Parameters<typeof signer.signLineSet>[0]) => ({
       ...(await signer.signLineSet(input)),

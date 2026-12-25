@@ -7,7 +7,6 @@ const require = createRequire(new URL('../../../../frontend/admin/package.json',
 const { build } = require('esbuild');
 const admin = new URL('../../../../frontend/admin/', import.meta.url).pathname;
 
-// Bundle the actual component in memory: no shared build artifacts are changed.
 async function fixture(t: import('node:test').TestContext) {
   const bundle = await build({
     stdin: {
@@ -60,7 +59,6 @@ async function fixture(t: import('node:test').TestContext) {
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   const click = async (selector: string) => page.locator(selector).evaluate((el: HTMLElement) => el.click());
   const reading = (count: number) => page.waitForFunction((n) => (window as any).reads.length === n, count);
-  // Pressing Copy opened the picker, which answered; the review reads the chosen product.
   await reading(1);
   return { page, reading, change: () => click('s-button[slot="secondary-actions"]') };
 }

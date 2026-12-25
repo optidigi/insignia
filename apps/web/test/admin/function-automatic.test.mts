@@ -115,7 +115,6 @@ test('a half-finished creation is completed without blocking and waits from the 
   ] as const) {
     for (const mode of [undefined, 'draft'] as const) {
       const s = store(initial);
-      // The older deployment's wait has passed; the completing one still gets its full 30 minutes.
       assert.deepEqual(await run(s, mode), { state: 'CREATED', readyAt: '2026-12-13T17:14:27.000Z' });
       assert.deepEqual(s.writes, [write]);
       assert.equal(s.state.transform?.blockOnFailure, false);
@@ -157,7 +156,6 @@ test('a creation write first confirms the staff member; nothing else asks for it
   assert.equal((await confirm(confirmed, true, calls)).state, 'CREATED');
   assert.equal(confirmed.writes.length, 2);
   assert.deepEqual(calls, ['confirm after 0 writes', 'confirm after 0 writes']);
-  // Deployed stores (waiting, blocking or partial) need no creation, so no confirmation.
   for (const s of [confirmed, store({ transform: true, validation: true }), store({ transform: true })])
     await confirm(s, true, calls);
   assert.equal(calls.length, 2);
@@ -190,7 +188,6 @@ test('another app’s cart transform or validation leaves a new store to the own
 test('a draft write that finds the store still waiting says until when, from the deployments it already read', async () => {
   const s = store();
   await run(s, 'draft');
-  // Another process (a restart) checks again: nothing is written, and the wait is the one Shopify's createdAt gives.
   s.clock.now += 10 * 60_000;
   assert.deepEqual(await run(s, 'draft'), { state: 'DEFERRED', readyAt: '2026-12-13T17:14:27.000Z' });
   assert.equal(s.writes.length, 2);

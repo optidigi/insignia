@@ -9,7 +9,6 @@ import { build } from 'vite';
 import config from '../vite.config.ts';
 import { serverPort } from './support.mts';
 
-/** Every Designer chunk is slow to arrive, as on a slow mobile connection. */
 const CHUNK_DELAY_MS = 600;
 const EAGER = new Set(['insignia-storefront.js', 'insignia-element.js']);
 
@@ -34,7 +33,6 @@ test('a cold click fetches the whole Designer open path in parallel instead of a
       `${prefix}* is on the open path`,
     );
   assert.ok(listed.includes('insignia-designer-frame.js'), 'the frame entry is on the open path');
-  // The list is closed under static imports, so no chunk is left to a later round trip.
   for (const file of listed) {
     const code = await readFile(join(directory, file), 'utf8');
     for (const [, imported] of code.matchAll(/^import[^;]*?["']\.\/(insignia-[^"']+\.js)["']/gm))
@@ -70,7 +68,6 @@ test('a cold click fetches the whole Designer open path in parallel instead of a
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage();
-  // The configuration read is not part of this check; it fails fast and the opening shows its retry state.
   await page.route('**/apps/insignia/**', (route) => route.fulfill({ status: 503, json: { error: 'unavailable' } }));
   const started = new Map<string, number>();
   const finished = new Map<string, number>();
@@ -88,7 +85,6 @@ test('a cold click fetches the whole Designer open path in parallel instead of a
     [],
     'nothing on the open path loads before the click',
   );
-  // A programmatic click: no hover or focus intent came first.
   await page.locator('insignia-buyer button').evaluate((button: HTMLButtonElement) => button.click());
   await page.waitForFunction(
     (files) => files.every((file) => document.querySelector(`link[rel=modulepreload][href$="/${file}"]`)),

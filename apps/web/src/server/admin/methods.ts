@@ -18,7 +18,6 @@ import type { AdminActor, MethodConfigurationOutcome, MethodLibrary, MethodOutco
 export class MethodAuthorizationError extends Error {}
 export class MethodCurrencyConflictError extends Error {}
 
-/** Mutable defaults propagate only through explicit selected-draft inheritance. */
 export function createMethodLibrary(
   core: DurableCore,
   options: {
@@ -67,7 +66,7 @@ export function createMethodLibrary(
         },
         async () => {
           const outcome = await work(tx);
-          // Dedup persists identity/version only, never a second private name copy.
+          // Dedup persists identity and version only, never a second private name copy.
           return JSON.stringify(
             outcome.kind === 'created' || outcome.kind === 'saved'
               ? { kind: outcome.kind, id: outcome.method.id, version: outcome.method.version }
@@ -82,7 +81,7 @@ export function createMethodLibrary(
       const method = (await core.methodCatalog.list(tx, actor.tenantShopId)).find(
         (item) => item.id === stored.id && item.version === stored.version,
       );
-      // A replay must not invent a success for a subsequently changed/deleted row.
+      // A replay must not invent a success for a row changed or deleted since.
       return method ? { kind: stored.kind, method } : conflict();
     });
   }
@@ -142,7 +141,8 @@ export function createMethodLibrary(
       const saved = async (tx: DurableTransaction) =>
         (await core.methodCatalog.listConfigurations(tx, shopId)).find((entry) => entry.configuration.id === value.id);
       const price = { methodId: value.id, amount: value.amount, currency: currency ?? '', by: actor.staffId };
-      // Only a price that changes in this save goes live: a new name alone never moves an older price.
+      // Only a price that changes in this save goes live: a new name alone never moves an older
+      // price.
       const newPrice = (before: VersionedMethodConfiguration | undefined) =>
         value.pricing === 'fixed' &&
         before !== undefined &&

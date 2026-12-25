@@ -1,6 +1,4 @@
-// Shared model of production publication latency (#436, #466, #468, owner decisions of 25 Nov 2026 and
-// decision 3). Its tests are split over publication-latency*.test.mts so the web-backend CI shards
-// run them in parallel; each test still builds its own durable core and synthetic store.
+// Shared by publication-latency*.test.mts, split so CI shards run them in parallel.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { SigningKeyLifecycle } from '@insignia/application';
@@ -22,49 +20,29 @@ import { SYNTHETIC_INSTALLATION_ID, syntheticStoreRelease } from './synthetic-ac
 export type Remote = Parameters<DurableCore['productionActivations']['create']>[0]['remote'];
 
 export const database = process.env.DATABASE_URL;
-// Every synthetic provider call waits this long, so the request time reflects its serial provider work.
 export const latencyMs = Number(process.env.PUBLICATION_LATENCY_MS ?? 100);
 export const delay = () => new Promise((resolve) => setTimeout(resolve, latencyMs));
-// #468: the largest step, in serial provider rounds; see PUBLICATION_STEP_MARGIN_MS: a field's read, write and readback.
 export const LARGEST_STEP_ROUNDS = 3;
 
-/** #468: production's Admin call latency as measured in November 2026, 350 ms a call. The timing tests
- * run at it as the conservative figure; at this rate 69 serial rounds are ~24 s of provider wait. */
+/** Production's Admin call latency as first measured, kept as the conservative figure. */
 export const VIRTUAL_CALL_MS = 350;
-/** #656: production's later, lower measurement. A first publication of 69 rounds took about 14.8 s
- * server-side, about 155 ms a serial round. Used only for the diagnostic estimate; the timing tests keep
- * VIRTUAL_CALL_MS, and the round count is what the latency test bounds. */
+/** Production's later, lower measurement, used only for the diagnostic estimate. */
 export const PRODUCTION_ROUND_MS = 155;
-/** #656: the first publication's serial provider rounds, one of them the look at the store. */
 export const FIRST_PUBLICATION_ROUNDS = 18;
 
 /**
- * A first publication through the real admin HTTP route, merchant-config loop and PG activation coordinator.
- * Every provider port is a counted double with the same latency, so the provider-call budget is
- * the request's serial wait. `authenticate` answers the current `actor` (one per request session).
- * With `tokens` set it models session tokens instead: a request's bearer names its token's expiry
- * (`Bearer synthetic-identity.<ms>`), an expired one is rejected, and the actor's authority is derived
- * as auth.ts derives it (`legacy`: the rule before the owner decision of 25 Nov 2026, ending with the token).
+ * With `tokens`, a request's bearer names its token's expiry, and authority is derived as auth.ts
+ * does (`legacy`: ending with the token).
  */
 export type Preparation = (actor: AdminActor) => Promise<{ ready: boolean; reason: string | null; resend?: true }>;
-/**
- * #656 O3: the work before the durable publish command, shaped as production composes it, in serial
- * provider rounds of `latencyMs`. Staging's medians (10 runs, before O1) at ~155 ms a round: the fresh staff
- * exchange 777 ms (5 rounds), the Partner subscription read 664 ms (4), preview capture 1122 ms: the product
- * read, the image read, the private inspection (3) and two stored objects. Capture is the production
- * composition (`createMerchantPublicationPreviews`) on the real preview store; only its ports are doubles.
- */
+/** Shaped from staging medians at about 155 ms a serial provider round. */
 export type PreCommandModel = {
   authenticationRounds: number;
   subscriptionRounds: number;
   inspectionRounds: number;
-  /** The fresh staff exchange's answer; the route's own (cached) authentication always succeeds. */
   fresh?: () => 'accept' | 'refuse' | 'no-edit' | 'unavailable';
-  /** The Partner subscription read fails. */
   subscriptionFails?: () => boolean;
-  /** The image's inspected width; the draft says 800. */
   inspectedWidth?: () => number;
-  /** The product image read's rounds (1 by default); an aborted read stops at the next round. */
   imageReadRounds?: number;
 };
 export const STAGING_PRE_COMMAND: PreCommandModel = {
@@ -77,10 +55,7 @@ export async function firstPublication(
   options: {
     preparePublication?: Preparation;
     preCommand?: PreCommandModel;
-    /** Editor labels on the draft, as a merchant's saved draft carries them. The immutable revision
-     * publish decides on after its command has none. */
     labels?: boolean;
-    /** The activation under test, in place of one on this model's own remote double and fixed clock. */
     compose?: (store: {
       shopId: string;
       providerShop: string;
@@ -143,21 +118,14 @@ export async function firstPublication(
 
   const calls = new Map<string, number>();
   let tokens: { legacy: boolean; grantExpiresAtMs: number } | null = null;
-  // Shopify refuses every call with a revoked online staff token.
   let grantRevoked = false;
-  // Runs after each acknowledged provider write, between two persisted publication steps.
   let afterWrite: ((label: string) => void) | undefined;
-  // Runs as each provider call starts, inside a publication step.
   let beforeCall: ((label: string) => void) | undefined;
-  // Runs as each provider call's latency ends, before it answers.
   let afterCall: ((label: string) => void) | undefined;
-  // A round is one call latency of serial provider wait. Calls started together (within half a
-  // latency of the round's first call) share it; a call started later opens the next round, even
-  // while an overlapping read started a round earlier is still in flight (#656). So rounds x
-  // latency is the request's provider wait.
+  // Calls starting within half a latency of a round's first call share it, so rounds x latency is
+  // the provider wait.
   let rounds = 0;
   let roundStartedAt = Number.NEGATIVE_INFINITY;
-  /** Each call's label and start time, and each fresh exchange's end ('fresh authenticated'). */
   const events: { label: string; at: number }[] = [];
   const count = async (label: string) => {
     if (grantRevoked) throw new PublicationAdminError('unauthorized');
@@ -178,7 +146,6 @@ export async function firstPublication(
     registration: 'insignia_registration_v2',
     policy: 'insignia_policy_v2',
   };
-  // As composed in production.ts (#656 O4), each field read and write is counted in the request's call summary.
   const remote: Remote = {
     read: (target) =>
       publicationCall('field-read', async () => {
@@ -189,7 +156,6 @@ export async function firstPublication(
   };
   async function write(target: Parameters<Remote['set']>[0], beforeSend?: () => boolean) {
     {
-      // As composed in production.ts: a field write is sent only while the staff session is current.
       if (!authorityFresh() || beforeSend?.() === false) throw new PublicationAdminError('not_dispatched');
       await count('metafield write');
       assert.equal(cells.get(target.field)?.compareDigest ?? null, target.compareDigest);
@@ -229,7 +195,6 @@ export async function firstPublication(
     beforeWrite: () => authorityFresh(),
   });
   const activation = composed ?? own;
-  // Each publication or activation advance is one step between persisted states (#468 margin).
   const steps: { kind: string; ms: number; rounds: number }[] = [];
   const step =
     <A extends unknown[], R>(kind: string, advance: (...args: A) => Promise<R>) =>
@@ -242,7 +207,6 @@ export async function firstPublication(
         steps.push({ kind, ms: Math.round(performance.now() - started), rounds: rounds - before });
       }
     };
-  // As production.ts: each advance first has the store verified; a composed activation does so itself.
   const storeChecked =
     <A extends unknown[], R>(advance: (...args: A) => Promise<R>) =>
     async (...args: A): Promise<R> => {
@@ -269,7 +233,6 @@ export async function firstPublication(
     canRead: true,
     canEdit: true,
   };
-  // The session part of the write gate (`actor.expiresAtMs`), checked before every write.
   const authorityFresh = () => authority.mayWrite(actor);
   const catalog = {
     get: async (_actor: unknown, gid: string) => {
@@ -284,7 +247,6 @@ export async function firstPublication(
     },
   };
   let denials = 0;
-  // A decision per draft, in place of the default (allowed unless a denial is queued).
   let decider: ((draft: MerchantDraft) => { allowed: boolean; reason: string | null; places?: number }) | undefined;
   const decision = () => {
     if (denials > 0) {
@@ -293,11 +255,9 @@ export async function firstPublication(
     }
     return { allowed: true, reason: null };
   };
-  // Effects the gates must precede: preview rows, claims and stored objects, and preparation.
   const effects: { label: string; at: number }[] = [];
   const effect = (label: string) => effects.push({ label, at: performance.now() });
   let previewRowReads = 0;
-  // As production.ts: one private decoder per web instance, which the read-ahead uses only while it is free.
   const inspection = createInspectionGate(async (bytes) => {
     for (let round = 0; round < (preCommand?.inspectionRounds ?? 0); round++) await count('inspection');
     return {
@@ -381,13 +341,11 @@ export async function firstPublication(
   const configs = createProductionConfigService({
     core,
     catalog,
-    // With `preCommand`, as production.ts: the whole Partner read, then the decision.
     eligibility: async (_actor, draft) => {
       for (let round = 0; round < (preCommand?.subscriptionRounds ?? 1); round++) await count('subscription read');
       if (preCommand?.subscriptionFails?.()) throw new Error('Synthetic Partner read failed');
       return decider ? decider(draft) : decision();
     },
-    // As production.ts: the actor-only Partner read, then a decision per draft.
     readEligibility: async () => {
       for (let round = 0; round < (preCommand?.subscriptionRounds ?? 1); round++) await count('subscription read');
       if (preCommand?.subscriptionFails?.()) throw new Error('Synthetic Partner read failed');
@@ -436,8 +394,8 @@ export async function firstPublication(
     },
     catalog,
     configs: {
-      // Without `preCommand` the route reads nothing ahead: the pre-command decision makes the Partner read beside
-      // the shop currency read, one round, so the round count does not depend on how two read chains overlap.
+      // No read-ahead without `preCommand`, so the round count doesn't depend on how two read
+      // chains overlap.
       ...(preCommand ? configs : { ...configs, readAhead: undefined }),
     },
   });
@@ -465,7 +423,6 @@ export async function firstPublication(
     events,
     effects,
     preparations: () => preparations,
-    /** Preview row lookups (capture's, and the read-ahead's). */
     previewRowReads: () => previewRowReads,
     rounds: () => rounds,
     removeRegistration: () => cells.delete('registration'),
@@ -474,7 +431,6 @@ export async function firstPublication(
       actor = { ...actor, ...next };
       return actor;
     },
-    /** Model session tokens (see above); the online staff grant lasts `grantMs` from now (24 h by default). */
     tokens: (model: { legacy?: boolean; grantMs?: number } = {}) => {
       tokens = { legacy: model.legacy === true, grantExpiresAtMs: Date.now() + (model.grantMs ?? 86_399_000) };
     },
@@ -496,7 +452,6 @@ export async function firstPublication(
     setDenials: (value: number) => {
       denials = value;
     },
-    /** Decide each draft with this instead (a decision on the Partner read already made, or a fresh one). */
     decide: (next: (draft: MerchantDraft) => { allowed: boolean; reason: string | null; places?: number }) => {
       decider = next;
     },

@@ -17,13 +17,11 @@ import {
 } from './support.mts';
 
 const CURRENCIES: Record<string, string> = { NL: 'EUR', GB: 'GBP', JP: 'JPY' };
-/** What Shopify charges for the garment alone, in hundredths. */
 const GARMENT: Record<string, number> = { NL: 2000, GB: 1709, JP: 353100 };
 
 /**
- * Actual browser -> HTTP -> real HMAC/quote/signing/PG -> HTTP Ajax adapter. Shopify's signed routing, catalog,
- * entitlement/readiness and cart provider are synthetic boundaries. The cart is in the currency of `state.country`, and
- * a customized line keeps its signed price only in the country it was signed for, as Transform and checkout decide.
+ * Shopify's signed routing, catalog, entitlement, readiness and cart are synthetic; a signed price
+ * holds only in its signed country.
  */
 async function openStore(t: TestContext) {
   const f = await fixture(t, { representativePricing: true, selectedBrowser: true });
@@ -35,7 +33,6 @@ async function openStore(t: TestContext) {
     attributes: {} as Record<string, string>,
     adds: 0,
     confirmed: false,
-    /** The Market of every configuration read. */
     markets: [] as (string | null)[],
   };
   const cart = () => ({
@@ -61,7 +58,6 @@ async function openStore(t: TestContext) {
       }
       if (url.pathname.startsWith(prefix)) {
         if (url.pathname.endsWith('/config')) state.markets.push(url.searchParams.get('marketId'));
-        // This local adapter substitutes the Shopify-signed routing boundary, not buyer-supplied tenant authority.
         url.searchParams.set('shop', f.shopDomain);
         const init: RequestInit & { duplex?: 'half' } = {
           method: req.method,
@@ -136,7 +132,6 @@ async function openStore(t: TestContext) {
   await page.clock.install({ time: new Date('2026-10-12T12:00:00Z') });
   await page.route('https://synthetic.invalid/product.png', (route) => route.fulfill(previewPhoto));
   const frame = page.frameLocator('iframe');
-  /** Opens a page of the shop as a visitor in `country`, with one Insignia element of the theme on it. */
   async function visit(element: 'insignia-buyer' | 'insignia-cart-repair', country: string) {
     state.country = country;
     await page.goto(`http://127.0.0.1:${serverPort(server.httpServer)}`);
@@ -152,7 +147,6 @@ async function openStore(t: TestContext) {
       { element, productId: f.productId, country },
     );
   }
-  /** A new design up to its review. */
   async function design(country: string, quantity = 3) {
     await visit('insignia-buyer', country);
     await page.getByRole('button', { name: 'Customize this product' }).click();
@@ -171,7 +165,6 @@ async function openStore(t: TestContext) {
     await page.waitForURL('**/cart');
     await page.getByRole('heading', { name: 'Native cart', exact: true }).waitFor();
   }
-  /** The customized lines as signed: currency, country, unit price and quantity. */
   const signed = () =>
     state.items
       .filter((item) => item.properties._insignia_line_v3)
@@ -214,7 +207,6 @@ test(
       3,
     );
     assert.ok(items.slice(1).every((item) => item.variant_id === '222'));
-    // Each customized line carries its own v3 authorization; no cart attribute is written.
     assert.deepEqual(Object.keys(required(items[1]).properties), ['_insignia_line_v3', '_customized_label']);
     assert.equal(required(items[1]).properties._customized_label, 'Customized: Front');
     assert.ok(text(required(items[1]).properties._insignia_line_v3).length >= 259);
@@ -233,7 +225,6 @@ test(
   },
 );
 
-// 20.00 and 10.00 euros at Shopify's recorded rates: £17.09 + £8.54 and ¥3,531 + ¥1,766.
 for (const { country, currency, unit, total: price } of [
   { country: 'GB', currency: 'GBP', unit: '2563', total: '£76.89' },
   { country: 'JP', currency: 'JPY', unit: '5297', total: '¥15,891' },

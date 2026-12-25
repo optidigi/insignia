@@ -25,7 +25,6 @@ async function shopWithActiveKey(db: Db) {
   if (!scope) throw new Error('Test installation missing');
   await lifecycle.createPending({ scope, keyId: 1, firstDay: 100, lastDay: SENTINEL });
   await lifecycle.activate(scope, 1);
-  // A signature the active key made, as an already-recorded order carries.
   const seed = await lifecycle.openActiveSeed(scope, 1);
   const message = Buffer.from(`order authorization ${shopId}`);
   const pkcs8 = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), seed]);
@@ -85,14 +84,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('installation deactivation des
         if (!after || !before) throw new Error('Signing key missing');
         expect(after.public_key.equals(before.public_key)).toBe(true);
         expect(verifies(after.public_key, target.message, target.signature)).toBe(true);
-        // Another installation keeps its signing key.
         const [untouched] = await bystander.store.list(bystander.scope);
         expect(untouched).toMatchObject({ state: 'active', wrappingKeyId: 'test-wrap' });
         expect(untouched?.privateEnvelope).not.toBeNull();
-        // Destruction already happened; the explicit lifecycle call finds nothing left.
         expect(await new PgSigningKeyRepository(db).destroyInactiveInstallationKeys(target.shopId, '1')).toBe(0);
         if (how === 'reinstall') {
-          // The new generation starts without keys and gets its own.
           const fresh = await target.store.getActiveScope(target.shopId, '2');
           if (!fresh) throw new Error('Reinstalled generation missing');
           expect(await target.store.list(fresh)).toEqual([]);

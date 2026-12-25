@@ -141,16 +141,8 @@ async function assertNoObservedUninstall(
   transaction: Transaction<Database>,
   input: ManagedInstallationInput,
 ): Promise<void> {
-  // A removed new installation may have been observed while the durable
-  // predecessor was inactive. Its signed delivery can already be processed
-  // as stale against that predecessor. Read immutable ingress evidence,
-  // regardless of processing state, before creating/advancing an active era.
-  // This remains a conservative fail-closed bootstrap fence. Header topic/time
-  // are unqualified and can cause denial; matching signed Shop bytes supply no
-  // independent uninstall-purpose or generation authority. This check must not
-  // be treated as a qualified uninstall or proof of its absence.
-  // Once bytes are unavailable, keep a conservative typed fence for relevant
-  // evidence. Erasure is not proof that the installation survived an uninstall.
+  // A removal may be processed as stale against the predecessor, so read ingress evidence in any state before a
+  // new era. Unsigned headers can only deny; erased bytes keep the fence too.
   const removed = await sql<{ removed: boolean }>`
   WITH candidates AS (
     SELECT CASE WHEN inbox.erasure_state='retained' AND inbox.purge_after IS NOT NULL
@@ -283,8 +275,7 @@ export function createTenantRepository(executor: DatabaseExecutor) {
           if (!error || typeof error !== 'object' || !('code' in error) || error.code !== '23505') throw error;
           await sql`ROLLBACK TO SAVEPOINT managed_installation_create`.execute(transaction);
           await sql`RELEASE SAVEPOINT managed_installation_create`.execute(transaction);
-          // An independent writer can bypass advisory locks. A uniqueness error
-          // alone never proves success: re-read all provider-bound fields.
+          // A writer can bypass the advisory locks, and a uniqueness error isn't success: re-read provider fields.
           await transaction
             .selectFrom('shops')
             .select('shop_id')
@@ -534,8 +525,7 @@ export function createTenantRepository(executor: DatabaseExecutor) {
         .executeTakeFirst();
       if (!shop || shop.current_generation !== expectedGeneration) return 'stale';
       if (beforeDeactivate) {
-        // The uninstall retention guard must run after all row lock waits,
-        // immediately before any installation/credential/publication effect.
+        // The uninstall guard runs after all row lock waits, immediately before any effect.
         await transaction
           .selectFrom('installation_generations')
           .select('generation')

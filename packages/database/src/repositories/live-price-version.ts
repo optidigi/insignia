@@ -9,16 +9,10 @@ import { sql, type Transaction } from 'kysely';
 import type { Database } from '../client/database.js';
 import { canonicalJson, revisionContentHash, sha256CanonicalJson } from '../hash/canonical.js';
 
-/** The price of a method as one save set it. `by`: who saved it. */
 export type MethodPrice = { methodId: string; amount: string; currency: string; by: string };
 type Rules = Pick<PublishedConfigDto, 'pricingRules'>;
 
-/**
- * What a method's price does to one version: `none` when the version offers nothing with the method, or in another
- * currency; `own` when it offers only prices of its own; otherwise the version with the price in every place that
- * inherits it. Only prices that are offered already change, so a size without one stays unavailable until the next
- * publish.
- */
+/** Only prices already offered change, so a size without one stays unavailable until the next publish. */
 export function withInheritedPrice<P extends Rules & { shopCurrency: string }>(
   published: P,
   setup: SelectedProductSetup,
@@ -31,9 +25,8 @@ export function withInheritedPrice<P extends Rules & { shopCurrency: string }>(
   for (const local of next.product.methods) {
     const localId = local.id;
     const binding = next.methodBindings[localId];
-    // A copy from before #1399 has no link: the method keeps its library id, and its prices are the product's own.
+    // An old copy without a link keeps the method's library id; its prices are the product's own.
     if ((binding?.catalogMethodId ?? localId) !== price.methodId) continue;
-    // One price for the whole method, or a price per size.
     const whole = local.pricing === 'fixed';
     const wholeInherits = whole && binding && binding.prices.default?.source !== 'product';
     for (const placement of next.product.views.flatMap((view) => view.placements)) {
@@ -52,7 +45,7 @@ export function withInheritedPrice<P extends Rules & { shopCurrency: string }>(
         const inherits = binding?.prices[JSON.stringify([placement.id, size.id])]?.source === 'catalog';
         if (!(whole ? wholeInherits : inherits)) continue;
         inherited.add(rule.id);
-        // Also with one price for the whole method: the draft gets it here too, and the editor compares the two.
+        // Also with one price for the whole method: the editor compares the two.
         if (inherits) size.prices[localId] = price.amount;
       }
     }
@@ -74,7 +67,7 @@ export function withInheritedPrice<P extends Rules & { shopCurrency: string }>(
   };
 }
 
-/** Whether a draft holds nothing the version doesn't; which method version was seen last is no change of the product. */
+/** Which method version was seen last is no change of the product. */
 export function sameSetup(draft: SelectedProductSetup, version: SelectedProductSetup): boolean {
   const facts = (setup: SelectedProductSetup) =>
     canonicalJson({
@@ -111,11 +104,8 @@ export function preparePriceVersion(
   return { configId, fromRevisionId, revisionId, json };
 }
 
-/**
- * Puts a new version live that has the live version's photos, areas and Shopify fields and other prices. The fields hold
- * no price, so nothing is written to Shopify: the version gets a publication of its own that carries over what the live
- * publication wrote and read back. Its projection still names that publication's number, which is what Shopify shows.
- */
+/** Only prices differ and the fields hold none, so nothing is written to Shopify: the new publication carries
+ * over the live one's read-back, and its projection still names that publication's number. */
 export async function createLivePriceVersions(
   tx: Transaction<Database>,
   shopId: string,
@@ -133,8 +123,7 @@ export async function createLivePriceVersions(
     })),
   );
   const map = sql`jsonb_to_recordset(${ids}::jsonb) AS v(config text, source text, id text, draft bigint)`;
-  // A new price is no publish: `created_at` stays the moment the product was published, which decides what a plan
-  // includes (included-products.ts).
+  // `created_at` stays the moment of publishing, which decides what a plan includes.
   const inserted = await sql`INSERT INTO config_revisions
       (shop_id,config_id,revision_id,schema_version,published_value,content_hash,created_by_ref,created_at)
     SELECT ${shopId},v.config,v.id,'m2-published-config-v1',v.value,v.hash,${createdByRef},r.created_at
@@ -174,7 +163,7 @@ export async function createLivePriceVersions(
       effective_revision_id=v.id,effective_operation_id=v.id,updated_at=now()
     FROM ${map} WHERE c.shop_id=${shopId} AND c.config_id=v.config AND c.effective_revision_id=v.source`.execute(tx);
   if (activated.numAffectedRows !== BigInt(versions.length)) throw new Error('Price versions not activated');
-  // The request that made the live version live stays the current one. A later request that never started stays, too.
+  // The request that made the live version live stays current; a later one that never started stays, too.
   await sql`UPDATE m5_current_publication_pointer q SET revision_id=v.id,source_draft_version=v.draft,updated_at=now()
     FROM ${map} WHERE q.shop_id=${shopId} AND q.config_id=v.config AND q.revision_id=v.source`.execute(tx);
 }

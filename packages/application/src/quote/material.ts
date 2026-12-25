@@ -3,8 +3,8 @@ import { parseShopifyMinor } from '@insignia/domain';
 import { type AcceptedQuote, companyContext, marketContext, type QuoteContext } from './accept-quote.js';
 import { canonicalJson } from './canonical-json.js';
 
-/** Material comparison excludes refreshed observation/issuance evidence, never economic or production facts.
- * Freshness, effective publication fences, resource ownership and retention remain separate mandatory checks. */
+/** Excludes refreshed observation and issuance evidence; freshness, publication fences, ownership and
+ * retention are checked separately. */
 export function quoteMaterial(quote: AcceptedQuote) {
   const { effectiveAt: _effectiveAt, groups, fx, ...economics } = quote.economics;
   return {
@@ -67,8 +67,7 @@ export function materialHash(quote: AcceptedQuote): string {
     .digest('hex');
 }
 
-/** The material hash `quote` would have in another country and Market if nothing else changed: only where it was
- * priced is restated, so every price, currency and production fact still counts. */
+/** Restates only where it was priced, so every price, currency and production fact still counts. */
 export function materialHashIn(quote: AcceptedQuote, { country, marketId }: QuoteContext): string {
   return materialHash({
     ...quote,

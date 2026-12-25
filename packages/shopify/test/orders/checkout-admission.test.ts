@@ -76,7 +76,6 @@ describe('current checkout purchase admission', () => {
     'rejects %s orders without provider access',
     async (caseName) => {
       const { config, order } = fixture();
-      // Missing configured origin deliberately violates the typed input to test fail-closed admission.
       if (caseName === 'unqualified') config.origin = null as unknown as typeof config.origin;
       if (caseName === 'foreign_creator' && order.checkoutOrigin)
         order.checkoutOrigin.creatorAppId = 'gid://shopify/App/88';

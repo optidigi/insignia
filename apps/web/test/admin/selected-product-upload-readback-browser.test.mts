@@ -4,8 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { type TestContext, test } from 'node:test';
 import { editName, fixture, hostSave } from './support/selected-browser.mts';
 
-// Scope: real built UI/client/Polaris in an isolated browser with synthetic provider HTTP. The preview read-back is
-// blocked the way a missing bucket CORS rule blocks it: the media POST succeeds, then the browser's GET fails.
+// The preview read-back is blocked the way a missing bucket CORS rule blocks it.
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC',
   'base64',
@@ -100,7 +99,6 @@ test('a stored photo whose preview cannot be read says so, and retrying the same
   assert.equal(posts[0]?.key, posts[1]?.key, 'a retry of the same file reuses its idempotency key');
   assert.equal(posts[0]?.digest, posts[1]?.digest);
   assert.equal(stored.size, 1, 'one stored media row');
-  // Polaris keeps the chosen option's text; the filter has to count the new photo too.
   const filter = f.page.locator('.placement-image-filter s-select');
   assert.equal(await filter.evaluate((select) => select.shadowRoot?.querySelector('.value')?.textContent), 'All (2)');
 });
@@ -114,7 +112,7 @@ test('a remembered upload identity is dropped when the retry fails for any other
   await banner.waitFor();
   assert.match(await banner.innerText(), /was uploaded, but its preview could not be loaded/);
 
-  await input.setInputFiles(file); // The server refuses the reused identity (409).
+  await input.setInputFiles(file);
   await settled();
   assert.match(await banner.innerText(), /could not be processed/);
 
@@ -137,7 +135,6 @@ test('a photo that arrives too late twice fails alone: the editor and its unsave
   assert.equal(posts.length, 2, 'sent again once with a new token');
   assert.equal(posts[0]?.key, posts[1]?.key);
 
-  // The same picker still works: the first read of a stored preview fails here, the second succeeds.
   await input.setInputFiles(file);
   await settled();
   await input.setInputFiles(file);

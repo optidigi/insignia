@@ -132,7 +132,6 @@ function uuidHex(value: string): string {
   return value.replaceAll('-', '').toLowerCase();
 }
 
-/** Compare every persisted claim to the immutable economic row before INSERT. */
 export function validateAuthorizationMetadata(value: StoredResult): void {
   const { quote, authorization } = value;
   if (!Number.isSafeInteger(authorization.keyId) || authorization.keyId < 1 || authorization.keyId > 65535)
@@ -209,11 +208,8 @@ export async function assertNewAuthorizationKey(transaction: Kysely<Database>, v
   }
 }
 
-/** Opaque PostgreSQL facade for the application quote service. The exclusive shop and installation
- * row lock holds installation changes (reinstall, uninstall), publication activation, authorization
- * epoch bumps, signing key provisioning, rotation and revocation, and same-key acceptance until
- * commit. It stays exclusive:
- * a shared lock would let a stream of acceptances starve those writers (#381). */
+/** The exclusive shop and installation lock holds installs, activation, key and epoch changes until commit. It
+ * stays exclusive: shared locks would let a stream of acceptances starve those writers. */
 export class PgAcceptedQuoteRepository {
   constructor(private readonly database: Kysely<Database>) {}
 
@@ -344,7 +340,7 @@ export class PgAcceptedQuoteRepository {
       const command = await this.lockBuyerCommand(transaction, input);
       const completed = await this.completed<T>(transaction, input);
       if (completed) return { outcome: 'accepted', result: completed };
-      // An incomplete retained receipt must never be interpreted as absence.
+      // An incomplete retained receipt must never be read as absence.
       const receipt = await sql`SELECT 1 FROM accepted_quotes WHERE shop_id=${input.shopId}
         AND installation_generation=${input.installationGeneration}::bigint AND idempotency_key=${input.idempotencyKey}`.execute(
         transaction,
@@ -359,7 +355,7 @@ export class PgAcceptedQuoteRepository {
     });
   }
 
-  /** The version shoppers customize. A product whose customization was taken off (`optional`) has none. */
+  /** A product whose customization was taken off (`optional`) has none. */
   async getEffective(shopId: string, productId: string) {
     const result = await sql<{
       config_id: string;
@@ -412,10 +408,8 @@ export class PgAcceptedQuoteRepository {
     )
       throw new Error('invalid accepted quote command');
     return this.database.transaction().execute(async (transaction) => {
-      // Provider IO completed before this fence, so the lock is held only for stored checks and
-      // signing. A waiter gives up quickly with SQLSTATE 55P03 (retryable) instead of queueing.
-      // Stored-fact reads inside `commit` run on this connection (runInsideFence): a holder that
-      // needed another pool connection would wait for waiters holding them all (#381).
+      // Provider IO is already done, so a waiter gives up quickly (55P03, retryable). Reads inside `commit` use this
+      // connection: a holder needing another would wait for waiters that hold them all.
       await sql`SET LOCAL lock_timeout = '2s'`.execute(transaction);
       const active = await sql<{ generation: string; authorization_generation: string; authorization_epoch: string }>`
         SELECT s.current_generation::text AS generation,

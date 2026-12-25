@@ -1,16 +1,11 @@
-/** Owner decision 10 Nov 2026: public configuration reads are reused briefly. */
 const CONFIG_CACHE_MS = 30_000;
-/** Per-shop budget for uncached configuration reads (each costs Admin API calls). */
 const CONFIG_MISS_BURST = 60;
 const CONFIG_MISS_PER_SECOND = 2;
 const MAX_ENTRIES = 2048;
 
 /**
- * Display-only reuse of a configuration's provider reads, keyed by shop, installation, product,
- * published revision/content hash and country, so a new publication is never served from an
- * older entry. Proposal and acceptance still re-check the revision and re-price. Single-flight per
- * key; failures are not cached. Uncached reads draw from a per-shop token bucket, so one public
- * caller cannot drain the shop's Admin API budget through this unauthenticated route.
+ * Reuse for display only; proposal and acceptance re-check the revision and re-price. The per-shop
+ * bucket stops an unauthenticated caller draining the shop's Admin API budget.
  */
 export function createConfigCache<T>(clock: () => number = Date.now) {
   const entries = new Map<string, { until: number; value?: T; pending?: Promise<T> }>();
@@ -33,7 +28,6 @@ export function createConfigCache<T>(clock: () => number = Date.now) {
         buckets.delete(shop);
   }
   return {
-    /** Resolves the cached value (`hit`) or loads it within the shop's budget; `null` when throttled. */
     async read(
       shopId: string,
       key: readonly string[],

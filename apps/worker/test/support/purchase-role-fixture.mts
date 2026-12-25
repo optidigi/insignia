@@ -21,8 +21,6 @@ const repositories = {
   createPublicationRepository,
 };
 
-/** The database tests' accepted purchase on the built package, for a real design `group` the worker can compare.
- * Setup runs only as the isolated database owner. */
 export async function purchaseFixture(db: DatabaseExecutor) {
   const shopId = randomUUID();
   await withTransaction(db, (tx) =>

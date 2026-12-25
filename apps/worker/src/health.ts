@@ -54,8 +54,7 @@ export function createWorkerHealthServer(input: {
     inspect: input.inspectMerchantPreview,
     ready: () => input.artworkReadiness?.().ready === true,
   });
-  // Only inspection readiness and bounded image bytes cross the private mounted socket. Metrics and
-  // generic worker health remain on the existing loopback listener.
+  // Only inspection readiness and bounded image bytes cross the private mounted socket.
   const artworkServer = createServer((request, response) => {
     response.setHeader('cache-control', 'no-store');
     if (request.method !== 'GET' || request.url !== '/artwork-ready') {

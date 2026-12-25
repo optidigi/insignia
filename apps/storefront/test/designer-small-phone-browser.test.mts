@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { designerProduct, designerScripts, openShop, placedLogo } from './designer-support.mts';
 
-/** One option, so the Designer has one row that carries the option's name. */
 const colours = ['Black', 'Navy', 'Red', 'Sand', 'White'];
 const [row] = designerProduct.colors;
 const config = {
@@ -79,7 +78,6 @@ test('on a small phone the step’s button stays in view, and leaves the form fr
     };
     await check('artwork', 'Choose quantities');
     await button('Choose quantities').click();
-    // The option is named once: by its only row.
     assert.equal(await ui.locator('.quantity-entry').getByText('Color', { exact: true }).count(), 1, label);
     const fields = ui.locator('input[inputmode=numeric]:enabled');
     await fields.first().fill('9000');

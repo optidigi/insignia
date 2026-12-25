@@ -16,10 +16,8 @@ import {
 } from '@insignia/shopify';
 
 /**
- * Quote issuance fails closed while the published Function config differs from the expected
- * projection. That failure is otherwise only a generic shopper error, so persistent drift (five
- * minutes or more since first seen) logs `public_config_drift` for the shop, at most every five
- * minutes, until a readiness check passes again.
+ * Quote issuance fails closed while the published Function config differs, so persistent drift is
+ * logged as `public_config_drift`.
  */
 export function createPublicConfigDriftTracker(
   log: (shopId: string, persistedMs: number) => void,
@@ -60,7 +58,6 @@ async function allSettled<T extends readonly unknown[]>(reads: { [K in keyof T]:
   return settled.map((result) => (result as PromiseFulfilledResult<unknown>).value) as unknown as T;
 }
 
-/** Configuration readiness uses actual scope/day/publication facts without manufacturing a quote. */
 export type QuoteReadinessTarget = Pick<
   AcceptedQuote,
   | 'shopId'
@@ -89,12 +86,10 @@ export function createProductionQuoteReadiness(input: {
   selectedKeyId: number;
   appId: string;
   appClientId: string;
-  /** The running release's Function build. */
   functions: FunctionBuild;
   transport: PublicationAdminTransport;
   maxObservationAgeMs: number;
   clock?: () => Date;
-  /** Names a provider read in the caller's request timing (buyer `proposalStage`). */
   stage?<T>(name: 'public-config' | 'function-ownership', run: () => Promise<T>): Promise<T>;
 }): {
   observe(input: { quote: QuoteReadinessTarget }): Promise<QuoteReadinessObservation>;
@@ -105,7 +100,6 @@ export function createProductionQuoteReadiness(input: {
   const now = input.clock ?? (() => new Date());
   const functions = createFunctionOwnershipReconciler({ transport: input.transport, clock: now });
   const stage = input.stage ?? ((_name, run) => run());
-  /** Provider reads before the signing fence; nothing here is retained beyond the returned single check. */
   async function observe(quote: QuoteReadinessTarget): Promise<QuoteReadinessObservation> {
     const scope = {
       shopId: quote.shopId,
@@ -134,7 +128,6 @@ export function createProductionQuoteReadiness(input: {
     const [observed, release, effective] = await allSettled([
       stage('public-config', () => admin.read({ ...tenant, field: 'public_config' })).then((value) => {
         if (!value) throw new Error('Public Function config missing');
-        // Timestamp the completed observation, not the later end of unrelated IO.
         return { value: value.value, observedAt: now() };
       }),
       stage('function-ownership', () =>
@@ -160,8 +153,7 @@ export function createProductionQuoteReadiness(input: {
         );
       });
     return {
-      // Inside the fence: stored signing-key configuration only. Every observation's freshness
-      // (public config and the store's app, scopes and Functions) is applied at this instant.
+      // Every observation's freshness is applied at this instant.
       async assertCurrent() {
         const desired = await keys.desiredPublicConfig(scope, now());
         try {

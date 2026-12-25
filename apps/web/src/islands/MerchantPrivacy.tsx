@@ -36,7 +36,7 @@ function MerchantPrivacy() {
   const [refreshed, setRefreshed] = useState(false);
   const opening = useRef<HTMLElementTagNameMap['s-button'] | null>(null);
   const openedRequest = useRef<HTMLElement>(null);
-  // The buttons stay enabled: Polaris drops the keyboard from a disabled or loading one, and repeats end here.
+  // The buttons stay enabled: Polaris drops the keyboard focus from a disabled or loading one.
   async function run(operation: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -75,9 +75,8 @@ function MerchantPrivacy() {
     });
   useEffect(() => {
     if (!manifest) return;
-    // Go on to the opened request below the list, unless the merchant moved on while it loaded. The loading table has
-    // usually taken the focus from the pressed button by now, and Polaris needs a frame to draw the section. The
-    // request itself takes the focus and not its first button: another press of Enter would download customer data.
+    // Wait a frame for Polaris to draw the section. Focus the request itself, not its first button:
+    // another Enter would download customer data.
     const frame = requestAnimationFrame(() => {
       const focused = document.activeElement;
       if (focused === document.body || focused === opening.current) openedRequest.current?.focus();
@@ -91,7 +90,8 @@ function MerchantPrivacy() {
       </s-link>
       <s-button onClick={() => refresh()}>{t('settings:privacyRequests.refresh')}</s-button>
       <s-text accessibilityVisibility="exclusive">
-        {/* On its own element: Orca misses the message in Firefox when aria-live is on the Polaris one. */}
+        {/* On its own element: Orca misses the message in Firefox when aria-live is on the Polaris
+           one. */}
         <div aria-live="polite" aria-atomic="true">
           {refreshed && t(requests.length ? 'settings:privacyRequests.refreshed' : 'settings:privacyRequests.empty')}
         </div>

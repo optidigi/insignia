@@ -1,4 +1,3 @@
-/** #1305: when Shopify's billing check gives no answer, shoppers go on with the last good one, for at most 24 hours. */
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { test } from 'node:test';
@@ -60,7 +59,6 @@ function snapshot(target: { appId: string; shopId: string }, at: number, active:
   } satisfies ActiveSubscriptionSnapshot;
 }
 
-/** Shopify's billing answer, switched by the test, behind the real cache. */
 function shopify() {
   const state = {
     now: START,
@@ -95,7 +93,6 @@ test('a failed read gives back the last good answer with its real time, and asks
   assert.equal(await read(TARGET), good);
   assert.equal(state.reads, 2, 'no new try within 60 s of the failure');
   assert.equal(state.used.length, 3);
-  // Shopify answers again: the new answer is used at the next try, within 60 s.
   state.answer = 'paid';
   state.now += 1;
   const next = await read(TARGET);
@@ -121,7 +118,6 @@ test('"not paid" replaces a good answer for good; a later failure brings nothing
   for (const refusal of ['not paid', new PartnerSubscriptionError('shop_not_found')] as const) {
     const { state, read } = shopify();
     await read(TARGET);
-    // Also when a failure came first and the good answer was in use.
     state.answer = noAnswer();
     state.now += SUBSCRIPTION_CACHE_MS;
     assert.equal((await read(TARGET)).active, true);
@@ -156,7 +152,6 @@ test('an answer never serves another app, shop or installation', async () => {
     { installationGeneration: '2' },
   ]) {
     await assert.rejects(read({ ...TARGET, ...other }), state.answer, JSON.stringify(other));
-    // Not the answer within its 60 s either.
     state.now += SUBSCRIPTION_CACHE_MS;
     await assert.rejects(read({ ...TARGET, ...other }), state.answer, JSON.stringify(other));
     state.now = START;
@@ -169,19 +164,17 @@ test('memory holds a fixed number of shops; the shop answered longest ago is for
   const shop = (index: number) => ({ ...TARGET, shopId: `gid://shopify/Shop/${100 + index}` });
   for (let index = 0; index < SUBSCRIPTION_CACHE_SHOPS; index++) await read(shop(index));
   state.now += SUBSCRIPTION_CACHE_MS;
-  await read(shop(0)); // answered again, so shop 1 is now the oldest
+  await read(shop(0));
   await read(shop(SUBSCRIPTION_CACHE_SHOPS));
   state.answer = noAnswer();
   state.now += SUBSCRIPTION_CACHE_MS;
   await assert.rejects(read(shop(1)), state.answer);
   for (const kept of [0, 2, SUBSCRIPTION_CACHE_SHOPS]) assert.equal((await read(shop(kept))).active, true);
-  // Failures of unknown shops push nobody out.
   for (let index = 0; index < 50; index++)
     await assert.rejects(read(shop(SUBSCRIPTION_CACHE_SHOPS + 1 + index)), state.answer);
   assert.equal((await read(shop(3))).active, true);
 });
 
-/** The two shopper checks, composed as in production around the cache above. */
 function shopperChecks() {
   const { state, read } = shopify();
   const secret = 'synthetic-private-capability';
@@ -259,7 +252,6 @@ function shopperChecks() {
     maxObservationAgeMs: 30_000,
     releaseProfile: { functions: PRODUCTION.functions, maxLineFlags: 1 },
   });
-  /** `allowed` means the check let the shopper through: this fixture stops right after it, at the catalog. */
   const open = async () => {
     const values = {
       shop: 'buyer.myshopify.com',
@@ -293,7 +285,6 @@ function shopperChecks() {
     readiness: { assertReady: unused },
     clock,
   });
-  /** Proposal, acceptance and renewal all ask this one port (accept-quote.ts). */
   const quote = async () => {
     let value: QuoteEntitlement;
     try {
@@ -344,10 +335,8 @@ test('after the paid period or trial in the last answer there is no access, but 
   state.answer = noAnswer();
   state.now = state.paidUntil - 1;
   assert.deepEqual(await both(), ALLOWED);
-  // Also while waiting for the next try.
   state.now = state.paidUntil;
   assert.deepEqual(await both(), NO_ANSWER);
-  // The plan has renewed and Shopify answers 2 seconds later: allowed at once.
   state.paidUntil += 700 * HOUR;
   state.answer = 'paid';
   state.now += 2_000;

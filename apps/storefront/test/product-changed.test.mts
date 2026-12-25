@@ -9,7 +9,6 @@ import type { DesignerState } from '../../../frontend/designer/src/designer-stat
 import type { BuyerConfig } from '../src/buyer.ts';
 import { required } from './support.mts';
 
-// The product changes while a shopper customizes it (#1301): what still fits stays, what doesn't is left out and said.
 const bundle = await build({
   stdin: {
     contents:
@@ -48,7 +47,6 @@ const side = (id: string) => ({
   variantImages: [],
   placements: [{ id, rect: { centerX: 0.5, centerY: 0.5, width: 0.4, height: 0.4 } }],
 });
-/** Front and back, printed or embroidered, small or large; blue and red shirts in S and L; wrapped or not. */
 function shirt(): BuyerConfig {
   return {
     version: 'm7-config-v1',
@@ -107,7 +105,6 @@ function shirt(): BuyerConfig {
 }
 type Mapped = ReturnType<typeof buildBuyerDesigner>;
 const mapped = (source: BuyerConfig) => buildBuyerDesigner(source, { locale: 'en', storeName: 'Store' });
-/** As designer.tsx derives them. */
 function rulesOf({ config }: Mapped): DesignerState['rules'] {
   return {
     product: config,
@@ -129,7 +126,6 @@ const cellOf = ({ config }: Mapped, variantId: string) => {
   return cell && `${cell.rowId}:${cell.columnId}`;
 };
 const before = mapped(shirt());
-/** On Review: the front printed large with a logo, the back embroidered small, artwork later; 3 blue S and 2 red L. */
 function customizing(): DesignerState {
   const design = {
     id: 'design',
@@ -192,7 +188,6 @@ const items = { 101: 3, 104: 2 };
 test('published again without a difference for the shopper: everything stays, and nothing is said', () => {
   const same = follow(() => {});
   assert.deepEqual([same.step, same.said, same.prints, same.quantities], [2, false, [front, back], items]);
-  // A change to what this shopper didn't choose is not theirs to check.
   const elsewhere = follow((source) => {
     source.variants = source.variants.filter(({ id }) => id !== '103');
     required(source.placements[0]).allowedMethodIds = ['print'];
@@ -295,7 +290,6 @@ test('a changed product says one thing: no second line about the price, and no f
     commit: { kind: 'preparing', requestId: 'add', design: { id: 'design', prints: [], quantities: {} } },
   } as DesignerState;
   const renewed = { type: 'cart-review-renewed', requestId: 'add' } as const;
-  // The new price is there before or after the answer that Review shows new terms.
   for (const state of [
     designerReducer(follow(dearer, adding).state, renewed),
     follow(dearer, designerReducer(adding, renewed)).state,

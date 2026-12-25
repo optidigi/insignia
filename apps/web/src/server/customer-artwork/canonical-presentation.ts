@@ -2,7 +2,6 @@ import type { CustomerArtworkSlot } from '@insignia/application';
 import { CustomerCanonicalProductSchema, type MerchantPresentation } from '@insignia/contracts';
 import type { GeometryV1 } from '@insignia/visualizer/geometry';
 import { scopeCustomerArtworkGeometry } from './presentation.ts';
-/** Frozen accepted facts only. Identity labels are explicit identifiers when historical text was never captured. */
 export function canonicalCustomerArtworkPresentation(input: {
   productId: string;
   presentation: MerchantPresentation;

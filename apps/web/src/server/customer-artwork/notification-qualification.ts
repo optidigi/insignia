@@ -11,23 +11,14 @@ export type CustomerEmailQualification = {
   expiresAt?: string;
   providerEvidenceRef: string;
   recipientEvidenceRef: string;
-  /** Explicit reviewed installations; empty when `allActiveInstallations` is set. */
   tenantScopes: { shopId: string; installationGeneration: string; appClientId: string }[];
-  /**
-   * Owner decision 16 Nov 2026 (public app): every currently active installation of this app is in scope.
-   * The grant is still bound to this deployment's app client id; merchants opt out with their own setting.
-   */
+  /** The grant stays bound to this app's client id; merchants opt out with their own setting. */
   allActiveInstallations: boolean;
 };
 
-/** The profile value that selects every active installation instead of an explicit list. */
 export const ALL_ACTIVE_INSTALLATIONS = 'all-active-installations';
 
-/**
- * The one scope check every customer-mode send path uses. A notice is in scope only while its exact
- * installation generation is the shop's current, active one (`isActiveInstallation`); in explicit mode
- * it must also be listed. A reinstalled or uninstalled generation is never in scope.
- */
+/** A reinstalled or uninstalled generation is never in scope. */
 export async function inQualifiedScope(
   approved: Pick<CustomerEmailQualification, 'tenantScopes' | 'allActiveInstallations'>,
   scope: { shopId: string; installationGeneration: string },
@@ -42,7 +33,7 @@ export async function inQualifiedScope(
     return false;
   return isActiveInstallation(scope);
 }
-/** Operator-owned evidence selector. It must reference actual qualified provider/recipient observations. */
+/** Must reference actual qualified provider and recipient observations. */
 export async function loadCustomerEmailQualification(
   file: string,
   expected: { accountId: string; appOrigin: string; appClientId: string; artifactRoot?: string },

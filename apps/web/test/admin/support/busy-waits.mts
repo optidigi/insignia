@@ -1,6 +1,5 @@
 import type { Locator, Page } from 'playwright';
 
-/** Puts the page on a fake clock. The answer passes the waits between the tries of a busy request, until `done` shows. */
 export async function busyWaits(page: Page) {
   await page.clock.install();
   let open = 0;

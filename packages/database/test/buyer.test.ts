@@ -233,7 +233,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable buyer state', () => {
     await repo.saveDesign(scope, { id: design, expectedVersion: 0, value: {}, now });
     for (let version = 1; version < 59; version++)
       await repo.saveDesign(scope, { id: design, expectedVersion: version, value: {}, now });
-    // The per-minute write limit is not a lifetime quota: it carries no SESSION_QUOTA reason.
     const perMinute = await repo.saveDesign(scope, { id: design, expectedVersion: 59, value: {}, now }).catch((e) => e);
     expect(perMinute).toMatchObject({ code: 'RATE_LIMITED' });
     expect(perMinute.reason).toBeUndefined();
@@ -271,18 +270,14 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable buyer state', () => {
         expiresAt: new Date(+next + 604800000),
       }),
     ).resolves.toHaveProperty('sessionId');
-    // Cleanup budgets are global; leave no bulk sessions ahead of later expiry assertions.
+    // Cleanup budgets are global: leave no bulk sessions ahead of later expiry assertions.
     await sql`DELETE FROM buyer_sessions WHERE shop_id=${shopId}`.execute(db);
   }, 60_000);
-  /** The i-th write of a session paced to stay inside the per-minute write limit. */
   const paced = (start: Date, i: number) =>
     new Date(+start + Math.floor(i / BUYER_SESSION_POLICY.sessionWritesPerMinute) * 60_000);
-  /** A minute whose write window is untouched, so a refusal there can only come from a lifetime quota. */
   const freshMinute = (start: Date, writes: number) =>
     new Date(+start + (Math.ceil(writes / BUYER_SESSION_POLICY.sessionWritesPerMinute) + 1) * 60_000);
   it('sizes the lifetime quotas of one shared buyer session for days of re-quoting (#371)', () => {
-    // Owner decision, 12 November 2026: raise the limits rather than mint a replacement session.
-    // A pending accept or renew reservation holds one cart-application slot, so commands share it.
     expect(BUYER_SESSION_POLICY).toMatchObject({
       sessionDrafts: 100,
       sessionProposals: 1000,
@@ -327,7 +322,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable buyer state', () => {
         now: at,
         expiresAt: new Date(+at + 300000),
       });
-    // Each proposal is privately retained until the session ends, so expired quotes still count.
     for (let i = 0; i < limit; i++) await propose(paced(now, i));
     await expect(propose(freshMinute(now, limit))).rejects.toMatchObject({
       code: 'RATE_LIMITED',
@@ -359,7 +353,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable buyer state', () => {
       expiresAt: new Date(+now + 300000),
     });
     await repo.linkQuote(scope, { quoteId, proposalId, ownerBinding, requestDigest: input.requestDigest, now });
-    // One write for the proposal, then one per reservation; completing an application is not charged.
     for (let i = 0; i < limit; i++) {
       const command = {
         kind: 'accept' as const,
@@ -389,7 +382,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable buyer state', () => {
         now: after,
       }),
     ).rejects.toMatchObject({ code: 'RATE_LIMITED', reason: 'SESSION_QUOTA' });
-    // A completed command still replays its application at the limit.
     expect(
       await repo.reserveCommand(scope, { kind: 'accept', key: 'apply-0', requestDigest: 'a'.repeat(64), now: after }),
     ).toHaveProperty('applicationId');
@@ -401,7 +393,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable buyer state', () => {
       ).rows[0]?.n,
     ).toBe(String(limit));
   }, 120_000);
-  /** A signed, accepted quote over the effective fixture; buyers link it to own carts. */
   async function acceptedQuoteFixture() {
     const value = await publishedShop(db);
     const { quoteId, input, sign } = acceptance({ ...value, quote: purchaseQuote(value) }, 'same-command');
@@ -481,7 +472,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable buyer state', () => {
     ).toBeNull();
     expect(await buyer.getOwnedSet(scope, { quoteId, setId: randomUUID(), ownerBinding, now })).toBeNull();
     expect(await buyer.getOwnedSet(scope, { quoteId, setId, ownerBinding: 'f'.repeat(64), now })).toBeNull();
-    // Renewal's stored-request read is owner, session and quote scoped like the set read.
     expect(await buyer.getOwnedRequest(scope, { quoteId, ownerBinding, now: later })).toMatchObject({
       quote: { quoteId },
     });
@@ -508,8 +498,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable buyer state', () => {
     ).toEqual({ id: applicationId, status: 'APPLIED' });
     const command = { kind: 'accept' as const, key: 'completed-accept', requestDigest: 'a'.repeat(64), now };
     expect(await buyer.reserveCommand(scope, command)).toEqual({ applicationId: null });
-    // Proposal + two confirmations + reservation consumed four writes. Commit the remaining budget
-    // before finishing; no new quota check may reject after the authoritative quote already exists.
     for (let i = 0; i < 56; i++) await buyer.admitRequest(scope, now);
     await buyer.linkQuote(scope, { quoteId, proposalId, ownerBinding, requestDigest: input.requestDigest, now });
     const finished = await Promise.all(
@@ -534,14 +522,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable buyer state', () => {
       db,
     );
     expect(await buyer.getOwnedSet(scope, { quoteId, setId, ownerBinding, now })).not.toBeNull();
-    // Retirement shortens the outgoing key's window (retirement day + 3) below the window recorded on
-    // the sets it signed. A set whose valid-through day the shortened window still covers stays owned
-    // (renewable), and is returned exactly as stored.
     await sql`UPDATE signing_keys SET last_valid_day=${quote.validThroughDay} WHERE shop_id=${value.shopId} AND key_id=7`.execute(
       db,
     );
     expect(await buyer.getOwnedSet(scope, { quoteId, setId, ownerBinding, now })).toMatchObject({ authorization });
-    // A window that no longer covers the set's valid-through day does not restore it.
     const rollback = new Error('rollback');
     await expect(
       db.transaction().execute(async (tx) => {
@@ -632,7 +616,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable buyer state', () => {
       (await sql<{ n: string }>`SELECT count(*)::text n FROM buyer_commands WHERE shop_id=${shopId}`.execute(db))
         .rows[0]?.n,
     ).toBe('60');
-    // Pending reservations alone reach the policy limit, then the next command is refused.
     const limit = BUYER_SESSION_POLICY.sessionCartApplications,
       next = new Date(+later + 60000);
     for (let i = 60; i < limit; i++)

@@ -9,10 +9,6 @@ import { createRequestTiming } from './request-timing.ts';
 
 const timing = createRequestTiming<PublicationTimingStage, PublicationCallKind>(PUBLICATION_CALL_KINDS);
 
-/** Times one publish request. `publicationStage` calls made while `run` is pending (in any of its
- * async continuations) become its spans; the summary is handed to `report` once `run` settles.
- * Timing never changes the request: its result or error is returned unchanged, and a throwing
- * `report` is ignored. */
 export function timePublication<T>(
   run: () => Promise<T>,
   summarize: (result: { value: T } | { error: unknown }) => Pick<PublicationTimingDiagnostic, 'outcome' | 'state'>,
@@ -26,19 +22,15 @@ export function timePublication<T>(
   );
 }
 
-/** Runs `run` (and its async continuations) outside any publish request's timing: no spans. */
 export function outsidePublicationTiming<T>(run: () => T): T {
   return timing.outside(run);
 }
 
-/** Records `run` as one span of the publish request in progress; outside one it only runs `run`. */
 export function publicationStage<T>(stage: PublicationTimingStage, run: () => Promise<T>): Promise<T> {
   return timing.stage(stage, run);
 }
 
-/** #656 O4: counts one Shopify call of a publication or activation advance in the request's call summary
- * (count, summed and longest duration, failures per kind: a fixed size, so it never crowds out spans).
- * Nothing about the call but its kind and time is kept. */
+/** A fixed-size tally, so it never crowds out spans. */
 export function publicationCall<T>(kind: PublicationCallKind, run: () => Promise<T>): Promise<T> {
   return timing.call(kind, run);
 }

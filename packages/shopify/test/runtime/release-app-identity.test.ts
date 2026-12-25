@@ -41,10 +41,8 @@ describe('release profile app identity', () => {
       SHOPIFY_CLIENT_ID: '10e4569ab23b399437095bed15d68842',
       INSIGNIA_SHOPIFY_APP_ID: '454004244481',
     };
-    // Production's deployment (infra apps/insignia/prod.env) and staging with its own profile start.
     assertSelectedRuntimeAppIdentity({ ...production, INSIGNIA_RELEASE_PROFILE: profile.name });
     assertSelectedRuntimeAppIdentity({ ...stagingEnv, INSIGNIA_RELEASE_PROFILE: staging.name });
-    // No selected profile (local development and tests): nothing to check.
     assertSelectedRuntimeAppIdentity({ SHOPIFY_CLIENT_ID: 'synthetic-client' });
     for (const env of [
       { ...stagingEnv, INSIGNIA_RELEASE_PROFILE: profile.name },

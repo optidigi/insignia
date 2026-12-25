@@ -100,7 +100,6 @@ test('store preferences share guidance and live wording across staff while CAS, 
     );
     assert.deepEqual(Object.keys(publicWording ?? {}).sort(), ['overlays', 'wordingVersion']);
     assert.equal(publicWording?.overlays.nl?.messages['customer:steps.done']?.message, 'Gereed');
-    // Automatic customer email is its own versioned section: on by default, other sections untouched.
     assert.deepEqual(initial.notifications, { customerArtworkEmail: true });
     assert.equal(initial.notificationsVersion, '0');
     const emailOff = await service.save(

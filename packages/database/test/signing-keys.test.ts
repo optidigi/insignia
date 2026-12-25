@@ -27,18 +27,15 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable signing key lifecycle
       if (!scope) throw new Error('Test installation missing');
       await expect(lifecycle.createPending({ scope, keyId: 1, firstDay: 100, lastDay: 0xffffffff })).rejects.toThrow();
       await lifecycle.createPending({ scope, keyId: 1, firstDay: 100, lastDay: SENTINEL });
-      // A pending key cannot be scheduled; only the active issuer can.
       await expect(store.scheduleRetirement(scope, 1, 105)).rejects.toThrow(/Active signing key required/);
       await lifecycle.activate(scope, 1);
       expect((await store.list(scope)).find((key) => key.keyId === 1)?.lastDay).toBe(SENTINEL);
-      // Shorten only: a later day cannot extend it, and the trigger refuses any direct extension.
       await lifecycle.scheduleRetirement(scope, 1, 105);
       await lifecycle.scheduleRetirement(scope, 1, 2000);
       expect((await store.list(scope)).find((key) => key.keyId === 1)?.lastDay).toBe(105);
       await expect(
         sql`UPDATE signing_keys SET last_valid_day=106 WHERE shop_id=${shopId} AND key_id=1`.execute(db),
       ).rejects.toThrow(/may only shorten/);
-      // The window never ends before the key's first day.
       await lifecycle.scheduleRetirement(scope, 1, 50);
       expect((await store.list(scope)).find((key) => key.keyId === 1)?.lastDay).toBe(100);
       await lifecycle.createPending({ scope, keyId: 2, firstDay: 100, lastDay: SENTINEL });
@@ -47,10 +44,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable signing key lifecycle
         { keyId: 1, state: 'retiring', lastDay: 100 },
         { keyId: 2, state: 'active', lastDay: SENTINEL },
       ]);
-      // The shortened window is long past, so the retired key can be destroyed; the open-ended one cannot.
       await lifecycle.destroy(scope, 1);
       expect((await store.list(scope)).find((key) => key.keyId === 1)?.state).toBe('destroyed');
-      // Activation without a scheduled window still bounds the retiring key (UTC day + 4).
       await lifecycle.createPending({ scope, keyId: 3, firstDay: 100, lastDay: SENTINEL });
       await lifecycle.activate(scope, 3);
       const utcDay = Math.floor(Date.now() / 86_400_000);
@@ -59,7 +54,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable signing key lifecycle
       expect(bounded?.lastDay).toBeGreaterThanOrEqual(utcDay + 3);
       expect(bounded?.lastDay).toBeLessThanOrEqual(utcDay + 4);
       await expect(lifecycle.destroy(scope, 2)).rejects.toThrow(/destruction window/);
-      // Revocation shortens an open-ended window to UTC day + 3, so destruction can close later.
       await lifecycle.revoke(scope, 3, 'incident-key-3', 'suspected leak');
       const today = Math.floor(Date.now() / 86_400_000);
       const revoked = (await store.list(scope)).find((key) => key.keyId === 3);
@@ -97,7 +91,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable signing key lifecycle
       await lifecycle.activate(scope, 2);
       const keys = await store.list(scope);
       const retired = keys.find((key) => key.keyId === 1);
-      // Same public key, window and published bytes; only the private half is gone.
       expect(retired).toMatchObject({ state: 'retiring', lastDay: 105, privateEnvelope: null, wrappingKeyId: null });
       expect(
         Buffer.from(retired?.publicKey ?? []).equals(
@@ -105,10 +98,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable signing key lifecycle
         ),
       ).toBe(true);
       expect((await lifecycle.desiredPublicConfig(scope)).value).toBe(pendingConfig.value);
-      // No path opens a retired key's seed; re-wrap skips it.
       await expect(lifecycle.openActiveSeed(scope, 1)).rejects.toThrow();
       expect(await lifecycle.rewrap(scope, 1)).toBeNull();
-      // One way: neither a direct restore nor a return to signing is accepted.
       await expect(
         sql`UPDATE signing_keys SET private_envelope='{}'::jsonb, wrapping_key_id='test-wrap' WHERE shop_id=${shopId} AND key_id=1`.execute(
           db,
@@ -117,7 +108,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable signing key lifecycle
       await expect(
         sql`UPDATE signing_keys SET state='active' WHERE shop_id=${shopId} AND key_id=1`.execute(db),
       ).rejects.toThrow();
-      // Revocation of a pending key scrubs it too.
       await lifecycle.createPending({ scope, keyId: 3, firstDay: 100, lastDay: 0x7fffffff });
       await lifecycle.revoke(scope, 3, 'incident-3', 'suspected leak');
       expect((await store.list(scope)).find((key) => key.keyId === 3)).toMatchObject({
@@ -125,7 +115,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable signing key lifecycle
         privateEnvelope: null,
         wrappingKeyId: null,
       });
-      // The daily job destroys only closed windows (key 1, day 105) and is idempotent.
       const destroyed = await store.destroyExpired(100);
       expect(destroyed).toBeGreaterThanOrEqual(1);
       expect((await store.list(scope)).map(({ keyId, state }) => ({ keyId, state }))).toEqual([
@@ -136,7 +125,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable signing key lifecycle
       await store.destroyExpired(100);
       expect((await store.list(scope)).find((key) => key.keyId === 3)?.state).toBe('revoked');
       await expect(store.destroyExpired(0)).rejects.toThrow();
-      // Revocation and destruction are final.
       for (const statement of [
         sql`UPDATE signing_keys SET state='retiring' WHERE shop_id=${shopId} AND key_id=3`,
         sql`UPDATE signing_keys SET state='retiring' WHERE shop_id=${shopId} AND key_id=1`,
@@ -164,7 +152,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable signing key lifecycle
           shopDomain: `${shopId}.myshopify.com`,
           shopifyShopId: (BigInt(`0x${shopId.replaceAll('-', '').slice(0, 15)}`) + 9n).toString(),
         });
-        // Recreate the pre-57 shape: old constraint, no destroy function, a retiring key with an envelope.
         await sql`ALTER TABLE signing_keys DROP CONSTRAINT signing_keys_private_half_by_state`.execute(tx);
         await sql`ALTER TABLE signing_keys ADD CONSTRAINT signing_keys_check1 CHECK (
             (state = 'destroyed' AND private_envelope IS NULL AND wrapping_key_id IS NULL)
@@ -257,7 +244,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable signing key lifecycle
           )
           .digest('hex'),
       ).toBe(retainedDigest);
-      // Retirement scrubs the private half in the same transaction; public key and window stay.
       expect(old.privateEnvelope).toBeNull();
       expect(old.wrappingKeyId).toBeNull();
       expect(old.retiredAt).toBeInstanceOf(Date);
@@ -278,7 +264,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable signing key lifecycle
         await createTenantRepository(tx).startInstallation(tx, shopId);
       });
       await expect(lifecycle.desiredPublicConfig(nextScope)).rejects.toThrow();
-      // The reinstall's deactivation already destroyed the old generation's keys (migration 71).
       expect(await lifecycle.destroyInactiveInstallationKeys(shopId, '1')).toBe(0);
       const oldPrivate = await sql<{ private_envelope: unknown }>`SELECT private_envelope FROM signing_keys
         WHERE shop_id=${shopId} AND installation_generation=1 AND key_id=8`.execute(db);

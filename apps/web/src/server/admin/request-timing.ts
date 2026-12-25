@@ -8,7 +8,6 @@ type TimingSpan<Stage extends string> = {
   durationMs: number;
   outcome: 'success' | 'failure' | 'unfinished';
 };
-/** Every call of one kind in a timed request (#656 O4): a fixed-size tally, however many calls there were. */
 type TimingCalls<Kind extends string> = {
   kind: Kind;
   count: number;
@@ -20,7 +19,6 @@ export type TimingSummary<Stage extends string, Kind extends string = never> = {
   totalMs: number;
   truncated: boolean;
   spans: TimingSpan<Stage>[];
-  /** Present only when a call was counted, one entry per kind in `kinds` order. */
   calls?: TimingCalls<Kind>[];
 };
 type Timing<Stage extends string, Kind extends string> = {
@@ -33,10 +31,6 @@ type Timing<Stage extends string, Kind extends string> = {
 
 const milliseconds = (value: number) => Math.min(86400000, Math.max(0, Math.floor(value)));
 
-/** One kind of request timing (publish, configuration read or save) with its own finite stages.
- * `time` times one request: `stage` calls made while its `run` is pending (in any of its async
- * continuations) become its spans, and `report` receives the summary once `run` settles. Timing never
- * changes the request: its result or error is returned unchanged, and a throwing `report` is ignored. */
 export function createRequestTiming<Stage extends string, Kind extends string = never>(kinds: readonly Kind[] = []) {
   const context = new AsyncLocalStorage<{ timing: Timing<Stage, Kind>; parentId: number | null }>();
   return {
@@ -62,24 +56,20 @@ export function createRequestTiming<Stage extends string, Kind extends string = 
         report(settled, {
           totalMs,
           truncated: timing.truncated,
-          // A failed request can finish while a started sibling still runs; report its elapsed time.
+          // A failed request can finish while a started sibling still runs; report its elapsed
+          // time.
           spans: timing.spans.map((span) =>
             span.outcome === 'unfinished' ? { ...span, durationMs: Math.max(0, totalMs - span.offsetMs) } : { ...span },
           ),
           ...(calls.length ? { calls } : {}),
         });
-      } catch {
-        /* Timing never changes the request outcome. */
-      }
+      } catch {}
       if ('error' in settled) throw settled.error;
       return settled.value;
     },
-    /** Runs `run` (and its async continuations) outside any timed request: no spans. */
     outside<T>(run: () => T): T {
       return context.exit(run);
     },
-    /** Counts `run` as one call of `kind` in the timed request in progress: its duration and whether it threw.
-     * Calls finishing after the request was reported are not counted. Outside a timed request it only runs `run`. */
     async call<T>(kind: Kind, run: () => Promise<T>): Promise<T> {
       const timing = context.getStore()?.timing;
       if (!timing) return run();
@@ -102,7 +92,6 @@ export function createRequestTiming<Stage extends string, Kind extends string = 
         });
       }
     },
-    /** Records `run` as one span of the timed request in progress; outside one it only runs `run`. */
     async stage<T>(stage: Stage, run: () => Promise<T>): Promise<T> {
       const parent = context.getStore();
       if (!parent) return run();

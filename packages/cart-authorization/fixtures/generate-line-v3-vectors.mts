@@ -70,7 +70,6 @@ const specs: {
     units: ['3033', '3034'],
     bases: ['2500', '2501'],
   },
-  // Two designs on one variant are two records with different indices.
   {
     name: 'three_lines_shared_variant',
     ordinaryLines: 3,
@@ -79,7 +78,6 @@ const specs: {
     bases: ['2000', '2000', '0'],
   },
   {
-    // A free customization (unit = base), a free garment and a discount below the garment price.
     name: 'five_lines',
     ordinaryLines: 0,
     variants: ['501', '502', '503', '504', '505'],
@@ -156,8 +154,7 @@ for (const [i, spec] of specs.entries()) {
   });
 }
 
-// Correctly signed without base prices (flags = 0), as orders from before 23 December 2026 hold. The issuer can't make
-// one any more. TypeScript reads it for purchase reconciliation, the Functions refuse it.
+// flags = 0, which the issuer no longer makes: reconciliation reads it, the Functions refuse it.
 const plainRecords: LineRecordV3[] = [
   { index: 0, variantId: '501', unitMinor: '100' },
   { index: 1, variantId: '502', unitMinor: '200' },
@@ -177,8 +174,7 @@ const withoutBasePrices = {
   carriers: plainRecords.map((r) => encodeLineCarrierV3(plainPrefix, r, merkleProofV3(plainRecords, r.index))),
 };
 
-// Negative vectors. `lines` are cart lines (carrier, real variant, quantity, observed unit) that both
-// the Rust Function core and the TypeScript set verifier must reject under the case context.
+// Carts that both the Rust Function core and the TypeScript set verifier must reject.
 const five = must(cases.find((c) => c.name === 'five_lines'));
 const two = must(cases.find((c) => c.name === 'two_lines'));
 const seventeen = must(cases.find((c) => c.name === 'seventeen_lines'));
@@ -197,7 +193,7 @@ function mutate(carrier: string, offset: number, xor = 1): string {
   b[offset] = must(b[offset]) ^ xor;
   return enc(b);
 }
-/** Re-sign a structurally altered header with the real key, so only structural rules can reject it. */
+/** Re-signed with the real key, so only structural rules can reject it. */
 function resigned(c: SignedSet, index: number, edit: (header: Buffer) => void, domain = DOMAIN_V3) {
   const b = raw(must(c.carriers[index]));
   const header = b.subarray(0, HEADER_V3_BYTES);
@@ -213,7 +209,6 @@ paddingClaim[tailStart] = 5; // n=5 has padding slots 5..7.
 const otherSet = must(cases.find((c) => c.name === 'three_lines_shared_variant'));
 const one = must(cases.find((c) => c.name === 'one_line'));
 const company = must(cases.find((c) => c.name === 'company_two_lines'));
-/** The flag flipped and re-signed with the real key, with a record rebuilt to the length the new flag asks for. */
 function reflagged(c: SignedSet, index: number, flags: number): string {
   const b = raw(resigned(c, index, (h) => (h[5] = flags)));
   const recordEnd = tailStart + encodeRecordV3(must(c.records[index])).length;
@@ -524,12 +519,8 @@ const negatives = [
   { name: 'mixed_sets', rust: 'MixedSet', lines: [line(five, 0), line(otherSet, 0)] },
 ];
 
-// Split lines (owner decision, 21 December 2026): checkout or a discount may split one signed cart line
-// into several lines. One index may repeat only with the byte-identical carrier and the same variant;
-// every part passes every per-line check, and quantities are summed per index. `accept` lists the summed
-// quantity per index; `rust` names the rejection rule (with the observed price required, as Validation
-// does). `typescript` says whether the carrier-only set
-// verifier accepts the carriers (variant, price, selling plan and quantity are its callers' checks).
+// One index may repeat only with the byte-identical carrier and variant; `accept` is the sum per index.
+// `typescript` covers carriers only: variant, price, plan and quantity are its callers' checks.
 const part = (
   c: VectorCase,
   index: number,
@@ -584,7 +575,6 @@ const splits = [
     lines: [part(five, 3, 2), part(five, 3, 1, { carrier: mutate(must(five.carriers[3]), tailStart + 25) })],
   },
   {
-    // Same index and variant, but the part's carrier belongs to another signed set.
     name: 'split_part_from_another_set',
     rust: 'MixedSet',
     typescript: 'reject',
@@ -618,8 +608,8 @@ const splits = [
   },
 ];
 
-// Another country or company location in the signed currency. `transform` and `validation` say whether each Function accepts the cart.
-// Transform observes the garment's own price there, Validation the price Transform left on the line.
+// `transform` and `validation`: whether each Function accepts. Transform observes the garment's price,
+// Validation the price Transform left on the line.
 const priced = (c: VectorCase, index: number, garment: string, charged = must(c.records[index]).unitMinor) => {
   const { observedUnitMinor: _, ...rest } = line(c, index);
   return { ...rest, garmentUnitMinor: garment, chargedUnitMinor: charged };
@@ -656,7 +646,6 @@ const countries = [
     lines: [priced(five, 2, '275')],
   },
   {
-    // No surcharge: the garment's own price is the signed price, so nothing is lost when Transform did not run.
     name: 'free_customization_without_transform',
     ...elsewhere,
     transform: true,
@@ -664,7 +653,6 @@ const countries = [
     lines: [priced(five, 0, '100', '100')],
   },
   {
-    // The garment there happens to cost the signed unit price. The buyer pays exactly the signed amount.
     name: 'other_base_equals_signed_unit',
     ...elsewhere,
     transform: false,
@@ -678,7 +666,6 @@ const countries = [
     validation: false,
     lines: [priced(five, 2, '300', '300'), priced(five, 3, '450', '450')],
   },
-  // A company's set serves only a buyer at its location, and only such a set serves a company.
   { name: 'company', ...signedPlace, ...atCompany, transform: true, validation: true, lines: companyLines },
   {
     name: 'company_other_country_same_base',
@@ -698,7 +685,6 @@ const countries = [
   },
   { name: 'company_set_without_company', ...signedPlace, transform: false, validation: false, lines: companyLines },
   {
-    // The garment costs the signed unit price at the other location, so no price shows that Transform refused.
     name: 'company_set_at_another_location',
     ...signedPlace,
     companyLocationId: '5210341643',
@@ -715,7 +701,6 @@ const countries = [
     lines: allWithBase,
   },
   {
-    // The company location has the number of the signed Market.
     name: 'base_set_for_a_company_numbered_as_its_market',
     ...signedPlace,
     companyLocationId: signedPlace.marketId,

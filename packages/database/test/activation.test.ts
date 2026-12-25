@@ -26,8 +26,6 @@ type Identity = { shopId: string; configId: string; operationId: string };
 describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 production activation', () => {
   let database: Kysely<Database>;
   let core: DurableCore;
-  // When set, every UPDATE of publication progress or operation rows first records whether its transaction holds a row
-  // lock on `shops`.
   let shopLockAudit: { text: string; locked: boolean }[] | undefined;
   const publicationWrite = /^\s*update\s+"?(m4_publication_progress|publication_operations)"?\s/i;
   beforeAll(async () => {
@@ -136,7 +134,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 production activation', 
       }),
       currentDay: () => 20727,
     });
-    /** Another staff tab, or the server after a restart: nothing but the database and Shopify is shared. */
     const tab = () =>
       core.productionActivations.create({
         appId: '101',
@@ -183,7 +180,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 production activation', 
       await tab().publications.prepare({ ...identity, revisionId, mode });
       return identity;
     };
-    /** Steps like a publish request does, until it is live, waits or has ended. */
     const run = async (id: Identity, steps = 20): Promise<string> => {
       const { publications, advance } = tab();
       let last = 'PENDING';
@@ -193,7 +189,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 production activation', 
       }
       return last;
     };
-    /** Every field is written and read back; only going live is left. */
     const toLastStep = async (id: Identity) => {
       await run(id, 4);
       const { kind } = await tab().publications.advance(id.shopId, id.configId, id.operationId);
@@ -493,7 +488,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 production activation', 
       expect(await f.run(takeOff)).toBe('ACTIVE');
       expect(await stalled()).toBe(before);
 
-      // One that ended counts too, until the merchant's next publish is live or the app is gone.
       const ended = await f.prepare('required');
       await f.run(ended, 2);
       await change.epoch(f);

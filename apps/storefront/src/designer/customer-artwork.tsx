@@ -13,7 +13,7 @@ import type { DesignerPorts, UploadRequest } from '../../../../frontend/designer
 import { createArtworkUpload } from '../../../web/src/islands/artwork-upload';
 
 async function request<T>(capability: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
-  // Without its own limit a stalled request would never end, and so never be tried again.
+  // A stalled request would otherwise never end, so never be retried.
   const limit = AbortSignal.timeout(10000);
   const response = await fetch('/api/customer-artwork/v1', {
     method: 'POST',
@@ -34,9 +34,8 @@ async function request<T>(capability: string, body: Record<string, unknown>, sig
   }
   return (await response.json()) as T;
 }
-/** The server's answer; undefined when none came. */
 const statusOf = (error: unknown) => (error as { status?: number }).status;
-/** Sent once more when no answer came. Only for requests that may arrive twice. */
+/** Only for requests that may arrive twice. */
 async function requestTwice(capability: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
   try {
     return await request(capability, body, signal);
@@ -48,14 +47,12 @@ async function requestTwice(capability: string, body: Record<string, unknown>, s
 type Configuration = CustomerArtworkPublicViewDto['configurations'][number];
 type Place = Pick<CustomerArtworkPublicViewDto['slots'][number], 'groupIndex' | 'placementId'>;
 const samePlace = (a: Place) => (b: Place) => a.groupIndex === b.groupIndex && a.placementId === b.placementId;
-/** The places of one design that the shopper sends artwork for, in the product's own order. */
 const designPlaces = (configuration: Configuration) =>
   ((configuration.readProduct ?? configuration.selectedSetup?.product)?.views ?? [])
     .flatMap((view) => view.placements)
     .filter((placement) => configuration.slots.some((slot) => slot.placementId === placement.id))
     .map(({ id, name }) => ({ groupIndex: configuration.groupIndex, placementId: id, name }));
 const received = (view: CustomerArtworkPublicViewDto, place: Place) => view.received?.find(samePlace(place));
-/** The store has no artwork for this place yet, or has not taken what the shopper sent. */
 const accepts = (view: CustomerArtworkPublicViewDto, place: Place) =>
   view.slots.some(samePlace(place)) || received(view, place)?.taken === false;
 function CustomerArtwork({ capability }: { capability: string }) {
@@ -71,12 +68,10 @@ function CustomerArtwork({ capability }: { capability: string }) {
   );
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(true);
-  /** The design on screen, and the position whose artwork window it opens with. */
   const [design, setDesign] = useState<{ groupIndex?: number | undefined; opens?: string; round: number }>({
     round: 0,
   });
   const reading = useRef<AbortController | undefined>(undefined);
-  /** Starts the Designer again from what the store has. */
   function show(next: CustomerArtworkPublicViewDto, groupIndex?: number) {
     setView(next);
     setDesign(({ round }) => ({
@@ -114,7 +109,6 @@ function CustomerArtwork({ capability }: { capability: string }) {
     [configuration, view?.currency],
   );
   const ports = useMemo<DesignerPorts>(() => {
-    /** Where this file goes. When the store took the artwork meanwhile, the page shows that instead. */
     async function openPlace(uploadRequest: UploadRequest) {
       const place =
         configuration &&
@@ -126,7 +120,7 @@ function CustomerArtwork({ capability }: { capability: string }) {
           await requestTwice(capability, { action: 'view' }, uploadRequest.signal),
         );
       } catch (error) {
-        // The link ended: the order was cancelled, locked or erased, or the store withdrew it.
+        // The order was cancelled, locked or erased, or the store withdrew the link.
         if ([404, 409, 410].includes(statusOf(error) ?? 0)) setFailed(true);
         throw error;
       }
@@ -154,8 +148,8 @@ function CustomerArtwork({ capability }: { capability: string }) {
         uploadRequest.signal.throwIfAborted();
         let failure: unknown;
         try {
-          // Same bounded command identity only; never retry a different attachment after ambiguous transport.
-          // Cancelling can't call back what was sent, so this always waits for the outcome.
+          // Never retry a different attachment after an ambiguous transport. Cancelling can't
+          // recall what was sent, so this waits for the outcome.
           next = CustomerArtworkPublicViewSchema.pick({
             purchaseId: true,
             expiresAt: true,
@@ -166,18 +160,18 @@ function CustomerArtwork({ capability }: { capability: string }) {
           failure = error;
         }
         if (failure || uploadRequest.signal.aborted) {
-          // It may have arrived without an answer, and a refusal may mean that the store just took the artwork.
+          // It may have arrived without an answer, and a refusal may mean the store just took the
+          // artwork.
           let after: CustomerArtworkPublicViewDto;
           try {
             after = CustomerArtworkPublicViewSchema.parse(await requestTwice(capability, { action: 'view' }));
           } catch (error) {
-            // Nobody knows which artwork the store has now, so the page shows none until it can be read.
             setFailed(true);
             throw error;
           }
           const arrived = received(after, place)?.assetId === artwork.id;
           const open = accepts(after, place);
-          // Another tab may have sent a file too. An answer that comes after a newer change says nothing any more.
+          // Another tab may have sent a file too. An answer older than a newer change is ignored.
           const differs = received(after, place)?.assetId !== received(shown.current ?? after, place)?.assetId;
           const late = after.artworkVersion < (shown.current?.artworkVersion ?? 0);
           if (!late && (!open || (differs && (!arrived || uploadRequest.signal.aborted)))) {
@@ -226,11 +220,9 @@ function CustomerArtwork({ capability }: { capability: string }) {
     return {
       artwork: {
         apply,
-        // Another tab may have changed what this page shows as chosen.
         alwaysApply: true,
         async renew(artwork, uploadRequest) {
           if (!artwork.assetExpiresAt) {
-            // Sent on an earlier visit, maybe through another link of this order.
             const current = CustomerArtworkPublicViewSchema.parse(
               await request(capability, { action: 'view' }, uploadRequest.signal),
             );
@@ -406,7 +398,7 @@ function CustomerArtwork({ capability }: { capability: string }) {
 }
 export function mountCustomerArtwork() {
   const capability = new URLSearchParams(location.hash.slice(1)).get('capability');
-  // Fragments never reach HTTP; remove it before any subsequent navigation or copying.
+  // Remove the fragment before any later navigation or copying.
   history.replaceState(null, '', location.pathname);
   if (!capability || !/^[a-f0-9]{64}$/.test(capability)) {
     const { t } = createCustomerTranslator(navigator.languages[0]);

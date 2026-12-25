@@ -84,7 +84,6 @@ test('drift logs one warning naming missing and unexpected versions, again only 
     assert.equal(lines.length, 2);
     assert.deepEqual(lines[1]?.missingVersions, ['20261208000300']);
     assert.deepEqual(lines[1]?.unexpectedVersions, []);
-    // Equal again, then the same drift as before: it is logged again because it reappeared.
     applied = ['20261208000100', '20261208000200', '20261208000300'];
     await live();
     applied = ['20261208000100', '20261208000200'];
@@ -171,7 +170,6 @@ test('actual restricted worker LOGIN reads the ledger only through the reviewed 
     );
     await owner.query(grant);
     lines.length = 0;
-    // The migrated fixture ledger equals this checkout's migrations.
     await createSchemaLedgerCheck({ directory: migrations, database: worker, logger })();
     assert.deepEqual(lines, []);
     const newest = readdirSync(migrations).sort().at(-1)?.split('_')[0];
@@ -186,7 +184,6 @@ test('actual restricted worker LOGIN reads the ledger only through the reviewed 
       lines.map(({ event, missingVersions, unexpectedVersions }) => ({ event, missingVersions, unexpectedVersions })),
       [{ event: 'schema_ledger_drift', missingVersions: ['20990101000000'], unexpectedVersions: [] }],
     );
-    // Read-only: the grant names one column, and the worker still cannot change the ledger.
     await assert.rejects(worker.query(`DELETE FROM public.schema_migrations WHERE version='${newest}'`), {
       code: '42501',
     });

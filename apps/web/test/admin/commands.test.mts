@@ -40,7 +40,6 @@ function deps(overrides: Parameters<typeof adminServices>[0] = {}) {
           id === productId ? { id, title: 'Synthetic shirt', status: 'ACTIVE', imageUrl: null, variants: [] } : null,
       },
       configs: {
-        // Like the service, the view waits for the route's product read (#713) and refuses a missing product.
         read: async (_actor, id, product) => {
           const found = await product;
           if (product && (!found || found.id !== id)) throw new ConfigProductNotFoundError();
@@ -219,7 +218,6 @@ test('mutation refuses cross-origin and staff denial before invoking command', a
     { kind: 'config', productId },
   );
   assert.equal(denied.status, 403);
-  // #713: lost edit permission alone is named, so the editor keeps its draft instead of closing.
   assert.deepEqual(await denied.json(), { error: 'Edit permission required', code: 'EDIT_PERMISSION_REQUIRED' });
   const foreign = await handleAdminRequest(
     request('/api/admin/products/10485042479387/config', 'POST', body, { Origin: 'https://evil.example' }),
@@ -555,7 +553,6 @@ test('an admin failure names its provider answer, internal tenant and the correl
       shopId: tenantShopId,
     },
   );
-  // A later request has its own correlation id.
   await handleAdminRequest(request('/api/admin/products'), h.services, { kind: 'list' });
   assert.notEqual(recorded[1]?.correlationId, recorded[0]?.correlationId);
   assert.equal(recorded[1]?.correlationId, correlations[1]);
@@ -728,8 +725,6 @@ test('B4: readiness whose online grant Shopify rejects recovers the read once fo
   assert.deepEqual(recoveries, [false, true]);
 });
 
-// #713: draft save and create read the product's identity and the shop currency once, at the route, and hand that
-// read to the command; the editor GET hands its full product read to the view.
 function lightCatalog(product: { id: string; isGiftCard?: true } | null, currency = 'EUR') {
   const reads: string[] = [];
   return {
@@ -863,13 +858,12 @@ test('#713: create answers with the id alone unless the request opts in to the d
     assert.equal(response.status, 201);
     return response.json();
   };
-  // A tab loaded before the opt-in parses the answer strictly: the id-only shape, exactly as before.
+  // A tab loaded before the opt-in parses the answer strictly.
   for (const headers of [{}, { 'X-Insignia-Create-Result': 'other' }] as Record<string, string>[])
     assert.deepEqual(await send(headers), { kind: 'created', configId: 'config-1' });
   assert.deepEqual(await send({ 'X-Insignia-Create-Result': 'version' }), full);
 });
 
-/** #656: a save whose route reads the full product only when the request opts in to the saved view. */
 function viewSave(options: { read?: () => Promise<unknown>; save?: () => Promise<unknown> } = {}) {
   const events: string[] = [];
   const view = {
@@ -912,7 +906,6 @@ test('#656: a save that opts in answers with the view read after it commits; wit
   assert.deepEqual(await response.json(), { kind: 'saved', draftVersion: '2', view: opted.view });
   assert.equal(opted.events.at(-1), 'view-read', 'the view is read after the save committed');
   assert.ok(opted.events.indexOf('save') < opted.events.indexOf('view-read'));
-  // An editor loaded before the opt-in parses the answer strictly: exactly the version, and no full product read.
   for (const headers of [{}, { 'X-Insignia-Save-Result': 'other' }] as Record<string, string>[]) {
     const plain = viewSave();
     const answer = await plain.send(headers);
@@ -1048,7 +1041,6 @@ test('#713: the editor GET hands its one product read, still in flight, to the v
     },
     configs: {
       read: async (_actor, _id, read) => {
-        // The view's own reads start before the product read answers.
         assert.ok(read instanceof Promise);
         answer?.();
         handed.push(await read);
@@ -1156,7 +1148,6 @@ test('BUSY promises that nothing happened: only authentication answers it for a 
     assert.deepEqual(await send(unauthenticated.services), [409, 'BUSY'], body.action);
     assert.deepEqual(unauthenticated.calls, []);
     if (body.action === 'publish' || body.action === 'take-off') {
-      // These two confirm the same person once more, just before they start.
       let checks = 0;
       const unconfirmed = deps({
         authenticate: async () => {

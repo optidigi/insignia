@@ -1,24 +1,20 @@
 import { type ActiveSubscriptionSnapshot, PartnerSubscriptionError } from '@insignia/shopify';
 
-/** Owner decision 10 Nov 2026: a shop's Partner subscription read is reused for 60 s. */
 export const SUBSCRIPTION_CACHE_MS = 60_000;
-/** A reused snapshot must still be this far inside the entitlement policy's freshness bound. */
 export const SUBSCRIPTION_FRESHNESS_MARGIN_MS = 5_000;
-/** #1305: how old the last good answer may be when Shopify gives none. Only the two shopper checks accept it. */
+/**
+ * How old the last good answer may be when Shopify gives none. Only the two shopper checks accept
+ * it.
+ */
 export const LAST_GOOD_ANSWER_MS = 24 * 60 * 60_000;
-/** Shops remembered at once; beyond it the shop answered longest ago is forgotten. */
 export const SUBSCRIPTION_CACHE_SHOPS = 1024;
 
-/**
- * How long a snapshot may be reused. It never outlives the policy's own freshness bound (minus a
- * margin): a reused snapshot past maxAgeMs is projected as stale and the quote fails.
- */
+/** A snapshot reused past the policy's maxAgeMs is projected as stale and the quote fails. */
 export function subscriptionReuseMs(policyMaxAgeMs: number): number {
   if (!Number.isSafeInteger(policyMaxAgeMs) || policyMaxAgeMs < 1) throw new Error('Entitlement policy age invalid');
   return Math.max(0, Math.min(SUBSCRIPTION_CACHE_MS, policyMaxAgeMs - SUBSCRIPTION_FRESHNESS_MARGIN_MS));
 }
 
-/** The whole identity an answer belongs to: an answer is never found for another app, shop or installation. */
 export type SubscriptionTarget = {
   appId: string;
   shopId: string;
@@ -27,16 +23,8 @@ export type SubscriptionTarget = {
 };
 
 /**
- * Single-flight, per-installation reuse of a successful Partner subscription snapshot for up to 60 s
- * (and never past the policy's maxAgeMs minus 5 s) after its own observation. A cancelled merchant can
- * therefore receive new quotes for at most 60 s after cancellation.
- *
- * When a later read fails, the last answer is given back while it is active, its paid period or trial
- * runs and it is younger than 24 hours, and Shopify is asked again after 60 s (#1305). Once the period
- * has ended the failure is thrown instead: the shop may have renewed, so the shopper gets the retryable
- * error and not a refusal. The snapshot keeps its original observation time for projection. Every answer replaces the one
- * before it, so "not paid" also ends what a later failure can fall back on; "shop not found" is such an
- * answer too. Without a usable answer the failure is thrown and never cached.
+ * After a failed read the last active answer serves for up to 24 hours, but not past its paid
+ * period: the shop may have renewed, so throw the retryable error rather than refuse.
  */
 export function createSubscriptionCache<
   T extends Pick<ActiveSubscriptionSnapshot, 'observedAt' | 'active' | 'trialEndsAt' | 'currentBillingCycle'>,
@@ -48,7 +36,6 @@ export function createSubscriptionCache<
 ) {
   const reuseMs = subscriptionReuseMs(policyMaxAgeMs);
   type Answer = { value: T; afterFailure: boolean };
-  // In order of the last answer, oldest first.
   const entries = new Map<string, { answer?: Answer; until: number; pending?: Promise<Answer> }>();
 
   async function settle(key: string, reading: Promise<T>, last: T | undefined): Promise<Answer> {

@@ -25,12 +25,9 @@ export type SignerAuditEntry = {
   ms: number;
 };
 export type SignerLimits = {
-  /** Sustained signatures per shop per minute, and the burst above it. */
   signPerMinute: number;
   signBurst: number;
-  /** New pending keys per shop per hour. */
   provisionPerHour: number;
-  /** Concurrent requests across all shops. */
   maxInFlight: number;
 };
 const DEFAULT_LIMITS: SignerLimits = { signPerMinute: 120, signBurst: 60, provisionPerHour: 6, maxInFlight: 16 };
@@ -45,7 +42,7 @@ class SignerRefusal extends Error {
   }
 }
 
-/** Token buckets keyed by a validated shop; least-recently-used entries are evicted, never all at once. */
+/** Least-recently-used entries are evicted, never all at once. */
 function bucketLimiter(capacity: number, refillPerMs: number, clock: () => number, maxKeys = 10_000) {
   const buckets = new Map<string, { tokens: number; at: number }>();
   return (key: string): boolean => {
@@ -67,9 +64,8 @@ function bucketLimiter(capacity: number, refillPerMs: number, clock: () => numbe
 }
 
 /**
- * The only process that holds the signing wrapping keys and reads private envelopes. It signs
- * nothing but a well-formed v3 header for the installation's active key, inside that key's window.
- * Audit entries carry scope, key ID, outcome and duration only; never key material or messages.
+ * Signs nothing but a well-formed v3 header for the installation's active key inside its window.
+ * Audit entries never carry key material or messages.
  */
 export function createSignerServer(input: {
   store: SigningKeyStore & SigningKeyHold;
@@ -77,10 +73,7 @@ export function createSignerServer(input: {
   clock?: () => Date;
   audit?: (entry: SignerAuditEntry) => void;
   limits?: Partial<SignerLimits>;
-  /**
-   * @internal Test seam only; production (`signer-main`) never passes it. It runs after every check, immediately
-   * before the signature is made, while the key row is locked.
-   */
+  /** Test seam only, run just before signing while the key row is locked. */
   beforeSign?: () => Promise<void>;
 }): Server {
   const limits = { ...DEFAULT_LIMITS, ...input.limits };
@@ -113,7 +106,6 @@ export function createSignerServer(input: {
       throw new SignerRefusal(400, 'INVALID_REQUEST');
     }
   }
-  // A stale or inactive scope is a key-selection refusal; anything else is unavailability.
   function scopeRefusal(error: unknown): never {
     if (error instanceof Error && /Inactive signing installation|Stale authorization identity/.test(error.message))
       throw new SignerRefusal(409, 'KEY_UNAVAILABLE');
@@ -135,15 +127,15 @@ export function createSignerServer(input: {
       keyId: request.keyId,
     });
     const { message } = signerMessageHeader(request);
-    // The issuance day is the shop-local day; it is never more than one day from the UTC day.
+    // The shop-local day is never more than one day from the UTC day.
     if (Math.abs(request.issuanceDay - Math.floor(now() / 86_400_000)) > 1)
       throw new SignerRefusal(400, 'INVALID_REQUEST');
-    // The key row is held from this check until the signature exists, so a concurrent revoke,
-    // retirement or re-wrap commits either before the check (and is seen) or after the signature.
-    // Only in-memory work happens while it is held.
+    // The key row is held until the signature exists, so a concurrent revoke or re-wrap commits
+    // before the check or after the signature.
     return input.store
       .holdForSigning(request.scope, request.keyId, async (key) => {
-        // Charge the shop's bucket only once its scope is confirmed, so invented shops cannot evict real ones.
+        // Charge the bucket only once the scope is confirmed, so invented shops cannot evict real
+        // ones.
         if (!signAllowed(request.scope.shopId)) throw new SignerRefusal(429, 'RATE_LIMITED');
         if (
           key?.state !== 'active' ||

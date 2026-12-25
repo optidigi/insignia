@@ -34,7 +34,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     );
     return { shopId, installationGeneration: '1' };
   }
-  /** Published products, written as rows: their publication itself is tested elsewhere. */
   async function publish(scope: Scope, products: readonly string[], at = 'clock_timestamp()') {
     await withTransaction(database, async (tx) => {
       await sql`SET LOCAL session_replication_role=replica`.execute(tx);
@@ -54,7 +53,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     });
   }
   let orders = 0;
-  /** One order per sale, or one order of several sales. */
   async function sell(scope: Scope, ...sales: (Sale | Sale[])[]) {
     await withTransaction(database, async (tx) => {
       await sql`SET LOCAL session_replication_role=replica`.execute(tx);
@@ -82,7 +80,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     });
   }
   const included = async (scope: Scope, places: number) => (await core.includedProducts.read(scope, places)).productIds;
-  /** As a publish command does it: under the shop's lock. */
   const take = (scope: Scope, places: number, product: string, gone?: string[]) =>
     core.transactions.run(async (tx) => {
       await core.tenants.lockActiveAuthorizationScope(tx, scope);
@@ -103,7 +100,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
         database,
       )
     ).rows[0]?.free_product_id ?? null;
-  /** What an image from before this migration writes for a choice or a Free publish. */
   const olderImageChooses = (scope: Scope, product: string) =>
     sql`INSERT INTO merchant_preferences (shop_id, free_product_id, free_product_generation)
       VALUES (${scope.shopId}, ${product}, ${scope.installationGeneration}::bigint) ON CONFLICT(shop_id) DO UPDATE
@@ -119,11 +115,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     await sell(
       scope,
       ...[d, d, d].map((product) => ({ product })),
-      // The same number of orders: more items go first.
       ...[c, c].map((product) => ({ product, quantity: 5 })),
       ...[b, b].map((product) => ({ product, quantity: 1 })),
     );
-    // One statement for the order of all products, whatever their number.
     expect(await included(scope, 1)).toEqual([d]);
     expect(await included(scope, 3)).toEqual([d, c, b]);
     const fill = products.filter((id) => ![b, c, d].includes(id)).slice(0, 22);
@@ -138,7 +132,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
       scope,
       ...['15', '15', '15'].map((product) => ({ product, daysAgo: 31 })),
       ...['14', '14', '14'].map((product) => ({ product, cancelled: true })),
-      // Two lines of one order are one order.
       [
         { product: '13', quantity: 9 },
         { product: '13', quantity: 9 },
@@ -147,7 +140,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
       { product: '12', test: true },
     );
     expect(await included(scope, 3)).toEqual(['12', '13', '11']);
-    // Published at the same moment: the lower product number goes first, as a number.
     const tie = await shop();
     for (const id of ['1000', '999']) await publish(tie, [id], "'2026-12-01T00:00:00Z'::timestamptz");
     expect(await included(tie, 1)).toEqual(['999']);
@@ -188,7 +180,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
       await publish(target, ['41'], "clock_timestamp()-interval '1 hour'");
       if (target === chosen) await choose(target, 1, ['41']);
       expect(await included(target, 1)).toEqual(['41']);
-      // On a plan without a number nothing is asked here, and other products are published.
       await publish(target, ['42', '43']);
       await sell(target, { product: '43' });
     }
@@ -209,9 +200,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     await choose(scope, 1, ['54']);
     expect(await included(scope, 3)).toEqual(['51', '52', '53']);
     expect(await included(scope, 1)).toEqual(['54']);
-    // Back on the bigger plan: the same products again, without publishing.
     expect(await included(scope, 3)).toEqual(['51', '52', '53']);
-    // An installation sees nothing of an earlier one.
     expect(await core.includedProducts.upcoming({ ...scope, installationGeneration: '2' }, 3)).toMatchObject({
       chosen: false,
       version: 'none',
@@ -233,18 +222,15 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
       const { productIds, chosen } = await core.includedProducts.read(target, places);
       return [productIds, chosen];
     };
-    // An answer about the plan from before the choice says nothing about it.
     await over(scope, 60_000);
     expect(await chosen(1)).toEqual([['42'], true]);
     const version = await seen(scope, 1);
     await over(scope);
-    // The same products, but nobody chose them for a later plan. The Free product of an older image stays, too.
     expect(await chosen(1)).toEqual([['42'], false]);
     expect(await chosen(2)).toEqual([['41', '42'], false]);
     expect(await seen(scope, 1)).toBe(version);
     expect(await freeProduct(scope)).toBe('42');
     expect(await chosen(1, other)).toEqual([['41'], true]);
-    // The choice for that later plan counts again.
     await choose(scope, 1, ['43']);
     expect(await chosen(1)).toEqual([['43'], true]);
   });
@@ -275,20 +261,16 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
   test('a choice is saved only over the one that was seen', async () => {
     const scope = await shop();
     await publish(scope, ['151', '152', '153', '154']);
-    // Before the plan starts nothing is stored, and looking stores nothing.
     const opened = await seen(scope, 2);
     expect(opened).toBe('none');
     expect(await seen(scope, 2)).toBe('none');
     expect(await chooseOver(scope, 2, ['151', '152'], opened)).toBe('chosen');
-    // A second window, opened before that, changes nothing. The first one sent again is no conflict.
     expect(await chooseOver(scope, 2, ['153'], opened)).toBe('changed');
     expect(await chooseOver(scope, 2, ['152', '151'], opened)).toBe('chosen');
     expect(await included(scope, 2)).toEqual(['151', '152']);
-    // A publish that filled a place counts too, and so does a choice by an older image.
     const one = await seen(scope, 1);
     await olderImageChooses(scope, '154');
     expect(await chooseOver(scope, 1, ['153'], one)).toBe('changed');
-    // A product without a setup can't be chosen.
     expect(await chooseOver(scope, 1, ['999'], await seen(scope, 1))).toBe('changed');
     await choose(scope, 1, ['153']);
     expect(await included(scope, 1)).toEqual(['153']);
@@ -299,10 +281,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     await publish(scope, ['61', '62', '63', '64']);
     expect(await included(scope, 2)).toEqual(['61', '62']);
     await markShopifyProductDeleted(database, scope.shopId, '61');
-    // Nobody chose: the next best seller takes the place, and the other one stays.
     await sell(scope, { product: '64' });
     expect(await included(scope, 2)).toEqual(['62', '64']);
-    // The owner's choice is only filled by a publish.
     await choose(scope, 3, ['62', '63', '64']);
     await markShopifyProductDeleted(database, scope.shopId, '63');
     expect(await core.includedProducts.read(scope, 3)).toEqual({
@@ -312,16 +292,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     });
     expect(await take(scope, 3, '65')).toBe('included');
     expect(await take(scope, 3, '66')).toBe('full');
-    // Deleted, but Insignia only just heard it: the publish that needs the place takes it and marks the setup.
     expect(await take(scope, 3, '66', ['62', '999'])).toBe('included');
     expect(await included(scope, 3)).toEqual(['64', '65', '66']);
     expect(await core.configs.isShopifyDeleted(scope.shopId, '62')).toBe(true);
-    // A chosen product that is there again after the publish was checked keeps its place.
     expect(await take(scope, 3, '67', ['61'])).toBe('full');
   });
 
-  /** The next publish (`required`) or take-off (`optional`) of a product, written as rows, as far as `stage`: recorded,
-   * working in Shopify, done, or ended before it was live. */
   type Stage = 'recorded' | 'working' | 'done' | 'ended';
   async function command(scope: Scope, product: string, mode: 'required' | 'optional', stage: Stage) {
     const { shopId, installationGeneration } = scope;
@@ -360,7 +336,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
           WHERE shop_id=${shopId} AND config_id=${config}`.execute(tx);
     });
   }
-  /** The recorded command's own request stopped this long ago, before its Shopify work existed. */
   const stoppedAgo = (scope: Scope, product: string, minutes: number) =>
     sql`UPDATE m5_current_publication_pointer SET updated_at=clock_timestamp()-${minutes}*interval '1 minute'
       WHERE shop_id=${scope.shopId} AND config_id=${`c${product}`}`.execute(database);
@@ -370,13 +345,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     const products = numbers(places);
     const [mug = ''] = products;
     await publish(scope, products);
-    // The other choice belongs to another number of products.
     const other = places === 3 ? 25 : 3;
     await choose(scope, places, products);
     await choose(scope, other, products.slice(0, 3));
     expect(await take(scope, places, '901')).toBe('full');
     for (const stage of ['recorded', 'working', 'ended'] as const) {
-      // Each stage is a take-off of its own, in a store of its own.
       const running = await shop();
       await publish(running, products);
       await choose(running, places, products);
@@ -391,11 +364,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
       chosen: true,
     });
     expect(await included(scope, other)).toEqual(products.slice(1, 3));
-    // Two publishes at once for the one place.
     const results = await Promise.all([take(scope, places, '901'), take(scope, places, '902')]);
     expect([...results].sort()).toEqual(['full', 'included']);
     expect(await included(scope, places)).toHaveLength(places);
-    // The product itself needs a place again too.
     expect(await take(scope, places, mug)).toBe('full');
   });
 
@@ -425,7 +396,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
       await command(scope, published, 'required', 'recorded');
       expect(await core.includedProducts.read(scope, 1)).toMatchObject({ productIds: [published], chosen: true });
       if (published !== '81') continue;
-      // That publish stopped: the place waits for the next publish, not for the best seller.
       await stoppedAgo(scope, published, 11);
       expect(await included(scope, 1)).toEqual([]);
     }
@@ -481,7 +451,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
   test('two publishes at the same moment never both take the last place', async () => {
     const scope = await shop();
     expect(await take(scope, 2, '71')).toBe('included');
-    // The first one holds its transaction open after it took the place.
     let release = () => {};
     const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -506,7 +475,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     await one;
     expect(await two).toBe('full');
     expect(await included(scope, 2)).toEqual(['71', '72']);
-    // And without any help with the timing.
     for (const places of [1, 3, 25]) {
       const other = await shop();
       const results = await Promise.all(numbers(places + 6).map((id) => take(other, places, id)));
@@ -515,7 +483,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     }
   });
 
-  /** Until PostgreSQL itself says that this many connections wait for another one. */
   const othersWait = (count: number) =>
     expect
       .poll(
@@ -527,7 +494,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
         { timeout: 3000 },
       )
       .toBe(count);
-  /** Runs `work` in a transaction that has the shop's lock, and keeps it open until `waiting` others wait for it. */
   async function whileLocked(
     scope: Scope,
     waiting: number,
@@ -563,8 +529,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
   test('two first reads at the same moment store one choice', async () => {
     const scope = await shop();
     await publish(scope, numbers(30));
-    // Both see that a choice is due and wait for the shop's lock. The best seller changes between the two, so a choice
-    // made before the lock would differ.
+    // The best seller changes while both wait for the lock, so a choice made before the lock would differ.
     const [one, two] = await whileLocked(scope, 2, () => [
       included(scope, 3),
       othersWait(1).then(async () => {
@@ -599,17 +564,14 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
       return { ...scope, installationGeneration: '2' };
     };
     const nothing = { productIds: [], freedIds: [], chosen: false };
-    // Stored by an image from before this migration: only free_product_id.
     const older = await shop();
     await olderImageChooses(older, '96');
     expect(await included(older, 1)).toEqual(['96']);
     expect(await core.includedProducts.read(await reinstalled(older), 1)).toEqual(nothing);
-    // Stored here: included_products. For more than one place it is the only column.
     const scope = await shop();
     for (const id of ['97', '98', '99']) await take(scope, 3, id);
     const next = await reinstalled(scope);
     expect(await core.includedProducts.read(next, 3)).toEqual(nothing);
-    // A choice in the new installation removes the earlier ones.
     expect(await take(next, 1, '98')).toBe('included');
     expect(await core.includedProducts.read(next, 3)).toEqual(nothing);
     expect(await included(next, 1)).toEqual(['98']);
@@ -618,19 +580,16 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
   test('an older image beside this one, or after a rollback, sells the same one product', async () => {
     const scope = await shop();
     await publish(scope, ['81', '82', '83']);
-    // This image tells the older one.
     expect(await included(scope, 1)).toEqual(['81']);
     expect(await freeProduct(scope)).toBe('81');
     await choose(scope, 1, ['82']);
     expect(await freeProduct(scope)).toBe('82');
-    // The older one's choice counts here, and other numbers of products are not touched.
     await choose(scope, 3, ['81', '82']);
     await olderImageChooses(scope, '83');
     expect(await core.includedProducts.read(scope, 1)).toEqual({ productIds: ['83'], freedIds: [], chosen: true });
     expect(await included(scope, 3)).toEqual(['81', '82']);
     expect(await freeProduct(scope)).toBe('83');
     expect(await take(scope, 1, '81')).toBe('full');
-    // A shop whose Free product was stored before the migration.
     const before = await shop();
     await publish(before, ['91', '92']);
     await olderImageChooses(before, '92');

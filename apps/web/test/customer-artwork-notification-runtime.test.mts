@@ -169,13 +169,11 @@ test('a public-app grant may cover all active installations, by that exact value
     await writeFile(file, JSON.stringify({ ...base, tenantScopes }), { mode: 0o600 });
     await assert.rejects(loadCustomerEmailQualification(file, expected, now), /QUALIFICATION_UNAVAILABLE/);
   }
-  // The other required evidence fields stay required in this mode.
   const { providerEvidenceRef: _p, ...withoutEvidence } = base;
   await writeFile(file, JSON.stringify({ ...withoutEvidence, tenantScopes: ALL_ACTIVE_INSTALLATIONS }), {
     mode: 0o600,
   });
   await assert.rejects(loadCustomerEmailQualification(file, expected, now), /QUALIFICATION_UNAVAILABLE/);
-  // An explicit list still binds every entry to this app's client id.
   await writeFile(
     file,
     JSON.stringify({ ...base, tenantScopes: [{ shopId: 'shop', installationGeneration: '1', appClientId: 'other' }] }),
@@ -191,7 +189,6 @@ test('both grant modes send only to the current, active installation generation'
   const all = { allActiveInstallations: true, tenantScopes: [] };
   assert.equal(await inQualifiedScope(all, { shopId: 'shop-a', installationGeneration: '2' }, isActive), true);
   assert.equal(await inQualifiedScope(all, { shopId: 'shop-b', installationGeneration: '1' }, isActive), true);
-  // Reinstalled (old generation) and uninstalled or unknown shops are out of scope.
   assert.equal(await inQualifiedScope(all, { shopId: 'shop-a', installationGeneration: '1' }, isActive), false);
   assert.equal(await inQualifiedScope(all, { shopId: 'shop-c', installationGeneration: '1' }, isActive), false);
   const listed = {
@@ -199,9 +196,7 @@ test('both grant modes send only to the current, active installation generation'
     tenantScopes: [{ shopId: 'shop-a', installationGeneration: '2', appClientId: 'app' }],
   };
   assert.equal(await inQualifiedScope(listed, { shopId: 'shop-a', installationGeneration: '2' }, isActive), true);
-  // Explicit mode: an active but unlisted installation stays out, as before.
   assert.equal(await inQualifiedScope(listed, { shopId: 'shop-b', installationGeneration: '1' }, isActive), false);
-  // A listed generation that is no longer active is out too (same fencing as the public mode).
   assert.equal(
     await inQualifiedScope(listed, { shopId: 'shop-a', installationGeneration: '2' }, async () => false),
     false,

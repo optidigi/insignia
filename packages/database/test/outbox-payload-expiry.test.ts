@@ -12,7 +12,6 @@ import { createDurableCore, type DurableCore } from '../src/index.js';
 const MIGRATION = new URL('../migrations/20261215000100_outbox_payload_expiry.sql', import.meta.url);
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
-/** #963: outbox payloads are erased on the live database once purge_after passes (spec §10.3). */
 describe.runIf(Boolean(process.env.DATABASE_URL))('outbox payload expiry', () => {
   let admin: Pool | undefined;
   let databaseName: string | undefined;
@@ -82,7 +81,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('outbox payload expiry', () =>
     );
     return id;
   }
-  /** Fixture rows have already been collected, so their deadline can be moved to the database's current time. */
+  /** The rows are already collected, so their deadline can move to the database's current time. */
   async function makeDue(ids: string[]) {
     await owner.query('UPDATE outbox_events SET purge_after=clock_timestamp() WHERE id=ANY($1::uuid[])', [ids]);
   }

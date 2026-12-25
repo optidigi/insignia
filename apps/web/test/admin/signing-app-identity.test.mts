@@ -15,7 +15,6 @@ test('signing takes the app identity from the selected release profile', () => {
   assert.equal(signingApp(STAGING.name), SHOPIFY_APPS.staging);
   qualifySigningRuntimeIdentity(identity(SHOPIFY_APPS.production), PRODUCTION.name);
   qualifySigningRuntimeIdentity(identity(SHOPIFY_APPS.staging), STAGING.name);
-  // A server must run as the profile's own app, at that app's own origin.
   assert.throws(() => qualifySigningRuntimeIdentity(identity(SHOPIFY_APPS.production), STAGING.name));
   assert.throws(() => qualifySigningRuntimeIdentity(identity(SHOPIFY_APPS.staging), PRODUCTION.name));
   assert.throws(() =>

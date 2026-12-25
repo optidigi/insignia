@@ -11,8 +11,6 @@ export const activeSigningKey: SigningKeyRow = {
   lastDay: NON_EXPIRING_LAST_DAY,
 };
 
-/** Automatic signing over fixed key rows. Provisioning would start by verifying the session token: the
- * identity port records that and refuses, so a run that used the token ends STOPPED and is visible. */
 export function automaticSigning(rows: SigningKeyRow[], tenantShopId: AdminActor['tenantShopId'] = 'tenant-1') {
   const identityCalls: string[] = [];
   const refuse = (name: string) => async () => {

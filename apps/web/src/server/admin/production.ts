@@ -43,16 +43,13 @@ function required(env: NodeJS.ProcessEnv, key: string): string {
   return value;
 }
 
-/** Production composition binds every request to an online staff grant and current M3 installation. */
 export function createProductionAdminServices(
   env: NodeJS.ProcessEnv = process.env,
   databasePool?: Pool,
-  // Inject only provider/entitlement time; identity and online grants keep real time.
+  // Inject only provider and entitlement time; identity and online grants keep real time.
   entitlementClock: () => Date = () => new Date(),
-  // Tests only: what Shopify shows of the store.
   observeStore?: ReturnType<typeof createStoreObserver>,
   signingOwnerConfiguration?: SigningOwnerConfiguration,
-  // The separate signer process; defaults to its fixed private socket.
   signerClient: Pick<SignerClient, 'provision'> = createSignerClient(),
 ): AdminServices {
   const releaseProfile = resolveRuntimeReleaseProfile(env.INSIGNIA_RELEASE_PROFILE);
@@ -62,7 +59,6 @@ export function createProductionAdminServices(
   const appOrigin = required(env, 'APP_URL');
   const appId = env.INSIGNIA_SHOPIFY_APP_ID;
   const appGid = appId && /^[1-9][0-9]*$/.test(appId) ? `gid://shopify/App/${appId}` : null;
-  // A store's first publish deploys its Functions and creates its signing key (off: owner setup only).
   const storeSetup = env.INSIGNIA_STORE_SETUP_ENABLED === '1';
   const shopify = createAdminOnlineIdentity({ apiKey, apiSecret, hostName: new URL(appOrigin).host, fetchImpl: fetch });
   const offlineBootstrap = env.INSIGNIA_M7_BUYER_ENABLED === '1';
@@ -83,13 +79,10 @@ export function createProductionAdminServices(
     appClientId: apiKey,
     appSecret: apiSecret,
   });
-  /** A refused publish names its failing preparation step (never a value) in the web log. */
   const preparationStopped = (preparationStage: string) => {
     try {
       logger.warn('publication_preparation_stopped', { preparationStage });
-    } catch {
-      /* Logging never changes the publish outcome. */
-    }
+    } catch {}
   };
   const policy = featurePolicy(env);
   const partner =
@@ -123,8 +116,6 @@ export function createProductionAdminServices(
       partner && policy && appGid ? { appId: appGid, appHandle: releaseProfile.app.appHandle, policy, partner } : null,
     now: entitlementClock,
   });
-  // #656 O3: this web instance's one private decoder, shared by media uploads, preview capture and the
-  // publish read-ahead, which inspects only while it is free.
   const inspection = createInspectionGate((bytes) =>
     inspectArtworkPrivately(required(env, 'ARTWORK_WORKER_READY_SOCKET'), bytes),
   );
@@ -223,7 +214,6 @@ export function createProductionAdminServices(
     activation,
     storePreparingUntil: storeFunctions.preparingUntil,
     async prepareDraft(actor) {
-      // Starts a new store's Function wait early when its first Home view did not (spec §6.2).
       await storeFunctions.check(actor, 'draft');
     },
     preparePublication: createPublicationPreparation({

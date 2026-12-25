@@ -15,7 +15,6 @@ const dialog = (page: Page) => page.locator('s-modal').filter({ hasText: 'Take o
 const banner = (page: Page, tone: string) => page.locator(`s-banner[tone="${tone}"]`);
 type Answer = { status: number; json: object } | 'lost';
 
-/** A published product. The server answers each take-off and its continuation when the test says so. */
 async function publishedProduct(
   t: TestContext,
   initial: {
@@ -74,7 +73,6 @@ async function publishedProduct(
     const answer = await server.answer.promise;
     return answer === 'lost' ? route.abort('connectionreset') : route.fulfill(answer);
   });
-  // Without a selected setup there is no editor to wait for.
   if (setup.selectedSetup) await f.open();
   else await f.page.goto(`${f.base}/admin/products/111/config?locale=en`);
   return { server, page: f.page };
@@ -96,7 +94,6 @@ test('the merchant takes customization off: the dialog says what happens, edits 
     (await dialog(page).locator('s-paragraph').allInnerTexts()).join('\n'),
     'Customers can then buy this product without customization. Customized items in carts can’t be ordered anymore. Your setup is kept.',
   );
-  // Closing it does nothing.
   await dialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();
   await dialog(page).waitFor({ state: 'detached' });
   assert.equal(server.sent.length, 0);
@@ -114,7 +111,6 @@ test('the merchant takes customization off: the dialog says what happens, edits 
   assert.equal(await page.locator('s-banner:visible').count(), 1);
   assert.equal(await item(page).count(), 0, 'Nothing is left to take off');
   assert.equal(await storedIntent(page), null);
-  // The merchant's unsaved edit was not part of it and is still theirs to save.
   const name = page.getByRole('textbox', { name: /^Placement name/ });
   assert.equal(await name.inputValue(), 'Unsaved name');
   await hostSave(page);
@@ -168,11 +164,9 @@ test('a published gift card can’t be changed or published, only taken off', { 
 
 test('a take-off whose answer was lost shows what became of it', { timeout: 60_000 }, async (t) => {
   const { server, page } = await publishedProduct(t);
-  // It never reached the server.
   server.answer.resolve('lost');
   await confirm(page);
   await banner(page, 'critical').getByText(failed, { exact: true }).waitFor();
-  // The next one did, and finished.
   server.answer = Promise.withResolvers();
   await confirm(page);
   await banner(page, 'info').getByText(progress, { exact: true }).waitFor();

@@ -12,7 +12,6 @@ import { localDay } from '../quote/accept-quote.js';
 import type { HistoricalPurchaseOffer, PurchaseObservation, VerifiedOrder } from './model.js';
 import { reconcilePurchase } from './reconcile.js';
 
-/** Replaces the final character with a different one, so the tamper can never be a no-op. */
 function alterLastChar(value: string): string {
   const altered = `${value.slice(0, -1)}${value.endsWith('A') ? 'B' : 'A'}`;
   expect(altered).not.toBe(value);
@@ -36,7 +35,6 @@ function must<T>(value: T | undefined): T {
 }
 
 async function fixture(signedFor: QuoteContext = { country: 'DE', marketId: '42' }) {
-  // Synthetic labelled test key; never a merchant key.
   const pair = generateKeyPairSync('ed25519');
   const publicKey = pair.publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
   const signer: AuthorizationSigner = {
@@ -162,7 +160,6 @@ async function fixture(signedFor: QuoteContext = { country: 'DE', marketId: '42'
       { key: LINE_ATTRIBUTE, value: carrier },
     ],
   });
-  // The buyer ordered five of design 0 (accepted one) and none of design 1.
   const lines = [orderLine(0, 5), orderLine(2, 1)];
   const order: VerifiedOrder = {
     shopId: 'shop',
@@ -202,7 +199,6 @@ async function fixture(signedFor: QuoteContext = { country: 'DE', marketId: '42'
   };
   return { order, offer, ports, issued, orderLine };
 }
-/** The order line Shopify adds when a discount splits a signed cart line. */
 const split = 'gid://shopify/LineItem/11';
 const run = async (ports: Awaited<ReturnType<typeof fixture>>['ports']) =>
   (await reconcilePurchase(
@@ -243,7 +239,6 @@ describe('cart-line v3 purchase reconciliation', () => {
     const { ports, order, offer } = await fixture(context);
     order.country = 'NL';
     order.marketId = '7';
-    // The accepted quote stays DE. Only the stored renewal says where its set is valid.
     expect((await run(ports)).exception).toBe('AUTHORIZATION_HISTORY_MISMATCH');
     offer.context = context;
     const observation = await run(ports);
@@ -502,8 +497,6 @@ describe('cart-line v3 purchase reconciliation', () => {
     });
 
   it('binds a split signed line once per order line, summing to the ordered quantity, in a stable order', async () => {
-    // A "Buy X get Y" discount split design 0 into 3 + 2 (the free part keeps its original unit price), and
-    // every signed index is split, so there are more order lines than signed lines.
     const { ports, order, orderLine } = await fixture();
     const parts = [
       orderLine(0, 3),
@@ -559,7 +552,7 @@ describe('cart-line v3 purchase reconciliation', () => {
 });
 
 describe('orders made from a draft by the merchant’s staff', () => {
-  /** As Shopify reports an approved draft (staging, 22 December 2026): no context, and the approval as creation time. */
+  /** As Shopify reports an approved draft: no context, and the approval as creation time. */
   async function draft(change: Partial<NonNullable<VerifiedOrder['checkoutOrigin']>> = {}) {
     const f = await fixture();
     const checkoutOrigin = {
@@ -569,7 +562,6 @@ describe('orders made from a draft by the merchant’s staff', () => {
       ...change,
     };
     Object.assign(f.order, { country: null, marketId: null, contextVerified: false, checkoutOrigin });
-    // Whatever the origin: only the reconciliation itself can refuse one here.
     const checkout = {
       admit: vi.fn(async ({ order }: { order: VerifiedOrder }) => ({
         creatorAppId: String(order.checkoutOrigin?.creatorAppId),
@@ -670,7 +662,6 @@ describe('orders made from a draft by the merchant’s staff', () => {
       },
     ],
     [
-      // The store keeps one price per signed line.
       'parts of one signed line at two prices',
       'ORDER_LINE_MISMATCH',
       {},

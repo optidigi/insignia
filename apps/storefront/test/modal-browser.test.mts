@@ -72,7 +72,6 @@ for (const engine of [chromium, firefox])
     await page.keyboard.press('Escape');
   });
 
-/** A store page with the modal's script. */
 async function modalPage(t: TestContext, viewport: { width: number; height: number }, colorScheme: 'light' | 'dark') {
   const output = await build({
     stdin: {
@@ -94,7 +93,6 @@ async function modalPage(t: TestContext, viewport: { width: number; height: numb
   await page.locator('#trigger').focus();
   return page;
 }
-/** Whether another colour of the store page changes what the corner of the window shows. */
 async function showsStore(page: Page) {
   const corners: string[] = [];
   for (const color of ['red', 'lime']) {
@@ -124,13 +122,11 @@ for (const colorScheme of ['light', 'dark'] as const)
       assert.equal(await box.evaluate((element) => element.scrollWidth > element.clientWidth), false);
       const shade = await box.evaluate((element) => getComputedStyle(element).backgroundColor);
       assert.equal(shade === 'rgb(255, 255, 255)', colorScheme === 'light', shade);
-      // One way out, which has the focus.
       assert.equal(await screen.getByRole('button').count(), 1);
       const close = screen.getByRole('button');
       assert.equal(await close.getAttribute('class'), 'primary-button');
       assert.equal(await close.evaluate((element) => element.matches(':focus')), true);
       assert.equal(await screen.getAttribute('aria-label'), await box.getByRole('heading').innerText());
-      // The page behind can't be used or scrolled.
       await page.mouse.move(160, 20);
       await page.mouse.wheel(0, 600);
       await page.waitForTimeout(100);
@@ -142,7 +138,6 @@ for (const colorScheme of ['light', 'dark'] as const)
       await page.keyboard.press('Escape');
       assert.equal(await screen.count(), 0);
       assert.equal(await page.evaluate(() => document.activeElement?.id), 'trigger');
-      // An answer that comes after closing brings nothing back.
       await page.evaluate(() => window.modal.failed());
       assert.equal(await page.locator('dialog').count(), 0);
     });
@@ -165,7 +160,6 @@ test('a failed start offers another try first, and loading again fills the windo
   const retry = screen.getByRole('button', { name: 'Try again', exact: true });
   assert.equal(await retry.getAttribute('class'), 'primary-button');
   assert.equal(await retry.evaluate((element) => element.matches(':focus')), true);
-  // A slow answer that names the product after the message.
   await page.evaluate(() => window.modal.setTitle('Classic Tee'));
   await screen.getByRole('heading', { name: 'Customization couldn’t load', exact: true }).waitFor({ timeout: 1000 });
   assert.equal(await screen.getAttribute('aria-label'), 'Customization couldn’t load');

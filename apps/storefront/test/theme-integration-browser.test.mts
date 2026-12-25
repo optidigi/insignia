@@ -78,13 +78,11 @@ test('a collection page asks about all its products in one eligibility request, 
   await page.route('**/apps/insignia/v1/eligibility?*', (route) => {
     const url = route.request().url();
     const single = new URL(url).searchParams.get('productId');
-    // The scan's order (forms, then quick-add surfaces) is not part of the contract.
     requests.push(single ? [single] : eligibilityIds(url).sort());
     return single
       ? route.fulfill({ json: { productId: single, configured: single === '1003' } })
       : route.fulfill(eligibilityAnswer(url, (id) => id === '1003'));
   });
-  // A 12-card collection grid (Horizon quick-add cards and Dawn card forms), as the theme renders it.
   const card = (id: number) =>
     id % 2
       ? `<quick-add-component data-product-id="${id}"><button name="add">Add ${id}</button></quick-add-component>`
@@ -107,7 +105,6 @@ test('a collection page asks about all its products in one eligibility request, 
   assert.deepEqual(requests, [Array.from({ length: 12 }, (_, i) => String(1001 + i))], 'one request for the page');
   assert.equal(await page.getByRole('button', { name: 'Add 1004', exact: true }).isVisible(), true);
 
-  // Infinite scroll adds 48 cards: only the new products are asked about, at most 50 in a request.
   requests.length = 0;
   await page.evaluate(
     (html) => document.querySelector('#grid')?.insertAdjacentHTML('beforeend', html),
@@ -136,7 +133,6 @@ test('a collection page asks about all its products in one eligibility request, 
 test('an app server before version 10 (productIds is 404) is asked one product at a time, as version 9 did', async (t) => {
   const page = await fixture(t);
   const requests: string[] = [];
-  // The version 9 server: `productIds` is an unknown request (no productId), so 404; `productId` is answered.
   await page.route('**/apps/insignia/v1/eligibility?*', (route) => {
     const params = new URL(route.request().url()).searchParams;
     const single = params.get('productId');
@@ -164,7 +160,6 @@ test('an app server before version 10 (productIds is 404) is asked one product a
     'each product re-asked once on its own',
   );
   assert.equal(await page.getByRole('button', { name: 'Add 1004', exact: true }).isVisible(), true);
-  // The rest of the page asks one product at a time: no further batch request.
   requests.length = 0;
   await page.evaluate((html) => document.querySelector('#grid')?.insertAdjacentHTML('beforeend', html), cards(1013, 3));
   await page
@@ -189,7 +184,6 @@ test('a scan that throws on a theme quirk keeps watching the page: a later card 
       'beforeend',
       '<div id="grid"><quick-add-component data-product-id="701"><button name="add">Add 701</button></quick-add-component></div>',
     );
-    // The first time the eligible card is placed, the theme's element throws.
     const card = document.querySelector<HTMLElement>('quick-add-component');
     if (card)
       Object.defineProperty(card, 'querySelectorAll', {
@@ -389,9 +383,7 @@ test('manual placement wins without duplication and section, variant, quick-add 
 test('ordinary recommended products are a quiet not-eligible answer (a 404 too): no console output, no re-read, native controls kept', async (t) => {
   const page = await fixture(t);
   const consoleMessages: string[] = [];
-  // The local dev server's own `[vite] connected.` debug line is not storefront output.
-  // A 404 (an unknown shop or proxy route) is also not eligible: the browser's own resource error for that
-  // request is expected and excluded; nothing else may log.
+  // A 404's own browser resource error is expected; nothing else may log.
   page.on('console', (message) => {
     if (
       (message.type() === 'error' || message.type() === 'warning') &&
@@ -434,13 +426,11 @@ test('ordinary recommended products are a quiet not-eligible answer (a 404 too):
   for (const name of ['Choose options', 'Add recommended', 'Add more'])
     assert.equal(await page.getByRole('button', { name, exact: true }).isVisible(), true, name);
   assert.equal(await page.locator('insignia-buyer').count(), 0);
-  // Not a failure: a section reload or reconnect does not ask again.
   await page.evaluate(() => {
     document.dispatchEvent(new CustomEvent('shopify:section:load'));
     window.dispatchEvent(new Event('online'));
   });
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
-  // A batch 404 may come from an app server before version 10, so 555 is asked once more on its own.
   assert.deepEqual(reads, [['333', '444'], ['555'], ['555']]);
   assert.deepEqual(consoleMessages, []);
 });
@@ -689,8 +679,8 @@ for (const engine of [chromium, firefox]) {
           return button && getComputedStyle(button).padding === '12px';
         })(),
       );
-      // The browser reports each transition it starts. Sampling for an in-between colour instead
-      // misses a 0.2 s transition that finishes before the first sample on a loaded runner.
+      // Sampling for an in-between colour misses a 0.2 s transition that finishes before the first
+      // sample.
       await trigger.evaluate((button: HTMLElement) => {
         const started: string[] = [];
         Object.assign(window, { transitionsStarted: started });
@@ -744,7 +734,6 @@ test('the sticky copy of a sold-out Customise is disabled without a visible reas
   await trigger.click({ force: true });
   await page.waitForTimeout(300);
   assert.equal(await page.locator('dialog[open], iframe').count(), 0);
-  // Only the context check: a failed read is no refusal, so Sold out stays.
   assert.equal(configReads.length, 1);
   await buyer.evaluate((element) => element.removeAttribute('sold-out'));
   assert.equal(await trigger.getAttribute('aria-disabled'), null);
@@ -781,9 +770,8 @@ test('a sold-out product keeps a disabled Customise across variant changes and e
     );
   assert.equal(await trigger.getAttribute('aria-disabled'), 'true');
   assert.equal(await reason(), 'Sold out');
-  // Playwright refuses to click an aria-disabled control; force the pointer activation a buyer can still make.
+  // Playwright refuses to click an aria-disabled control; a buyer still can.
   await trigger.click({ force: true });
-  // A plain form submission (Enter in a theme field) is routed to Customise, which still opens nothing.
   await page.evaluate(() => document.querySelector<HTMLFormElement>('#configured')?.requestSubmit());
   await page.evaluate(() => {
     const input = document.querySelector<HTMLInputElement>('#configured [name=id]');
@@ -795,13 +783,10 @@ test('a sold-out product keeps a disabled Customise across variant changes and e
   assert.equal(await page.locator('#configured insignia-buyer').count(), 1);
   assert.equal(await trigger.getAttribute('aria-disabled'), 'true', 'Every variant is still sold out');
   assert.equal(await page.locator('dialog[open], iframe').count(), 0);
-  // Only the one context check (#793 vs 5.1.2): a failed read is no refusal, and no click or variant change opens
-  // or prepares the Designer.
   assert.deepEqual(
     configReads.map((url) => new URL(url).search),
     ['?productId=111&country=US&marketId=42'],
   );
-  // A theme re-render that no longer reports the product sold out enables Customise in place.
   await page.evaluate(() => document.querySelector('#configured insignia-buyer')?.removeAttribute('sold-out'));
   assert.equal(await trigger.getAttribute('aria-disabled'), null);
   assert.equal(await trigger.getAttribute('aria-describedby'), null);
@@ -814,8 +799,8 @@ test('a sold-out product keeps a disabled Customise across variant changes and e
 
 test('a sold-out Customise in a Market the shop refuses shows the refusal instead of Sold out (5.1.2)', async (t) => {
   const page = await fixture(t);
-  // Shopify reports every variant unavailable in a Market with no fulfilment for the product, untracked stock
-  // included, so `product.available` alone cannot tell that Market apart from a real sell-out.
+  // Shopify reports every variant unavailable in a Market with no fulfilment, so
+  // `product.available` alone can't tell that from a sell-out.
   const configReads: URLSearchParams[] = [];
   await page.route('**/apps/insignia/v1/config?*', (route) => {
     configReads.push(new URL(route.request().url()).searchParams);
@@ -844,11 +829,9 @@ test('a sold-out Customise in a Market the shop refuses shows the refusal instea
   const sticky = page.locator('sticky-add-to-cart insignia-buyer button[slot="trigger"]');
   assert.equal(await sticky.getAttribute('aria-label'), null, 'The sticky copy drops its Sold out suffix too');
   assert.equal(await trigger.getAttribute('aria-describedby'), null);
-  // One public config read per context answers for every copy: no session, nothing private.
   assert.equal(configReads.length, 1);
   assert.equal(configReads[0]?.get('country'), 'BE');
   assert.equal(configReads[0]?.get('marketId'), '43');
-  // The check is a plain fetch: the buyer API and its schema chunk load only on buyer intent (#653 budget).
   assert.deepEqual(await scriptsLoaded(page, /\/src\/buyer\.ts|\/zod\/|\/packages\/contracts\//), []);
   await trigger.click();
   await page.getByText('Not available for your country or currency.').filter({ visible: true }).first().waitFor();
@@ -885,7 +868,6 @@ const supportedConfig: BuyerConfig = {
   imageUrls: { photo: 'https://preview.example/photo.png' },
 };
 
-/** Script URLs the page has requested that match `pattern`. */
 const scriptsLoaded = (page: Page, pattern: RegExp) =>
   page.evaluate(
     (source) =>
@@ -896,7 +878,6 @@ const scriptsLoaded = (page: Page, pattern: RegExp) =>
     pattern.source,
   );
 
-/** A manual sold-out Customise for one storefront context. */
 const soldOutBuyer = (productId: string, country: string, marketId: string) =>
   `<insignia-buyer id="p${productId}" product-id="${productId}" sold-out="Sold out" proxy-base="/apps/insignia" country="${country}" market-id="${marketId}"><button slot="trigger">Customise</button></insignia-buyer>`;
 
@@ -952,7 +933,6 @@ test('a sold-out Customise follows its current context: a stale refusal never en
     soldOutBuyer('111', 'ES', '8'),
   );
   await page.waitForFunction(() => !document.querySelector('#p111 button[aria-disabled]'));
-  // A new context is Sold out again until its own answer arrives.
   await page.evaluate(() => {
     const buyer = document.getElementById('p111');
     buyer?.setAttribute('country', 'BE');
@@ -960,7 +940,6 @@ test('a sold-out Customise follows its current context: a stale refusal never en
   });
   assert.deepEqual(await disabled(page, '111'), { disabled: 'true', reason: 'Sold out' });
   while (!releaseBelgium) await page.waitForTimeout(10);
-  // The buyer switches to a supported Market while Belgium's refusal is still pending.
   await page.evaluate(() => {
     const buyer = document.getElementById('p111');
     buyer?.setAttribute('country', 'US');
@@ -1014,7 +993,6 @@ for (const changed of ['country', 'market-id'] as const)
     await answered;
     await page.waitForTimeout(100);
     assert.deepEqual(await disabled(page, '111'), { disabled: 'true', reason: 'Sold out' });
-    // The other attribute keeps its supported value, so only this one can trigger the re-check.
     const value = changed === 'country' ? 'BE' : '9';
     await page.evaluate((attribute) => document.getElementById('p111')?.setAttribute(attribute.name, attribute.value), {
       name: changed,
@@ -1046,7 +1024,6 @@ test('a sold-out check asks only a valid app proxy and never follows a redirect'
   ]);
   await page.evaluate(
     (markup) => document.body.insertAdjacentHTML('beforeend', markup),
-    // The buyer API refuses this proxy base, so the click path could never show the explanation either.
     soldOutBuyer('111', 'US', '42').replace('/apps/insignia', '/APPS/insignia') + soldOutBuyer('112', 'US', '42'),
   );
   while (!reads.includes('/apps/insignia/v1/config')) await page.waitForTimeout(10);
@@ -1056,7 +1033,6 @@ test('a sold-out check asks only a valid app proxy and never follows a redirect'
   assert.deepEqual(await disabled(page, '112'), { disabled: 'true', reason: 'Sold out' }, 'a redirect is no answer');
 });
 
-/** Counts integration scans: each one starts by listing the page's forms, and nothing else asks the document that. */
 async function countScans(page: Page) {
   await page.evaluate(() => {
     const counter = { scans: 0 };
@@ -1093,8 +1069,6 @@ test('an animated theme does not rescan the page, and a burst of relevant change
   await trigger.waitFor();
   await nextFrames(page);
 
-  // A carousel moving its track (around the card) every frame and from extra tasks, an announcement bar rotating
-  // classes and a ticker rewriting text: none of it can change placement or the trigger's presentation.
   const settled = await scans();
   const animatedFrames = await page.evaluate(
     () =>
@@ -1124,7 +1098,6 @@ test('an animated theme does not rescan the page, and a burst of relevant change
   assert.equal(animatedFrames, 30);
   assert.equal((await scans()) - settled, 0, 'churn away from product forms and Customise blocks causes no scan');
 
-  // A theme re-showing the native control from 40 separate tasks: hidden again, with at most one scan per frame.
   const beforeBurst = await scans();
   const burstFrames = await page.evaluate(
     () =>
@@ -1160,8 +1133,8 @@ test('an animated theme does not rescan the page, and a burst of relevant change
   assert.equal(await page.locator('#native').isVisible(), false, 'the re-shown purchase control is hidden again');
   assert.equal(await trigger.isVisible(), true);
 
-  // A theme re-rendering inside its own animation frame callback (after a quiet frame): the control is hidden again
-  // before that callback's microtasks finish, so before the frame paints.
+  // A theme re-rendering in its own animation frame callback: the control is hidden again before
+  // the frame paints.
   await nextFrames(page);
   assert.equal(
     await page.evaluate(
@@ -1177,7 +1150,6 @@ test('an animated theme does not rescan the page, and a burst of relevant change
     'none',
   );
 
-  // Pointer presses restyle only the trigger, once per frame: no page scan.
   const beforePresses = await scans();
   await page.evaluate(async () => {
     const button = document.querySelector('quick-add-component insignia-buyer button');
@@ -1190,8 +1162,7 @@ test('an animated theme does not rescan the page, and a burst of relevant change
   await nextFrames(page);
   assert.equal((await scans()) - beforePresses, 0);
 
-  // Resizing (here 30 resize events, 10 ms apart) re-scans at most every 100 ms and once after the last one.
-  // The bound follows the measured time, so a busy machine that stretches the events stretches it too.
+  // The bound follows the measured time, so a busy machine stretches it too.
   const beforeResize = await scans();
   const resizing = await page.evaluate(async () => {
     const started = performance.now();
@@ -1239,7 +1210,6 @@ test('a theme colour-scheme class around a form and an inline style hiding a man
       'rgb(4, 5, 6)',
   );
 
-  // The visible manual block wins; once the theme hides its wrapper with an inline style, automatic placement returns.
   await page.waitForFunction(() => !document.querySelector('#manual-form insignia-buyer'));
   assert.equal(await page.locator('#manual-form button[name=add]').isVisible(), false);
   await page.evaluate(() =>

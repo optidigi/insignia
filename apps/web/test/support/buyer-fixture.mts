@@ -17,7 +17,6 @@ import { createQuoteAuthorityPorts } from '../../src/server/quote-composition.ts
 import { isolatedDatabase } from './isolated-database.mts';
 
 const connectionString = process.env.DATABASE_URL;
-/** What Shopify answers other countries for the EUR 20.00 garment, at rates a live EUR store recorded. */
 const FOREIGN: Record<string, { amount: string; currencyCode: string; minor: string; conversion: CurrencyConversion }> =
   {
     GB: {
@@ -42,23 +41,20 @@ export async function fixture(
       context?: { country: string },
     ) => Promise<{ variants: { id: string; available: boolean }[] }>;
     diagnostic?: (value: BuyerFailureDiagnostic) => void;
-    isolated?: boolean; // Required when a case exercises database-wide cleanup.
+    isolated?: boolean;
     representativePricing?: boolean;
     demo91?: boolean;
     selectedBrowser?: boolean;
     clock?: () => Date;
     readiness?: QuoteAuthorityPorts['readiness'];
     artworkRetentionDays?: number;
-    /** The shop's IANA time zone as the provider reports it; UTC by default. */
     timezone?: string;
-    /** What the active Functions read; 0 by default. */
     maxLineFlags?: 1 | 3;
   } = {},
 ) {
   const isolated = options.isolated ? await isolatedDatabase('buyer_cleanup') : undefined;
   const target = isolated?.connectionString ?? connectionString;
   const pool = new Pool({ connectionString: target, max: 4 });
-  // `let`: restart() replaces the core, Artwork authority and services as a new web process would.
   let core = createDurableCore(new Pool({ connectionString: target, max: 8 }));
   const db = createDatabase(new Pool({ connectionString: target, max: 4 }));
   t.after(async () => {
@@ -80,7 +76,6 @@ export async function fixture(
     .transaction()
     .execute((tx) => createTenantRepository(tx).createShop(tx, { shopId, shopDomain, shopifyShopId }));
   const repo = createConfigRepositoryInternal(db);
-  /** Publishes the synthetic product under this number; the first one is every test's. */
   const publishProduct = async (productId: string, configId: string, revisionId: string, operationId: string) => {
     await repo.createConfig({
       shopId,
@@ -169,7 +164,6 @@ export async function fixture(
     return revision;
   };
   const revision = await publishProduct(productId, configId, revisionId, operationId);
-  /** Every product has one variant: `222`, and `333` of the one `secondProduct` publishes. */
   const variantOf = (product: string) => (product === productId ? '222' : '333');
   const identity = await core.tenants.getActiveAuthorizationScope({ shopId, installationGeneration: '1' });
   assert.ok(identity);
@@ -188,9 +182,7 @@ export async function fixture(
     catalogUnavailable = false,
     available: boolean | (() => boolean | Promise<boolean>) = true;
   type CatalogAnswer = Awaited<ReturnType<QuoteAuthorityPorts['catalog']['resolveVariantContext']>>[number];
-  /** Shopify's price in a country, or at a company location, that differs from `amount` in euros. */
   const abroad = new Map<string, Partial<CatalogAnswer>>();
-  /** The catalog answers for the country and Market it was asked about. */
   const answerIn = (context: CatalogAnswer['context']): Partial<CatalogAnswer> => ({
     context,
     ...abroad.get(context.companyLocationId ?? context.country),
@@ -450,7 +442,6 @@ export async function fixture(
     shopId,
     productId,
     shopDomain,
-    /** Publishes another product and returns its design, for a cart with both. */
     secondProduct: async () => {
       const second = { productId: String(BigInt(productId) + 1n), configId: randomUUID(), revisionId: randomUUID() };
       const { contentHash } = await publishProduct(second.productId, second.configId, second.revisionId, randomUUID());
@@ -482,13 +473,10 @@ export async function fixture(
       now = new Date(+now + ms);
     },
     signings: () => signings,
-    /** Signer calls, including refused ones; `signings` counts only signatures issued. */
     signAttempts: () => signAttempts,
-    /** While set, the signer refuses every request with this error (unavailable, timed out). */
     signerFault: (error: Error | null) => {
       signerFault = error;
     },
-    /** A new web process: fresh core, pool and in-memory caches over the same database. */
     restart: async () => {
       const previous = core;
       core = createDurableCore(new Pool({ connectionString: target, max: 8 }));

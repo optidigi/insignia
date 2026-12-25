@@ -30,8 +30,7 @@ describe('M5-025 cryptographic authority characterization, not a security PASS',
   });
 
   test('identical Shop bytes on a hypothetical legitimate later uninstall have the same HMAC', () => {
-    // This is an indistinguishability control, not a claim that Shopify emitted
-    // two observed native events. There is no nonce/generation in these bytes.
+    // An indistinguishability control: these bytes carry no nonce or generation.
     const later = Buffer.from(body);
     const laterSignature = createHmac('sha256', secret).update(later).digest('base64');
     expect(laterSignature).toBe(hmac);

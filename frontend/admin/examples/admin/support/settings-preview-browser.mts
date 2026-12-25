@@ -5,7 +5,7 @@ const exampleParameter = area === 'translations' ? '__translations_example' : '_
 const example =
   new URLSearchParams(location.search).get(exampleParameter) ?? (area ? settingsExamples[area][0][0] : 'initial');
 const checkoutScopes = ['read_cart_transforms', 'read_validations'];
-const productScopes = ['write_products', 'read_publications'];
+const productScopes = ['write_products'];
 const allScopes = [
   ...productScopes,
   ...checkoutScopes,

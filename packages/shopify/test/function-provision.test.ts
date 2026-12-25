@@ -62,7 +62,6 @@ test.each(['transform', 'validation'] as const)(
     });
     expect(outbound).toHaveBeenCalledTimes(1);
     const body = graphqlRequest(String(outbound.mock.calls[0]?.[1]?.body));
-    // A new store's deployments fail open until Shopify runs them (spec §6.2).
     expect(body.query).toContain('blockOnFailure: false');
     expect(body.query).not.toContain('blockOnFailure: true');
     expect(body.query).toContain('functionHandle: "insignia-experimental-v2-');

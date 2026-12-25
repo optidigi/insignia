@@ -12,7 +12,6 @@ const languages = {
   it: 'Esaurito',
 };
 const [row] = designerProduct.colors;
-/** One option with a choice that is sold out and one that can't be bought for another reason. */
 const product = (choices: string[]) => ({
   ...designerProduct,
   sizes: choices.map((label, at) => ({ id: `c${at}`, label })),
@@ -77,7 +76,6 @@ test('a sold-out choice says so once, in its box, on the smallest phone and a wi
         assert.equal(await words.count(), 1, `${label}: only the choice without stock`);
         assert.equal((await entry.ariaSnapshot()).split(soldOut).length, 2, `${label}: heard once`);
         assert.equal(await entry.locator('input:enabled').count(), choices.length - 2, label);
-        // As it is, with text twice as large, and beside the picture.
         for (const [size, width] of [
           ['', 320],
           ['26px', 320],
@@ -86,7 +84,6 @@ test('a sold-out choice says so once, in its box, on the smallest phone and a wi
           await page.setViewportSize({ width, height: 640 });
           const fit = await words.evaluate(async (element: HTMLElement, size) => {
             element.style.fontSize = size;
-            // The new size of the text and of the window are there a few frames later.
             await new Promise((done) => setTimeout(done, 300));
             await new Promise(requestAnimationFrame);
             const range = document.createRange();

@@ -2263,7 +2263,7 @@ export interface AdminMessageTable {
   'settings:readinessPermissions.orderNeeded': object;
   'settings:readinessPermissions.ordersAndArtwork': object;
   'settings:readinessPermissions.permissionNeeded': object;
-  'settings:readinessPermissions.productPermissionSummary': { productEditing: string; publicationSettings: string };
+  'settings:readinessPermissions.productPermissionSummary': { productEditing: string };
   'settings:readinessPermissions.readAccessToCartTransformsAndCheckoutValidationsTheseChecksDoNotChangeYourStore': object;
   'settings:readinessPermissions.requiresShopifyOrderAccess': object;
   'settings:readinessPermissions.staffWrite': object;

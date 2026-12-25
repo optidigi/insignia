@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { required } from './support/fixtures.mts';
 import { catalog, fixture } from './support/selected-browser.mts';
 
-// Production observation (17 Nov 2026): the first click on a Method row was lost when the catalogue
-// arrived during the click, because the late "Add method" row moved the row under the pointer.
+// Observed on production: the first click on a Method row was lost when the late "Add method" row
+// moved it under the pointer.
 test('a Method row is not offered until the catalogue loads, so a click cannot land on a row that then moves', {
   timeout: 30000,
 }, async (t) => {
@@ -28,7 +28,6 @@ test('a Method row is not offered until the catalogue loads, so a click cannot l
   assert.equal(await dialog.locator('.pm-manager__results s-spinner').count(), 1);
   assert.notEqual(await done.getAttribute('disabled'), null, 'Done waits for the catalogue');
 
-  // A real press that spans the catalogue arrival must not change the selection.
   const busy = required(await dialog.locator('.pm-manager__results').boundingBox());
   await f.page.mouse.move(busy.x + 24, busy.y + busy.height / 2);
   await f.page.mouse.down();
@@ -38,7 +37,6 @@ test('a Method row is not offered until the catalogue loads, so a click cannot l
   await printing.waitFor();
   assert.equal(await printing.isChecked(), true);
 
-  // The row is shown at its final position; the first real click on it applies.
   const first = required(await printing.boundingBox());
   await f.page.evaluate(
     () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),

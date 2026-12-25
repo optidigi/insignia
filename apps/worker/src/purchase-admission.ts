@@ -7,21 +7,19 @@ import {
   type RuntimeReleaseProfile,
 } from '@insignia/shopify';
 
-/** Server composition after representative native qualification; never browser/env JSON. */
+/** Never browser or env JSON. */
 export type NativePurchaseQualification = Readonly<{
   origin: QualifiedCheckoutOrigin;
   appId: string;
   appClientId: string;
 }>;
 
-/** No unscoped default; the production entrypoint supplies the observed origin explicitly. */
 export const nativePurchaseQualification: NativePurchaseQualification | null = null;
 
-/** Native qualification from the independently read rewrite-dev test order and altered-member
- * checkout rejection: the Online Store checkout channel and the first supported order time. It
- * applies to every store; each order still needs that store's active installation, scopes
- * and Functions as the running release expects them. It asserts no historical localization or
- * Function execution. */
+/**
+ * The values were observed on a rewrite-dev test order. It asserts no historical localization or
+ * Function execution.
+ */
 export function resolveNativePurchaseQualification(input: {
   appId: string;
   appClientId: string;

@@ -78,13 +78,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable missing-webhook disco
     expect(await purchases.firstOrderReadPending(scope)).toBe(true);
     await cursors.completePurchaseDiscovery({ ...claim, nextCursor: null });
     expect(await purchases.firstOrderReadPending(scope)).toBe(false);
-    // A later read that is due is not the first one.
     await activated('6 minutes');
     await sql`UPDATE purchase_reconciliation_cursors SET next_attempt_at=clock_timestamp() WHERE shop_id=${shopId}`.execute(
       db,
     );
     expect(await purchases.firstOrderReadPending(scope)).toBe(false);
-    // A failed read ends the wait too, without a new watermark.
     const read = async () =>
       (
         await sql<{
@@ -96,7 +94,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable missing-webhook disco
     const failing = (await cursors.claimPurchaseDiscovery(20)).find((x) => x.shopId === shopId)!;
     await cursors.failPurchaseDiscovery(failing);
     expect(await read()).toEqual({ watermark, last_error_class: 'PURCHASE_DISCOVERY_UNAVAILABLE' });
-    // A shop whose orders are never read does not say for ever that they are still looked for.
     await sql`DELETE FROM purchase_reconciliation_cursors WHERE shop_id=${shopId}`.execute(db);
     expect(await purchases.firstOrderReadPending(scope)).toBe(true);
     await activated('11 minutes');
@@ -133,7 +130,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable missing-webhook disco
         skipped: [{ ...skip, orderId: 'gid://shopify/Order/0' }],
       }),
     ).rejects.toThrow('INVALID_DISCOVERY_SKIP');
-    // A stale claim neither advances the window nor records its skips.
     await expect(
       repository.completePurchaseDiscovery({ ...claim, claimToken: randomUUID(), nextCursor: null, skipped: [skip] }),
     ).rejects.toThrow('STALE_DISCOVERY_CLAIM');
@@ -147,7 +143,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable missing-webhook disco
         resolved: false,
       },
     ]);
-    // Not due until an hour after the skip.
     expect((await repository.claimPurchaseDiscoverySkips(20)).filter((x) => x.shopId === shopId)).toEqual([]);
     await sql`UPDATE purchase_discovery_skips SET skipped_at=skipped_at-interval '2 hours',last_attempt_at=last_attempt_at-interval '2 hours' WHERE shop_id=${shopId}`.execute(
       db,
@@ -156,9 +151,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable missing-webhook disco
     expect(due).toEqual([
       { shopId, installationGeneration: generation, orderId: skip.orderId, updatedAt: skip.updatedAt },
     ]);
-    // A claimed retry is not handed out again within the hour.
     expect((await repository.claimPurchaseDiscoverySkips(20)).filter((x) => x.shopId === shopId)).toEqual([]);
-    // Retries stop a week after the skip; the row stays unresolved for review.
     await sql`UPDATE purchase_discovery_skips SET skipped_at=skipped_at-interval '8 days',last_attempt_at=last_attempt_at-interval '8 days' WHERE shop_id=${shopId}`.execute(
       db,
     );
@@ -166,7 +159,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable missing-webhook disco
     expect((await rows()).map((x) => x.resolved)).toEqual([false]);
     await repository.resolvePurchaseDiscoverySkip(due[0]!);
     expect((await rows()).map((x) => x.resolved)).toEqual([true]);
-    // Shop erasure deletes the discovery cursor; its skipped order references go with it.
     await sql`DELETE FROM purchase_reconciliation_cursors WHERE shop_id=${shopId}`.execute(db);
     expect(await rows()).toEqual([]);
     // Leave no claimable shop behind for the shared database's later discovery tests.

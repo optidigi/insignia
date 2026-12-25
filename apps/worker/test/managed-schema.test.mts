@@ -48,7 +48,6 @@ test('older and newer schema markers are refused and preserve an existing queued
     await producer.stop();
     const before = (await pool.query(`select id,state,data from ${schema}.job where id=$1`, [id])).rows;
     assert.equal(before.length, 1);
-    // Change only the version marker on the schema-49 fixture to isolate the version check.
     for (const version of [42, 48, 50]) {
       await pool.query(`update ${schema}.version set version=$1`, [version]);
       const denied = createPgBossRuntime({
@@ -91,8 +90,6 @@ test('the owner upgrade refuses another owner and any queue set but the two unpa
   const upgrade = () => installQueue(url, schema, 'upgrade-from-48');
   try {
     await installQueue(url, schema);
-    // A schema 48 queue as the upgrade expects it (a fresh install is 49, with the index); each case below
-    // breaks one precondition, then restores it.
     await pool.query(`update ${schema}.version set version=48`);
     await pool.query(`drop index ${schema}.job_common_i18`);
     const state = async () =>
@@ -124,7 +121,6 @@ test('the owner upgrade refuses another owner and any queue set but the two unpa
     await pool.query(`update ${schema}.queue set partition=false`);
     assert.deepEqual(await state(), unchanged);
 
-    // With every precondition back, the same schema upgrades.
     assert.equal((await upgrade()).version, 49);
   } finally {
     await pool.query(`drop schema if exists ${schema} cascade`);

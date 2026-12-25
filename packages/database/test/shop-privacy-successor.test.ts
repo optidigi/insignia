@@ -10,8 +10,8 @@ import { createTenantRepository } from '../src/repositories/tenant.js';
 import { createUninstallPrivacyRepository } from '../src/repositories/uninstall-privacy.js';
 import { openTestDatabase } from './support/postgres.js';
 
-// Successor installations (generation >= 2) qualify for shop erasure only by
-// an exact uninstall proof collected no later than the generationless request.
+// A successor installation (generation >= 2) qualifies for shop erasure only by an exact uninstall proof
+// collected no later than the generationless request.
 describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled shops', { timeout: 60_000 }, () => {
   let db: Awaited<ReturnType<typeof openTestDatabase>>;
   beforeAll(async () => {
@@ -69,7 +69,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
       ),
     });
 
-  /** A generation-private callback: the exact destination proves which install ended. */
   async function privateUninstall(shop: Shop, generation: number) {
     const inbox = await receive(shop, 'app/uninstalled');
     const digest = randomBytes(32).toString('hex');
@@ -81,7 +80,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
       VALUES(${inbox.id}::uuid,${digest})`.execute(db);
     return inbox.id;
   }
-  /** The app-wide callback names a shop only; production keeps one pending with live routing. */
   async function genericUninstall(shop: Shop) {
     const inbox = await receive(shop, 'app/uninstalled');
     await sql`SELECT public.snapshot_generic_uninstall_scope(${inbox.id}::uuid)`.execute(db);
@@ -96,7 +94,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
     db.transaction().execute((tx) => tenant().deactivateCurrent(tx, shop.shopId, String(generation)));
   const reinstall = (shop: Shop, generation: number) =>
     db.transaction().execute((tx) => tenant().startInstallation(tx, shop.shopId, installation(generation)));
-  /** Move an inactive generation's window back so the 48-hour grace has elapsed. */
   const age = (shop: Shop, generation: number, hours = 72) =>
     sql`UPDATE installation_generations SET activated_at=activated_at-make_interval(hours=>${hours}),
       deactivated_at=deactivated_at-make_interval(hours=>${hours})
@@ -151,12 +148,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
       }>`SELECT public.finalize_shop_privacy_generation(${shopId},${generation}::bigint,20) AS result`.execute(db)
     ).rows[0]?.result;
   }
-  /** The worker confirms queue removal before compaction; this fixture stands in for it. */
   const confirmQueueCleanup = (shopId: string) =>
     sql`UPDATE shopify_webhook_deliveries d SET queue_cleanup_pending=false
       FROM shop_privacy_transport_scope t JOIN inbox_messages i ON i.id=t.inbox_id
       WHERE d.inbox_id=t.inbox_id AND t.shop_id=${shopId} AND i.erasure_state='erased'`.execute(db);
-  /** Round-robin like finalize_pending_shop_privacy, restricted to one shop. */
   async function drain(shopId: string, generations: number[]) {
     let results: string[] = [];
     for (let round = 0; round < 200; round++) {
@@ -184,11 +179,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
     ).rows[0];
   const unrecovered = async () => (await repo().status()).unrecoveredBlockedReceiptCount;
 
-  /**
-   * Production shape of the six stuck review shops: generation 1 uninstalled and
-   * recovered; generation 2's private callback collected, then the request a moment
-   * later while generation 2 was still marked active; generic callbacks for both.
-   */
+  /** Generation 1 uninstalled and recovered; generation 2's private callback, then the request while it was still
+   * marked active; generic callbacks for both. */
   async function stuckReviewShop() {
     const shop = await createShop();
     await seedShopWide(shop);
@@ -213,7 +205,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
     const baseline = await unrecovered();
     const { shop, uninstall, privacy, genericPending } = await stuckReviewShop();
     if (existingFence) {
-      // Schema 72 wrote a generation-2 decision and fence before #611 narrowed recovery.
+      // Schema 72 wrote a generation-2 decision and fence before recovery was narrowed.
       await sql`INSERT INTO uninstall_privacy_recoveries(privacy_inbox_id,shop_id,installation_generation,uninstall_inbox_id,capability_digest,external_installation_id)
         SELECT ${privacy}::uuid,d.shop_id,d.installation_generation,${uninstall}::uuid,d.capability_digest,d.external_installation_id
         FROM uninstall_delivery_authority a JOIN uninstall_destinations d USING(capability_digest) WHERE a.inbox_id=${uninstall}::uuid`.execute(
@@ -224,7 +216,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
       expect((await shopWide(shop.shopId)).method_catalog).toBe(0);
       expect(await targets(shop.shopId)).toEqual(['1']);
     } else expect((await shopWide(shop.shopId)).method_catalog).toBe(1);
-    // A non-qualifying successor is visible to the hourly authority alert either way.
     expect(await unrecovered()).toBe(baseline + 1);
     expect(await drain(shop.shopId, [1])).toEqual(['dependency_pending']);
 
@@ -279,13 +270,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
     ).toEqual([]);
     expect(await unrecovered()).toBe(baseline);
 
-    // Idempotent: nothing new to decide, and finalization stays drained.
     expect(await repo().recoverPending(1000)).toBe(0);
     expect(await decisions(shop.shopId)).toEqual(['2']);
     expect(await drain(shop.shopId, [2, 1])).toEqual(['drained', 'drained']);
   });
 
-  /** Hourly retention alert counts per category (counts are complete; samples are bounded). */
   async function obligationCounts() {
     const rows = (
       await sql<{
@@ -305,8 +294,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
 
   it('keeps a compacted receipt with retained obligation facts in its own alert category', async () => {
     const { shop, genericPending } = await stuckReviewShop();
-    // Production shape: the pending generic callback outlived its byte deadline,
-    // so expiration kept its minimal obligation facts before erasure began.
     await sql`UPDATE inbox_messages SET purge_after=clock_timestamp()+interval '20 milliseconds'
       WHERE id=${genericPending}::uuid`.execute(db);
     await new Promise((resolve) => setTimeout(resolve, 40));
@@ -329,12 +316,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
       ).rows,
     ).toEqual([{ captured_fields: {}, erased: true }]);
 
-    // Compaction removes routing, not the receipt's known topic: no new unknown alert.
     const after = await obligationCounts();
     expect(after.unknown).toBe(before.unknown);
     expect(after.uninstall).toBe(before.uninstall);
     expect(after.rows.find((row) => row.id === genericPending)).toMatchObject({ topic: 'app/uninstalled' });
-    // No shop correlation is kept for a processed receipt.
     expect(
       (
         await sql`SELECT topic,domain_digest FROM shopify_expired_transport WHERE inbox_id=${genericPending}::uuid`.execute(
@@ -368,7 +353,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
     await deactivate(shop, 1);
     await reinstall(shop, 2);
     expect((await request(shop)).result).toMatchObject({ kind: 'SHOP_ERASURE_BLOCKED' });
-    // Reversed delivery order: the exact callback arrives after the request.
     await privateUninstall(shop, 2);
     await deactivate(shop, 2);
     await age(shop, 2);
@@ -377,7 +361,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
     expect(await targets(shop.shopId)).toEqual(['1']);
     expect(await finalize(shop.shopId, 2)).toBe('no_authority');
     expect((await shopWide(shop.shopId)).product_configs).toBe(1);
-    // The hold remains visible to the hourly alert.
     expect(await unrecovered()).toBe(baseline + 1);
   });
 
@@ -421,7 +404,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
     const uninstall = await privateUninstall(shop, 2);
     await deactivate(shop, 2);
     await age(shop, 2);
-    // Legacy staging stores a receipt without a scope; a successor never snapshots one.
     const inbox = await receive(shop, 'shop/redact');
     await sql`SELECT public.stage_shop_privacy_inbox(${inbox.id}::uuid)`.execute(db);
     await sql`UPDATE inbox_messages SET payload=''::bytea,erasure_state='erased',state='processed'
@@ -516,7 +498,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
     await reinstall(shop, 2);
     await storeOrder(shop, 2, 8);
 
-    // Installed again: the earlier installation's order goes, the fence of the live shop stays.
     expect(await drain(shop.shopId, [1])).toEqual(['dependency_pending']);
     expect(await count('purchase_orders', shop.shopId)).toBe(1);
     expect(await requestLinks(redact)).toBe(1);
@@ -538,7 +519,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
 
   it('keeps the order fence while an earlier installation has no erasure authority', async () => {
     const shop = await createShop();
-    // Only the generic callback: nothing proves the end of generation 1, so its orders are not fenced.
     await genericUninstall(shop);
     await deactivate(shop, 1);
     await reinstall(shop, 2);
@@ -560,7 +540,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
     await privateUninstall(shop, 1);
     await deactivate(shop, 1);
     await reinstall(shop, 2);
-    // Generation 2 publishes a configuration and takes an order.
     const configId = randomUUID();
     const revisionId = randomUUID();
     const operationId = randomUUID();
@@ -620,7 +599,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
     await deactivate(shop, 2);
     await age(shop, 2);
     await request(shop);
-    // The merchant reinstalls before the request is recovered.
     await reinstall(shop, 3);
     const live =
       await sql`SELECT config_id,effective_operation_id FROM product_configs WHERE shop_id=${shop.shopId}`.execute(db);
@@ -628,7 +606,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
     expect(await decisions(shop.shopId)).toEqual(['2']);
     expect(await finalize(shop.shopId, 3)).toBe('no_authority');
     expect(await drain(shop.shopId, [2])).toEqual(['dependency_pending']);
-    // Generation 2's own rows are erased; shop-wide rows of the live install stay.
     expect((await sql`SELECT 1 FROM purchase_orders WHERE purchase_id=${purchase}::uuid`.execute(db)).rows).toEqual([]);
     expect(
       (
@@ -667,8 +644,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
     const before = await shopWide(shop.shopId);
     expect(await drain(shop.shopId, [2, 1])).toEqual(['dependency_pending', 'dependency_pending']);
     expect(await finalize(shop.shopId, 3)).toBe('no_authority');
-    // Consistent: no shop-wide row was removed after the reinstall, and the new
-    // install keeps its identity, credentials row and preferences.
     expect(await shopWide(shop.shopId)).toEqual(before);
     expect(await identity(shop.shopId)).toEqual({ shop_domain: shop.shopDomain, shopify_shop_id: shop.shopifyShopId });
     expect(
@@ -690,7 +665,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
       await privateUninstall(shop, 2);
       await deactivate(shop, 2);
       await request(shop);
-      // Generation 1 recovers now; generation 2 waits for its grace period.
       await repo().recoverPending(1000);
       return shop;
     }

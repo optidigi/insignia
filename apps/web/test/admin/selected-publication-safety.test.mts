@@ -341,7 +341,6 @@ test('a setup whose uploaded photo is gone is refused by name before any effect,
       ['upload-unavailable'],
     );
     assert.deepEqual(f.stats(), { captureCalls: 0, providerCalls: 0, preparationCalls: 0 });
-    // While it is still there, the same setup goes on to the capture.
     const kept = fixture({ setup: value, uploads: [assetId], returned: [] });
     await assert.rejects(kept.service.publish(actor, productId, kept.request), /customer previews/);
     assert.equal(kept.stats().captureCalls, 1);
@@ -402,8 +401,6 @@ test('completed publication replay ignores a newer editable Method review and pr
   };
   f.row.draftValue = newer;
   f.row.draftVersion = '3';
-  // The fixture intentionally has no mutable Method-catalogue port. Consulting
-  // the new editable review rather than the original receipt fails this replay.
   await assert.rejects(f.service.publish(actor, productId, f.request), /Provider boundary/);
   assert.deepEqual(f.revisions, frozen);
   assert.equal(f.row.draftVersion, '3');

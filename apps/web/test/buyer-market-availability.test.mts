@@ -183,7 +183,6 @@ test('creates and stores a token on first need under the creation lease, then re
   assert.deepEqual(h.claims, [null]);
   assert.deepEqual(h.writes, ['first-token']);
   assert.deepEqual(h.reads, ['first-token']);
-  // One visibility probe for the new token, recorded without shop data; a stored token is not probed again.
   assert.deepEqual(h.probes, ['first-token']);
   assert.deepEqual(h.notes, [{ market: 'answered', token: 'created', seesProducts: true }]);
   assert.deepEqual(await h.observe(), snapshot);
@@ -192,7 +191,6 @@ test('creates and stores a token on first need under the creation lease, then re
 });
 
 test("reuses the newest of the app's listed tokens and deletes the others instead of creating one", async () => {
-  // Also the key rotation case: the stored envelope cannot be opened, so its token is listed and stored again.
   const h = harness({ granted: true, token: null, expected: 'sealed-under-retired-key' });
   h.setListed([listed(1, 'older'), listed(3, 'newest'), listed(2, 'no-scope', false)]);
   h.setNext('never');
@@ -225,7 +223,6 @@ test('without the lease (another process holds it, or the daily cap is reached) 
 });
 
 test("uses another process's token when it stored one first", async () => {
-  // Stored before this process took the lease.
   const before = harness({ granted: true, token: null, expected: null });
   before.setClaim('changed');
   before.setStored({ granted: true, token: null, expected: null });
@@ -235,7 +232,6 @@ test("uses another process's token when it stored one first", async () => {
   assert.deepEqual(before.reads, ['theirs']);
   assert.deepEqual(before.notes, [{ market: 'answered', token: 'lost_race' }]);
 
-  // Stored while this process created its own: that one is deleted.
   const during = harness({ granted: true, token: null, expected: null });
   during.setNext('mine');
   const open = during.gateCreation();
@@ -248,8 +244,6 @@ test("uses another process's token when it stored one first", async () => {
   assert.deepEqual(during.reads, ['theirs']);
   assert.deepEqual(during.removed, ['gid://shopify/StorefrontAccessToken/101']);
 
-  // Lost the save but no token is stored now (cleared meanwhile): delete nothing, since a token another
-  // process stores next may be one of the listed ones.
   const cleared = harness({ granted: true, token: null, expected: null });
   cleared.setListed([listed(1, 'scope-less', false)]);
   cleared.setNext('mine');

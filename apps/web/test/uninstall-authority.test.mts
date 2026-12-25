@@ -9,7 +9,6 @@ import { record, required, text } from './http-fixtures.mts';
 import { type BuiltProcess, startBuilt } from './support/built-process.mts';
 import { isolatedDatabase } from './support/isolated-database.mts';
 
-// Source-only quarantine. A genuine identical-body uninstall remains unresolved.
 test('M5-025 generic replay and identical later uninstall remain pending without deactivation', {
   skip: !process.env.DATABASE_URL && process.env.INSIGNIA_REQUIRE_POSTGRES_TEST !== '1',
   timeout: 40_000,
@@ -72,7 +71,6 @@ test('M5-025 generic replay and identical later uninstall remain pending without
     const updateId = text(record(await update.json()).inboxId);
     await assert.rejects(core.webhooks.processUninstall(updateId), /not an uninstall/);
     assert.equal(required(await core.tenants.getCurrentAdminInstallation(shopId)).active, true);
-    // The same authenticated Shop bytes relabelled app/uninstalled are accepted.
     const original = await post();
     assert.equal(original.status, 200);
     const first = await original.json();
@@ -153,8 +151,6 @@ test('M5-025 generic replay and identical later uninstall remain pending without
       true,
       'SECURITY_INVARIANT_FAILED: old authenticated body and changed unsigned metadata deactivated generation2',
     );
-    // There is no new signed field by which a hypothetical genuine identical-body
-    // uninstall can differ. A byte tombstone would reject that event as well.
     const genuine = await core.transactions.run((tx) => core.tenants.startInstallation(tx, shopId));
     assert.equal(genuine, '3');
     const later = await post({
@@ -180,7 +176,6 @@ test('M5-025 generic replay and identical later uninstall remain pending without
     ).rows[0];
     assert.equal(retention.interval.days, 7);
     assert.equal(retention.erasure_state, 'retained');
-    // Privacy admission is preserved but the M3 handler does not claim erasure.
     const privacyBody = Buffer.from(JSON.stringify({ shop_id: Number(providerId), shop_domain: domain }));
     const privacy = await post(
       {

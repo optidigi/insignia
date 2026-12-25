@@ -31,7 +31,7 @@ test('merchant billing shows current monthly and annual terms, links Shopify man
     pendingChange: false,
     newActionsAllowed: true,
     standardPrice: { amount: '49.99', currency: 'USD', intervalDays: 30 },
-    recurringPrice: { amount: '0.0', currency: 'USD', billingPeriod: 'EVERY_30_DAYS' }, // Shopify's development terms value
+    recurringPrice: { amount: '0.0', currency: 'USD', billingPeriod: 'EVERY_30_DAYS' },
     developmentTerms: true,
     managementUrl: 'https://admin.shopify.com/store/example/charges/insignia-staging-2/pricing_plans',
   };
@@ -94,7 +94,6 @@ test('merchant billing shows current monthly and annual terms, links Shopify man
   response = 'current';
   await page.getByRole('button', { name: 'Try again', exact: true }).click();
   await page.getByText('Development test terms', { exact: true }).waitFor();
-  // A zero price reads as Free, without a period (T1-3).
   await page
     .locator('.billing-amount')
     .filter({ hasText: /^Free$/ })
@@ -159,7 +158,7 @@ test('merchant billing shows current monthly and annual terms, links Shopify man
   view.recurringPrice = null;
   view.developmentTerms = false;
   view.newActionsAllowed = false;
-  await page.reload(); // Explicit fresh observation; the selected successful view has no refresh action.
+  await page.reload();
   await page.getByText('No active subscription', { exact: true }).waitFor();
   assert.equal(await page.getByText('Trial active', { exact: true }).count(), 0);
   assert.equal(await page.getByText('Development test terms', { exact: true }).count(), 0);
@@ -209,7 +208,6 @@ test('a scheduled cancellation is the one billing status, never shown as an unqu
   assert.equal((await notice.innerText()).trim(), 'This subscription won’t renew. It stays active until Dec 31, 2026.');
   assert.equal(await page.getByText('Subscription active', { exact: true }).count(), 0);
   assert.equal(await page.getByText('Cancellation scheduled', { exact: true }).count(), 0);
-  // Free has no billing period, though Shopify reports a cycle for it. A paid plan shows its own.
   const period = page.getByText('Current billing period', { exact: true });
   assert.equal(await period.count(), 0);
   assert.equal(await page.locator('s-text[data-date-time]').count(), 0);
@@ -218,18 +216,15 @@ test('a scheduled cancellation is the one billing status, never shown as an unqu
   await period.waitFor();
   view.plan = { name: 'Insignia Free', monthlyAmount: '0.00' };
 
-  // A cancelled trial ends with the trial.
   Object.assign(view, { status: 'trial', trialEndsAt: '2026-12-14T00:00:00.000Z', currentCycle: null });
   await page.reload();
   await badge.filter({ hasText: 'Active until Dec 14, 2026' }).waitFor();
-  // The day is the store's own: at that moment it is still 13 December in New York.
   view.timeZone = 'America/New_York';
   await page.reload();
   await badge.filter({ hasText: 'Active until Dec 13, 2026' }).waitFor();
   delete view.timeZone;
   assert.equal(await page.getByText('Trial active', { exact: true }).count(), 0);
 
-  // Without a known end date the status stays truthful and the general explanation remains.
   Object.assign(view, { status: 'active', trialEndsAt: null, currentCycle: null });
   await page.reload();
   await badge.filter({ hasText: 'Cancellation scheduled' }).waitFor();
@@ -237,7 +232,6 @@ test('a scheduled cancellation is the one billing status, never shown as an unqu
     .filter({ hasText: 'Current access lasts until Shopify’s current trial or billing period ends.' })
     .waitFor();
 
-  // Without a scheduled cancellation the subscription reads as active and no notice is shown.
   Object.assign(view, {
     scheduledCancellation: false,
     currentCycle: { startTime: '2026-12-01T00:00:00Z', endTime: '2026-12-31T00:00:00Z' },
@@ -247,14 +241,12 @@ test('a scheduled cancellation is the one billing status, never shown as an unqu
   assert.equal(await badge.getAttribute('tone'), 'success');
   assert.equal(await notice.count(), 0);
 
-  // An active but unrecognised plan is unverified: Shopify's cancellation flag does not add an access-end claim.
   Object.assign(view, { status: 'unavailable', scheduledCancellation: true, currentCycle: null, plan: undefined });
   await page.reload();
   await badge.filter({ hasText: 'Not verified' }).waitFor();
   assert.equal(await notice.count(), 0);
   assert.equal(await page.getByText('Current access lasts until', { exact: false }).count(), 0);
 
-  // With a pending plan change the end date stays neutral: the merchant may be switching, not leaving.
   Object.assign(view, {
     status: 'active',
     plan: { name: 'Insignia Free', monthlyAmount: '0.00' },

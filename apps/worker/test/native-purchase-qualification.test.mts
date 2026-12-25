@@ -26,7 +26,6 @@ const untouched = new Proxy(
 test('observed native origin needs a release that admits purchases and a valid server identity', () => {
   const qualified = resolve();
   assert(qualified);
-  // The checkout channel and first supported order time; no store is pinned.
   assert.deepEqual(qualified.origin, {
     creatorAppId: 'gid://shopify/App/580111',
     supportedFrom: '2026-10-14T20:03:04Z',
@@ -35,7 +34,6 @@ test('observed native origin needs a release that admits purchases and a valid s
   assert.equal(qualified.appClientId, 'synthetic-client');
   assert.ok(Object.isFrozen(qualified));
   assert.ok(Object.isFrozen(qualified.origin));
-  // A release that does not admit purchases has no qualification, whatever its version.
   assert.equal(resolve({ releaseProfile: { ...PRODUCTION, admitsPurchases: false } }), null);
   for (const appId of ['', '0', 'gid://shopify/App/123']) assert.equal(resolve({ appId }), null);
   for (const appClientId of ['', 'bad client', 'x'.repeat(129)]) assert.equal(resolve({ appClientId }), null);

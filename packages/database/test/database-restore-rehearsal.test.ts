@@ -14,26 +14,24 @@ import { exportErasureExclusions, importErasureExclusions } from '../../../scrip
 import { reportPoolClientErrors } from '../src/client/pool-errors.js';
 import { databaseRestoreFixture, type RestoreState } from './support/database-restore-fixture.js';
 
-/**
- * The database restore runbook (deployment/m5-runtime/database-restore/README.md) on synthetic data, with the
- * shipped SQL files and tools. The steps run in order on one pair of databases and share their state.
- */
+/** The database restore runbook (deployment/m5-runtime/database-restore) on synthetic data. The steps run in
+ * order on one pair of databases. */
 const tools = process.env.INSIGNIA_PG_BIN;
 const required = process.env.INSIGNIA_REQUIRE_PG_TOOLS_TEST === '1';
 const rehearse = it.runIf(Boolean(tools) || required);
-// Longer than the 5 seconds that the carry waits for a lock, so that its own error shows.
+// Longer than the carry's 5 s lock wait, so that its own error shows.
 vi.setConfig({ testTimeout: 30_000 });
 const runbook = fileURLToPath(new URL('../../../deployment/m5-runtime/database-restore/', import.meta.url));
 const migrations = readMigrations(fileURLToPath(new URL('../migrations/', import.meta.url)));
 const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
 const saved = `restore_present_${suffix}`;
 const copy = `insignia_recovery_${suffix}`;
-/** Deliberately left as the copy has them. A new table must be put here or in carry-forward.sql. */
+/** Left as the copy has them. A new table must be put here or in carry-forward.sql. */
 const notCarried = [
   // A buyer starts again.
   ...['buyer_admission', 'buyer_commands', 'buyer_sessions', 'buyer_visitor_admission', 'cart_applications'],
   ...['design_drafts', 'quote_proposals'],
-  // Renewed by the import of the erasures: old customer links and e-mails must not work again.
+  // Renewed by the erasure import: old customer links and e-mails must not work again.
   ...['customer_artwork_epoch', 'customer_artwork_grants', 'customer_artwork_notifications'],
   'customer_artwork_submissions',
   // Repeated by the import of the erasures.
@@ -41,9 +39,9 @@ const notCarried = [
   ...['customer_privacy_receipts', 'customer_quote_erasure_fences', 'shop_privacy_fences', 'shop_privacy_finalization'],
   ...['shop_privacy_proof_key', 'shop_privacy_replays', 'shop_privacy_successor_decisions'],
   ...['uninstall_privacy_recoveries', 'uninstall_privacy_scopes'],
-  // Records of finished work; the worker reads orders again from its older position.
+  // Finished work; the worker reads orders again from its older position.
   ...['idempotency_records', 'outbox_events', 'purchase_discovery_skips', 'purchase_reconciliation_cursors'],
-  // The worker's place in a reinstalled shop's products: it goes on from the older place, or starts over.
+  // A reinstalled shop's product scan goes on from the older place, or starts over.
   'leftover_product_fields',
 ];
 
@@ -98,7 +96,6 @@ beforeAll(async () => {
     await installQueue(address(saved));
     const fixture = databaseRestoreFixture(pool);
     state = await fixture.before();
-    // As every production deploy does.
     run('pg_dump', ['-d', address(saved), '-Fc', '-f', join(directory, 'copy.dump')]);
     changes = await fixture.after(state);
   } finally {
@@ -124,10 +121,8 @@ rehearse('step 5: the dry run reports every table and changes nothing', async ()
     file(copy, 'carry-forward.sql', (text) => text.replace(/^COMMIT;$/m, 'ROLLBACK;'), skip);
   expect(dryRun('none')[0]).toBe('table|group|in copy|in saved|only in saved|only in copy|after');
   expect(dryRun('none')).toContain('purchase_orders|orders|4|4|2|2|3');
-  // Without a damaged group the rest still holds together.
   expect(dryRun('config,orders')).toContain('purchase_orders|not carried|4|4|2|2|2');
   expect(file(copy, 'ready.sql')).toEqual(before);
-  // Every table is carried, or left alone on purpose.
   const sql = readFileSync(join(runbook, 'carry-forward.sql'), 'utf8');
   const tables = await value(
     saved,
@@ -148,7 +143,6 @@ rehearse('step 5: carries tokens, keys, publications, quotes and files, and leav
     'SELECT array_agg(key_id||state ORDER BY key_id) FROM signing_keys WHERE shop_id=$1',
     'SELECT revision_id FROM m5_current_publication_pointer WHERE shop_id=$1',
     'SELECT count(*) FROM accepted_quotes WHERE shop_id=$1',
-    // Both orders with their designs and files, each still with the deadline the order gave it.
     'SELECT jsonb_agg(to_jsonb(p) ORDER BY purchase_id) FROM purchase_design_payloads p WHERE shop_id=$1',
     'SELECT jsonb_agg(to_jsonb(a) ORDER BY asset_id) FROM artwork_assets a WHERE shop_id=$1',
     'SELECT jsonb_agg(to_jsonb(e)) FROM purchase_artwork_events e WHERE shop_id=$1',
@@ -156,7 +150,6 @@ rehearse('step 5: carries tokens, keys, publications, quotes and files, and leav
     const [restored, present] = await same(query, [sale.shopId]);
     expect(restored, query).toEqual(present);
   }
-  // A shop that came after the copy is there; an erased one still waits for step 6.
   for (const shopId of [changes.added, changes.addedAndErased.shopId])
     expect(await value(copy, 'SELECT count(*) FROM shops WHERE shop_id=$1', [shopId])).toBe('1');
   expect(await value(copy, 'SELECT count(*) FROM method_catalog WHERE shop_id=$1', [state.erasedLater.shopId])).toBe(
@@ -173,8 +166,6 @@ rehearse('steps 6 and 7: repeats every erasure and expiry since the copy', async
       [state.erasedLater.shopId, changes.addedAndErased.shopId, state.erasedBefore.shopId],
     ]),
   ).toBe('0');
-  // Uninstalled and erased since the copy, or only erased since: drained here, without the webhook's body, also
-  // when the present database had not finished.
   for (const [shop, finished] of [
     ['underWay', '1'],
     ['underWayAndBack', '1'],
@@ -192,7 +183,6 @@ rehearse('steps 6 and 7: repeats every erasure and expiry since the copy', async
       state.generics,
     ]),
   ).toBe('7');
-  // Erased once and installed again: nothing of the first installation that the saved database already lost.
   for (const table of ['method_catalog', 'signing_keys', 'shop_credentials', 'uninstall_destinations']) {
     const count = `SELECT count(*) FROM ${table} WHERE shop_id=$1 AND ${table === 'method_catalog' ? 'true' : 'installation_generation=1'}`;
     const [restored, present] = [
@@ -218,7 +208,6 @@ rehearse('steps 6 and 7: repeats every erasure and expiry since the copy', async
       state.expiring,
     ]),
   ).toBe('0');
-  // Webhooks that expired since the copy expire here too, with the same facts and route as in the saved database.
   const { expiringWebhooks } = state;
   expect(
     await value(copy, "SELECT count(*) FROM inbox_messages WHERE id=ANY($1::uuid[]) AND erasure_state='erased'", [
@@ -230,7 +219,6 @@ rehearse('steps 6 and 7: repeats every erasure and expiry since the copy', async
       database,
       `SELECT array_agg(concat_ws('|', w.inbox_id, w.captured_fields, t.topic, t.domain_digest) ORDER BY w.inbox_id)
        FROM webhook_obligation_facts w LEFT JOIN shopify_expired_transport t USING (inbox_id) WHERE inbox_id=ANY($1::uuid[])`,
-      // The erasure in step 6 already removed the orders of the returned and the erased shop.
       [expiringWebhooks.filter((_, index) => index !== 2 && index !== 4)],
     );
   expect(await left(copy)).toEqual(await left(saved));

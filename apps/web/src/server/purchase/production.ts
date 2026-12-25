@@ -7,7 +7,6 @@ import { createFrozenPreviewReader } from '../merchant-preview/read.ts';
 import { webObservability } from '../observability.ts';
 import type { PurchaseHttpServices } from './http.ts';
 import { createPurchaseServices } from './service.ts';
-/** An integrated source is not an activation grant. Missing native context remains an explicit binding exception. */
 export async function createProductionPurchaseServices(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<PurchaseHttpServices | undefined> {
@@ -69,7 +68,6 @@ export async function createProductionPurchaseServices(
           ? createFrozenPreviewReader({ store: core.merchantPreviews, storage })
           : undefined,
     });
-    // Unexpected failures share the admin logger (admin_request_failed), as the other staff routes do.
     return { ...services, recordAdminFailure: (failure) => adminServices()?.recordAdminFailure?.(failure) };
   } catch (error) {
     await core.close();

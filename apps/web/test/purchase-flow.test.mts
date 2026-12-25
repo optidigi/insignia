@@ -51,7 +51,6 @@ async function reconcilePurchase(
 }
 
 const database = process.env.DATABASE_URL;
-/** Artwork that was uploaded and passed its inspection. */
 async function usableArtwork(core: DurableCore, scope: ArtworkScope, ownerHash: string) {
   const assetId = randomUUID();
   const now = new Date();
@@ -279,7 +278,7 @@ test('actual quote/signing/PG purchase authority is independent from cart confir
     await f.core.purchases.list({ shopId: f.shopId, installationGeneration: '1', kind: 'merchant' }),
     [],
   );
-  await f.http('quote-proposals'); // No private request can create an order from a browser quote hint.
+  await f.http('quote-proposals');
   const result = await reconcilePurchase(
     { shopId: f.shopId, installationGeneration: '1', orderId: f.order.orderId },
     f.ports,
@@ -293,7 +292,6 @@ test('actual quote/signing/PG purchase authority is independent from cart confir
   assert.equal(view.isTest, false);
   assert.equal(required(view.groups[0]).configRevisionId, f.group.configRevisionId);
   assert.equal(required(required(view.groups[0]).variants[0]).quantity, 3);
-  // A whole-set order: ordered-line design vectors equal the accepted physical groups exactly.
   assert.deepEqual(
     view.groups.map(({ index, productId, configRevisionId, variants }) => ({
       index,
@@ -473,7 +471,6 @@ test('merchant HTTP rejects forged tenant/body/origin and foreign asset; verifie
   const view = PurchaseViewSchema.parse(await attached.json());
   assert.equal(view.artworkVersion, 1);
   assert.equal(required(required(view.groups[0]).placements[0]).currentAssetId, assetId);
-  // The size of the new file, only for a page that asks.
   assert.deepEqual(required(required(view.groups[0]).placements[0]).pixels, { width: 1, height: 1 });
   assert.equal((await (await f.http(result.purchaseId)).text()).includes('"pixels"'), false);
   assert.equal(
@@ -481,7 +478,6 @@ test('merchant HTTP rejects forged tenant/body/origin and foreign asset; verifie
     required(f.group.design.placements[0]).artwork.revisionId,
   );
   assert.equal((await f.http(`${result.purchaseId}/artwork`, command)).status, 409);
-  // Merchants could lock artwork before; those orders stay locked.
   await f.pool.query(
     "INSERT INTO purchase_artwork_events(event_id,shop_id,installation_generation,purchase_id,version,kind) VALUES(gen_random_uuid(),$1,1,$2::uuid,2,'LOCK')",
     [f.shopId, result.purchaseId],
@@ -497,7 +493,6 @@ test('merchant HTTP rejects forged tenant/body/origin and foreign asset; verifie
   f.order.updatedAt = new Date(+f.now() + 8000).toISOString();
   f.order.observedAt = new Date(+f.now() + 9000).toISOString();
   await reconcilePurchase({ shopId: f.shopId, installationGeneration: '1', orderId: f.order.orderId }, f.ports);
-  // Staff edited it, every line is still there: the recorded purchase stays, without an order to review.
   const edited = required(await f.core.purchases.get(scope, result.purchaseId));
   assert.equal(edited.observations[0]?.exception, 'ORDER_EDITED');
   assert.deepEqual(edited.bindings, recorded);
@@ -521,7 +516,6 @@ test('HTTP projection never restores original artwork when an expired replacemen
   );
   const scope: ArtworkScope = { shopId: f.shopId, installationGeneration: '1', kind: 'merchant' };
   const stored = await f.core.purchases.get(scope, result.purchaseId);
-  // Repository reads mask expired ATTACH identities before physical cleanup sets erasedAt.
   const readback: PurchaseRecord = {
     ...required(stored),
     artworkState: 'ERASED',
@@ -583,7 +577,6 @@ test('after a reinstall an order keeps its designs, and says so only when the un
   assert.equal(kept.groups.length, 1);
   assert.equal(kept.erasedByUninstall, undefined);
   assert.equal(kept.canShareCustomerArtwork, false, 'a customer link belongs to one installation');
-  // The store stayed uninstalled for longer than its order data is kept.
   await f.pool.query(
     "UPDATE installation_generations SET activated_at=activated_at-interval '73 hours',deactivated_at=deactivated_at-interval '73 hours' WHERE shop_id=$1 AND generation=1",
     [f.shopId],
@@ -609,14 +602,12 @@ test('after a reinstall an order keeps its designs, and says so only when the un
   assert.equal((await read(f.now))?.erasedByUninstall, true);
   const client = await f.pool.connect();
   try {
-    // A fence without the customer's own request, which this test does not need.
     await client.query("SET session_replication_role='replica'");
     await client.query(
       'INSERT INTO customer_order_erasure_fences(shop_id,order_id,source_inbox_id) SELECT shop_id,order_id,gen_random_uuid() FROM purchase_orders WHERE purchase_id=$1::uuid',
       [result.purchaseId],
     );
     assert.equal((await read(f.now))?.erasedByUninstall, undefined, 'a customer erasure after the uninstall');
-    // The erasure of the store fences each of its orders too.
     await client.query(
       'INSERT INTO shop_privacy_fences(shop_id,installation_generation,source_inbox_id) VALUES($1,1,gen_random_uuid())',
       [f.shopId],
@@ -627,7 +618,6 @@ test('after a reinstall an order keeps its designs, and says so only when the un
   assert.equal((await read(f.now))?.erasedByUninstall, true, 'the erasure of the store, then a quick reinstall');
 });
 
-/** What the production order reader reports for an order that staff made from a draft. */
 const fromDraft = {
   country: null,
   marketId: null,
@@ -656,7 +646,6 @@ test('a draft order recorded with an exception gets its design on its next read,
     transactions: [],
     financialStatus: 'PENDING',
   });
-  // As a server from before this rule recorded it.
   const refused = await f.core.purchases.reconcile({
     order: structuredClone(f.order),
     bindings: [],
@@ -664,7 +653,6 @@ test('a draft order recorded with an exception gets its design on its next read,
     firstPaidAt: null,
   });
   assert('purchaseId' in refused);
-  // Any change to the order in Shopify makes discovery and the webhook read it again.
   f.order.updatedAt = new Date(+f.now() + 4000).toISOString();
   f.order.observedAt = new Date(+f.now() + 5000).toISOString();
   const result = await reconcilePurchase(
@@ -721,7 +709,6 @@ test('an order created in time but first matched after its design was deleted sa
     f.ports,
   );
   assert.equal((await f.services.get(f.actor, result.purchaseId))?.recordedWithoutDesign, true);
-  // A design that was stored with its order and erased later is not one the order never had.
   f.order.orderId = `${f.order.orderId}1`;
   f.order.observedAt = f.order.updatedAt = new Date(+f.now() + 3000).toISOString();
   const stored = await reconcilePurchase(
@@ -741,7 +728,6 @@ test('an order first read after a reinstall stays without its design (spec §5.5
   skip: !database,
 }, async (t) => {
   const f = await purchase(t);
-  // What the production order reader reports for every order (packages/shopify/src/orders/read-order.ts).
   Object.assign(f.order, {
     installationGeneration: '2',
     country: null,
@@ -841,7 +827,6 @@ test('real old Lean purchase issues a working customer link before payment and u
     0,
   );
 
-  // The shopper sends the wrong file, then the right one, until the store takes it.
   assert.equal(view.received, undefined, 'pages from before this field refuse an answer that has it');
   const place = { groupIndex: 0, placementId: 'front' };
   const owner = createHash('sha256').update(capability).digest('hex');
@@ -884,8 +869,6 @@ test('real old Lean purchase issues a working customer link before payment and u
     order.artworkEvents.map((event) => event.assetId),
     [wrong, right],
   );
-  // An open page still names the first file; its history may be read. Looking at the new one takes nothing.
-  // Without a place it is a page from before this, which can't say what the file is for.
   for (const action of ['download', 'preview'])
     for (const use of ['', '?place=0:front', '?sheet=1&place=0:front'])
       assert.equal((await read(wrong, action + use)).status, 409);
@@ -894,7 +877,6 @@ test('real old Lean purchase issues a working customer link before payment and u
   assert.equal((await read(wrong, 'download?history=1')).status, 200);
   assert.equal((await read(right, 'preview?place=0:front')).status, 200);
   assert.equal((await received()).taken, false);
-  // The production sheet takes it.
   assert.equal((await read(right, 'preview?sheet=1&place=0:front')).status, 200);
   assert.equal((await received()).taken, true);
   await assert.rejects(send(2), /CUSTOMER_ARTWORK_UNAVAILABLE/);

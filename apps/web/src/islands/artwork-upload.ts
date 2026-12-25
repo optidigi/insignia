@@ -1,16 +1,12 @@
 import { ARTWORK_MAX_BYTES, ARTWORK_UPLOAD_LINK_MS, artworkUploadMime } from '@insignia/contracts';
 import { putWhileMoving, type StoragePut } from './storage-put.ts';
 
-/** The waits before the second and the third try of a request that got no usable answer. */
 const RETRY_WAITS_MS = [2_000, 5_000];
-/** The server refused for the moment and did nothing. It asks for a wait of 1 or 2 s, which every wait above covers. */
+/** The server asks for 1 or 2 s, which every retry wait covers. */
 function busy(error: unknown): boolean {
   return !!error && typeof error === 'object' && 'code' in error && error.code === 'BUSY';
 }
-/**
- * No answer to a request that was sent, or a server failure: it may have had its effect. Any other answer is a
- * decision that another try would not change, and so is a failure before sending (`dispatched`, admin-request.ts).
- */
+/** A request that was sent but unanswered may have had its effect. */
 function unanswered(error: unknown): boolean {
   if (!error || typeof error !== 'object') return true;
   if ('status' in error && typeof error.status === 'number') return error.status >= 500;
@@ -21,7 +17,6 @@ export type ArtworkPreview = {
   assetId: string;
   url: string;
   aspectRatio: number;
-  /** The uploaded image's size in pixels; absent for a vector file. */
   pixels?: { width: number; height: number };
   expiresAt: string;
   assetExpiresAt: string;
@@ -29,7 +24,6 @@ export type ArtworkPreview = {
 export type ArtworkSelection = Pick<ArtworkPreview, 'assetId' | 'assetExpiresAt'>;
 export type JsonApi = (path: string, init?: RequestInit) => Promise<unknown>;
 export type ArtworkUploadProgress = 'allocating' | 'uploading' | 'processing';
-/** The inspector's reasons someone can act on, under the server's own names; every other one is `inspection-rejected`. */
 const REJECTION_REASONS = ['DIMENSIONS_TOO_LARGE', 'TOO_LARGE_TO_PROCESS'] as const;
 export type ArtworkUploadErrorReason =
   | (typeof REJECTION_REASONS)[number]
@@ -92,12 +86,10 @@ function admissionResponse(value: unknown) {
     upload: { url: upload.url, headers: Object.fromEntries(entries) },
   };
 }
-/** The one browser upload client: the buyer's Designer, the post-order upload page and the merchant's order page use it. */
 export function createArtworkUpload(input: {
   api: JsonApi;
-  /** Ask for the preview together with the status. Only the buyer routes answer it. */
+  /** Only the buyer routes answer this. */
   includeStatusPreview?: boolean;
-  /** Storage has the file: from here `resume` can finish the upload without sending it again. */
   onPending?: (asset: ArtworkSelection) => void;
   put?: StoragePut;
   pause?: (ms: number, signal?: AbortSignal) => Promise<void>;
@@ -117,7 +109,6 @@ export function createArtworkUpload(input: {
         signal?.addEventListener('abort', abort, { once: true });
         if (signal?.aborted) abort();
       }));
-  /** `input.api`, tried again when the server was busy or, at most `repeats` times, when no answer came. */
   async function api(path: string, init: RequestInit = {}, repeats = RETRY_WAITS_MS.length): Promise<unknown> {
     let lost = 0;
     for (let attempt = 0; ; attempt++) {
@@ -140,8 +131,8 @@ export function createArtworkUpload(input: {
     });
   }
   /**
-   * Stores the file, again after a stalled or dropped connection. The link only writes this asset's own key, with this
-   * type and length, and may be used again while it is valid: a file that did arrive is overwritten with itself.
+   * The signed link writes only this asset's key and can be reused while valid, so a repeat after
+   * a dropped connection is safe.
    */
   async function store(upload: { url: string; headers: Record<string, string> }, file: File, signal?: AbortSignal) {
     const link = new AbortController();
@@ -215,8 +206,8 @@ export function createArtworkUpload(input: {
     let failures = 0;
     let waitedMs = 0;
     /**
-     * Whether the completion was answered. After a lost one the next status tells whether it did arrive; sending it
-     * again at once could answer "expired" for a file that was refused in the meantime.
+     * After a lost completion the next status tells the outcome; sending it again at once could
+     * answer "expired" for a refused file.
      */
     const finish = async () => {
       try {
@@ -253,9 +244,7 @@ export function createArtworkUpload(input: {
         if (input.includeStatusPreview && status.preview !== undefined) {
           try {
             return parsePreview(status.preview, asset.assetId, status.expiresAt);
-          } catch {
-            // A stale or invalid descriptor can be refreshed through the existing route.
-          }
+          } catch {}
         }
         return readPreview(asset.assetId, status.expiresAt, signal, api);
       }
@@ -265,8 +254,7 @@ export function createArtworkUpload(input: {
         if (!completed) continue;
       }
       onState('processing');
-      // Typical verified uploads finish within this short window. Keep discovery
-      // latency bounded without turning a slow inspection into sustained fast polling.
+      // Keeps discovery latency low without sustained fast polling of a slow inspection.
       const waitMs = Math.min(waitedMs < 6000 ? 500 : 2000, 240000 - waitedMs);
       await pause(waitMs, signal);
       waitedMs += waitMs;
@@ -308,7 +296,7 @@ export function createArtworkUpload(input: {
             body: JSON.stringify({ contentType, byteLength: file.size }),
             signal,
           },
-          // Each admission that did arrive takes one of the shopper's few unfinished uploads.
+          // Each admission that arrived takes one of the shopper's few unfinished uploads.
           1,
         ),
       );

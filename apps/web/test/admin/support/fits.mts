@@ -4,20 +4,18 @@ import type { Locator, Page } from 'playwright';
 
 const captures = new URL('../../../../../.m1-artifacts/merchant-limits/', import.meta.url);
 
-/** The element is wholly inside the page's width, none of its text is cut off or runs over what follows it, and the
- * page has no sideways scroll. Leaves a capture beside the other browser artifacts. */
 export async function assertFits(page: Page, target: Locator, name: string) {
   await mkdir(captures, { recursive: true });
   await page.screenshot({ path: new URL(`${name}.png`, captures).pathname });
   const found = await target.evaluate((element) => {
-    // Some Polaris hosts are `display: contents`: their box is that of the first sized element they render.
+    // Some Polaris hosts are `display: contents`: their box is that of the first sized element they
+    // render.
     const boxOf = (host: Element) =>
       [host, ...(host.shadowRoot?.querySelectorAll('*') ?? [])]
         .map((at) => at.getBoundingClientRect())
         .find((rect) => rect.width > 0 && rect.height > 0) ?? host.getBoundingClientRect();
     const box = boxOf(element);
     const clipped: string[] = [];
-    // Polaris renders text through open shadow roots, so ancestors are followed across them.
     const parent = (node: Node): Element | null =>
       (node as Element).assignedSlot ?? node.parentElement ?? ((node.getRootNode() as ShadowRoot).host || null);
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);

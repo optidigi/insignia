@@ -188,7 +188,6 @@ async function ownedUsdQuote(owner: Pool, web: Pool) {
     expiresAt: new Date(+now + 4 * 86400000),
     now,
   });
-  // A saved design extends the active session to its existing grant before the quote expires.
   await buyer.store.saveDesign(scope, { id: randomUUID(), expectedVersion: 0, value: body.groups[0], now });
   const proposal = await buyer.propose(scope, body);
   expect(proposal).toMatchObject({ currency: 'USD', totalMinor: '2200' });
@@ -210,7 +209,7 @@ async function renewalInsertPrivileges(web: Pool) {
 }
 
 async function stagingRenewalGrant(owner: Pool, web: Pool, webAddress: URL, names: string[], worker: string) {
-  // Model the already-provisioned staging database before the renewal grant, including lifecycle authority.
+  // Models the provisioned staging database before the renewal grant.
   await owner.query(`REVOKE INSERT(${renewalInsertColumns.join(',')})
     ON public.quote_authorization_renewals FROM insignia_runtime`);
   await owner.query(
@@ -388,7 +387,6 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       await owner.query(script);
       await owner.query(script);
       expect(await renewalInsertPrivileges(web)).toEqual(renewalInsertColumns);
-      // The current code reads the current schema.
       await applyMigrations(owner, names.slice(issuance + 1));
       const { accepted, renew } = await ownedUsdQuote(owner, web);
       const renewed = await renew(web);
@@ -401,7 +399,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       await expect(owner.query(script)).rejects.toThrow('unqualified_web_security_definer');
       await owner.query('ROLLBACK');
       await owner.query('DROP FUNCTION public.signing_key_scope(text)');
-      // The staging grant requires the exact schema-81 ledger this fixture applied, not later migrations.
+      // The staging grant requires exactly the schema-81 ledger, no later migrations.
       await stagingRenewalGrant(owner, web, address, names.slice(0, issuance + 1), worker);
     } finally {
       await web.end();
@@ -415,7 +413,6 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
   30000,
 );
 
-// Models later provisioning in a disposable DB with unique roles on the allocated PG18 cluster.
 it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
   'qualifies real web LOGIN artwork/buyer/purchase access without release or worker authority',
   async () => {
@@ -507,7 +504,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       await applyMigrations(owner, names.slice(0, 20));
       await owner.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
       await owner.query(`GRANT USAGE ON SCHEMA public TO ${login}`);
-      // Model historical M5 grants explicitly before new tables exist; never apply broad grants after migration20.
+      // Historical M5 grants come before the new tables exist: never apply broad grants after migration 20.
       const oldTables = (
         await owner.query(
           "SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND relkind='r' AND relname<>'webhook_obligation_facts'",
@@ -515,8 +512,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       ).rows;
       for (const { relname } of oldTables)
         await owner.query(`GRANT SELECT,INSERT,UPDATE,DELETE ON public."${relname}" TO ${login}`);
-      // No canonical web LOGIN exists when schema 86 is installed in this fixture.
-      // Its role-specific policy and ACL are provisioned by the canonical script below.
+      // No web LOGIN exists when schema 86 is installed here; the script below provisions its policy and ACL.
       await applyMigrations(owner, names.slice(20));
       const webAddress = new URL(target);
       webAddress.username = login;
@@ -526,7 +522,6 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       ownerDb = createDatabase(owner);
       const fixture = await purchaseFixture(ownerDb);
       const { shopId, generation } = fixture;
-      // New tables are denied until an explicit narrowly scoped web-only grant.
       await expect(web.query('SELECT * FROM method_catalog')).rejects.toMatchObject({ code: '42501' });
       const methodGrant = (
         await readFile(new URL('../../../scripts/admin-methods/runtime-grants.sql', import.meta.url), 'utf8')
@@ -569,7 +564,6 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         manifest: null,
         rejection: null,
       };
-      // Existing installation privileges fail on the real new repositories, not a SQL double.
       await expect(core.artwork.create(asset)).rejects.toMatchObject({ code: '42501' });
       const buyerScope = { shopId, installationGeneration: generation, ownerHash };
       await expect(
@@ -586,7 +580,6 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       await owner.query(script);
       await owner.query(script); // Reapplication must retain the same bounded authority.
       expect((await web.query('SELECT current_user')).rows[0].current_user).toBe(login);
-      // New store preferences/labels remain mutable projections, not owner-wide table powers.
       await web.query(
         'SELECT guidance,overlays,free_product_id,free_product_generation FROM merchant_preferences LIMIT 0',
       );
@@ -596,8 +589,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       await web.query('UPDATE purchase_order_labels SET observed_at=observed_at WHERE false');
       await expect(web.query('DELETE FROM merchant_preferences WHERE false')).rejects.toMatchObject({ code: '42501' });
       await expect(web.query('DELETE FROM purchase_order_labels WHERE false')).rejects.toMatchObject({ code: '42501' });
-      // Initial authorization inserts execute the renewal-aware trigger even when
-      // no renewal exists. Exercise it as the real restricted LOGIN, not the owner.
+      // Initial authorization inserts run the renewal-aware trigger even without a renewal: exercise it as the LOGIN.
       const initialSetId = randomUUID();
       const initial = signQuote(fixture, fixture.quote, initialSetId);
       expect(
@@ -628,7 +620,6 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         sessionId: randomUUID(),
         now,
         expiresAt: new Date(+now + 2 * 86400000),
-        // The web role maintains per-visitor windows (insert, counter update, hourly purge).
         visitorKey: Buffer.alloc(32, 7),
       });
       await core.buyers.issueSession({
@@ -640,10 +631,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       });
       expect(await core.buyers.purgeVisitorAdmission(new Date(+now + 3600000))).toBe(1);
       const design = randomUUID();
-      // The first design extends the unused 24-hour session to its grant through UPDATE(expires_at).
       await core.buyers.saveDesign(buyerScope, { id: design, expectedVersion: 0, value: { placements: [] }, now });
       expect((await core.buyers.getDesign(buyerScope, design, now))?.expiresAt).toEqual(new Date(+now + 2 * 86400000));
-      // The web login cannot choose any other session deadline.
       await expect(
         web.query("UPDATE buyer_sessions SET expires_at=expires_at+interval '1 day' WHERE session_id=$1", [
           session.sessionId,
@@ -700,8 +689,6 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         (await web.query('SELECT payload FROM purchase_offer_payloads WHERE quote_id=$1', [fixture.quote.quoteId]))
           .rows[0].payload,
       ).toEqual({ groups: [] });
-      // Terminal acceptance authority is writable through the restricted LOGIN,
-      // while identity and terminal-state rewrites remain forbidden.
       const declineCommand = { kind: 'accept' as const, key: 'q1-runtime-decline', requestDigest: '2'.repeat(64), now };
       await core.buyers.reserveCommand(buyerScope, declineCommand);
       const declineInput = {
@@ -744,15 +731,12 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       ])
         await expect(core.acceptedQuotes.resolveBuyerAcceptance(bad)).rejects.toThrow();
       expect(await core.acceptedQuotes.resolveBuyerAcceptance(declineInput)).toEqual({ outcome: 'declined' });
-      // Seed economic facts only as owner; web can read and append merchant artwork events, never reconcile.
       const purchaseId = randomUUID();
       await owner.query(
         'INSERT INTO purchase_orders(purchase_id,shop_id,installation_generation,order_id,order_created_at,currency,original_total_minor,is_test) VALUES($1,$2,1,$3,$4,$5,100,true)',
         [purchaseId, shopId, 'gid://shopify/Order/123', now, 'USD'],
       );
       expect((await core.purchases.get(authority, purchaseId))?.originalTotalMinor).toBe('100');
-      // Reproduce an already deployed installation missing the new projection's
-      // identifier-only reads; use the additive delta rather than rerunning bootstrap grants.
       await owner.query(`REVOKE SELECT(shop_id,order_id) ON customer_order_erasure_fences FROM ${login},${queue}`);
       await owner.query(`REVOKE SELECT(shop_id,installation_generation) ON shop_privacy_fences FROM ${login},${queue}`);
       await expect(core.purchases.missingOrderNames(authority)).rejects.toMatchObject({ code: '42501' });
@@ -862,7 +846,6 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       await expect(
         web.query('UPDATE purchase_orders SET purchase_id=purchase_id WHERE purchase_id=$1', [purchaseId]),
       ).rejects.toMatchObject({ code: '23000' });
-      // Installation rejects unexpected inherited/definer/economic mutation authority rather than laundering it.
       await owner.query(`GRANT ${extra} TO ${login}`);
       await expect(owner.query(script)).rejects.toThrow('unqualified_web_membership');
       await owner.query('ROLLBACK');
@@ -940,7 +923,6 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
           .replaceAll('insignia_artwork_inspect', inspector);
         await owner.query(other);
       }
-      // Merchant preview permissions are additive only after qualified existing capabilities.
       const previewScript = (
         await readFile(
           new URL('../../../deployment/m8-journey/merchant-preview-runtime-grants.sql', import.meta.url),
@@ -978,7 +960,6 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       );
       const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
       const objects = new Map<string, Uint8Array>();
-      // Only provider storage/decoding are doubles; capture, LOGIN, triggers and revision binding are real.
       const capture = createMerchantPreviewCapture({
         store: core.merchantPreviews,
         clock: () => now,
@@ -1060,7 +1041,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       ).toEqual([{ asset_id: previewId }]);
       const cleanup = createDurableCore(inspectionWorker).merchantPreviews;
       const later = new Date(+now + 8 * 86400000);
-      expect(await cleanup.markDeleting(previewId, later)).toBeNull(); // Referenced current assets do not expire.
+      expect(await cleanup.markDeleting(previewId, later)).toBeNull();
       const abandonedId = randomUUID();
       await capture.capture(authority, { assetId: abandonedId, productId: '42', imageRevisionId: 'product_42' });
       expect((await cleanup.markDeleting(abandonedId, later))?.state).toBe('DELETING');
@@ -1096,7 +1077,6 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         'DELETE FROM config_revision_preview_assets WHERE false',
       ])
         await expect(inspectionWorker.query(query)).rejects.toMatchObject({ code: '42501' });
-      // Unexpected effective privileges abort the entire additive grant transaction; none are silently revoked.
       for (const hazard of [
         {
           grant: 'GRANT SELECT ON merchant_preview_assets TO PUBLIC',
@@ -1137,8 +1117,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       await owner.query(
         `CREATE ROLE ${worker} LOGIN PASSWORD '${workerPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; GRANT ${queue} TO ${worker}`,
       );
-      // Model the M5 worker baseline used by the usage ledger's installation read/row lock.
-      // Existing production grants: scripts/worker/queue-roles.sql; this fixture grants only the needed subset.
+      // The subset of scripts/worker/queue-roles.sql that the usage ledger's installation lock needs.
       await owner.query(`GRANT SELECT ON public.shops,public.installation_generations TO ${queue}`);
       await owner.query(`GRANT UPDATE(updated_at) ON public.shops TO ${queue}`);
       await owner.query(`GRANT UPDATE(deactivated_at) ON public.installation_generations TO ${queue}`);
@@ -1157,9 +1136,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       } finally {
         await labelWorker.close();
       }
-      await owner.query(script); // Requalify baseline before the separately additive lifecycle grant.
-      // Qualify the additive lifecycle grant on actual LOGINs. Keep the
-      // intentionally narrow worker baseline; these definers need no raw PII grants.
+      await owner.query(script);
       const lifecycleShopId = randomUUID(),
         lifecycleDomain = `l${suffix}.myshopify.com`;
       const lifecycleProviderShopId = (BigInt(`0x${suffix.slice(0, 12)}`) + 1n).toString();
@@ -1245,7 +1222,6 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         'SELECT public.cover_generic_uninstall_cleanup(1)',
       ])
         await expect(web.query(query)).rejects.toMatchObject({ code: '42501' });
-      // Successor decisions are reached only through recover_pending_uninstall_privacy.
       for (const runtime of [web, purchaseWorker])
         for (const query of [
           'SELECT * FROM shop_privacy_successor_decisions',
@@ -1254,7 +1230,6 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
           "SELECT public.shop_redact_follows_uninstall('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000','missing',2)",
         ])
           await expect(runtime.query(query)).rejects.toMatchObject({ code: '42501' });
-      // Migration 88 counts these rows before it erases a shop. Only the intake's own function may add one.
       for (const runtime of [web, purchaseWorker, inspectionWorker])
         for (const query of [
           'INSERT INTO generic_uninstall_scopes DEFAULT VALUES',
@@ -1309,7 +1284,6 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       expect(
         (await owner.query("SELECT to_regclass('public.m9_usage_delivery_attempts') AS relation")).rows[0].relation,
       ).toBeNull();
-      // The local ledger is not activated for any deployed runtime role.
       for (const runtime of [web, purchaseWorker, inspectionWorker])
         for (const query of [
           'SELECT * FROM customer_order_erasure_fences',
@@ -1339,8 +1313,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         ).rows[0],
       ).toEqual({ original: false, buyer: false, signing: false });
       expect(session.sessionId).toBeTruthy();
-      // Explicit extra qualification on an owned SCRAM fixture, never a native
-      // rotation command. Wrong-password rejection prevents trust-auth false proof.
+      // Opt-in on an owned SCRAM fixture; the wrong-password rejection rules out a false proof from trust auth.
       if (process.env.CREDENTIAL_RECONNECT_TEST === '1') {
         const credentialOwner = owner;
         const authority = async () =>
@@ -1438,7 +1411,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
             await rejected(consumer.password);
             established.release(true);
             held = false;
-            await consumer.runtime.end(); // Drain every old-auth connection before replacement.
+            await consumer.runtime.end();
             consumer.drained();
             const fresh = new Pool({ connectionString: addressFor(replacement), connectionTimeoutMillis: 1500 });
             try {

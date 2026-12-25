@@ -9,7 +9,6 @@ const press = (page: Page) =>
     .locator('s-menu#placement-page-actions s-button')
     .filter({ hasText: 'Copy setup to products' })
     .evaluate((button: HTMLElement) => button.click());
-/** Nothing in the way of the page: no dialog of ours and no host backdrop. */
 const closed = async (page: Page) => {
   await page.locator('.placement-setup-copy').waitFor({ state: 'detached' });
   assert.equal(await page.locator('[data-shopify-host-modal-scrim]').count(), 0);
@@ -21,7 +20,6 @@ const routeTarget = (page: Page) =>
       : route.fallback(),
   );
 
-// Synthetic Shopify host protocol around the actual built Copy actions; not native pointer qualification.
 test('Copy Cancel releases its host scrim and host dismissal allows a fresh session', { timeout: 30000 }, async (t) => {
   const f = await fixture(t, { shopifyModal: true, deferShopifyModalDismiss: true });
   const picker = await pickerDouble(f.page);
@@ -125,7 +123,6 @@ test('closing after a second failed start leaves Copy ready for the next press',
   const error = dialog.locator('s-banner[tone="critical"]');
   await error.waitFor();
   const before = reads;
-  // The first error is still there right after the press, so wait for the second read itself.
   const again = f.page.waitForResponse('**/api/admin/preferences');
   await error.getByRole('button', { name: 'Try again' }).click();
   await again;
@@ -148,8 +145,6 @@ declare global {
   }
 }
 
-// Only the host promise/callback timing is synthetic: the selected editor and
-// s-modal implementation are the actual built entry and pinned Polaris bytes.
 for (const mode of ['Cancel', 'host-dismiss'] as const) {
   test(`Copy opening ${mode} retires a late host show without writes`, { timeout: 20000 }, async (t) => {
     const f = await fixture(t, { shopifyModal: true });
@@ -219,7 +214,6 @@ for (const mode of ['Cancel', 'host-dismiss'] as const) {
 
     assert.equal(f.mutations.length, 0);
 
-    // A stale host callback must not close a new picker session.
     await trigger.evaluate((button: HTMLElement) => button.click());
     await shopifyPicker.answer(2, 'fails');
     await f.page.waitForFunction(() => window.copyPendingPending.length === 1);
@@ -250,7 +244,6 @@ test('Copy opens Shopify’s picker first, and steps aside for it when the produ
   const dialog = f.page.locator('s-modal').filter({ has: f.page.locator('.placement-setup-copy') });
   const button = (name: string) => dialog.locator('s-button', { hasText: name }).getByRole('button');
 
-  // A quick second press opens one picker; cancelling it opens nothing.
   await f.page
     .locator('s-menu#placement-page-actions s-button')
     .filter({ hasText: 'Copy setup to products' })
@@ -285,7 +278,6 @@ test('Copy opens Shopify’s picker first, and steps aside for it when the produ
   const id = await dialog.getAttribute('id');
   await f.page.waitForFunction(() => !!document.activeElement?.closest('[data-copy-stage]'));
 
-  // Opened again with the earlier choice, once this dialog is gone; cancelling keeps that choice and the focus.
   await button('Change products').press('Enter');
   await picker.answer(3);
   await review.getByText('Blue cap', { exact: true }).waitFor();
@@ -306,7 +298,6 @@ test('Copy opens Shopify’s picker first, and steps aside for it when the produ
   await dialog.getByText('Choose at least one destination product.').waitFor();
   assert.equal(await failure.count(), 0, 'a new try clears the failure');
 
-  // Without a picker the dialog stays, and says so.
   await f.page.evaluate(() => {
     delete (window.shopify as { resourcePicker?: unknown }).resourcePicker;
   });

@@ -12,14 +12,8 @@ import { PurchaseReceiptFailure, WorkerTargetFailure } from './failure-detail.js
 type OrderTarget = { shopId: string; installationGeneration: string; orderId: string };
 
 /**
- * Order read failures that can recur on every read of the same order version, with the number of
- * consecutive window attempts (5 minutes apart) after which discovery skips the order:
- * - an unsupported shape or currency, a list beyond the reader's limits, or an order Shopify no
- *   longer returns: 3, since a single failure can still come from a broken response;
- * - a GraphQL error Shopify returns for this order on a 200 response: 12 (about an hour), since it
- *   is usually a passing Shopify-side failure.
- * Throttling, HTTP 5xx, credential failures and an order that changed mid-read are transient and
- * never skip an order.
+ * A single unsupported or missing order can come from a broken response; a GraphQL error is
+ * usually passing, so it gets about an hour.
  */
 const DISCOVERY_SKIP_AFTER: ReadonlyMap<string, number> = new Map<PurchaseDiscoverySkip['failureKind'], number>([
   ['invalid_provider_shape', 3],
@@ -27,9 +21,8 @@ const DISCOVERY_SKIP_AFTER: ReadonlyMap<string, number> = new Map<PurchaseDiscov
   ['order_unavailable', 3],
   ['provider_order_error', 12],
 ]);
-/** Bounds the in-memory attempt counts; losing them (a restart) only delays a skip. */
+/** Losing the counts on restart only delays a skip. */
 const DISCOVERY_SKIP_TRACKED = 1000;
-/** Skipped orders read again per pass. */
 const DISCOVERY_SKIP_RETRIES = 5;
 
 function deterministicOrderRead(error: unknown): PurchaseDiscoverySkip['failureKind'] | undefined {
@@ -38,7 +31,6 @@ function deterministicOrderRead(error: unknown): PurchaseDiscoverySkip['failureK
   return DISCOVERY_SKIP_AFTER.has(kind) ? (kind as PurchaseDiscoverySkip['failureKind']) : undefined;
 }
 
-/** Reads Shopify independently. A signed webhook supplies only a scoped lookup hint. */
 export function createPurchaseRunner(input: {
   core: DurableCore;
   checkout?: PurchasePorts['checkout'];
@@ -46,7 +38,6 @@ export function createPurchaseRunner(input: {
     read(target: { shopId: string; installationGeneration: string; orderId: string }): Promise<VerifiedOrder>;
     changes?(target: ShopifyOrderChangesTarget): Promise<ShopifyOrderChangesPage>;
   };
-  /** `failure` names the installation and keeps the cause, when one installation failed. */
   onError?: (
     errorClass:
       | 'PURCHASE_DISCOVERY_UNAVAILABLE'
@@ -55,7 +46,7 @@ export function createPurchaseRunner(input: {
     failure?: WorkerTargetFailure,
   ) => void;
 }) {
-  // Receipt hints need exact 64-bit ids; a runtime that cannot read them must not start (or close receipts).
+  // Without exact 64-bit ids, receipts could be closed wrongly.
   if (!webhookIdParsingSupported()) throw new Error('PURCHASE_RUNNER_JSON_SOURCE_UNSUPPORTED');
   const offers: PurchasePorts['offers'] = { get: (target) => input.core.purchases.getOffer(target) };
   const reconcile = (target: OrderTarget, store: PurchasePorts['store']) =>
@@ -78,14 +69,9 @@ export function createPurchaseRunner(input: {
       throw new PurchaseReceiptFailure(hint, error, 'PURCHASE_RECONCILIATION_UNAVAILABLE', final);
     }
   }
-  /** The current streak of one deterministic read failure kind per shop, generation, order and version. */
   const unreadable = new Map<string, { kind: PurchaseDiscoverySkip['failureKind']; attempts: number }>();
   const reconcileDiscovered = (target: OrderTarget) =>
     reconcile(target, { reconcile: (observation) => input.core.purchases.reconcile(observation) });
-  /**
-   * Reads and reconciles one discovered order. Returns the skip when this order version has now
-   * failed deterministically on enough consecutive attempts that the window should pass it.
-   */
   async function discoverOrder(
     target: OrderTarget,
     updatedAt: string,
@@ -98,8 +84,7 @@ export function createPurchaseRunner(input: {
     } catch (error) {
       const failureKind = deterministicOrderRead(error);
       const streak = unreadable.get(key);
-      // Only consecutive failures of one kind count: each kind has its own threshold, so a change
-      // of kind, like any transient failure, starts the count again.
+      // A change of failure kind, like a transient failure, restarts the count.
       const attempts = streak?.kind === failureKind ? (streak?.attempts ?? 0) + 1 : 1;
       // Re-inserted below, so eviction drops the least recently failed order first.
       unreadable.delete(key);
@@ -108,7 +93,7 @@ export function createPurchaseRunner(input: {
         const [oldest] = unreadable.keys();
         if (oldest !== undefined) unreadable.delete(oldest);
       }
-      // The count is kept until the skip is stored, in case a later order fails the window first.
+      // Kept until the skip is stored, in case a later order fails the window first.
       unreadable.set(key, { kind: failureKind, attempts });
       if (attempts >= (DISCOVERY_SKIP_AFTER.get(failureKind) ?? Number.POSITIVE_INFINITY))
         return { skip: { orderId: target.orderId, updatedAt, failureKind }, error, key };
@@ -141,9 +126,7 @@ export function createPurchaseRunner(input: {
             const outcome = await discoverOrder({ ...claim, orderId: order.orderId }, order.updatedAt);
             if (outcome) skipped.push(outcome);
           }
-          // An order that can never be read must not pin the window, which would hide every later
-          // order of the shop. Each skip is stored with the window's completion as a reviewable
-          // exception, read again later, and reported in the worker's error log.
+          // An order that can never be read must not pin the window and hide every later order.
           await input.core.purchases.completePurchaseDiscovery({
             ...claim,
             nextCursor: page.nextCursor,
@@ -168,10 +151,6 @@ export function createPurchaseRunner(input: {
       }
       return processed;
     },
-    /**
-     * Reads skipped orders again, at most once an hour each, so an outage or a reader fix resolves
-     * them without an operator. A read that still fails leaves the skip unresolved.
-     */
     async retryDiscoverySkips(limit = DISCOVERY_SKIP_RETRIES) {
       if (!input.orders.changes) return 0;
       const due = await input.core.purchases.claimPurchaseDiscoverySkips(limit);
@@ -182,7 +161,6 @@ export function createPurchaseRunner(input: {
           await input.core.purchases.resolvePurchaseDiscoverySkip(skip);
           resolved++;
         } catch (error) {
-          // The skip stays unresolved; the log names the shop and the failure kind only.
           try {
             input.onError?.(
               'PURCHASE_DISCOVERY_UNAVAILABLE',

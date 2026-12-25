@@ -7,7 +7,7 @@ type RecipientCredential =
   | (Extract<Credential, { kind: 'usable' }> & { authorizationBinding: string });
 export type CustomerArtworkOrderTarget = { shopId: string; installationGeneration: string; orderId: string };
 const query = 'query InsigniaCustomerArtworkRecipient($id:ID!){order(id:$id){id email cancelledAt}}';
-/** Purpose-specific protected order-email read. Safe order-presentation DTOs remain unchanged. */
+/** Purpose-specific read of the protected order email. */
 export function createCustomerArtworkRecipientReader(input: {
   credentials: { acquire(scope: { shopId: string; installationGeneration: string }): Promise<RecipientCredential> };
   fetchImpl?: typeof fetch;

@@ -13,7 +13,6 @@ const place = (x: number) => ({
   movementArea: { x, y: 50, width: 30, height: 30 },
 });
 const [white] = designerProduct.colors;
-/** Blue's print area is in the middle; White's is 10% further to the right. */
 const product = {
   ...designerProduct,
   colors: [
@@ -51,7 +50,6 @@ test('the artwork moves only where every chosen colour allows it', async (t) => 
   const heading = ui.locator('.print-card-heading');
   if ((await heading.getAttribute('aria-expanded')) !== 'true') await heading.click();
   const artwork = ui.locator('.inline-artwork');
-  /** The artwork's centre and the sides of the dashed area, as percentages of the photo. */
   const seen = () =>
     artwork.evaluate((element: HTMLElement) => {
       const photo = element.offsetParent?.getBoundingClientRect();
@@ -76,7 +74,6 @@ test('the artwork moves only where every chosen colour allows it', async (t) => 
   await drag(-300);
   assert.equal((await seen()).center, 40, 'Blue alone allows this');
 
-  // White is chosen after the artwork was moved.
   await next.click();
   await ui.locator('#quantity-blue-small').fill('1');
   await ui.locator('#quantity-white-small').fill('1');
@@ -92,7 +89,6 @@ test('the artwork moves only where every chosen colour allows it', async (t) => 
   await page.keyboard.press('Shift+ArrowLeft');
   assert.equal((await seen()).center, 50);
 
-  // White is shown now. Large has no spot in common: each colour keeps its own place, and nothing blocks.
   await ui.getByRole('button', { name: /^Large/ }).click();
   await ui.getByText("can't be moved, because Blue has a different allowed area").waitFor();
   assert.deepEqual(await seen(), { center: 60, area: undefined });

@@ -14,7 +14,6 @@ const dayOf = (at: Date) => Math.floor(at.getTime() / 86_400_000);
 
 function fixture() {
   let clock = now;
-  // Runs before the clock read with this number, counted from when it was set.
   let onClockRead: { read: number; run: () => void } | undefined;
   const readClock = () => {
     if (onClockRead && --onClockRead.read === 0) onClockRead.run();
@@ -61,7 +60,6 @@ function fixture() {
     projectionFails: false,
     storeFails: undefined as Error | undefined,
     authorized: true,
-    /** What a synchronous calendar computation costs. */
     calendar: () => {},
   };
   const release = (): StoreRelease => ({

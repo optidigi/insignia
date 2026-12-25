@@ -16,7 +16,6 @@ export type ActivationCandidate = ActivationIdentity &
     revisionHash: string;
     operationSequence: string;
     scope: KeyScope;
-    /** The stored Shopify installation ID. */
     externalInstallationId: string | null;
     shopifyShopId: string;
     productId: string;
@@ -30,15 +29,12 @@ export type ActivationCandidate = ActivationIdentity &
     selectedKeyId: number;
   }>;
 export type ActivationReadinessPort = Readonly<{
-  /** Whether the publishing staff member may still write. */
   beforeWrite?: () => boolean;
-  /** This publish's last look at the store's app, scopes and Functions; null when there is none. */
   storeRelease(): StoreRelease | null;
   observeProjection(candidate: ActivationCandidate): Promise<{ projection: unknown; observedAt: string }>;
-  /** Synchronous merchant-local day from preloaded trusted context; no awaited IO at the decision boundary. */
+  /** Synchronous: no awaited IO at the decision. */
   currentDay(candidate: ActivationCandidate, now: Date): number;
 }>;
-/** Internal persistence seam. The database facade exposes only the coordinator, never these sessions. */
 export interface ActivationSession {
   readonly candidate: ActivationCandidate;
   commit(): Promise<void>;
@@ -47,11 +43,10 @@ export interface ActivationStore {
   /** Locks shop, installation, config, operation and key scope through the last observation and commit. */
   locked<T>(identity: ActivationIdentity, action: (session: ActivationSession) => Promise<T>): Promise<T>;
 }
-/** `PENDING`: the fields are not all written, or something changed since; the next publication step tells which. */
+/** `PENDING`: the fields aren't all written, or something changed since; the next publication step tells which. */
 export type ActivationResult = Readonly<{ kind: 'PENDING' | 'ACTIVE' }>;
 export class ActivationFenceError extends Error {}
 
-/** Stable, JSON-only digest; rejects credentials/classes/accessors instead of serializing them implicitly. */
 export function activationDigest(value: unknown): string {
   const ancestors = new Set<object>();
   function encode(part: unknown): string {
@@ -86,12 +81,9 @@ export function activationDigest(value: unknown): string {
   }
   return createHash('sha256').update(encode(value)).digest('hex');
 }
-/** Synchronous calendar work at an activation decision must finish within this
- * window. A merchant day is equal at both ends of it, and local days only move
- * forward, so the day also holds at every clock read inside it. Decisions in the
- * window before merchant midnight are refused rather than raced. */
+/** Calendar work at an activation decision must finish within this window, ending before merchant midnight:
+ * the merchant day then holds at every clock read inside it. */
 const CALENDAR_DECISION_WINDOW_MS = 1000;
-/** Makes a publication live in one transaction, once its fields are written and read back again. */
 export function createPublicationActivation(input: {
   store: ActivationStore;
   readiness: ActivationReadinessPort;
@@ -104,16 +96,11 @@ export function createPublicationActivation(input: {
   function writeAuthorized() {
     if (input.readiness.beforeWrite && !input.readiness.beforeWrite()) throw new Error('Activation authority expired');
   }
-  /** Every fact the decision rests on, at one instant. */
   function assertDecision(c: ActivationCandidate, release: StoreRelease, projectionObservedAt: string) {
     writeAuthorized();
     const calendarStartedAt = now();
     if (!Number.isFinite(calendarStartedAt.getTime())) throw new Error('Invalid activation decision clock');
-    // Calendar work is synchronous but takes real time, so the clock moves
-    // while it runs. The accepted day must hold at the instant every check
-    // below uses, without provider I/O or mutation retry: it is proven for a
-    // bounded window, calendar work must finish inside that window, and the
-    // decision instant is the clock read after that work.
+    // Calendar work takes real time: the day is proven for a bounded window, and the decision instant is read after.
     const window = Math.min(CALENDAR_DECISION_WINDOW_MS, input.maxObservationAgeMs);
     const acceptedDay = input.readiness.currentDay(c, calendarStartedAt);
     if (

@@ -1,11 +1,8 @@
-/** Shopify Partner API 2026-07 activeSubscription read contract; the access token is injected at runtime. */
-
 import { randomUUID } from 'node:crypto';
 import { hasControlCharacters, isCredentialText } from '@insignia/application';
 import { transientStatus } from './admin-deadline.js';
 import { partnerInstant } from './partner-instant.js';
-/** Stays on 2026-07 while Admin requests use 2026-10 (spec §6.10): the §6.9 trial-to-cycle compatibility is
- * qualified at this version. Change only with requalification. */
+/** The §6.9 trial-to-cycle compatibility is qualified at this version: change it only with requalification. */
 export const PARTNER_API_VERSION = '2026-07' as const;
 export const ACTIVE_SUBSCRIPTION_SCHEMA_VERSION = 'm4-active-subscription-v1' as const;
 
@@ -17,9 +14,8 @@ export type PartnerSubscriptionFailureKind =
   | 'feature_unavailable'
   | 'rate_limited'
   | 'network_or_timeout'
-  /** Shopify 5xx: degraded, a later retry can succeed. */
   | 'provider_unavailable'
-  /** Any other 4xx or an unrecognised GraphQL error (a retired version or changed schema): fails on every retry. */
+  /** A retired version or changed schema: fails on every retry. */
   | 'provider_error'
   | 'malformed_response';
 export class PartnerSubscriptionError extends Error {
@@ -27,7 +23,6 @@ export class PartnerSubscriptionError extends Error {
     super(`Partner active subscription read failed: ${kind}`);
     this.name = 'PartnerSubscriptionError';
   }
-  /** Throttling, a Shopify 5xx or an unreachable API: a later retry can succeed (spec §8.3), as for Admin reads. */
   get transient(): boolean {
     return this.kind === 'rate_limited' || this.kind === 'provider_unavailable' || this.kind === 'network_or_timeout';
   }
@@ -260,7 +255,7 @@ function item(value: unknown): SubscriptionItem {
 function distinctHandles(items: SubscriptionItem[]): void {
   if (new Set(items.map((entry) => entry.handle)).size !== items.length) malformed();
 }
-/** Quote JSON numeric tokens so GraphQL Float values retain their exact wire representation. */
+/** Quotes numeric tokens so GraphQL Float values keep their exact wire representation. */
 function parseProviderJson(body: string): unknown {
   if (typeof body !== 'string' || body.length > 256 * 1024) return malformed();
   const nonce = randomUUID();
@@ -330,7 +325,6 @@ function classifyGraphql(errors: unknown): PartnerSubscriptionFailureKind {
   if (message === 'Shop not found') return 'shop_not_found';
   if (/feature.*not enabled/i.test(message)) return 'feature_unavailable';
   if (code === '401' || code === '403') return 'auth_or_permission';
-  // Throttling or a Shopify-side failure in any reported error is transient, like the Admin readers.
   const codes = errors.map((error) => {
     const extensions = record(error).extensions;
     return extensions && typeof extensions === 'object' ? (extensions as Record<string, unknown>).code : null;
@@ -395,9 +389,8 @@ export function createActiveSubscriptionClient(config: { transport: PartnerGraph
             })();
       if (trialEndsAt === null && cycle === null) return malformed();
       if (trialEndsAt !== null) {
-        // Observed2026-07 compatibility: the provider can retain the ended trial
-        // beside its subsequent current cycle. Preserve both actual facts;
-        // accept neither overlap nor a future/expired cycle as that transition.
+        // Observed at 2026-07: Shopify can keep the ended trial beside the current cycle. Keep both facts; accept
+        // neither an overlap nor a future or expired cycle as that transition.
         if (cycle === null) {
           if (trialEndsAt <= shared.observedAt) return malformed();
         } else if (

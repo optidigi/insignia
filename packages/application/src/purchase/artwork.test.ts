@@ -31,7 +31,6 @@ describe('merchant-only purchased artwork work', () => {
     const appendArtwork = vi.fn();
     await expect(
       attachPurchaseArtwork(
-        // Deliberately violate the merchant-only compile-time input to exercise runtime capability rejection.
         { ...merchant, kind: 'guest' } as never,
         { purchaseId, expectedVersion: 1, groupIndex: 0, placementId: 'front', assetId },
         { appendArtwork },
@@ -67,7 +66,6 @@ describe('merchant-only purchased artwork work', () => {
       expiresAt,
       downloadFilename: `artwork-${assetId}.svg`,
     });
-    // The orders page names the file; anything that is no plain file name keeps the general one.
     for (const [name, filename] of [
       ['1001-01-T-shirt-P1-Hinten 前', '1001-01-T-shirt-P1-Hinten 前.svg'],
       ['../secret', `artwork-${assetId}.svg`],
@@ -119,7 +117,6 @@ describe('merchant-only purchased artwork work', () => {
       purchaseArtworkStorePreview(merchant, { ...file, sheet: false, ...input }, ports);
     await expect(purchaseArtworkDownload(merchant, { ...file, place }, ports)).rejects.toThrow('CONFLICT');
     await expect(preview({ place, sheet: true })).rejects.toThrow('CONFLICT');
-    // A look takes nothing, unless the page is from before places were sent: it may be making a sheet.
     await expect(preview({ place })).rejects.toThrow('CONFLICT');
     await expect(preview({ history: true })).rejects.toThrow('CONFLICT');
     await expect(preview({})).rejects.toThrow('CONFLICT');

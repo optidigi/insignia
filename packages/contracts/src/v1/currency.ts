@@ -1,16 +1,7 @@
 import { z } from 'zod';
 
-/**
- * Every currency a Shopify store or Market can use, by its number of decimals. This is the only TypeScript table; the
- * Functions' copy (`currency_exponent` in crates/cart-authorization) is tested equal to it. An unknown code is refused.
- *
- * Codes: Shopify's `CurrencyCode` enum, API 2026-10, without `XXX` (no currency), `CFP` (not a code Shopify's own
- * money library knows; the CFP franc is `XPF`) and `USDC` (a signed cart line holds three letters).
- * Codes Shopify marks as replaced stay: a store may still use one.
- * Decimals: Shopify's money library, github.com/Shopify/money `config/currency_*.yml` (`subunit_to_unit`) at f7521441.
- * It differs from ISO 4217 for MGA and MRU, which have no decimals at Shopify and two in ISO. Browsers disagree with
- * Shopify for more of them (HUF, IDR, COP, PKR, …), so never take the decimals from `Intl`.
- */
+/** Shopify's decimals (github.com/Shopify/money at f7521441), not ISO 4217's or `Intl`'s, which differ. Replaced codes
+ * stay; XXX, CFP and USDC are left out. The Functions' `currency_exponent` is tested equal. */
 const CODES = {
   0: 'BIF BYR CLP DJF GNF ISK JPY KMF KRW MGA MRU PYG RWF UGX VND VUV XAF XOF XPF',
   2:
@@ -27,22 +18,16 @@ export const CURRENCY_EXPONENTS: ReadonlyMap<string, number> = new Map(
   Object.entries(CODES).flatMap(([exponent, codes]) => codes.split(' ').map((code) => [code, Number(exponent)])),
 );
 
-/** The number of decimals Shopify uses for a currency; undefined for a code it does not offer. */
 export function currencyExponent(code: string): number | undefined {
   return CURRENCY_EXPONENTS.get(code);
 }
 
 export const CurrencyCodeSchema = z.string().refine((code) => CURRENCY_EXPONENTS.has(code), 'Unknown currency');
 
-/** The highest price a merchant can enter, in minor units: 999,999,999.99 with two decimals. Ten thousand items at
- * this price still add up exactly in a browser. */
+/** 999,999,999.99 with two decimals: ten thousand items at this price still add up exactly in a browser. */
 export const MAX_PRICE_MINOR = 99_999_999_999n;
 
-/**
- * A merchant's price as exact minor units, or null when it is not a price in this currency: more decimals than the
- * currency has, above the maximum, or not a plain number. Never rounded. "." and "," both separate decimals, but
- * "1,500" with three decimals is refused: it can also mean 1500, and stored text always has ".".
- */
+/** Never rounds. "1,500" with three decimals is refused, as it can also mean 1500; stored text always has ".". */
 export function parsePriceMinor(text: string, currency: string): bigint | null {
   const exponent = currencyExponent(currency);
   const match = /^(0|[1-9][0-9]{0,10})(?:(?:[.,]([0-9]{1,2}))|\.([0-9]{3}))?$/.exec(text.trim());
@@ -52,7 +37,6 @@ export function parsePriceMinor(text: string, currency: string): bigint | null {
   return minor <= MAX_PRICE_MINOR ? minor : null;
 }
 
-/** Exact minor units as dot-decimal text with all of the currency's decimals: 1500 is "15.00", "1500" or "1.500". */
 export function priceText(minor: bigint, exponent: number): string {
   if (!exponent) return String(minor);
   const digits = String(minor).padStart(exponent + 1, '0');

@@ -56,7 +56,6 @@ test('durable method templates isolate tenants, replay commands, CAS edits, pres
 
     await assert.rejects(() => service.create(a, 'Print', 'create-method-1'), /digest|request/i);
     assert.deepEqual(await service.list(b), { methods: [] });
-    // Tenant locking also bounds concurrent distinct-key additions, not just replays.
     const filled = await Promise.all(
       Array.from({ length: 100 }, (_, index) => service.create(b, `Method ${index}`, `fill-method-${index}`)),
     );

@@ -46,9 +46,12 @@ type Economics = Parameters<typeof linearLineRecordsV3>[0];
 type EconomicsInput = Omit<Economics, 'lines'> & {
   lines: readonly (Economics['lines'][number] & { canonicalIdentity?: string })[];
 };
-/** Cart-line v3 signs a per-unit price that holds at any quantity; non-linear economics are refused. */
+/**
+ * Cart-line v3 signs a per-unit price that holds at any quantity; non-linear economics are
+ * refused.
+ */
 function lineRecordsFor(economics: EconomicsInput): LineRecordV3[] {
-  // Proposal economics carry the raw design identity, accepted economics its digest: either separates designs.
+  // Proposal economics carry the raw design identity, accepted economics its digest.
   const lines = economics.lines.map((line) => ({
     ...line,
     canonicalIdentitySha256: line.canonicalIdentitySha256 ?? line.canonicalIdentity,
@@ -59,7 +62,6 @@ function lineRecordsFor(economics: EconomicsInput): LineRecordV3[] {
   }));
 }
 
-/** Server-only composition. Every provider and key access remains injected and installation scoped. */
 export function createQuoteAuthorityPorts(input: {
   core: DurableCore;
   appId: string;
@@ -69,10 +71,9 @@ export function createQuoteAuthorityPorts(input: {
   catalogTransport: AdminGraphqlReadTransport;
   storeConversions: QuoteAuthorityPorts['catalog']['resolveStoreConversions'];
   artwork?: QuoteArtworkPort;
-  /** Current verified resource authority; bind per request, never from quote JSON or a shared cache. */
+  /** Bind per request, never from quote JSON or a shared cache. */
   artworkAuthority?: ArtworkScope;
   signing: { keyId: number; signer: AuthorizationSigner };
-  /** The active release profile's `maxLineFlags`: what checkout can read of a signed set. */
   maxLineFlags: RuntimeReleaseProfile['maxLineFlags'];
   readiness: QuoteAuthorityPorts['readiness'];
   clock?: () => Date;

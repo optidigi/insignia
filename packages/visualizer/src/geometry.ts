@@ -1,6 +1,6 @@
 import { fitSize } from './fit.js';
 
-/** Browser-safe M5 sidecar. IDs bridge to M2 PublishedConfig; no Konva or URLs are persisted. */
+/** No Konva objects or URLs are persisted. */
 export const GEOMETRY_VERSION = 'm5-geometry-v1' as const;
 /** Most variants of one product, so also most variant photos of a view and variant positions of a placement. */
 export const MAX_VARIANTS = 250;
@@ -111,7 +111,7 @@ function positive(value: number): boolean {
   return Number.isFinite(value) && value > 0;
 }
 
-/** The edges of a rectangle are calculated, so one on the image's edge can land a rounding error outside it. */
+/** Edges are calculated, so one on the image's edge can land a rounding error outside it. */
 const RECT_TOLERANCE = 1e-9;
 /** An accepted position can put artwork a millionth of the image, plus rounding, outside it. */
 const POSITION_TOLERANCE = 2e-6;
@@ -144,7 +144,7 @@ function validateImage(image: ImageRef): void {
     throw new Error('invalid image reference');
 }
 
-/** Validate before persisting the sidecar. Invalid geometry is rejected, never clamped. */
+/** Invalid geometry is rejected, never clamped. */
 export function validateGeometry(geometry: GeometryV1): GeometryV1 {
   strictKeys(geometry, ['version', 'views', 'steps'], 'geometry');
   if (
@@ -210,7 +210,7 @@ export function validateGeometry(geometry: GeometryV1): GeometryV1 {
   return geometry;
 }
 
-/** Bridge against the M2 published shape without importing domain into the browser package. */
+/** Bridges to the published shape without importing domain into the browser package. */
 export function validateGeometryBridge(
   geometry: GeometryV1,
   config: {
@@ -369,7 +369,6 @@ export function projectScene(
   return scene;
 }
 
-/** The owner store calls this for both UI and canvas commands, then passes the result to update(). */
 export function applyGeometryCommand(state: EditorState, command: GeometryCommand): EditorState {
   if (command.baseVersion !== state.version) throw new Error('stale editor command');
   validateGeometry(state.geometry);
@@ -423,7 +422,7 @@ export function applyGeometryCommand(state: EditorState, command: GeometryComman
   }
 }
 
-/** Physical calibration belongs to the source image, independent of canvas viewport/zoom. */
+/** Calibration belongs to the source image, independent of canvas viewport and zoom. */
 export function calibratedDimensions(
   calibration: {
     imageWidth: number;
@@ -461,11 +460,7 @@ export function calibratedDimensions(
 
 type Photo = { imageUrl: string; imageWidth: number; imageHeight: number };
 
-/**
- * The real size, in millimetres, of an area at one decoration size, given as percentages of the area's width and height.
- * Every setup is saved with it, the production sheet prints it and the editor shows it. Nothing unless the photo shown
- * is the one that was measured.
- */
+/** Millimetres, from percentages of the area. Nothing unless the photo shown is the one that was measured. */
 export function printAreaMm(
   photo: Photo & { calibration?: (Photo & Parameters<typeof calibratedDimensions>[0]) | undefined },
   rect: { width: number; height: number },

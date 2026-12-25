@@ -1,5 +1,5 @@
-// #656 O3: runs in a worker thread (inspection-gate.test.mts). A gate stuck on a failed read-ahead spins in
-// microtasks, which no timer on the same thread can interrupt; the test terminates this worker instead.
+// A stuck gate spins in microtasks, which no timer on the same thread can interrupt; the test
+// terminates this worker.
 import { parentPort, workerData } from 'node:worker_threads';
 import { createInspectionGate } from '../../../src/server/admin/inspection-gate.ts';
 
@@ -33,7 +33,6 @@ const aheadFailed = ahead.then(
 const waiter = gate.inspect(bytes);
 await tick();
 if (sent() !== 1) throw new Error('the waiter waits for the read-ahead');
-// The read-ahead fails: the host answers 503, refuses it, or the client's deadline passes.
 calls[0]?.reject(
   failure === 'timeout'
     ? new DOMException('The operation was aborted due to timeout', 'TimeoutError')

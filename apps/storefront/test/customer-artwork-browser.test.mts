@@ -19,13 +19,11 @@ test('post-order selected Designer scrubs capability, verifies upload and fills 
   const { order, page, errors, open, choose } = await openPortal(t, browser, [
     { title: 'Ordered T-shirt', places: [chest] },
   ]);
-  // The first connection drops while the file is sent; the shopper does nothing about it.
   let puts = 0;
   await page.route('https://upload.example.test/**', (route) => {
     assert.equal(route.request().method(), 'PUT');
     return ++puts === 1 ? route.abort('connectionreset') : route.fallback();
   });
-  // So does the first read of the order after the file was checked.
   let dropped = false;
   await page.route('**/api/customer-artwork/v1', (route) => {
     if (dropped || !order.actions.includes('preview') || route.request().postDataJSON().action !== 'view')
@@ -53,7 +51,6 @@ test('post-order selected Designer scrubs capability, verifies upload and fills 
   await page.locator('.print-overlay img[src*="logo-2.svg"]').waitFor();
   assert.deepEqual(order.attached, ['0:chest'], 'renewing the preview sends nothing again');
   assert.equal(await page.getByRole('button', { name: 'Add to cart', exact: true }).count(), 0);
-  // Everything is with the store: closing asks nothing.
   await page.getByRole('button', { name: 'Close customizer', exact: true }).click();
   await page.getByText('Your artwork has been submitted.', { exact: true }).waitFor();
   assert.equal(await page.locator('dialog[open]').count(), 0);
@@ -78,7 +75,6 @@ test('the shopper changes the artwork until the store takes it, also when openin
   await open();
   await page.getByText(changeable, { exact: true }).waitFor();
   assert.equal(await page.locator('.print-overlay img').count(), 1, 'the artwork is on the product');
-  // The store takes it while the shopper chooses another file.
   await change.click();
   order.take('0:chest');
   const uploads = order.actions.filter((action) => action === 'begin').length;
@@ -138,12 +134,10 @@ test('several places have one row each, with their own state and button', async 
   await row('Ordered T-shirt · Back').getByText('Artwork needed', { exact: true }).waitFor();
   const heading = page.getByRole('heading', { name: 'Artwork received', exact: true });
   assert.equal(await heading.count(), 0, 'not while something is missing');
-  // The store takes one file; the other places stay open.
   order.take('0:chest');
   await page.getByRole('button', { name: 'Choose Ordered T-shirt · Back', exact: true }).click();
   await choose('back.svg');
   await page.getByRole('button', { name: 'Change Ordered T-shirt · Back', exact: true }).waitFor();
-  // Another design of the order opens with its own product.
   await page.getByRole('button', { name: 'Choose Ordered cap · Front', exact: true }).click();
   await page.getByRole('heading', { level: 1, name: 'Ordered cap', exact: true }).waitFor();
   await choose('cap.svg');
@@ -175,7 +169,6 @@ test('the page shows what the store has when no answer to a change arrives', asy
   await files.waitFor({ state: 'detached' });
   const first = order.sent.get('0:chest')?.assetId;
 
-  // The change arrives, but both answers get lost on the way back.
   let lost: string[] = ['attach'];
   await page.route('**/api/customer-artwork/v1', async (route) => {
     if (!lost.includes(route.request().postDataJSON().action)) return route.continue();
@@ -193,7 +186,6 @@ test('the page shows what the store has when no answer to a change arrives', asy
   await files.waitFor({ state: 'detached' });
   assert.equal(order.sent.get('0:chest')?.assetId, first, 'the first file is sent again');
 
-  // Without any answer the page shows no artwork, until the order can be read.
   await change.click();
   lost = ['attach'];
   order.before = (action) => {
@@ -293,7 +285,6 @@ test('a late answer about a cancelled change does not replace a newer one', asyn
   await sending;
   await page.getByRole('button', { name: 'Cancel upload', exact: true }).click();
   cancel();
-  // The order is read with the second file in it, and that answer takes long.
   await reading;
   await choose('third.svg');
   await files.waitFor({ state: 'detached' });

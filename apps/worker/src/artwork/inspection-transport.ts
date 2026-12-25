@@ -3,8 +3,7 @@ import { ArtworkInspectionError } from './errors.js';
 import type { inspectArtwork } from './inspection.js';
 import { decodeInspectionResult, INSPECTION_INPUT_LIMIT } from './inspection-wire.js';
 
-/** Private byte-only RPC. One caller occupies the slot until the decoder actually settles.
- * No URLs, object keys, credentials, storage writes, queue jobs or automatic retries. */
+/** One caller occupies the slot until the decoder actually settles. */
 export function createPrivateInspectionHandler(input: { inspect?: typeof inspectArtwork; ready(): boolean }) {
   let active: Promise<void> | undefined;
   let stopping = false;

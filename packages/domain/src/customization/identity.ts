@@ -50,8 +50,8 @@ function uniqueBy<T>(items: T[], key: (item: T) => string, label: string): void 
   }
 }
 
-// This structured canonical value is the identity contract; hashing it is optional.
-// Arrays are sorted by stable IDs and fields are emitted in one explicit order.
+// This canonical value is the identity contract (hashing it is optional): arrays sorted by stable ID, fields
+// in one explicit order.
 export function canonicalDesignIdentity(group: CustomizationGroup): string {
   if (!group || group.version !== CUSTOMIZATION_GROUP_VERSION)
     throw new Error('unsupported customization group version');
@@ -85,7 +85,7 @@ export function canonicalDesignIdentity(group: CustomizationGroup): string {
       )
         throw new Error('invalid production position');
       const base = [item.placementId, item.methodId, item.stepId, item.artwork.kind, artworkId] as const;
-      // Absent positions retain exact historical identity bytes.
+      // Absent positions keep the historical identity bytes.
       return item.position === undefined ? base : ([...base, item.position.xMicros, item.position.yMicros] as const);
     })
     .sort((left, right) => compareId(left[0], right[0]));
@@ -129,7 +129,6 @@ function validateSelection(group: CustomizationGroup, config: PublishedConfig): 
   }
 }
 
-/** One group's identity, publication and positive variant quantities; returns its config and canonical identity. */
 function checkGroup(group: CustomizationGroup, configByKey: Map<string, PublishedConfig>) {
   const canonicalIdentity = canonicalDesignIdentity(group);
   const config = configByKey.get(JSON.stringify([group.shopId, group.productId, group.configRevisionId]));
@@ -156,10 +155,7 @@ function configsByKey(configs: PublishedConfig[]) {
   return configByKey;
 }
 
-/**
- * A saved draft against its publication: the same checks as a quote, but it may have no variants yet, so artwork
- * and placement chosen before Quantities can be kept (#366). Quotes use `normalizeCustomizationGroups`.
- */
+/** A saved draft may have no variants yet; otherwise the same checks as a quote. */
 export function validateCustomizationDraft(group: CustomizationGroup, config: PublishedConfig): void {
   checkGroup(group, configsByKey([config]));
 }

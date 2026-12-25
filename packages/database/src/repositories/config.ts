@@ -15,7 +15,7 @@ function validateDraftStorage(schemaVersion: string, draftValue: unknown): void 
     (Object.getPrototypeOf(draftValue) !== Object.prototype && Object.getPrototypeOf(draftValue) !== null)
   )
     throw new Error('draft must be a JSON object');
-  // M3 stores incomplete merchant drafts as raw JSON objects; publication validates the M2 DTO.
+  // Incomplete merchant drafts are stored raw; publication validates them.
   canonicalJson(draftValue);
 }
 
@@ -83,7 +83,7 @@ function mapConfig(row: {
   };
 }
 
-/** Internal revision writer; package consumers receive the read/draft-only facade below. */
+/** Internal revision writer; package consumers get the read and draft-only facade below. */
 export function createConfigRepositoryInternal(executor: DatabaseExecutor) {
   async function getRevision(shopId: string, revisionId: string): Promise<RevisionRecord | null> {
     const row = await executor
@@ -149,7 +149,7 @@ export function createConfigRepositoryInternal(executor: DatabaseExecutor) {
       return row ? mapConfig(row) : null;
     },
 
-    /** Setups whose draft binds the method. A setup whose product was deleted in Shopify (#945) is left alone. */
+    /** A setup whose product was deleted in Shopify is left alone. */
     async listSelectedForMethod(shopId: string, catalogMethodId: string, lock = false): Promise<ConfigRecord[]> {
       let query = executor
         .selectFrom('product_configs')

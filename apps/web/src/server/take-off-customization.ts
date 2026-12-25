@@ -3,10 +3,8 @@ import type { DurableCore } from '@insignia/database';
 import { GEOMETRY_VERSION } from '@insignia/visualizer/geometry';
 
 /**
- * What a take-off publishes: the content of the product's live version again, so nothing the merchant edited since,
- * no plan and no changed currency can hold it back. Its mode (`optional`) is what lets the product be bought plain
- * while signed lines already in carts stay valid (publication-flow.md). Null when the product has no live
- * customization: it was never published, or it was taken off already.
+ * The live version again, so no later edit, plan or currency change can hold it back. `optional`
+ * lets the product be bought plain while signed lines in carts stay valid.
  */
 export async function readLiveVersion(core: Pick<DurableCore, 'configs'>, shopId: string, revisionId: string | null) {
   if (!revisionId) return null;
@@ -21,7 +19,6 @@ export async function readLiveVersion(core: Pick<DurableCore, 'configs'>, shopId
     revisionId,
     content,
     geometry: { version: GEOMETRY_VERSION, value: geometry.value },
-    // The labels, the setup and its customer previews stay with the version shoppers saw; no page shows this one.
     presentation: { version: 'm5-presentation-v1' as const, labels: {} },
   };
 }

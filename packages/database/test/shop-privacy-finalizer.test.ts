@@ -146,7 +146,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy finalizer', () =
     expect(await createCustomerPrivacyRepository(db).processInbox(inbox.id)).toMatchObject({
       kind: 'DATA_REQUEST_PENDING_EXPORT',
     });
-    // Like any delivery collected after the fence, its raw routing stays until its seven-day deadline.
     expect(await drain(f.shopId)).toBe('dependency_pending');
     expect(await configs(f.shopId)).toEqual([]);
     expect(await requestLinks(inbox.id)).toEqual([]);
@@ -159,8 +158,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy finalizer', () =
     expect(await drain(f.shopId)).toBe('drained');
   });
 
-  // The merchant can export a request only through the installation that received it, while that
-  // installation is active, and nothing reactivates one. Erasure needs it inactive, so no age holds it.
+  // Only its installation, while active, can export a request, and none reactivates; erasure needs it inactive,
+  // so no age holds it.
   it.each(['0 seconds', '29 days 23 hours 59 minutes', '30 days 1 minute'])(
     'erases the shop once its customer data request is staged (request age %s)',
     async (age) => {
@@ -184,7 +183,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy finalizer', () =
       expect(
         (await sql`SELECT shop_domain,shopify_shop_id FROM shops WHERE shop_id=${f.shopId}`.execute(db)).rows,
       ).toEqual([{ shop_domain: `${f.shopId}.erased.invalid`, shopify_shop_id: null }]);
-      // The receipt stays as minimal proof.
       expect(
         (
           await sql`SELECT operation,request_id FROM customer_privacy_receipts WHERE inbox_id=${inbox.id}::uuid`.execute(
@@ -231,8 +229,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy finalizer', () =
       /CREATE OR REPLACE FUNCTION public\.stage_shop_privacy_inbox[\s\S]*?END \$\$;/,
     )?.[0];
     if (!stageDefinition) throw new Error('Expected schema-72 shop erasure staging function');
-    // Isolate the legacy function body to this transaction. Rollback restores
-    // the migrated definition and also keeps this test's fixture out of other cases.
+    // Rollback restores the migrated function and keeps this test's fixture out of other cases.
     const rollback = new Error('rollback legacy erasure fixture');
     await assertLegacyHold();
     async function assertLegacyHold() {
@@ -384,7 +381,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy finalizer', () =
         rawBody: Buffer.from(body),
       })
     ).id;
-  /** Seven days pass and the worker's own passes run: byte expiry, queue cleanup, finalization. */
   async function expireUnread(...inboxIds: string[]) {
     const hooks = createShopifyWebhookRepository(db);
     for (const id of inboxIds) await collectedAgo(id, '7 days 1 minute');
@@ -473,7 +469,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy finalizer', () =
     await f.deactivate();
     expect(await f.receive()).toMatchObject({ kind: 'SHOP_ERASURE_STAGED' });
     const late = await receiveLate(f.shopDomain, delivery(f));
-    // Its body can still be read, so it holds: a data request before any deletion, another delivery at the end.
     expect(await drain(f.shopId)).toBe('dependency_pending');
     await workerPasses();
     expect(await configs(f.shopId)).toHaveLength(holdsAll ? 1 : 0);
@@ -569,7 +564,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy finalizer', () =
     if (beforeUninstall) await f.deactivate();
     expect(await requestLinks(redact)).toEqual(['gid://shopify/Order/7']);
     expect(await orderFences(f.shopId)).toEqual(['gid://shopify/Order/7']);
-    // No shop erasure yet: nobody may take the redacted order out of its fence.
     for (const table of ['customer_privacy_order_links', 'customer_order_erasure_fences'])
       await expect(
         sql`DELETE FROM ${sql.table(table)} WHERE order_id='gid://shopify/Order/7'`.execute(db),
@@ -588,7 +582,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy finalizer', () =
       ).rows,
     ).toEqual([{ operation: 'ERASURE_STAGED', requested_order_count: 1 }]);
 
-    // Without its fence the order still cannot return: its installation is fenced for good.
     await reinstall(f, 2);
     const hook = await receiveLate(f.shopDomain, {
       topic: 'orders/updated',
@@ -635,7 +628,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy finalizer', () =
       expect(await reconcile(at.toISOString())).toEqual({ kind: 'not_customized' });
     expect((await sql`SELECT 1 FROM purchase_orders WHERE shop_id=${f.shopId}`.execute(db)).rows).toEqual([]);
 
-    // And a new customer erasure is fenced again for the new installation.
     const again = await receiveLate(f.shopDomain, redactOrder7(f));
     await createCustomerPrivacyRepository(db).processInbox(again);
     await workerPasses();
@@ -802,8 +794,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy finalizer', () =
       VALUES(${purchaseId}::uuid,${f.shopId},1,'gid://shopify/Order/101',${orderCreated}::timestamptz,1,'retired-plan','v1','retired-cycle','gid://shopify/App/1234',${`gid://shopify/Shop/${f.shopifyShopId}`},'retired-meter')`.execute(
       db,
     );
-    // Seed the real pre-migration-71 state: deactivation has happened and a
-    // wrapped private key still exists. The fixture restores the trigger before committing.
     await db.transaction().execute(async (tx) => {
       await sql`ALTER TABLE installation_generations DISABLE TRIGGER installation_deactivation_destroys_signing_keys`.execute(
         tx,

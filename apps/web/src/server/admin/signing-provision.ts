@@ -1,4 +1,4 @@
-// The selected release profile supplies app identity; it is not release authority or credential material.
+// The release profile supplies app identity; it is not release authority or credential material.
 
 import type * as SigningApplication from '@insignia/application';
 import { CREDENTIAL_MARGIN_MS, SHOP_DOMAIN } from '@insignia/application';
@@ -26,7 +26,6 @@ type Operation =
   | 'SCHEDULE_RETIREMENT'
   | 'ACTIVATE_KEY';
 type AmbiguousOperation = 'CREATE_PENDING' | 'PUBLISH_CONFIG' | 'ACTIVATE_KEY' | null;
-/** A run's current step: the operation it started last, or a check between operations. Nonsecret. */
 type SigningProvisionStep = 'PLAN' | Operation | 'PRIOR_CONFIG' | 'RELEASE_READINESS';
 export type SigningProvisionResult = {
   classification: 'SIGNING_KEY_CONFIG_PROVISIONED' | 'SIGNING_KEY_CONFIG_STOPPED';
@@ -43,12 +42,10 @@ export type SigningProvisionResult = {
   quoteIssuanceAuthorized: false;
   receiptDurable: boolean;
 };
-/** One private, append-only run root per owner plan; each step is reserved durably before it runs. */
 export type SigningRunJournal<O extends string, R> = {
   planSha256: string;
   reserve(operation: O): Promise<{ durable: boolean; operation: O }>;
   settle(operation: O, outcome: 'ACK' | 'STOP'): Promise<void>;
-  /** Nonsecret evidence, such as the published config a tolerated pre-check replaces. */
   record(
     name: 'published-config-tolerance' | 'emergency-precheck' | 'emergency-publication' | 'emergency-readback',
     value: unknown,
@@ -68,7 +65,6 @@ export interface SigningProvisionPorts {
   };
   now(): Date;
   journal: SigningProvisionJournal;
-  /** Told each step as the run enters it, so a caller can name where a stopped run stopped. */
   observeStep?(step: SigningProvisionStep): void;
   bindProvider(
     grant: OnlineStaffGrant,
@@ -80,13 +76,11 @@ export interface SigningProvisionPorts {
   };
 }
 
-/** Maintained typed signing preparation. Historical operator bytes remain in Git; this is the maintained implementation. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, open, realpath } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 
-/** Runtime values come from the original built server configuration, not HTTP. */
 export function qualifySigningRuntimeIdentity(input: SigningRuntimeIdentity, profile: RuntimeReleaseProfileName) {
   const app = signingApp(profile);
   assert.deepEqual(Object.keys(input).sort(), ['appClientId', 'appId', 'appOrigin']);
@@ -199,7 +193,7 @@ export async function reserveSigningRun<O extends string, R>(
   };
 }
 
-/** Runs one step under its durable reservation and settles it ACK or STOP; never retries. */
+/** Never retries. */
 export function journaledOperation<O extends string>(journal: Pick<SigningRunJournal<O, never>, 'reserve' | 'settle'>) {
   return async function operation<T>(name: O, action: () => Promise<T>): Promise<T> {
     const reserved = await journal.reserve(name);
@@ -211,15 +205,12 @@ export function journaledOperation<O extends string>(journal: Pick<SigningRunJou
     } catch (error) {
       try {
         await journal.settle(name, 'STOP');
-      } catch {
-        /* Never retry. */
-      }
+      } catch {}
       throw error;
     }
   };
 }
 
-/** The Shopify app the selected release profile's versions belong to (production or Insignia Staging). */
 export function signingApp(profile: RuntimeReleaseProfileName) {
   return resolveRuntimeReleaseProfile(profile).app;
 }
@@ -229,7 +220,6 @@ export function sameScope(actual: SigningApplication.KeyScope | null, expected: 
     assert.equal(actual[field], expected[field]);
 }
 
-/** The 32-hex authorization generation a published config is bound to, or null when it names none. */
 function publishedAuthorizationGeneration(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   try {
@@ -241,9 +231,10 @@ function publishedAuthorizationGeneration(value: unknown): string | null {
   }
 }
 
-/** Narrow system boundaries are supplied only by the fixed executable or tests.
- * Public-config observation allows key activation, not quote issuance, Function
- * propagation or ProductConfig activation. Those existing gates stay separate. */
+/**
+ * Public-config observation allows key activation only, not quote issuance, Function propagation
+ * or ProductConfig activation.
+ */
 export async function provisionSigningKey(
   inputPlan: SigningProvisionPlan,
   idToken: string,
@@ -265,9 +256,7 @@ export async function provisionSigningKey(
   const enter = (step: SigningProvisionStep) => {
     try {
       ports.observeStep?.(step);
-    } catch {
-      /* Observation never changes the run. */
-    }
+    } catch {}
   };
   enter('PLAN');
   const journaled = journaledOperation(ports.journal);
@@ -283,7 +272,6 @@ export async function provisionSigningKey(
     const start = ports.now().getTime();
     assert.ok(Number.isFinite(start));
     const identity = await operation('VERIFY_IDENTITY', () => ports.identity.verify(idToken));
-    // The store is the one the verified session token names; every later read must agree with it.
     const shop = identity.shop;
     assert.match(shop, SHOP_DOMAIN);
     assert.ok(identity.staffId && identity.sessionId && identity.expiresAtMs > start);
@@ -349,7 +337,6 @@ export async function provisionSigningKey(
     const { admin, observeStore } = ports.bindProvider(grant, currentScope, tenant);
     const lifecycle = new ports.app.SigningKeyLifecycle(ports.core.signingKeys);
     const rows = await ports.core.signingKeys.list(scope);
-    // A stopped run of this same plan left its pending key (#334): resume with it, never a new seed.
     const resumed = rows.find((row) => row.id === plan.keyId);
     assert.ok(
       !resumed ||
@@ -361,26 +348,20 @@ export async function provisionSigningKey(
     assert.ok(rows.filter((row) => row.state !== 'destroyed' && row.id !== plan.keyId).length < 4);
     const prior = await operation('READ_CONFIG_BEFORE', () => admin.read({ ...tenant, field: 'public_config' }));
     enter('PRIOR_CONFIG');
-    // Owner decision, 17 November 2026: uninstall removes the Functions but not this shop metafield,
-    // so a reinstall finds the earlier installation's config. While this installation has no key but
-    // this plan's own pending one (a first provisioning, or its resumed stopped run), a config bound
-    // to another authorization generation (immutable and unique per installation generation) is
-    // replaced by compare-and-set on its digest below; it can admit nothing for this installation.
+    // Uninstall keeps this shop metafield, so a reinstall finds the old config. With no key but
+    // this run's pending one, another generation's config is replaced: it can admit nothing here.
     const kept = rows.filter((row) => row.state !== 'destroyed');
     const earlier =
       prior !== null && kept.every((row) => row.id === plan.keyId && row.state === 'pending')
         ? publishedAuthorizationGeneration(prior.value)
         : null;
     if (prior !== null && earlier !== null && earlier !== scope.authorizationGeneration.replaceAll('-', ''))
-      // The public config holds no secrets; keep what the publication below replaces, and why.
       await ports.journal.record('published-config-tolerance', {
         publishedSha256: createHash('sha256').update(prior.value).digest('hex'),
         compareDigest: prior.compareDigest,
         differences: [`earlier installation config ${earlier} replaced`],
       });
     else if (kept.length) {
-      // The published config is the expected one, or an earlier publication that this run's pending
-      // key, its retirement shortening, a revocation or an epoch bump has since only tightened.
       const expected = await lifecycle.desiredPublicConfig(scope, ports.now());
       const differences = ports.app.rotationRepublishDifferences(expected, prior?.value ?? null, plan.keyId);
       assert.ok(differences);
@@ -392,8 +373,7 @@ export async function provisionSigningKey(
           differences,
         });
     }
-    // No key at all: nothing may be published yet, except an earlier installation's config (above).
-    // A config claiming this installation's own generation, or none, stops.
+    // With no key at all, only an earlier installation's config (above) may be present.
     else assert.equal(prior, null);
     let store: SigningApplication.StoreRelease | undefined;
     function assertStoreReady() {
@@ -420,7 +400,6 @@ export async function provisionSigningKey(
       }
     };
     await readiness('READ_FUNCTIONS_BEFORE');
-    // A resumed pending key is acknowledged by the read above; it is not created again.
     if (resumed) flags.pendingCreateAcknowledged = true;
     else
       await operation('CREATE_PENDING', async () => {
@@ -442,9 +421,8 @@ export async function provisionSigningKey(
       });
     const pending = (await ports.core.signingKeys.list(scope)).find((row) => row.id === plan.keyId);
     assert.ok(pending?.state === 'pending' && pending.wrappingKeyId);
-    // Owner decision, 11 November 2026: keys do not expire routinely, so the key this rotation
-    // retires gets a bounded window now, before publication. Published and stored configs then
-    // agree when activation makes it retiring; its offers still verify through planned day + 2.
+    // The retiring key gets a bounded window before publication, so published and stored configs
+    // agree at activation; its offers still verify through planned day + 2.
     const retiring = (await ports.core.signingKeys.list(scope)).find((row) => row.state === 'active');
     if (retiring) {
       const retireThrough =
@@ -524,7 +502,7 @@ export async function provisionSigningKey(
     });
     completed = true;
   } catch {
-    /* Only closed facts survive; private provider/DB errors never do. */
+    /* Only closed facts survive; private provider and database errors never do. */
   }
   const result: SigningProvisionResult = {
     classification: completed ? 'SIGNING_KEY_CONFIG_PROVISIONED' : 'SIGNING_KEY_CONFIG_STOPPED',

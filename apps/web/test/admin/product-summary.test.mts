@@ -12,7 +12,6 @@ const product: CatalogProduct = {
   collections: [],
   variants: [],
 };
-/** A saved setup with these print locations, each using the one method. */
 function setup(locations: string[], method = 'Print') {
   return {
     version: 'selected-product-setup-v1',
@@ -75,7 +74,6 @@ test('a published product lists what it was published with, not later unpublishe
     methods: ['Print'],
     locations: ['Chest'],
   });
-  // Method usage counts and method changes concern the draft the merchant edits.
   assert.deepEqual(summary.methodSetup, []);
 });
 

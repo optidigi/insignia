@@ -194,7 +194,6 @@ function ensureBrowser() {
   startup ??= startBrowser();
   return startup;
 }
-/** A plan that includes these products only (#1332). */
 const includes = (...productIds: string[]): BillingView['includedProducts'] => ({
   published: productIds.length + 1,
   canChoose: true,
@@ -220,7 +219,6 @@ async function startBrowser() {
   server = await startServer();
   browser = await chromium.launch({ headless: true });
 }
-/** Starts the built app. Extra environment selects server-rendered capabilities such as monthly billing. */
 async function startServer(extra: Record<string, string> = {}) {
   const child = spawn(process.execPath, [new URL('../../../dist/server/entry.mjs', import.meta.url).pathname], {
     env: {
@@ -254,7 +252,6 @@ async function startServer(extra: Record<string, string> = {}) {
   }
   return { base, child, exited };
 }
-/** A second built app whose pages enable monthly billing, so plan-limited controls read `/api/admin/billing`. */
 let monthlyServer: Promise<typeof server> | undefined;
 function ensureMonthlyServer() {
   monthlyServer ??= startServer({
@@ -274,18 +271,14 @@ type Mutation = { method: string; body: string; key: string | null; authority: s
 type Scenario = {
   initialDraft?: MerchantDraft;
   absent?: boolean;
-  /** Shopify's photos of the product, instead of the shared `product_…` one. */
   images?: ConfigView['product']['images'];
   readOnly?: boolean;
   shopifyModal?: boolean;
   deferShopifyModalDismiss?: boolean;
-  /** The first save arrives, but neither its answer nor that of its automatic repeat does. */
   loseSaveReply?: boolean;
   holdSave?: boolean;
   publicationPending?: boolean;
-  /** Serve the page with monthly billing on and answer `/api/admin/billing` with these plan features. */
   billing?: Pick<BillingView, 'productionTools' | 'logoLater' | 'includedProducts'>;
-  /** The editor read names a new store's Function wait (spec §6.2). */
   storePreparingUntil?: string;
 };
 async function fixture(t: TestContext, scenario: Scenario = {}) {
@@ -307,13 +300,11 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
   await page.addInitScript(
     ({ shopifyModal, deferShopifyModalDismiss }) => {
       window.saveBarEvents = [];
-      // Host events survive a same-tab navigation so a test can check what happened before the page
-      // started leaving. Chromium dispatches beforeunload synchronously when navigation starts.
+      // Chromium dispatches beforeunload synchronously when navigation starts.
       const carriedKey = 'insignia-test:previous-page-host-events';
       window.previousPageSaveBarEvents = JSON.parse(sessionStorage.getItem(carriedKey) ?? '[]');
       addEventListener('beforeunload', () => window.saveBarEvents.push(['navigate', location.pathname]));
       addEventListener('pagehide', () => sessionStorage.setItem(carriedKey, JSON.stringify(window.saveBarEvents)));
-      // Stand-in for Shopify's host save bar: real pointer clicks reach it unless a host backdrop covers it.
       function hostSaveBar(id: string, visible: boolean) {
         document.querySelector(`[data-shopify-host-save-bar="${CSS.escape(id)}"]`)?.remove();
         const declared = document.getElementById(id);
@@ -357,7 +348,6 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
             deferredDismissals.push(() => modal.onDismiss?.());
           } else modal.onDismiss?.();
         }
-        // Like Shopify's, this backdrop covers the whole app (and the host save bar) until the host hides it.
         function scrim() {
           const element = document.createElement('div');
           element.dataset.shopifyHostModalScrim = '';
@@ -376,8 +366,8 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
               scrim();
             },
             async hide(id) {
-              // App Bridge resolves the modal by its element ID: a hide sent after the
-              // s-modal left the document is silently lost and its backdrop stays.
+              // App Bridge resolves the modal by element ID: a hide sent after the s-modal left the
+              // document is silently lost.
               if (!document.getElementById(id)) return;
               close(id);
             },
@@ -421,7 +411,6 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
     if (url.href === polarisUrl) return route.fulfill({ body: polaris, contentType: 'text/javascript' });
-    // Also its smaller copies (?width=).
     if (`${url.origin}${url.pathname}` === imageUrl)
       return route.fulfill({ body: photo, contentType: 'image/jpeg', headers: { 'Access-Control-Allow-Origin': '*' } });
     if (url.href === 'https://cdn.shopify.com/shopifycloud/app-bridge.js')
@@ -438,7 +427,6 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
       });
     if (url.origin !== app.base) return route.abort('blockedbyclient');
     if (!url.pathname.startsWith('/api/')) return route.continue();
-    // A test may mint expiring tokens (`synthetic-selected-token.<payload>.sig`) with App Bridge's caching.
     assert.match(route.request().headers().authorization ?? '', /^Bearer synthetic-selected-token(?:\.|$)/);
     if (url.pathname === '/api/admin/preferences')
       return route.fulfill({ json: { ...preferences, canEdit: !scenario.readOnly } });
@@ -471,7 +459,6 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
         json: { kind: 'resolved', ...(body.stage === 'publish' ? { publicationRecorded } : {}) },
       });
     }
-    // The editor and the first-publish review ask for a new store's wait; it changes no product.
     if (body.action === 'prepare') {
       assert.match(mutation.key ?? '', /:prepare$/);
       return route.fulfill({ json: storePreparingUntil ? { storePreparingUntil } : {} });
@@ -488,7 +475,6 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
         selectedSetup: undefined,
         geometry: { version: 'm5-geometry-v1', views: [{ id: 'front', placements: [], variantImages: [] }], steps: [] },
       });
-      // #713: like the server, the answer carries the created draft and its version.
       return route.fulfill({
         status: 201,
         json: {
@@ -558,7 +544,6 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
   return {
     page,
     open,
-    /** Later reads name a new store's Function wait, as once background creation has started. */
     setStorePreparingUntil(value: string | undefined) {
       storePreparingUntil = value;
     },
@@ -582,14 +567,12 @@ async function editName(page: Page, value: string) {
 async function hostSave(page: Page) {
   await page.locator('ui-save-bar button[variant="primary"]').evaluate((button: HTMLButtonElement) => button.click());
 }
-/** Record native dialogs and any leave prompt the loaded page would raise when it starts unloading. */
 async function watchLeavePrompts(page: Page) {
   const dialogs: string[] = [];
   page.on('dialog', (dialog) => {
     dialogs.push(dialog.type());
     void dialog.accept();
   });
-  // Registered after the app's own listeners, so it observes whether any of them asked to stay.
   await page.evaluate(() =>
     addEventListener('beforeunload', (event) => {
       if (event.defaultPrevented) window.saveBarEvents.push(['leave-prompt', '']);
@@ -597,7 +580,6 @@ async function watchLeavePrompts(page: Page) {
   );
   return dialogs;
 }
-/** A deliberate exit hides the dialog and the save bar in the host before the page starts leaving. */
 function assertRetiredBeforeNavigation(events: [string, string][], saveBarId: string, dialogId: string | null) {
   const trace = JSON.stringify(events);
   const navigation = events.findIndex(([kind]) => kind === 'navigate');
@@ -615,7 +597,6 @@ function assertRetiredBeforeNavigation(events: [string, string][], saveBarId: st
   );
   assert.equal(events.filter(([kind]) => kind === 'leave-prompt').length, 0, `No leave prompt: ${trace}`);
 }
-/** The banner of a save that got no answer, also not when it was sent again; the merchant goes on editing. */
 const unsettledText =
   'Your changes couldn’t be saved. They’re still on this page. Check your connection, then save again.';
 const unsettledSave = (page: Page) => page.locator('s-banner').filter({ hasText: unsettledText });
@@ -659,7 +640,6 @@ function selectedConfigView(
   };
 }
 
-/** Shared real-artifact harness for selected and still-mounted merchant surfaces. */
 async function browserFixture(t: TestContext) {
   await ensureBrowser();
   const context = await browser.newContext({ reducedMotion: 'reduce' });
@@ -667,7 +647,6 @@ async function browserFixture(t: TestContext) {
   return { source: polaris, server, browser: context };
 }
 async function routePolaris(target: Page | import('playwright').BrowserContext, source: Buffer) {
-  // Also its smaller copies (?width=).
   await target.route(`${imageUrl}*`, (route) =>
     route.fulfill({ body: photo, contentType: 'image/jpeg', headers: { 'Access-Control-Allow-Origin': '*' } }),
   );
@@ -683,7 +662,6 @@ async function routePolaris(target: Page | import('playwright').BrowserContext, 
     );
 }
 
-/** A stateful synthetic method library: a POST creates a library method that later catalogue reads include. */
 async function routeMethodLibrary(page: Page, initial: VersionedMethodConfiguration[] = catalog.methods) {
   let methods = structuredClone(initial);
   const posts: { key: string | null; authority: string | null; currency: string | null; body: unknown }[] = [];
@@ -718,10 +696,6 @@ type PickerDouble = {
   answerPicker(selection?: PickedProduct[] | 'fails'): void;
 };
 
-/**
- * A test double for App Bridge's resource picker: it shows nothing, records each call with what was still open then,
- * and waits for `answer`. Install it before the page opens.
- */
 async function pickerDouble(page: Page) {
   await page.addInitScript(() => {
     const host = window as unknown as PickerDouble & { shopify: { resourcePicker?: unknown } };
@@ -741,7 +715,6 @@ async function pickerDouble(page: Page) {
   const calls = () => page.evaluate(() => (window as unknown as PickerDouble).pickerCalls);
   return {
     calls,
-    /** Answers the nth time the picker was opened: undefined cancels. */
     async answer(nth: number, selection?: PickedProduct[] | 'fails') {
       await page.waitForFunction((count) => (window as unknown as PickerDouble).pickerCalls.length === count, nth);
       await page.evaluate((value) => (window as unknown as PickerDouble).answerPicker(value), selection);

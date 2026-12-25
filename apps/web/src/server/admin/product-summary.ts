@@ -29,7 +29,7 @@ export function productSummary(product: CatalogProduct, record?: SummaryRecord):
       methodSetup: [],
     };
   const result = MerchantDraftSchema.safeParse(record.draft);
-  if (!result.success) return product; // Unavailable is distinct from an empty configuration.
+  if (!result.success) return product;
   const draft = result.data;
   const selected = draft.selectedSetup?.product;
   const placements = selected?.views.flatMap((view) => view.placements);
@@ -76,7 +76,6 @@ export function productSummary(product: CatalogProduct, record?: SummaryRecord):
           ).length,
       };
     });
-  // A published product lists what buyers can choose now; later unpublished edits show in the editor only.
   const live = record.published
     ? MerchantPresentationSchema.safeParse(record.publishedPresentation).data?.selectedSetup?.product
     : undefined;

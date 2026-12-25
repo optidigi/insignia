@@ -215,7 +215,6 @@ test('a published Lean configuration without selected authoring state exports ac
 test('storefront eligibility reads only effective publication authority without catalogue, preview or wording work', async () => {
   let now = Date.parse('2026-12-14T12:00:00Z');
   const f = fixture(true, {}, () => new Date(now));
-  // Each answer is reused for 5 s (buyer-eligibility-cache.test.mts); step past it between changes.
   const later = () => {
     now += 5_000;
   };
@@ -228,12 +227,10 @@ test('storefront eligibility reads only effective publication authority without 
   assert.deepEqual(f.contexts, [], 'No Shopify catalogue call for button placement');
   const geometry = await f.core.configs.getRevisionGeometry('tenant', f.config.revisionId);
   assert(geometry);
-  // Revision geometry is immutable; a newly effective revision with optional geometry is not eligible.
   f.core.configs.getRevisionGeometry = async (_shop, revisionId) =>
     revisionId === 'optional-revision' ? { ...geometry, mode: 'optional' } : geometry;
   f.config.revisionId = 'optional-revision';
   later();
-  // An ordinary product is an expected answer, not a 404 the browser logs.
   assert.deepEqual(await f.service.eligibility(new Request('https://app.example/eligibility')), {
     productId: '123',
     configured: false,
@@ -244,7 +241,6 @@ test('storefront eligibility reads only effective publication authority without 
     productId: '123',
     configured: false,
   });
-  // An unsigned request or an unknown or inactive shop stays NOT_FOUND.
   f.service.guest.resolveShop = async () => null;
   await assert.rejects(f.service.eligibility(new Request('https://app.example/eligibility')), /NOT_FOUND/);
 });
@@ -321,7 +317,6 @@ test('a config read gives the same converted prices, or the same refusal, with a
     f.catalog.conversions = [{ fromCurrency: 'USD', toCurrency: 'GBP', rateDecimal: '0.8', feeDecimal: '1.02' }];
     const result = BuyerConfigSchema.parse(await read());
     assert.equal(result.shopCurrency, 'GBP', query);
-    // 3.50 dollars x 0.8 x 1.02 = 2.856.
     assert.equal(result.decorationPrices?.[0]?.minor, '286', query);
 
     const refused = fixture();
@@ -560,7 +555,6 @@ test('uncached configuration reads are throttled per shop and failures are not r
       .config(new Request(url))
       .catch((error: { code?: string }) => (error.code === 'RATE_LIMITED' ? throttled++ : Promise.reject(error)));
   }
-  // 16 distinct countries are cached after their first read; the budget is not spent on hits.
   assert.equal(throttled, 0);
   assert.equal(f.contexts.length, 17);
 });
