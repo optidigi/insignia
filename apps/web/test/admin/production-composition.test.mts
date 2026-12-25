@@ -95,6 +95,8 @@ test('the production composition publishes only for a store that has the release
   let unexpectedUsageItem = false;
   let entitlementNow = '2026-09-30T23:59:59.999Z';
   let fieldWrites = 0;
+  let stopAtWrite = 0;
+  let down = false;
   let partnerReads = 0;
   let sdkExchanges = 0;
   let functionReads = 0;
@@ -247,6 +249,7 @@ test('the production composition publishes only for a store that has the release
         });
       }
       assert.equal(address, `https://${shop}/admin/api/2026-10/graphql.json`);
+      if (down) return new Response('unavailable', { status: 503 });
       // A publish that provisions signing must adopt the signing exchange's grant, not reuse its revoked one.
       if (
         new Headers(required(init).headers).get('x-shopify-access-token') !== `synthetic-online-grant-${sdkExchanges}`
@@ -254,7 +257,8 @@ test('the production composition publishes only for a store that has the release
         return new Response('revoked', { status: 401 });
       if (/^mutation\b/.test(query)) {
         if (query.includes('InsigniaSet')) {
-          fieldWrites++;
+          down = ++fieldWrites === stopAtWrite;
+          if (down) return new Response('unavailable', { status: 503 });
           const input = variables.metafields[0];
           const field = {
             owner: { id: input.ownerId },
@@ -518,6 +522,33 @@ test('the production composition publishes only for a store that has the release
     assert.equal(await effective(), next.revisionId);
     assert.equal(functionReads, 1);
     assert.deepEqual(await keys(), ['active']);
+
+    const lastDraft = await services.configs.save(currentActor, productId, {
+      configId: created.configId,
+      draftVersion: nextDraft.draftVersion,
+      draft: validDraft(),
+      idempotencyKey: 'composition-save-last',
+    });
+    await prepareCapturedPreviews(lastDraft.draftVersion, 'composition-publish-last');
+    stopAtWrite = fieldWrites + 2;
+    const interrupted = await publish('composition-publish-last', lastDraft.draftVersion);
+    assert.equal(interrupted.status, 503);
+    down = false;
+    const written = fieldWrites;
+    for (const [name, change] of STORE_MISMATCHES)
+      await t.test(`continuing a stopped publish in a store with ${name} is refused, not failed`, async () => {
+        store = good();
+        change(store);
+        const refused = await publish('composition-publish-last', lastDraft.draftVersion);
+        assert.equal(refused.status, 422);
+        const { code, noEffect } = await refused.json();
+        assert.deepEqual([code, noEffect], ['PUBLICATION_UNAVAILABLE', undefined]);
+        assert.equal(fieldWrites, written);
+      });
+    store = good();
+    const continued = await (await publish('composition-publish-last', lastDraft.draftVersion)).json();
+    assert.equal(continued.state, 'ACTIVE');
+    assert.equal(await effective(), continued.revisionId);
   } finally {
     globalThis.fetch = oldFetch;
     setAbstractFetchFunc(oldSdkFetch);

@@ -2,7 +2,7 @@ import { localDay } from '@insignia/application';
 import type { DurableCore } from '@insignia/database';
 import { createPublicationAdminAdapter } from '@insignia/shopify';
 import type { AdminActor } from './contracts.js';
-import { type PublicationAuthority, staffTransport } from './publication-authority.ts';
+import { type PublicationAuthority, StoreNotVerifiedError, staffTransport } from './publication-authority.ts';
 import { publicationCall, publicationStage } from './publication-timing.js';
 import type { StaffSessions } from './staff-session.ts';
 
@@ -60,8 +60,7 @@ export function createPublicationActivation({
     });
     // Before the coordinator takes its locks.
     const verified = async () => {
-      if (!(await publicationStage('release-check', () => authority.verify(actor))))
-        throw new Error('Publication verification unavailable');
+      if (!(await publicationStage('release-check', () => authority.verify(actor)))) throw new StoreNotVerifiedError();
     };
     const coordinated: typeof coordinator = {
       publications: {

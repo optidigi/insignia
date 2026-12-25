@@ -16,6 +16,14 @@ import type { StaffSessions } from './staff-session.ts';
  */
 export const PUBLICATION_STEP_RELEASE_LEAD_MS = 7_000;
 
+/** The store doesn't match the release, or couldn't be read, so this publication step didn't start. */
+export class StoreNotVerifiedError extends Error {
+  constructor() {
+    super('Publication verification unavailable');
+    this.name = 'StoreNotVerifiedError';
+  }
+}
+
 /** The store's own Admin API with this staff member's online grant. */
 export function staffTransport(
   { active, grant, call }: Pick<StaffSessions, 'active' | 'grant' | 'call'>,

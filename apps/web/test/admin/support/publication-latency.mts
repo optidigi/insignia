@@ -13,7 +13,7 @@ import type { AdminActor } from '../../../src/server/admin/contracts.ts';
 import { handleAdminRequest } from '../../../src/server/admin/http.ts';
 import { createInspectionGate } from '../../../src/server/admin/inspection-gate.ts';
 import { createMerchantPublicationPreviews } from '../../../src/server/admin/merchant-previews.ts';
-import { createPublicationAuthority } from '../../../src/server/admin/publication-authority.ts';
+import { createPublicationAuthority, StoreNotVerifiedError } from '../../../src/server/admin/publication-authority.ts';
 import { publicationCall } from '../../../src/server/admin/publication-timing.ts';
 import { adminServices, createProductionConfigService } from './fixtures.mts';
 import { captureSyntheticPublicationPreviews } from './publication-previews.mts';
@@ -246,7 +246,7 @@ export async function firstPublication(
   const storeChecked =
     <A extends unknown[], R>(advance: (...args: A) => Promise<R>) =>
     async (...args: A): Promise<R> => {
-      if (!composed && !(await authority.verify(actor))) throw new Error('Publication verification unavailable');
+      if (!composed && !(await authority.verify(actor))) throw new StoreNotVerifiedError();
       return advance(...args);
     };
   const measured = {

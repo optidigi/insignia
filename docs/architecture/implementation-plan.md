@@ -511,7 +511,7 @@ A step starts only with at least 15 seconds left (`PUBLICATION_STEP_MARGIN_MS`).
 
 **Timing log.** A publish logs count, total and longest time per kind of Shopify call, and nothing else about the calls.
 
-**One look at the store per publish.** Before its first write a publish makes the [store check](#store-check) with the staff member's own grant. That look serves every step that starts while it stays valid for another 7 seconds (`PUBLICATION_STEP_RELEASE_LEAD_MS`), more than the largest step takes: 15 Admin calls at production's measured 350 ms, the bound the latency test enforces. A later step looks again first. Without a good look the step doesn't start and nothing is written; every write also checks that the look is at most 30 seconds old.
+**One look at the store per publish.** Before its first write a publish makes the [store check](#store-check) with the staff member's own grant. That look serves every step that starts while it stays valid for another 7 seconds (`PUBLICATION_STEP_RELEASE_LEAD_MS`), more than the largest step takes: 15 Admin calls at production's measured 350 ms, the bound the latency test enforces. A later step looks again first. Without a good look the step doesn't start, nothing is written and the merchant gets `PUBLICATION_UNAVAILABLE`; the publish can be continued once the store matches. Every write also checks that the look is at most 30 seconds old.
 
 ### 7.2 Screens and use cases
 
