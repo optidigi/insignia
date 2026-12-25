@@ -85,10 +85,10 @@ export function calendarCandidate(
     revisionHash: 'a'.repeat(64),
     operationSequence: '1',
     scope: keyScope,
-    availabilityScope: { ...scope, shopifyShopId: 'gid://shopify/Shop/1' },
+    appClientId: scope.appClientId,
+    shopifyShopId: '1',
     productId: 'gid://shopify/Product/1',
     mode: 'optional',
-    prior: null,
     phase: 'prepared',
     status: 'prepared',
     desiredProjection: {},
@@ -96,7 +96,6 @@ export function calendarCandidate(
     observedProjectionDigest: null,
     publicConfig: { value: '{}', digest: 'c'.repeat(64), scope: keyScope, keys: [], closedDestroyed: [] },
     selectedKeyId: 7,
-    state: { kind: 'WAITING_RELEASE', hold: null, evidenceDigest: null },
   };
 }
 export function array(value: unknown): unknown[] {

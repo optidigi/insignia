@@ -3,13 +3,7 @@ import type { ConfigView, PublicationState } from '../shared/admin-view.ts';
 const publicationInProgress = new Set<PublicationState>([
   'PUBLISH_REQUESTED',
   'REMOTE_PENDING',
-  'REMOTE_READY_ACTIVATION_PENDING',
   'ACTIVATION_WAITING_RELEASE',
-  'ACTIVATION_WAITING_HOLD',
-  'HELD_ACTIVATION_PENDING',
-  'ACTIVATED_RESTORATION_PENDING',
-  // #466: blocks Publish and keeps polling until the product is back as it was.
-  'ABANDONMENT_RESTORING',
 ]);
 
 export const isMerchantPublicationContinuing = (state: PublicationState) => publicationInProgress.has(state);
@@ -19,15 +13,13 @@ export const isMerchantPublicationStopped = (publication: NonNullable<ConfigView
   publication.quiet === true &&
   !!publication.requestKey &&
   !!publication.sourceDraftVersion &&
-  isMerchantPublicationContinuing(publication.state) &&
-  publication.state !== 'ABANDONMENT_RESTORING';
+  isMerchantPublicationContinuing(publication.state);
 
 /** #1161: a refused Continue, and whether the publish was seen quiet since. Until then its last recorded steps may be
  * the refused request's own. */
 export type ContinuedRefusal = 'refused' | 'quiet';
-/** The refusal after a new read of its publish, or null when it no longer applies: the publish ended, is being
- * restored, or runs again from another tab. A `support` refusal also outlasts those, and the advice to publish again
- * after a restore. */
+/** The refusal after a new read of its publish, or null when it no longer applies: the publish ended or
+ * runs again from another tab. A `support` refusal outlasts both. */
 export function continuedRefusalAfter(
   refusal: ContinuedRefusal,
   publication: NonNullable<ConfigView['config']>['publication'],
@@ -36,58 +28,23 @@ export function continuedRefusalAfter(
   const { state } = publication;
   if (isMerchantPublicationStopped(publication)) return 'quiet';
   const continuing = isMerchantPublicationContinuing(state);
-  if (support) return continuing || state === 'ABANDONED_RESTORED' ? refusal : null;
-  return refusal === 'refused' && continuing && state !== 'ABANDONMENT_RESTORING' ? refusal : null;
+  if (support) return continuing || isMerchantPublicationSettledFailure(state) ? refusal : null;
+  return refusal === 'refused' && continuing ? refusal : null;
 }
 
-export const isMerchantPublicationOperatorBlocked = (state: PublicationState) =>
-  state === 'OPERATOR_HOLD' ||
-  state === 'RESTORATION_CONFLICT' ||
-  state === 'CONFLICT' ||
-  state === 'HOLD_NEEDS_SUPPORT';
-
-/** A request that ended without taking effect: a journaled publish request for it settles (is cleared).
- * #466: an abandoned request whose product was restored is settled too, and Publish stays allowed. */
+/** A request that ended without taking effect: it is settled, and the merchant may send a new one. */
 export const isMerchantPublicationSettledFailure = (state: PublicationState) =>
-  state === 'FAILED' || state === 'ABANDONED_RESTORED';
+  state === 'FAILED' || state === 'CONFLICT';
 
-type PublicationNoticeKey =
-  | 'publicationAbandonedRestored'
-  | 'publicationAbandonmentRestoring'
-  | 'publicationHoldNeedsSupport'
-  | 'takeOff.undone'
-  | 'takeOff.undoneCustomizable'
-  | 'takeOff.restoring';
-export type PublicationNotice = Readonly<{ key: PublicationNoticeKey; tone: 'info' | 'warning' | 'critical' }>;
-
-/** #466: the editor's own banner for a server-projected abandoned-hold or support state. It is
- * separate from the write-state banner (save/publish failures, rejections, retry, reload), which
- * keeps every other state, including the existing review states. Null for every other state. `takingOff`: the request
- * was taking customization off; `stillCustomizable`: it was undone and shoppers can customize the product again. */
+/** What the editor says about a publish or take-off that ended without taking effect; null for every other state. */
 export function publicationNotice({
   state,
   takingOff,
-  stillCustomizable,
 }: {
   state: PublicationState;
   takingOff?: boolean;
-  stillCustomizable?: boolean;
-}): PublicationNotice | null {
-  switch (state) {
-    case 'ABANDONMENT_RESTORING':
-      return { key: takingOff ? 'takeOff.restoring' : 'publicationAbandonmentRestoring', tone: 'info' };
-    case 'ABANDONED_RESTORED':
-      return {
-        key: !takingOff
-          ? 'publicationAbandonedRestored'
-          : stillCustomizable
-            ? 'takeOff.undoneCustomizable'
-            : 'takeOff.undone',
-        tone: 'warning',
-      };
-    case 'HOLD_NEEDS_SUPPORT':
-      return { key: 'publicationHoldNeedsSupport', tone: 'critical' };
-    default:
-      return null;
-  }
+}): 'takeOff.ended' | 'publicationEnded' | 'publicationFieldsChanged' | null {
+  if (state === 'CONFLICT') return 'publicationFieldsChanged';
+  if (state !== 'FAILED') return null;
+  return takingOff ? 'takeOff.ended' : 'publicationEnded';
 }

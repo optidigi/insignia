@@ -187,12 +187,6 @@ export default function ProductPublishDialog({
                     <s-list-item>
                       {translateUi('editor:placementWorkflowPreview.realPublishCustomizedOnly')}
                     </s-list-item>
-                    {/* Turning customization on takes the product off sale while its rules are written (publication-flow.md). */}
-                    {!hiddenInShopify && (
-                      <s-list-item data-unavailable-meanwhile="">
-                        {translateUi('editor:placementWorkflowPreview.unavailableMeanwhile')}
-                      </s-list-item>
-                    )}
                     <s-list-item>
                       {translateUi(
                         companyPrices

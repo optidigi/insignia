@@ -6,7 +6,7 @@ import {
   PUBLISH_ELIGIBILITY_CODES,
   type PublicationProblem,
 } from '../../../../apps/web/src/shared/config-rejection.ts';
-import type { ConfigView, PublicationState } from './admin-view.ts';
+import type { ConfigView } from './admin-view.ts';
 
 import { SUPPORT_EMAIL } from './help-links.ts';
 import { storePreparingUntil, storeReadyTime } from './store-preparing.ts';
@@ -267,30 +267,6 @@ export function publishBlockedText(code: string | undefined, t: Translate): stri
     default: {
       const unhandled: never = known;
       return unhandled;
-    }
-  }
-}
-
-/** The line under the write-state banner about the product's publication: what its state means, else why Publish
- * is refused. Null when there is nothing to add. Both come from stable server states and codes, never from the
- * server's English reasons. A product waiting for support has its own notice, which says what to do. */
-export function publicationDetailText(config: NonNullable<ConfigView['config']>, t: Translate): string | null {
-  const state: PublicationState = config.publication.state;
-  const email = { email: SUPPORT_EMAIL };
-  switch (state) {
-    case 'FAILED':
-      return t('editor:placementWorkflowPreview.publicationStatus.failed');
-    case 'REMOTE_READY_ACTIVATION_PENDING':
-      return t('editor:placementWorkflowPreview.publicationStatus.activationPending');
-    case 'CONFLICT':
-    case 'OPERATOR_HOLD':
-    case 'RESTORATION_CONFLICT':
-      return t('editor:placementWorkflowPreview.publicationStatus.needsReview', email);
-    case 'HOLD_NEEDS_SUPPORT':
-      return null;
-    default: {
-      const { allowed, refusalCode } = config.publishEligibility;
-      return allowed ? null : publishBlockedText(refusalCode, t);
     }
   }
 }

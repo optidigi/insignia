@@ -62,7 +62,7 @@ async function store(t: TestContext) {
     actor: NonNullable<Awaited<ReturnType<ReturnType<typeof createStaffSessions>['authenticate']>>>;
   }>();
   const f = await firstPublication(core, {
-    async compose({ shopId, providerShop, appId, clientId, count, products }) {
+    async compose({ shopId, providerShop, appId, clientId, count }) {
       const scope = await core.tenants.getActiveAuthorizationScope({ shopId, installationGeneration: '1' });
       assert.ok(scope);
       const shop = scope.shopDomain;
@@ -119,7 +119,6 @@ async function store(t: TestContext) {
           call.status = 401;
           return new Response(null, { status: 401 });
         }
-        if (operation.startsWith('InsigniaAvailability')) return products(init);
         if (operation === 'InsigniaSetMetafield') {
           await count('metafield write');
           const [{ ownerId, key, type, value, compareDigest }] = variables.metafields;
@@ -212,11 +211,10 @@ async function store(t: TestContext) {
     at = call;
     const result = (await request()) as { state?: string };
     await Promise.all(others.splice(0));
-    const writes = sent.filter(({ operation }) => /SetMetafield|Status$/.test(operation)).length;
+    const writes = sent.filter(({ operation }) => /SetMetafield$/.test(operation)).length;
     // `operations` is sorted: reads sent together can arrive in any order.
     const seen = {
       state: result.state,
-      product: f.status(),
       writes,
       refused: sent.filter(({ status }) => status !== 200).map(({ operation }) => operation),
     };
@@ -255,13 +253,11 @@ for (const kind of ['publish', 'takeOff'] as const)
     };
     const { seen: alone, order } = await attempt(-1);
     const { operations, ...outcome } = alone;
-    // The hold and restore; the shop's config (unchanged by a take-off), registration twice and policy.
-    const writes = kind === 'publish' ? 6 : 5;
-    assert.deepEqual(outcome, { state: 'ACTIVE', product: 'ACTIVE', writes, refused: [] });
+    // The shop's config (unchanged by a take-off), registration twice and policy.
+    const writes = kind === 'publish' ? 4 : 3;
+    assert.deepEqual(outcome, { state: 'ACTIVE', writes, refused: [] });
     const kinds = [...new Set(operations)];
     assert.deepEqual(kinds, [
-      'InsigniaAvailabilityV3Product',
-      'InsigniaAvailabilityV3Status',
       'InsigniaReadPolicy',
       'InsigniaReadPublicConfig',
       'InsigniaReadRegistration',

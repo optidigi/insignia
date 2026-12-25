@@ -6,11 +6,7 @@ import { join } from 'node:path';
 import { Writable } from 'node:stream';
 import { test } from 'node:test';
 import type { DurableCore } from '@insignia/database';
-import type {
-  createFunctionOwnershipReconciler,
-  createShopifyAvailabilityHoldV3Port,
-  TrustedReleaseEvidenceRecord,
-} from '@insignia/shopify';
+import type { createFunctionOwnershipReconciler, TrustedReleaseEvidenceRecord } from '@insignia/shopify';
 import { abstractFetch, setAbstractFetchFunc } from '@shopify/shopify-api/runtime';
 import { build, type Plugin } from 'esbuild';
 import { Pool } from 'pg';
@@ -33,14 +29,12 @@ const secret = 'synthetic-trace-secret';
 const scopes = ['read_products', 'write_products', 'read_orders', 'read_cart_transforms', 'read_validations'];
 
 type Ports = Parameters<typeof createMerchantConfigService>[0];
-type Availability = Parameters<typeof createShopifyAvailabilityHoldV3Port>[0];
 type FunctionReads = ReturnType<typeof createFunctionOwnershipReconciler>;
 type Hooks = {
   stream: Writable;
   core(core: DurableCore): DurableCore;
   ports(ports: Ports): void;
   publish(): Promise<unknown>;
-  availability(options: Availability): void;
   functions(reconciler: FunctionReads): void;
 };
 /** Wraps the composition's real collaborators at their module boundary; nothing is replaced but publish. */
@@ -70,7 +64,7 @@ const plugins = [
   ),
   observed(
     '@insignia/shopify',
-    'export const createShopifyAvailabilityHoldV3Port = (options) => { hooks.availability(options); return real.createShopifyAvailabilityHoldV3Port(options); }; export const createFunctionOwnershipReconciler = (options) => { const made = real.createFunctionOwnershipReconciler(options); hooks.functions(made); return made; };',
+    'export const createFunctionOwnershipReconciler = (options) => { const made = real.createFunctionOwnershipReconciler(options); hooks.functions(made); return made; };',
   ),
   observed(
     '../merchant-config.js',
@@ -118,7 +112,7 @@ async function composition(env: Record<string, string> = {}) {
   };
   const seen: {
     ports?: Ports;
-    availability?: Availability;
+    beforeWrite?: () => boolean;
     functions?: FunctionReads;
     publish: () => Promise<unknown>;
   } = {
@@ -138,6 +132,12 @@ async function composition(env: Record<string, string> = {}) {
     }),
     core: (core) => ({
       ...core,
+      productionActivations: {
+        create: (options) => {
+          seen.beforeWrite = options.beforeWrite;
+          return core.productionActivations.create(options);
+        },
+      },
       trustedReleaseRecords: {
         async read({ now }) {
           const ahead = Math.round((now.getTime() - Date.now()) / 1000);
@@ -159,9 +159,6 @@ async function composition(env: Record<string, string> = {}) {
       seen.ports = ports;
     },
     publish: () => seen.publish(),
-    availability: (options) => {
-      seen.availability = options;
-    },
     functions: (reconciler) => {
       seen.functions = reconciler;
     },
@@ -380,7 +377,7 @@ test('the admin composition does the same work, in the same order, with the same
     const identity = { shopId: other.tenantShopId, configId: randomUUID(), operationId: randomUUID() };
     const coordinator = required(activation)(other);
     assert.equal(required(activation)(other), coordinator, 'one coordinator per actor');
-    const mayWrite = required(required(f.seen.availability).beforeWrite);
+    const mayWrite = required(f.seen.beforeWrite);
     assert.equal(mayWrite(), false, 'no write before this actor verified the release');
     done['advance a publication'] = await f.step(() => coordinator.advance(identity));
     assert.equal(mayWrite(), true);

@@ -15,7 +15,7 @@ const progress = 'Publishing. This can take a minute or two; this page updates w
  */
 async function noAnswerPublication(
   t: TestContext,
-  outcome: 'ACTIVE' | 'OPERATOR_HOLD' = 'ACTIVE',
+  outcome: 'ACTIVE' | 'CONFLICT' = 'ACTIVE',
   options: { clock?: boolean } = {},
 ) {
   const f = await fixture(t);
@@ -47,7 +47,7 @@ async function noAnswerPublication(
       activeRevisionId: outcome === 'ACTIVE' ? 'revision-selected-111' : null,
       sourceDraftVersion: config.draftVersion,
       requestKey: publishKey,
-      reason: outcome === 'ACTIVE' ? null : 'Publication requires operator review.',
+      reason: null,
     };
     config.publishedSetup = outcome === 'ACTIVE' ? canonical : null;
     return route.fulfill({ json: view });
@@ -157,11 +157,16 @@ test('#436: a hidden tab catches up as soon as it becomes visible again', { time
   assert.ok(Date.now() - shown < 2500, 'visible again, the editor reads at once instead of at the next poll');
 });
 
-test('#436: an unanswered publish that stops for review shows that, not a spinner', { timeout: 40000 }, async (t) => {
-  const f = await noAnswerPublication(t, 'OPERATOR_HOLD');
+test('#436: an unanswered publish that ends on a changed field shows that, not a spinner', {
+  timeout: 40000,
+}, async (t) => {
+  const f = await noAnswerPublication(t, 'CONFLICT');
   f.activate();
   await f.modal.waitFor({ state: 'hidden', timeout: 12000 });
-  await f.page.getByText('Publication requires review.').first().waitFor();
+  await f.page
+    .getByText(/something else changed this product’s Insignia fields/)
+    .first()
+    .waitFor();
   assert.equal(await f.page.getByText(progress, { exact: true }).count(), 0);
   assert.equal(await f.page.locator('ui-save-bar button[variant="primary"][loading]').count(), 0);
 });

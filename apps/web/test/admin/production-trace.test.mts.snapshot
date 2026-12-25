@@ -264,31 +264,17 @@ exports[`the admin composition does the same work, in the same order, with the s
     "sql select shops"
   ],
   "advance a publication": [
-    "sql select shops",
-    "sql select m5_activation_state",
-    "sql select m5_current_publication_pointer",
-    "sql select publication_operations",
-    "sql select product_configs",
     "sql select shops x5",
     "release read",
     "sql select shops x3",
-    "sql select",
     "sql begin",
     "sql select shops for update x2",
     "sql select product_configs for update",
     "sql select publication_operations for update",
     "sql select m4_publication_progress for update",
-    "sql select m5_activation_state",
-    "sql rollback",
-    "sql update m5_activation_state",
-    "sql select"
+    "sql rollback"
   ],
   "advance without a release": [
-    "sql select shops",
-    "sql select m5_activation_state",
-    "sql select m5_current_publication_pointer",
-    "sql select publication_operations",
-    "sql select product_configs",
     "sql select shops x4",
     "release read x2",
     "release collect generation 1 epoch 0 for 300s",

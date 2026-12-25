@@ -24,179 +24,6 @@ import {
   writesSoFar,
 } from './support/publication-latency.mts';
 
-test('first publication stops before the policy write if registration disappears during the held observation', {
-  skip: !database,
-  timeout: 120000,
-}, async () => {
-  const core = createDurableCore(new Pool({ connectionString: database }));
-  try {
-    const f = await firstPublication(core);
-    // From the first hold check after the second field write (the next step's), every provider call in
-    // order as it starts and ends, and every call already in flight then as it ends.
-    const events: string[] = [];
-    let recording = false;
-    f.beforeCall((label) => {
-      if (f.calls.get('metafield write') === 2 && label === 'product availability read') recording = true;
-      if (recording) events.push(`start ${label}`);
-    });
-    f.afterCall((label) => {
-      if (!recording) return;
-      events.push(`end ${label}`);
-      // The step's hold check is one document since #656 O2. Shopify's registration changes as it ends:
-      // a field read overlapping the hold check would still see the registration and write the policy.
-      if (label === 'product availability read' && events.filter((e) => e === `end ${label}`).length === 1)
-        f.removeRegistration();
-    });
-    const response = await f.publish('registration-drift-while-checking-hold');
-    // The field read follows the hold check: none starts, or is still in flight, before it ends.
-    const holdEnd = events.indexOf('end product availability read');
-    assert.ok(holdEnd >= 0, `${events}`);
-    assert.ok(!events.slice(0, holdEnd).some((e) => e.endsWith('metafield read')), `${events}`);
-    assert.ok(events.indexOf('start metafield read') > holdEnd, `${events}`);
-    assert.equal(f.calls.get('metafield write'), 2, 'no policy write after registration evidence disappears');
-    assert.equal(response.status, 202);
-    assert.equal((await response.json()).state, 'OPERATOR_HOLD');
-    assert.equal(f.status(), 'DRAFT');
-  } finally {
-    await core.close();
-  }
-});
-
-test('#656: a product reactivated right after the acquisition readback the hold check reuses gets no field write', {
-  skip: !database,
-  timeout: 120000,
-}, async () => {
-  const core = createDurableCore(new Pool({ connectionString: database }));
-  try {
-    const f = await firstPublication(core);
-    let heldReads = 0;
-    let changedInStep = -1;
-    f.beforeCall((label) => {
-      // The DRAFT write's readback is one product read (#656 O2: one document with its sales channels);
-      // the next one is the first field step's own hold check. The merchant reactivates the product in between.
-      if (f.calls.get('product status write') !== 1 || label !== 'product availability read') return;
-      if (++heldReads === 2) {
-        f.setStatus('ACTIVE');
-        changedInStep = f.steps.length;
-      }
-    });
-    const response = await f.publish('m5-656-reactivated-after-acquisition');
-    assert.equal(heldReads >= 2, true);
-    // The acquisition step ended without reading the product after its readback: its hold check reused
-    // that readback. A fresh read there would have been this second read, inside the acquisition step.
-    assert.equal(f.steps[changedInStep - 1]?.kind, 'activation', JSON.stringify(f.steps));
-    assert.equal(f.steps[changedInStep]?.kind, 'publication', JSON.stringify(f.steps));
-    assert.equal(f.calls.get('metafield write') ?? 0, 0, 'no field write without a fresh held observation');
-    assert.equal(response.status, 202);
-    assert.equal((await response.json()).state, 'OPERATOR_HOLD');
-    assert.equal(f.calls.get('product status write'), 1, 'the merchant change is left as it is');
-  } finally {
-    await core.close();
-  }
-});
-
-test('#656: a sales channel removed after the observation the restore reuses is re-held, not published', {
-  skip: !database,
-  timeout: 120000,
-}, async () => {
-  const core = createDurableCore(new Pool({ connectionString: database }));
-  try {
-    const f = await firstPublication(core);
-    const labels: string[] = [];
-    let readsBeforeRestore = -1;
-    f.beforeCall((label) => {
-      // Between the restore's reused held observation and its ACTIVE write (the second status write;
-      // a call is counted after this hook).
-      if (label === 'product status write' && f.calls.get('product status write') === 1) {
-        f.unpublish(304);
-        // The product reads right before this write: one held observation (one document since #656 O2),
-        // as the restore reuses it. A restore reading again before its write would make it two.
-        let index = labels.length;
-        while (index > 0 && ['product availability read', 'sales channel read'].includes(labels[index - 1] ?? ''))
-          index--;
-        readsBeforeRestore = labels.slice(index).filter((entry) => entry === 'product availability read').length;
-      }
-      labels.push(label);
-    });
-    const response = await f.publish('m5-656-unpublished-before-restore');
-    assert.equal(readsBeforeRestore, 1, JSON.stringify(labels));
-    assert.equal(response.status, 202);
-    // The activated publication's restore is held for the operator (spec §3.1).
-    assert.equal((await response.json()).state, 'RESTORATION_CONFLICT');
-    // DRAFT hold, ACTIVE restore, then the one compensating DRAFT re-hold after the exact readback.
-    assert.equal(f.calls.get('product status write'), 3);
-    assert.equal(f.status(), 'DRAFT');
-  } finally {
-    await core.close();
-  }
-});
-
-test('#656 O4: a field changed after the activation decision stops the restore, which checks the fields itself', {
-  skip: !database,
-  timeout: 120000,
-}, async () => {
-  const core = createDurableCore(new Pool({ connectionString: database }));
-  try {
-    const f = await firstPublication(core);
-    // After the last field write: its readback (3 reads), the ready step's (3) and the decision's (3). The next
-    // field read is the first after the activation decision committed: the restore's own projection read (before
-    // O4, the publication's separate active check). Shopify loses the registration as it starts.
-    let readsAfterWrites = 0;
-    f.beforeCall((label) => {
-      if (label !== 'metafield read' || f.calls.get('metafield write') !== 4) return;
-      if (++readsAfterWrites === 10) f.removeRegistration();
-    });
-    const response = await f.publish('m5-656-o4-drift-before-restore');
-    assert.equal(response.status, 202);
-    const body = await response.json();
-    assert.equal(body.state, 'RESTORATION_CONFLICT', JSON.stringify(body));
-    assert.equal(f.calls.get('product status write'), 1, 'no restore write over drifted fields');
-    assert.equal(f.status(), 'DRAFT', 'the product stays held');
-    // The publication's active check did not run before the restore: only the restore read the fields.
-    assert.equal(readsAfterWrites, 12);
-  } finally {
-    await core.close();
-  }
-});
-
-test('#656 O4: a product changed after the hold intent commits is not held: the acquisition reads it before its write', {
-  skip: !database,
-  timeout: 120000,
-}, async () => {
-  const core = createDurableCore(new Pool({ connectionString: database }));
-  try {
-    const f = await firstPublication(core);
-    // The snapshot is the first two availability documents (the first learns the sales channels). The next
-    // provider call starts after the advance committed the hold intent and ACQUISITION_PENDING: the acquisition's
-    // pre-write read. The merchant removes the product from one sales channel as it starts. An acquisition that
-    // decided on the stored pre-hold snapshot instead would send its DRAFT write first.
-    let durableAtChange: Promise<string | null | undefined> | null = null;
-    f.beforeCall((label) => {
-      if (durableAtChange) return;
-      const acquisitionRead = label === 'product availability read' && f.calls.get('product availability read') === 2;
-      if (!acquisitionRead && label !== 'product status write') return;
-      durableAtChange = core.configs
-        .getCurrentPublication(f.shopId, f.configId)
-        .then((current) => current?.activationKind);
-      f.unpublish(304);
-    });
-    const response = await f.publish('m5-656-o4-changed-after-hold-intent');
-    assert.equal(f.calls.get('product status write') ?? 0, 0, 'no DRAFT write over the changed product');
-    assert.equal(response.status, 202);
-    assert.equal((await response.json()).state, 'OPERATOR_HOLD');
-    assert.equal(f.calls.get('metafield write') ?? 0, 0);
-    assert.equal(f.status(), 'ACTIVE', 'the merchant change is left as it is');
-    assert.equal(await durableAtChange, 'ACQUISITION_PENDING', 'the intent was durable when the product changed');
-    assert.equal(
-      (await core.configs.getCurrentPublication(f.shopId, f.configId))?.activationKind,
-      'OPERATOR_HOLD',
-      'the conflict is held for the operator',
-    );
-  } finally {
-    await core.close();
-  }
-});
-
 test('#436: a first publication spends its provider calls on sequencing, not repeated gates', {
   skip: !database,
   timeout: 120000,
@@ -207,7 +34,6 @@ test('#436: a first publication spends its provider calls on sequencing, not rep
       publish,
       calls,
       rounds: roundCount,
-      status: currentStatus,
       setDenials,
       steps,
       timings,
@@ -215,11 +41,9 @@ test('#436: a first publication spends its provider calls on sequencing, not rep
     const started = performance.now();
     const response = await publish('m5-436-first-publication');
     const rounds = roundCount();
-    const status = currentStatus();
     const elapsed = Math.round(performance.now() - started);
     assert.equal(response.status, 202);
     assert.equal((await response.json()).state, 'ACTIVE');
-    assert.equal(status, 'ACTIVE', 'the owned hold was acquired and restored');
     // One timing line per publish request, through the production log whitelist.
     assert.equal(timings.length, 1);
     const [timing] = timings;
@@ -261,44 +85,18 @@ test('#436: a first publication spends its provider calls on sequencing, not rep
         'publication-prepare',
         'publication-advance',
         'activation-advance',
-        // #656 O4: each product status write, inside its activation advance.
-        'status-write',
       ],
-    );
-    // #656 O4: the hold's DRAFT write in the step that also commits its intent, and the restore's ACTIVE write.
-    const parentOf = (span: (typeof timing.spans)[number]) => timing.spans.find((entry) => entry.id === span.parentId);
-    const writes = timing.spans.filter((span) => span.stage === 'status-write');
-    assert.deepEqual(
-      writes.map((span) => parentOf(span)?.stage),
-      ['activation-advance', 'activation-advance'],
-    );
-    assert.ok(
-      writes.every((span) => span.durationMs >= latencyMs * 0.9),
-      JSON.stringify(writes),
     );
     // Every Shopify call of the advances, by kind, within the log whitelist: as many as the provider doubles saw.
     const calledKinds = Object.fromEntries((timing.calls ?? []).map((entry) => [entry.kind, entry]));
-    assert.deepEqual(Object.keys(calledKinds), [
-      'availability-read',
-      'availability-readback',
-      'status-write',
-      'field-read',
-      'field-write',
-    ]);
-    assert.equal(calledKinds['status-write']?.count, calls.get('product status write'));
-    // The acquisition's and the restore's readbacks; every other availability document is a read.
-    assert.equal(calledKinds['availability-readback']?.count, 2);
-    assert.equal(
-      (calledKinds['availability-read']?.count ?? 0) + (calledKinds['availability-readback']?.count ?? 0),
-      calls.get('product availability read'),
-    );
+    assert.deepEqual(Object.keys(calledKinds), ['field-read', 'field-write']);
     assert.equal(calledKinds['field-read']?.count, calls.get('metafield read'));
     assert.equal(calledKinds['field-write']?.count, calls.get('metafield write'));
     for (const entry of timing.calls ?? []) {
       assert.equal(entry.failures, 0, entry.kind);
       assert.ok(entry.maxMs >= latencyMs * 0.9 && entry.totalMs >= entry.count * latencyMs * 0.9, entry.kind);
     }
-    assert.match(line, /"calls":\[\{"kind":"availability-read"/);
+    assert.match(line, /"calls":\[\{"kind":"field-read"/);
     assert.equal(
       byStage.get('publication-advance')?.count,
       steps.filter((entry) => entry.kind === 'publication').length,
@@ -317,31 +115,15 @@ test('#436: a first publication spends its provider calls on sequencing, not rep
     t.diagnostic(`steps ${JSON.stringify(steps.map((entry) => `${entry.kind[0]}${entry.rounds}r/${entry.ms}ms`))}`);
     t.diagnostic(`largest step: ${largest.kind} ${largest.rounds} serial provider rounds, ${largest.ms} ms`);
     assert.ok(largest.rounds <= LARGEST_STEP_ROUNDS, JSON.stringify(largest));
-    // Sequencing work stays: hold and restore status writes, four field writes, each read back.
-    assert.equal(calls.get('product status write'), 2);
+    // Sequencing work stays: four field writes, each read back.
     assert.equal(calls.get('metafield write'), 4);
     // Repeated gates within one request do not: an allowed subscription check and the shop
     // currency are reused, not read again before every publication step. #656 O4: the post-command decision,
     // for the immutable revision (no editor labels), decides on the pre-command decision's Partner read.
     assert.equal(calls.get('subscription read'), 1, JSON.stringify(budget));
     assert.equal(calls.get('shop currency read'), 1);
-    // A held-product observation reads its four sales channels together, and is not repeated
-    // between two field writes. Before #436 this publication took 146 rounds.
-    // The shop currency and subscription reads before the command are independent: one round.
-    // #656 O1 (69 rounds before): publish reuses the route's product read; the hold check after
-    // acquisition reuses its held readback, and the restore's pre-write check the observation just
-    // before it; an activation decision observes the hold once; independent release, projection,
-    // snapshot and hold reads run together. #656 O2 (54 rounds before): each availability check reads
-    // the product and its known sales channels in one aliased document.
     assert.ok(rounds <= FIRST_PUBLICATION_ROUNDS, `${rounds} rounds ${JSON.stringify(budget)}`);
     assert.equal(calls.get('product read'), 1, 'publish reuses the route product read');
-    // Eleven availability observations. Before O1 there were fourteen: the hold check right after
-    // acquisition, the activation's first hold check and the restore's pre-write read repeated a read
-    // with no write since. Each bracketed its channel reads with two product reads (22 reads after O1);
-    // since O2 an observation whose sales channels are known reads them with the product in one
-    // document. Only the first snapshot, which learns them from the product, needs a second (12).
-    assert.equal(calls.get('product availability read'), 12, JSON.stringify(budget));
-    assert.equal(calls.get('sales channel read') ?? 0, 0, JSON.stringify(budget));
 
     // A denial is never reused: the next request reads the subscription again and proceeds.
     const read = () => calls.get('subscription read') ?? 0;
@@ -377,7 +159,7 @@ async function interruptedPublication(core: DurableCore, key: string) {
   assert.equal(body.minimumValidityMs, PUBLICATION_RESEND_VALIDITY_MS);
   assert.match(body.revisionId, /^[a-f0-9-]{36}$/);
   assert.equal(f.timings.at(-1)?.outcome, 'resend');
-  // Its progress is persisted: the publication operation stays open, not failed or held.
+  // Its progress is persisted: the publication operation stays open, not failed.
   const progress = await core.configs.getCurrentPublication(f.shopId, f.configId);
   assert.equal(progress?.operationId, body.revisionId);
   assert.notEqual(progress?.phase, 'active');
@@ -397,9 +179,7 @@ async function resumesOnce(
   assert.equal(body.kind, 'accepted', JSON.stringify(body));
   assert.equal(body.state, 'ACTIVE');
   assert.equal(body.revisionId, revisionId);
-  assert.equal(f.status(), 'ACTIVE', 'the owned hold was acquired once and restored');
   // The writes of one uninterrupted publication, each exactly once: none repeated or replayed.
-  assert.equal(f.calls.get('product status write'), 2);
   assert.equal(f.calls.get('metafield write'), 4);
   const config = await core.configs.getConfig(f.shopId, f.configId);
   assert.equal(config?.effectiveOperationId, revisionId);
@@ -480,8 +260,8 @@ test('#468: a session that ends inside a step: the provider write is refused bef
     const f = await firstPublication(core);
     let armed = true;
     f.beforeCall((label) => {
-      // The step started with enough session; it runs out during the read that precedes the hold mutation.
-      if (armed && label === 'product availability read') {
+      // The step started with enough session; it runs out during the read that precedes the first field write.
+      if (armed && label === 'metafield read') {
         armed = false;
         f.actor().expiresAtMs = Date.now() + 50;
       }
@@ -490,9 +270,7 @@ test('#468: a session that ends inside a step: the provider write is refused bef
     const body = await response.json();
     assert.equal(response.status, 202, JSON.stringify(body));
     assert.equal(body.kind, 'resend', JSON.stringify(body));
-    assert.equal(writesSoFar(f), 0, 'the refused hold mutation was never dispatched');
-    const held = await core.configs.getCurrentPublication(f.shopId, f.configId);
-    assert.notEqual(held?.activationKind, 'OPERATOR_HOLD');
+    assert.equal(writesSoFar(f), 0, 'the refused write was never dispatched');
     f.session({ sessionId: 'synthetic-session-6', expiresAtMs: Date.now() + 60000 });
     await resumesOnce(core, f, 'm5-468-refused', body.revisionId);
   } finally {
@@ -537,59 +315,6 @@ test('#468: preparation cut short by the ending session is resent, not denied; a
   }
 });
 
-test('#466 B with #468: an abandoned request is answered, never resent or resumed; Publish works again', {
-  skip: !database,
-  timeout: 120000,
-}, async () => {
-  const core = createDurableCore(new Pool({ connectionString: database }));
-  try {
-    const f = await firstPublication(core);
-    let writes = 0;
-    // The session ends right after the hold (the first product status write); then the tab closes.
-    f.afterWrite(() => {
-      if (++writes === 1) f.actor().expiresAtMs = Date.now() + 50;
-    });
-    const first = await (await f.publish('m5-466-abandon')).json();
-    f.afterWrite(() => {});
-    assert.equal(first.kind, 'resend', JSON.stringify(first));
-    assert.equal(f.status(), 'DRAFT');
-    assert.equal((await core.configs.getCurrentPublication(f.shopId, f.configId))?.phase, 'prepared');
-    // After the quiet period the worker restores the product exactly and finalizes the request.
-    assert.deepEqual(
-      { ...(await f.worker().runPass({ shopIds: [f.shopId] })), flaggedHolds: 0 },
-      { restored: 1, finalized: 1, flagged: 0, flaggedHolds: 0 },
-    );
-    assert.equal(f.status(), 'ACTIVE');
-    const writesAfterRestore = writesSoFar(f);
-    assert.equal(writesAfterRestore, 2, 'hold and restore only; no metafield write');
-    // The journal resends the original request with a new session: answered, not resumed.
-    f.session({ sessionId: 'synthetic-session-466', expiresAtMs: Date.now() + 60000 });
-    const resent = await (await f.publish('m5-466-abandon')).json();
-    assert.deepEqual(
-      [resent.kind, resent.state, resent.revisionId],
-      ['accepted', 'ABANDONED_RESTORED', first.revisionId],
-    );
-    // A session too short for a step does not turn the abandoned request into `resend` either.
-    f.session({ expiresAtMs: Date.now() + PUBLICATION_STEP_MARGIN_MS - 1000 });
-    const short = await (await f.publish('m5-466-abandon')).json();
-    assert.deepEqual([short.kind, short.state], ['accepted', 'ABANDONED_RESTORED']);
-    assert.equal(writesSoFar(f), writesAfterRestore);
-    // The editor names the abandoned request (so its journal settles) and allows Publish.
-    f.session({ expiresAtMs: Date.now() + 60000 });
-    const view = await f.configs.read(f.actor(), f.productGid);
-    assert.equal(view.config?.publication.state, 'ABANDONED_RESTORED');
-    assert.equal(view.config?.publication.revisionId, first.revisionId);
-    assert.equal(view.config?.publication.requestKey, 'm5-466-abandon');
-    assert.equal(view.config?.publication.reason, null);
-    assert.equal(view.config?.publishEligibility.allowed, true);
-    // Publish again: a new request runs to ACTIVE.
-    const again = await (await f.publish('m5-466-again')).json();
-    assert.deepEqual([again.kind, again.state], ['accepted', 'ACTIVE']);
-  } finally {
-    await core.close();
-  }
-});
-
 const bearer = (tokenExpiresAtMs: number) => `Bearer synthetic-identity.${tokenExpiresAtMs}`;
 
 test('owner decision 25 Nov 2026: a publish whose session token expires mid-way finishes every step in one request', {
@@ -608,7 +333,7 @@ test('owner decision 25 Nov 2026: a publish whose session token expires mid-way 
     const f = await firstPublication(core);
     f.tokens();
     const started = Date.now();
-    const tokenExpiresAtMs = started + 3_000;
+    const tokenExpiresAtMs = started + 1_000;
     const response = await f.publish('m5-deadline-one-request', bearer(tokenExpiresAtMs));
     const finished = Date.now();
     const body = await response.json();
@@ -617,12 +342,10 @@ test('owner decision 25 Nov 2026: a publish whose session token expires mid-way 
     assert.deepEqual([body.kind, body.state], ['accepted', 'ACTIVE']);
     assert.ok(finished > tokenExpiresAtMs, 'the token expired while the publish ran');
     assert.ok(finished - started < PUBLICATION_REQUEST_DEADLINE_MS);
-    // One request, no resend: every write once, the owned hold acquired and restored.
+    // One request, no resend: every write once.
     assert.equal(f.timings.length, 1);
     assert.equal(f.timings[0]?.outcome, 'accepted');
-    assert.equal(f.calls.get('product status write'), 2);
     assert.equal(f.calls.get('metafield write'), 4);
-    assert.equal(f.status(), 'ACTIVE');
   } finally {
     await core.close();
   }
@@ -657,7 +380,6 @@ test('owner decision 25 Nov 2026: no step starts within the step margin of 60 s 
     // The resend authenticates with a new valid token and finishes from the persisted step, each write once.
     const resumed = await (await f.publish('m5-deadline-cap', bearer(Date.now() + 60_000))).json();
     assert.deepEqual([resumed.kind, resumed.state, resumed.revisionId], ['accepted', 'ACTIVE', body.revisionId]);
-    assert.equal(f.calls.get('product status write'), 2);
     assert.equal(f.calls.get('metafield write'), 4);
   } finally {
     await core.close();
@@ -692,11 +414,10 @@ test('owner decision 25 Nov 2026: an online staff grant that becomes invalid mid
     const response = await revoked.publish('m5-deadline-revoked', bearer(Date.now() + 3_000));
     const body = await response.json();
     assert.equal(writesSoFar(revoked), 1, 'no write after the grant was revoked');
-    // As today for a refused write: the coordinator classifies Shopify's refusal and leaves the held
-    // product to operator reconciliation; it is never published on a revoked grant.
-    assert.equal(response.status, 202, JSON.stringify(body));
-    assert.deepEqual([body.kind, body.state], ['accepted', 'OPERATOR_HOLD']);
-    assert.equal(revoked.status(), 'DRAFT', 'the product stays held');
+    // The publish stays unfinished, for a tab with a valid grant to continue.
+    assert.equal(response.status, 503, JSON.stringify(body));
+    const progress = await core.configs.getCurrentPublication(revoked.shopId, revoked.configId);
+    assert.deepEqual([progress?.status, progress?.requestKey], ['requested', 'm5-deadline-revoked']);
 
     // A grant that expires soon bounds the publish too: no step starts near its end; the request is resent.
     const expiring = await firstPublication(core);

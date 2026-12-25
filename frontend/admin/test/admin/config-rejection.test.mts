@@ -14,7 +14,6 @@ import {
   configRejectionNeedsReload,
   configRejectionText,
   configRejectionTone,
-  publicationDetailText,
   publishBlockedText,
 } from '../../src/shared/config-rejection.ts';
 
@@ -286,24 +285,6 @@ function required<T>(value: T | null | undefined): T {
   return value;
 }
 
-const PUBLICATION_STATES: readonly PublicationState[] = [
-  'DRAFT',
-  'PUBLISH_REQUESTED',
-  'REMOTE_PENDING',
-  'REMOTE_READY_ACTIVATION_PENDING',
-  'ACTIVATION_WAITING_RELEASE',
-  'ACTIVATION_WAITING_HOLD',
-  'HELD_ACTIVATION_PENDING',
-  'ACTIVATED_RESTORATION_PENDING',
-  'RESTORATION_CONFLICT',
-  'ACTIVE',
-  'CONFLICT',
-  'OPERATOR_HOLD',
-  'FAILED',
-  'ABANDONMENT_RESTORING',
-  'ABANDONED_RESTORED',
-  'HOLD_NEEDS_SUPPORT',
-];
 // The English the server still sends in `reason` for logs and API clients; the admin must never show any of it.
 const SERVER_REASONS = [
   'Current subscription does not grant every configured feature',
@@ -313,10 +294,6 @@ const SERVER_REASONS = [
   'Configured products require customization. Review and save the required policy.',
   'Shop currency changed. Review amounts and adopt the current shop currency.',
   'This historical configuration needs a new Lean price proposal before publication.',
-  'Availability recovery is required before another publication.',
-  'This request is terminal. The prior effective revision remains unchanged.',
-  'Remote fields read back. Function identity and activation admission remain pending.',
-  'Publication requires operator review.',
 ];
 const config = (
   state: PublicationState,
@@ -325,7 +302,7 @@ const config = (
   ({
     publication: { state, reason: 'Server reason' },
     publishEligibility: eligibility,
-  }) as unknown as Parameters<typeof publicationDetailText>[0];
+  }) as unknown as Parameters<typeof blockedPublicationRejection>[0]['config'];
 
 for (const language of languages)
   test(`${language}: a product that cannot be published says why in the merchant's language, never in the server's English`, () => {
@@ -337,22 +314,12 @@ for (const language of languages)
       assert.doesNotMatch(text, /\{\{|\}\}/, `${code} leaves a placeholder unfilled`);
       for (const reason of SERVER_REASONS) assert.ok(!text.includes(reason), `${code} shows the server reason`);
       seen.add(text);
-      const shown = publicationDetailText(
-        config('DRAFT', { allowed: false, refusalCode: code, reason: SERVER_REASONS[0] ?? null }),
-        t,
-      );
-      assert.equal(shown, text, `${code}: the editor shows the same text`);
     }
     // Each known code has its own wording, and an unknown or missing code its own general one.
     assert.equal(seen.size, PUBLISH_ELIGIBILITY_CODES.length + 1, language);
-    for (const state of PUBLICATION_STATES) {
-      const shown = publicationDetailText(config(state, { allowed: true, reason: null }), t);
-      for (const reason of SERVER_REASONS) assert.ok(!shown?.includes(reason), `${state} shows the server reason`);
-      assert.doesNotMatch(shown ?? '', /\{\{|\}\}/, state);
-    }
   });
 
-test('en: each refusal and publication state has its own merchant wording, and the fallback points to support', () => {
+test('en: each refusal has its own merchant wording, and the fallback points to support', () => {
   const { t } = createAdminTranslator('en');
   const blocked = (code: string | undefined) => publishBlockedText(code, t);
   assert.equal(
@@ -368,27 +335,6 @@ test('en: each refusal and publication state has its own merchant wording, and t
   );
   assert.equal(blocked(undefined), blocked('FROM_A_NEWER_SERVER'));
   assert.match(blocked('FREE_PRODUCT_TAKEN') ?? '', /^Product limit reached\./);
-  const detail = (state: PublicationState) => publicationDetailText(config(state, { allowed: true, reason: null }), t);
-  assert.match(detail('FAILED') ?? '', /^This publish didn’t go through/);
-  assert.match(detail('REMOTE_READY_ACTIVATION_PENDING') ?? '', /^This publish has reached Shopify/);
-  for (const state of ['CONFLICT', 'OPERATOR_HOLD', 'RESTORATION_CONFLICT'] as const)
-    assert.match(detail(state) ?? '', /^Insignia support needs to check this publish.*insignia@optidigi\.nl\.$/, state);
-  // A state about the publication wins over the refusal, as the server's reason did; no wording means no line.
-  assert.match(
-    publicationDetailText(config('FAILED', { allowed: false, refusalCode: 'PLAN_FEATURE_REQUIRED', reason: 'x' }), t) ??
-      '',
-    /^This publish didn’t go through/,
-  );
-  assert.equal(detail('ACTIVE'), null);
-  assert.equal(detail('DRAFT'), null);
-  // A product waiting for support has its own notice; no second, conflicting line is added to it.
-  assert.equal(
-    publicationDetailText(
-      config('HOLD_NEEDS_SUPPORT', { allowed: false, refusalCode: 'PUBLICATION_UNAVAILABLE', reason: 'x' }),
-      t,
-    ),
-    null,
-  );
 });
 
 test('the contract accepts exactly the refusal codes this page words', () => {

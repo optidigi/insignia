@@ -8,7 +8,7 @@ import { type ConfigRejection, configRejectionFrom, SETUP_CHANGED } from '../sha
 import { productNumber } from '../shared/product-number.ts';
 import {
   isMerchantPublicationContinuing,
-  isMerchantPublicationOperatorBlocked,
+  isMerchantPublicationSettledFailure,
   isMerchantPublicationStopped,
 } from './publication-state.ts';
 import { createSelectedProductClient } from './selected-product-client.ts';
@@ -51,7 +51,7 @@ const LAST_READS = 6;
 const isGone = ({ config }: Pick<ConfigView, 'config'>) =>
   !config || (isBlankSetup(config.draft) && !config.publication.inEffect);
 
-/** Null once customization is off and the product is back in the store. */
+/** Null once customization is off. */
 async function takeOff(product: SetupToRemove, signal: AbortSignal, started: () => void): Promise<Problem | null> {
   let denied = false;
   const client = createSelectedProductClient({
@@ -74,14 +74,14 @@ async function takeOff(product: SetupToRemove, signal: AbortSignal, started: () 
     let wait = true;
     if (view) {
       const publication = view.config?.publication;
-      const blocked = !!publication && isMerchantPublicationOperatorBlocked(publication.state);
-      const open = blocked || (!!publication && isMerchantPublicationContinuing(publication.state));
-      if (!open && !publication?.inEffect) return null;
+      const open = !!publication && isMerchantPublicationContinuing(publication.state);
+      const ended = !!publication?.takingOff && isMerchantPublicationSettledFailure(publication.state);
+      if (!open && !ended && !publication?.inEffect) return null;
       if (open && !publication?.takingOff) return { problem: 'publishing' };
-      if (blocked || (open && last)) return { problem: 'unfinished' };
+      if (open && last) return { problem: 'unfinished' };
       if (signal.aborted) return { problem: asked ? 'stopped' : 'notStarted' };
       if (!open && asked) {
-        if (last || Date.now() > unansweredUntil) return { problem: 'stillLive' };
+        if (last || Date.now() > unansweredUntil) return { problem: ended ? 'unfinished' : 'stillLive' };
       } else {
         // One that already runs, from another tab or an earlier try, is followed instead.
         asked = true;

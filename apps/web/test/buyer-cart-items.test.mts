@@ -206,33 +206,10 @@ async function command(f: Fixture, configId: string, mode: 'required' | 'optiona
       expectedProjection: projection,
     }),
   );
-  const state = async (kind: string, held: boolean) => {
-    const client = await f.pool.connect();
-    try {
-      await client.query('BEGIN');
-      await client.query('SET LOCAL session_replication_role=replica');
-      await client.query(
-        `INSERT INTO m5_activation_state(shop_id,config_id,operation_id,kind,hold,evidence_digest)
-          VALUES($1,$2,$3,$4,$5,repeat('e',64))
-          ON CONFLICT (shop_id,config_id,operation_id) DO UPDATE SET kind=EXCLUDED.kind,hold=EXCLUDED.hold`,
-        [
-          shopId,
-          configId,
-          operationId,
-          kind,
-          held ? { version: 'm5-availability-hold-v1', operationId, before: { scope: { shopId } } } : null,
-        ],
-      );
-      await client.query('COMMIT');
-    } finally {
-      client.release();
-    }
-  };
-  if (stage === 'working') return state('HELD', true);
+  if (stage === 'working') return;
   await step((repo) => repo.acknowledge(shopId, configId, operationId));
   await step((repo) => repo.observe({ shopId, configId, operationId, projection }));
   await step((repo) => repo.activate(shopId, configId, operationId));
-  await state(stage === 'held' ? 'RESTORATION_PENDING' : 'RESTORED', stage === 'held');
 }
 async function otherSession(f: Fixture): Promise<string> {
   const response = await f.http('sessions', {});
@@ -242,7 +219,6 @@ async function otherSession(f: Fixture): Promise<string> {
 
 for (const [stage, own, others] of [
   ['done', 'gone', 'gone'],
-  ['held', 'named', 'named'],
   ['working', 'named', 'named'],
 ] as const)
   test(`a take-off that is ${stage} makes this session's item ${own} and another session's ${others} (#1387)`, {

@@ -14,7 +14,6 @@ import { configRejectionFrom, EDIT_PERMISSION_REQUIRED } from '../shared/config-
 import { productNumber } from '../shared/product-number.ts';
 import {
   isMerchantPublicationContinuing,
-  isMerchantPublicationOperatorBlocked,
   isMerchantPublicationSettledFailure,
   isMerchantPublicationStopped,
 } from './publication-state.ts';
@@ -503,10 +502,7 @@ export function createSelectedProductClient(input: {
         input.storage.removeItem(key());
         throw new SelectedProductReviewChanged(confirmed);
       }
-      if (
-        !confirmed.config.publishEligibility.allowed ||
-        isMerchantPublicationOperatorBlocked(confirmed.config.publication.state)
-      ) {
+      if (!confirmed.config.publishEligibility.allowed) {
         input.storage.removeItem(key());
         throw new SelectedProductPublicationBlocked(confirmed);
       }
@@ -573,8 +569,7 @@ export function createSelectedProductClient(input: {
   /** Sends a request this tab takes no custody of until it is no longer in progress. Its draft does not change, so
    * editing and saving go on; status reads show the outcome. */
   async function sendWithoutCustody(publish: PublishCommand) {
-    const inProgress = (state: string) =>
-      isMerchantPublicationContinuing(state as PublicationState) && state !== 'ABANDONMENT_RESTORING';
+    const inProgress = (state: string) => isMerchantPublicationContinuing(state as PublicationState);
     const shown = async () => {
       const publication = (await read()).config?.publication;
       return publication?.requestKey === publish.requestKey && inProgress(publication.state);
@@ -587,8 +582,6 @@ export function createSelectedProductClient(input: {
   }
   async function continuePublication(value: z.infer<typeof custodySchema>) {
     publicationReached = true;
-    if (current?.config && isMerchantPublicationOperatorBlocked(current.config.publication.state))
-      throw new Error('The existing publication requires operator reconciliation');
     const { configId, draftVersion } = value;
     if (!configId || !draftVersion) throw new Error('Publication identity unavailable');
     const accept = (revisionId: string | undefined) => {
@@ -613,7 +606,7 @@ export function createSelectedProductClient(input: {
       const active = answeredActive(accepted, value, recorded);
       if (active) return active;
       const seen = await refresh();
-      // Undone, and a method price saved since gave the product a newer version: only the answer still tells.
+      // Ended, and a method price saved since gave the product a newer version: only the answer still tells.
       const state = accepted.state as PublicationState;
       if (!seen.config || !isMerchantPublicationSettledFailure(state) || ownsPublication(seen, value)) return seen;
       input.storage.removeItem(key());
@@ -692,16 +685,11 @@ export function createSelectedProductClient(input: {
           (!value.acceptedRevisionId || config.publication.revisionId === value.acceptedRevisionId)))
     );
   }
-  /** This editor's own accepted request is still in progress on the server. #466: an abandonment is
-   * restored by the server alone; re-sending its key cannot advance it. */
+  /** This editor's own accepted request is still in progress on the server. */
   function continuesOwnPublication(view: ConfigView, value: z.infer<typeof custodySchema>) {
     const state = view.config?.publication.state;
     return (
-      !!value.acceptedRevisionId &&
-      ownsPublication(view, value) &&
-      !!state &&
-      isMerchantPublicationContinuing(state) &&
-      state !== 'ABANDONMENT_RESTORING'
+      !!value.acceptedRevisionId && ownsPublication(view, value) && !!state && isMerchantPublicationContinuing(state)
     );
   }
   function settlePublication(view: ConfigView, value = pending()) {
@@ -775,8 +763,8 @@ export function createSelectedProductClient(input: {
       if (
         publish &&
         current.config &&
-        (isMerchantPublicationOperatorBlocked(current.config.publication.state) ||
-          (existing?.stage !== 'publish' && isMerchantPublicationContinuing(current.config.publication.state)))
+        existing?.stage !== 'publish' &&
+        isMerchantPublicationContinuing(current.config.publication.state)
       )
         throw new Error('The existing publication requires reconciliation');
       const same = !existing || sameJson(existing.setup, setup);

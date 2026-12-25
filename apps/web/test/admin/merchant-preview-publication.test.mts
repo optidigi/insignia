@@ -137,9 +137,6 @@ function fixture(
       getConfigForUpdate: async () => row,
       getCurrentPublication: async () => null,
       getCurrentPublicationInTransaction: async () => null,
-      getAvailabilityRecovery: async () => null,
-      getPublicationAbandonment: async () => null,
-      getAvailabilityRecoveryInTransaction: async () => null,
       async createValidatedRevision(_tx, value) {
         revisions.push(value);
         return revisionRecord({

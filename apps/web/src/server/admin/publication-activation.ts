@@ -1,13 +1,11 @@
-import type { ActivationReadinessPort, ProductAvailabilityHoldV3Port } from '@insignia/application';
+import type { ActivationReadinessPort } from '@insignia/application';
 import type { DurableCore } from '@insignia/database';
 import {
   createFunctionOwnershipReconciler,
   createPublicationAdminAdapter,
   createPublicationAdminHttpTransport,
-  createShopifyAvailabilityHoldV3Port,
   expectedFunctionOwnership,
   type resolveRuntimeReleaseProfile,
-  SHOPIFY_APPS,
 } from '@insignia/shopify';
 import type { AdminActor } from './contracts.js';
 import type { PublicationAuthority } from './publication-authority.ts';
@@ -74,48 +72,15 @@ export function createPublicationActivation({
     });
     const remote = {
       ...adapter,
-      set(target: Parameters<typeof adapter.set>[0], beforeSend?: () => boolean) {
-        return adapter.set(target, () => authority.mayWrite(actor) && (beforeSend?.() ?? true));
-      },
+      set: (target: Parameters<typeof adapter.set>[0]) => adapter.set(target, () => authority.mayWrite(actor)),
     };
     const functions = createFunctionOwnershipReconciler({
       transport: { execute: (request, beforeSend) => call(actor, () => execute(request, beforeSend)) },
     });
-    /** A whole hold operation is one turn: its calls share one 8 s budget, which a wait between them would use up. */
-    const inTurn = (hold: ProductAvailabilityHoldV3Port): ProductAvailabilityHoldV3Port => ({
-      snapshot: (...input) => call(actor, () => hold.snapshot(...input)),
-      acquire: (...input) => call(actor, () => hold.acquire(...input)),
-      observe: (...input) => call(actor, () => hold.observe(...input)),
-      restore: (...input) => call(actor, () => hold.restore(...input)),
-    });
     const coordinator = core.productionActivations.create({
       appId,
       appClientId,
-      skipHold: appClientId === SHOPIFY_APPS.staging.appClientId,
       remote,
-      availability: inTurn(
-        createShopifyAvailabilityHoldV3Port({
-          credentials,
-          beforeWrite: () => authority.mayWrite(actor),
-          isCurrent: async (scope) => {
-            if (
-              scope.shopId !== actor.tenantShopId ||
-              scope.installationGeneration !== actor.installationGeneration ||
-              scope.appClientId !== appClientId ||
-              scope.shopifyShopId !== actor.shopId
-            )
-              return false;
-            try {
-              await active(actor);
-              return true;
-            } catch {
-              return false;
-            }
-          },
-          fetchImpl: globalThis.fetch.bind(globalThis),
-          timeCall: publicationCall,
-        }),
-      ),
       readiness:
         activationReadiness ??
         createBoundProductionActivationReadiness({
@@ -140,39 +105,21 @@ export function createPublicationActivation({
       maxObservationAgeMs: 30_000,
       beforeWrite: () => authority.mayWrite(actor),
     });
-    async function settled(identity: Parameters<typeof coordinator.advance>[0]) {
-      await active(actor);
-      if (identity.shopId !== actor.tenantShopId) throw new Error('Publication scope mismatch');
-      const candidate = await coordinator.read(identity);
-      const publication = await core.configs.getCurrentPublication(identity.shopId, identity.configId);
-      const config = await core.configs.getConfig(identity.shopId, identity.configId);
-      return (
-        candidate?.state.kind === 'RESTORED' &&
-        candidate.evidence !== null &&
-        publication?.operationId === identity.operationId &&
-        publication.status === 'activated' &&
-        publication.phase === 'active' &&
-        config?.effectiveOperationId === identity.operationId
-      );
-    }
-    /** A settled publication needs no release; otherwise its record is read (collected if stale). */
-    const releaseChecked = (identity: Parameters<typeof coordinator.advance>[0]) =>
-      publicationStage('release-check', async () => (await settled(identity)) || (await authority.verify(actor)));
+    const verified = () => publicationStage('release-check', () => authority.verify(actor));
     const coordinated = {
       ...coordinator,
       publications: {
         ...coordinator.publications,
         async advance(shopId: string, configId: string, operationId: string) {
-          if (!(await releaseChecked({ shopId, configId, operationId })))
-            throw new Error('Publication verification unavailable');
+          if (!(await verified())) throw new Error('Publication verification unavailable');
           return coordinator.publications.advance(shopId, configId, operationId);
         },
       },
-      async advance(...[identity, options]: Parameters<typeof coordinator.advance>) {
+      async advance(identity: Parameters<typeof coordinator.advance>[0]) {
         // Independent collection completes before PgActivationStore takes locks.
         // The coordinator still consumes passive evidence and checks each write.
-        if (!(await releaseChecked(identity))) throw new Error('Publication verification unavailable');
-        return coordinator.advance(identity, options);
+        if (!(await verified())) throw new Error('Publication verification unavailable');
+        return coordinator.advance(identity);
       },
     };
     activations.set(actor, coordinated);
