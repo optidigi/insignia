@@ -13,7 +13,7 @@ import {
   type View,
 } from './model';
 import type { PercentPoint } from './position-geometry';
-import { resolvePrintCenter } from './position-geometry';
+import { samePoint } from './position-geometry';
 import type { CartReceipt } from './runtime';
 
 type DesignerStep = 0 | 1 | 2;
@@ -1089,23 +1089,18 @@ function undoRecovery(state: DesignerState): DesignerState {
 
 function commitPosition(state: DesignerState, nextPrint: Print): DesignerState {
   const current = state.prints.find((entry) => entry.id === nextPrint.id);
-  const position = state.rules.positions.find((entry) => entry.id === nextPrint.id);
   if (
     !current ||
-    !position ||
     current.method !== nextPrint.method ||
     current.artworkId !== nextPrint.artworkId ||
     !isAllowedPrint(state, nextPrint)
   )
     return state;
-  const before = resolvePrintCenter(position, current);
-  const after = resolvePrintCenter(position, nextPrint);
-  if (
-    current.size === nextPrint.size &&
-    Math.abs(before.x - after.x) < 0.000001 &&
-    Math.abs(before.y - after.y) < 0.000001
-  )
-    return state;
+  const samePosition =
+    current.position && nextPrint.position
+      ? samePoint(current.position, nextPrint.position)
+      : current.position === nextPrint.position;
+  if (current.size === nextPrint.size && samePosition) return state;
   const prior: Pick<Print, 'size' | 'position'> = {
     size: current.size,
     position: current.position,

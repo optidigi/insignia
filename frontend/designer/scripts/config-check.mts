@@ -39,12 +39,13 @@ const { buildCustomerPreviewConfig, readDraftPreview } = (await loadModule(
   'artwork-preview-config.js',
 )) as typeof import('../src/artwork-preview-config');
 const {
+  allowedCenters,
   artworkFootprint,
   availablePrintSizes,
-  availablePrintSizesForImages,
   clampArtworkCenter,
-  clampArtworkCenterForImages,
-  isArtworkCenterAllowed,
+  isPrintAllowed,
+  printAtCenter,
+  printAtSize,
   printSizeLabel,
   printWidthPercent,
   printWidthPercentForArtwork,
@@ -399,8 +400,7 @@ test('a store page shows a draft only when all of it is what the app sends', () 
   const chest = buildCustomerPreviewConfig(edge.product).positions[0];
   assert.ok(chest?.movementArea);
   assert.ok(chest.movementArea.x + chest.movementArea.width / 2 > 100);
-  assert.deepEqual(availablePrintSizes(chest, 2, 1), [0]);
-  assert.equal(isArtworkCenterAllowed(chest, chest.movementArea, 20, 2, 1), true);
+  assert.equal(isPrintAllowed({ size: 0 }, [{ position: chest, imageAspectRatio: 1 }], 2), true);
   // A colour with its own print area: its movement area is calculated from the shared one, and ends just past the image.
   const source = edge.product.views[0];
   assert.ok(source);
@@ -697,8 +697,9 @@ test('phone-case schematic is a non-garment portrait fixture with an inset, came
   assert.ok(viewBox, 'The fixture asset should declare a measurable portrait viewBox.');
   const imageAspect = Number(viewBox[1]) / Number(viewBox[2]);
   assert.equal(imageAspect, 0.6, 'Use the actual 600 × 1000 schematic aspect ratio.');
-  assert.deepEqual(availablePrintSizes(position, 0.5, imageAspect), [0, 1]);
-  assert.deepEqual(availablePrintSizes(position, 300 / 180, imageAspect), [0, 1, 2]);
+  const photos = [{ position, imageAspectRatio: imageAspect }];
+  assert.deepEqual(availablePrintSizes({ size: 0 }, photos, 0.5), [0, 1]);
+  assert.deepEqual(availablePrintSizes({ size: 0 }, photos, 300 / 180), [0, 1, 2]);
 
   const model = createProductModel(config);
   const print = model.initialPrint(position.id);
@@ -771,40 +772,68 @@ test('artwork footprints account for both artwork and source-image aspect ratios
 });
 
 test('movement clamps the whole artwork footprint and rejects presets that cannot fit', () => {
-  const area = { x: 63, y: 28, width: 32, height: 28 };
-  assert.deepEqual(clampArtworkCenter({ x: 99, y: 0 }, area, 15, 0.9375, 1), { x: 71.5, y: 22 });
-  assert.equal(isArtworkCenterAllowed({ x: 63, y: 28 }, area, 15, 0.9375, 1), true);
-  assert.equal(isArtworkCenterAllowed({ x: 79, y: 28 }, area, 15, 0.9375, 1), false);
-  assert.equal(clampArtworkCenter({ x: 63, y: 28 }, area, 30, 0.5, 1), null);
+  const chest = {
+    position: { x: 63, y: 28, width: 15, dimensions: [15, 30], movementArea: { x: 63, y: 28, width: 32, height: 28 } },
+    imageAspectRatio: 1,
+  };
+  assert.deepEqual(clampArtworkCenter({ x: 99, y: 0 }, [chest], 0, 0.9375), { x: 71.5, y: 22 });
+  assert.equal(isPrintAllowed({ size: 0 }, [chest], 0.9375), true);
+  assert.equal(isPrintAllowed({ size: 0, position: { x: 79, y: 28 } }, [chest], 0.9375), false);
+  assert.equal(clampArtworkCenter({ x: 63, y: 28 }, [chest], 1, 0.5), null);
 });
 
-test('available print sizes follow the complete artwork footprint without changing their prices', () => {
+test('available print sizes follow the complete artwork footprint on every photo', () => {
   const leftChest = configSchema.parse(classic!).positions[0];
-  assert.deepEqual(availablePrintSizes(leftChest, 0.9375, 1), [0, 1, 2]);
-  const narrow = {
-    ...leftChest,
-    movementArea: { ...leftChest.movementArea!, width: 12, height: 14 },
-  };
-  assert.deepEqual(availablePrintSizes(narrow, 0.9375, 1), [0, 1]);
-  const immovable = { ...leftChest, movementArea: undefined };
-  assert.deepEqual(availablePrintSizes(immovable, 0.9375, 1), []);
+  const sizes = (position: import('../src/model').Position, artworkAspect: number, ...imageAspects: number[]) =>
+    availablePrintSizes(
+      { size: 0 },
+      imageAspects.map((imageAspectRatio) => ({ position, imageAspectRatio })),
+      artworkAspect,
+    );
+  assert.deepEqual(sizes(leftChest, 0.9375, 1), [0, 1, 2]);
+  const narrow = { ...leftChest, movementArea: { ...leftChest.movementArea!, width: 12, height: 14 } };
+  assert.deepEqual(sizes(narrow, 0.9375, 1), [0, 1]);
+  assert.deepEqual(sizes({ ...leftChest, movementArea: undefined }, 0.9375, 1), []);
+  assert.deepEqual(sizes(leftChest, 0.5, 0.8, 1.2), [0]);
+  assert.deepEqual(sizes(leftChest, 0.9375, 0.8, 1.2), [0, 1, 2]);
+  assert.deepEqual(sizes(leftChest, 0.9375), [], 'unknown selected image dimensions must fail closed');
   assert.equal(printWidthPercent(leftChest, 2), 15);
 });
 
-test('shared custom positions satisfy every selected garment image aspect ratio', () => {
-  const area = { x: 63, y: 28, width: 32, height: 28 };
-  const selectedImageAspects = [0.8, 1.2];
-  const print = { x: 63, y: 28, width: 15, dimensions: [15], movementArea: area };
-  assert.deepEqual(clampArtworkCenterForImages({ x: 63, y: 40 }, print, 0, 1, selectedImageAspects), { x: 63, y: 33 });
-  assert.equal(clampArtworkCenterForImages({ x: 63, y: 28 }, print, 0, 0.5, [0.8, 2]), null);
-  const leftChest = configSchema.parse(classic!).positions[0];
-  assert.deepEqual(availablePrintSizesForImages(leftChest, 0.5, selectedImageAspects), [0]);
-  assert.deepEqual(availablePrintSizesForImages(leftChest, 0.9375, selectedImageAspects), [0, 1, 2]);
-  assert.equal(
-    availablePrintSizesForImages(leftChest, 0.9375, []).length,
-    0,
-    'unknown selected image dimensions must fail closed',
-  );
+test('a position and a size hold for the own area of every chosen colour', () => {
+  const colour = (x: number, width = 30) => ({
+    position: {
+      x,
+      y: 50,
+      width: 10,
+      dimensions: [10, 25],
+      sizeBounds: [
+        { width: 10, maximumHeight: 10 },
+        { width: 25, maximumHeight: 25 },
+      ],
+      movementArea: { x, y: 50, width, height: 30 },
+    },
+    imageAspectRatio: 1,
+  });
+  const blue = colour(50);
+  const white = colour(65);
+  const both = [blue, white];
+  // Small has room from 55% to 60%; Large has none in common, and keeps the center of each colour.
+  assert.deepEqual(allowedCenters(both, 0, 1), { minX: 55, maxX: 60, minY: 40, maxY: 60 });
+  assert.deepEqual(clampArtworkCenter({ x: 40, y: 50 }, both, 0, 1), { x: 55, y: 50 });
+  assert.equal(allowedCenters(both, 1, 1), null);
+  const moved = { size: 0, position: { x: 57, y: 50 } };
+  assert.deepEqual(availablePrintSizes(moved, both, 1), [0, 1]);
+  assert.deepEqual(printAtSize(moved, 1, both, 1), { size: 1, position: undefined });
+  assert.equal(isPrintAllowed({ size: 1 }, both, 1), true);
+  // Moved for Blue alone, before White was chosen.
+  const early = { size: 0, position: { x: 40, y: 50 } };
+  assert.equal(isPrintAllowed(early, [blue], 1), true);
+  assert.equal(isPrintAllowed(early, both, 1), false);
+  assert.deepEqual(printAtSize(early, 0, both, 1), { size: 0, position: { x: 55, y: 50 } });
+  // Blue's own center is a position as long as it isn't White's too.
+  assert.deepEqual(printAtCenter(early, both, { x: 50, y: 50 }).position, { x: 50, y: 50 });
+  assert.equal(printAtCenter(early, [blue], { x: 50, y: 50 }).position, undefined);
 });
 
 test('unknown illustration angles reject rather than silently changing the preview', () => {
