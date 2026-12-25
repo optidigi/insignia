@@ -58,7 +58,11 @@ type Scenario = {
 async function withRefusedAdd(
   botChecks: number,
   run: (scenario: Scenario) => Promise<void>,
-  { landed = 0, availabilityHint = false }: { landed?: number; availabilityHint?: boolean } = {},
+  {
+    landed = 0,
+    availabilityHint = false,
+    listed,
+  }: { landed?: number; availabilityHint?: boolean /** The theme's `variant-ids`. */; listed?: string } = {},
 ) {
   const server = await createServer({
     plugins: [selectedFrameAssets()],
@@ -235,18 +239,22 @@ async function withRefusedAdd(
       route.fulfill({ contentType: 'text/html', body: '<main><h1>Native cart</h1></main>' }),
     );
     const mount = async () => {
-      await page.evaluate((hint) => {
-        const host = document.createElement('insignia-buyer');
-        host.setAttribute('product-id', '111');
-        host.setAttribute('cart-root', '/');
-        host.setAttribute('country', 'NL');
-        host.setAttribute('market-id', '1');
-        if (hint) {
-          host.setAttribute('unavailable-variant-ids', '222,invalid');
-          history.replaceState(null, '', '?variant=222');
-        }
-        document.body.append(host);
-      }, availabilityHint);
+      await page.evaluate(
+        ([hint, variantIds]) => {
+          const host = document.createElement('insignia-buyer');
+          host.setAttribute('product-id', '111');
+          host.setAttribute('cart-root', '/');
+          host.setAttribute('country', 'NL');
+          host.setAttribute('market-id', '1');
+          if (variantIds) host.setAttribute('variant-ids', variantIds);
+          if (hint) {
+            if (!variantIds) host.setAttribute('unavailable-variant-ids', '222,invalid');
+            history.replaceState(null, '', '?variant=222');
+          }
+          document.body.append(host);
+        },
+        [availabilityHint, listed] as const,
+      );
       await page.locator('insignia-buyer').getByRole('button', { name: 'Customize this product' }).click();
       await page.frameLocator('iframe').locator('.app').waitFor({ timeout: 30_000 });
     };
@@ -319,6 +327,31 @@ test('a Shopify product-page stock hint appears before artwork and leaves unobse
       assert.equal(addCalls(), 0);
     },
     { availabilityHint: true },
+  );
+});
+
+test('a size that is not on the Online Store is not offered, also when the page has it selected', async () => {
+  await withRefusedAdd(
+    0,
+    async ({ ui }) => {
+      await ui.getByRole('button', { name: 'Add artwork', exact: true }).first().waitFor();
+      assert.equal(await ui.getByText('Unavailable for this selection').filter({ visible: true }).count(), 0);
+      await designTwo(ui);
+      await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+      const rows = ui.locator('.compact-quantity-row');
+      await rows.first().waitFor();
+      assert.equal(await rows.count(), 1);
+      assert.match(await rows.innerText(), /Blue \/ M/);
+      assert.equal(await rows.getByRole('textbox').isEnabled(), true);
+      assert.equal(
+        await ui
+          .getByText(/Unavailable|Sold out/)
+          .filter({ visible: true })
+          .count(),
+        0,
+      );
+    },
+    { availabilityHint: true, listed: '223' },
   );
 });
 

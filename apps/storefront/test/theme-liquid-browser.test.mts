@@ -196,6 +196,7 @@ test('rendered theme Liquid retains valid attributes and native Customise placem
   assert.equal(await integration.getAttribute('proxy-base'), '/apps/insignia');
   assert.equal(await integration.getAttribute('unavailable-variant-ids'), '102');
   assert.equal(await page.locator('insignia-buyer[data-insignia-auto]').getAttribute('unavailable-variant-ids'), '102');
+  assert.equal(await page.locator('insignia-buyer[data-insignia-auto]').getAttribute('variant-ids'), '101,102,103');
   assert.equal(await integration.getAttribute('trigger-label'), 'Customise & draw');
   assert.equal(await page.locator('insignia-buyer[data-insignia-auto]').getAttribute('line-label'), 'Customized');
   assert.equal(
@@ -227,6 +228,10 @@ test('rendered manual block remains available for required publications despite 
   assert.equal(
     await page.locator('insignia-buyer:not([data-insignia-auto])').getAttribute('unavailable-variant-ids'),
     '102',
+  );
+  assert.equal(
+    await page.locator('insignia-buyer:not([data-insignia-auto])').getAttribute('variant-ids'),
+    '101,102,103',
   );
   await page.getByRole('button', { name: 'Customise & draw', exact: true }).waitFor();
   assert.equal(await page.locator('insignia-buyer[data-insignia-auto]').count(), 0);

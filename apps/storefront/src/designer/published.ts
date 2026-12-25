@@ -106,15 +106,27 @@ export function canonicalDesignerSource(source: BuyerConfig): PublishedDesignerS
   });
   return { ...source, readProduct, stepBindings, variantRowsById: true };
 }
+/** Liquid's `product.variants` stops here, so a list this long may miss variants that are for sale. */
+const LIQUID_VARIANTS = 250;
 export function buildBuyerDesigner(
   source: BuyerConfig,
-  options: { locale: string; storeName: string; unavailableVariantIds?: ReadonlySet<string> | undefined },
+  options: {
+    locale: string;
+    storeName: string;
+    unavailableVariantIds?: ReadonlySet<string> | undefined;
+    /** The variants the theme lists. It leaves out those that are not on the Online Store. */
+    listedVariantIds?: ReadonlySet<string> | undefined;
+  },
 ) {
   const published = canonicalDesignerSource(source);
-  const { unavailableVariantIds } = options;
+  const { unavailableVariantIds, listedVariantIds } = options;
   // The configuration has Shopify's answer for the whole store, which for an active product is about stock alone. The
   // theme's list also has variants that this Market doesn't sell, without saying which.
-  const variants = published.variants.map((variant) => ({
+  const listed =
+    listedVariantIds && listedVariantIds.size < LIQUID_VARIANTS
+      ? published.variants.filter(({ id }) => listedVariantIds.has(id))
+      : [];
+  const variants = (listed.length ? listed : published.variants).map((variant) => ({
     ...variant,
     available: variant.available && !unavailableVariantIds?.has(variant.id),
     soldOut: !variant.available,

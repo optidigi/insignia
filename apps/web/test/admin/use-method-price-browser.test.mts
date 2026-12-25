@@ -203,4 +203,7 @@ for (const locale of ['de', 'fr'])
     await rows(f.page).waitFor();
     await f.page.waitForTimeout(400); // the dialog's opening animation
     await assertFits(f.page, rows(f.page), `method-price-${locale}`);
+    // Its grey hover shape stays between the edges of the field.
+    const [row, button] = [await rows(f.page).boundingBox(), await rows(f.page).locator('> div').boundingBox()];
+    assert.ok(row && button && button.x >= row.x - 1 && button.x + button.width <= row.x + row.width + 1);
   });
