@@ -159,7 +159,6 @@
     "variant": "Variant",
     "quantity": "Aantal",
     "refundedCount": "{{formattedCount}} terugbetaald of verwijderd",
-    "leftToMake": "Nog {{formattedCount}} te maken",
     "nothingToMake": "Terugbetaald of verwijderd: niet maken",
     "conversion": "Personalisatie: {{storeAmount}} tegen {{rate}} = {{paidAmount}}",
     "empty": "Gekochte artikelen moeten worden gecontroleerd."

@@ -40,9 +40,8 @@ export interface HomeOrder {
   orderCreatedAt: string;
   /** Absent when everything was refunded or removed: nothing is made. */
   status?: 'artwork-ready' | 'artwork-needed' | 'waiting' | 'checking' | 'expired' | 'cancelled';
+  /** Without refunded or removed units. */
   itemCount: bigint;
-  /** Units were refunded or removed, so `itemCount` is what is left to make. */
-  refunded?: true;
   test?: boolean;
   needsReview?: true;
 }

@@ -40,8 +40,7 @@ import {
   proposalStage,
   proposalTiming,
 } from './diagnostics.ts';
-import { registerBuyerHandoff } from './response-handoff.ts';
-import { type BuyerServices, buyerResponseIssuanceGuard } from './service.ts';
+import type { BuyerServices } from './service.ts';
 
 const logger = createObservability().logger;
 
@@ -258,24 +257,14 @@ async function handleRequest(
 ): Promise<Response> {
   const requestId = randomUUID();
   let outcome: BuyerTimingDiagnostic['outcome'] = 'failure';
-  let issuanceBody: unknown;
-  let timing: BuyerTimingDiagnostic | undefined;
   const respond = (body: unknown, status = 200, headers?: Headers) =>
     Response.json(status < 400 ? parseBuyerResponse(route, body) : body, {
       status,
       headers: headers ?? { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' },
     });
-  const emitTiming = () => {
+  const finishTiming = (response: Response) => {
     try {
-      if (timing) timingDiagnostic(timing);
-    } catch {
-      /* Diagnostics cannot change settlement. */
-    }
-  };
-  const finishTiming = (response: Response, deferDiagnostic = false) => {
-    try {
-      const completed = timing === undefined;
-      timing ??= proposalTiming(
+      const timing = proposalTiming(
         requestId,
         route === 'quote-proposals'
           ? 'proposal'
@@ -294,11 +283,7 @@ async function handleRequest(
           'Server-Timing',
           `insignia;dur=${timing.totalMs};desc="${requestId}"${cache ? `, cache;desc="${cache}"` : ''}`,
         );
-        if (completed) {
-          // For a provisional response, wait for the middleware cutoff decision before logging the outcome.
-          if (deferDiagnostic) setImmediate(emitTiming);
-          else emitTiming();
-        }
+        timingDiagnostic(timing);
       }
     } catch {
       /* Diagnostics cannot change settlement. */
@@ -352,7 +337,6 @@ async function handleRequest(
       const parsed = BuyerAcceptanceSchema.safeParse(body);
       if (!parsed.success) throw new HttpError(400, 'INVALID_REQUEST');
       const accepted = await proposalStage('prepare', () => services.accept(scope, id, parsed.data));
-      issuanceBody = accepted;
       const response = await proposalStage('response-validation', () => respond(accepted));
       outcome = 'success';
       return response;
@@ -361,7 +345,6 @@ async function handleRequest(
       const parsed = BuyerRenewalSchema.safeParse(body);
       if (!parsed.success) throw invalidDesired(parsed.error.issues);
       const renewed = await proposalStage('prepare', () => services.renew(scope, id, parsed.data));
-      issuanceBody = renewed;
       const response = await proposalStage('response-validation', () => respond(renewed));
       outcome = 'success';
       return response;
@@ -391,12 +374,11 @@ async function handleRequest(
     }
     throw new HttpError(404, 'NOT_FOUND');
   };
-  const reject = (error: unknown, lateResponse?: Response) => {
+  const reject = (error: unknown) => {
     // The buyer has gone and the request ended with its own abort reason (a batched eligibility request that had
     // answered nothing): nothing failed and no one reads the response, so it is cancelled and not logged.
     const cancelled = request.signal.aborted && error !== undefined && error === request.signal.reason;
     outcome = cancelled ? 'cancelled' : 'failure';
-    if (timing?.outcome === 'success') timing.outcome = outcome;
     const failure: ReturnType<typeof classifyFailure> = cancelled
       ? { status: 499, code: 'CANCELLED', message: FAILED }
       : classifyFailure(error);
@@ -450,27 +432,14 @@ async function handleRequest(
         ...(failure.retryable ? { retryable: true } : {}),
       },
       failure.status,
-      lateResponse?.headers,
     );
     if (failure.retryAfter) response.headers.set('Retry-After', failure.retryAfter);
-    if (!lateResponse) finishTiming(response);
+    finishTiming(response);
     return response;
   };
   try {
     const response = await dispatch();
-    const assertIssuanceOpen = buyerResponseIssuanceGuard(issuanceBody);
-    finishTiming(response, Boolean(assertIssuanceOpen));
-    if (assertIssuanceOpen) {
-      assertIssuanceOpen();
-      registerBuyerHandoff(response, () => {
-        try {
-          assertIssuanceOpen();
-          return response;
-        } catch (error) {
-          return reject(error, response);
-        }
-      });
-    }
+    finishTiming(response);
     return response;
   } catch (error) {
     return reject(error);

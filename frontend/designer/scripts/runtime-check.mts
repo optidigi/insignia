@@ -2132,7 +2132,7 @@ test('three rejected uploads in a row leave the next valid upload able to finish
   const rejected: string[] = [];
   for (const file of [
     new File(['not a png'], 'corrupt.png', { type: 'image/png' }),
-    new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'huge-noise.png', { type: 'image/png' }),
+    new File([new Uint8Array(20 * 1024 * 1024 + 1)], 'huge-noise.png', { type: 'image/png' }),
     new File(['%PDF'], 'doc.pdf', { type: 'application/pdf' }),
   ]) {
     await app.runtime.upload(file, 'front');

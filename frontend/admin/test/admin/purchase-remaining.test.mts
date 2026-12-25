@@ -197,8 +197,8 @@ test('Home counts what is left and asks no artwork for a refunded design', () =>
       })),
     })),
   });
-  assert.deepEqual([home(order(0))?.itemCount, home(order(0))?.refunded], [2n, undefined]);
-  assert.deepEqual([home(order(1))?.itemCount, home(order(1))?.refunded], [1n, true]);
+  assert.equal(home(order(0))?.itemCount, 2n);
+  assert.equal(home(order(1))?.itemCount, 1n);
   assert.equal(home(missing(order(1)))?.status, 'artwork-needed');
   assert.equal(home(missing(order(2)))?.itemCount, 0n);
   assert.equal(home(missing(order(2)))?.status, undefined);

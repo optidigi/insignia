@@ -4,13 +4,7 @@ import { type GeometryV1, validateGeometry } from '@insignia/ui-visualizer/geome
 import { useEffect, useState } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { purchasedVariantLabel } from '../shared/purchase-presentation.ts';
-import {
-  nothingToMake,
-  orderItemCount,
-  quantitiesOutdated,
-  remainingQuantity,
-  remainingTotal,
-} from '../shared/purchase-remaining.ts';
+import { nothingToMake, orderItemCount, quantitiesOutdated, remainingTotal } from '../shared/purchase-remaining.ts';
 import { localizedPurchaseMoney, purchaseRate } from '../shared/purchase-view';
 import AdminDisclosure from './AdminDisclosure';
 
@@ -156,7 +150,7 @@ export default function PurchaseItems({ purchase, aside = false }: { purchase: P
                               t('orders:items.refundedCount', {
                                 formattedCount: number.format(item.refundedQuantity ?? 0),
                               }),
-                              t('orders:items.leftToMake', { formattedCount: number.format(remainingQuantity(item)) }),
+                              orderItemCount([item], t, formatLocale),
                             ].join(' · ')}
                           </s-text>
                         )}

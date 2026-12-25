@@ -480,7 +480,7 @@ A plan can include a limited number of customizable products (`includedProducts`
 
 #### Order counts and the production sheet
 
-**What is counted.** The order page and the sheet count what is left to make: ordered minus the units Shopify refunded or removed, per line and variant. The orders list and Home show the same from the worker's last read. A line or design with nothing left is marked as not to be made and asks for no artwork. An order under review shows no counts.
+**What is counted.** The order page and the sheet count what was ordered minus the units Shopify refunded or removed, per line and variant. Shipped units still count, because Insignia doesn't read them; so the number is called "items". The orders list and Home show the same from the worker's last read. A line or design with nothing left is marked as not to be made and asks for no artwork. The sheet and the card on Shopify's order page leave out a color or design with nothing left; only when nothing is left at all do they stay complete, marked as such. An order under review shows no counts.
 
 **Edited orders.** When staff edited an order in Shopify and every recorded line is still on it, Shopify's current counts are shown. The order page and every page of the sheet name the day of the last edit.
 
@@ -575,7 +575,7 @@ A step that joined a collection it did not start, which ended without a record (
 - The page reads the order again every minute while its tab is visible, and at once when the merchant comes back. News waits while a window or an upload is open, but deleted artwork disappears at once and lost access hides the order. Names and the time zone stay as last known. Only after three failed reads in a row does it say that it is behind and offer **Try again**.
 - If a webhook is lost, the worker's read of changed orders every 5 minutes finds the change.
 
-**Card on Shopify's order page** (`extensions/insignia-order-card`). It shows the first three designs with photo, the quantity left to make, and per placement the logo, name, method and size, in the words of our own order page, with **Open in Insignia**. It never shows customer data or the order note. It reads one route, `GET /api/purchases/v1/order-card/{Shopify order number ID}`, with the same rights as the order page; only this route answers Shopify's extension origin. An order that isn't recorded yet but has `_insignia_` properties says that it isn't ready. An order that needs review says so without designs. An unknown order gives 404. Each store adds and pins the card itself; Shopify shows it on desktop only and cuts it at about 300 pixels with "Show more".
+**Card on Shopify's order page** (`extensions/insignia-order-card`). It shows the first three designs with photo, the quantity without refunded or removed units, and per placement the logo, name, method and size, in the words of our own order page, with **Open in Insignia**. It never shows customer data or the order note. It reads one route, `GET /api/purchases/v1/order-card/{Shopify order number ID}`, with the same rights as the order page; only this route answers Shopify's extension origin. An order that isn't recorded yet but has `_insignia_` properties says that it isn't ready. An order that needs review says so without designs. An unknown order gives 404. Each store adds and pins the card itself; Shopify shows it on desktop only and cuts it at about 300 pixels with "Show more".
 
 **Billing and settings.** The current contract, its dates and the technical limits, with a button to Shopify's own plan page. There is no usage screen.
 
@@ -761,7 +761,7 @@ Only Retry repeats a request: after a failed review a new quote, after a failed 
 | `BUSY` | The store is busy, the design is still here | Retry, after the wait |
 | `UNAVAILABLE` | Temporarily unavailable, the design is still here | Retry |
 | No code (network, timeout, proxied 5xx) | The price couldn't be loaded, or the cart couldn't be updated | Retry |
-| `RATE_LIMITED` | Too many requests, with the wait when known | Retry, after the wait. At upload: the upload limit and its wait, or "later" from an hour on, with Close |
+| `RATE_LIMITED` | Too many requests, with the wait when known | Retry, after the wait. At upload: the upload limit and its wait, or from an hour on the 24 hours that an upload counts, with Close |
 | `SESSION_QUOTA` | The limit of this session is reached | Close |
 | `SESSION_RATE_LIMITED` | The session limit and the wait | Close |
 | `REVIEW_REQUIRED` | The product changed, check your choices | Retry prepares the quote again. At Add to cart nothing was stored, and the new terms are shown at once. With a sold-out variant: Edit quantities. A new publication is followed in place ([above](#product-changed)) |
@@ -845,8 +845,6 @@ Acceptance checks the quote's hash and end, the live publication, the plan, the 
   - Before each collection the verifier inspects every collection in its journal that is not yet proven settled and refuses to collect past an unresolved or ambiguous append. Proven settled collections are moved, never deleted, to the journal's `settled/` subdirectory, so this check does not grow with history (#656; layout and timing log in the [verifier README](../../deployment/release-verifier/README.md#journals)).
 
 **The subscription** read is reused for 60 seconds, so a merchant who cancels can get new quotes for that long. When Shopify doesn't answer, the last good answer counts as [§6.7](#67-trial-inactive-contract-and-historical-access) says; it is kept in memory per web process, for at most 1,024 shops. "Shop not found" is an answer. A refused Partner token is not.
-
-**Old provisional sets.** No release makes provisional sets for EUR stores anymore. A stored one keeps its end time: after it, accept and renew answer `422 UNSUPPORTED_MARKET` without signed lines.
 
 #### Is it for sale in the buyer's country
 

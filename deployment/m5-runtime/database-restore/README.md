@@ -54,7 +54,7 @@ Check before you stop anything:
 
 ```sh
 docker exec -i "$DB" pg_restore -l < "$DUMP" | grep -E 'Archive created|Dumped from|Dumped by'  # its time; 18.x twice
-docker exec -i "$DB" pg_restore -l < "$DUMP" | grep 'TABLE DATA' | grep -vcE 'queue_stats_[0-9]+ '   # 89 at migrations 89 and 90
+docker exec -i "$DB" pg_restore -l < "$DUMP" | grep 'TABLE DATA' | grep -vcE 'queue_stats_[0-9]+ '   # 90 since migration 95, 89 before
 docker run --rm --network none --entrypoint grep "$IMG" -c insignia_release_owner scripts/operations/backup-expiry.mts  # 1
 docker exec "$DB" psql -X -At -w -h 127.0.0.1 -U insignia -d insignia -c 'SELECT 1'           # 1, without a password
 sql -d insignia < "$SQL/checks.sql" > "$W/checks-live.txt" && head -2 "$W/checks-live.txt"    # ledger|<rows>|<last version> and queue|49
@@ -246,42 +246,7 @@ If the old database itself was dropped: `createdb` and `pg_restore` as in step 4
 
 ## Rehearsals
 
-**A real snapshot, 20 December 2026, 17:50 UTC.** On the production host, as root, in a throwaway container without network whose data was in memory; production was only read. The copy was the deploy snapshot of 05:01 UTC that day (1.6 MB), one migration behind. After it came three quotes, two orders, a new shop, seven webhooks and seven files. Every check of steps 4 to 8 passed, all 14 privacy requests were repeated and `drained`, and the swap and the way back worked.
-
-| Step | Time |
-| --- | --- |
-| 3. Save the present database and restore that dump | 1.6 s |
-| 4. Build the copy; bring it to the present schema | 1.4 s; 1.0 s |
-| 5. Carry forward | 1.0 s |
-| 6. Export and import the erasures | 0.8 s; 1.1 s |
-| 7. Expiry | 0.7 s |
-| 9. Swap, or swap back | 0.1 s |
-| Steps 4 to 9 together, with the checks | 6 s |
-
-**Synthetic, 20 December 2026.** On a 4-core development machine with PostgreSQL 18.6, by running this page's own commands in order, with local programs in the place of Docker and without the services. The database was 42 MB (production: 29 MB) with production's roles, table owner and most of its grants. The copy was one migration and one queue version behind. After it came a new order with artwork, a renewed token, a new key and epoch, a new publication, two new shops, three erased shops (one installed again), one erased customer, expired designs and files, and a finished queue job.
-
-| Step | Time |
-| --- | --- |
-| 3. Save the present database | 2 s |
-| 4. Build the copy; bring it to the present schema | 4 s; 0.3 s (1 s for five migrations and the queue) |
-| 5. Carry forward, dry run and real | 0.6 s each |
-| 6. Export and import the erasures | 2 s |
-| 7, 8. Expiry; checks | 0.5 s; 0.2 s |
-| 9. Swap, or swap back | 0.1 s |
-
-A copy that was five migrations behind (84, queue 48) passed the same steps. The rest of the half hour is an estimate: stopping the services (the verifier alone can take 5 minutes), reading the report, starting and looking. Also tried: rows deleted from the present database (they came back from the copy, next to the newer ones), `skip=config,orders`, a connected session during the swap (it waits up to 5 seconds), going back, and restoring `before.dump`.
-
-**What went wrong and is corrected above**
-
-- The expiry replay refused production's owners, because the release records belong to `insignia_release_owner`.
-- The carry connected as the operating system's user, which is no database role.
-- The grant on the database itself is not in a dump.
-- A shop that was erased and installed again after the copy kept its old setups and methods. They now go.
-- Reading orders again from Shopify does not bring back a design whose quote has expired. Orders are now carried.
-- A webhook that expired after the copy stopped the expiry replay, or the import of the erasures. Only what fits the copy's own receipt is now carried, and step 7 expires the rest again.
-- A publication that was taken back after the copy came back with it, and step 8 refused the copy. It now stays away.
-- A shop that was uninstalled, erased, or installed again around the time of the copy stopped the carry or left its erasure open, because some of its webhook and artwork rows do not name the shop. They now follow the shop.
-- The inspector deletes files as soon as it starts, so the last moment to go back without loss is before that.
+The database work took 6 seconds with a real production snapshot of 1.6 MB, one migration behind (20 December 2026, on the production host, in a container without network), and about 10 seconds with a synthetic database of 42 MB. The rest of the half hour is an estimate: stopping the services (the verifier alone can take 5 minutes), reading the report, starting and looking. The swap and the way back were tried too, and copies up to five migrations and one queue version behind.
 
 CI repeats steps 4 to 8 on every full run (`packages/database/test/database-restore-rehearsal.test.ts`). It also fails when a migration adds a table that [carry-forward.sql](carry-forward.sql) neither carries nor leaves out on purpose.
 

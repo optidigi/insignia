@@ -22,7 +22,13 @@ import {
   productionSheetOrderMessage,
 } from './production-sheet.js';
 import { purchasedVariantLabel } from './purchase-presentation.ts';
-import { nothingToMake, remainingQuantity, remainingTotal } from './purchase-remaining.ts';
+import {
+  designsToMake,
+  nothingToMake,
+  remainingQuantity,
+  remainingTotal,
+  variantsToMake,
+} from './purchase-remaining.ts';
 
 export interface ProductionSheetProgress {
   phase: 'design' | 'artwork' | 'garment' | 'page';
@@ -97,6 +103,7 @@ export async function renderProductionSheet(
   const maxBytes = Math.min(64 * 1024 * 1024, limits?.maxBytes ?? 64 * 1024 * 1024);
   const preparedAt = Date.now();
   assertProductionSheetAvailable(purchase, preparedAt);
+  const designs = designsToMake(purchase.groups);
   const urls: string[] = [];
   const images = new Map<string, ImageBitmap>();
   let totalBytes = 0;
@@ -104,7 +111,7 @@ export async function renderProductionSheet(
   let encodedBytes = 0;
   // The sheet holds drawn pictures only, so it lasts until a design or logo is deleted, not until its link ends.
   const expiresAt = Math.min(
-    ...purchase.groups.flatMap((group) => [
+    ...designs.flatMap((group) => [
       Date.parse(group.payloadExpiresAt),
       ...group.placements
         .filter((placement) => productionArtworkAvailable(group, placement, preparedAt))
@@ -123,7 +130,7 @@ export async function renderProductionSheet(
   const generatedAt = new Date().toISOString();
   let warnings = productionOrderWarnings(purchase, false, localization.formatLocale);
   const geometries = new Map<number, GeometryV1>();
-  for (const group of purchase.groups) {
+  for (const group of designs) {
     try {
       if (!group.geometry)
         throw new ProductionSheetError(
@@ -537,7 +544,7 @@ export async function renderProductionSheet(
         localization.t('exports:productionSheet.pdf.garmentViewFallback');
       // The same view can be shared only when both the image and effective placement rectangles match.
       const batches = new Map<string, Variants>();
-      for (const variant of group.variants) {
+      for (const variant of variantsToMake(group.variants)) {
         const key = JSON.stringify([
           imageRefFor(variant.variantId),
           view.placements.map((area) => [
@@ -584,14 +591,14 @@ export async function renderProductionSheet(
   }
   const tick = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   try {
-    for (const group of purchase.groups) {
-      currentDesign++;
+    // A design keeps its own number when another one has nothing left to make.
+    for (const group of designs) {
+      currentDesign = purchase.groups.indexOf(group) + 1;
       await loadGarments(group);
     }
-    currentDesign = 0;
-    for (const group of purchase.groups) {
+    for (const [position, group] of designs.entries()) {
       check();
-      currentDesign++;
+      currentDesign = purchase.groups.indexOf(group) + 1;
       report(
         'design',
         adminMessage('exports:productionSheet.progress.designQuantities', {
@@ -603,7 +610,7 @@ export async function renderProductionSheet(
         purchase.lines.find((line) => line.productId === group.productId)?.title ??
         localization.t('exports:productionSheet.pdf.customizedItem');
       quantity = remainingTotal(group.variants);
-      if (currentDesign > 1) await finishPage();
+      if (position) await finishPage();
       designPage = 0;
       newPage();
       if (compact(orderLabel, ORDER, 750, contentWidth - 300) !== orderLabel)

@@ -1904,7 +1904,6 @@ export interface AdminMessageTable {
   'orders:items.hideBreakdown': { breakdown: string; itemName: string };
   'orders:items.hideVariantBreakdown': { summary: string };
   'orders:items.imageAlt': { itemName: string };
-  'orders:items.leftToMake': { formattedCount: string };
   'orders:items.needsVerification': object;
   'orders:items.nothingToMake': object;
   'orders:items.purchasedItem': object;

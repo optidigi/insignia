@@ -57,7 +57,7 @@ async function storePreview(assetId: string, original: Blob): Promise<void> {
     const image = new Image();
     image.src = objectUrl;
     await image.decode();
-    if (image.width > 12000 || image.height > 12000 || image.width * image.height > 40000000)
+    if (image.width > 12000 || image.height > 12000 || image.width * image.height > 50000000)
       throw new Error('Image dimensions exceeded');
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');

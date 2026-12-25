@@ -6,11 +6,11 @@ import { ARTWORK_MAX_BYTES, ARTWORK_MAX_EDGE_PX, ARTWORK_MAX_PIXELS } from '@ins
 import { decodeInspectionResult, INSPECTION_INPUT_LIMIT } from '../../../worker/dist/artwork/inspection-wire.js';
 import { MAX_BYTES, MAX_EDGE, MAX_PIXELS } from '../../../worker/dist/artwork/limits.js';
 
-test('the server and the inspector enforce the same limits, and accept what browsers allow', () => {
+test('the limits browsers show are the ones the server and the inspector enforce', () => {
   assert.equal(ARTWORK_POLICY.maxBytes, MAX_BYTES);
   assert.equal(INSPECTION_INPUT_LIMIT, MAX_BYTES);
   // The sandboxed decoder, the SVG policy and both result checks share these.
-  assert.ok(MAX_BYTES >= ARTWORK_MAX_BYTES && MAX_EDGE >= ARTWORK_MAX_EDGE_PX && MAX_PIXELS >= ARTWORK_MAX_PIXELS);
+  assert.deepEqual([MAX_BYTES, MAX_EDGE, MAX_PIXELS], [ARTWORK_MAX_BYTES, ARTWORK_MAX_EDGE_PX, ARTWORK_MAX_PIXELS]);
   const original = new Uint8Array([1]);
   const inspected = (width: number, height: number) =>
     decodeInspectionResult(

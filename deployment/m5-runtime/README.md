@@ -113,6 +113,7 @@ Old images keep working on newer application schemas except as listed. Migrate d
 | 102 artwork taken by the store | None: a shopper can't change artwork while an older web runs, as before. A download through that web isn't recorded, so once the new web is back the shopper can still change that file; the order's history shows both. | Put the old web back first. Loses which files the store has taken; the next version counts all of them as taken. |
 | 103 designs in a cart for 90 days | None: old images follow each record's own deadline. An older web can show a design that was deleted before its order arrived with the general text. An older web also stops a shop's uploads at 50 GiB of kept artwork instead of 200. | New designs get 72 hours again. Deadlines that were already extended stay. |
 | 104 larger artwork | Apply before the images: a web with it can't start any upload without it. After a file over 5 MiB is stored, an older inspector refuses such a file that still waits, an older web can't download it for staff, and an older backup package fails the whole backup. | Refuses while a file over 5 MiB or an upload link of over 5 minutes is on record. |
+| 105 provisional signing sets removed | Apply after the images: a web from before it reads the dropped columns and fails every acceptance, renewal and cart read without them. Staging applies it before the new images start, so those fail there until the deploy ends. | Migrate down before an older web returns, for the same reason. The columns come back empty, so every set counts as ordinary. |
 
 ## Production artifact custody
 
@@ -916,7 +917,5 @@ Use the current checklist for exact temporary-copy/data deadlines and recovery t
 Nothing in the current server reads an EUR record: USD and EUR stores sell in every active Market ([spec](../../docs/architecture/implementation-plan.md#4-pricing-engine)). There is no per-release EUR qualification, and a Shopify version switch changes only `INSIGNIA_RELEASE_PROFILE`.
 
 `INSIGNIA_EUR_NL_QUALIFICATION` was removed from infra on 23 December 2026 ([infra #100](https://github.com/Optidigi/infra/pull/100)): neither the running server images nor the rollback images read it.
-
-Authorization sets signed in the Staging 5 EUR window stay guarded: after their cutoff, accept and renew return `422 UNSUPPORTED_MARKET` without carriers, while carts already handed off and their purchase history keep their existing rules.
 
 The protected VAT installation (`stitchs-vat-verification-20261004`) stays `UNRESOLVED_NO_RETRY` and is never an EUR test resource.

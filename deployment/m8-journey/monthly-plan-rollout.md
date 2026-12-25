@@ -1,6 +1,6 @@
 # Shopify monthly plans
 
-The [entitlement candidate](monthly-plan-entitlement-policy-candidate.json) maps three Shopify App Pricing handles. It is a release input. The deployed policy is `INSIGNIA_M5_ENTITLEMENT_POLICY_JSON` in infra's [Compose file](https://github.com/Optidigi/infra/blob/main/apps/insignia/compose.yaml).
+The [entitlement candidate](monthly-plan-entitlement-policy-candidate.json) maps three Shopify App Pricing handles. The deployed policy is `INSIGNIA_M5_ENTITLEMENT_POLICY_JSON` in infra's [Compose file](https://github.com/Optidigi/infra/blob/main/apps/insignia/compose.yaml).
 
 | Shopify handle | Display name | Provider billing | Insignia access |
 | --- | --- | --- | --- |
@@ -19,16 +19,11 @@ A plan in the policy can also have:
 
 In Shopify Partner Dashboard, open **Distribution → Manage listing → Published languages → Pricing content**. Configure Free as free and the paid prices as monthly. Verify the exact handles against the Partner observation and each listing locale's descriptions. Keep any subscribed legacy annual contract readable through its actual effective period. Removing the annual option from Shopify's current selector is a provider plan change.
 
-Qualify the migrated and rebuilt release on the allocated dev store before enabling the policy for merchants. Verify the exact $0 provider observations for the Free, Standard, and Pro handles. Shopify's accepted price and plan changes must be read back through the application, including scheduled versus effective downgrades. Check each tier's storefront and merchant controls and repeat the $30 reviewer purchase through checkout.
+After a change to a plan or price, check on a development store that every switch between the plans works at no charge, that Billing shows the price and any pending change, and that the features fit the plan.
 
-## Downgrade and publishing
+## Downgrade
 
-The first successful Free publication command reserves its product under the current installation lock. When a published catalog already exists, the best seller stays unless the owner selects another product from Products. An owner can also choose when Shopify reports a pending change to a smaller plan. While the paid tier remains effective, the choice has no effect on new buyer access.
-
-Once Free is effective, a product outside the selection may keep its Shopify publication and customization requirement. New customization is unavailable for it until the owner chooses that product, upgrades, or explicitly changes the product's availability in Shopify. This preserves the required-customization guard. Existing signed carts, their terms, previous orders, and retained artwork stay on their original paths. The selected product remains private to the merchant installation.
-
-When Pro access ends, the storefront requires artwork for new designs. The merchant can update and republish existing product setups with the artwork-later setting disabled. Already-issued cart authorization, retained order artwork, and the secure upload paths used to complete outstanding orders retain their existing scope and expiry.
-
-## Evidence
-
-Capture Free → Standard → Pro and both downgrade steps, the effective handle, Shopify's pending change and cycle, plan features in merchant UI, and Shopify charge history as exposed on the allocated dev store. A $0 test contract qualifies the plan transitions and authorizations. The receipt should identify the contract as a no-charge development subscription.
+- **To Free.** One product stays. The first publish on Free reserves its product. A store with more live products keeps its best seller, unless the merchant chooses another under Products, also in advance while Shopify still reports the change as pending. Until the change takes effect, nothing changes for buyers.
+- **The other products** stay published and still require customization, so nobody can buy them plain. They can't be customized until the merchant chooses them, upgrades or changes them in Shopify.
+- **From Pro.** New designs need their artwork before checkout again. The merchant can publish existing setups again without artwork after checkout.
+- Carts that are already signed, orders, stored artwork and the links to complete orders keep working.
