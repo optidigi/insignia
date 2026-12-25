@@ -46,7 +46,7 @@ test('#442 item 1: the publish dialog speaks of the real product, never of a pre
   const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
   await modal.waitFor({ state: 'visible' });
   const text = await modal.innerText();
-  assert.match(text, /This product can only be bought customized\./);
+  assert.match(text, /customers can only buy this product customized\./);
   assert.doesNotMatch(text, /preview/i);
   await modal.getByRole('button', { name: 'Publish', exact: true }).waitFor();
 });
