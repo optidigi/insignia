@@ -9,37 +9,33 @@ import {
 } from './publication-admin.js';
 import { type FunctionBuild, REQUIRED_SCOPES } from './runtime-release-profile.js';
 
-/** `non_blocking`: exactly our deployment, enabled, but without `blockOnFailure` (a new store's first
- * deployments until Shopify runs them, spec §6.2). Never `present`, so nothing is signed or published. */
+/** `non_blocking`: ours and enabled, but without `blockOnFailure`. Never `present`, so nothing is signed or
+ * published. */
 export type FunctionPresence = 'present' | 'non_blocking' | 'missing' | 'duplicate' | 'drift' | 'unknown';
-/** One of our deployments as Shopify lists it; `createdAt` measures the new-store wait (spec §6.2). */
+/** `createdAt` measures the new-store wait. */
 export type OwnedFunctionDeployment = Readonly<{ id: string; createdAt: string; blockOnFailure: boolean }>;
 export type FunctionOwnership = {
   transform: FunctionPresence;
   validation: FunctionPresence;
-  /** Our own Functions, also while nothing deploys them; null when missing, ambiguous or not read. */
+  /** Set also while nothing deploys them; null when missing, ambiguous or not read. */
   functionIds: Readonly<{ transform: string | null; validation: string | null }>;
-  /** Null when the store's deployments could not be read. */
   deployments: Readonly<{
-    /** The deployment behind a `present` or `non_blocking` status, else null. */
     transform: OwnedFunctionDeployment | null;
     validation: OwnedFunctionDeployment | null;
-    /** Cart transforms of any other Function; first setup and promotion leave such a store to the owner. */
+    /** First setup and promotion leave a store with these to the owner. */
     otherTransforms: number;
-    /** Validations of any other app or Function; creation leaves such a store to the owner. */
+    /** Creation leaves a store with these to the owner. */
     otherValidations: number;
   }> | null;
 };
 export type ExpectedFunctionOwnership = {
-  /** The installed app's client ID, not an arbitrary merchant-supplied app key. */
+  /** The installed app's client ID, never a merchant-supplied key. */
   appKey: string;
   transformInputQuerySha256: string;
   validationInputQuerySha256: string;
-  /** Each Function's API version as the release build names it. Without a build (first setup, diagnostics),
-   * any accepted version is (spec §6.10). */
+  /** Without a release build (first setup, diagnostics) any accepted API version passes. */
   apiVersions?: Readonly<{ transform: string; validation: string }>;
 };
-/** What a store running this release's Functions must show. */
 export function expectedReleaseFunctions(appKey: string, build: FunctionBuild): ExpectedFunctionOwnership {
   return {
     appKey,
@@ -48,7 +44,6 @@ export function expectedReleaseFunctions(appKey: string, build: FunctionBuild): 
     apiVersions: { transform: build.apiVersion, validation: build.apiVersion },
   };
 }
-/** The store's installation of exactly this app, with the required scopes it lacks. */
 function installationOf(value: unknown, appId: string, appKey: string): StoreRelease['installation'] {
   const installation = jsonObject(value);
   const app = jsonObject(installation?.app);
@@ -98,7 +93,7 @@ function liveQuery(found: Record<string, unknown>) {
   return null;
 }
 
-/** Read-only: an absent/partial/provider-uncertain observation never becomes READY. */
+/** An absent, partial or uncertain observation never becomes READY. */
 export function createFunctionOwnershipReconciler(config: {
   transport: PublicationAdminTransport;
   clock?: () => Date;
@@ -247,7 +242,6 @@ export function createFunctionOwnershipReconciler(config: {
   }
   return {
     readDeployments: (tenant: PublicationTenant, expected: ExpectedFunctionOwnership) => observe(tenant, expected),
-    /** The same read, for `assertStoreRelease`. */
     async readRelease(tenant: PublicationTenant, expected: ExpectedFunctionOwnership): Promise<StoreRelease> {
       let installation: StoreRelease['installation'] = null;
       const { transform, validation } = await observe(tenant, expected, (value) => {

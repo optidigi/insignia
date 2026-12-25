@@ -24,21 +24,13 @@ export type AcquisitionReservation =
 
 export type ClaimIdentity = CredentialIdentity & { claimId: string; credentialVersion: string };
 
-/**
- * A dispatched exchange whose lease lapsed this long ago has certainly ended: the exchange and its installation
- * read are bounded by their own request deadlines, far below this. Until then it stays unresolved; afterwards
- * the next admin session may reserve a new exchange (#790).
- */
+/** A dispatched exchange this long past its lease has certainly ended (its requests have far shorter deadlines);
+ * the next admin session may then reserve a new one. */
 export const ACQUISITION_UNRESOLVED_GRACE_MS = 300_000;
 
 type OpenAcquisition = { state: string; reserved_until: Date };
-/**
- * When an open acquisition attempt has certainly ended (#790): a reservation when its lease lapses (it can no
- * longer dispatch), a dispatched exchange ACQUISITION_UNRESOLVED_GRACE_MS after that. Until then it blocks the
- * credential; afterwards it blocks nothing. `reserveAcquisition` closes it then; `acquire` and `readUsable`
- * pass over it (the worker role may only read attempts), so a credential refreshes again by itself after a
- * failed or abandoned exchange. `LIVE_ACQUISITION_SQL` is the same predicate over an attempt aliased `a`.
- */
+/** A reservation ends when its lease lapses, a dispatched exchange a grace later; `reserveAcquisition` closes it
+ * (the worker only reads attempts). Same predicate as `LIVE_ACQUISITION_SQL`. */
 function acquisitionEndsAt(row: OpenAcquisition): Date {
   return new Date(row.reserved_until.getTime() + (row.state === 'dispatched' ? ACQUISITION_UNRESOLVED_GRACE_MS : 0));
 }
@@ -46,53 +38,28 @@ const LIVE_ACQUISITION_SQL = sql<boolean>`(a.state IN ('reserved','dispatched')
   AND a.reserved_until+CASE WHEN a.state='dispatched' THEN ${ACQUISITION_UNRESOLVED_GRACE_MS} ELSE 0 END
     *interval '1 millisecond'>clock_timestamp())`;
 
-/**
- * Fleet guard for terminal refresh refusals (#790), documented or not. When this many refusals of distinct shops
- * (this one included) fall within the window, the cause is app-wide (a wrong client secret, an
- * egress IP outside the Admin API allowlist, an edge answer), so the credential is held instead of cleared.
- */
+/** This many refusals of distinct shops within the window mean an app-wide cause (client secret, IP allowlist,
+ * an edge answer), so the credential is held instead of cleared. */
 export const REFUSAL_FLEET_THRESHOLD = 3;
 export const REFUSAL_FLEET_WINDOW_MS = 15 * 60_000;
-/**
- * A held credential keeps its refresh claim this long, so it is `busy` and refreshes again after. It must exceed
- * the longest ordinary claim lease: a claim lease longer than that marks a held row (see `isHeld`), which the
- * guard counts and an admin session exchanges without any other durable record.
- */
+/** Must exceed the longest ordinary claim lease: a longer lease is what marks a held row (see `isHeld`). */
 export const REFUSAL_HOLD_MS = 15 * 60_000;
-/** The longest ordinary refresh claim (`acquire`, `releaseClaim` backoff). A longer claim marks a held row. */
+/** A claim longer than this marks a held row. */
 export const MAXIMUM_CLAIM_LEASE_MS = 300_000;
-/**
- * The longest a shop stays held, from its first held refusal (`updated_at` of a held row): a refusal after
- * this marks it `reauth-required` whatever the fleet count, so dead shops cannot hold each other forever.
- */
+/** Counted from the first hold (`updated_at`); after it a refusal marks the shop, so dead shops can't hold
+ * each other forever. */
 export const MAXIMUM_REFUSAL_HOLD_MS = 6 * 60 * 60_000;
-/** Serializes fleet-guard decisions across workers, so concurrent refusals never all count zero others. */
+/** Serializes fleet-guard decisions, so concurrent refusals never all count zero others. */
 const REFUSAL_FLEET_LOCK = 790_000_790;
-/**
- * #912: an Admin 401 on a version that a forced refresh stored less than this long ago does not force another
- * refresh. Shopify accepted the refresh token but rejects the access tokens it issues, so refreshing again
- * cannot help; the credential becomes `reauth-required` (fleet-guarded) and the merchant's next admin session
- * exchanges a new one. So a shop gets at most two forced refreshes in about an hour, not one per pass.
- */
+/** A 401 on a version a forced refresh stored less than this long ago forces nothing: Shopify rejects the
+ * access tokens it issues, so refreshing again can't help. */
 export const FORCED_REFRESH_BOUND_MS = 60 * 60_000;
-/**
- * #936: a 401 in the last this-much of a bounded version's hour is forced like any other, not bounded: its access
- * token has at most this long left and was stored at least FORCED_REFRESH_BOUND_MS minus this long ago. Near the
- * end of the token's hour the app's clock and the database's may disagree on whether it has expired, so the 401
- * may be an ordinary expiry rather than Shopify rejecting a pair it just issued. Requiring the age too keeps a pair
- * Shopify issues with a lifetime this short (no lifetime is enforced) bounded, so it cannot force a refresh on
- * every 401; each version gets the exception at most once, and the version its refresh stores is bounded anew.
- */
+/** A 401 this close to the bounded hour's end is forced anyway: app and database clocks may disagree on expiry.
+ * Age counts too, so a pair issued this short-lived can't force a refresh on every 401. */
 const FORCED_REFRESH_BOUND_MINIMUM_REMAINING_MS = 5 * 60_000;
 
-/**
- * A held credential (#790): the fleet guard kept a refused claim instead of clearing it. Its marker is a claim
- * lease longer than any ordinary one, measured from `updated_at`, whether or not the hold has lapsed. A held
- * row's `updated_at` is when its first hold began: a re-hold, `acquire` claiming a lapsed hold and a backoff
- * all keep it, so the marker survives them (every later lease ends after that start plus a hold).
- * A held credential is exchangeable exactly like a `reauth-required` one (`reserveAcquisition`), and the
- * guard counts it. `HELD_SQL` is the same predicate over the `shop_credentials` columns.
- */
+/** A held row has a claim lease longer than any ordinary one, measured from `updated_at` (the first hold), and
+ * is exchangeable like `reauth-required`. Same predicate as `HELD_SQL`. */
 type ClaimMarker = { state: string; refresh_claim_until: Date | null; updated_at: Date };
 export function isHeld(row: ClaimMarker): boolean {
   return (
@@ -104,23 +71,15 @@ export function isHeld(row: ClaimMarker): boolean {
 const HELD_SQL = sql<boolean>`(state='refresh-in-progress'
   AND refresh_claim_until>updated_at+${MAXIMUM_CLAIM_LEASE_MS}*interval '1 millisecond')`;
 
-/**
- * #912: when the first hold of a forced-refresh hold chain began, for an active version that the forced refresh
- * of a forced-refresh hold stored (`replaceClaim` keeps the hold's `updated_at` and stamps the storage time), or
- * null. A chain starts only where the #912 bound held a 401 (`markAccessRejected`), or continues where a refused
- * refresh re-held such a hold: both leave `updated_at` no later than `forced_refresh_at`. A refused refresh held
- * after an ordinary forced expiry sets `updated_at` after it, so its replacement starts none (#936).
- * On an active row only that write leaves `updated_at` before `forced_refresh_at`: every other write sets both to
- * the same time or moves `updated_at` later, which ends the chain (an ordinary refresh, a released claim, a forced
- * expiry). `FORCED_CHAIN_SQL` is the same predicate over the `shop_credentials` columns, for the fleet count.
- */
+/** Start of a forced-refresh hold chain. Only its replacement leaves `updated_at` before `forced_refresh_at`;
+ * every other write ends the chain. Same predicate as `FORCED_CHAIN_SQL`. */
 function forcedRefreshHoldStart(row: { updated_at: Date; forced_refresh_at: Date | null }): Date | null {
   return row.forced_refresh_at !== null && row.updated_at < row.forced_refresh_at ? row.updated_at : null;
 }
 const FORCED_CHAIN_SQL = sql<boolean>`(state='active'
   AND forced_refresh_at IS NOT NULL AND updated_at<forced_refresh_at)`;
 
-/** No live credential: an admin session may exchange (and install) a new one. */
+/** No live credential: an admin session may exchange a new one. */
 function exchangeable(row: ClaimMarker | undefined): boolean {
   return !row || row.state === 'reauth-required' || isHeld(row);
 }
@@ -172,8 +131,8 @@ async function activeInstallation(
   tx: Transaction<Database>,
   input: CredentialIdentity,
 ): Promise<{ shopDomain: string } | null> {
-  // Match installation lifecycle lock order: shop first, then its generation.
-  // The shop lock also serializes issuance when no credential row exists yet.
+  // Same lock order as the installation lifecycle: shop, then generation. The shop lock also serializes issuance
+  // when no credential row exists yet.
   const shop = await tx
     .selectFrom('shops')
     .select(['shop_domain', 'current_generation'])
@@ -285,12 +244,8 @@ async function writePair(
   return version;
 }
 
-/**
- * The fleet guard's count of other shops refused recently (#790): each other shop whose credential moved to
- * `reauth-required` within REFUSAL_FLEET_WINDOW_MS with an unexpired refresh token (a refusal, never an
- * expiry), or is held with its first hold live within the window, or is an active forced-refresh chain between
- * holds (#912) whose first hold was live within the window (#936). Call it under REFUSAL_FLEET_LOCK.
- */
+/** Other shops refused within the window: marked `reauth-required` with an unexpired refresh token, or held (or
+ * in a forced-refresh chain) with the first hold live in it. Call under REFUSAL_FLEET_LOCK. */
 async function otherRecentRefusals(tx: Transaction<Database>, shopId: string, now: Date): Promise<number> {
   const since = sql`${now}::timestamptz-${REFUSAL_FLEET_WINDOW_MS}*interval '1 millisecond'`;
   const others = await sql<{ shops: string }>`
@@ -303,19 +258,17 @@ async function otherRecentRefusals(tx: Transaction<Database>, shopId: string, no
   return Number(others.rows[0]?.shops ?? 0);
 }
 
-/** The grant `storefrontAccessTokenCreate` needs to delegate product reads to a Storefront token (#962). */
+/** The scope `storefrontAccessTokenCreate` needs to delegate product reads. */
 const STOREFRONT_GRANT = 'unauthenticated_read_product_listings';
-/** One Storefront token creation per installation at most this often, and at most this many a UTC day. */
 const STOREFRONT_CREATION_LEASE = '10 minutes';
 const STOREFRONT_CREATIONS_PER_DAY = 5;
-/** The Storefront token is not versioned with the Admin pair; its envelope binds this fixed version. */
+/** The Storefront token is not versioned with the Admin pair. */
 const STOREFRONT_ENVELOPE_VERSION = '0';
 export type StorefrontTokenRecord = {
-  /** The stored scopes (from the last exchange or refresh) include STOREFRONT_GRANT. */
   granted: boolean;
   /** Null when none is stored or its envelope cannot be opened with the current key ring. */
   token: string | null;
-  /** The stored envelope as read: pass it back to `replaceStorefrontToken` as its compare-and-set value. */
+  /** Pass it back to `replaceStorefrontToken` as its compare-and-set value. */
   expected: unknown;
 };
 
@@ -327,10 +280,8 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
       input.minimumRemainingMs > 300_000
     )
       throw new TypeError('Invalid credential validity window');
-    // A usable pair is a read, not a refresh claim. In particular, quote
-    // acceptance already owns the installation fence on another connection.
-    // Read all eligibility from one snapshot; state-changing paths below
-    // retain the exclusive shop/generation locks and atomic pair replacement.
+    // A read, not a refresh claim: quote acceptance already holds the installation fence on another connection.
+    // Eligibility comes from one snapshot; the write paths below take exclusive locks.
     const usable = await sql<{
       credential_version: string;
       access_envelope: unknown;
@@ -364,10 +315,7 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
       };
     return null;
   }
-  /**
-   * #962: the installation's Storefront token and whether the shop has granted its scope, for the exact active
-   * installation generation (null otherwise, or when it has no credential row or a revoked one).
-   */
+  /** null for an inactive generation, no credential row or a revoked one. */
   async function readStorefrontToken(input: CredentialIdentity): Promise<StorefrontTokenRecord | null> {
     const result = await sql<{ scopes: string | null; storefront_envelope: unknown }>`
       SELECT c.scopes, c.storefront_envelope
@@ -415,14 +363,8 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
         if (!installation || !(await acquisitionAuthority(tx, input))) return { kind: 'inactive' };
         const now = await databaseNow(tx);
         const pending = await currentAcquisition(tx, input);
-        // A dispatched exchange of this same authorization still inside its lease is in flight (concurrent first
-        // requests after an install): report busy so callers carry on and retry. A lapsed or superseded dispatch
-        // is unresolved until ACQUISITION_UNRESOLVED_GRACE_MS after its lease, when it has certainly ended. It
-        // is then closed (as `rejected`, the only closed state a dispatched row has) and a new exchange may be
-        // reserved (#790). That never leaves two live credentials: the closed attempt can no longer complete,
-        // and Shopify retires every other refresh token of the app on the store when it issues a new one.
-        // This exit supersedes the header of migration 20261014000100 ("dispatched attempts never become
-        // retryable through elapsed time"), which no longer holds; applied migrations stay unedited.
+        // Inside its lease a dispatched exchange is in flight (`busy`). Past lease and grace it is closed: it can no
+        // longer complete, and Shopify retires other refresh tokens when it issues a new one.
         if (pending) {
           if (
             pending.state === 'dispatched' &&
@@ -449,9 +391,8 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
         if (!exchangeable(credential)) return { kind: 'existing' };
         // Fail before dispatch if the actual current wrapping key is absent or invalid.
         sealCredential(keys, input.shopId, input.installationGeneration, '1', 'access', 'key-check');
-        // A held credential may still have a refresh in flight (`acquire` claimed its lapsed hold). Re-key its
-        // claim so that refresh can no longer store, release or mark anything: the exchange decides. The claim
-        // lease and `updated_at` stay, so the row is still held (and `acquire` busy) until the exchange ends.
+        // A held credential may have a refresh in flight: re-key its claim so it can no longer store, release or
+        // mark. Lease and `updated_at` stay, so the row stays held until the exchange ends.
         if (credential?.state === 'refresh-in-progress')
           await tx
             .updateTable('shop_credentials')
@@ -608,9 +549,8 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
         const installation = await activeInstallation(tx, input);
         if (!installation) return { kind: 'inactive' };
         const now = await databaseNow(tx);
-        // An exchange still open blocks the refresh; one that has certainly ended no longer does (#790), so a
-        // held or lapsed credential refreshes again by itself after a failed exchange. It stays open for the
-        // next reservation to close: this path may run as the worker, which only reads attempts.
+        // An exchange that has certainly ended no longer blocks the refresh. It stays open for the next reservation to
+        // close: this path may run as the worker, which only reads attempts.
         const pending = await currentAcquisition(tx, input);
         if (pending && acquisitionEndsAt(pending) > now)
           return {
@@ -655,9 +595,8 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
         }
         const claimId = randomUUID();
         const claimUntil = new Date(now.getTime() + input.claimLeaseMs);
-        // Claiming a lapsed hold keeps its `updated_at`, so the row stays held while this refresh runs: an admin
-        // session can still exchange it, and the guard counts this shop's own earlier hold if Shopify refuses
-        // again (a hold outlasts any ordinary lease, so the lapsed hold's `updated_at` keeps the marker true).
+        // Claiming a lapsed hold keeps `updated_at`, so the row stays held: an admin session can still exchange, and
+        // the guard counts this shop's earlier hold if Shopify refuses again.
         const refreshToken = openCredential(
           keys,
           input.shopId,
@@ -701,12 +640,8 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
           .forUpdate()
           .executeTakeFirst();
         const now = await databaseNow(tx);
-        // The claim id and version fence the store, not the lease (#936): Shopify has already retired the claimed
-        // refresh token, so a pair that arrives after the lease lapsed is still the credential's only future.
-        // Every takeover re-keys or clears the claim (`acquire` after the lease lapsed, `reserveAcquisition`, the
-        // exchange's install, an uninstall) or moves the state, so a lapsed claim nobody took over is still this
-        // refresh's. A backoff or a refusal hold keeps the claim id, but only its own holder sets them, after a
-        // failed refresh that stores nothing.
+        // The claim id and version fence the store, not the lease: Shopify has retired the old refresh token, so a
+        // late pair is the only one left. Every takeover re-keys or clears the claim, or moves the state.
         if (
           row?.state !== 'refresh-in-progress' ||
           row.credential_version !== input.credentialVersion ||
@@ -715,14 +650,8 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
           return 'stale';
         validatePair(input.pair, now);
         const version = (BigInt(row.credential_version) + 1n).toString();
-        // #912: a 401 forced this refresh when it expired this version's access token (`markAccessRejected` sets
-        // both to the same time). Only then is the replacement stamped, with when it was stored; an ordinary
-        // refresh, of a stamped version too, stores none. The forced refresh of a forced-refresh hold (the #912
-        // bound held a 401; its hold lapsed and `acquire` claimed it) keeps `updated_at`, when the first hold
-        // began, on the version it stores: a 401 on that version continues the hold (see
-        // `forcedRefreshHoldStart`). Such a hold set `updated_at` no later than `forced_refresh_at`, and a
-        // refusal re-hold of it keeps both. A refused refresh held after an ordinary forced expiry set
-        // `updated_at` after it, so it starts no chain (#936): its replacement is a fresh start.
+        // A forced refresh (both timestamps equal) stamps its replacement. After a forced-refresh hold it also keeps
+        // `updated_at`, so a later 401 continues the chain (see `forcedRefreshHoldStart`).
         const forcedRefresh = row.forced_refresh_at !== null && row.access_expires_at <= row.forced_refresh_at;
         const chainStart =
           forcedRefresh && isHeld(row) && row.forced_refresh_at !== null && row.updated_at <= row.forced_refresh_at;
@@ -765,11 +694,8 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
       });
     },
 
-    /**
-     * Ends this claim's refresh without a new pair. With `retryAfterMs` (at most MAXIMUM_CLAIM_LEASE_MS) the claim
-     * is kept as an ordinary lease that long instead, as backoff: every acquire, buyer requests included, is
-     * `busy` meanwhile rather than calling Shopify again. A held row keeps its marker (`updated_at`) through it.
-     */
+    /** With `retryAfterMs` the claim is kept that long as backoff, so every acquire is `busy` instead of calling
+     * Shopify. A held row keeps its marker (`updated_at`). */
     async releaseClaim(input: ClaimIdentity & { retryAfterMs?: number }): Promise<boolean> {
       if (
         input.retryAfterMs !== undefined &&
@@ -832,24 +758,8 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
       });
     },
 
-    /**
-     * Shopify refused this claim's refresh token (#790), with the documented `401 invalid_request` or an
-     * undocumented OAuth error. Clears the credential like `markReauthRequired`, unless the fleet guard finds the
-     * refusal app-wide: then the claim is held for REFUSAL_HOLD_MS instead (`held`), keeping both envelopes,
-     * and refreshes again after. A held credential is exchangeable, so the merchant's next admin session
-     * recovers it either way.
-     *
-     * The guard holds when at least REFUSAL_FLEET_THRESHOLD refusals of distinct shops count within
-     * REFUSAL_FLEET_WINDOW_MS. It counts this refusal, this shop's own earlier hold when this claim refreshes a
-     * lapsed one, and each other shop whose credential either moved to `reauth-required` within the window with
-     * an unexpired refresh token (a refusal; never an expiry) or is held with its first hold live within the
-     * window. A held row's `updated_at` is when its first hold began (a re-hold keeps it), so a hold that is
-     * only being retried or re-held counts for other shops once, not as a fresh refusal each cycle. So a shop
-     * re-refused after its own hold stays held while at least one other shop was newly refused (marked or held
-     * for the first time) recently enough; a shop held for MAXIMUM_REFUSAL_HOLD_MS since its first hold is
-     * marked at its next refusal whatever the count. A transaction-scoped advisory lock serializes the decision
-     * with its own write, so concurrent refusals see each other's outcome.
-     */
+    /** Holds instead of clearing when REFUSAL_FLEET_THRESHOLD refusals count: this one, the shop's own earlier
+     * hold and `otherRecentRefusals`. The advisory lock serializes the decision with its write. */
     async markRefusedReauthRequired(input: ClaimIdentity): Promise<'marked' | 'held' | 'stale' | 'inactive'> {
       return database.transaction().execute(async (tx): Promise<'marked' | 'held' | 'stale' | 'inactive'> => {
         if (!(await activeInstallation(tx, input))) return 'inactive';
@@ -875,8 +785,7 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
           .where('installation_generation', '=', input.installationGeneration)
           .where('refresh_claim_id', '=', input.claimId);
         if (refusals >= REFUSAL_FLEET_THRESHOLD && !capped) {
-          // A re-hold keeps `updated_at` (when the first hold began): the cap runs from it, and other shops'
-          // refusals count this hold only once.
+          // A re-hold keeps `updated_at`: the cap runs from it, and other shops count this hold only once.
           await claimed
             .set({
               refresh_claim_until: new Date(now.getTime() + REFUSAL_HOLD_MS),
@@ -899,26 +808,8 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
       });
     },
 
-    /**
-     * Shopify refused this version's unexpired access token (an Admin 401). Sets its expiry to now, so the next
-     * acquire claims a refresh through the usual single-flight claim, and records the forced refresh
-     * (`forced_refresh_at`, the same time) so `replaceClaim` stamps the version it stores. Only an active pair of
-     * exactly this version whose access token is still unexpired is marked: once marked it is expired, so each
-     * version is forced at most once, and a concurrent report for the same version is `stale`.
-     *
-     * #912: a version that a forced refresh stored less than FORCED_REFRESH_BOUND_MS ago is not forced again,
-     * unless the 401 falls in the last FORCED_REFRESH_BOUND_MINIMUM_REMAINING_MS of its hour (#936: clock skew).
-     * Shopify accepts the refresh token but rejects each new access token, so the credential is cleared like a
-     * refused refresh (`reauth_required`), through the same fleet guard: when the refusal looks app-wide it is
-     * `held` instead (access token expired, claimed for REFUSAL_HOLD_MS, exchangeable), and the refresh after
-     * the hold is a forced one. It follows `markRefusedReauthRequired`'s hold rules: that refresh stores a
-     * version that keeps when the first hold began (`forcedRefreshHoldStart`), so a 401 on it counts the shop's
-     * own earlier hold, a re-hold keeps that start (other shops count the chain once, through its first hold),
-     * and once MAXIMUM_REFUSAL_HOLD_MS passed since it the credential is marked whatever the count. A trip that
-     * marks counts for other shops from when it was decided. Lock order: this shop's installation and row, then
-     * the guard's lock. A refused refresh takes the guard's lock before its row, but only after its own shop's
-     * installation lock, so it never waits on a row this path holds and the two cannot deadlock.
-     */
+    /** Marks only an unexpired token, so each version forces at most once; within FORCED_REFRESH_BOUND_MS the fleet
+     * guard decides. Lock order: installation and row, then the guard's lock (no deadlock with a refresh). */
     async markAccessRejected(input: CredentialIdentity & { credentialVersion: string }) {
       return database
         .transaction()
@@ -967,7 +858,6 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
                 refresh_claim_until: new Date(decided.getTime() + REFUSAL_HOLD_MS),
                 access_expires_at: decided,
                 forced_refresh_at: decided,
-                // A re-hold keeps when the first hold began, like `markRefusedReauthRequired`'s.
                 updated_at: heldSince ?? decided,
               })
               .executeTakeFirstOrThrow();
@@ -989,11 +879,8 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
 
     readStorefrontToken,
 
-    /**
-     * #962: stores (or with null clears) the Storefront token if the stored envelope still equals `expected` and
-     * the installation is active. It changes no other column: not `updated_at`, which the refresh claim and the
-     * #790/#912 markers read, and not `credential_version`.
-     */
+    /** Stores (null clears) the token if the envelope still equals `expected`. Changes no other column: the refresh
+     * claim and hold markers read `updated_at`, and `credential_version` must not move. */
     async replaceStorefrontToken(
       input: CredentialIdentity & { token: string | null; expected: unknown },
     ): Promise<'stored' | 'changed' | 'inactive'> {
@@ -1025,12 +912,8 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
       return (await readStorefrontToken(input)) ? 'changed' : 'inactive';
     },
 
-    /**
-     * #962: leases one Storefront token creation (or reuse of a listed token) to the caller, across processes. It
-     * is refused within 10 minutes of the last lease and after 5 leases in the UTC day of the last one, so a
-     * failing shop cannot approach Shopify's 100-token limit. Like the token write, it changes no other column.
-     * `changed`: a token was stored since the caller read `expected`; read it again instead of creating one.
-     */
+    /** Refused within 10 minutes of the last lease or after 5 in its UTC day, so a failing shop can't approach
+     * Shopify's 100-token limit. `changed`: a token was stored since `expected` was read. */
     async claimStorefrontCreation(
       input: CredentialIdentity & { expected: unknown; now: Date },
     ): Promise<'claimed' | 'blocked' | 'changed' | 'inactive'> {

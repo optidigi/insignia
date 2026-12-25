@@ -1,9 +1,8 @@
 import { isAcceptedShopifyApiVersion } from '../shopify/api-version.js';
 
-/** Application-facing catalog pricing authority, independent of provider transport. */
 export type CatalogCountryContext = {
   country: string;
-  /** The Shopify B2B location a company buys for: its own prices. Shopify answers an unknown one with the normal prices. */
+  /** Shopify answers an unknown company location with the normal prices. */
   companyLocationId?: string;
 };
 
@@ -15,12 +14,11 @@ export type CatalogContextRequest = {
   context: CatalogCountryContext;
 };
 
-/** How Shopify converted one price to the shopper's currency, in Shopify's own digits. */
 export type CurrencyConversion = {
   fromCurrency: string;
   toCurrency: string;
   rateDecimal: string;
-  /** Shopify's conversion fee as a factor ("1.02"); "1" when it charges none. */
+  /** A factor such as "1.02"; "1" without a fee. */
   feeDecimal: string;
 };
 
@@ -31,7 +29,6 @@ export type CatalogVariantContextSnapshot = {
   variantId: string;
   productIdVerified: true;
   context: CatalogCountryContext;
-  /** Final contextual garment price, represented without binary floating point. */
   amount: string;
   currencyCode: string;
   /** Absent when Shopify's record of the price doesn't show exactly one conversion. */
@@ -44,19 +41,17 @@ export type CatalogVariantContextSnapshot = {
 
 export interface CatalogContextPort {
   resolveVariantContext(input: CatalogContextRequest): Promise<CatalogVariantContextSnapshot[]>;
-  /** One bounded read of the conversions other products of the store show in this country. */
   resolveStoreConversions(
     input: Omit<CatalogContextRequest, 'productId' | 'variantIds'>,
   ): Promise<readonly CurrencyConversion[]>;
 }
 
 export class CatalogContextUnavailable extends Error {
-  /** `rate_conflict`: prices read together show different rates for one currency pair, as when a rate changes meanwhile. */
+  /** `rate_conflict`: prices read together show different rates for one currency pair. */
   constructor(readonly reason: 'missing' | 'stale' | 'wrong_identity' | 'invalid' | 'rate_conflict') {
     super(`Catalog context unavailable: ${reason}`);
     this.name = 'CatalogContextUnavailable';
   }
-  /** A stale observation and a rate that was changing are re-read on retry; the other reasons repeat. */
   get transient(): boolean {
     return this.reason === 'stale' || this.reason === 'rate_conflict';
   }
@@ -73,7 +68,6 @@ function instant(value: string): number {
   return date;
 }
 
-/** Quote construction must use one complete, current observation for its exact target vector. */
 export async function resolveFreshCatalogContext(
   port: Pick<CatalogContextPort, 'resolveVariantContext'>,
   input: CatalogContextRequest,

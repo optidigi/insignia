@@ -38,12 +38,11 @@ export type QuoteArtworkStatus = QuoteArtworkChoice & {
   shopId: string;
   installationGeneration: string;
   status: 'usable' | 'unavailable';
-  /** Last complete shop-local civil day before deletion/expiry, derived by the trusted artwork store. */
   lastFullyUsableLocalDay: number;
   observedAt: string;
 };
 export interface QuoteArtworkPort {
-  /** Trusted port may bind idempotency to verified resource authority, independently of client JSON. */
+  /** From verified authority, never client JSON. */
   replayBinding?(input: { shopId: string; installationGeneration: string }): string;
   readUsability(input: {
     shopId: string;
@@ -61,7 +60,7 @@ export type QuoteEntitlement = {
   recognizedPolicyId: string | null;
   policyVersion: string;
   trial: boolean;
-  /** The products a plan with a limited number includes; undefined means the plan has no limit. */
+  /** Undefined: the plan has no limit. */
   includedProductIds?: readonly string[];
   allowsDeferredArtwork?: boolean;
   qualifyingUsageDisposition: 'REQUIRES_EVENT_TIME' | 'WAIVE_TRIAL' | 'NOT_METERED' | 'DENY';
@@ -72,7 +71,7 @@ export type QuoteRequest = {
   idempotencyKey: string;
   country: string;
   marketId: string;
-  /** The numeric Shopify B2B location of a company buyer, as claimed: checkout sells the set only there. */
+  /** As claimed: checkout sells the set only at this company location. */
   companyLocationId?: string;
   groups: readonly { group: CustomizationGroup; sellingPlanId?: string | null }[];
   capacity: { ordinaryLineCount: number; inputBytes: number };
@@ -99,7 +98,6 @@ export type AcceptedQuote = {
   validThroughDay: number;
   country: string;
   marketId: string;
-  /** Present when a company bought at its own prices. */
   companyLocationId?: string;
   shopCurrency: string;
   shopTimezone: string;
@@ -136,13 +134,10 @@ export type QuoteAuthorizationSet = {
   setId: string;
   keyId: number;
   publicKeyFingerprint: string;
-  /** Signer key validity, covering the fixed offer window. */
   firstValidDay: number;
   lastValidDay: number;
   validThroughDay: number;
-  /** Cart-line v3: the shared signed 236-character prefix. */
   envelopeCarrier: string;
-  /** Cart-line v3: one complete line carrier per economics line. */
   members: readonly { lineIndex: number; carrier: string }[];
 };
 export type AcceptedQuoteResult = {
@@ -150,8 +145,8 @@ export type AcceptedQuoteResult = {
   authorization: QuoteAuthorizationSet;
 };
 
-/** The store serializes the command, locks the active installation and effective revisions,
- * then calls commit in the same transaction. It atomically stores both returned records. */
+/** The store locks the installation and revisions, then calls commit in that transaction, which stores both
+ * records atomically. */
 export type BuyerAcceptanceFence = { ownerHash: string; requestDigest: string; now: Date };
 export type BuyerAcceptanceResolutionInput = {
   shopId: string;
@@ -195,8 +190,6 @@ export interface QuoteAcceptanceStore {
   ): Promise<AcceptedQuoteResult>;
 }
 
-/** Inject the production cart-authorization package here during integration. It receives the complete
- * M2 economics, performs candidate admission, and emits exact protocol carriers. */
 export type QuoteIssuanceWindow = {
   issuedAt: string;
   issuedDay: number;
@@ -204,9 +197,8 @@ export type QuoteIssuanceWindow = {
   shopTimezone: string;
 };
 
-/** Where the prices of a set were read. In another country or Market both Functions refuse a set without signed base
- * prices; one with them passes there only while every garment costs the same, and a company's only at its own location
- * (docs/architecture/CART-LINE-V3.md). */
+/** Elsewhere both Functions refuse a set without signed base prices; one with them passes only while every
+ * garment costs the same, a company's only at its own location. */
 export type QuoteContext = { country: string; marketId: string; companyLocationId?: string };
 export const companyContext = ({ companyLocationId }: { companyLocationId?: string }) =>
   companyLocationId === undefined ? {} : { companyLocationId };
@@ -238,13 +230,11 @@ export interface QuoteAuthorityPorts {
   artwork: QuoteArtworkPort;
   catalog: CatalogContextPort;
   currency: { exponent(code: string): number | null };
-  /** Trusted publication/key/Function readiness for signing. Proposals are display-only and skip it. */
+  /** Proposals are display-only and skip it. */
   readiness: {
-    /** Complete check at once. */
     assertReady(input: { quote: AcceptedQuote }): Promise<void>;
-    /** Acceptance and renewal: provider IO (Admin, Function ownership, release evidence, stock) before the
-     * signing fence. The returned check runs inside the fence: stored facts only, with observation freshness
-     * applied at the signing instant. Without it, assertReady runs inside the fence. */
+    /** Provider IO before the signing fence. The returned check runs inside it on stored facts only; without
+     * `observe`, assertReady runs inside the fence. */
     observe?(input: { quote: AcceptedQuote }): Promise<QuoteReadinessObservation>;
   };
   authorization: CartAuthorizationPort;
@@ -266,7 +256,7 @@ function requireTenant(value: ActiveQuoteTenant | null, request: QuoteRequest): 
   return value;
 }
 
-/** No fresh Partner observation (stale or missing): retryable, unlike a recognized denial. */
+/** Stale or missing Partner observation: retryable, unlike a recognized denial. */
 export class EntitlementObservationUnavailableError extends Error {
   constructor() {
     super('Fresh entitlement observation unavailable');
@@ -292,11 +282,8 @@ export function normalizeMarketId(value: string): string {
   return numeric;
 }
 
-// ISO 3166-1 alpha-2 snapshot: IANA tzdb iso3166.tab, whose country-code
-// column cites ISO/TC 46 N1127 (2024-02-29). The source file SHA-256 is
-// 837c80785080c8433fd9d4ea87e78f161ac7a40389301c5153d4f90198baeb2a.
-// AC, TA and XK are not ISO codes, but Shopify Markets sell to them. Keep this finite: Shopify's
-// CountryCode transport is a context input, not a reason to admit other two-letter values into a signed quote.
+// ISO 3166-1 (IANA tzdb iso3166.tab) plus AC, TA and XK, which Shopify Markets sell to. Keep it finite:
+// no other two-letter value belongs in a signed quote.
 const COUNTRIES = new Set(
   `AC TA XK AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ
 BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR
@@ -310,10 +297,9 @@ SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR
 TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW`.split(/\s+/),
 );
 
-/** A price is valid on the shop's day of signing and this many days after it. */
+/** Valid on the shop's day of signing and this many days after. */
 export const QUOTE_VALID_DAYS_AFTER = 2;
 
-/** Civil day ordinal is independent of server timezone and elapsed 24-hour periods. */
 export function localDay(instant: Date, timezone: string): { date: string; ordinal: number } {
   if (!Number.isFinite(instant.getTime())) throw new Error('invalid acceptance instant');
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -444,7 +430,6 @@ async function usableArtwork(
       now.getTime() - observed > 5 * 60 * 1000
     )
       throw new Error('artwork unavailable through complete quote window');
-    // Expired, rejected or still-inspecting artwork: the buyer uploads it again.
     if (item.status !== 'usable' || item.lastFullyUsableLocalDay < throughDay)
       throw new BuyerRejectedError('ARTWORK_EXPIRED', 'artwork unavailable through complete quote window');
     checks.push({
@@ -476,7 +461,6 @@ function validAuthorization(quote: AcceptedQuote, set: QuoteAuthorizationSet): v
     throw new Error('incomplete or invalid cart authorization');
 }
 
-/** Over one signed set, or (`CART_LINES`) over the cart's 200 lines in total: removing items helps. */
 function capacityExceeded(stage: string, reason?: 'CART_LINES'): BuyerRejectedError {
   return new BuyerRejectedError('CAPACITY_EXCEEDED', `candidate capacity exceeded ${stage}`, reason);
 }
@@ -510,7 +494,6 @@ function validatedRequest(
     request.capacity.inputBytes > 128_000
   )
     throw new Error('invalid candidate capacity before provider reads');
-  // One signed set covers the whole cart: the buyer can act on these by removing items.
   if (request.groups.length > BUYER_CART_CAPACITY.variants) throw capacityExceeded('before provider reads');
   let requestedVariants = 0;
   let requestedQuantity = 0;
@@ -547,16 +530,14 @@ function validatedRequest(
   return { marketId, requestDigest };
 }
 
-/** Unsigned authoritative candidate. It is evidence for buyer review, never a reusable acceptance command. */
+/** Evidence for buyer review, never a reusable acceptance command. */
 export type PreparedQuote = { quote: AcceptedQuote; requestDigest: string };
 
-/** Trusted server commands use the same bounded, owner-bound digest for durable replay links. */
 export function quoteRequestDigest(request: QuoteRequest, ports: QuoteAuthorityPorts): string {
   return validatedRequest(request, ports).requestDigest;
 }
 
-/** Display-only proposal candidate: authoritative pricing without signing readiness (owner decision
- * 10 Nov 2026). Release/Function verification remains mandatory at acceptance and renewal. */
+/** Display-only: no signing readiness. Acceptance and renewal verify release and Functions. */
 export async function proposeQuote(request: QuoteRequest, ports: QuoteAuthorityPorts): Promise<PreparedQuote> {
   const { marketId, requestDigest } = validatedRequest(request, ports);
   const tenant = requireTenant(await ports.tenant.getActive(request.shopId, request.installationGeneration), request);
@@ -564,11 +545,8 @@ export async function proposeQuote(request: QuoteRequest, ports: QuoteAuthorityP
   return { quote: prepared.quote, requestDigest: prepared.requestDigest };
 }
 
-/** One fresh provider pass (including the one contextual price lookup per signing) runs before the
- * signing fence. The store's fence re-checks stored facts: installation, authorization epoch,
- * effective publication, idempotency and buyer command; stored artwork usability is re-read;
- * readiness re-checks the signing key and applies observation freshness at signing. No provider IO runs while the shop row is locked
- * (owner decision 10 Nov 2026: a provider change in the seconds between read and signing is accepted). */
+/** No provider IO runs while the shop row is locked: provider reads happen before the fence, which re-checks
+ * stored facts. A provider change in those seconds is accepted. */
 export async function acceptQuote(request: QuoteRequest, ports: QuoteAuthorityPorts): Promise<AcceptedQuoteResult> {
   const { marketId, requestDigest } = validatedRequest(request, ports);
   const tenant = requireTenant(await ports.tenant.getActive(request.shopId, request.installationGeneration), request);
@@ -594,7 +572,6 @@ export async function acceptQuote(request: QuoteRequest, ports: QuoteAuthorityPo
   });
 }
 
-/** Provider readiness observed before a signing fence (acceptance and renewal). */
 export async function observeReadiness(
   quote: AcceptedQuote,
   ports: QuoteAuthorityPorts,
@@ -604,9 +581,6 @@ export async function observeReadiness(
     : { assertCurrent: () => ports.readiness.assertReady({ quote }) };
 }
 
-/** Inside a signing fence: contextual prices observed before it must still be fresh (a pure re-check),
- * the stored artwork must still be usable through the quote window, then readiness checks stored facts
- * and applies observation freshness at the signing instant. */
 export async function assertCurrentAtSigning(
   request: QuoteRequest,
   quote: AcceptedQuote,
@@ -628,9 +602,7 @@ export async function assertCurrentAtSigning(
       clock,
     );
   }
-  // Stored artwork usability again at the signing instant (#390): an erasure or expiry committed after
-  // the read before the fence rejects here as ARTWORK_EXPIRED, before signing. A stored read only: the
-  // store answers it with one indexed query on the fence connection.
+  // Again at signing: an erasure or expiry committed since the read before the fence must reject.
   await usableArtwork(
     ports.artwork,
     request,
@@ -713,8 +685,6 @@ async function prepareValidatedQuote(
       return revision;
     });
   };
-  // Independent reads overlap: subscription, live shop context, and effective revisions followed by the
-  // contextual catalog. The published, live shop and presentment currencies are compared below.
   const revisionsRead = effectiveRevisions();
   const [entitlementResult, shopResult, revisionsResult, catalogResult] = await Promise.allSettled([
     ports.entitlement.getFresh(tenant),
@@ -747,8 +717,8 @@ async function prepareValidatedQuote(
     throw new Error('mixed presentment currency');
   if (revisions.some((revision) => revision.config.shopCurrency !== shop.currency))
     throw new Error('published shop currency mismatch');
-  // The base prices are Shopify's for the request's country. Country and Market are signed as claimed: checkout refuses
-  // a cart in another currency, and one in another country unless its garments cost the same signed base prices there.
+  // Country and Market are signed as claimed: checkout refuses another currency, and another country unless
+  // garments cost the same signed base prices there.
   const currencies = { shopCurrency: shop.currency, presentment, marketId };
   assertSupportedCurrency(currencies);
   const fx = await surchargeConversion(
@@ -766,7 +736,6 @@ async function prepareValidatedQuote(
   const shopExponent = ports.currency.exponent(shop.currency);
   if (exponent === null || shopExponent === null || ![0, 2, 3].includes(exponent) || ![0, 2, 3].includes(shopExponent))
     throw new Error('unsupported currency exponent');
-  // Final per-garment surcharges on Shopify's price for this country, converted only when the currencies differ.
   const pricing = {
     shopId: request.shopId,
     groups,

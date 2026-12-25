@@ -7,7 +7,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { readShopifyOrder } from '../../src/orders/read-order.js';
 import { array, graphqlRequest, integer, jsonRecord, record, required, string } from '../fixture-assertions.js';
 
-/** Replaces the final character with a different one, so the tamper can never be a no-op. */
 function alterLastChar(value: string): string {
   const altered = `${value.slice(0, -1)}${value.endsWith('A') ? 'B' : 'A'}`;
   expect(altered).not.toBe(value);
@@ -122,7 +121,6 @@ describe('independent Shopify order reconciliation', () => {
       { key: '_insignia_ref_v3', value: ref },
       { key: '_insignia_line_v3', value: carrier },
     ]);
-    // The readable label is on both lines, in whatever words; the signed ones stay the same.
     d.fetchImpl.mockImplementation(
       async () =>
         new Response(
@@ -628,7 +626,7 @@ describe('independent Shopify order reconciliation', () => {
     await expect(readShopifyOrder(target, d)).rejects.toThrow('access_denied');
   });
   it('reports a Shopify-side or unrecognised GraphQL error on a 200 response as its own kind, not as an unsupported order shape', async () => {
-    // Discovery skips an unsupported shape after a few attempts; a provider error on an order only after a long streak.
+    // Discovery skips an unsupported shape after a few attempts; a provider error only after a long streak.
     const d = fixture();
     for (const errors of [
       [{ message: 'Internal error', extensions: { code: 'INTERNAL_SERVER_ERROR' } }],
@@ -718,7 +716,6 @@ describe('independent Shopify order reconciliation', () => {
       attributes: [ref, emptied],
       exception: refused,
     });
-    // Another property beside a good carrier changes nothing about that carrier.
     const beside = await readOrder(
       [{ key: 'k'.repeat(300), value: '' }, ref],
       group(signed, long('Note'), long(ref.key)),

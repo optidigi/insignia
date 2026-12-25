@@ -22,7 +22,6 @@ const line = (id: string, change: Partial<OrderLine> = {}): OrderLine => ({
   attributes: marker,
   ...change,
 });
-/** The order as bought: two customized lines, read by installation 2. */
 const order = (change: Partial<VerifiedOrder> = {}): VerifiedOrder => ({
   shopId: 'shop',
   installationGeneration: '2',
@@ -80,7 +79,6 @@ describe('isOrdinaryOrder', () => {
     ['no markers and no binding', [line('1', { attributes: [] })], [], true],
     ['other line properties', [line('1', { attributes: [{ key: 'gift_note', value: '_insignia_' }] })], [], true],
     [
-      // Text for people: without a carrier it says nothing, whoever wrote it.
       'only a readable label',
       [line('1', { attributes: [{ key: '_customized_label', value: 'Customized: Front' }] })],
       [],
@@ -255,7 +253,6 @@ describe('purchaseOutcome', () => {
   });
 
   it('re-reads a split signed line idempotently, part by part', () => {
-    // A discount split signed line 0 into order lines 1 (quantity 2) and 3 (quantity 1, the free part).
     const split = order({
       lines: [line('1'), line('2'), line('3', { variantId: 'gid://shopify/ProductVariant/1', quantity: 1 })],
     });

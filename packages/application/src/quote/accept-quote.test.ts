@@ -138,7 +138,6 @@ describe('acceptQuote', () => {
   });
 
   it('re-proposing an unchanged design minutes later yields the identical material hash', async () => {
-    // The Designer accepts a fresh proposal in the same click only when this hash equals the displayed one.
     const first = quoteFixture();
     const original = (await proposeQuote(request, first.ports)).quote;
     const later = new Date(+now + 6 * 60_000);
@@ -460,7 +459,6 @@ describe('acceptQuote', () => {
     await acceptQuote(request, ports);
     expect(atFence).toEqual([1, 1, 1, 1, 1]);
     expect(providerCalls()).toEqual(atFence);
-    // Stored artwork usability is read before the fence and again at signing (#390).
     expect(artworkAtFence).toBe(1);
     expect(artworkReads()).toBe(2);
     expect(order).toEqual(['observe', 'fence', 'assert-current']);
@@ -476,7 +474,6 @@ describe('acceptQuote', () => {
       const { ports, saved } = quoteFixture();
       const accept = ports.store.accept;
       ports.store.accept = async (input, commit) => {
-        // An erasure or shorter retention committed between the pre-fence read and the fence.
         vi.mocked(ports.artwork.readUsability).mockImplementationOnce(async (read) =>
           read.choices.map((choice) => ({
             ...choice,
@@ -915,7 +912,6 @@ describe('buyer-actionable acceptance conditions are typed, not plain errors (#3
       expect(ports.tenant.getActive).not.toHaveBeenCalled();
     }
     const { ports } = quoteFixture();
-    // More than 200 cart lines in total has its own public reason, so the buyer is not told 32 / 10,000.
     for (const ordinaryLineCount of [200, 201])
       await expect(
         acceptQuote({ ...request, capacity: { ordinaryLineCount, inputBytes: 100 } }, ports),
@@ -975,7 +971,6 @@ describe('buyer-actionable acceptance conditions are typed, not plain errors (#3
       const { quote } = await acceptQuote({ ...request, country, marketId }, ports);
       expect(quote).toMatchObject({ country, marketId, presentmentCurrency: 'USD' });
       expect(price).toHaveBeenLastCalledWith(expect.objectContaining({ context: { country } }));
-      // A base price observed for another country can never carry this country's signature.
       price.mockResolvedValue([snapshot!]);
       await expect(acceptQuote({ ...request, country, marketId }, ports)).rejects.toMatchObject({
         name: 'CatalogContextUnavailable',
@@ -1048,7 +1043,7 @@ describe('buyer-actionable acceptance conditions are typed, not plain errors (#3
   });
 });
 
-// Stored request digests and material hashes are durable idempotency and signing evidence: these pin exact bytes.
+// These pin exact bytes: stored digests and hashes are durable signing evidence.
 describe('quote canonical encoding compatibility', () => {
   const sha256 = (bytes: string) => createHash('sha256').update(bytes).digest('hex');
 

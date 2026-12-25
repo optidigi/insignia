@@ -4,7 +4,6 @@ import { proposeQuote } from '../quote/accept-quote.js';
 import { orderPriceDiffers, purchaseConversions } from './conversions.js';
 
 const placements = ['front', 'back', 'sleeve'];
-/** A quote for two designs: one on front and sleeve, one on the back; sold in yen by a store in dollars. */
 async function yenQuote(rateDecimal: string, feeDecimal: string) {
   const { ports } = quoteFixture();
   const [placement] = config.placements;

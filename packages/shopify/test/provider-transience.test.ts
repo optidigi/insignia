@@ -6,11 +6,8 @@ import { resolveVariantContext } from '../src/contextual-pricing.js';
 import { readShopContext } from '../src/shop-context.js';
 import { readVariantAvailability } from '../src/storefront/variant-availability.js';
 
-/**
- * A buyer request answers a transient Shopify failure with 409 BUSY and a retry (#336). Only
- * throttling (429, THROTTLED), Shopify 5xx and network/abort qualify; a revoked token, a missing
- * scope or a retired API version would otherwise make every buyer retry forever.
- */
+/** A buyer request retries (409 BUSY) only transient Shopify failures: a revoked token, missing scope or retired
+ * API version would otherwise make every buyer retry for ever. */
 const now = () => new Date('2026-10-15T12:00:00Z');
 const credentials = {
   acquire: async () => ({
@@ -68,7 +65,7 @@ describe.each(Object.entries(readers))('%s read', (_name, read) => {
   it.each(Object.entries(permanent))('%s is not transient', async (_case, fetchImpl) => {
     expect((await failure(read(fetchImpl))).transient).toBe(false);
   });
-  // Shopify reports a failure on its side as HTTP 200 with INTERNAL_SERVER_ERROR; a retry seconds later succeeds.
+  // Shopify reports its own failure as HTTP 200 with INTERNAL_SERVER_ERROR; a retry seconds later succeeds.
   it('an INTERNAL_SERVER_ERROR GraphQL error is transient', async () => {
     expect((await failure(read(graphqlError('INTERNAL_SERVER_ERROR')))).transient).toBe(true);
   });
@@ -90,7 +87,6 @@ describe.each(Object.entries(readers))('%s read', (_name, read) => {
   });
 });
 
-// The buyer availability stage reads the product through the catalog transport before stock.
 describe('catalog availability read', () => {
   const read = (fetchImpl: typeof fetch) =>
     createCatalogReader(
@@ -155,14 +151,12 @@ describe('contextual pricing read', () => {
     ['401', { status: 401, body: null }],
     ['403', { status: 403, body: null }],
     ['ACCESS_DENIED', errors('ACCESS_DENIED')],
-    // A query over Shopify's cost limit fails the same way on every retry.
     ['MAX_COST_EXCEEDED', errors('MAX_COST_EXCEEDED')],
   ] as const)('%s is not transient', async (_case, response) => {
     expect((await read(response)).transient).toBe(false);
   });
 });
 
-// Config, proposal, acceptance and renewal read the Partner subscription for entitlement.
 describe('Partner subscription read', () => {
   const read = (fetchImpl: typeof fetch) =>
     failure(
@@ -189,7 +183,6 @@ describe('Partner subscription read', () => {
   ] as const)('a %s error is transient', async (_case, fetchImpl) => {
     expect((await read(fetchImpl)).transient).toBe(true);
   });
-  // Spec §8.3: a retired API version, a changed schema or another 4xx fails the same way on every retry (503).
   it.each([
     ['401', status(401)],
     ['403', status(403)],

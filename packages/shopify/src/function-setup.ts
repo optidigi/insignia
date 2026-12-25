@@ -6,7 +6,7 @@ import type { PublicationAdminTransport, PublicationTenant } from './publication
 type Operation = 'READ_PRESTATE' | 'CREATE_TRANSFORM' | 'READ_TRANSFORM' | 'CREATE_VALIDATION' | 'READ_FINAL';
 export type FunctionSetupReadback = { transformId: string | null; validationId: string | null };
 export type FunctionSetupJournal = {
-  /** Synchronous fsync admission before transport dispatch; throws on repeat. */
+  /** Synchronous fsync before transport dispatch; throws on repeat. */
   reserve(operation: Operation): boolean;
   settle(operation: Operation, outcome: 'ACK' | 'STOP', evidence?: string | FunctionSetupReadback | null): void;
   finish(classification: 'FUNCTIONS_VERIFIED' | 'FUNCTION_SETUP_STOPPED'): void;
@@ -15,12 +15,8 @@ function requireFact(value: unknown): asserts value {
   if (!value) throw new Error('function_setup_stopped');
 }
 
-/** Operator-only composition. Native release/build, current install/generation and staff
- * authority must be independently verified by verifyAuthority. This verifies deployment
- * presence, not signing readiness, runtime Wasm propagation or publication eligibility.
- * Deployments are created without blockOnFailure; `promoteOwnedFunctionBlocking` turns it on.
- * A half-finished creation (one non-blocking deployment of ours, the other missing) is completed
- * the same way: both fail open, so only the missing one is created (spec §6.2). */
+/** verifyAuthority must independently check release, install and staff authority. Proves deployment presence,
+ * not signing readiness. A half-finished creation is completed: both fail open until promoted. */
 export async function provisionOwnedFunctions(input: {
   tenant: PublicationTenant;
   expected: ExpectedFunctionOwnership;
@@ -28,10 +24,9 @@ export async function provisionOwnedFunctions(input: {
   transport: PublicationAdminTransport;
   journal: FunctionSetupJournal;
   clock: () => Date;
-  /** Rechecks exact release/artifacts, current installation/generation and both app/staff
-   * write grants. Returns the earliest expiry of those independently qualified facts. */
+  /** Returns the earliest expiry of the independently qualified facts. */
   verifyAuthority: () => Promise<Date>;
-  /** Final independent Active/install/generation read; cannot extend earlier freshness. */
+  /** Cannot extend earlier freshness. */
   verifyClosingAuthority: () => Promise<Date>;
 }) {
   input = {
@@ -48,7 +43,7 @@ export async function provisionOwnedFunctions(input: {
   };
   let classification: 'FUNCTIONS_VERIFIED' | 'FUNCTION_SETUP_STOPPED' = 'FUNCTION_SETUP_STOPPED';
   let receiptDurable = false;
-  /** The newest Shopify `createdAt` of a non-blocking deployment in the last readback: the new-store wait starts there. */
+  /** The new-store wait starts at the newest non-blocking `createdAt`. */
   let newestCreatedAt: string | null = null;
   let deadline = 0;
   const start = input.clock().getTime();
@@ -98,7 +93,6 @@ export async function provisionOwnedFunctions(input: {
     requireFact(
       validations.every((item) => jsonObject(jsonObject(item)?.shopifyFunction)?.id === input.functionIds.validation),
     );
-    // A deployment of ours is `present` (blocking) or `non_blocking` (a new store's, until Shopify runs it).
     const deployed = (presence: string) => presence === 'present' || presence === 'non_blocking';
     requireFact(
       (deployed(owned.transform) || owned.transform === 'missing') &&
@@ -133,8 +127,7 @@ export async function provisionOwnedFunctions(input: {
           (owned.transform === 'missing' && owned.validation === 'missing') ||
           half(owned.transform, owned.validation) ||
           half(owned.validation, owned.transform)
-        : // Created and completed deployments are all without blockOnFailure (spec §6.2).
-          (['transform', 'validation'] as const).every((kind) =>
+        : (['transform', 'validation'] as const).every((kind) =>
             expected[kind] === null
               ? owned[kind] === 'missing'
               : owned[kind] === 'non_blocking' &&

@@ -136,7 +136,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     return operationId;
   }
 
-  /** Reinstall as the next generation with its own pending key (the copied public key is synthetic). */
   async function reinstall(f: { shopId: string; generation: string }) {
     const generation = await database
       .transaction()
@@ -263,7 +262,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     expect(await publisher.advance(f.shopId, f.configId, operationId)).toEqual({ kind: 'CONFLICT', phase: 'conflict' });
     expect(remote.cells.get('registration')?.value).toBe('other');
     expect(remote.writes).toEqual(['public_config']);
-    // Repeating it changes nothing, and a new publish is refused only while the field is still foreign.
     expect(await publisher.advance(f.shopId, f.configId, operationId)).toEqual({ kind: 'CONFLICT', phase: 'conflict' });
     const again = { ...f, operationId: randomUUID(), mode: 'optional' as const };
     await expect(publisher.prepare(again)).rejects.toThrow(PublicationAnchorConflictError);
@@ -413,7 +411,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     const publisher = new PgProductionPublication(database, remote, '101');
     const oldOperation = randomUUID();
     await publisher.prepare({ ...f, operationId: oldOperation, mode: 'required' });
-    // Deactivation destroyed the old generation's private halves; the new one has its own (synthetic) envelope.
     await reinstall(f);
     const newOperation = randomUUID();
     expect(await publisher.prepare({ ...f, operationId: newOperation, mode: 'required' })).toEqual({
@@ -489,7 +486,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     );
   });
 
-  /** Prepare a publication and advance it `steps` times: a publication stopped mid-way (uninstall). */
   async function publishUntil(
     publisher: PgProductionPublication,
     f: Awaited<ReturnType<typeof fixture>>,
@@ -527,7 +523,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
   ] as const)(
     'publishes at revision one after erasure with an earlier %s',
     async (_name, registration, policy, policyGenerationIndex) => {
-      // The erasure suite exercises removal of the local config while retaining both installations.
       const f = await fixture(2);
       const earlier = f.earlier[1];
       const remote = await leftoverRemote(
@@ -635,7 +630,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
           WHERE shop_id=${f.shopId}`.execute(database);
         expect((await publisher.advance(f.shopId, f.configId, stopped)).kind).toBe('FAILED');
         const writes = remote.writes.length;
-        // Two publishes in a row may end this way.
         const second = randomUUID();
         await publisher.prepare({ ...f, operationId: second, mode: 'required' });
         await sql`UPDATE installation_generations SET authorization_epoch=authorization_epoch+1
@@ -772,23 +766,18 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
       expect(publisher.prepare({ ...f, operationId: randomUUID(), mode: 'required' })).rejects.toThrow(
         PublicationAnchorConflictError,
       );
-    // A ready registration over another deactivated generation's policy.
     remote.cells.set('policy', firstPolicy);
     await refuses();
-    // Same deactivated generation, but a ready registration never differs from its policy's sequence.
     remote.cells.set('policy', second.policy);
     setCell(remote, 'policy', `${secondHex}:1:required`);
     await refuses();
-    // A pending registration is never older than the policy it is written over.
     setCell(remote, 'registration', `${secondHex}:1:pending`);
     setCell(remote, 'policy', `${secondHex}:2:required`);
     await refuses();
-    // A lower policy revision from a later installation still cannot precede this registration.
     const firstHex = f.authorizationGeneration.replaceAll('-', '');
     setCell(remote, 'registration', `${firstHex}:2:pending`);
     setCell(remote, 'policy', `${secondHex}:1:required`);
     await refuses();
-    // A policy without any registration.
     remote.cells.delete('registration');
     await refuses();
   });
@@ -829,7 +818,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     const released = new Promise<void>((resolve) => {
       commit = resolve;
     });
-    // The publish command: config row lock, then the pointer moves to its newer revision.
     const command = database.transaction().execute(async (tx) => {
       await sql`SELECT config_id FROM product_configs WHERE shop_id=${f.shopId} AND config_id=${f.configId}
         FOR UPDATE`.execute(tx);

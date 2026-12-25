@@ -7,32 +7,29 @@ export type ConfigSummaryRecord = {
   draft: unknown;
   draftVersion: string;
   published: boolean;
-  /** The published setup still applies in the store, also when `published` is false: see `inEffect`. */
+  /** Also true when `published` is false: see the `inEffect` query. */
   inEffect: boolean;
-  /** What buyers see now, only when the draft was saved again after it was published; otherwise null. */
+  /** Only when the draft was saved again after publishing; otherwise null. */
   publishedPresentation: unknown;
 };
 
-/** The effective activation is current for the installation and its observed projection matches. */
 const liveProjection = sql`(p.operation_id IS NOT NULL AND p.status='activated' AND p.installation_generation=s.current_generation
        AND p.revision_id=c.effective_revision_id AND publication_is_live(c.shop_id,c.config_id,p.operation_sequence,c.publication_sequence)
        AND p.observed_projection=p.expected_projection AND p.observed_projection_digest=p.expected_projection_digest)`;
-/** The one definition of "published". A product whose customization was taken off (`optional`) is not published. */
+/** The one definition of "published"; a taken-off (`optional`) product is not. */
 const publishedProjection = sql`(${liveProjection} AND p.expected_projection->>'mode' IS DISTINCT FROM 'optional')`;
-/** Wider than "published": this installation's effective publication still requires customization, so its fields are on
- * the Shopify product. After a later publish ended without going live, buyers can't order while this still holds. A
- * setup is removable only when it doesn't. */
+/** Wider than published: the effective publication still requires customization, so its fields are on the product,
+ * also after a publish that ended without going live. Only a setup not in effect is removable. */
 const inEffect = sql`((p.operation_id IS NOT NULL AND p.installation_generation=s.current_generation
        AND p.expected_projection->>'mode' IS DISTINCT FROM 'optional') IS TRUE)`;
 const configsWithPublication = sql`FROM product_configs c JOIN shops s ON s.shop_id=c.shop_id
     LEFT JOIN publication_operations p ON p.shop_id=c.shop_id AND p.config_id=c.config_id AND p.operation_id=c.effective_operation_id`;
 
-/** A setup the merchant removed: its row stays for the orders and revisions that refer to it, its draft is the blank
- * one a new setup starts with. Every reader below treats one that isn't in effect as no setup. */
+/** A removed setup keeps its row (orders and revisions refer to it) with a blank draft. Readers treat one that
+ * isn't in effect as no setup. */
 const removedSetup = sql`(NOT ${inEffect} AND NOT (c.draft_value ? 'selectedSetup')
        AND c.draft_value->'methods'='[]'::jsonb AND c.draft_value->'placements'='[]'::jsonb) IS TRUE`;
 
-/** Database-only: whether this product's publication is in effect, so its setup can't be removed. */
 export async function isConfigInEffect(db: DatabaseExecutor, shopId: string, configId: string): Promise<boolean> {
   const result = await sql<{ in_effect: boolean }>`
     SELECT ${inEffect} AS in_effect ${configsWithPublication}
@@ -40,8 +37,7 @@ export async function isConfigInEffect(db: DatabaseExecutor, shopId: string, con
   `.execute(db);
   return result.rows[0]?.in_effect === true;
 }
-/** Those of these products that were published in this installation and no longer sell with customization. A publish or
- * take-off may still be unfinished: see `publicationOpen`. */
+/** A publish or take-off may still be unfinished: see `publicationOpen`. */
 export async function customizationOff(
   db: DatabaseExecutor,
   shopId: string,
@@ -55,8 +51,7 @@ export async function customizationOff(
         AND before.config_id=c.config_id AND before.installation_generation=s.current_generation)`.execute(db);
   return result.rows;
 }
-/** Those of these products whose customization is certainly off: the live publication is `optional`, and nothing of a
- * publish or take-off is unfinished. Read again at the end, for a publish that finished in between. */
+/** Reads again at the end, for a publish that finished in between. */
 export async function certainlyOff(
   db: DatabaseExecutor,
   shopId: string,
@@ -76,8 +71,6 @@ export async function certainlyOff(
     if (!publicationOpen(await currentPublication(db, shopId, configId))) idle.push(productId);
   return (await read(idle)).map(({ productId }) => productId);
 }
-/** Database-only: whether any product of the tenant is published. No provider call, no catalog read. A product
- * marked as deleted in Shopify (#945) does not count. */
 export async function hasPublishedConfig(db: DatabaseExecutor, shopId: string): Promise<boolean> {
   const result = await sql<{ published: boolean }>`
     SELECT EXISTS (SELECT 1 ${configsWithPublication}
@@ -85,8 +78,7 @@ export async function hasPublishedConfig(db: DatabaseExecutor, shopId: string): 
   `.execute(db);
   return result.rows[0]?.published === true;
 }
-/** Database-only: when this installation first had a customizable product live, whatever was published or taken off
- * since; publishing again never moves it. Null before that. */
+/** Publishing again never moves it. */
 export async function firstPublishedAt(db: DatabaseExecutor, shopId: string): Promise<string | null> {
   const result = await sql<{ at: Date | null }>`
     SELECT min(p.activated_at) AS at FROM publication_operations p JOIN shops s ON s.shop_id=p.shop_id
@@ -95,15 +87,13 @@ export async function firstPublishedAt(db: DatabaseExecutor, shopId: string): Pr
   `.execute(db);
   return result.rows[0]?.at?.toISOString() ?? null;
 }
-/** The same rows as `configsWithPublication` for a shop's published products, looked up one by one by key inside the one
- * query. As a plain join PostgreSQL can compare every setup with every publication of a shop: 4 seconds for 800
- * products, against 50 milliseconds this way. */
+/** Looked up by key one by one: a plain join can compare every setup with every publication (4 s against 50 ms
+ * at 800 products). */
 const publishedConfigs = sql`FROM product_configs c JOIN shops s ON s.shop_id=c.shop_id
     CROSS JOIN LATERAL (SELECT operation_id,status,installation_generation,revision_id,operation_sequence,
         observed_projection,expected_projection,observed_projection_digest,expected_projection_digest
       FROM publication_operations o
       WHERE o.shop_id=c.shop_id AND o.config_id=c.config_id AND o.operation_id=c.effective_operation_id OFFSET 0) p`;
-/** Database-only: whether a product outside `productIds` is published; with `since`, only one published after it. */
 export async function publishedOutside(
   db: DatabaseExecutor,
   shopId: string,
@@ -122,7 +112,6 @@ export async function publishedOutside(
   `.execute(db);
   return result.rows[0]?.found === true;
 }
-/** Database-only: whether a product outside `productIds` is still in effect, also while its take-off runs. */
 export async function inEffectOutside(
   db: DatabaseExecutor,
   shopId: string,
@@ -134,13 +123,7 @@ export async function inEffectOutside(
   `.execute(db);
   return result.rows[0]?.found === true;
 }
-/** A published product with its orders of the last 30 days. */
 export type PublishedProduct = { productId: string; orders: number };
-/**
- * Database-only, one query for any number of products: published products, best sellers first. Most orders in the last
- * 30 days (test orders count, cancelled ones don't), then most items, then published first, then product number.
- * Without a limit all of them.
- */
 export async function bestSellingPublished(
   db: DatabaseExecutor,
   shopId: string,
@@ -169,7 +152,6 @@ export async function bestSellingPublished(
   `.execute(db);
   return rows.rows.map((row) => ({ productId: row.product_id, orders: row.orders }));
 }
-/** Database-only: which of these products have a setup and aren't marked deleted in Shopify. */
 export async function configuredAmong(
   db: DatabaseExecutor,
   shopId: string,
@@ -182,10 +164,6 @@ export async function configuredAmong(
   `.execute(db);
   return rows.rows.map((row) => row.product_id);
 }
-/**
- * Database-only: product numbers of the tenant's setups, newest setup first. `after` is the last product number of
- * the previous page. A product marked as deleted in Shopify (#945) and a removed setup are left out.
- */
 export async function listConfiguredProducts(
   db: DatabaseExecutor,
   shopId: string,
@@ -207,7 +185,7 @@ export async function listConfiguredProducts(
   `.execute(db);
   return rows.rows.map((row) => row.product_id);
 }
-/** One bounded query for a page of products; no per-product database/provider reads. No row: no setup. */
+/** No row: no setup. */
 export async function readConfigSummaries(
   db: DatabaseExecutor,
   shopId: string,

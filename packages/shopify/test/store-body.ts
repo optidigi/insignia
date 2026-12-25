@@ -1,7 +1,6 @@
 import { REQUIRED_SCOPES } from '@insignia/shopify';
 
 export const STORE_INSTALLATION_ID = 'gid://shopify/AppInstallation/9';
-/** What Shopify answers for a store that runs a release: the app, its scopes and both Functions, enabled and blocking. */
 export function storeBody(store: { shopifyShopId: string; appId: string; appKey: string; apiVersion: string }) {
   const complete = { hasNextPage: false };
   const owned = (kind: 'transform' | 'validation') => ({
@@ -58,7 +57,7 @@ const first = <T>(items: T[]): T => {
   if (!item) throw new Error('Store fixture incomplete');
   return item;
 };
-/** Every way a store can differ from the running release. Signing, publishing and purchase admission refuse each one. */
+/** Signing, publishing and purchase admission refuse each of these. */
 export const STORE_MISMATCHES: readonly (readonly [string, (store: StoreBody) => void, reason: string])[] = [
   ['a Function of another build', (s) => (first(s.shopifyFunctions.nodes).apiVersion = '2026-07'), 'functions'],
   ['a Function with another input query', (s) => (first(s.shopifyFunctions.nodes).inputQuery = 'query{}'), 'functions'],

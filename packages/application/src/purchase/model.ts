@@ -6,7 +6,7 @@ export type VerifiedOrder = {
   shopId: string;
   installationGeneration: string;
   orderId: string;
-  /** Optional verified provider display label; never customer identity. */
+  /** Never customer identity. */
   orderName?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -15,7 +15,7 @@ export type VerifiedOrder = {
   country: string | null;
   marketId: string | null;
   contextVerified: boolean;
-  /** Provider-owned origin and correlation, not a validation execution receipt. */
+  /** Origin and correlation only, not a validation execution receipt. */
   checkoutOrigin?: {
     creatorAppId: string | null;
     sourceName: string | null;
@@ -24,7 +24,6 @@ export type VerifiedOrder = {
   totalPriceMinor: string;
   test: boolean;
   edited: boolean;
-  /** The Admin API version the order was read at; an earlier accepted version stays valid (spec §6.10). */
   sourceApiVersion: AcceptedShopifyApiVersion;
   complete: boolean;
   financialStatus: string;
@@ -60,12 +59,12 @@ export type HistoricalPurchaseOffer = {
   quote: AcceptedQuote;
   authorization: QuoteAuthorizationSet;
   issuance: QuoteIssuanceWindow;
-  /** The country and Market a renewal signed this set for; absent for the set issued at acceptance (the quote's). */
+  /** Set by a renewal; absent for the set issued at acceptance (the quote's). */
   context?: QuoteContext;
   publicKey: Uint8Array;
   keyRevokedAt: string | null;
   installationWindow: { generation: string; startedAt: string; deactivatedAt: string | null };
-  /** Historical payload with original collection deadlines, never reconstructed from current config. */
+  /** Original collection deadlines, never reconstructed from current config. */
   designPayload: unknown;
   payloadCollectedAt: string;
   payloadExpiresAt: string;
@@ -74,7 +73,6 @@ export type PurchaseBinding = {
   quoteId: string;
   authorizationSetId: string;
   quote: AcceptedQuote;
-  /** The country and Market of the ordered set; absent when they are the quote's. */
   context?: QuoteContext;
   lines: readonly {
     orderLineId: string;
@@ -99,11 +97,7 @@ export type PurchaseBindingEvidence =
       enforcementObservedAt: string;
       checkoutContext: null;
     };
-/** Trusted composition qualifies the creator ID and current Function/artifact enforcement.
- * No browser input, mode flag or source name alone may implement this port.
- * Admission accepts the documented historical enforcement uncertainty, not an execution receipt.
- */
-/** The store could not be verified for an order that otherwise qualifies: the order is read again later. */
+/** The store couldn't be verified for an otherwise qualifying order: it is read again later. */
 export class CheckoutUnverifiedError extends Error {
   constructor(options?: ErrorOptions) {
     super('CHECKOUT_UNVERIFIED', options);
@@ -111,7 +105,7 @@ export class CheckoutUnverifiedError extends Error {
   }
 }
 export interface SupportedCheckoutPurchasePort {
-  /** Null: this order can never be admitted. Throws `CheckoutUnverifiedError` when the store is not verified now. */
+  /** Null: the order can never be admitted. Throws `CheckoutUnverifiedError` to have it read again. */
   admit(input: { order: VerifiedOrder }): Promise<{
     creatorAppId: string;
     enforcementObservedAt: string;
@@ -120,13 +114,11 @@ export interface SupportedCheckoutPurchasePort {
 export type PurchaseObservation = {
   order: VerifiedOrder;
   bindings: readonly PurchaseBinding[];
-  /** Why this read did not verify a binding (or the order); null when it verified. */
   exception: string | null;
-  /** When a `PAID` order was paid; null for any other status. The store keeps the first one. */
+  /** Null unless `PAID`; the store keeps the first one. */
   firstPaidAt: string | null;
 };
 export interface PurchasePorts {
-  /** Omitted until origin and native enforcement admission have been qualified. */
   checkout?: SupportedCheckoutPurchasePort;
   orders: { read(input: { shopId: string; installationGeneration: string; orderId: string }): Promise<VerifiedOrder> };
   offers: {

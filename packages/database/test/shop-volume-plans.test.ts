@@ -7,12 +7,10 @@ import { createArtworkRepository } from '../src/repositories/artwork.js';
 import { createPurchaseListRepository } from '../src/repositories/purchase-list.js';
 import { createTestShop, openTestDatabase } from './support/postgres.js';
 
-// Audit 3.4 and 3.5 (14 December 2026): the orders list and upload admission must read a page or a
-// bounded window of a large shop, not every row it ever had. Volumes are a busy shop's: thousands of
-// orders and tens of thousands of retained upload tombstones, next to other shops' rows.
+// The orders list and upload admission must read a page or a bounded window of a large shop, not every row.
 const ORDERS = 4000;
 const TOMBSTONES = 20000;
-// Uploads not yet erased: a week of retention at about 70 a day, all older than the last day.
+// A week of retention at about 70 uploads a day, all older than the last day.
 const RETAINED = 500;
 
 type Captured = { text: string; values: unknown[] };
@@ -31,7 +29,6 @@ type PlanNode = {
 };
 const nodes = (node: PlanNode): PlanNode[] => [node, ...(node.Plans ?? []).flatMap(nodes)];
 
-/** The rows each scan of `relation` touched: returned plus discarded by filters, across loops. */
 function rowsRead(plan: PlanNode, relation: string) {
   return nodes(plan)
     .filter((node) => node['Relation Name'] === relation)
@@ -73,7 +70,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('large-shop query bounds', () 
   beforeAll(async () => {
     db = await openTestDatabase();
     pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
-    // Record the SQL the real repositories send, so the plans below are of the shipped queries.
     capturing = new Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
     const connect = capturing.connect.bind(capturing) as () => Promise<PoolClient>;
     Object.assign(capturing, {
@@ -108,7 +104,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('large-shop query bounds', () 
         `INSERT INTO purchase_order_labels(shop_id,purchase_id,order_name) SELECT shop_id,purchase_id,'#'||substr(order_id,22) FROM purchase_orders WHERE shop_id=$1`,
         [shop.shopId],
       );
-      // Lifetime uploads: tombstones are never purged (spec §8.4 keeps the row as the erasure record).
       await pool.query(
         `INSERT INTO artwork_assets(asset_id,shop_id,installation_generation,owner_hash,declared_mime,declared_bytes,state,quarantine_key,original_key,preview_key,collected_at,upload_until,expires_at)
          SELECT id,$1,1,NULL,'image/png',1000,'DELETED','q/'||id,'o/'||id,'p/'||id,c,c+interval '5 minutes',c+interval '7 days'
@@ -125,9 +120,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('large-shop query bounds', () 
     await pool.query('ANALYZE purchase_orders, purchase_order_labels, artwork_assets');
   }, 120_000);
   afterAll(async () => {
-    // The suite shares one database: leave no uploads for the artwork cleanup sweeps of later files.
-    // Orders are immutable (no DELETE). They stay under their own shops, with no payloads, paid facts or
-    // customer links for a sweep to pick up.
+    // The suite shares one database: leave no uploads for later cleanup sweeps. Orders are immutable and stay,
+    // with nothing for a sweep to pick up.
     await pool?.query('DELETE FROM artwork_assets WHERE shop_id=ANY($1::text[])', [seededShops]);
     await capturing?.end();
     await pool?.end();
@@ -141,7 +135,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('large-shop query bounds', () 
     const newest = await explain(lastQuery(/FROM purchase_orders o/), true);
     expect(rowsRead(newest, 'purchase_orders')).toBeLessThanOrEqual(40);
 
-    // The next page, from the cursor of the last order shown.
     await list.listIds(shopId, { sort: 'date-desc', before: first.at(-1) ?? null, limit: 20 });
     const next = await explain(lastQuery(/FROM purchase_orders o/), true);
     expect(rowsRead(next, 'purchase_orders')).toBeLessThanOrEqual(40);
@@ -187,11 +180,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('large-shop query bounds', () 
     };
     await store.create(input);
     const plan = await explain(lastQuery(/AS owner_daily_free_at/), true);
-    // Retained uploads are bounded by retention; tombstones are not, and are not read.
     expect(rowsRead(plan, 'artwork_assets')).toBeLessThanOrEqual(RETAINED + 100);
-    // The planner may serve the 24-hour window from artwork_tenant (a skip scan) or another index; which one
-    // it picks varies between runs, so the bound is on work done, not on plan shape. Pages touched for the
-    // whole admission read, against thousands for a scan of the tombstones.
+    // The planner's index for the 24-hour window varies between runs, so this bounds pages touched, not plan shape.
     expect((plan['Shared Hit Blocks'] ?? 0) + (plan['Shared Read Blocks'] ?? 0)).toBeLessThanOrEqual(200);
   });
 });

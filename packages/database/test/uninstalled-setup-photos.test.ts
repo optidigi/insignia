@@ -80,7 +80,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('uploaded photos of a kept pro
       .rows[0]?.state;
   const readable = async (shop: WindowShop, generation: number, assetId: string) =>
     (await store.getUploads(scope(shop, generation), productId, [assetId])).length === 1;
-  /** A draft, never published, with one uploaded photo; a second upload was never saved. */
   async function addSetup(shop: WindowShop) {
     await pool.query(
       "INSERT INTO product_configs(shop_id,config_id,external_product_id,draft_schema_version,draft_value) VALUES($1,$2,$3,'m3-config-draft-v1','{}')",
@@ -108,7 +107,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('uploaded photos of a kept pro
     await lifecycle.privateUninstall(shop, 1);
     await clean();
     expect([await state(photo), await state(unused)]).toEqual(['USABLE', 'RETIRED']);
-    // Nobody reads it while the shop is uninstalled, and nothing may delete it.
     expect(await readable(shop, 1, photo)).toBe(false);
     const later = new Date(Date.now() + 30 * 86400000);
     expect(await store.markDeleting(photo, later)).toBeNull();
@@ -128,7 +126,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('uploaded photos of a kept pro
     await lifecycle.reinstall(shop, 3);
     expect([await readable(shop, 3, photo), await readable(shop, 3, added)]).toEqual([true, true]);
 
-    // Taken out of the setup, it is cleaned up like every other unused upload.
     await save(shop, [added]);
     expect((await store.markDeleting(photo, later))?.state).toBe('DELETING');
     await expect(save(shop, [photo, added])).rejects.toMatchObject({ code: '23514' });
@@ -151,7 +148,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('uploaded photos of a kept pro
     let photo = '';
     const window = await lifecycle.window({}, { installed: async (shop) => (photo = (await addSetup(shop)).photo) });
     const { shopId } = window.shop;
-    // The first installation is being erased already, the second one not yet.
     await clean();
     expect(await state(photo)).toBe('USABLE');
     await createUninstallPrivacyRepository(db).recoverPending(1000);
@@ -176,7 +172,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('uploaded photos of a kept pro
           deactivated_at=clock_timestamp()-$2::interval WHERE shop_id=$1 AND generation=1`,
         [shop.shopId, interval],
       );
-    // Uploaded a moment ago, so only the end of the 30 days can make it go.
     const { shop, photo } = await shopWithSetup();
     const back = await shopWithSetup();
     for (const each of [shop, back.shop]) await lifecycle.privateUninstall(each, 1);
@@ -184,19 +179,15 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('uploaded photos of a kept pro
     await uninstalledFor(shop, '29 days 23 hours');
     await clean();
     expect(await state(photo)).toBe('USABLE');
-    // The end of the 30 days alone makes the files step look again.
     await uninstalledFor(shop, '30 days');
     await clean();
     expect(await state(photo)).toBe('RETIRED');
 
-    // A photo marked for deletion goes, also when the shop comes back before the inspector ran.
     await lifecycle.reinstall(shop, 2);
     expect(await readable(shop, 2, photo)).toBe(false);
     expect((await store.markDeleting(photo, new Date()))?.state).toBe('DELETING');
-    // The setup itself stays.
     expect(await lifecycle.count('product_configs', shop.shopId)).toBe(1);
 
-    // Back after 30 days, but before the photo was marked: it is in use again.
     await uninstalledFor(back.shop, '31 days');
     await lifecycle.reinstall(back.shop, 2);
     await clean();
@@ -219,7 +210,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('uploaded photos of a kept pro
         );
       await clean();
       expect(await readable(shop, 2, photo)).toBe(true);
-      // Replaced within the 7 days that an unused upload of the current installation stays.
       const added = await upload(shop, 2);
       await save(shop, [added]);
       await clean();

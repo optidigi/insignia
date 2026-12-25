@@ -42,15 +42,8 @@ type Row = {
   quarantine_cleanup_review_at: Date | null;
 };
 const active = `EXISTS (SELECT 1 FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE s.shop_id=a.shop_id AND s.current_generation=a.installation_generation AND i.deactivated_at IS NULL)`;
-/**
- * Late writes are bounded: a presigned PUT accepted before its upload link expired, or an inspection
- * lease that lapsed before deletion. Cleanup keeps reconciling keys until one successful sweep was
- * *issued* after that window, then settles (#465). Elapsed time alone never settles a row: a sweep
- * backlog or a storage outage covering the window leaves it eligible.
- *
- * quarantine_cleaned_at records the start of the last successful sweep: of a USABLE row's quarantine
- * key, or of a tombstone's keys. The DELETING->DELETED transition clears it.
- */
+/** A presigned PUT or a lapsed inspection lease can write late: reconcile until a successful sweep was *issued*
+ * after that window. Elapsed time alone never settles a row (a backlog or outage may cover the window). */
 const lateWriteMs = ARTWORK_POLICY.leaseMs + 30000;
 const unsettled = (windowStart: string) =>
   `(a.quarantine_cleaned_at IS NULL OR a.quarantine_cleaned_at < ${windowStart} + ${lateWriteMs} * interval '1 millisecond')`;
@@ -58,14 +51,9 @@ const settled = (cleanedAt: Date | null, windowStart: number) =>
   cleanedAt !== null && +cleanedAt >= windowStart + lateWriteMs;
 // A quarantine key can be rewritten until its upload link expires.
 const quarantinePending = unsettled('a.upload_until');
-// A tombstone's window starts at its own deletion (the DELETED transition's updated_at, which re-sweeps
-// leave untouched) or its upload deadline, whichever is later; not at the original retention expiry.
+// A tombstone's window starts at its deletion or upload deadline, whichever is later, not at retention expiry.
 const tombstonePending = unsettled('greatest(a.updated_at,a.upload_until)');
-/**
- * Backoff (#474): an attempted row is due again once its delay has passed since the attempt. The delay
- * follows the consecutive unsuccessful attempts (artworkCleanupDelayMs); a success resets them to 0.
- * Backoff only defers a sweep: settlement still needs a successful sweep past the window above.
- */
+/** Backoff only defers a sweep: settlement still needs a successful sweep past the window above. */
 const { retryBaseMs, retryCapMs, resweepMs, reviewAfterAttempts } = ARTWORK_POLICY.cleanup;
 const cleanupDue = (attemptAt: string, attempts: string) =>
   `(${attemptAt} IS NULL OR ${attemptAt} <= $1::timestamptz - (CASE WHEN ${attempts}=0 THEN ${resweepMs} ELSE least(${retryBaseMs}*power(2,least(${attempts},20)-1),${retryCapMs}) END) * interval '1 millisecond')`;
@@ -74,8 +62,8 @@ const due = (attemptAt: Date | null, attempts: number, now: Date) =>
 const resetDeletion = 'cleanup_attempts=0,cleanup_failure=NULL,cleanup_review_at=NULL';
 const resetQuarantine =
   'quarantine_cleanup_attempts=0,quarantine_cleanup_failure=NULL,quarantine_cleanup_review_at=NULL';
-// Files of an ended installation that nothing needs any more are marked DELETING by release_ended_installation_files, so an
-// uninstall by itself is no reason to delete here: orders keep their artwork (20261222000400).
+// release_ended_installation_files marks an ended installation's unneeded files: an uninstall alone deletes
+// nothing here.
 const expired = `(a.expires_at <= $1 OR (a.state='UPLOADING' AND a.collected_at <= $1::timestamptz - interval '24 hours') OR a.state IN ('REJECTED','DELETING'))`;
 const map = (r: Row): ArtworkRecord => ({
   assetId: r.asset_id,
@@ -125,8 +113,7 @@ function sameManifest(a: ArtworkManifest, b: ArtworkManifest) {
   );
 }
 
-/** The pool remains private; callers receive only the scoped artwork port. `database` is the durable
- * core's Kysely instance on the same pool, so a usability read inside a signing fence uses its connection. */
+/** `database` is the durable core's Kysely on the same pool, so a read inside a signing fence uses its connection. */
 export function createArtworkRepository(pool: Pool, database: Kysely<Database> = createDatabase(pool)): ArtworkStore {
   async function transaction<T>(run: (client: PoolClient) => Promise<T>) {
     const c = await pool.connect();
@@ -202,10 +189,8 @@ export function createArtworkRepository(pool: Pool, database: Kysely<Database> =
       return transaction(async (c) => {
         if (options?.boundLockWait) await c.query("SET LOCAL lock_timeout = '2s'");
         if (!(await lockTenant(c, input.shopId, input.installationGeneration))) fail('NOT_FOUND');
-        // An abandoned upload stops counting when its upload link expires; completion is refused after it.
-        // Every unfinished upload was collected in the last 24 hours (an upload link lasts at most 10 minutes,
-        // a table check), so the window below holds all counted rows except retained bytes. Those are summed
-        // apart from DELETED tombstones, which are never purged. Both reads stay bounded under the shop lock.
+        // Every unfinished upload is under 24 hours old (a table check), so the window holds all rows but retained
+        // bytes, summed without DELETED tombstones, which are never purged. Keeps reads bounded under the shop lock.
         const unfinished = `((state='UPLOADING' AND upload_until>$2) OR (state IN ('QUEUED','INSPECTING','PROMOTING') AND expires_at>$2))`;
         const today = `collected_at>$2::timestamptz-interval '24 hours'`;
         const totals =
@@ -231,8 +216,6 @@ export function createArtworkRepository(pool: Pool, database: Kysely<Database> =
             )
           ).rows[0] ?? fail('CONFLICT');
         const { owner, shop } = ARTWORK_POLICY;
-        // The owner's own quota is a buyer-visible rate limit, retryable once an upload frees up
-        // (an inspection usually finishes within a minute; an upload link within its window).
         const unfinishedLimit = Number(totals.owner_unfinished) >= owner.unfinished;
         const dailyLimit =
           Number(totals.owner_admissions) >= owner.dailyUploads ||
@@ -244,7 +227,7 @@ export function createArtworkRepository(pool: Pool, database: Kysely<Database> =
           );
           fail('RATE_LIMITED', Math.max(1, Math.ceil((freeAt - +input.collectedAt) / 1000)));
         }
-        // Shop-wide ceilings sit far above legitimate traffic: reaching one is an outage, not a buyer limit.
+        // Reaching a shop-wide ceiling is an outage, not a buyer limit.
         if (
           Number(totals.unfinished) >= shop.unfinished ||
           Number(totals.admissions) >= shop.dailyUploads ||
@@ -434,11 +417,9 @@ export function createArtworkRepository(pool: Pool, database: Kysely<Database> =
         async (c, r) => {
           if (r.state === 'DELETING')
             await c.query(
-              // Every key is gone, the quarantine key included: both kinds' failures are resolved.
               `UPDATE artwork_assets SET state='DELETED',manifest=NULL,owner_hash=NULL,rejection=NULL,claim_id=NULL,claim_until=NULL,quarantine_cleaned_at=NULL,updated_at=$2,${resetDeletion},${resetQuarantine} WHERE asset_id=$1`,
               [id, now],
             );
-          // A re-swept tombstone is already scrubbed: record only when its successful sweep was issued.
           // The inspector's sweep is serialized, so the current attempt is the one that just completed.
           else if (r.state === 'DELETED')
             await c.query(
@@ -484,7 +465,7 @@ export function createArtworkRepository(pool: Pool, database: Kysely<Database> =
         async (c, r) => {
           if (r.state === 'USABLE' && r.upload_until <= now)
             await c.query(
-              // Record when the successful delete was issued (its attempt), not when it completed.
+              // Record when the successful delete was issued, not when it completed.
               `UPDATE artwork_assets SET quarantine_cleaned_at=coalesce(quarantine_cleanup_attempt_at,$2),quarantine_cleanup_attempt_at=coalesce(quarantine_cleanup_attempt_at,$2),updated_at=$2,${resetQuarantine} WHERE asset_id=$1`,
               [id, now],
             );
@@ -494,8 +475,7 @@ export function createArtworkRepository(pool: Pool, database: Kysely<Database> =
     },
     async recordCleanupFailure(id, kind, failure, now) {
       if (!['STORAGE_UNAVAILABLE', 'STATE_UNAVAILABLE'].includes(failure)) fail('INVALID_INPUT');
-      // The attempt itself was counted when it was marked; this records why it failed. updated_at is left
-      // alone: it bounds a tombstone's late-write window (#472).
+      // updated_at is left alone: it bounds a tombstone's late-write window.
       const p = kind === 'quarantine' ? 'quarantine_cleanup' : 'cleanup';
       const r = await pool.query<{ attempts: number; review: boolean }>(
         `UPDATE artwork_assets SET ${p}_failure=$2,
@@ -514,8 +494,7 @@ export function createArtworkRepository(pool: Pool, database: Kysely<Database> =
     async readUsability(scope, ids, now) {
       if (ids.length === 0) return [];
       if (ids.length > 256) fail('INVALID_INPUT');
-      // One primary-key read per quote set. Signing re-reads it inside its fence (#390): there it runs on
-      // the fence's own connection, never a second pool connection that lock waiters may hold (#381).
+      // Inside a signing fence this runs on the fence's own connection, never a second one that lock waiters may hold.
       const r = await sql<Row>`SELECT a.* FROM artwork_assets a WHERE shop_id=${scope.shopId}
         AND installation_generation=${scope.installationGeneration} AND asset_id=ANY(${ids}::uuid[])
         AND state='USABLE' AND manifest IS NOT NULL AND expires_at>${now}

@@ -117,7 +117,6 @@ describe('expiring offline credential lifecycle', () => {
         kind: 'reauth_required',
         transition: { failure: 'refresh_terminal_refused', providerStatus: status },
       });
-      // An undocumented refusal goes through the fleet guard, never the unconditional mark.
       expect(port.markRefusedReauthRequired).toHaveBeenCalledWith({
         shopId: target.shopId,
         installationGeneration: '2',
@@ -127,7 +126,6 @@ describe('expiring offline credential lifecycle', () => {
       expect(port.markReauthRequired).not.toHaveBeenCalled();
       expect(port.releaseClaim).not.toHaveBeenCalled();
     }
-    // A refusal that is not about this credential (e.g. the app's own client credentials) keeps it.
     for (const kind of ['unexpected_status', 'rate_limited', 'server_failure', 'network_or_timeout']) {
       const port = credentials();
       const result = await refreshExpiringOfflineCredentials(
@@ -148,8 +146,6 @@ describe('expiring offline credential lifecycle', () => {
   });
 
   test('#790: an answer naming no cause keeps the claim as a short backoff; a transient one releases it', async () => {
-    // `invalid_request`: the Shopify transport refused to send the call (a stored shop domain it does not accept,
-    // a refresh token it rejects, an invalid clock). Nothing reached Shopify and retrying at once cannot help.
     for (const error of [
       { kind: 'unexpected_status', status: 403 },
       { kind: 'malformed_response' },
@@ -176,7 +172,6 @@ describe('expiring offline credential lifecycle', () => {
         retryAfterMs: REFRESH_BLOCKED_BACKOFF_MS,
       });
     }
-    // A pair Shopify returned but that fails validation is malformed too.
     const invalid = credentials();
     expect(
       await refreshExpiringOfflineCredentials(
@@ -214,7 +209,6 @@ describe('expiring offline credential lifecycle', () => {
         throw { kind: 'terminal_invalid_refresh', status: 401 };
       },
     };
-    // Alone, it still marks the credential reauth-required.
     const alone = credentials();
     expect(await refreshExpiringOfflineCredentials(alone, refused, target, () => now)).toEqual({
       kind: 'reauth_required',
@@ -222,8 +216,6 @@ describe('expiring offline credential lifecycle', () => {
     });
     expect(alone.markRefusedReauthRequired).toHaveBeenCalledTimes(1);
     expect(alone.markReauthRequired).not.toHaveBeenCalled();
-    // Clustered (e.g. a deploy with the wrong app credentials: Shopify answers the same for an unknown token),
-    // the guard holds it.
     const clustered = credentials({
       markRefusedReauthRequired: vi.fn<OfflineCredentialLifecyclePort['markRefusedReauthRequired']>(async () => 'held'),
     });
@@ -252,13 +244,11 @@ describe('expiring offline credential lifecycle', () => {
     );
     expect(result).toEqual({ kind: 'blocked', failure: 'refused_fleet', providerStatus: 400 });
     expect(port.markReauthRequired).not.toHaveBeenCalled();
-    // The held claim is kept (it lapses after the hold); releasing it would refresh again at once.
     expect(port.releaseClaim).not.toHaveBeenCalled();
     expect(port.replaceClaim).not.toHaveBeenCalled();
   });
 
   test('a transition is reported only by the call that made it', async () => {
-    // Another holder already marked the claim: no transition to report.
     const lost = credentials({
       markRefusedReauthRequired: vi.fn<OfflineCredentialLifecyclePort['markRefusedReauthRequired']>(
         async () => 'stale',
@@ -270,14 +260,12 @@ describe('expiring offline credential lifecycle', () => {
       },
     };
     expect(await refreshExpiringOfflineCredentials(lost, refused, target, () => now)).toEqual({ kind: 'stale' });
-    // Already reauth-required: reported as such, without a transition.
     const already = credentials({
       acquire: vi.fn<OfflineCredentialLifecyclePort['acquire']>(async () => ({ kind: 'reauth_required' })),
     });
     expect(await refreshExpiringOfflineCredentials(already, refused, target, () => now)).toEqual({
       kind: 'reauth_required',
     });
-    // The store found the refresh token expired and marked it in this call.
     const expired = credentials({
       acquire: vi.fn<OfflineCredentialLifecyclePort['acquire']>(async () => ({
         kind: 'reauth_required',
@@ -347,7 +335,6 @@ describe('expiring offline credential lifecycle', () => {
       [{ shopId: 'shop-uuid', installationGeneration: '2', stage: 'store_failed' }],
     ]);
 
-    // A claim another holder took over (or an exchange re-keyed) loses the accepted pair too.
     const stale = vi.fn();
     expect(
       await refreshExpiringOfflineCredentials(
@@ -360,7 +347,6 @@ describe('expiring offline credential lifecycle', () => {
     ).toEqual({ kind: 'stale' });
     expect(stale.mock.calls).toEqual([[{ shopId: 'shop-uuid', installationGeneration: '2', stage: 'claim_stale' }]]);
 
-    // An uninstalled shop needs no pair; a reporter that throws changes nothing.
     const inactive = vi.fn();
     expect(
       await refreshExpiringOfflineCredentials(

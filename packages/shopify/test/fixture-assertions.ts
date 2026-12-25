@@ -27,7 +27,6 @@ export function array(value: unknown): unknown[] {
   return value;
 }
 
-/** Decode a persisted JSON copy only when every value equals its already typed data fixture. */
 export function roundTripFixture<T>(fixture: T): T {
   const value: unknown = JSON.parse(JSON.stringify(fixture));
   const matches = (input: unknown): input is T => isDeepStrictEqual(input, fixture);

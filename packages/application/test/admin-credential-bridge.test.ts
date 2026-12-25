@@ -42,7 +42,6 @@ describe('M3 Admin credential bridge', () => {
     expect(acquire).toHaveBeenCalledWith(
       expect.objectContaining({ minimumRemainingMs: 300_000, claimLeaseMs: 90_000 }),
     );
-    // The credential store refuses a window over 300 s, so the bridge refuses it up front.
     for (const minimumRemainingMs of [300_001, 310_000, 29_999])
       expect(() =>
         createAdminReadCredentialSource({
@@ -227,7 +226,6 @@ describe('M3 Admin credential bridge', () => {
       expect(port.markRefusedReauthRequired).toHaveBeenCalledTimes(1);
       expect(port.releaseClaim).not.toHaveBeenCalled();
       expect(events).toEqual([{ ...input, failure: 'refresh_terminal_refused', providerStatus: 400 }]);
-      // The report never carries a token.
       expect(JSON.stringify(events)).not.toContain('synthetic');
     });
 

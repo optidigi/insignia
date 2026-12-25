@@ -9,9 +9,8 @@ import {
   publicationProjection,
 } from './production-publication.js';
 
-/** Provider callbacks run under shop/install/config locks. Acquire or refresh offline credentials
- * before invoking this facade; callbacks must use bounded, prebound credentials or online grants,
- * not reenter core.credentials.acquire (which needs the same shop lock). */
+/** Callbacks run under shop, install and config locks: acquire offline credentials before, and never reenter
+ * core.credentials.acquire, which needs the same shop lock. */
 export type ProductionActivationOptions = {
   appId: string;
   remote: ProductionPublicationRemote;
@@ -21,7 +20,6 @@ export type ProductionActivationOptions = {
   beforeWrite?: () => boolean;
 };
 
-/** Scoped server-only factory. Raw executor, store sessions and commit never escape. */
 export function createProductionActivation(database: Kysely<Database>, options: ProductionActivationOptions) {
   if (!/^[1-9][0-9]*$/.test(options.appId)) throw new Error('Invalid trusted app identity');
   const store = new PgActivationStore(database, options.beforeWrite);
@@ -46,7 +44,7 @@ export function createProductionActivation(database: Kysely<Database>, options: 
           { ...tenant, field: 'registration' as const, productId: candidate.productId },
           { ...tenant, field: 'policy' as const, productId: candidate.productId },
         ];
-        // Time marks observation start, not completion; slow reads cannot refresh stale evidence.
+        // Observation start, not completion: slow reads can't refresh stale evidence.
         const observedAt = now().toISOString();
         const values = await Promise.all(targets.map((target) => options.remote.read(target)));
         const desired = [projection.publicConfig, projection.registrationReady, projection.policy];

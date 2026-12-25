@@ -8,7 +8,6 @@ import { PgSigningKeyRepository } from '../src/repositories/signing-keys.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
 import { openTestDatabase } from './support/postgres.js';
 
-// Applies the shipped delta to a disposable copy of the legacy blanket web grant.
 describe.runIf(Boolean(process.env.DATABASE_URL))('signing key runtime grants', () => {
   it('lets the web role run the whole key lifecycle but not delete keys or change their identity', async () => {
     const owner = await openTestDatabase();
@@ -58,7 +57,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('signing key runtime grants', 
       await lifecycle.createPending({ scope, keyId: 1, firstDay: 100, lastDay: 0x7fffffff });
       await lifecycle.activate(scope, 1);
       await lifecycle.scheduleRetirement(scope, 1, 150);
-      // KEK rotation: a dedicated signing ring re-seals the envelope; the seed still opens and matches.
       const signingRing = { currentKeyId: 'signing-1', keys: { 'signing-1': randomBytes(32), ...oldRing.keys } };
       const rotated = new SigningKeyLifecycle(store, signingRing);
       expect(await rotated.rewrap(scope, 1)).toEqual({ from: 'credential-1', to: 'signing-1' });

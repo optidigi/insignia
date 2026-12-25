@@ -4,7 +4,7 @@ import { isAbsolute, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ArtworkStorageError, createR2ArtworkStorage } from './index.js';
 
-/** Credential custody stays outside source, logs, browser responses and environment dumps. */
+/** Credentials stay out of source, logs, browser responses and environment dumps. */
 export async function loadArtworkStorageProfile(
   file: string,
   input: { endpoint: string; bucket: string; prefix: string },

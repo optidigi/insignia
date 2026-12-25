@@ -9,7 +9,6 @@ import { sql } from 'kysely';
 import type { DatabaseExecutor } from '../client/database.js';
 
 export type MethodTemplate = { id: string; name: string; version: string };
-/** Shop-scoped mutable templates; callers copy values into independent drafts. */
 export function createMethodCatalogRepository(db: DatabaseExecutor) {
   return {
     async list(shopId: string): Promise<MethodTemplate[]> {

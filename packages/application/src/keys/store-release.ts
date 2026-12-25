@@ -1,6 +1,5 @@
 import type { FunctionPresence } from './readiness.js';
 
-/** What Shopify answered about one store: its installed app and both Functions, compared with the running release. */
 export type StoreRelease = Readonly<{
   shopId: string;
   installationGeneration: string;
@@ -13,19 +12,17 @@ export type StoreRelease = Readonly<{
 export type StoreReleaseTarget = Readonly<{
   shopId: string;
   installationGeneration: string;
-  /** The stored Shopify installation ID; null (never observed) is refused. */
+  /** Null (never observed) is refused. */
   externalInstallationId: string | null;
 }>;
 export const STORE_RELEASE_MAX_AGE_MS = 30_000;
 
-/** The store does not have the installation, scopes or Functions this release needs. */
 export class StoreReleaseError extends Error {
   constructor(readonly reason: 'installation' | 'scopes' | 'functions_not_blocking' | 'functions') {
     super(`Store does not match this release: ${reason}`);
     this.name = 'StoreReleaseError';
   }
 }
-/** A store observation is too old to act on. Nothing was signed or written; observing again can succeed. */
 export class StaleStoreObservationError extends Error {
   constructor() {
     super('Store observation is too old');
@@ -37,7 +34,6 @@ export function assertFreshObservation(observedAt: number, now: Date, maxAgeMs: 
   if (!(age >= 0 && age <= maxAgeMs)) throw new StaleStoreObservationError();
 }
 
-/** The one check before a store gets signed prices, a live publish or an admitted purchase. */
 export function assertStoreRelease(
   observed: StoreRelease,
   target: StoreReleaseTarget,

@@ -18,7 +18,7 @@ export type PrivacyRequest = {
   matchedPurchaseCount: number;
 };
 export type PrivacyOrderLink = { orderId: string; purchaseId: string | null };
-/** `failures` carries each failed receipt's error for classification; callers log codes, never messages. */
+/** Callers log codes, never messages. */
 export type CustomerPrivacyRecovery = {
   recovered: number;
   failed: number;
@@ -26,18 +26,15 @@ export type CustomerPrivacyRecovery = {
   failures: { inboxId: string; error: unknown }[];
 };
 
-/** Shopify privacy topics. Topic only routes; the definer rederives purpose from the signed body. */
+/** Topic only routes; the definer rederives purpose from the signed body. */
 const PRIVACY_TOPICS = sql.join(['customers/data_request', 'customers/redact', 'shop/redact'].map((t) => sql.lit(t)));
-/** Recovery starts after the queue's own retries (6 attempts, up to 120 s each) and waits this long
- * between attempts on one receipt. A receipt still unprocessed after an hour is reported as overdue. */
+/** Recovery starts after the queue's own retries (6 attempts, up to 120 s each). */
 const RECOVERY_GRACE = sql.lit('15 minutes');
 const RECOVERY_OVERDUE = sql.lit('1 hour');
 /** A redelivery after the queue job is exhausted marks the receipt failed; the definer ignores state. */
 const UNPROCESSED = sql`inbox.state IN ('pending','failed')`;
 
-/** Processing accepts only the durable inbox identity. The definer rederives
- * signed-body purpose, shop and orders; callers cannot assert erasure authority.
- * This is not export delivery or confirmation that R2 objects are already gone. */
+/** The definer rederives purpose, shop and orders from the signed body: callers can't assert erasure authority. */
 export function createCustomerPrivacyRepository(db: Kysely<Database>) {
   async function processInbox(inboxId: string, executor: Kysely<Database> = db): Promise<CustomerPrivacyProcessing> {
     if (!uuid(inboxId)) throw new Error('Invalid privacy inbox identity');
@@ -71,14 +68,8 @@ export function createCustomerPrivacyRepository(db: Kysely<Database>) {
           ?.count ?? 0
       );
     },
-    /**
-     * #863: the queue job is the only other caller of processInbox and gives up after about a minute.
-     * Re-run retained, unprocessed (pending or failed) privacy receipts until they are staged, before their bytes expire.
-     * Selection stamps queue_recovery_selected_at (committed first) so a receipt that keeps failing is
-     * retried once per grace period rather than on every pass. The definer is idempotent and takes
-     * the inbox row with NOWAIT, so racing a live queue attempt only fails this attempt. Each receipt
-     * runs in its own transaction with a 2 s lock wait, so a held shop lock cannot stall the pass.
-     */
+    /** A selection stamp commits first, so a failing receipt retries once per grace period. One transaction per
+     * receipt with a 2 s lock wait, so a held shop lock can't stall the pass. */
     async recoverPending(limit = 100): Promise<CustomerPrivacyRecovery> {
       if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('Invalid privacy recovery budget');
       const ids = await db.transaction().execute(async (tx) => {

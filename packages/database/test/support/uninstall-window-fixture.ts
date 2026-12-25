@@ -17,10 +17,8 @@ export type Timeline = {
   inactiveHours?: number;
 };
 
-/**
- * Synthetic reinstalled shops for the #1032 order: generic app/uninstalled, then shop/redact, then the
- * generation-private app/uninstalled. Every receipt goes through the real ingress; only the clock is moved.
- */
+/** Reinstalled shops that got generic app/uninstalled, shop/redact, then the private app/uninstalled. Every
+ * receipt goes through the real ingress; only the clock is moved. */
 export function uninstallWindowFixture(db: Kysely<Database>) {
   const webhooks = createShopifyWebhookRepository(db);
   const tenant = createTenantRepository(db);
@@ -91,7 +89,7 @@ export function uninstallWindowFixture(db: Kysely<Database>) {
         purge_after=${at}::timestamptz+interval '7 days' WHERE id=${inbox}::uuid`.execute(tx);
     });
   }
-  /** `at` shifted by an interval, at PostgreSQL's microsecond precision. */
+  /** At PostgreSQL's microsecond precision. */
   const shift = async (at: string, interval: string) =>
     (await sql<{ at: string }>`SELECT (${at}::timestamptz+${interval}::interval)::text AS at`.execute(db)).rows[0]!.at;
 
@@ -101,7 +99,6 @@ export function uninstallWindowFixture(db: Kysely<Database>) {
       db,
     );
   }
-  /** The shared rows #1032 describes: one configuration with one revision, two methods, preferences, eight idempotency rows. */
   async function seedShared(shop: WindowShop) {
     const configId = randomUUID();
     const revisionId = randomUUID();
@@ -145,11 +142,9 @@ export function uninstallWindowFixture(db: Kysely<Database>) {
   async function window(
     timeline: Timeline = {},
     between: {
-      /** While generation 1 is installed. */
       installed?: (shop: WindowShop) => Promise<unknown>;
-      /** Replaces generation 1's own generic callback. */
       firstGeneric?: (shop: WindowShop) => Promise<unknown>;
-      /** Replaces generation 2's generic callback; null sends none. */
+      /** null sends none. */
       generic?: ((shop: WindowShop) => Promise<string | null>) | null;
     } = {},
   ): Promise<WindowCase> {
@@ -172,11 +167,9 @@ export function uninstallWindowFixture(db: Kysely<Database>) {
       [firstUninstall, '-48 hours'],
     ] as const)
       if (id) await collect(id, await shift(requested, offset));
-    // Production recovered generation 1 within a minute; only generation 2 is still held.
     await createUninstallPrivacyRepository(db).recover(request, firstUninstall);
     return { shop, request, generic, uninstall };
   }
-  /** Places the three receipts and both installation windows; generation 2 ends with its private callback. */
   async function schedule(window: WindowCase, timeline: Timeline = {}) {
     const { generic = '-143 milliseconds', uninstall = '120 milliseconds', inactiveHours = 49 } = timeline;
     const { at } = (
@@ -193,10 +186,7 @@ export function uninstallWindowFixture(db: Kysely<Database>) {
     return at;
   }
 
-  /**
-   * Three inactive generations, each uninstalled with a private proof. The request sits between generation 3's
-   * generic and private callbacks; `middleGeneric: false` leaves generation 2 without its own generic callback.
-   */
+  /** `middleGeneric: false` leaves generation 2 without its own generic callback. */
   async function threeGenerations(middleGeneric = true): Promise<WindowCase> {
     const shop = await createShop();
     await seedShared(shop);
@@ -254,7 +244,6 @@ export function uninstallWindowFixture(db: Kysely<Database>) {
         result: string;
       }>`SELECT public.finalize_shop_privacy_generation(${shopId},${generation}::bigint,20) AS result`.execute(db)
     ).rows[0]?.result;
-  /** The worker confirms queue removal before compaction; this stands in for it. */
   const confirmQueueCleanup = (shopId: string) =>
     sql`UPDATE shopify_webhook_deliveries d SET queue_cleanup_pending=false
       FROM shop_privacy_transport_scope t JOIN inbox_messages i ON i.id=t.inbox_id
@@ -292,7 +281,6 @@ export function uninstallWindowFixture(db: Kysely<Database>) {
   };
 }
 
-/** What `seedShared` plus one credential leaves before erasure. */
 export const seededRows = {
   shop_credentials: 1,
   product_configs: 1,

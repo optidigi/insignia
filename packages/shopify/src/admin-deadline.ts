@@ -1,6 +1,4 @@
-/** Why a Shopify Admin read was unavailable: a fixed, data-free vocabulary for diagnostics. */
 export type ShopifyAdminUnavailableReason = 'timeout' | 'throttled' | 'http_5xx' | 'internal_server_error' | 'network';
-/** A Shopify Admin request encountered a transient provider or transport failure. */
 export class ShopifyAdminUnavailableError extends Error {
   readonly transient = true;
   constructor(
@@ -11,7 +9,6 @@ export class ShopifyAdminUnavailableError extends Error {
     this.name = 'ShopifyAdminUnavailableError';
   }
 }
-/** Shopify answers with HTTP 429 or 5xx while throttling or degraded; a later retry can succeed. */
 export function transientStatus(status: number): boolean {
   return status === 429 || status >= 500;
 }
@@ -32,7 +29,6 @@ export function graphqlInternalError(errors: unknown): boolean {
     )
   );
 }
-/** Throttling or a Shopify-side failure in any reported GraphQL error: a later retry can succeed (spec §8.3). */
 export function graphqlTransient(errors: unknown): boolean {
   return graphqlThrottled(errors) || graphqlInternalError(errors);
 }

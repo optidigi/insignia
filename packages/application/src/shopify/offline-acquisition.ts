@@ -17,13 +17,10 @@ export interface OfflineAcquisitionPort {
   dispatchAcquisition(input: Attempt): Promise<boolean>;
   completeAcquisition(input: Attempt & { pair: ExpiringOfflineTokenPair }): Promise<'installed' | 'stale' | 'inactive'>;
   rejectAcquisition(input: Attempt): Promise<boolean>;
-  /**
-   * The exchange ended without a known outcome: end its in-flight lease now so later requests report it as
-   * unresolved at once instead of waiting as for an exchange still running. The attempt stays dispatched.
-   */
+  /** Ends the in-flight lease now, so later requests see the attempt as unresolved at once; it stays dispatched. */
   settleUnresolved(input: Attempt): Promise<void>;
 }
-/** Only a proved no-effect exchange rejection releases the durable dispatch fence. */
+/** Only a proved no-effect rejection releases the durable dispatch fence. */
 export class OfflineAcquisitionRejectedError extends Error {
   constructor() {
     super('Offline exchange rejected');
@@ -65,8 +62,7 @@ async function unresolved(credentials: OfflineAcquisitionPort, attempt: Attempt)
   try {
     await credentials.settleUnresolved(attempt);
   } catch {
-    /* The lease then lapses by itself. Either way the attempt stays unresolved: no other issuance is reserved
-       until ACQUISITION_UNRESOLVED_GRACE_MS after its lease (database shop-credentials), when it is closed. */
+    /* The lease then lapses by itself; no other issuance is reserved until ACQUISITION_UNRESOLVED_GRACE_MS after it. */
   }
   return 'unresolved';
 }

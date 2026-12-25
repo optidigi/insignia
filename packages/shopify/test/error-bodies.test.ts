@@ -17,11 +17,7 @@ import {
 } from '../src/storefront/market-availability.js';
 import { readVariantAvailability } from '../src/storefront/variant-availability.js';
 
-/**
- * Audit 3.3 (14 December 2026): a Shopify error response whose body the transport does not read is
- * cancelled, so its connection goes back to the pool at once instead of waiting for garbage collection.
- * Each case keeps the transport's existing answer for that status.
- */
+/** An error response whose body isn't read is cancelled, so its connection returns to the pool at once. */
 const now = () => new Date('2026-10-15T12:00:00Z');
 const credential = {
   kind: 'usable' as const,
@@ -31,7 +27,6 @@ const credential = {
 };
 const credentials = { acquire: async () => credential };
 
-/** An error response with a body that never ends, as a large one would look; counts how many bodies were cancelled. */
 function unread(status: number) {
   let cancelled = 0;
   let calls = 0;
@@ -170,10 +165,8 @@ describe.each(Object.entries(transports))('%s', (_name, read) => {
   it.each([429, 503, 404])('cancels an unread %i body and keeps its answer', async (status) => {
     const response = unread(status);
     const outcome = await settle(read(response.fetchImpl));
-    // A transport that answers a status with an error still does; one that answers null still does.
     expect('error' in outcome ? outcome.error : outcome.value).not.toBeUndefined();
     expect(response.calls()).toBeGreaterThan(0);
-    // Every response body, including each retry's, is cancelled.
     expect(response.cancelled()).toBe(response.calls());
   });
 });

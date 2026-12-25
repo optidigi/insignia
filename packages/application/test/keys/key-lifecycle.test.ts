@@ -71,7 +71,6 @@ describe('signing key boundary', () => {
         keys: [{ id: 7, publicKey, state: 'active', firstDay: 100, lastDay: NON_EXPIRING_LAST_DAY + 1 }],
       }),
     ).toThrow(/Invalid Function key/);
-    // A retired key keeps its 3-day offers verifiable through the rotation day + grace, then stops issuing.
     const retired = buildPublicConfig({
       scope,
       keys: [{ id: 7, publicKey, state: 'active', firstDay: 100, lastDay: 200 + RETIREMENT_GRACE_DAYS }],

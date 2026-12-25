@@ -366,7 +366,6 @@ it('lists the Shopify variant count while fetching only the first eight variants
     count: 10000,
     precision: 'AT_LEAST',
   });
-  // A missing count stays unknown rather than being guessed.
   raw = { ...product };
   expect((await reader.rows(['42']))[0]?.variantsCount).toBeUndefined();
   for (const variantsCount of [
@@ -422,8 +421,7 @@ describe('product identity read (#713)', () => {
   });
 
   it('#945: a partial error with a null product is a failed read, never a missing product', async () => {
-    // Shopify answers 200 with `errors` beside `data` when a field is denied. A null product there says
-    // nothing about the product, so it must not free a Free slot.
+    // Shopify answers 200 with `errors` beside `data` when a field is denied: a null product must not free a slot.
     const transport = createCatalogTransport({
       shop: 'example.myshopify.com',
       accessToken: 'synthetic',
@@ -473,7 +471,6 @@ describe('variant-heavy product detail (#913)', () => {
           nodes: variantNodes(offset + 1, count),
           pageInfo: { hasNextPage: end < total, endCursor: end < total ? `c${end}` : null },
         };
-        // Like Shopify, the variants-only query answers with just the fields it selects.
         const data = {
           product: body.query.startsWith('query M5001ProductVariants(')
             ? { id: product.id, title: product.title, status: product.status, variants }
@@ -492,7 +489,6 @@ describe('variant-heavy product detail (#913)', () => {
     expect(detail?.variants.map((variant) => variant.id)).toEqual(variantNodes(1, 250).map((variant) => variant.id));
     expect(detail?.variants[249]?.selectedOptions).toEqual([{ name: 'Size', value: 'S250' }]);
     expect(detail?.variantsTruncated).toBe(false);
-    // The metadata is page 1's: the variants-only page carries none.
     expect(detail).toMatchObject({
       image: { url: product.featuredMedia.preview.image.url },
       options: [{ id: 'gid://shopify/ProductOption/1', name: 'Size', values: ['S1'] }],
@@ -506,7 +502,6 @@ describe('variant-heavy product detail (#913)', () => {
     expect(bodies[0]?.variables).toEqual({ id, after: null });
     expect(bodies[0]?.query).toContain('media(first: 100)');
     expect(bodies[1]?.variables).toEqual({ id, after: 'c100', first: 150 });
-    // The continuation asks for no product metadata, which the first page already returned.
     expect(bodies[1]?.query).not.toMatch(/media|collections|options \{|featuredMedia|tags/);
     expect(bodies[1]?.query).toMatch(
       /product\(id: \$id\) \{ id title status variants\(first: \$first, after: \$after\)/,

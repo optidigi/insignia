@@ -21,20 +21,13 @@ export const BuyerDesiredGroupSchema = DesiredGroupSchema.extend({
   variants: DesiredGroupSchema.shape.variants.max(32),
 });
 export const BuyerDesiredGroupsSchema = z.array(BuyerDesiredGroupSchema).min(1).max(32);
-/**
- * A saved draft (`PUT designs/:id`) may have no sizes or colours yet: artwork and placement chosen before
- * Quantities survive a reload (#366). Quotes, acceptance and renewal keep requiring at least one variant.
- */
+/** A saved draft may have no sizes or colours yet; quotes, acceptance and renewal require at least one variant. */
 export const BuyerDraftGroupSchema = BuyerDesiredGroupSchema.extend({
   variants: z.array(CustomizationGroupSchema.shape.variants.element).max(32),
 });
-/**
- * One signed set covers the whole cart's customized lines (CART-LINE-V3): at most 32 variant entries and
- * 10,000 garments across every group, and the cart holds at most 200 lines in total. The published
- * Function config and candidate admission enforce the same numbers; the storefront pre-checks them.
- */
+/** One signed set covers all customized lines of a cart (CART-LINE-V3). The published Function config and
+ * candidate admission enforce the same numbers. */
 export const BUYER_CART_CAPACITY = { variants: 32, quantity: 10000, cartLines: 200 } as const;
-/** `SIGNED_SET`: over 32 variant entries or 10,000 garments; `CART_LINES`: over 200 cart lines in total. */
 export type BuyerCartCapacityExceeded = 'SIGNED_SET' | 'CART_LINES';
 export function buyerCartCapacityExceeded(
   groups: readonly { variants: readonly { quantity: number }[] }[],
@@ -66,18 +59,14 @@ function impliedByCapacity(issue: Issue): boolean {
   const path = issue.path ?? [];
   return issue.code === 'too_big' && path.length === 2 && path[0] === 'capacity' && path[1] === 'ordinaryLineCount';
 }
-/**
- * The buyer API answers 422 CAPACITY_EXCEEDED only when every issue is the cart capacity or a bound it
- * implies; any other defect keeps the request a malformed 400.
- */
+/** 422 CAPACITY_EXCEEDED only when every issue is the cart capacity or a bound it implies; else a malformed 400. */
 export function buyerCartCapacityViolation(issues: readonly Issue[]): BuyerCartCapacityExceeded | undefined {
   const kinds = issues.map(capacityKind).filter((kind) => kind !== undefined);
   if (!kinds.length || !issues.every((issue) => isBuyerCartCapacityIssue(issue) || impliedByCapacity(issue)))
     return undefined;
   return kinds.includes('SIGNED_SET') ? 'SIGNED_SET' : 'CART_LINES';
 }
-// The buyer HTTP body limit bounds this parse. Apply signed-set capacity after validating elements:
-// Zod's array .max() would skip element validation for an oversized cart and hide malformed input.
+// Not Zod's array .max(): it skips element validation for an oversized cart and would hide malformed input.
 export const BuyerDesiredSchema = z
   .strictObject({
     country: z.string().regex(/^[A-Z]{2}$/),
@@ -101,8 +90,7 @@ export const BuyerDesiredSchema = z
 export const BuyerProposalRequestSchema = BuyerDesiredSchema.safeExtend({
   capability: BuyerCapabilitySchema,
   observedFingerprint: z.string().max(2048).optional(),
-  /** A Shopify B2B buyer's company location and the garment prices the store showed for it, per variant in minor units:
-   * the server only quotes a company's prices to a page that already has them. */
+  /** The server quotes a company's prices only to a page that already has them (minor units per variant). */
   company: z
     .strictObject({
       locationId: z.string().regex(/^[1-9][0-9]{0,18}$/),
@@ -167,20 +155,16 @@ export const BuyerEligibilitySchema = z.strictObject({
   /** False: the product has no effective required publication and keeps its theme purchase controls. */
   configured: z.boolean(),
 });
-/** Most products one eligibility request may name (`productIds`); a page with more sends more requests. */
 export const BUYER_ELIGIBILITY_BATCH_MAX = 50;
-/**
- * One page's products in one request, in the order asked. A product whose read failed is left out: a client treats a
- * missing answer as unknown (never as ordinary). At least one product is answered; otherwise the request fails.
- */
+/** A product whose read failed is left out; a client treats it as unknown, never as ordinary. */
 export const BuyerEligibilityBatchSchema = z.strictObject({
   products: z.array(BuyerEligibilitySchema).min(1).max(BUYER_ELIGIBILITY_BATCH_MAX),
 });
 export const BuyerConfigSchema = z.strictObject({
   version: z.literal('m7-config-v1'),
   productId: z.string().regex(/^[1-9][0-9]{0,19}$/),
-  /** Only when asked for (`company=1`) and checkout can sell at a company's own garment prices: the storefront reads them
-   * from this product's page. */
+  /** Only with `company=1`, when checkout can sell at a company's own prices: the storefront reads them from
+   * this product's page. */
   handle: z.string().min(1).max(255).optional(),
   revisionId: z.string().min(1).max(128),
   contentHash: BuyerHashSchema,
@@ -216,8 +200,7 @@ export const BuyerConfigSchema = z.strictObject({
     .max(250),
   selectedSetup: CustomerSelectedSetupSchema.optional(),
   wording: MerchantCustomerWordingViewSchema.optional(),
-  /** The currency of every amount in this answer: the shopper's, already converted from the store's. The name is older
-   * than that; a storefront version that is live may not know another one, so it stays. */
+  /** The shopper's currency, despite the name: a live storefront version may not know another one. */
   shopCurrency: CurrencyCodeSchema.optional(),
   title: label.optional(),
   decorationPrices: z
@@ -280,27 +263,21 @@ export const BuyerCartRestorationSchema = z.strictObject({
   groups: z.array(BuyerDesiredGroupSchema).max(32),
   quoteId: BuyerIdSchema.optional(),
   repairRequired: z.boolean(),
-  /** The owned complete set is unchanged but past its valid-through day: renewal may restore it. */
+  /** Unchanged but past its valid-through day: renewal may restore it. */
   renewable: z.boolean().optional(),
   labels: z.record(z.string().max(128), label).optional(),
 });
-/**
- * What can happen to one cart line when the shopper adds or updates an item.
- * keep: this session can sign it again. gone: checkout certainly refuses it and this session can't renew it.
- * named: anything else that can't be kept, also when the server isn't sure. After an Add the cart page tells the shopper what left.
- */
+/** keep: this session can sign it again. gone: checkout refuses it and this session can't renew it.
+ * named: anything else that can't be kept, also when the server isn't sure. */
 export const BUYER_CART_ITEM_STATES = ['keep', 'gone', 'named'] as const;
-/**
- * `cart-state` per line, only for a browser that asks for it (`BUYER_CART_ITEMS_QUERY`): an older one refuses these
- * fields, and would take the answer for some lines as the answer for all.
- */
+/** Only on request: an older browser refuses these fields and would take a partial answer as the whole. */
 export const BuyerCartItemsSchema = z.strictObject({
   items: z
     .array(
       z.strictObject({
         key: z.string().max(256),
         state: z.enum(BUYER_CART_ITEM_STATES),
-        /** Index in `groups`; only for this session's own newest set, whatever the state. */
+        /** Only for this session's own newest set. */
         group: z.number().int().min(0).max(31).optional(),
       }),
     )
@@ -312,7 +289,7 @@ export const BuyerCartItemsSchema = z.strictObject({
   renewable: z.boolean(),
 });
 export type BuyerCartItems = z.infer<typeof BuyerCartItemsSchema>;
-/** Asks `cart-state` for an answer per line. A server that doesn't know it answers for the whole cart, as before. */
+/** A server that doesn't know it answers for the whole cart. */
 export const BUYER_CART_ITEMS_QUERY = 'items=1';
 export const BuyerConfirmationResultSchema = z.strictObject({
   id: BuyerIdSchema,
@@ -346,7 +323,7 @@ export const BuyerDesignRestorationSchema = BuyerDesignResultSchema.extend({
     })
     .nullable(),
 });
-/** The browser and HTTP composition share these versioned JSON boundaries. Geometry is validated by the visualizer. */
+/** Geometry is validated by the visualizer. */
 export function parseBuyerResponse(route: string, value: unknown): unknown {
   if (route === 'eligibility')
     return value !== null && typeof value === 'object' && 'products' in value

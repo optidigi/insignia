@@ -38,11 +38,8 @@ export function transformOutputUpperBytes(buckets: number): number {
   if (!Number.isSafeInteger(buckets) || buckets < 0 || buckets > 65535) throw new Error('invalid buckets');
   return wrapperBytes + buckets * operationBytes + Math.max(0, buckets - 1);
 }
-/**
- * Engineering bounds checked before signing. Quantity is not signed in v3; the accepted quantities are
- * still bounded here and the Functions bound the cart's actual quantities independently.
- * Projection values are availability hints; signed economics come only from full server allocation.
- */
+/** Quantity is not signed in v3: the accepted quantities are bounded here, and the Functions bound the cart's
+ * own. Projection values are hints; signed economics come only from server allocation. */
 export function admitCandidate(
   lines: readonly { index: number; quantity: number }[],
   projection: { ordinaryLineHint: number; unresolvedManagedLineHint?: number },

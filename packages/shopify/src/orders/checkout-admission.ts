@@ -12,10 +12,8 @@ import { createFunctionOwnershipReconciler, expectedReleaseFunctions } from '../
 import { createPublicationAdminHttpTransport } from '../publication-admin.js';
 import type { FunctionBuild } from '../runtime-release-profile.js';
 
-/** Trusted native qualification, never derived from a source label or browser input. It names the
- * checkout channel and the first supported order time. Orders staff made from a draft are admitted
- * beside that channel, under the same checks. It applies to every store, whose own active
- * installation, scopes and Functions are checked per order below. */
+/** Trusted native qualification, never from a source label or browser input. Applies to every store, whose
+ * installation, scopes and Functions are checked per order. Staff draft orders are admitted too. */
 export type QualifiedCheckoutOrigin = Readonly<{
   creatorAppId: string;
   supportedFrom: string;
@@ -26,7 +24,6 @@ export type CheckoutAdmissionConfig = {
   origin: QualifiedCheckoutOrigin | null;
   tenants: ProviderTenantScopePort;
   credentials: AdminCredentialSource;
-  /** The running release's Function build. */
   functions: FunctionBuild;
   fetchImpl?: typeof fetch;
   clock?: () => Date;

@@ -115,7 +115,6 @@ describe('Lean final per-garment surcharges through the existing engine', () => 
     expect(() => validateLeanConfig(advanced)).toThrow(/Lean/);
     expect(advanced.pricingRules.at(-1)?.role).toBe('setup');
   });
-  /** The two placements (€3.00 and €6.00) for a shopper paying in another currency. */
   const converted = (currency: string, exponent: number, change: Partial<NonNullable<PricingInput['fx']>> = {}) => {
     const value = input();
     return {

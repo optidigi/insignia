@@ -1,15 +1,10 @@
 import { createHash } from 'node:crypto';
 import { admitPublicKey, type KeyScope } from './crypto.js';
 
-/**
- * Owner decision, 11 November 2026: signing keys do not expire routinely. A new key's last valid
- * day is this sentinel (the largest PostgreSQL integer; the Functions read it as u32). A key loses
- * it only when it is retired (rotation, revocation or reinstall): its window is then shortened so
- * outstanding 3-day offers keep verifying and destruction can follow. Epoch bump remains the
- * immediate emergency revocation.
- */
+/** Keys don't expire routinely: the largest PostgreSQL integer, read by the Functions as u32. Retiring a key
+ * shortens its window; an epoch bump is the immediate revocation. */
 export const NON_EXPIRING_LAST_DAY = 0x7fffffff;
-/** A retired key verifies through its retirement shop day + 3 (3-day offers plus one day of slack). */
+/** 3-day offers plus one day of slack. */
 export const RETIREMENT_GRACE_DAYS = 3;
 
 export type PublicSigningKey = {
@@ -23,10 +18,7 @@ export type PublicConfig = {
   value: string;
   digest: string;
   scope: KeyScope;
-  /**
-   * Destroyed keys whose window has closed (UTC day − 1 rule). A published copy may still list them
-   * until the next publication: they admit nothing, so `publishedConfigMatches` tolerates them.
-   */
+  /** Keys destroyed with a closed window may stay in a published copy: they admit nothing. */
   closedDestroyed: readonly PublicSigningKey[];
   keys: readonly {
     id: number;
@@ -42,7 +34,6 @@ export type PublicConfig = {
 export function buildPublicConfig(input: {
   scope: KeyScope;
   keys: readonly PublicSigningKey[];
-  /** When given, destroyed keys whose window closed before this instant are recorded as tolerable extras. */
   now?: Date;
 }): PublicConfig {
   const { scope } = input;
@@ -99,14 +90,8 @@ export function buildPublicConfig(input: {
   return { value, digest: createHash('sha256').update(value).digest('hex'), scope, keys, closedDestroyed };
 }
 
-/**
- * The one comparison between a published Function config and the expected projection. It matches
- * when the published value is exactly the expected one, or exactly the expected one plus entries
- * for keys that are destroyed in the database and whose window has closed (byte-identical public
- * key and window; only their `revoked` flag is taken from the published copy). Any other
- * difference — an unknown key, a destroyed key with an open window, a missing key, or any other
- * field — does not match.
- */
+/** Exact match, except that keys destroyed with a closed window may still be listed; only their `revoked`
+ * flag comes from the published copy. */
 export function publishedConfigMatches(desired: PublicConfig, publishedValue: string | null | undefined): boolean {
   if (typeof publishedValue !== 'string') return false;
   if (publishedValue === desired.value) return true;
@@ -142,21 +127,8 @@ export function publishedConfigMatches(desired: PublicConfig, publishedValue: st
   return rebuilt === publishedValue;
 }
 
-/**
- * Owner-rotation pre-check only; quote readiness stays on `publishedConfigMatches`. A published
- * config may be replaced (compare-and-set) by the expected one when it matches, or when it is an
- * earlier publication the database has since only tightened, which is what a stopped rotation or
- * an emergency change leaves behind:
- * - the published epoch is lower (an epoch bump);
- * - the pending key `pendingKeyId` of this rotation's plan is not published yet;
- * - a key the database has revoked is not published at all (for example an abandoned pending
- *   key): the Functions reject a key they do not list;
- * - a key's published window ends later (rotation and revocation only shorten windows);
- * - a key is not yet published as revoked.
- * Nothing else may differ: a published value stricter than the database, an unknown or swapped
- * key, or any other field still stops the rotation. Returns the tolerated differences (empty when
- * the published config matches), or null when the rotation must stop.
- */
+/** For rotation, not readiness: a published config may also be replaced when the database has only tightened it
+ * since (epoch, windows, revocations, this plan's pending key). Anything else stops the rotation (null). */
 export function rotationRepublishDifferences(
   desired: PublicConfig,
   publishedValue: string | null | undefined,

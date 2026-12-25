@@ -63,15 +63,14 @@ async function fixture(url = connectionString) {
 }
 
 async function expire(pool: Pool, id: string) {
-  // Shorten the fixture's deadline without changing immutable collection time.
+  // Shortens the deadline without changing the immutable collection time.
   await pool.query(`UPDATE inbox_messages SET purge_after=clock_timestamp()+interval '20 milliseconds' WHERE id=$1`, [
     id,
   ]);
   await new Promise((resolve) => setTimeout(resolve, 40));
 }
 
-// DDL test hooks require their own relation: CREATE/DROP TRIGGER locks must not
-// block other files' intentional installation/receipt transaction races.
+// DDL test hooks need their own relation: CREATE/DROP TRIGGER locks must not block other files' races.
 async function isolatedHandoffFixture() {
   if (!connectionString) throw new Error('DATABASE_URL required');
   const admin = new Pool({ connectionString });
@@ -133,7 +132,7 @@ test('erased uninstall evidence keeps a typed fail-closed managed-installation f
   const f = await fixture();
   try {
     await expire(f.pool, f.receipt.id);
-    // Synthetic historical erased state: the corrected executor cannot create it.
+    // A historical erased state that the current executor cannot create.
     await f.pool.query("UPDATE inbox_messages SET payload=''::bytea,erasure_state='erased' WHERE id=$1", [
       f.receipt.id,
     ]);
@@ -200,7 +199,6 @@ test('expired erased duplicate preserves its original deadline and never recreat
   try {
     await expire(f.pool, f.receipt.id);
     const before = (await f.pool.query('SELECT purge_after FROM inbox_messages WHERE id=$1', [f.receipt.id])).rows[0];
-    // Synthetic historical erasure compatibility, not an authorized executor path.
     await f.pool.query("UPDATE inbox_messages SET payload=''::bytea,erasure_state='erased' WHERE id=$1", [
       f.receipt.id,
     ]);
@@ -234,7 +232,6 @@ test('database wall clock is rechecked after an uninstall waits for the shop loc
       [f.receipt.id],
     );
     processing = f.core.webhooks.processUninstall(f.receipt.id);
-    // Observe a real lock wait, then let the database deadline pass while held.
     const deadline = Date.now() + 2_000;
     let waiting = false;
     while (Date.now() < deadline) {
@@ -265,8 +262,7 @@ test('durable handoff excludes expired callbacks and records expiration crossing
   const f = await isolatedHandoffFixture();
   const hook = `handoff_expiry_${randomUUID().replaceAll('-', '')}`;
   try {
-    // Expire this fixture at the persisted ACK boundary, not before transport
-    // starts on a loaded runner. Production code and its real DB clock stay intact.
+    // Expire at the persisted ACK boundary, not before transport starts on a loaded runner.
     await f.pool.query(
       `CREATE FUNCTION ${hook}() RETURNS trigger LANGUAGE plpgsql AS $$
        BEGIN
@@ -358,7 +354,6 @@ test.each(['pending', 'processed'])(
       );
       const receipt = await f.core.webhooks.receive({ ...f.input, deliveryId: randomUUID(), rawBody });
       if (state === 'processed') {
-        // Historical processed evidence only; quarantine cannot create this state.
         await f.pool.query("UPDATE inbox_messages SET state='processed' WHERE id=$1", [receipt.id]);
       }
       await expire(f.pool, receipt.id);
@@ -481,10 +476,8 @@ test.each(['orders/paid', 'orders/create', 'refunds/create'])(
   },
 );
 
-// #488: an order delivery whose processing failed and exhausted its attempts
-// (7 Nov: a missing grant rolled back ingestion) and whose bytes were then
-// erased at the 7-day retention. Only recorded evidence of the topic's own
-// effect closes it; a discovery watermark alone never does.
+// An order delivery that exhausted its attempts and lost its bytes closes only on recorded evidence of its
+// topic's effect; a discovery watermark alone never does.
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 const ORDER = '7570906415387';
 
@@ -504,7 +497,6 @@ async function orderDelivery(f: Fixture, topic: string, state: 'failed' | 'proce
   return receipt.id;
 }
 
-/** Discovery's completed window ends `offset` after the receipt arrived. */
 async function discoveredThrough(f: Fixture, inboxId: string, offset: string) {
   await f.pool.query(
     `INSERT INTO purchase_reconciliation_cursors(shop_id,installation_generation,watermark)
@@ -514,7 +506,6 @@ async function discoveredThrough(f: Fixture, inboxId: string, offset: string) {
   );
 }
 
-/** The order is recorded, created `age` before the receipt arrived; returns its purchase ID. */
 async function orderRecorded(f: Fixture, inboxId: string, age: string) {
   const purchaseId = randomUUID();
   await f.pool.query(
@@ -534,7 +525,6 @@ async function paidRecorded(f: Fixture, purchaseId: string) {
   );
 }
 
-/** Discovery observed the order `offset` after the receipt arrived. */
 async function observed(f: Fixture, purchaseId: string, inboxId: string, offset: string) {
   await f.pool.query(
     `INSERT INTO purchase_observations(observation_id,shop_id,installation_generation,purchase_id,source_updated_at,observed_at,digest,financial_status)
@@ -577,8 +567,6 @@ test('the three 7 Nov failed order deliveries close on the recorded order, paid 
     const first = await f.core.webhooks.eraseExpiredPayloads(100);
     expect(first.erasedIds).toEqual(expect.arrayContaining(ids));
     expect(first.blockedUnsupportedIds).toEqual(expect.arrayContaining(ids));
-    // As on rewrite-dev: discovery recorded #1005 (created 2 s before the
-    // first delivery), its paid fact and one observation about 90 minutes later.
     const purchase = await orderRecorded(f, updated, '2 seconds');
     await paidRecorded(f, purchase);
     await observed(f, purchase, created, '90 minutes');
@@ -587,8 +575,6 @@ test('the three 7 Nov failed order deliveries close on the recorded order, paid 
       const result = await f.core.webhooks.eraseExpiredPayloads(100);
       for (const id of ids) expect(result.blockedUnsupportedIds).not.toContain(id);
     }
-    // Honest closure: still failed with the original reason and attempts,
-    // never relabelled processed; only the 7-day bytes are gone.
     expect(await Promise.all(ids.map((id) => receiptAudit(f, id)))).toEqual(audits);
     for (const audit of audits)
       expect(audit).toMatchObject({
@@ -599,7 +585,6 @@ test('the three 7 Nov failed order deliveries close on the recorded order, paid 
         captured_fields: { id: ORDER },
         facts_erased_at: null,
       });
-    // No retry path remains: the purchase runner never reselects them.
     const hints = (await f.core.purchases.selectPurchaseRecoveryHints(100)).map((hint) => hint.inboxId);
     for (const id of ids) expect(hints).not.toContain(id);
   } finally {
@@ -615,7 +600,6 @@ test.each(['orders/create', 'orders/paid', 'orders/updated'])(
       const id = await orderDelivery(f, topic);
       await expireAll(f, [id]);
       expect(await isOpen(f, id)).toBe(true);
-      // A discovery watermark past the receipt is no evidence.
       await discoveredThrough(f, id, '1 hour');
       expect(await isOpen(f, id)).toBe(true);
       const purchase = await orderRecorded(f, id, '1 day');
@@ -625,7 +609,6 @@ test.each(['orders/create', 'orders/paid', 'orders/updated'])(
         expect(await isOpen(f, id)).toBe(false);
       }
       if (topic === 'orders/updated') {
-        // An observation from before the receipt arrived did not read this change.
         await observed(f, purchase, id, '-1 minute');
         expect(await isOpen(f, id)).toBe(true);
         await observed(f, purchase, id, '1 second');
@@ -641,9 +624,7 @@ test.each(['orders/create', 'orders/paid', 'orders/updated'])(
 test('stalled discovery: a watermark that jumps past a payment it could no longer read keeps the receipt open (#488)', async () => {
   const f = await fixture();
   try {
-    // Order created day 0 and recorded then; paid day 55 (delivery failed);
-    // discovery stalled from day 50 to 70, when Shopify no longer returns
-    // the order, yet its watermark now passes the receipt.
+    // Discovery stalled until Shopify no longer returns the order, yet its watermark now passes the receipt.
     const paid = await orderDelivery(f, 'orders/paid');
     const updated = await orderDelivery(f, 'orders/updated');
     const purchase = await orderRecorded(f, paid, '55 days');
@@ -700,7 +681,6 @@ test('a closed failed order delivery reopens once the 180-day fact erasure remov
     await expireAll(f, [id]);
     expect(await isOpen(f, id)).toBe(false);
     await f.pool.query('UPDATE webhook_obligation_facts SET forget_after=clock_timestamp() WHERE inbox_id=$1', [id]);
-    // An alert that returns is acceptable; a silent closure without evidence is not.
     expect(await isOpen(f, id)).toBe(true);
     expect(await receiptAudit(f, id)).toMatchObject({ captured_fields: {}, state: 'failed' });
   } finally {
@@ -755,8 +735,6 @@ test('unqualified uninstall facts remain bounded without extending collection de
     const result = await f.core.webhooks.eraseExpiredPayloads(1);
     expect(result.erasedIds).toHaveLength(1);
     expect(result.blockedUninstallIds.length).toBeLessThanOrEqual(1);
-    // Diagnostic samples are independently bounded per category, while counts
-    // include all immutable obligations rather than only the first sample.
     expect(result.blockedPrivacyIds.length).toBeLessThanOrEqual(1);
     expect(result.blockedUnknownIds.length).toBeLessThanOrEqual(1);
     expect(result.blockedUnsupportedIds.length).toBeLessThanOrEqual(1);
@@ -903,8 +881,7 @@ test('recovery selection migration44 preserves progress and grants only its tran
   let pool: Pool | undefined;
   let f: Awaited<ReturnType<typeof fixture>> | undefined;
   try {
-    // This fixed NOLOGIN transport group is local fixture provisioning; production
-    // installer/role ownership remains separate from schema qualification.
+    // Fixture provisioning of the NOLOGIN group; production roles are installed separately.
     await admin.query(`DO $$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='insignia_queue_consume')
       THEN CREATE ROLE insignia_queue_consume NOLOGIN; END IF; END $$`);
     await admin.query(`CREATE DATABASE ${name}`);
