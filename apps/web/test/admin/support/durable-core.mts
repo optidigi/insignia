@@ -11,8 +11,6 @@ type Overrides = {
   includedProducts?: Partial<DurableCore['includedProducts']>;
   customerPrivacy?: Partial<DurableCore['customerPrivacy']>;
   customerArtwork?: Partial<DurableCore['customerArtwork']>;
-  usageLedger?: Partial<DurableCore['usageLedger']>;
-  usageDeliveryIntents?: Partial<DurableCore['usageDeliveryIntents']>;
   purchases?: Partial<DurableCore['purchases']>;
   buyers?: Partial<DurableCore['buyers']>;
   renewalQuotes?: Partial<DurableCore['renewalQuotes']>;
@@ -100,17 +98,6 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       processInbox: unexpected,
       recoverPending: unexpected,
       ...overrides.customerPrivacy,
-    },
-    usageLedger: {
-      selectPending: unexpected,
-      get: unexpected,
-      record: unexpected,
-      ...overrides.usageLedger,
-    },
-    usageDeliveryIntents: {
-      get: unexpected,
-      prepare: unexpected,
-      ...overrides.usageDeliveryIntents,
     },
     purchases: {
       rememberOrderNames: unexpected,
@@ -319,7 +306,6 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       ensureManagedInstallation: unexpected,
       getShop: unexpected,
       getShopByDomain: unexpected,
-      getUsageInstallationWindow: unexpected,
       getCurrentAdminInstallation: unexpected,
       getActiveAuthorizationScope: unexpected,
       lockActiveAuthorizationScope: unexpected,

@@ -119,11 +119,6 @@ import {
 import { createTrustedReleaseReader } from './repositories/trusted-release.js';
 import { createUninstallLifecycleRepository } from './repositories/uninstall-lifecycle.js';
 import { createUninstallPrivacyRepository } from './repositories/uninstall-privacy.js';
-import {
-  createUsageDeliveryIntentRepository,
-  type UsageDeliveryIntentRepository,
-} from './repositories/usage-delivery-intent.js';
-import { createUsageLedgerRepository, type UsageLedgerRepository } from './repositories/usage-ledger.js';
 
 const transactionBrand: unique symbol = Symbol('insignia durable transaction');
 
@@ -222,8 +217,6 @@ export interface DurableCore {
     /** Until when no publication of this product may be recorded; null when it may. Under the shop lock. */
     fencedUntil(transaction: DurableTransaction, shopId: string, productNumber: string): Promise<Date | null>;
   };
-  readonly usageLedger: UsageLedgerRepository;
-  readonly usageDeliveryIntents: UsageDeliveryIntentRepository;
   readonly purchases: PurchaseRepository;
   readonly buyers: BuyerRepository;
   readonly renewalQuotes: QuoteRenewalStore;
@@ -393,10 +386,6 @@ export interface DurableCore {
     ): Promise<ManagedInstallationResult>;
     getShop(shopId: string): Promise<ShopRecord | null>;
     getShopByDomain(shopDomain: string): Promise<ShopRecord | null>;
-    getUsageInstallationWindow(input: {
-      shopId: string;
-      installationGeneration: string;
-    }): ReturnType<ReturnType<typeof createTenantRepository>['getUsageInstallationWindow']>;
     getCurrentAdminInstallation(shopId: string): Promise<{
       generation: string;
       externalInstallationId: string | null;
@@ -614,8 +603,6 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
     },
     purchases: createPurchaseRepository(database),
     customerArtwork: createCustomerArtworkRepository(database),
-    usageLedger: createUsageLedgerRepository(database),
-    usageDeliveryIntents: createUsageDeliveryIntentRepository(database),
     artwork: createArtworkRepository(pool, database),
     merchantPreviews: createMerchantPreviewRepository(pool),
     buyers: createBuyerRepository(database),
@@ -868,7 +855,6 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
       ensureManagedInstallation: (handle, input) => tenants.ensureManagedInstallation(resolve(handle), input),
       getShop: (shopId) => tenants.getShop(shopId),
       getShopByDomain: (shopDomain) => tenants.getShopByDomain(shopDomain),
-      getUsageInstallationWindow: (input) => tenants.getUsageInstallationWindow(input),
       getCurrentAdminInstallation: (shopId) => tenants.getCurrentAdminInstallation(shopId),
       getActiveAuthorizationScope: (input) => tenants.getActiveAuthorizationScope(input),
       lockActiveAuthorizationScope: (handle, input) =>
