@@ -4,7 +4,7 @@ import {
   BuyerDraftGroupSchema,
   BuyerProposalRequestSchema,
 } from '@insignia/contracts';
-import type { FrameLocator, Locator, Page, Request as PlaywrightRequest } from 'playwright';
+import type { FrameLocator, Locator, Page, Request as PlaywrightRequest, Route } from 'playwright';
 
 type ObservedCartRequest = {
   idempotencyKey: string;
@@ -3123,8 +3123,20 @@ async function withSizeOffTheStore(
     );
     let writes = 0;
     let items: AjaxItem[] = [
-      { key: 'm', variant_id: 222, product_id: 111, quantity: 2, properties: { _insignia_line_v3: carriers[0] } },
-      { key: 'l', variant_id: 223, product_id: 111, quantity: 1, properties: { _insignia_line_v3: carriers[1] } },
+      {
+        key: 'm',
+        variant_id: 222,
+        product_id: 111,
+        quantity: 2,
+        properties: { _insignia_line_v3: required(carriers[0]) },
+      },
+      {
+        key: 'l',
+        variant_id: 223,
+        product_id: 111,
+        quantity: 1,
+        properties: { _insignia_line_v3: required(carriers[1]) },
+      },
     ];
     const answer = (route: Route) => route.fulfill({ json: { items, attributes: {}, currency: 'EUR' } });
     await page.route('**/cart.js', answer);
@@ -3192,7 +3204,7 @@ async function withSizeOffTheStore(
       ...context,
       cart: () =>
         items.map(({ variant_id, quantity, properties }) => [
-          variant_id,
+          Number(variant_id),
           quantity,
           carriers.includes(String(properties._insignia_line_v3)),
         ]),
