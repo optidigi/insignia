@@ -1,4 +1,3 @@
-// Isolated test process only. Production queue and durable handlers; no provider transport.
 import { createRequire } from 'node:module';
 import { createDurableWorkerHandlers } from '../../apps/worker/dist/handlers.js';
 import { createPgBossRuntime } from '../../apps/worker/dist/runtime.js';

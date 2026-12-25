@@ -434,7 +434,7 @@ test('the artwork dialog tabs through visible controls and reopens the file choo
     await page.keyboard.press('Space');
     await page.waitForFunction(() => document.body.dataset.chooserCanceled === 'true');
     assert.equal(await browse.evaluate((button) => button === document.activeElement), true);
-    // Keep interception on the same connection and wait for Chromium to acknowledge the mode change.
+    // The same connection, and wait for Chromium to acknowledge the mode change.
     await cdp.send('Page.setInterceptFileChooserDialog', { enabled: true, cancel: false });
     await Promise.all([
       new Promise<void>((resolve, reject) => {
@@ -826,7 +826,6 @@ test('review separates exact multi-design totals from per-item costs and only li
     assert.deepEqual(await page.locator('.review-pricing dd').allTextContents(), [euro(1000), euro(200)]);
     assert.equal(await page.locator('.review-pricing').getByText('Other shirt').count(), 0);
     assert.ok((await page.locator('.panel-footer').innerText()).includes(euro(8087)));
-    // The main figure stays the open design's, as at Quantities; the cart's total is a line of its own.
     assert.equal(await page.locator('.footer-price > span').innerText(), '2 items');
     assert.equal(await page.locator('.footer-price strong').innerText(), euro(2213));
     assert.deepEqual(await page.locator('.footer-cart-total dd').allTextContents(), [euro(8087)]);
@@ -854,7 +853,6 @@ test('review separates exact multi-design totals from per-item costs and only li
 test('a design identical to one already in the cart shows the total of both, and says so', async () => {
   const page = await openQuoteReview();
   try {
-    // The quote prices equal designs as one group: the 2 items here and the 3 already in the cart.
     await page.evaluate(
       (review) =>
         window.__customerLocalizationTest.setQuoteReview({
@@ -887,7 +885,6 @@ async function openPricedReview(
   const { currency = 'EUR', locale = 'en' } = options;
   const page = await browser.newPage({ viewport: { width: 320, height: 844 } });
   const query = new URLSearchParams({ 'quote-review': '', currency });
-  // The fixture's own print costs 200.
   prints.forEach((price, index) => {
     query.append('print', `${index % 2 ? 'Rückseite' : 'Linke Brustseite außen'}|${price}`);
   });
@@ -990,7 +987,6 @@ test('review shows no price per print when the server charges another amount or 
       await show({ off });
       assert.deepEqual(await costs(), [[], []]);
     }
-    // The same design already in the cart: the server sends one amount for the items together.
     await show({ items: 5 });
     assert.deepEqual(await costs(), [[], []]);
   } finally {

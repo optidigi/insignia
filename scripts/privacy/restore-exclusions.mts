@@ -341,8 +341,7 @@ async function schemaIdentity(client: PoolClient) {
       [tables],
     )
   ).rows;
-  // pg_dump reparses existing nested AND checks into equivalent flat forms.
-  // Normalize only these known expression pairs, never arbitrary checks.
+  // pg_dump reparses nested AND checks into flat forms: normalize only these known pairs.
   for (const row of constraints) {
     if (
       row.relname === 'shopify_webhook_deliveries' &&
@@ -398,24 +397,20 @@ async function proofKeyId(client: PoolClient) {
   return result.rows[0]?.id ?? fail('missing compact erasure proof key');
 }
 const receiptIds = 'SELECT inbox_id FROM public.customer_privacy_receipts';
-// Every privacy erasure (customer/shop redact, data request, uninstall
-// recovery, shop finalization) settles the receipt and erases its obligation
-// facts in the same statement. Ordinary 7-day byte expiry keeps the receipt's
-// state and its minimal facts for 180 days: that is retention, which the
-// restored copy reapplies itself, so those receipts are not exclusions.
+// Erasures settle the receipt and erase its facts in one statement. Ordinary 7-day expiry keeps both: that is
+// retention, not an exclusion.
 const erasedShopify = `SELECT id FROM public.inbox_messages WHERE source='shopify' AND retention_class='shopify-webhook'
   AND erasure_state='erased' AND octet_length(payload)=0 AND state='processed'
   AND NOT EXISTS (SELECT 1 FROM public.webhook_obligation_facts w
     WHERE w.inbox_id=inbox_messages.id AND w.facts_erased_at IS NULL)`;
 const coveredShops = `SELECT shop_id FROM public.customer_privacy_receipts UNION SELECT shop_id FROM public.inbox_messages WHERE id IN (${erasedShopify}) AND shop_id IS NOT NULL`;
 
-/** Private owner export of already committed erasures. Never retained bodies or customer fields. */
+/** Never retained bodies or customer fields. */
 export async function exportErasureExclusions(pool: Pick<Pool, 'connect'>) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     await owner(client);
-    // Verify erasure state before selecting any inbox record into the export.
     if (
       (
         await client.query(
@@ -424,8 +419,7 @@ export async function exportErasureExclusions(pool: Pick<Pool, 'connect'>) {
       ).rowCount
     )
       fail('source is not a verified erased tombstone');
-    // A privacy receipt always erases its own facts. Live facts would mean
-    // the erasure did not complete, so never export it as committed.
+    // A privacy receipt always erases its own facts: live ones mean the erasure did not complete.
     if (
       (
         await client.query(
@@ -474,8 +468,7 @@ export async function exportErasureExclusions(pool: Pick<Pool, 'connect'>) {
       client,
       `SELECT shop_id,installation_generation::text,source_inbox_id,created_at FROM public.shop_privacy_fences WHERE source_inbox_id IN (${receiptIds}) ORDER BY shop_id,installation_generation`,
     );
-    // A BLOCKED receipt gains no arbitrary order/quote/asset authority from a
-    // recovery. Its exact-generation shop fence rederives those targets on import.
+    // A BLOCKED receipt gains no order, quote or asset authority: its shop fence rederives them.
     data.orderFences = await rows(
       client,
       `SELECT f.* FROM public.customer_order_erasure_fences f JOIN public.customer_privacy_receipts r ON r.inbox_id=f.source_inbox_id
@@ -509,7 +502,7 @@ export async function exportErasureExclusions(pool: Pick<Pool, 'connect'>) {
     client.release();
   }
 }
-/** Customer erasures without their own order fence: an earlier shop erasure had already fenced the order. */
+/** An earlier shop erasure had already fenced these orders. */
 function shopFencedLinks(data: ExclusionData) {
   const receipts = new Map(data.receipts.map((row) => [row.inbox_id, row]));
   const fenced = new Set(data.orderFences.map((row) => `${row.shop_id}|${row.order_id}`));
@@ -520,7 +513,6 @@ function shopFencedLinks(data: ExclusionData) {
       : [];
   });
 }
-/** Such an order may be stored only for an installation that the shop erasure covers. */
 async function assertShopFencesCover(client: PoolClient, data: ExclusionData) {
   const uncovered = await client.query(
     `SELECT 1 FROM jsonb_to_recordset($1::jsonb) AS l(shop_id text,order_id text)
@@ -588,8 +580,7 @@ function validate(envelope: unknown): asserts envelope is ExclusionEnvelope {
     )
       fail('not an actual erased inbox tombstone');
     const orders = new Set(data.links.filter((row) => row.inbox_id === receipt.inbox_id).map((row) => row.order_id));
-    // Shop erasure deletes, in batches, the order links of a data request that can no longer be exported,
-    // and those of a customer erasure once every installation that it could cover is being erased.
+    // Shop erasure deletes these order links in batches.
     const fenced = new Set(
       data.shopFences
         .filter((fence) => fence.shop_id === receipt.shop_id)
@@ -739,8 +730,7 @@ function validate(envelope: unknown): asserts envelope is ExclusionEnvelope {
     )
       fail('unbound uninstall recovery');
   }
-  // A successor (generation >= 2) qualifies only through its own decision; it
-  // requires the request's frozen scope and never derives one.
+  // A successor (generation >= 2) qualifies only through its own decision.
   const successors = data.successorDecisions ?? [];
   for (const decision of successors) {
     if (
@@ -844,7 +834,7 @@ async function copyRows(client: PoolClient, table: string, primary: readonly str
   ]);
 }
 
-/** Administrative copy, not new HMAC authority. Run against an offline restored target only. */
+/** Run against an offline restored target only. */
 export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envelope: unknown) {
   validate(envelope);
   const data = envelope.data,
@@ -864,14 +854,14 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
     if ((await schemaIdentity(client)) !== data.schemaIdentity) fail('schema mismatch');
     if (data.proofKeyId !== undefined && (await proofKeyId(client)) !== data.proofKeyId)
       fail('compact erasure proof key drift');
-    // Restoring an old backup cannot replay prior customer capabilities or email delivery intents.
+    // An old backup must not replay customer capabilities or email delivery intents.
     await client.query('DELETE FROM public.customer_artwork_notifications');
     await client.query('DELETE FROM public.customer_artwork_submissions');
     await client.query('DELETE FROM public.customer_artwork_grants');
     await client.query('UPDATE public.customer_artwork_epoch SET value=gen_random_uuid() WHERE singleton=true');
     for (const shop of data.shops)
       await client.query('SELECT 1 FROM public.shops WHERE shop_id=$1 FOR UPDATE', [shop.shop_id]);
-    // Identity uses copied immutable installation UUIDs, not a newly asserted current installation.
+    // Identity uses the copied installation UUIDs, not a newly asserted current installation.
     for (const shop of data.shops) {
       const found = (
         await client.query<Row<'shops'>>(
@@ -936,8 +926,7 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
       ).rowCount
     )
       fail('target has exclusions absent from source copy');
-    // A backup may already contain the original pending inbox. Its immutable
-    // source identity/hash/deadline must match before copying the actual erased state.
+    // A backup may still hold the pending inbox row: its identity, hash and deadline must match.
     const mutable = [
       'external_delivery_id',
       'payload',
@@ -977,9 +966,8 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
       )
     ).rowCount;
     if (collectionGuard !== 1) fail('collection trigger identity');
-    // Administrative restoration of validated empty metadata only. This exact
-    // INSERT trigger otherwise restamps the original collection time. PostgreSQL
-    // rolls this DDL back on every failure; all CHECK/FK/other guards remain active.
+    // This insert trigger would restamp the collection time. PostgreSQL rolls the DDL back on failure, and all
+    // other guards stay active.
     await client.query('ALTER TABLE public.inbox_messages DISABLE TRIGGER inbox_collection_guard');
     await client.query(
       `INSERT INTO public.inbox_messages
@@ -987,7 +975,7 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
       [JSON.stringify(data.inboxes)],
     );
     await client.query('ALTER TABLE public.inbox_messages ENABLE TRIGGER inbox_collection_guard');
-    // Repeating an import must not bring order IDs back into a shop this copy already finished erasing.
+    // Repeating an import must not bring order IDs back into a shop already finished erasing.
     const finished = new Set(
       (
         await client.query<{ shop_id: string }>(
@@ -1014,8 +1002,7 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
       )
         fail('customer data request must be resolved before shop erasure');
       if (collection === 'uninstallRecoveries') {
-        // Compare/copy the decision in the target's representation. Live
-        // finalization will compact both provider ID copies together.
+        // Compare in the target's representation: live finalization compacts both ID copies.
         const recovered = await rows(
           client,
           `SELECT r.privacy_inbox_id,r.shop_id,r.installation_generation,r.uninstall_inbox_id,
@@ -1062,9 +1049,7 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
         [JSON.stringify(data.shopReplays ?? [])],
       ),
     );
-    // A prior import can have erased additional old transport from the exact
-    // copied fences. Require the original source copy for every other privacy
-    // tombstone. Retention-expired receipts stay with the target's own retention.
+    // A prior import may have erased more from these fences; other tombstones need the source.
     if (
       (
         await client.query(
@@ -1078,7 +1063,7 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
       ).rowCount
     )
       fail('target has transport exclusions absent from source copy');
-    // Transport tombstones also cover erased order receipts without privacy receipts.
+    // Also covers erased order receipts without privacy receipts.
     await client.query(
       `UPDATE public.webhook_obligation_facts SET captured_fields='{}',facts_erased_at=coalesce(facts_erased_at,clock_timestamp()) WHERE inbox_id=ANY($1::uuid[])`,
       [data.inboxes.map((r) => r.id)],
@@ -1106,8 +1091,7 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
       [compactedInboxIds, JSON.stringify(data.shopReplays ?? [])],
     );
     if (conflictingRoute.rowCount) fail('conflicting compact delivery routing');
-    // As compact_erased_shopify_delivery does: a receipt with obligation facts
-    // keeps its fixed-vocabulary topic, or it would be reported as unknown.
+    // As compact_erased_shopify_delivery does: a receipt with facts keeps its topic.
     await client.query(
       `INSERT INTO public.shopify_expired_transport(inbox_id,topic,domain_digest)
        SELECT d.inbox_id,CASE WHEN d.topic IN ('app/uninstalled','customers/data_request','customers/redact',
@@ -1123,8 +1107,7 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
     await client.query('UPDATE public.inbox_messages SET external_delivery_id=NULL WHERE id=ANY($1::uuid[])', [
       compactedInboxIds,
     ]);
-    // Only staged receipt authority or a separately copied exact-generation
-    // recovery decision backs a fence. The original BLOCKED receipt stays blocked.
+    // Only a staged receipt or a copied exact-generation decision backs a fence.
     for (const fence of data.shopFences) {
       const parameters = [fence.shop_id, fence.installation_generation];
       const quotes = (
@@ -1161,7 +1144,6 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
         parameters,
       );
     }
-    // Reapply against the restored old private payloads. Helpers preserve exact expiry/economics.
     const bound = (
       await client.query<{ shop_id: string; quote_id: string; source_inbox_id: string }>(
         `SELECT DISTINCT b.shop_id,b.quote_id,f.source_inbox_id FROM public.purchase_bindings b JOIN public.purchase_orders p USING(purchase_id) JOIN public.customer_order_erasure_fences f ON f.shop_id=p.shop_id AND f.order_id=p.order_id WHERE f.source_inbox_id=ANY($1::uuid[]) ORDER BY b.shop_id,b.quote_id`,
@@ -1190,8 +1172,7 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
       `UPDATE public.purchase_artwork_events e SET asset_id=NULL,placement_id=NULL,group_index=NULL,erased_at=clock_timestamp() FROM public.purchase_orders p,public.customer_order_erasure_fences f WHERE e.purchase_id=p.purchase_id AND f.shop_id=p.shop_id AND f.order_id=p.order_id AND e.kind='ATTACH' AND e.erased_at IS NULL AND f.source_inbox_id=ANY($1::uuid[])`,
       [sourceIds],
     );
-    // Use the live finalizer for row deletion. The storage cleaners still own
-    // external side effects and unsettled custody keeps the restore in HOLD.
+    // The storage cleaners own external effects; unsettled custody keeps the restore in HOLD.
     const finalization: Record<string, number> = {};
     for (const fence of data.shopFences) {
       const parameters = [fence.shop_id, fence.installation_generation];

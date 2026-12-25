@@ -1,5 +1,3 @@
-/** Explicit interaction and dialog transitions for the local placement editor. */
-
 import type { PlacementPublicationIssue } from '../islands/selected-product-publication.ts';
 import type { MethodLinks } from './placement-setup-copy.mts';
 import type { EditorPlacement, PlacementProduct, PlacementRect } from './placement-workflow-model.mts';
@@ -77,9 +75,7 @@ function sameTarget(mode: PlacementWorkspaceMode, viewId: string, placementId: s
   return mode.viewId === viewId && mode.placementId === placementId;
 }
 
-/** Selection changes end only the interaction attached to a different target. */
-/** Why a measurement cannot be applied: the length, or the two points (the same, outside the image, or drawn on
- * another image). The length is checked first, since it is the field the merchant types into. */
+/** The length is checked first, since it is the field the merchant types into. */
 export type MeasurementError = 'distance-invalid' | 'points-invalid';
 export const measurementErrorReason = (distanceCm: number): MeasurementError =>
   Number.isFinite(distanceCm) && distanceCm > 0 ? 'points-invalid' : 'distance-invalid';
@@ -300,7 +296,6 @@ export type PlacementDialogEvent =
   | { type: 'publish-failed'; id: string; reason: 'conflict' | 'storage-error' | 'busy' | 'pending' }
   | { type: 'dialog-closed'; id: string };
 
-/** A single overlay owner prevents unrelated confirmation and staging sessions from overlapping. */
 export function placementDialogReducer(state: PlacementDialogState, event: PlacementDialogEvent): PlacementDialogState {
   if (event.type === 'dialog-closed')
     return state.kind !== 'closed' && state.id === event.id ? initialPlacementDialogState : state;
@@ -352,7 +347,6 @@ export function placementDialogReducer(state: PlacementDialogState, event: Place
   }
 }
 
-/** Prevent a staged child commit after its target document or selection has moved. */
 export function placementDialogTargetMatches(
   dialog: Extract<PlacementDialogState, { kind: 'method-manager' }>,
   product: PlacementProduct,

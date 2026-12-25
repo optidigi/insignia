@@ -7,7 +7,6 @@ import '../../src/style.css';
 import '../../src/theme.css';
 import '../../src/polish.css';
 
-/** A photo product with a movable Front and a fixed Back placement, and ports the test answers itself. */
 const photos = (color: string) => ({
   front: `https://photos.test/${color}-front.png`,
   back: `https://photos.test/${color}-back.png`,
@@ -65,7 +64,6 @@ type Answer<T> = { resolve(value: T): void; reject(error: object): void; signal:
 const fixture = {
   renewals: [] as ({ id: string } & Answer<Artwork>)[],
   uploads: [] as ({ name: string; progress?(phase: 'uploading' | 'processing'): void } & Answer<Artwork>)[],
-  /** Photos the Designer reported as not loading. */
   failures: [] as string[],
   artwork,
   show: (_props: { suspended?: boolean; isOpen?: boolean }) => {},

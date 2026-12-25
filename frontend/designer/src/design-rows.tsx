@@ -6,7 +6,6 @@ import type { DesignerQuoteReview } from './quote-review';
 
 type Group = DesignerQuoteReview['groups'][number];
 
-/** One design of the cart: its name and garments, what `aside` says, and a button when it can be opened instead. */
 export function DesignRow({
   group,
   current,
@@ -47,10 +46,6 @@ export function DesignRow({
   );
 }
 
-/**
- * The cart's designs, above the one that is open, so that another one can be opened without going through Review.
- * Nothing without another one. The open design has no row once its line has left the cart.
- */
 export function CartDesigns({
   designs,
   onSelect,
@@ -60,7 +55,7 @@ export function CartDesigns({
 }) {
   const { t } = useLocale();
   const list = useRef<HTMLUListElement>(null);
-  // The open design's row starts in view. Not scrollIntoView, which would also move the page.
+  // Not scrollIntoView, which would also move the page.
   useLayoutEffect(() => {
     const row = list.current?.querySelector<HTMLElement>('div.review-group-row');
     if (list.current && row) list.current.scrollTop = row.offsetTop - list.current.offsetTop;
@@ -72,7 +67,7 @@ export function CartDesigns({
       <ul className="review-groups" ref={list}>
         {designs.groups.map((group) =>
           group.id === designs.currentGroupId ? (
-            // The open design's quantities may have been edited since: only its name is certain here.
+            // Its quantities may have been edited since: only its name is certain here.
             <DesignRow key={group.id} group={group.label ? { label: group.label } : {}} current />
           ) : (
             <DesignRow

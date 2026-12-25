@@ -1,8 +1,5 @@
-/**
- * The one owner of merchant decimal text. A merchant may type either "." or "," as the decimal separator
- * ("7,5" and "7.5" mean the same amount); anything ambiguous or unreadable ("1.234,5", "7,5,0", "1e3", letters,
- * signs) is rejected so no field can silently store a different number than the one typed.
- */
+/** "7,5" and "7.5" mean the same; anything ambiguous is rejected, so no field stores another number than the one
+ * typed. */
 const decimal = /^(0|[1-9]\d*)(?:[.,](\d+))?$/;
 
 export type DecimalParts = { integer: string; fraction: string };
@@ -19,33 +16,29 @@ export function parseDecimalNumber(value: string): number | null {
   return Number.isFinite(number) ? number : null;
 }
 
-/** Valid text becomes its dot-separated form; invalid text is returned unchanged so it can never turn into a number. */
+/** Invalid text is returned unchanged, so it can never turn into a number. */
 export function canonicalDecimalText(value: string): string {
   const parts = parseDecimalText(value);
   return parts ? (parts.fraction ? `${parts.integer}.${parts.fraction}` : parts.integer) : value;
 }
 
-/** The text a percentage field shows for a stored fraction: rounded to one decimal, so the fraction can be more exact. */
 export function percentText(fraction: number): string {
   return String(Math.round(fraction * 1000) / 10);
 }
 
-/** The exact fraction behind each text a percentage field showed, by field and text. */
 export type ShownPercents = Map<string, number>;
 
-/** Called on an edit, with the fraction the field showed: the browser's undo can bring that text back much later. */
+/** The browser's undo can bring a shown text back much later. */
 export function rememberShownPercent(shown: ShownPercents, field: string, fraction: number): void {
   shown.set(`${field} ${percentText(fraction)}`, fraction);
 }
 
-/** Text the field showed means the exact fraction it stood for; any other text is the typed number. */
 export function percentFraction(shown: ShownPercents, field: string, text: string): number | null {
   const number = parseDecimalNumber(text);
   return number === null ? null : (shown.get(`${field} ${canonicalDecimalText(text)}`) ?? number / 100);
 }
 
-/** The decimal separator of the app's number format. A price needs its currency: `en-NL` writes 62,5 but €5.00, and
- * `en-DK` writes €5.00 but 5,00 US$. */
+/** A price needs its currency: `en-NL` writes 62,5 but €5.00, `en-DK` €5.00 but 5,00 US$. */
 export function decimalSeparator(formatLocale: string, currency?: string): '.' | ',' {
   const separator = new Intl.NumberFormat(formatLocale, {
     ...(currency ? { style: 'currency', currency } : {}),
@@ -56,8 +49,6 @@ export function decimalSeparator(formatLocale: string, currency?: string): '.' |
   return separator === ',' ? ',' : '.';
 }
 
-/** Readable decimal text with the separator of the app's number format. The digits never change, and invalid text is
- * kept. */
 export function localizedDecimalText(value: string, formatLocale: string, currency?: string): string {
   if (!parseDecimalText(value)) return value;
   return canonicalDecimalText(value).replace('.', decimalSeparator(formatLocale, currency));

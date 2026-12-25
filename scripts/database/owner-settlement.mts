@@ -36,8 +36,7 @@ export interface SettlementLookup {
   close(): Promise<void>;
 }
 
-/** Historical acknowledgment only. There is deliberately no reserve/execute/retry operation.
- * Old source hashes remain evidence in the sealed plan, not a requirement to execute old code. */
+/** Historical acknowledgment only: there is deliberately no reserve, execute or retry. */
 export async function readOwnerLifecycleSettlement(
   directory: string,
   connect: (url: string) => Promise<SettlementLookup> = connectReadOnly,

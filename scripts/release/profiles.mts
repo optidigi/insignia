@@ -1,8 +1,5 @@
-/** The Function build the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI Functions suite)
- * fails when the rebuilt Wasm differs. Change it only with a reviewed new build. This one no longer asks Shopify for the
- * Market and refuses a line without a signed base price. No app version runs it yet, so no release profile names it. */
+/** `pnpm check:rust` fails when the rebuilt Wasm differs: change only with a reviewed build. */
 export const CURRENT_FUNCTION_BUILD = {
-  /** Its extensions' `api_version`. */
   apiVersion: '2026-10' as const,
   transform: {
     inputQuerySha256: 'ea82c73f6d7471e7f509774786e06ce5eda11b6448ea3a8d6fdf77070e6e9471',

@@ -77,7 +77,7 @@ export function createMerchantPreferencesClient(
       clear(section);
       return saved;
     } catch (error) {
-      // Shopify was busy: nothing happened, so keep the journal and retry the same intent later.
+      // Busy: nothing happened, so keep the journal and retry the same intent later.
       if (isShopifyBusy(error)) throw error;
       const status = isObject(error) ? error.status : undefined;
       if (status === 400 || status === 409 || status === 422) clear(section);
@@ -96,8 +96,7 @@ export function createMerchantPreferencesClient(
       for (const section of sections) clear(section);
     current = view;
     restore(view);
-    // Resume only the exact original saved intent, with its original key and authority.
-    // A rejected CAS has a known outcome; read the latest store state afterwards.
+    // Resume only the exact saved intent, with its original key and authority.
     let resumed = false;
     for (const section of sections) {
       const operation = pending[section];
@@ -109,7 +108,6 @@ export function createMerchantPreferencesClient(
         if (!(error instanceof MerchantPreferencesConflictError)) throw error;
       }
     }
-    // Nothing was resumed: the first read is already the latest store state.
     if (!resumed) return view;
     current = MerchantPreferencesViewSchema.parse(await request(endpoint));
     return current;
@@ -124,7 +122,6 @@ export function createMerchantPreferencesClient(
     const prior = pending[section];
     if (prior) {
       await send(prior);
-      // The original receipt is now known; a new explicit save follows that version.
       observedVersion = current ? sectionVersion(current, section) : undefined;
     }
     const field = section === 'guidance' ? 'guidance' : section === 'wording' ? 'overlays' : 'notifications';
@@ -135,16 +132,13 @@ export function createMerchantPreferencesClient(
       [field]: value,
     });
     const operation = { key: freshKey(), command };
-    // Persist before dispatch. If custody is unavailable, do not create an unresumable write.
+    // Persist before dispatch: never create an unresumable write.
     if (!journal) throw new Error('Pending store preference custody unavailable');
     journal.setItem(journalKey(current.shop, section), JSON.stringify(operation));
     pending[section] = operation;
     return send(operation);
   }
-  /**
-   * Try again after a failed save. An unresolved write is resent alone with its original key, so a commit whose
-   * answer was lost settles as saved rather than racing a second write. Only with nothing pending is a new write sent.
-   */
+  /** An unresolved write is resent alone with its original key, rather than racing a new one. */
   async function retry(
     section: Section,
     value: MerchantGuidance | MerchantCustomerWordingOverlays | MerchantNotifications,

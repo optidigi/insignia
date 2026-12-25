@@ -89,7 +89,6 @@ async function readOriginal(
     );
   return bytes;
 }
-/** Current original files only. Identical assets within an order share a file; the manifest maps every placement. */
 export async function prepareArtworkArchive(
   ids: readonly string[],
   signal: AbortSignal,
@@ -218,7 +217,7 @@ export async function prepareArtworkArchive(
             );
             // The link's end matters only until the file is here.
             requireLive(Math.min(Date.parse(access.expiresAt), placementDeadline), signal);
-            // One file in several places is stored once, but each place is asked for: the shopper may have changed one.
+            // One file is stored once, but each place is asked for: the shopper may have changed one.
             if (existing) {
               expiresAt = Math.min(expiresAt, placementDeadline);
               entry.file = existing;

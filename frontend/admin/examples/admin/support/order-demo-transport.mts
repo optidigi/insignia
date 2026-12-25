@@ -1,10 +1,8 @@
 import { overlayPlacementProductSummaries, readPlacementSetupExample } from './placement-preview-storage.mts';
 
-/** Simulate storage upload/inspection locally; all uploaded originals remain download-only. */
 const root = globalThis;
 const fetchOriginal = root.fetch.bind(root);
-// Cross-origin navigation leaves the demo service worker's scope. Mirror only
-// reserved original-download navigation onto its loopback attachment response.
+// Cross-origin navigation leaves the demo service worker's scope, so original downloads are redirected to loopback.
 const openOriginal = root.open.bind(root);
 root.open = (value, target, features) => {
   if (value) {
@@ -18,7 +16,6 @@ root.open = (value, target, features) => {
   }
   return openOriginal(value, target, features);
 };
-/** The demo catalog knows no saved setups, so the setup filter of the products read is applied here. */
 function configuredProducts(payload: unknown, configuration: string | null): unknown {
   if (!configuration || !payload || typeof payload !== 'object' || !('products' in payload)) return payload;
   const products = payload.products as { configurationSummary?: { state: string } }[];
@@ -49,8 +46,7 @@ function abortIfRequested(signal: AbortSignal | null): void {
   if (signal?.aborted) throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
 }
 
-/** Browser image decoding cannot execute SVG scripts in an image context.
- * This is a UI simulation, not qualification of the production inspection service. */
+/** SVG scripts can't run in an image context. */
 async function storePreview(assetId: string, original: Blob): Promise<void> {
   const objectUrl = URL.createObjectURL(original);
   try {
@@ -83,7 +79,6 @@ async function storePreview(assetId: string, original: Blob): Promise<void> {
   }
 }
 
-/** The upload client sends the original with XMLHttpRequest, for its progress. */
 root.XMLHttpRequest = class extends XMLHttpRequest {
   #assetId: string | undefined;
   override open(method: string, target: string | URL): void {
@@ -96,7 +91,6 @@ root.XMLHttpRequest = class extends XMLHttpRequest {
   }
   override send(body?: XMLHttpRequestBodyInit | null): void {
     if (!this.#assetId || !(body instanceof Blob)) super.send(body);
-    // Without a preview the demo rejects the file on completion.
     else
       void storePreview(this.#assetId, body).then(
         () => super.send(body),

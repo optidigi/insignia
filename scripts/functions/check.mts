@@ -1,4 +1,3 @@
-/** Credentials-free source and actual Wasm qualification; no Shopify CLI. */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';

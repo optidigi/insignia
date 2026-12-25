@@ -18,7 +18,7 @@ import {
 import { dirname, join } from 'node:path';
 
 export const HOLD = 'HOLD_STORAGE_ERASURE_AND_AUTHORITY_REQUALIFICATION';
-/** OpenSSL encrypts an archive of up to 2 GiB, but cannot decrypt one of more than about 1.5 GiB. */
+/** OpenSSL encrypts up to 2 GiB but cannot decrypt more than about 1.5 GiB. */
 export const MAX_ARCHIVE_BYTES = 1024 ** 3;
 export const root = new URL('../../', import.meta.url).pathname;
 export function check(condition: unknown, message: string): asserts condition {
@@ -42,8 +42,7 @@ export function array(value: unknown): unknown[] {
 }
 export function timestamp(value: unknown): number {
   const input = text(value);
-  // PostgreSQL timestamptz::text uses hour-only offsets such as +00.
-  // Require a time as well, so a date's trailing -DD cannot count as an offset.
+  // Require a time too, so a date's trailing -DD can't pass as an offset such as +00.
   check(/[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d(?::?\d\d)?)$/.test(input), 'timezone required');
   const result = Date.parse(input);
   check(Number.isFinite(result), 'Invalid timestamp');

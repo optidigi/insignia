@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import type { BillingView } from '@insignia/contracts';
 import { limitingPlan, planProductState, planProductsMessage, planStartDay } from '../../src/shared/plan-products.ts';
 
-// #1332: what Home, Products and the editor say about a plan with a limited number of customizable products.
 type Included = NonNullable<BillingView['includedProducts']>;
 const plan = (rest: Partial<NonNullable<Included['current']>> = {}) => ({
   places: 3,
@@ -59,7 +58,6 @@ test('each product says whether customers can buy it now and from the start of a
   const current = view({ current: plan() });
   assert.equal(planProductState(current, gid('1')), null, 'nothing changes for it');
   assert.equal(planProductState(current, gid('4')), 'not-for-sale');
-  // Left out now already: a date would promise too much.
   const both = view({ current: plan(), next: { ...plan({ places: 1, productIds: ['1'] }), startsAt } });
   assert.equal(planProductState(both, gid('4')), 'not-for-sale');
   assert.deepEqual(planProductState(both, gid('2')), { until: startsAt });

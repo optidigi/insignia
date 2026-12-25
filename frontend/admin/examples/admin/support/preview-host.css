@@ -1,4 +1,3 @@
-/* Local-only stand-in for Shopify host chrome. Production uses App Bridge. */
 html,
 body {
   margin: 0;

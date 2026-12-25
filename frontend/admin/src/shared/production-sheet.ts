@@ -14,10 +14,6 @@ const english = createAdminTranslator('en');
 
 export type ExportMessage = Extract<AdminMessage, { key: `exports:${string}` }>;
 
-/**
- * The size to print: the artwork fitted into the print area, in centimetres to the millimetre, as in the editor. Stored
- * and print geometry keep full precision. Null where the merchant didn't measure the photo.
- */
 export function productionArtworkSize(
   step: { physicalMm?: { width: number; height: number } } | undefined,
   artworkRatio: number | undefined,
@@ -28,7 +24,6 @@ export function productionArtworkSize(
   return size && t('exports:productionSheet.pdf.artworkSize', { size });
 }
 
-/** The pixels of an image that is clearly too small for its printed size, and those for a sharp print; else null. */
 export function lowResolutionPixels(
   step: { physicalMm?: { width: number; height: number } } | undefined,
   pixels: PurchaseGroup['placements'][number]['pixels'],
@@ -97,7 +92,6 @@ export type ProductionOrderReference =
   | { readonly kind: 'shopify-number'; readonly name: string }
   | { readonly kind: 'generated'; readonly orderNumber: string };
 
-/** Keeps supplied Shopify names distinct from our translated fallback label. */
 export function productionOrderReference(
   purchase: Pick<PurchaseView, 'orderName' | 'orderId' | 'purchaseId'>,
 ): ProductionOrderReference {
@@ -126,7 +120,6 @@ export function productionOrderMessage(
   }
 }
 
-/** Production paperwork keeps supplied Shopify order names verbatim. */
 export function productionSheetOrderMessage(
   purchase: Pick<PurchaseView, 'orderName' | 'orderId' | 'purchaseId'>,
 ): ExportMessage {
@@ -136,20 +129,17 @@ export function productionSheetOrderMessage(
   return productionOrderMessage(purchase);
 }
 
-/** Keep supplied names intact in machine paths; generated references retain their stable English fallback. */
 export function productionOrderName(purchase: Pick<PurchaseView, 'orderName' | 'orderId' | 'purchaseId'>): string {
   const reference = productionOrderReference(purchase);
   if (reference.kind === 'generated') return `Order ${reference.orderNumber}`;
   return reference.name;
 }
 
-/** Only a sheet asks for the order note. A server from before the note or the pixels ignores that part. */
 export const productionSheetOrderPath = (purchaseId: string): string =>
   `/api/purchases/v1/${encodeURIComponent(purchaseId)}?note=1&pixels=1`;
 
 export function productionSheetIdentity({ orderNote: _note, ...purchase }: PurchaseView): string {
-  // Signed delivery URLs rotate on reads; their durable revision IDs live in geometry. The pixels belong to
-  // `currentAssetId`, and a server from before them leaves them out.
+  // Signed URLs rotate on every read, so they are left out; revision IDs are in the geometry.
   return JSON.stringify({
     ...purchase,
     groups: purchase.groups.map(({ imageUrls: _urls, ...group }) => ({
@@ -159,7 +149,7 @@ export function productionSheetIdentity({ orderNote: _note, ...purchase }: Purch
   });
 }
 
-/** Whether a finished sheet is out of date. An order note that can't be read, now or before, never stops it. */
+/** An order note that can't be read never makes a finished sheet out of date. */
 export function productionSheetChanged(printed: PurchaseView, now: PurchaseView): boolean {
   return (
     productionSheetIdentity(printed) !== productionSheetIdentity(now) ||
@@ -167,7 +157,7 @@ export function productionSheetChanged(printed: PurchaseView, now: PurchaseView)
   );
 }
 
-/** Design vectors are authoritative; line matching is only a completeness check, never a design join. */
+/** Design vectors are authoritative; line matching only checks completeness, never joins. */
 export function assertProductionSheetAvailable(purchase: PurchaseView, now = Date.now()): void {
   if (!purchase.lines.length || !purchase.groups.length || purchase.exceptions.length)
     throw new ProductionSheetError(
@@ -236,10 +226,8 @@ export interface ProductionWarning {
   readonly archiveMessage: ExportMessage | null;
 }
 
-/** Warnings carry stable reason codes; presentation never inspects translated English. A sheet says per design what
- * is left to make; an `archive` holds every design's files without counts, so there a design with nothing left keeps
- * the payment warning. An edited order's counts are Shopify's own, so its refunds are not compared with them; but once
- * money went back its status no longer shows whether more is due, so only `PAID` clears it. */
+/** An `archive` has no counts, so a design with nothing left keeps the payment warning. Refunds don't change edited
+ * counts; after money went back only `PAID` clears the check. */
 export function productionOrderWarnings(
   purchase: PurchaseView,
   archive = false,

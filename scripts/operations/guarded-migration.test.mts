@@ -18,7 +18,6 @@ test('the next migration after the expected ledger is applied in one guarded tra
   assert.equal(version, third);
   const lines = sql.split('\n');
   assert.deepEqual(lines.slice(0, 3), ['\\set ON_ERROR_STOP 1', 'BEGIN;', "SET LOCAL lock_timeout = '5s';"]);
-  // Before: the ledger is exactly the first two migrations; after: the first three.
   assert.ok(lines[3]?.includes(`ARRAY['${first}','${second}']::text[]`));
   assert.ok(lines[3]?.includes("RAISE EXCEPTION 'ledger guard'"));
   const body = readFileSync(join(migrationsDir, migrations[2]?.file ?? ''), 'utf8');
@@ -66,7 +65,7 @@ test('a migration that opts out of transactions, or lacks its up block, is refus
     );
     assert.throws(() => guardedMigrationSql(local, { rows: '1', last: '20260101000000' }), /transaction:false/);
     assert.throws(() => guardedMigrationSql(local, { rows: '2', last: '20260101000100' }), /no -- migrate:up block/);
-    // dbmate also reads `--migrate:down`; its down block must never run in the up transaction.
+    // dbmate also reads `--migrate:down`.
     writeFileSync(join(dir, '20260101000300_d.sql'), '--migrate:up\nSELECT 1;\n--  migrate:down\nDROP TABLE x;\n');
     const variant = guardedMigrationSql(readMigrations(dir), { rows: '3', last: '20260101000200' }).sql;
     assert.ok(variant.includes('SELECT 1;') && !variant.includes('DROP TABLE'));
@@ -92,7 +91,6 @@ test('a migration marked for manual apply is refused unless the operator allows 
     const manual = guardedMigrationSql(local, { rows: '1', last: '20260101000000', allowManual: true });
     assert.equal(manual.version, '20260101000100');
     assert.ok(manual.sql.includes('SELECT 2;'));
-    // A file without the marker gives the same SQL either way.
     assert.equal(
       guardedMigrationSql(local, { rows: '2', last: '20260101000100' }).sql,
       guardedMigrationSql(local, { rows: '2', last: '20260101000100', allowManual: true }).sql,
@@ -103,7 +101,6 @@ test('a migration marked for manual apply is refused unless the operator allows 
 });
 
 test('only migration 88 carries the manual-apply marker, so staging applies every other one automatically', () => {
-  // Applying it lets the running worker erase shops (deployment/m5-runtime/privacy-uninstall-window/README.md).
   const file = '20261218000100_shop_redact_uninstall_window.sql';
   assert.deepEqual(
     migrations.filter(({ source }) => marksManualApply(source)).map((migration) => migration.file),
@@ -186,8 +183,6 @@ test('the command prints only SQL on stdout and names the migration on stderr', 
   assert.match(bad.stderr, /Usage: /);
 });
 
-// Real PostgreSQL: the guarded path must leave the same schema as `dbmate up`, refuse a wrong ledger
-// without changing anything, and roll a dry run back.
 const database = process.env.DATABASE_URL;
 const pgBin = (name: string) => (process.env.INSIGNIA_PG_BIN ? join(process.env.INSIGNIA_PG_BIN, name) : name);
 test('on PostgreSQL the guarded path builds the same schema as dbmate up', {
@@ -200,7 +195,7 @@ test('on PostgreSQL the guarded path builds the same schema as dbmate up', {
     parsed.pathname = `/${name}`;
     return parsed.toString();
   };
-  // A bare database name keeps DATABASE_URL's host, port and credentials (CI connects over TCP, not the socket).
+  // A bare database name keeps DATABASE_URL's host and credentials (CI connects over TCP).
   const psql = (target: string, input: string) =>
     spawnSync(
       pgBin('psql'),
@@ -229,25 +224,21 @@ test('on PostgreSQL the guarded path builds the same schema as dbmate up', {
   try {
     for (const name of [viaDbmate, viaGuard]) run(database, `CREATE DATABASE ${name};`);
     dbmate(viaDbmate, migrationsDir);
-    // dbmate creates the ledger and applies the first migration; the guarded path applies the rest.
     mkdirSync(firstOnly, { recursive: true });
     copyFileSync(join(migrationsDir, migrations[0]?.file ?? ''), join(firstOnly, migrations[0]?.file ?? ''));
     dbmate(viaGuard, firstOnly);
     const ledger = (target: string) =>
       run(target, "SELECT string_agg(version, ',' ORDER BY version) FROM public.schema_migrations;\n");
-    // A wrong expectation and a dry run change nothing.
     const wrong = psql(viaGuard, guardedMigrationSql(migrations, { rows: '2', last: second }).sql);
     assert.notEqual(wrong.status, 0);
     assert.match(wrong.stderr, /ledger guard/);
     run(viaGuard, guardedMigrationSql(migrations, { rows: '1', last: first, dryRun: true }).sql);
     assert.match(ledger(viaGuard), new RegExp(`^\\s*${first}\\s*$`, 'm'));
-    // A migration marked for manual apply is applied by hand with --allow-manual; the schema must still match.
     for (let index = 1; index < migrations.length; index += 1) {
       const expected = { rows: String(index), last: versions[index - 1] ?? '', allowManual: true };
       run(viaGuard, guardedMigrationSql(migrations, expected).sql);
     }
     assert.equal(ledger(viaGuard), ledger(viaDbmate));
-    // Same tables, columns, constraints, indexes, functions, roles' grants and policies.
     const catalog = `SELECT md5(string_agg(item, E'\\n' ORDER BY item)) FROM (
           SELECT format('%s.%s %s %s %s', table_schema, table_name, column_name, data_type, column_default) AS item
             FROM information_schema.columns WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
@@ -276,7 +267,6 @@ test('on PostgreSQL the guarded path builds the same schema as dbmate up', {
           UNION ALL SELECT format('member %s %s', roleid::regrole, member::regrole) FROM pg_auth_members
         ) items;\n`;
     assert.equal(run(viaGuard, catalog), run(viaDbmate, catalog));
-    // Applied a second time, the guard refuses: the ledger no longer matches.
     const again = psql(
       viaGuard,
       guardedMigrationSql(migrations, {

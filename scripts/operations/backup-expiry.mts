@@ -1,4 +1,4 @@
-/** Owner-only expiry replay against an offline restored database; never provider writes. */
+/** Expiry replay against an offline restored database; never provider writes. */
 
 import assert from 'node:assert/strict';
 import { constants } from 'node:fs';
@@ -25,7 +25,6 @@ export async function replayExpiry(client: PoolClient) {
       ).rowCount
     )
       throw Error('Offline schema owner required');
-    // Reuse the current expiry rules, preserving immutable collection/expiry and financial facts.
     for (let page = 0; page < 1000; page++) {
       const cleaned = (
         await client.query<{ buyer: number; purchase: number }>(
@@ -74,7 +73,6 @@ export async function replayExpiry(client: PoolClient) {
         break;
       if (page === 999) throw Error('Expiry replay budget exceeded');
     }
-    // Files of uninstalled installations that no remaining order data uses.
     for (;;) {
       const released = await client.query<{ more: boolean }>(
         'SELECT public.release_ended_installation_files(1000) AS more',
@@ -113,7 +111,6 @@ function requiredOutput(): string {
   assert(process.argv[2], 'Output path required');
   return process.argv[2];
 }
-/** A restored copy behind a private socket, or on the loopback address of the database container's own network. */
 export function isolatedTarget(environment: NodeJS.ProcessEnv): { href: string; socket: string | null } {
   assert(environment.DATABASE_URL, 'Explicit isolated target required');
   const target = new URL(environment.DATABASE_URL);

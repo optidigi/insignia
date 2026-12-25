@@ -1,4 +1,3 @@
-/** Replay real TypeScript carriers through both complete local Functions with independent exact-output expectations. */
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -212,8 +211,7 @@ export function productionVectors(runner: string) {
         },
       };
       if (count > 1)
-        // A split part may repeat an index only with the identical carrier: a different one on line 0's
-        // index and variant rejects.
+        // A split part may repeat an index only with the identical carrier.
         alterations['different-carrier-same-index'] = (input) => {
           const first = required(input.cart.lines[0]),
             second = required(input.cart.lines[1]),
@@ -229,7 +227,6 @@ export function productionVectors(runner: string) {
       for (const [label, mutate] of Object.entries(alterations)) {
         const changed = structuredClone(base);
         mutate(changed);
-        // A line without its carrier is a plain product: the other designs keep their price, and Validation refuses.
         const priced = label === 'missing-carrier' ? count - 1 : 0;
         replay(target, `${entry.name}-${label}`, changed, target === 'transform' ? priced : 1, entry);
       }
@@ -244,7 +241,6 @@ export function productionVectors(runner: string) {
       changed.shop.publicConfig.value = compact(config).toString();
       replay(target, `${entry.name}-key-out-of-window`, changed, target === 'transform' ? 0 : 1);
     }
-  // Neither Function accepts a correctly signed set without base prices.
   for (const target of TARGETS) {
     const plain = vectors.withoutBasePrices,
       input = makeInput(target, required(vectors.cases.find((entry) => entry.name === 'two_lines')));
@@ -257,7 +253,6 @@ export function productionVectors(runner: string) {
     }
     replay(target, 'without-base-prices', input, target === 'transform' ? 0 : 1);
   }
-  // Every shared negative vector also fails through both complete Functions.
   const five = required(vectors.cases.find((entry) => entry.name === 'five_lines'));
   for (const target of TARGETS)
     for (const negative of vectors.negatives) {
@@ -273,7 +268,7 @@ export function productionVectors(runner: string) {
       });
       replay(target, `negative-${negative.name}`, input, target === 'transform' ? 0 : 1);
     }
-  // Split signed lines (owner decision, 21 December 2026): every part is priced, or the cart rejects.
+  // Split signed lines: every part is priced, or the cart rejects.
   for (const target of TARGETS)
     for (const split of vectors.splits) {
       const entry: ReplayCase = required(
@@ -301,7 +296,7 @@ export function productionVectors(runner: string) {
         priced ? entry : undefined,
       );
     }
-  // Another country or company location in the signed currency: Transform sees the garment's own price there, Validation the charged one.
+  // Elsewhere in the signed currency, Transform sees the garment's own price there and Validation the charged one.
   for (const target of TARGETS)
     for (const country of vectors.countries) {
       const entry: ReplayCase = required(

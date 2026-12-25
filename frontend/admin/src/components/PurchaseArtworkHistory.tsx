@@ -6,7 +6,6 @@ import { formatShopDateTime } from '../shared/purchase-presentation.ts';
 import AdminDisclosure from './AdminDisclosure';
 import OriginalArtworkDownload from './OriginalArtworkDownload';
 
-/** Keep long histories navigable without mounting every download control at once. */
 export default function PurchaseArtworkHistory({
   purchase,
   timeZone,

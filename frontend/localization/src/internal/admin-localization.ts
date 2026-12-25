@@ -44,7 +44,6 @@ export function createAdminLocalization(
   catalogs: Readonly<Partial<Record<SupportedLanguage, TranslationCatalog>> & { en: TranslationCatalog }>,
   prepareCatalog?: (language: ResolvedLocale['activeLanguage']) => Promise<void>,
 ) {
-  /** Returns a fresh, synchronous i18next instance for one request or island. */
   function createAdminTranslator(
     requestedLocale: LocaleInput = null,
     options: AdminTranslatorOptions = {},
@@ -64,7 +63,6 @@ export function createAdminLocalization(
     });
   }
 
-  /** Creates a client-scoped controller; no language state is shared globally. */
   function createAdminLocaleController(
     initialLocale: LocaleInput = null,
     options: AdminControllerOptions = {},

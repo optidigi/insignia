@@ -20,8 +20,7 @@ test('portable production entry boots in a fresh process, denies JS filesystem w
   assert(entry);
   const packageRoot = dirname(dirname(entry));
   const guard = resolve(import.meta.dirname, 'local-network-guard.mts');
-  // Node 26 also gates network under --permission. The worker needs PostgreSQL and its own listener;
-  // local-network-guard.mts still denies outbound fetch.
+  // Node 26 gates network under --permission; local-network-guard.mts still denies fetch.
   const flags = [
     '--permission',
     `--allow-fs-read=${packageRoot}`,
@@ -29,7 +28,7 @@ test('portable production entry boots in a fresh process, denies JS filesystem w
     '--allow-addons',
     '--allow-net',
   ];
-  // Node's JS filesystem control is not a container read-only-root proof (native addon access is separate).
+  // Node's filesystem control is not a container read-only-root proof.
   const write = spawn(
     process.execPath,
     [...flags, '-e', "require('node:fs').writeFileSync(process.argv[1],'bad')", `${packageRoot}/mutation-denied`],
@@ -85,7 +84,6 @@ test('portable production entry boots in a fresh process, denies JS filesystem w
   assert.equal(child.exitCode, 0, stderr);
 });
 
-// #802: the worker compares the applied ledger with the migrations its own image carries.
 test('the worker package carries exactly the checkout migrations next to its entry', {
   skip: !process.env.M5_WORKER_PACKAGE_ENTRY,
 }, () => {

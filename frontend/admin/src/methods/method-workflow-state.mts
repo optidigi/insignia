@@ -1,4 +1,3 @@
-/** The local Methods explorer owns saved method observations, its active draft, and staged dialogs. */
 import type { MethodConfiguration, MethodErrors } from './method-configuration.mts';
 
 type MethodDuplicateFailureReason = 'invalid-name' | 'storage-failure' | 'unanswered' | 'busy';

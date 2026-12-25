@@ -1,7 +1,6 @@
 import type { PurchaseGroup, PurchaseView } from '@insignia/contracts';
 import { productionOrderName } from './production-sheet.ts';
 
-/** Text as part of a file name on every system; `fallback` for nothing usable. Whole characters are kept. */
 export function fileNamePart(value: string): string {
   const safe = value
     .normalize('NFKC')
@@ -12,13 +11,11 @@ export function fileNamePart(value: string): string {
   return [...safe].slice(0, 64).join('') || 'unnamed';
 }
 
-/** The product a design is named after in files; not translated, so files keep their names in every language. */
+/** Not translated, so files keep their names in every language. */
 export function designProductName(purchase: Pick<PurchaseView, 'lines'>, group: PurchaseGroup): string {
   return purchase.lines.find((line) => line.productId === group.productId)?.title ?? 'Product';
 }
 
-/** The names of one artwork file, without its extension: in the ZIP `design` is the folder and `placement` the file.
- * A file that a design uses at several placements is delivered once and names them all: "P1-Back + P2-Left chest". */
 export function artworkFileNames(
   purchase: Pick<PurchaseView, 'groups' | 'lines'>,
   group: PurchaseGroup,
@@ -35,19 +32,16 @@ export function artworkFileNames(
   const named = shared.map(({ number, label }) => `${number}-${label}`).join(' + ');
   return {
     design: `${designNumber}-${fileNamePart(designProductName(purchase, group))}`,
-    // Numbers alone once the names no longer fit in a file name.
     placement: [...named].length > 100 ? shared.map(({ number }) => number).join('+') : named,
   };
 }
 
-/** Says which place a file is for: the server refuses one that was changed there since the page read the order. */
+/** The server refuses a place that was changed there since the page read the order. */
 export const artworkPlace = (group: PurchaseGroup, placement: PurchaseGroup['placements'][number]) =>
   `place=${group.index}:${encodeURIComponent(placement.id)}`;
 
-/** Where one original is requested, naming the file as the ZIP does: "1001-01-T-shirt-P1-Left chest". An artwork whose
- * design is no longer known gets the server's own name. Only the file to produce now has exactly the ZIP's name: any other
- * one ends in its attached version ("-v2") or else the start of its ID, so that nobody prints the wrong file. That file
- * also names its place; any other one, and every one with a `version`, is asked for as history. */
+/** Only the file to produce now has exactly the ZIP's name; others get a version or ID suffix, so that nobody prints
+ * the wrong file. */
 export function artworkDownloadPath(
   purchase: PurchaseView,
   assetId: string,

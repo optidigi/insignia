@@ -59,7 +59,6 @@ test('T2-6: the publish review finds view and placement names that are still a d
     'Decoratieplek 4',
   ]);
   assert.deepEqual(defaultNamesIn(product(['Front', 'Back', 'Viewfinder 2']), ['View', 'Placement']), []);
-  // Shoppers don't see the name of an only view; its placements they do.
   const single = product(['View 1']);
   single.views[0]!.placements = [{ id: 'p1', name: 'Placement 1' }] as never;
   assert.deepEqual(defaultNamesIn(single, ['View', 'Placement']), ['Placement 1']);

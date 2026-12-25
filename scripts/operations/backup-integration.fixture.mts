@@ -1,4 +1,3 @@
-/** Typed subprocess fixture for actual isolated PostgreSQL boundaries. Never selects a database. */
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';

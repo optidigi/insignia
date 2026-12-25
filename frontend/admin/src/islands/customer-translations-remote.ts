@@ -2,7 +2,6 @@ import { MerchantCustomerWordingOverlaysSchema } from '@insignia/contracts';
 import { createMerchantPreferencesClient } from '../shared/merchant-preferences-client.ts';
 import type { CustomerTranslationsStoragePort } from './customer-translations-workflow';
 
-/** Same workflow/state machine as the demo, backed by authorized store-wide preferences. */
 export function createRemoteCustomerTranslationsStorage(
   shop: unknown,
   client = createMerchantPreferencesClient(),

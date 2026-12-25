@@ -55,10 +55,8 @@ test('every mismatch is listed and no pins are printed', () => {
   images.delete('heartbeat');
   const result = checkPromotion({
     ...input(),
-    // One migration not applied yet, one applied that this commit does not know.
     ledger: ['20261208000100', '20990101000000'],
     queueVersion: 48,
-    // A staging profile can never be promoted to production.
     releaseProfile: STAGING.name,
     images,
   });

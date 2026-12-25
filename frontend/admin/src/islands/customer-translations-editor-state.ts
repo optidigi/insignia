@@ -1,4 +1,3 @@
-/** Presentation state stays separate from persisted wording and its save transaction. */
 export type TranslationEditorState = Readonly<{
   section: string;
   query: string;

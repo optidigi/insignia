@@ -20,7 +20,6 @@ export type ArtworkUploadStateProps = {
   api: JsonApi;
 };
 
-/** The model owns lease facts. This adapter owns private URLs, cancellation and callbacks. */
 export function useArtworkUpload({ onPreview, onAssetChange, onAuthenticationDenied, api }: ArtworkUploadStateProps) {
   const [state, dispatch] = useReducer(artworkUploadReducer, undefined, initialArtworkUploadState);
   const privateAsset = useRef<ArtworkPreview | null>(null);

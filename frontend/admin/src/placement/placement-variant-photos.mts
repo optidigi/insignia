@@ -1,4 +1,3 @@
-/** Shared appearance grouping and alignment. Stable variant IDs retain garment identity; canonical geometry determines production placement. */
 import {
   getVariantPhotoGroups,
   photoRectSchema,
@@ -30,7 +29,6 @@ export class VariantPhotoError extends Error {
 }
 
 export { getVariantPhotoGroups, type VariantPhotoGroup } from '@insignia/contracts';
-/** Match one actual variant's values together, including options hidden by photo grouping. */
 export function filterVariantPhotoGroups(product: PlacementProduct, query: string, locale = 'en'): VariantPhotoGroup[] {
   const groups = getVariantPhotoGroups(product);
   const words = query.trim().toLocaleLowerCase(locale).split(/\s+/).filter(Boolean);
@@ -56,7 +54,6 @@ export function filterVariantPhotoGroups(product: PlacementProduct, query: strin
   return groups.filter((group) => matches(group.label) || group.variantIds.some((id) => matchingIds.has(id)));
 }
 
-/** Keep the selected appearance when grouping changes, falling back to its first variant. */
 export function getRegroupedVariantPhotoGroupKey(
   activeGroupKey: string | null,
   currentGroups: readonly VariantPhotoGroup[],
@@ -152,10 +149,7 @@ export function confirmVariantPhotoAlignment(
 }
 
 const rectSides = ['centerX', 'centerY', 'width', 'height'] as const;
-/**
- * A shared artwork area that was added, moved or resized is checked again on every photo without its own area. A new
- * photo for the view is checked again with every own area on it; the shared areas are checked on the view itself.
- */
+/** A changed shared area is rechecked on photos without their own area; a new view photo rechecks every own area. */
 export function recheckChangedAreas(before: PlacementProduct, after: PlacementProduct): PlacementProduct {
   const setup = after.variantPhotos;
   if (!setup?.assignments.length || before.views === after.views) return after;
@@ -192,7 +186,6 @@ export function recheckChangedAreas(before: PlacementProduct, after: PlacementPr
   };
 }
 
-/** Confirms several photos in one change, so one undo takes all of them back. */
 export function confirmVariantPhotoAlignments(
   product: PlacementProduct,
   viewId: string,
@@ -268,7 +261,6 @@ export function setVariantPhotoGrouping(product: PlacementProduct, optionIds: re
   for (const group of newGroups) {
     const sources = oldGroups.filter((old) => old.variantIds.some((id) => group.variantIds.includes(id)));
     for (const view of product.views) {
-      // What the merchant chose the last time the photos were grouped this way.
       const cached = setup.assignments.find((item) => item.groupKey === group.key && item.viewId === view.id);
       if (!oldGroups.length) {
         if (cached) assignments.push(cached);
@@ -343,12 +335,10 @@ export function variantPhotoCoverageIssues(product: PlacementProduct): VariantPh
 }
 
 export type VariantPhotoGroupingImpact = {
-  /** Groups that lose a chosen photo and show the shared one. */
   sharedImageAssignments: number;
   alignmentReviewAssignments: number;
 };
 
-/** Count the photo assignments affected by changing the product-wide appearance grouping into `regrouped`. */
 export function getVariantPhotoGroupingImpact(
   product: PlacementProduct,
   regrouped: PlacementProduct,
@@ -383,7 +373,6 @@ export function getVariantPhotoGroupingImpact(
   return { sharedImageAssignments, alignmentReviewAssignments };
 }
 
-/** Call at the editor mutation boundary after removing views, placements or media. */
 export function pruneVariantPhotoAssignments(product: PlacementProduct): PlacementProduct {
   if (!product.variantPhotos) return product;
   const assignments = product.variantPhotos.assignments.flatMap((assignment) => {

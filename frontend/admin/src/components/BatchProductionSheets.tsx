@@ -26,7 +26,6 @@ export default function BatchProductionSheets({
   disabled: boolean;
   deny(error: unknown): void;
   compact?: boolean;
-  /** Id of the element that explains why the trigger is disabled. */
   describedBy?: string;
 }) {
   const id = useId();

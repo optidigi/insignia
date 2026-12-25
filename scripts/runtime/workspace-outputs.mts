@@ -1,4 +1,4 @@
-/** Reviewed compiled runtime roots. Source/demo exports never enter a portable workspace package. */
+/** Source and demo exports never enter a portable workspace package. */
 import { existsSync, realpathSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { object } from './validation.mts';

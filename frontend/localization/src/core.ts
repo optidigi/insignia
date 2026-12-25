@@ -12,7 +12,6 @@ export const SUPPORTED_LANGUAGES = Object.freeze(['en', 'nl', 'de', 'fr', 'es', 
 
 export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
 
-/** Native language names are metadata, not text translated into the current UI language. */
 export const LANGUAGE_OPTIONS = Object.freeze([
   { value: 'en', label: 'English' },
   { value: 'nl', label: 'Nederlands' },
@@ -22,7 +21,6 @@ export const LANGUAGE_OPTIONS = Object.freeze([
   { value: 'it', label: 'Italiano' },
 ] as const satisfies readonly { readonly value: SupportedLanguage; readonly label: string }[]);
 
-/** An absent, stale or malformed preference follows the host instead of guessing a language. */
 export function parseLanguagePreference(value: unknown): SupportedLanguage | null {
   return SUPPORTED_LANGUAGES.find((language) => language === value) ?? null;
 }
@@ -50,7 +48,6 @@ export type MessageFactory<MessageTable extends object> = <Key extends keyof Mes
   ...args: MessageArguments<MessageTable[Key]>
 ) => MessageDescriptorFor<MessageTable, Key>;
 
-/** Builds immutable, translation-neutral messages that can live in state. */
 export function createMessageFactory<MessageTable extends object>(): MessageFactory<MessageTable> {
   return ((key: string, ...args: unknown[]) => {
     const values = args[0];
@@ -60,7 +57,6 @@ export function createMessageFactory<MessageTable extends object>(): MessageFact
   }) as unknown as MessageFactory<MessageTable>;
 }
 
-/** Renders a stored descriptor with the current translator. */
 export function renderMessage<MessageTable extends object>(
   translator: TypedTranslator<MessageTable>,
   descriptor: MessageDescriptor<MessageTable>,
@@ -74,7 +70,7 @@ export interface ResolvedLocale {
   readonly canonicalRequestedLocale: string | null;
   readonly activeLanguage: SupportedLanguage | 'en-XA';
   readonly formatLocale: string;
-  /** For shoppers' prices: the requested language even without a catalog, so they read like the theme's prices. */
+  /** The requested language even without a catalog, so shoppers' prices read like the theme's. */
   readonly moneyLocale: string;
   readonly lang: SupportedLanguage | 'en-XA';
   readonly dir: 'ltr';
@@ -86,14 +82,9 @@ export interface LocaleResolutionOptions {
 
 export type LocaleSnapshot<TTranslator, TMessage = never> = Readonly<
   Omit<ResolvedLocale, 'lang' | 'dir'> & {
-    /** Effective audience language; customer-authored exact-locale copy may be outside the built-in registry. */
     lang: string;
-    /** Effective text direction for the audience, including customer-authored locales. */
     dir: 'ltr' | 'rtl';
-    /**
-     * Returns plain text. Render it as a text node or through an HTML-escaping
-     * template interpolation; never insert it as raw HTML.
-     */
+    /** Plain text: never insert it as raw HTML. */
     t: TTranslator;
   } & ([TMessage] extends [never] ? object : { message(descriptor: TMessage): string })
 >;
@@ -137,12 +128,7 @@ function supportsFormattingLocale(locale: string): boolean {
   }
 }
 
-/**
- * Resolves a host-provided language into the language actually rendered and
- * the independent locale used by Intl formatters. Supported language families share a complete catalog while regional tags
- * remain formatting preferences. Unsupported language families use English
- * copy and formatting together, except for prices (`moneyLocale`).
- */
+/** Unsupported language families use English copy and formatting, except for prices. */
 export function resolveLocale(requestedLocale: LocaleInput, options: LocaleResolutionOptions = {}): ResolvedLocale {
   const requested = typeof requestedLocale === 'string' ? requestedLocale : null;
   const canonical = canonicalizeLocale(requested);
@@ -179,10 +165,7 @@ export type ExactCountFormatting =
   | { readonly kind: 'plural'; readonly formatted: string; readonly count: number }
   | { readonly kind: 'exact-only'; readonly formatted: string };
 
-/**
- * Formats an aggregate count without losing BigInt precision. `count` is
- * present only while the exact value remains safe for i18next plural rules.
- */
+/** `count` is present only while the value is exact enough for i18next plural rules. */
 export function formatExactCount(value: bigint, locale: string): ExactCountFormatting {
   if (value < 0n) throw new RangeError('Aggregate counts cannot be negative');
 
@@ -198,11 +181,7 @@ export function formatExactCount(value: bigint, locale: string): ExactCountForma
   return { kind: 'exact-only', formatted };
 }
 
-/**
- * Creates an instance-scoped locale controller. Resource preparation happens
- * before the snapshot is built or published; a newer request invalidates older
- * work, and a preparation failure leaves the current complete snapshot active.
- */
+/** A newer request invalidates older work; a failed preparation keeps the current snapshot. */
 export function createLocaleController<TTranslator, TMessage = never>(
   initialLocale: LocaleInput,
   createSnapshot: SnapshotFactory<TTranslator, TMessage>,

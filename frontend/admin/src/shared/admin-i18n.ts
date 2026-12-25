@@ -39,16 +39,14 @@ function previewExpansion(document: Document): boolean {
 type AppBridge = { config?: { locale?: unknown }; user?: () => Promise<{ locale?: unknown }> };
 const appBridge = (document: Document) => (document.defaultView as unknown as { shopify?: AppBridge } | null)?.shopify;
 
-/** The staff member's regional format refines the host language, e.g. `en` to `en-NL`; it never changes it. */
+/** The regional format refines the host language (`en` to `en-NL`), never changes it. */
 function withRegionalFormat(hostLocale: string | null, regional: unknown): string | null {
   if (typeof regional !== 'string' || regional.length > 128) return hostLocale;
   return !hostLocale || regional.split('-')[0] === hostLocale.split('-')[0] ? regional : hostLocale;
 }
 
-/**
- * App Bridge first copies the URL's `locale` to `config.locale` and later replaces it with the regional format, so
- * the URL decides the language and `config.locale` at most adds the region.
- */
+/** App Bridge first copies the URL's `locale` to `config.locale` and later replaces it with the regional format, so
+ * the URL decides the language. */
 function adminHostLocale(document: Document): string | null {
   if (previewExpansion(document)) return 'en-XA';
   const requested =
@@ -56,19 +54,18 @@ function adminHostLocale(document: Document): string | null {
   try {
     return withRegionalFormat(requested, appBridge(document)?.config?.locale);
   } catch {
-    // A host bootstrap failure must still allow a complete local fallback.
     return requested;
   }
 }
 
-/** The host's language stays the same in a document, even when Insignia uses another; its region can arrive later. */
+/** The host's language is fixed per document; its region can arrive later. */
 export function originalAdminHostLocale(document: Document): string | null {
   const owner = document as LocalizedDocument;
   if (owner[hostLocaleSlot] === undefined) owner[hostLocaleSlot] = adminHostLocale(document);
   return owner[hostLocaleSlot] ?? null;
 }
 
-/** `user()` is App Bridge's own source for the regional format, so every load ends with the same formats. */
+/** `user()` is App Bridge's own source for the regional format. */
 async function adoptRegionalFormat(document: Document, controller: AdminLocaleController): Promise<void> {
   try {
     const hostLocale = originalAdminHostLocale(document);
@@ -76,15 +73,12 @@ async function adoptRegionalFormat(document: Document, controller: AdminLocaleCo
     if (regional === hostLocale) return;
     const owner = document as LocalizedDocument;
     owner[hostLocaleSlot] = regional;
-    // A language the merchant is choosing right now is stored once it has loaded; never cancel it.
+    // A language being chosen right now is stored once it has loaded; never cancel it.
     await owner[choiceSlot];
     if (readAdminLanguagePreference(document) === null) await controller.setLocale(regional);
-  } catch {
-    // Without an answer the page keeps the host language's own formats.
-  }
+  } catch {}
 }
 
-/** A missing, inaccessible or malformed browser preference means automatic host language. */
 export function readAdminLanguagePreference(document: Document): SupportedLanguage | null {
   const owner = document as LocalizedDocument;
   if (owner[preferenceSlot] !== undefined) return owner[preferenceSlot] ?? null;
@@ -101,7 +95,7 @@ export function readAdminLanguagePreference(document: Document): SupportedLangua
   }
 }
 
-/** Refresh durable choices on BFCache return while retaining session-only choices when writes were blocked. */
+/** Refresh on BFCache return, keeping session-only choices when writes were blocked. */
 function refreshAdminLanguagePreference(document: Document): SupportedLanguage | null {
   const owner = document as LocalizedDocument;
   if (owner[preferenceStorageSlot] === 'session') return owner[preferenceSlot] ?? null;
@@ -118,7 +112,6 @@ function refreshAdminLanguagePreference(document: Document): SupportedLanguage |
   }
 }
 
-/** Persistence is best-effort: a blocked browser store must not block this session's language change. */
 export function writeAdminLanguagePreference(document: Document, value: SupportedLanguage | null): void {
   const owner = document as LocalizedDocument;
   owner[preferenceSlot] = value;
@@ -133,18 +126,16 @@ export function writeAdminLanguagePreference(document: Document, value: Supporte
     owner[preferenceStorageSlot] = 'durable';
   } catch {
     owner[preferenceStorageSlot] = 'session';
-    // Private browsing and embedded browser policies can disable local storage.
   }
 }
 
-/** Shows the merchant's choice; the caller stores it once it is activated. */
 export function chooseAdminLanguage(document: Document, preference: SupportedLanguage | null) {
   const choice = getAdminLocaleController(document).setLocale(preference ?? originalAdminHostLocale(document));
   (document as LocalizedDocument)[choiceSlot] = choice;
   return choice;
 }
 
-/** One browser document, including separately bundled preview roots, owns one controller. */
+/** One controller per document, also across separately bundled preview roots. */
 export function getAdminLocaleController(document: Document): AdminLocaleController {
   const owner = document as LocalizedDocument;
   owner[controllerSlot] ??= createAdminLocaleController(originalAdminHostLocale(document), {
@@ -153,7 +144,6 @@ export function getAdminLocaleController(document: Document): AdminLocaleControl
   return owner[controllerSlot];
 }
 
-/** Stable provider wrapper for each independently hydrated Astro island. */
 export function withAdminLocale<Props extends object>(
   Component: ComponentType<Props>,
   options: { neutralWithoutLocale?: boolean } = {},
@@ -178,7 +168,7 @@ export function withAdminLocale<Props extends object>(
   };
 }
 
-/** Preserve only presentation context on app-owned navigation, never API/signature URLs. */
+/** Only presentation context, on app-owned navigation: never on API or signature URLs. */
 function adminLocaleHref(href: string, document: Document, requestedLocale: string | null): string {
   try {
     const url = new URL(href, document.URL);
@@ -224,7 +214,7 @@ export function installAdminLocalization(document: Document): void {
       const node = navigationRoot.querySelector(`[data-admin-nav="${name}"]`);
       if (node) node.textContent = snapshot.t(`admin-shell:navigation.${name}`);
     }
-    // App Bridge can read navigation outside the iframe; CSS hiding alone cannot gate registration.
+    // App Bridge reads navigation outside the iframe, so CSS hiding can't gate registration.
     if (navigationTemplate) navigationTemplate.replaceWith(navigationTemplate.content);
     document
       .querySelector('[data-admin-failure-heading]')

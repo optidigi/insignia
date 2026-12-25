@@ -1,4 +1,3 @@
-/** The decoration methods offered at one placement, with their prices. */
 import type { EditorMethod } from '@insignia/contracts';
 import { DecimalField } from '../components/DecimalField.tsx';
 import { formatPrice, parsePrice } from '../methods/method-workflow-prices.mts';
@@ -8,7 +7,6 @@ import type { EditorPlacement, PlacementProduct } from './placement-workflow-mod
 
 type MethodSettings = Pick<EditorPlacement, 'methodIds' | 'sizes'>;
 
-/** Up to six methods are edited in place; a longer list is summarized here and edited in the Method manager. */
 export default function PlacementMethodSettings({
   product,
   placement,
@@ -23,10 +21,9 @@ export default function PlacementMethodSettings({
 }: {
   product: PlacementProduct;
   placement: EditorPlacement;
-  /** What the rows show: the placement's own settings, or the Method manager's copy while that is open. */
   settings: MethodSettings;
   currency: string;
-  /** Kept by the editor so opened price lists stay open when another placement is selected. */
+  /** Kept by the editor, so opened price lists stay open when another placement is selected. */
   expandedMethodIds: string[];
   onExpandedMethodIds(change: (current: string[]) => string[]): void;
   fieldError(path: string): string | undefined;

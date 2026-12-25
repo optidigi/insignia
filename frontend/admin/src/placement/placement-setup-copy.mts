@@ -1,17 +1,14 @@
-/** Pure cross-product setup snapshots shared by the selected UI hosts. No media or Shopify writes are copied. */
 import type { MethodDraftBinding } from '@insignia/contracts';
 import type { EditorMethod, EditorPlacement, PlacementProduct } from './placement-workflow-model.mts';
 
 type CopySetupIdKind = 'view' | 'placement' | 'size' | 'option' | 'value';
 
-/** Per method: whether its texts and each price follow the method in the library or are the product's own. */
 export type MethodLinks = Record<string, MethodDraftBinding>;
 
 export interface CopyPlacementSetupOptions {
   selectedViewIds: readonly string[];
   includeMethods?: boolean;
   includePrices?: boolean;
-  /** The name of the one size a placement starts with when its Methods are not copied. */
   defaultSizeName: string;
   sourceLinks?: MethodLinks;
   targetLinks?: MethodLinks;
@@ -70,10 +67,7 @@ function collectIds(product: PlacementProduct, used: Set<string>): void {
   }
 }
 
-/**
- * Copy selected source views into an unconfigured target product. The source image is deliberately
- * removed: every destination view needs its own image and a fresh alignment review.
- */
+/** The source image is removed: each destination view needs its own and an alignment review. */
 export function copyPlacementSetup(
   source: PlacementProduct,
   target: PlacementProduct,
@@ -126,7 +120,6 @@ export function copyPlacementSetup(
     copy.prices = copy.prices.default ? { default: copy.prices.default } : {};
     links[id] = copy;
   }
-  /** `copied`: the price per size that came along; an own price that didn't stays own, and empty. */
   function linkPrice(methodId: string, from: string, to: string, own: boolean, copied = '') {
     const link = links[methodId];
     if (!link) return;

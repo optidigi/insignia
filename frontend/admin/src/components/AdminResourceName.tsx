@@ -13,7 +13,6 @@ type Props = {
   children: (props: RenderProps) => ComponentChildren;
 };
 
-/** Adds an overflow-only tooltip to a resource link without adding another focus stop. */
 export default function AdminResourceName({ text, children }: Props) {
   const textRef = useRef<HTMLDivElement>(null);
   const tooltipId = `admin-resource-name-${useId()}`;

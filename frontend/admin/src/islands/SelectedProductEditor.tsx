@@ -1,5 +1,3 @@
-/** Selected product editor presentation. Persistence/host effects are supplied by its composition. */
-
 import {
   type EditorMethod,
   type EditorProductImage,
@@ -131,11 +129,10 @@ import {
 import ProductPublishDialog from './selected-product-publish-dialog.tsx';
 import { sameAsPublished } from './selected-product-view.ts';
 
-/** Typed decimal text as a number; NaN keeps schema checks failing for text the shared parser rejects. */
+/** NaN keeps schema checks failing for text the shared parser rejects. */
 const decimalOrNaN = (text: string): number => parseDecimalNumber(text) ?? Number.NaN;
 type MethodBindings = Record<string, MethodDraftBinding>;
 type EditorSnapshot = { product: PlacementProduct; bindings: MethodBindings };
-/** Hears what an earlier save, whose answer never came, turned out to have stored. */
 type SettledEarlier = (stored: EditorSnapshot) => void;
 export type ProductPublicationResult =
   | PlacementPublishResult
@@ -144,61 +141,37 @@ export type ProductPublicationResult =
   | { status: 'rejected' }
   | { status: 'changed'; product: PlacementProduct };
 export interface ProductEditorAdapter {
-  /** The photos Shopify links to the product's variants. */
   linkedPhotos?: LinkedPhotos;
   kind: 'demo' | 'production';
   currency: string;
   selectionScope: string;
   readOnly?: boolean;
-  /** The product's status in Shopify; shoppers cannot see a draft or archived product. */
   shopifyStatus?: string;
-  /** Checkout can sell to companies (Shopify B2B) at their own prices. */
   companyPrices?: boolean;
   hasPublished?: boolean;
   setupCopyAllowed?: boolean;
-  /** The plan is known and lacks setup copying, so the disabled action names Insignia Pro. */
   setupCopyUpgrade?: boolean;
-  /** Whether the plan includes orders without artwork; null or omitted while unknown. */
   logoLaterAllowed?: boolean | null;
   publicationBlocked?: boolean;
-  /** Why publishing isn't possible yet, in words, while a new store is still being set up. */
   publicationWait?: string;
-  /** Finds out about that wait before a first publish; `publicationWait` then says it. Absent once nothing can wait. */
   checkPublicationWait?(): Promise<void>;
   publicationFailed?: boolean;
-  /** A publish request ended without an answer and is being followed until it settles. */
   publicationProgressing?: boolean;
-  /** Asks the merchant to take customization off the published product; absent without edit rights or while there is
-   * nothing to take off. */
   takeOff?(): void;
-  /** The product has a setup that this merchant may remove. */
   removable?: boolean;
-  /** Its customization is in effect in the store, so removing the setup takes that off first. */
   live?: boolean;
-  /** The merchant already chose to leave the changes on this page. */
   leaving?(): boolean;
-  /** Reads the publication again, after something else changed it. */
   recheckPublication?(): void;
-  /** Every product the plan includes is in use, so publishing this one is refused. */
   planFull?: {
-    /** How many products the plan includes; all are in use. Undefined while Billing isn't read. */
     places: number | undefined;
-    /** Reads the plan and the choice again. */
     recheck(): void;
-    /** Opens the window for choosing products; absent when this merchant can't. */
     choose?(): void;
   };
-  /** Where this draft uses a photo that is gone from Shopify, if it does. */
   removedPhotoStep?(product: PlacementProduct): PlacementPublicationIssue | undefined;
-  /** The live setup shows such a photo, whatever this draft uses. */
   livePhotoRemoved?: boolean;
-  /** The missing photos, by the key of their publish problem, that were an upload that is no longer stored. */
   goneUploads?: ReadonlySet<string>;
-  /** The listed photos that are gone from Shopify, so they cannot be chosen again. */
   removedPhotoIds?(product: Pick<PlacementProduct, 'images'>): ReadonlySet<string>;
-  /** The views shoppers can customize now. */
   liveViewIds?: ReadonlySet<string>;
-  /** How many publishes went live after the publish request itself had ended without saying so. */
   publishedLater?: number;
   productChanging?(previous: PlacementProduct, next: PlacementProduct): PlacementProduct;
   reviews?: { methodId: string; name: string }[];
@@ -209,14 +182,10 @@ export interface ProductEditorAdapter {
   settled?: PlacementProduct;
   editor?: { current: ProductEditorHandle | null };
   revision(): number;
-  /** A write whose outcome is unknown. */
   pending(): boolean;
-  /** That write is this page's own save: the merchant goes on editing, and the next save or publish settles it. */
   unsettledSave?(): boolean;
-  /** Makes sure that save can no longer arrive; resolves with the stored draft, for Discard. */
   abandonSave?(): Promise<PlacementProduct>;
   getBindings?(): MethodBindings;
-  /** The draft this publish's own save stored before the publish was refused; null when it stored none. */
   savedByRefusedPublish?(): PlacementProduct | null;
   restoreBindings?(bindings: MethodBindings): void;
   // biome-ignore lint/suspicious/noConfusingVoidType: implementations may resolve with nothing; `undefined` would reject them at the type level.
@@ -227,12 +196,10 @@ export interface ProductEditorAdapter {
     settledEarlier?: SettledEarlier,
   ): Promise<ProductPublicationResult>;
   loadMethods(signal: AbortSignal): Promise<PlacementMethodCatalog>;
-  /** "Add method" creates a library method, available on every product. Retries reuse `id` and `key`. */
   createMethod(input: { id: string; key: string; name: string }): Promise<EditorMethod>;
   copyPorts: PlacementSetupCopyPorts;
   upload?(image: EditorProductImage): Promise<EditorProductImage>;
-  /** Opens the product's page in the store. `live`: shoppers have exactly this setup. Absent for a gift card, which
-   * can't be sold customized. */
+  /** `live`: shoppers have exactly this setup. Absent for a gift card, which can't be customized. */
   preview?(
     product: PlacementProduct,
     live: boolean,
@@ -247,16 +214,13 @@ export interface ProductEditorAdapter {
     editedCells: { sizeId: string; methodId: string }[],
     followed: PriceTarget[],
   ): void;
-  /** The method's price that this product can follow, if there is one. */
   methodPrice?(methodId: string): string | null;
   priceEdited?(placementId: string, sizeId: string, methodId: string, amount: string): void;
 }
 
-/** `unsaved`: something here is unsaved or open. `later`: only for the moment, as during a drag or a write. */
+/** `later`: only for the moment, as during a drag or a write. */
 export type NotReplaceable = 'unsaved' | 'later';
-/** Lets the host replace the shown draft with a newer one that another tab saved. */
 export interface ProductEditorHandle {
-  /** Null when nothing here would be lost. */
   notReplaceable(): NotReplaceable | null;
   replace(product: PlacementProduct): void;
 }
@@ -264,11 +228,8 @@ export interface ProductEditorHandle {
 type PlacementOutlineItem = Extract<OutlineItem, { kind: 'placement' }>;
 const uid = () => crypto.randomUUID();
 
-/** Long enough to read a sentence; the host toast and the in-page fallback use the same time. */
 const FEEDBACK_MS = 8000;
-// Shopify's toast sits above its own bottom bar; the in-page banner is only the fallback without a host.
 
-// Names update the draft as you type. Enter finishes this field, not the whole configuration.
 function finishNameEdit(event: KeyboardEvent) {
   if (event.key !== 'Enter' || event.isComposing) return;
   event.preventDefault();
@@ -276,9 +237,7 @@ function finishNameEdit(event: KeyboardEvent) {
   if (input instanceof HTMLInputElement) input.blur();
 }
 
-/**
- * Problems that block saving. Incomplete setup is a valid draft; input errors such as invalid dimensions still block.
- */
+/** Incomplete setup is a valid draft; input errors such as invalid dimensions still block. */
 function draftSaveProblems(product: PlacementProduct, currency: string): Record<string, PlacementValidationError> {
   const problems: Record<string, PlacementValidationError> = validatePlacementProduct(product, priceIn(currency));
   return Object.fromEntries(
@@ -300,7 +259,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const [writeBusy, setWriteBusy] = useState(false);
   const [checkingWait, setCheckingWait] = useState(false);
   const writeBusyRef = useRef(false);
-  /** The product together with its prices' origin, which the adapter owns: they are edited, saved and undone as one. */
   const snapshot = (product: PlacementProduct): EditorSnapshot => ({
     product,
     bindings: adapter.getBindings?.() ?? {},
@@ -309,7 +267,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     snapshot(initial),
   );
   const { product } = draft.current;
-  /** An earlier save turned out as stored: comparison and Discard go by it, and the newer edits stay. */
   const settledEarlier: SettledEarlier = (stored) => changeDraft({ type: 'saved', saved: stored });
   /** Nothing can change while a write may still be publishing, or belongs to an earlier page. */
   const locked = () => adapter.pending() && !adapter.unsettledSave?.();
@@ -339,7 +296,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const claimedPhotoSubmissions = useRef(new Set<string>());
   const claimedMethodCommits = useRef(new Set<string>());
   const [photoPicker, dispatchPhotoPicker] = useReducer(placementPhotoPickerReducer, closedPlacementPhotoPicker);
-  /** The product or the selected view changed under an open photo picker or Method dialog. */
   function invalidatePhotoPickerContext() {
     interactionTargetRevision.current += 1;
     const staleSessionId = photoSessionGuard.current.sessionId;
@@ -352,11 +308,9 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     });
     if (staleSessionId) dispatchPhotoPicker({ type: 'closed', sessionId: staleSessionId });
   }
-  /** Product edits are refused while read-only or while a save or publication is in flight. */
   function editsRefused() {
     return !!adapter.readOnly || writeBusyRef.current || locked();
   }
-  /** Returns false when the change was refused or changed nothing. */
   function setProduct(
     change: PlacementProduct | ((current: PlacementProduct) => PlacementProduct),
     origin: 'editor' | 'photo-picker' = 'editor',
@@ -371,7 +325,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     else interactionTargetRevision.current += 1;
     return true;
   }
-  /** A write the server accepted: its product is shown, and is what the save bar compares with from now on. */
   function settleWritten(written: PlacementProduct) {
     setProduct(written);
     changeDraft({ type: 'saved', saved: { product: written, bindings: latestDraft().current.bindings } });
@@ -479,7 +432,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const [outlineQuery, setOutlineQuery] = useState('');
   const [expandedMethodIds, setExpandedMethodIds] = useState<string[]>([]);
   const [notice, setNotice] = useState<PlacementNotice>(null);
-  // Short confirmations of the merchant's own action go to the toast, so nothing moves the form under the pointer (#1025).
+  // A toast, so that nothing moves the form under the pointer.
   const feedback =
     notice?.kind === 'message' &&
     (notice.reason === 'draft-saved' ||
@@ -517,7 +470,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       dispatchPhotoLoad(load);
       return;
     }
-    // Hundreds of thumbnails can load at once: draw the editor once for those that end together.
+    // Hundreds of thumbnails can load at once: draw once for those that end together.
     endedThumbnails.current.push(load);
     if (endedThumbnails.current.length > 1) return;
     setTimeout(() => {
@@ -551,7 +504,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const placement = view?.placements.find((item) => item.id === selectedId);
   const logoLater = logoLaterSetting(adapter.logoLaterAllowed ?? null, !!placement?.logoLaterAllowed);
   const planLink = useRef<HTMLElement | null>(null);
-  /** Turning the downgraded setting off disables the focused switch, so focus moves to the plan link. */
+  /** Turning the setting off disables the focused switch, so focus moves to the plan link. */
   const focusPlanLink = useRef(false);
   useEffect(() => {
     if (!focusPlanLink.current || logoLater !== 'upgrade') return;
@@ -568,7 +521,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const photoView = view ? resolveVariantPhotoView(product, view.id, activePhoto?.key) : null;
   const canvasView = photoView?.view ?? view;
   const canvasPhotoLoad = canvasView && photoLoads[canvasView.imageUrl];
-  /** The full photo the canvas shows; a thumbnail loads a smaller copy of it. */
   const [canvasShows, setCanvasShows] = useState('');
   const canvasPhotoReady = canvasPhotoLoad?.status === 'ready' && canvasShows === canvasView?.imageUrl;
   const photoAssignment = product.variantPhotos?.assignments.find(
@@ -583,9 +535,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     if (photoGroups.length === 0 || !selection.viewId) return;
     try {
       window.sessionStorage.setItem(selectionStorageKey, serializePlacementVariantEditorSelection(selection));
-    } catch {
-      // Editor selection is best-effort session state. Product edits remain independent.
-    }
+    } catch {}
   }
   function updateEditorSelection(change: Partial<PlacementVariantEditorSelection>) {
     const next = { ...editorSelectionRef.current, ...change };
@@ -730,8 +680,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
         ),
       'photo-picker',
     );
-    // An unchanged product (the colour already uses this image) still counts as assigned; a refused edit does not,
-    // so the picker stays on this colour with its selection and the merchant can retry.
+    // An unchanged product still counts as assigned; a refused edit keeps the picker for a retry.
     if (!applied && editsRefused()) {
       claimedPhotoSubmissions.current.delete(sessionKey);
       dispatchPhotoPicker({ type: 'assignment-refused', sessionId, pickerRevision });
@@ -817,7 +766,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       setProduct(added, 'photo-picker');
       const first = additions[0];
       if (first && !product.views.length && adapter.linkedPhotos) {
-        // An undo step of its own: undo takes the variant photos back and keeps the photo just added.
+        // An undo step of its own: undo takes the variant photos back and keeps the added photo.
         const linked = adapter.linkedPhotos;
         endUndoStep();
         setProduct((current) => withLinkedPhotos(current, first.id, linked), 'photo-picker');
@@ -866,7 +815,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     };
   }
 
-  /** What a view's photo was measured at, while that photo is still the one shown and still there. */
   function measuredPhoto(item: EditorView) {
     const missing =
       photoLoads[item.imageUrl]?.status === 'failed' ||
@@ -901,7 +849,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const pressed = useRef(false);
   useEffect(() => {
     const track = (event: Event) => {
-      // A press also takes the focus from a field; only the window's own blur ends a drag without a release.
+      // A press also blurs a field; only the window's own blur ends a drag without a release.
       if (event.type === 'blur' && event.target !== window) return;
       pressed.current = event.type === 'pointerdown';
     };
@@ -924,7 +872,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       : item.placements.filter((area) => area.name.toLocaleLowerCase(formatLocale).includes(outlineSearch));
     return !outlineSearch || matchesView || areas.length ? [{ view: item, areas }] : [];
   });
-  /** The one list of what blocks publishing, for the review and for the lines in the outline. */
   function publicationIssues(candidate: PlacementProduct): PlacementPublicationIssue[] {
     return [
       ...placementPublicationIssues(candidate, adapter.currency).map((issue) =>
@@ -946,7 +893,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     isOpen: (id) => !!outlineSearch || expandedViews.includes(id),
     liveViewIds: adapter.liveViewIds,
   });
-  /** The words of a row's mark, each once, and whether something in it broke. */
   function outlineProblem(id: string | undefined) {
     const problems = id ? problemsInOutline.get(id) : undefined;
     return (
@@ -959,7 +905,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const problemIcon = (broken: boolean) => (
     <s-icon type="alert-circle" {...(broken ? { tone: 'critical' } : { color: 'subdued' })} />
   );
-  /** One mark at the end of the row, whose place stays free without a problem. Pressing it does what the row does. */
   function outlineMark(id: string, open: () => void) {
     const problem = outlineProblem(id);
     if (!problem) return null;
@@ -971,7 +916,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           interestFor={wordsId}
           borderRadius="base"
           onClick={(event) => {
-            // The mark of a closed view goes when the view opens; the focus stays in the row.
+            // The mark goes when the view opens, so focus stays in the row.
             const row = event.currentTarget.closest('.placement-outline-mark')?.previousElementSibling;
             if (row instanceof HTMLElement) row.focus({ preventScroll: true });
             open();
@@ -1473,10 +1418,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       links: canonicalBindingPrices(adapter.getBindings?.() ?? {}, adapter.currency),
     });
   }
-  /**
-   * Start measuring an explicit view. A caller that selects a view in the same event cannot rely on
-   * `view`, which is still the previous render's value, so it passes the target and its placement.
-   */
+  /** `view` is still the previous render's value, so a caller that selects a view passes it. */
   function startMeasurementFor(target: EditorView | undefined, placementId: string | null): boolean {
     if (!target?.imageUrl || !prepareSelectionChange()) return false;
     const current =
@@ -1500,8 +1442,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   function applyMeasurement() {
     if (!view || workspaceMode.kind !== 'measuring') return;
     if (workspaceMode.viewId !== view.id || workspaceMode.imageUrl !== view.imageUrl) {
-      // The line was drawn on another view or image: never apply it here and never fail silently.
-      // Restart measuring on the visible image with the existing message, or leave measuring cleanly.
+      // The line was drawn on another view or image: never apply it here or fail silently.
       if (startMeasurementFor(view, selectedId))
         dispatchWorkspace({ type: 'measurement-error', reason: 'points-invalid' });
       else cancelCalibration();
@@ -1557,7 +1498,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   function positionFraction(input: NonNullable<typeof geometryInput>) {
     return percentFraction(shownPositions.current, positionField(input), input.value);
   }
-  /** The product with the typed, not yet committed area value, on the area being edited (shared or per appearance). */
   function geometryInputCandidate(input: NonNullable<typeof geometryInput>, typed: number): PlacementProduct | null {
     const area = product.views
       .find((item) => item.id === input.viewId)
@@ -1617,8 +1557,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       document.querySelector('.placement-properties-body')?.scrollTo({ top: 0 });
       if (matchMedia('(max-width: 800px)').matches) window.scrollTo({ top: 0 });
     });
-    // The compact outline disappears after selection. Keep focus in the visible panel,
-    // without opening the phone keyboard after a pointer selection.
+    // Keep focus in the visible panel, without opening the phone keyboard after a pointer pick.
     if (hiddenOutlineOrigin) focusName(keyboardSelection);
     return true;
   }
@@ -1768,7 +1707,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       dispatchDialog({ type: 'publish-issues-updated', id: publishReview.id, issues: imageIssues });
       return;
     }
-    // An earlier try's error goes away.
     dispatchDialog({ type: 'publish-issues-updated', id: publishReview.id, issues: [] });
     writeBusyRef.current = true;
     setWriteBusy(true);
@@ -1783,7 +1721,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
         if (adapter.pending() && rejection.code !== 'PUBLICATION_ANCHOR_CONFLICT')
           result = { status: 'pending' }; // The write may have committed: keep the pending flow.
         else {
-          // Refused, not lost: close the review so the merchant can fix the edit the host's banner names.
           dispatchDialog({ type: 'dialog-closed', id: publishReview.id });
           setNotice(null);
           refused = true;
@@ -1797,8 +1734,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       writeBusyRef.current = false;
       setWriteBusy(false);
     }
-    // A refused publish can follow a committed draft save. The draft that save stored (only this write's, never an
-    // observation that merely arrived meanwhile) becomes the editor's draft, as a successful save's would.
+    // A refused publish can follow a committed draft save: only the draft this write stored becomes the editor's
+    // draft.
     const confirmed =
       (refused || shopifyBusy || result.status === 'rejected') && !adapter.pending()
         ? (adapter.savedByRefusedPublish?.() ?? null)
@@ -1816,7 +1753,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     }
     if (result.status === 'rejected' || result.status === 'retry-required') {
       if (confirmed) adoptSettled(confirmed);
-      // With retained custody, the host renders the Retry action for the original request.
       dispatchDialog({ type: 'dialog-closed', id: publishReview.id });
       setNotice(null);
       return;
@@ -1843,14 +1779,13 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     dispatchDialog({ type: 'dialog-closed', id: publishReview.id });
     setNotice(publishSucceeded);
   }
-  /** Measures the view's own image, which the measurement is stored for, also while an appearance photo is shown. */
+  /** A measurement is stored for the view's own image, also while an appearance photo is shown. */
   function measureViewImage() {
     // Showing the view's own image ends a movement area edit, so first check that none is open.
     if (!prepareSelectionChange()) return;
     setActivePhotoGroup(null);
     startMeasurement();
   }
-  /** What measuring gave for this image, or the offer to measure it. */
   function measurement(target: EditorView, area?: EditorPlacement) {
     if (calibration) return <PlacementImageScale view={target} calibration={calibration} placement={area} />;
     const measured = target.calibration && calibrationMatchesImage(target.calibration, target);
@@ -1962,7 +1897,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     return reason ? placementIssueProblem(reason, translateUi) : undefined;
   };
   const previewSize = placement?.sizes.find((size) => size.id === previewSizeId) ?? placement?.sizes[0];
-  /** Selects this view and placement of a product that replaces the shown one, or the first when they are gone. */
   function selectIn(next: PlacementProduct, wantedView: string, wantedPlacement: string | null) {
     const nextView = next.views.find((item) => item.id === wantedView) ?? next.views[0];
     setViewId(nextView?.id ?? '');
@@ -2112,7 +2046,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       class="placement-workflow"
       ref={main}
       onInputCapture={() => {
-        // Typing is one undo step until the field loses focus or the pointer is released, such as on a button.
+        // Typing is one undo step until the field blurs or the pointer is released.
         startUndoStep();
       }}
       onFocusOut={endUndoStep}
@@ -2224,7 +2158,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
               {translateUi('editor:placementWorkflowPreview.discardChanges')}
             </s-button>
           </s-menu>
-          {/* #996: Shopify's centred save bar covers the leftmost actions; keep Preview next to Publish. */}
+          {/* Shopify's centred save bar covers the leftmost actions, so Preview sits next to Publish. */}
           {adapter.preview && (
             <s-button
               slot="secondary-actions"
@@ -2305,7 +2239,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             </s-banner>
           </div>
         )}
-        {/* Local host bridge. Production host integration is deliberately separate. */}
         <div data-preview-editor-chrome hidden>
           <s-button
             data-editor-control="panels"
@@ -2333,7 +2266,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             onClick={() => restoreHistory('redo')}
           />
         </div>
-        {/* s-page is hidden here (App Bridge shows its title and actions), so the editor is the main landmark (#978). */}
+        {/* s-page is hidden here (App Bridge shows its title and actions), so this is the main landmark. */}
         <main
           class={`placement-editor ${!view ? 'is-empty' : ''} ${view && outlineHidden ? 'is-outline-hidden' : ''}`}
           data-placement-editor

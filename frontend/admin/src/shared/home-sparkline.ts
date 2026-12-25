@@ -1,4 +1,3 @@
-/** Compact nonnegative count series, with a real zero baseline. */
 export function homeSparklinePoints(
   values: readonly number[],
   options: { width?: number; height?: number; maximum?: number } = {},

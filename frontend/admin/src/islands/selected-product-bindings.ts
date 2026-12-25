@@ -12,7 +12,6 @@ import { includesPrice, type PriceTarget } from '../placement/placement-method-m
 export type ProductMethodBindings = Record<string, MethodDraftBinding>;
 const cellKey = (placementId: string, sizeId: string) => JSON.stringify([placementId, sizeId]);
 
-/** Display the current library review (deletion only) without changing prices/text or saving. */
 export function currentProductMethodReviews(
   bindings: ProductMethodBindings,
   catalog: readonly VersionedMethodConfiguration[],
@@ -34,7 +33,7 @@ export function currentProductMethodReviews(
   return next;
 }
 
-/** Whether the product has a price of its own here instead of the method's; also a size it chose not to offer. */
+/** A size the product chose not to offer counts too. */
 export function hasOwnPrice(
   binding: MethodDraftBinding | undefined,
   placementId: string,
@@ -44,10 +43,6 @@ export function hasOwnPrice(
   return binding?.prices[key]?.source === 'product';
 }
 
-/**
- * The method's price, when this product can follow it. Null without a link to a method in the library, when the method
- * has no price itself, and when its price is in another currency than the shop's.
- */
 export function followableMethodPrice(
   methodId: string,
   bindings: ProductMethodBindings,
@@ -64,7 +59,7 @@ export function followableMethodPrice(
   return parsePrice(amount, currency).kind === 'valid' ? canonicalPriceText(amount, currency) : null;
 }
 
-/** Explicit import/edit actions establish provenance. Matching values or IDs alone never do. */
+/** Only explicit import and edit actions establish provenance; matching values or IDs never do. */
 export function applyMethodImport(input: {
   bindings: ProductMethodBindings;
   product: PlacementProduct;
@@ -73,7 +68,6 @@ export function applyMethodImport(input: {
   choices: EditorMethod[];
   editedIds: string[];
   editedCells: { sizeId: string; methodId: string }[];
-  /** The edited prices that follow the method again. */
   followed: PriceTarget[];
   catalog: readonly VersionedMethodConfiguration[];
   currency: string;
@@ -106,7 +100,7 @@ export function applyMethodImport(input: {
       };
     }
     const binding = bindings[methodId];
-    if (!binding) continue; // Pre-existing independent snapshots keep their product-owned meaning.
+    if (!binding) continue;
     const choice = input.choices.find((item) => item.id === methodId);
     for (const size of input.change.sizes) {
       const key = cellKey(input.placementId, size.id);
@@ -140,7 +134,7 @@ export function applyMethodImport(input: {
   return bindings;
 }
 
-/** Typed prices ("7,5") leave the editor as the exact dot-decimal text the server and reconciliation read. */
+/** Typed prices ("7,5") leave the editor as the exact dot-decimal text the server reads. */
 export function canonicalBindingPrices(bindings: ProductMethodBindings, currency: string): ProductMethodBindings {
   return Object.fromEntries(
     Object.entries(bindings).map(([methodId, binding]) => [
@@ -158,11 +152,8 @@ export function canonicalBindingPrices(bindings: ProductMethodBindings, currency
   );
 }
 
-/**
- * The links the server takes for a copy. A method that is gone from the library is copied without its link, so nobody is
- * asked to keep or remove it; a link the target had already stays. A price in another currency than the shop's can't be
- * followed, so it becomes the product's own.
- */
+/** A method gone from the library is copied without its link. A price in another currency can't be followed, so it
+ * becomes the product's own. */
 export function copyableBindings(
   bindings: ProductMethodBindings,
   target: ProductMethodBindings,
@@ -227,10 +218,7 @@ export function reviewProductMethod(
   };
 }
 
-/**
- * Every edit of the product comes through here. New copied price entries are explicit snapshots; new empty cells may
- * inherit a known method default.
- */
+/** New copied prices are explicit snapshots; new empty cells may inherit the method default. */
 export function bindNewProductCells(product: PlacementProduct, bindings: ProductMethodBindings) {
   let nextProduct = product;
   let nextBindings = bindings;
@@ -245,7 +233,7 @@ export function bindNewProductCells(product: PlacementProduct, bindings: Product
           const key = cellKey(placement.id, size.id);
           const current = original.prices[key];
           const fallback = original.prices.default;
-          // Left from a price per size while the method was off here. The editor shows the one price, so that one counts.
+          // Left from a price per size while the method was off here: the one shown price counts.
           const hidden = method.pricing === 'fixed' && fallback?.source === 'catalog' && current?.source === 'product';
           if (current && !hidden) continue;
           if (nextBindings === bindings) nextBindings = structuredClone(bindings);

@@ -7,7 +7,6 @@ import { ArtworkFile, FileName } from './file-name';
 import { IconAlertTriangle, IconArrowRight, IconCloudUpload } from './legacy-icons';
 import type { Artwork } from './model';
 
-/** The body of the artwork dialog: upload a file, reuse one of this design's files, or leave the artwork for later. */
 export function ArtworkDialogBody({
   upload,
   error,
@@ -20,15 +19,12 @@ export function ArtworkDialogBody({
   onClose,
 }: {
   upload: DesignerState['upload'];
-  /** What went wrong with the last upload, in the buyer's words; empty when nothing did. */
   error: string;
-  /** The file last sent, offered again after a failure that another try can solve. */
   retryFile: File | null;
   artworks: readonly Artwork[];
   canDefer: boolean;
   onFile: (file: File) => void;
   onCancelUpload: () => void;
-  /** An artwork ID, or `later`. */
   onChoose: (id: string) => void;
   onClose: () => void;
 }) {
@@ -38,9 +34,8 @@ export function ArtworkDialogBody({
   const zoneRef = useRef<HTMLElement>(null);
   const uploading = upload.kind === 'reading';
   const fileName = upload.kind === 'idle' ? undefined : upload.fileName;
-  // Starting or cancelling an upload removes the button that was pressed. While uploading, the focus goes to the zone
-  // around Cancel upload and not to that button: a second press of Enter would cancel the upload.
-  // Moving the focus can cut the alert short, so the buttons after a failure also say the cause.
+  // While uploading, focus the zone around Cancel upload, not the button: a second Enter would cancel. Moving focus
+  // can cut the alert short, so the buttons also say the cause.
   useEffect(() => {
     if (document.activeElement !== document.body) return;
     (upload.kind === 'reading' ? zoneRef.current : zoneRef.current?.querySelector('button'))?.focus();

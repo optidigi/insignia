@@ -84,27 +84,24 @@ import {
 import TakeOffCustomizationDialog from './take-off-customization';
 import { usePlanPlace } from './use-plan-place';
 
-/** `rejected`: the server refused the write and nothing is pending, so the merchant fixes the edit and saves anew. */
 type Remote =
   | 'idle'
   | 'pending'
-  /** This page's own save may or may not have arrived; editing goes on and the next save or publish settles it. */
+  /** This page's own save may or may not have arrived; the next save or publish settles it. */
   | 'unsettled'
   | 'failed'
   | 'conflict'
-  /** `continued`: the refusal of a stopped publish this tab sent again (#1161), not of this tab's own edit. */
+  /** `continued`: the refusal of a stopped publish this tab sent again, not of its own edit. */
   | { kind: 'rejected'; rejection: ConfigRejection; continued?: ContinuedRefusal };
 type FinishedKey = 'takeOff.done' | 'takeOff.failed' | 'realPublished';
 type Client = ReturnType<typeof createSelectedProductClient>;
 type Media = ReturnType<typeof createSelectedProductMedia>;
-/** A publish request that ended without an answer (client deadline or lost response) may still be
- * running on the server, which stops at the staff session's expiry. Follow it this long before
- * offering to continue the original request (#436). */
+/** A publish that ended without an answer may still run on the server until the staff session expires: follow it
+ * this long. */
 const PUBLICATION_FOLLOW_MS = 45_000;
 const PUBLICATION_POLL_MS = 5_000;
-/** #713: the Shopify save bar focuses the app frame and then relays its Save click as a separate event, so a
- * status check started at once on `focus` raced the save it preceded. The check waits this long and is
- * skipped when a write (or reload) began meanwhile: that write reads the product back itself. */
+/** The Shopify save bar focuses the frame before relaying its Save click, so a focus check waits to avoid racing
+ * that save. */
 const FOCUS_CHECK_DELAY_MS = 500;
 
 function SelectedProductContainer({
@@ -120,14 +117,11 @@ function SelectedProductContainer({
   const { t, formatLocale } = useAdminLocale();
   const [initial, setInitial] = useState<PlacementProduct | null>(null);
   const [view, setView] = useState<ConfigView | null>(null);
-  /** How the editor's load ended; the product itself stays in `initial` and `view`. */
   const [productRead, observeProduct] = useReducer(remoteReadReducer<true>, undefined, initialRemoteReadState<true>);
   const failed = productRead.phase !== 'loading' && productRead.phase !== 'ready';
   const [historicalReview, setHistoricalReview] = useState<'pricing' | 'appearance' | null>(null);
   const [remote, setRemote] = useState<Remote>('idle');
-  /** The last save changed nothing because Shopify was busy; Save simply works again. */
   const [saveBusy, setSaveBusy] = useState(false);
-  /** The banner that explains a refused save or publish; the merchant may be looking at the canvas, far below it. */
   const refusalNotice = useRef<HTMLDivElement>(null);
   const [followUntil, setFollowUntil] = useState(0);
   useEffect(() => {
@@ -135,38 +129,29 @@ function SelectedProductContainer({
     const timer = setTimeout(() => setFollowUntil(0), Math.max(0, followUntil - Date.now()));
     return () => clearTimeout(timer);
   }, [followUntil]);
-  /** An unresolved write (`remote` is pending while custody is held), a followed unanswered publish, or a publication
-   * the server is still carrying out: these settle on the server, so they are read often. Everything else (another
-   * session's save or publication, product, shop or permission changes) is noticed by the slow idle read. */
+  /** These settle on the server, so they are read often; the slow idle read notices the rest. */
   const following =
     remote === 'pending' ||
     followUntil > 0 ||
     (!!view?.config && isMerchantPublicationContinuing(view.config.publication.state));
-  /** One status read at a time for the editor's life, across effect runs (a poll-rate change must not overlap). */
+  /** One status read at a time across effect runs: a poll-rate change must not overlap. */
   const inspecting = useRef(false);
-  /** #656: a publish settled from the server's answer asks for one status read at once, which refreshes the
-   * metadata that answer did not carry. It is the ordinary status read, so a write started meanwhile discards it. */
+  /** A publish settled from the answer asks for one read of what that answer didn't carry. */
   const [statusCheck, requestStatusCheck] = useState(0);
   const checkedStatus = useRef(0);
-  /** A requested status read that found another read in flight runs once that read ends: the read in flight may
-   * have started before the publish, so a write overtook it and it is discarded. */
+  /** A read in flight may have started before the publish, so the requested one runs after it. */
   const statusCheckWaiting = useRef(false);
-  /** #1161: this tab is sending a stopped publish again, or did; its outcome is then shown here. */
   const [continued, setContinued] = useState<'no' | 'sending' | 'sent'>('no');
-  /** Taking customization off: the open question, the request this tab is sending, and `sent` once that ended. */
   const [takeOff, setTakeOff] = useState<'idle' | 'asking' | 'sending' | 'sent'>('idle');
   /** The merchant stopped a removal, or it failed: a take-off that still runs no longer ends in one. */
   const [removalEnded, setRemovalEnded] = useState(false);
-  /** Publishes that went live after their own request ended without saying so; the editor confirms each. */
   const [publishedLater, setPublishedLater] = useState(0);
   // What the publish review was told about the wait; a status read may not know it yet.
   const [preparingUntil, setPreparingUntil] = useState<string | null>(null);
-  /** The client that is sending it: a reload's new client is free to send. */
+  /** The client that is sending: a reload's new client is free to send. */
   const continueBusy = useRef<Client | null>(null);
-  /** The banner with the publication's own state: progress, stopped, finished or ended. */
   const publicationBanner = useRef<HTMLDivElement>(null);
   const [settled, setSettled] = useState<PlacementProduct | undefined>();
-  /** The draft the current publish's own save stored, when that publish is then refused. */
   const publishSaved = useRef<PlacementProduct | null>(null);
   const [adopted, setAdopted] = useState(false);
   const [, renderMetadata] = useState(0);
@@ -174,20 +159,17 @@ function SelectedProductContainer({
   const media = useRef<Media | null>(null);
   const bindings = useRef<ProductMethodBindings>({});
   const currentProduct = useRef<PlacementProduct | null>(null);
-  /** The publish problems of the views and appearances whose uploaded photo is gone, by key. */
   const goneUploads = useRef<ReadonlySet<string>>(new Set());
   /** One for the page: a new one at each read would make an untouched page look changed. */
   const firstViewId = useRef(crypto.randomUUID());
   const records = useRef<VersionedMethodConfiguration[]>([]);
   const currency = useRef<string | null>(null);
-  /** The catalogue's write authority, sent with an editor-created library method. */
   const methodAuthority = useRef('');
   const canEdit = useRef(false);
   const selectionScope = useRef('');
   const requestVersion = useRef(0);
   const activity = useRef(0);
   const editor = useRef<ProductEditorHandle | null>(null);
-  /** The merchant chose to reload without the changes on this page. */
   const reloading = useRef(false);
   const copyPorts = useMemo(() => {
     try {
@@ -210,11 +192,8 @@ function SelectedProductContainer({
   useEffect(() => {
     async function inspect(requested = false) {
       const owned = client.current;
-      // #713: no status read starts while a write (a save, or a publish and its save) is in flight. Its observation
-      // could predate the write's own result, so it was never adopted, and it competed with the write for the
-      // network; the Shopify save bar fires `focus` just before its Save click (FOCUS_CHECK_DELAY_MS). A session
-      // lost meanwhile is still noticed: the write's own 401/403 disposes the client, which clears private state
-      // (`onDenied`).
+      // No status read during a write: it could predate the write's result and competes with it. A lost session
+      // still surfaces through the write's own 401/403.
       if (owned && inspecting.current && requested) statusCheckWaiting.current = true;
       if (!owned || inspecting.current || owned.isBusy()) return;
       inspecting.current = true;
@@ -244,7 +223,6 @@ function SelectedProductContainer({
           }
         }
         if (publishing && !owned.hasPending()) {
-          // The followed publication settled: adopt the server's confirmed draft, as a direct answer would.
           await observe(fresh);
           if (version !== requestVersion.current || started !== activity.current) return;
           setFollowUntil(0);
@@ -270,10 +248,10 @@ function SelectedProductContainer({
             return 'idle';
           });
       } catch {
-        /* The request boundary removes private state on authorization loss. Transient reads preserve edits. */
+        /* Authorization loss removes private state; transient read failures keep edits. */
       } finally {
         inspecting.current = false;
-        // Not for another product or editor: a reload or a lost session changes the request version.
+        // A reload or a lost session changes the request version.
         if (statusCheckWaiting.current && version === requestVersion.current) void inspect(true);
       }
     }
@@ -283,7 +261,6 @@ function SelectedProductContainer({
       },
       following ? PUBLICATION_POLL_MS : IDLE_POLL_MS,
     );
-    // A background tab skips the interval; check at once when it becomes visible again.
     const visible = () => {
       if (document.visibilityState === 'visible') void inspect();
     };
@@ -308,13 +285,12 @@ function SelectedProductContainer({
       document.removeEventListener('visibilitychange', visible);
     };
   }, [productId, following, statusCheck]);
-  /** An earlier save is settled while a newer one is still to come: what it stored, as the editor keeps it. */
   function observeEarlier(value: ConfigView) {
     setView(value);
     const { product, methodBindings } = MerchantDraftSchema.parse(value.config?.draft).selectedSetup!;
     return { product: media.current!.display(product), bindings: methodBindings };
   }
-  /** Publication/readiness metadata can advance without replacing the local authoring draft or CAS base. */
+  /** Publication metadata can advance without replacing the local draft or the CAS base. */
   function showPublication(fresh: ConfigView) {
     setView((previous) =>
       previous?.config && fresh.config
@@ -407,7 +383,6 @@ function SelectedProductContainer({
     renderMetadata((count) => count + 1);
     return product;
   }
-  /** Shows the newer draft another tab saved, unless something here is unsaved or open. Resolves with what refused it. */
   async function showNewer(owned: Client, fresh: ConfigView): Promise<NotReplaceable | null> {
     const refused = owned.isNewer(fresh) ? notReplaceable.current() : 'unsaved';
     if (refused) return refused;
@@ -459,7 +434,6 @@ function SelectedProductContainer({
         onDenied: () => {
           if (version === requestVersion.current) denied();
         },
-        // A status read or a refused write can observe edit permission change; the editor follows it.
         onEditPermission: (value) => {
           if (version !== requestVersion.current) return;
           canEdit.current = value;
@@ -503,7 +477,7 @@ function SelectedProductContainer({
           version === requestVersion.current &&
           (error instanceof UnsupportedHistoricalPricingError || error instanceof LegacyVariantPhotoError)
         ) {
-          // The editor cannot show this old setup, but its customization can still be taken off.
+          // This old setup can't be shown, but its customization can still be taken off.
           client.current = ownedClient;
           canEdit.current = prefs.canEdit === true;
           setView(value);
@@ -564,7 +538,6 @@ function SelectedProductContainer({
   }, [view, initial, settled]);
   const storedCurrency = view?.config ? MerchantDraftSchema.parse(view.config.draft).shopCurrency : currency.current;
   const currencyReview = !!initial && !!view?.config && storedCurrency !== currency.current && !adopted;
-  /** Why the shown draft must stay when another tab saved a newer one; null when nothing here would be lost. */
   const notReplaceable = useRef<() => NotReplaceable | null>(() => 'later');
   notReplaceable.current = () => {
     if (remote === 'pending') return 'later';
@@ -584,31 +557,27 @@ function SelectedProductContainer({
     }));
   const publicationProgressing = followUntil > 0 && !!client.current?.hasPendingPublication();
   const rejected = typeof remote === 'object' ? remote.rejection : null;
-  // A new store's wait (spec §6.2), said before a publish; a refused publish already says it in its own banner.
+  // A refused publish already says the wait in its own banner.
   const storePreparing = useStorePreparingUntil(
     [view?.storePreparingUntil, preparingUntil].filter(Boolean).sort().at(-1),
   );
-  // A published product photo removed in Shopify stays in the Designer until the merchant chooses again (T3b-2).
   const photoRemoved = useMemo(
     () => !!view?.config?.publication.activeRevisionId && productPhotoRemovedInShopify(view),
     [view],
   );
   const state = view?.config?.publication.state;
   const takingOff = view?.config?.publication.takingOff === true;
-  // A current support refusal takes precedence over the older advice to publish again.
   const notice =
     view?.config && takeOff !== 'sending' && remote !== 'pending' && rejected?.code !== 'PUBLICATION_ANCHOR_CONFLICT'
       ? publicationNotice(view.config.publication)
       : null;
-  /** A publish this tab did not send, or whose key it lost: running somewhere, or stopped until someone continues it.
-   * A tab that holds the request has the write-state banner with Retry instead. */
   const elsewhere =
     !!state &&
     !notice &&
     isMerchantPublicationContinuing(state) &&
     !client.current?.hasPending() &&
     view?.config?.publication;
-  /** Sending it again can still help after any refusal but these: a failed plan check, for example, is refused too. */
+  /** Sending again can't help after these: a failed plan check, for example, is refused too. */
   const refusedForGood =
     !!rejected && (configRejectionNeedsReload(rejected) || rejected.code === 'PUBLICATION_ANCHOR_CONFLICT');
   const stopped =
@@ -617,8 +586,7 @@ function SelectedProductContainer({
     (remote === 'idle' || (!!rejected && !refusedForGood)) &&
     isMerchantPublicationStopped(elsewhere);
   const runsElsewhere = (takeOff === 'sending' || (!!elsewhere && !stopped)) && remote === 'idle';
-  /** What a request this tab sent without custody came to. Only a take-off ends in DRAFT, and one that left the product
-   * published did not happen. */
+  /** Only a take-off ends in DRAFT; one that left the product published did not happen. */
   const finished = ((): { tone: 'success' | 'critical'; key: FinishedKey } | null => {
     if (remote !== 'idle' || takeOff === 'sending' || (continued === 'no' && takeOff !== 'sent')) return null;
     if (state === 'DRAFT') return { tone: 'success', key: 'takeOff.done' };
@@ -627,8 +595,7 @@ function SelectedProductContainer({
     return { tone: 'success', key: 'realPublished' };
   })();
   const eligibility = view?.config?.publishEligibility;
-  /** Every product the plan includes is in use: the refused publish (422), or the publish the saved view made
-   * ineligible (adapter.publish turns that into the same rejection). It has its own banner, with its ways out. */
+  /** FREE_PRODUCT_TAKEN also covers a publish the saved view made ineligible. */
   const planFull = rejected?.code === 'FREE_PRODUCT_TAKEN';
   const detail = eligibility && !eligibility.allowed ? publishBlockedText(eligibility.refusalCode, t) : null;
   const place = usePlanPlace({
@@ -639,23 +606,18 @@ function SelectedProductContainer({
         : undefined,
     billing,
   });
-  /** Whether the last read of the product says the plan is full; undefined until it is read. */
   const readsPlanFull = eligibility && (eligibility.refusalCode ?? eligibility.code) === 'FREE_PRODUCT_TAKEN';
-  /** The same refusal, known before a publish: from the editor read, or from Billing after a refused publish and while
-   * that read judged no publishable draft. */
   const planFullAhead =
     !place.included && (readsPlanFull === true || (place.full && (planFull || !eligibility?.allowed)));
   useEffect(() => {
-    // The refused publish knew more than this page: read both again, so the next publish review says it beforehand.
     if (!planFull) return;
     billing.refresh();
     requestStatusCheck((count) => count + 1);
   }, [planFull]);
   const lastReadsPlanFull = useRef(readsPlanFull);
   useEffect(() => {
-    // The choice or the plan changed, perhaps in another tab: the Billing read behind these notices is out of date.
+    // The choice or plan changed, perhaps in another tab, so the Billing read is out of date.
     if (lastReadsPlanFull.current !== undefined && readsPlanFull !== undefined) billing.refresh();
-    // A place came free, so the refusal is over.
     if (lastReadsPlanFull.current && readsPlanFull === false && planFull) setRemote('idle');
     lastReadsPlanFull.current = readsPlanFull;
   }, [readsPlanFull]);
@@ -668,16 +630,13 @@ function SelectedProductContainer({
     document.addEventListener('visibilitychange', visible);
     return () => document.removeEventListener('visibilitychange', visible);
   }, [place.leftOut]);
-  /** The live version may lack the saved draft, so there is something to publish. */
   const newerChanges =
     state !== 'ACTIVE' || view?.config?.publication.sourceDraftVersion !== view?.config?.draftVersion;
   useEffect(() => {
-    // A refused write changes nothing on the canvas, so show its explanation where the merchant is: bring the banner
-    // into view, then move focus to it. Focus is best effort: it waits two frames for an in-page review to close, but a
-    // review the Shopify host owns closes outside this frame on its own schedule.
+    // Show the explanation where the merchant is. Focus is best effort: a review the Shopify host owns closes on
+    // its own schedule.
     if (!rejected) return;
     return showAfterDialog(() => {
-      // A refused Continue can come minutes after the click, when the merchant is working somewhere else.
       const focused = document.activeElement;
       if (
         typeof remote === 'object' &&
@@ -689,8 +648,7 @@ function SelectedProductContainer({
     });
   }, [rejected]);
   useEffect(() => {
-    // Continue and the banners after it replace each other: focus the one shown now rather than leaving it on the page
-    // body. Focus the merchant moved elsewhere meanwhile stays there, also outside this frame (the Shopify admin).
+    // These banners replace each other: focus the shown one, unless focus went elsewhere.
     if ((continued !== 'no' || takeOff === 'sent') && document.hasFocus() && document.activeElement === document.body)
       (publicationBanner.current ?? refusalNotice.current)?.focus({ preventScroll: true });
   }, [continued, takeOff, state, remote]);
@@ -714,14 +672,12 @@ function SelectedProductContainer({
     } catch (error) {
       if (client.current !== owned) return;
       setFollowUntil(0);
-      // As for a save: someone else's draft won, so say that instead of leaving the outcome unknown. A refused
-      // publish is no such conflict: the draft was saved.
+      // Someone else's draft won. A refused publish is no such conflict: its draft was saved.
       const conflict = !publishing && !owned.reachedPublication() && isDraftConflict(error);
       setRemote(failedRemote(owned, error, conflict ? 'conflict' : 'failed'));
     }
   }
-  /** #1161: the merchant continues a publish that stopped, here or in another tab. The editor's draft is not part of it:
-   * the ordinary status read refreshes only the publication, so edits stay. */
+  /** The draft is not part of this, so edits stay. */
   async function continueStopped() {
     const owned = client.current;
     if (!owned || continueBusy.current === owned) return;
@@ -732,14 +688,13 @@ function SelectedProductContainer({
     try {
       await owned.continueStopped();
     } catch (error) {
-      // A refusal says why. After any other failure the status read shows whether it is still stopped.
+      // After any other failure the status read shows whether it is still stopped.
       rejection = configRejectionFrom(error);
     } finally {
       if (continueBusy.current === owned) continueBusy.current = null;
     }
     if (client.current !== owned) return;
     activity.current++;
-    // This tab's own unresolved or refused write keeps its banner.
     if (rejection) {
       const refused: Remote = { kind: 'rejected', rejection, continued: 'refused' };
       setRemote((previous) => (previous === 'idle' ? refused : previous));
@@ -757,7 +712,6 @@ function SelectedProductContainer({
     setContinued('sent');
     requestStatusCheck((count) => count + 1);
   }
-  /** Takes customization off the published product. The draft is not part of it, so edits stay. */
   async function takeOffCustomization() {
     const owned = client.current;
     if (!owned || takeOff === 'sending') return;
@@ -769,7 +723,6 @@ function SelectedProductContainer({
     try {
       await owned.takeOff();
     } catch (error) {
-      // A refusal says why. After any other failure the status read shows what became of it.
       rejection = configRejectionFrom(error);
     }
     const fresh = await owned.peek().catch(() => null);
@@ -784,11 +737,9 @@ function SelectedProductContainer({
   function isDraftConflict(error: unknown): boolean {
     return !!error && typeof error === 'object' && 'status' in error && error.status === 409 && !isShopifyBusy(error);
   }
-  /** Shopify was too busy for a write, which had no effect and can simply be sent again. */
   function changedNothing(owned: Client, error: unknown): boolean {
     return isShopifyBusy(error) && !owned.hasPending() && !owned.isUnverified();
   }
-  /** A write that is still unresolved stays pending; a server rejection is final; anything else is `otherwise`. */
   function failedRemote(owned: Client, error: unknown, otherwise: 'failed' | 'conflict'): Remote {
     const rejection = configRejectionFrom(error);
     if (owned.hasPending() && rejection?.code !== 'PUBLICATION_ANCHOR_CONFLICT')
@@ -852,7 +803,6 @@ function SelectedProductContainer({
             ? {
                 planFull: {
                   places: place.places,
-                  // The plan or the choice may have changed in another tab.
                   recheck: () => {
                     billing.refresh();
                     requestStatusCheck((count) => count + 1);
@@ -879,7 +829,6 @@ function SelectedProductContainer({
             return value;
           },
           pending: () => client.current?.hasPending() ?? false,
-          // While it is being settled the client is busy, and the banner still stands.
           unsettledSave: () => remote === 'unsettled' || !!client.current?.hasUnsettledSave(),
           async abandonSave() {
             const owned = client.current!;
@@ -1110,12 +1059,10 @@ function SelectedProductContainer({
                 owned.hasPendingPublication() &&
                 error instanceof SelectedProductPublicationInProgress
               ) {
-                // The server answered and still carries it; the editor stopped continuing it: offer Retry.
                 setRemote('pending');
                 return { status: 'pending' };
               }
               if (client.current === owned && owned.hasPendingPublication() && isUnansweredRequest(error)) {
-                // No answer arrived (deadline or lost response): the request may still be publishing.
                 setFollowUntil(Date.now() + PUBLICATION_FOLLOW_MS);
                 setRemote('pending');
                 return { status: 'pending' };
@@ -1131,7 +1078,6 @@ function SelectedProductContainer({
                 // The draft save committed before the publish request was refused: the editor adopts the saved draft.
                 publishSaved.current = await observe(saved).catch(() => null);
               if (client.current === owned && changedNothing(owned, error)) {
-                // The publish dialog says it, and its Publish button sends a new request.
                 setRemote('idle');
               } else if (client.current === owned) {
                 const conflict = !owned.reachedPublication() && isDraftConflict(error);
@@ -1190,13 +1136,10 @@ function SelectedProductContainer({
           ? 'editor:placementWorkflowPreview.realPublicationProgress'
           : remote === 'conflict'
             ? 'editor:placementWorkflowPreview.realDraftConflict'
-            : // #965: the same test as the Retry button below. With nothing pending (a refused or
-              // no-effect write, or a save whose read-back failed) there is no request to retry; the
-              // banner offers the reload instead, and the outcome is not claimed either way.
+            : // With nothing pending there is no request to retry: the banner offers the reload instead.
               client.current?.hasPending()
               ? 'editor:placementWorkflowPreview.realSaveFailed'
               : 'editor:placementWorkflowPreview.realSaveFailedNothingToRetry';
-  /** The text says that the changes on this page are lost, and so does the button; then nothing asks again. */
   const reloadDiscards =
     !!rejected ||
     draftNotice === 'editor:placementWorkflowPreview.realDraftConflict' ||
@@ -1241,8 +1184,6 @@ function SelectedProductContainer({
           </s-button>
         </s-banner>
       )}
-      {/* What the server says about the publication; the write-state banner below keeps its own retry, rejection and
-          reload behaviour. */}
       {(notice || runsElsewhere || stopped || finished) && (
         <div ref={publicationBanner} tabIndex={-1}>
           {notice && (
@@ -1339,7 +1280,6 @@ function SelectedProductContainer({
                 {t('products:planProducts.seePlans')}
               </s-button>
             ) : (
-              // A place is free: another product was taken off, or fewer were chosen than the plan includes.
               place.choose && (
                 <s-button slot="secondary-actions" onClick={place.choose}>
                   {t('products:planProducts.choose')}

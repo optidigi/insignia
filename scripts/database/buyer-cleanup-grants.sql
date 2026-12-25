@@ -1,4 +1,3 @@
--- Owner-applied after migration24. No login, data access or deployment grant is created.
 BEGIN;
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='insignia_queue_consume') THEN RAISE EXCEPTION 'existing_queue_consume_role_required'; END IF;

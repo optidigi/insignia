@@ -4,7 +4,6 @@ import { useAdminLocale } from '../shared/admin-i18n';
 // Both inspected artwork and merchant image derivatives are limited to 2 MiB on admission.
 const maximumPreviewBytes = 2 * 1024 * 1024;
 
-/** Display an already-authorized PNG URL without sending storage cookies or a referrer. */
 export default function PrivatePreviewImage({
   src,
   alt,

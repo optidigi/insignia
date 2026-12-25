@@ -74,7 +74,6 @@ test('Add method waits for the library create; a failure keeps the name for an i
   state = send(state, { type: 'create-name-edited', sessionId: 's', value: ' Flock ' });
   state = send(state, { type: 'create-requested', sessionId: 's' });
   assert.equal(state.creating, true);
-  // While the library create is pending, the name, the screen and Done stay put.
   assert.equal(send(state, { type: 'create-name-edited', sessionId: 's', value: 'Other' }), state);
   assert.equal(send(state, { type: 'methods-screen-selected', sessionId: 's' }), state);
   assert.equal(send(state, { type: 'apply-requested', sessionId: 's', currency: 'EUR' }), state);
@@ -94,7 +93,6 @@ test('Add method waits for the library create; a failure keeps the name for an i
     created.methods.map((method) => method.id),
     ['print', 'flock'],
   );
-  // A late result for a create that was not requested is ignored.
   assert.equal(
     send(failed, {
       type: 'library-method-created',

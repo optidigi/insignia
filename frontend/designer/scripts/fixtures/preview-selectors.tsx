@@ -12,12 +12,10 @@ import '../../src/review.css';
 const parameters = new URLSearchParams(location.search);
 const named = parameters.get('palette') === 'named';
 const missingSwatches = parameters.get('palette') === 'missing';
-// A one-option product (e.g. only "Color"): its single row is the generic "Selection" and the option is the column.
 const oneOption = parameters.get('palette') === 'one-option';
 const count = Number(parameters.get('views') ?? 3);
 const viewNames = parameters.getAll('name');
 const longPickers = parameters.has('longPickers');
-// Four sizes switch the quantity step from the compact stepper layout to the plain grid.
 const sizes = (
   oneOption
     ? [
@@ -81,9 +79,7 @@ const config = configSchema.parse({
           availableSizeIds: sizeIds,
         })),
       ],
-  // Variant prices that differ make the per-item price a "from" price (T3a-2).
   ...(parameters.has('variedPrices') && { variantBasePrices: { '100': 1000, '110': 1200 } }),
-  // A production choice adds its own Edit button on Review (T4-5).
   ...(parameters.has('productionOption') && {
     productionOptions: [{ id: 'finish', label: 'Finish', values: [{ id: 'matte', label: 'Matte' }] }],
   }),

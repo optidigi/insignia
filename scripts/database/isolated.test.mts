@@ -1,4 +1,3 @@
-/** Opt-in real local-cluster regression; no ambient endpoint is contacted. */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
@@ -12,7 +11,6 @@ const skip =
     ? 'Set INSIGNIA_PG_BIN to installed PostgreSQL18 tools for actual fixture qualification'
     : false;
 
-/** Endpoints and opt-ins of other fixtures, which the launcher must never pass on. */
 const poisoned = {
   DATABASE_URL: 'postgresql://invalid.invalid/not-authorized',
   PGHOST: 'invalid.invalid',
@@ -28,7 +26,6 @@ const poisoned = {
   M5_BOOTSTRAP_STRESS_SESSIONS: '1',
 };
 
-/** Records what a fixture command receives and which server its DATABASE_URL reaches. */
 const probe = `
 import { writeFileSync } from 'node:fs';
 import pg from 'pg';
@@ -41,7 +38,6 @@ await client.end();
 writeFileSync(process.argv[1], JSON.stringify({ env: process.env, server: rows[0] }));
 `;
 
-/** Runs the launcher in its own TMPDIR; returns its exit code and the clusters it left behind. */
 async function launch(directory: string, command: string[]) {
   const status = await new Promise<number | null>((accept, reject) => {
     const child = spawn(process.execPath, ['scripts/database/isolated.mts', '--', ...command], {

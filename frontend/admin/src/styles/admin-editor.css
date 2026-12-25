@@ -1,7 +1,6 @@
 body {
   margin: 0;
 }
-/* Konva owns only the drawing surface; Polaris owns surrounding UI. */
 #insignia-visualizer {
   width: 100%;
   height: 360px;
@@ -47,8 +46,6 @@ html[data-admin-ready="true"] #admin-route-skeleton {
   /* biome-ignore lint/complexity/noImportantStyles: `hidden` must win over component display rules. */
   display: none !important;
 }
-/* Loading decoration never upgrades with Polaris. Its geometry is identical on
-   first paint and while the runtime prepares the interactive page. */
 [data-admin-skeleton] {
   color: #303030;
 }
@@ -62,8 +59,7 @@ html[data-admin-ready="true"] #admin-route-skeleton {
 .admin-skeleton-box[data-skeleton-padding-inline="large-300"] {
   padding-inline: 32px;
 }
-/* The native region's 1px start edge and small block padding precede
-   the shared 36px/44px search surface; reserve the same space while pending. */
+/* Reserve the native toolbar's 1px start edge and block padding while pending. */
 .admin-skeleton-index-toolbar-owner {
   border-block-start: 1px solid transparent;
   padding-block: 12px;
@@ -107,7 +103,6 @@ html[data-admin-ready="true"] #admin-route-skeleton {
   width: 100%;
   margin-inline: auto;
 }
-/* App-owned placeholders mirror the content groups rather than fake controls. */
 .admin-skeleton-destination,
 .admin-skeleton-copy,
 .admin-skeleton-card-content,
@@ -549,14 +544,12 @@ s-drop-zone:not(:defined) {
   visibility: hidden;
 }
 
-/* App-owned containment for the loading layout; controls remain Polaris. */
 [data-skeleton-container] {
   container-type: inline-size;
   container-name: admin-page-skeleton;
   width: 100%;
 }
 
-/* These containers only constrain merchant-supplied labels; Polaris owns controls. */
 .purchase-design,
 .purchase-placement,
 .purchase-items,
@@ -565,10 +558,9 @@ s-drop-zone:not(:defined) {
   overflow-wrap: anywhere;
 }
 
-/* Page provides 32px gutters. On phones, let resource sections use half of that
-   space, keeping 16px around cards and their own Polaris content padding. */
+/* Page has 32px gutters; on phones resource sections use half of that. */
 @media (max-width: 639px) {
-  /* Order sections intentionally extend halfway into Page’s normal 32px gutters. */
+  /* Intentionally extends halfway into Page's 32px gutters. */
   #admin-route-skeleton [data-skeleton-layout="detail"][data-skeleton-width="base"] {
     padding-inline: 16px;
   }
@@ -583,8 +575,6 @@ s-drop-zone:not(:defined) {
   }
 }
 
-/* Native table/scroll semantics retain column scanning. The app owns sticky
-   identity and focus clearance; Polaris owns text, selection and actions. */
 [data-resource-table] {
   --resource-table-primary-width: 132px;
   min-width: 0;
@@ -599,21 +589,18 @@ s-drop-zone:not(:defined) {
 [data-resource-table]:has(.order-record-name) {
   --resource-table-primary-width: 140px;
 }
-/* Room for the whole "Needs review" badge in every language, also in Shopify's wider admin font. */
+/* Room for the whole "Needs review" badge in every language, also in Shopify's admin font. */
 [data-resource-table]:has([data-order-review]) {
   --resource-table-primary-width: 188px;
 }
 .resource-table-scroll {
-  /* Visually hidden text (the column names kept for screen readers while rows are selected) is absolutely
-     positioned; as its containing block, the scroll box clips it instead of widening a phone page (T4-6). */
+  /* Containing block for the visually hidden text, so that it doesn't widen a phone page. */
   position: relative;
   overflow: auto;
   overscroll-behavior-inline: contain;
   --resource-table-fade: 0px;
 }
-/* Columns that do not fit a phone are signalled by fading the trailing edge while more
-   remain to the inline-end; the fade is gone once the last column is fully in view. A
-   scroll that does not overflow has no timeline, so wide screens never fade. */
+/* Fades the trailing edge while more columns remain. Without overflow there is no timeline. */
 @property --resource-table-fade {
   syntax: "<length>";
   inherits: false;
@@ -629,7 +616,7 @@ s-drop-zone:not(:defined) {
 }
 @supports (animation-timeline: scroll()) {
   .resource-table-scroll {
-    /* Longhands on purpose: the animation shorthand has no stable cross-browser timeline slot. */
+    /* Longhands: the animation shorthand has no stable cross-browser timeline slot. */
     animation-name: resource-table-fade;
     animation-timing-function: linear;
     animation-fill-mode: both;
@@ -647,7 +634,7 @@ s-drop-zone:not(:defined) {
 .resource-table-scroll:focus-visible {
   outline: 2px solid var(--p-color-border-focus, #005bd3);
   outline-offset: -2px;
-  /* A mask would fade the ring itself at the trailing edge; keyboard focus shows the ring instead. */
+  /* A mask would fade the focus ring at the trailing edge. */
   mask-image: none;
 }
 .product-resource-identity {
@@ -851,7 +838,6 @@ s-drop-zone:not(:defined) {
   min-inline-size: var(--resource-table-primary-width);
   max-inline-size: var(--resource-table-primary-width);
   padding-inline-start: 12px;
-  /* Canvas follows the inherited color scheme and stays opaque over scrolled facts. */
   background-color: Canvas;
 }
 [data-pinned-primary] .admin-resource-table th:first-child {
@@ -927,8 +913,6 @@ s-drop-zone:not(:defined) {
   }
 }
 
-/* Orders and Products on a narrow screen: the same rows, shown as blocks. The checkbox and the photo
-   stand beside the text; the text wraps as name, facts and labels. */
 @container resource-table (max-width: 760px) {
   [data-blocks] .resource-table-scroll {
     overflow: visible;
@@ -1009,7 +993,6 @@ s-drop-zone:not(:defined) {
     -webkit-line-clamp: 2;
   }
 
-  /* Order: number and total, date and items, then the labels with the artwork status first. */
   [data-blocks][data-pinned-primary] .admin-resource-table tbody td:has(.order-identity),
   [data-blocks] .admin-record-id,
   [data-blocks] .order-identity,
@@ -1052,7 +1035,6 @@ s-drop-zone:not(:defined) {
     order: 8;
   }
 
-  /* Product: photo, name, methods if there are any, then the labels. */
   [data-blocks][data-pinned-primary] .admin-resource-table tbody tr:has(.product-resource-identity) > td {
     flex-basis: 100%;
   }
@@ -1088,7 +1070,6 @@ s-drop-zone:not(:defined) {
   }
 }
 
-/* Long imported names keep rows scannable; the full accessible name and tooltip remain available. */
 .catalog-product-name,
 .order-record-name {
   display: -webkit-box;
@@ -1099,8 +1080,6 @@ s-drop-zone:not(:defined) {
   overflow-wrap: anywhere;
 }
 
-/* Stable native-like resource search. Only the shared input is app styled;
-   Polaris owns the surrounding actions, icons and overlays. */
 .admin-index-toolbar {
   min-width: 0;
   width: 100%;
@@ -1224,7 +1203,6 @@ s-drop-zone:not(:defined) {
   }
 }
 
-/* Keep the action control at the cell edge even when its menu is slotted nearby. */
 .method-row-actions {
   display: flex;
   justify-content: flex-end;
@@ -1234,7 +1212,6 @@ s-drop-zone:not(:defined) {
 .method-row-actions s-menu {
   position: absolute;
 }
-/* Long localized actions retain native Polaris controls and wrap their light-DOM labels. */
 .admin-action-wrap {
   inline-size: fit-content;
   max-inline-size: 100%;

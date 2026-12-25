@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { lintAstroSource, lintLiquidSchema, lintRepository, lintTsxSource } from './verify-copy-source.mts';
 
-// Files that stay in English on purpose. Remove an entry when its file no longer needs it.
 const exemptFiles = {
   'frontend/admin/src/islands/SigningOperator.tsx': 'operator-only page; merchants never see it',
 };

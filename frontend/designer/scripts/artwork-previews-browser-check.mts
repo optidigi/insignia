@@ -8,7 +8,6 @@ import { type Browser, chromium, type Page } from 'playwright';
 import { createServer, type ViteDevServer } from 'vite';
 import type { ArtworkPreviewFixture } from './fixtures/artwork-previews.tsx';
 
-/** What the Designer asks for and announces around its pictures: artwork previews, product photos and uploads. */
 declare global {
   interface Window {
     fixture: ArtworkPreviewFixture;
@@ -56,7 +55,6 @@ async function withDesigner(
         : route.fulfill({ contentType: 'image/png', body: PIXEL }),
     );
     await page.addInitScript(() => {
-      // The photos the Designer loads for their size, apart from the one it shows.
       window.probes = [];
       const source = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
       window.Image = class extends Image {
@@ -77,7 +75,6 @@ async function withDesigner(
   }
 }
 const renewals = (page: Page) => page.evaluate(() => window.fixture.renewals.map((renewal) => renewal.id));
-/** Answers every renewal still open with a preview that lasts five minutes. */
 const renewAll = (page: Page) =>
   page.evaluate(() => {
     for (const { id, resolve } of window.fixture.renewals)
@@ -178,7 +175,6 @@ test('a renewal that gave up is asked for again when the buyer is back online or
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
       await page.clock.runFor(100);
       assert.equal(await asked(), 3);
-      // A renewal still waiting for its answer is replaced too.
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
       await page.clock.runFor(100);
       assert.equal(await asked(), 4);
@@ -250,7 +246,6 @@ test('the artwork dialog announces each phase of an upload and keeps the keyboar
     const zone = dialog.locator('.upload-zone');
     const focusReaches = (text: string) =>
       page.waitForFunction((expected) => document.activeElement?.textContent === expected, text);
-    /** Drags a file over the zone and drops it there. */
     const drag = (type: 'dragover' | 'dragleave' | 'drop') =>
       zone.evaluate((element, event) => {
         const dataTransfer = new DataTransfer();
@@ -276,12 +271,10 @@ test('the artwork dialog announces each phase of an upload and keeps the keyboar
     await drag('drop');
     assert.equal(await page.evaluate(() => window.fixture.uploads.length), 1, 'a second file waits for the first');
 
-    // Cancelling returns to the file choice.
     await dialog.getByRole('button', { name: 'Cancel upload', exact: true }).press('Enter');
     await focusReaches('browse files');
     assert.equal(await page.evaluate(() => window.fixture.uploads[0]?.signal.aborted), true);
 
-    // A failed upload is announced and its first recovery action takes focus; it sends the same file again.
     await dialog.locator('input[type=file]').setInputFiles({ name: 'crest.png', mimeType: 'image/png', buffer: PIXEL });
     await phase.waitFor();
     assert.equal(await dialog.locator('input[type=file]').inputValue(), '', 'the same file can be chosen again');
@@ -290,7 +283,6 @@ test('the artwork dialog announces each phase of an upload and keeps the keyboar
     await zone.getByRole('alert').waitFor();
     await focusReaches('Try again');
 
-    // Leaving during the upload asks first; keeping it returns to the same upload, which still finishes.
     await page.keyboard.press('Enter');
     await phase.waitFor();
     assert.deepEqual(await page.evaluate(() => window.fixture.uploads.map((upload) => upload.name)), [
@@ -305,7 +297,6 @@ test('the artwork dialog announces each phase of an upload and keeps the keyboar
     await page.keyboard.press('Enter');
     await focusReaches('Cancel upload');
     assert.equal(await page.evaluate(() => window.fixture.uploads.at(-1)?.signal.aborted), false);
-    // A failure after that question still offers the same file.
     await progress('uploading');
     await page.evaluate(() => window.fixture.uploads.at(-1)?.reject({ status: 503 }));
     await focusReaches('Try again');

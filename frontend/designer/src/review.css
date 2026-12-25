@@ -1,4 +1,3 @@
-/* Order review: descriptive artwork, full-width quantities, one shared price. */
 .review-section {
   margin-bottom: 24px;
 }
@@ -367,7 +366,7 @@ h4 + .review-size-list {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-/* A long list scrolls by itself, with part of the next row in view, so the open design stays within reach. */
+/* Part of the next row stays in view, and the open design stays within reach. */
 .cart-designs {
   margin-bottom: 20px;
 }

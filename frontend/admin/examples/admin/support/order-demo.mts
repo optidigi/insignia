@@ -1,4 +1,3 @@
-/** Stateful local demonstration. No production imports, credentials or provider writes. */
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';

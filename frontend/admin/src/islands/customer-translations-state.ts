@@ -9,13 +9,7 @@ export type CustomerWordingValidation =
   | { status: 'invalid'; issues: readonly CustomerWordingValidationIssue[] };
 
 export type CustomerTranslationsLoadError =
-  | 'invalid-shop'
-  | 'storage-unavailable'
-  | 'storage-read-failed'
-  | 'invalid-record'
-  | 'storage-clear-failed'
-  /** Shopify was throttling: nothing was read or changed, and the same request can be tried again. */
-  | 'busy';
+  'invalid-shop' | 'storage-unavailable' | 'storage-read-failed' | 'invalid-record' | 'storage-clear-failed' | 'busy';
 type CustomerTranslationsSaveError = 'storage-write-failed' | 'busy';
 type CustomerTranslationsIssue = CustomerWordingValidationIssue & { locale: string };
 type CustomerTranslationsPhase = 'loading' | 'ready' | 'error';

@@ -15,11 +15,9 @@ export interface CustomerWordingParameter {
 }
 
 export interface CustomerWordingManifestEntry {
-  /** Stable, namespaced base key. Plural suffixes are represented by `sourceForms`. */
   readonly key: CatalogMessageKey;
   readonly namespace: 'common' | 'customer';
   readonly group: Readonly<{ id: string; label: string }>;
-  /** Human-readable fallback label derived from the final catalog key segment. */
   readonly label: string;
   readonly kind: 'message' | 'plural';
   readonly sourceForms: Readonly<Partial<Record<CustomerWordingForm, string>>>;
@@ -27,9 +25,7 @@ export interface CustomerWordingManifestEntry {
 }
 
 export type CustomerWordingOverlay = Readonly<{
-  /** Exact, canonical storefront locale tag. It does not advertise a built-in catalog. */
   locale: string;
-  /** Sparse customer-only copy, keyed by stable base message ID and form. */
   messages: Readonly<Partial<Record<CatalogMessageKey, Readonly<Partial<Record<CustomerWordingForm, string>>>>>>;
 }>;
 
@@ -194,7 +190,6 @@ function buildManifest(catalogs: Catalogs, contracts: ParameterContracts): reado
 export const CUSTOMER_WORDING_MANIFEST = buildManifest(sourceCatalogs, sourceContracts);
 const manifestByKey = new Map(CUSTOMER_WORDING_MANIFEST.map((entry) => [entry.key, entry]));
 
-/** Lists the form fields required by the target locale. Invalid plural locales return no forms. */
 export function requiredCustomerWordingForms(
   entry: CustomerWordingManifestEntry,
   locale: string,
@@ -208,7 +203,6 @@ export function requiredCustomerWordingForms(
   }
 }
 
-/** Selects the target plural category for a validated interpolation count. */
 export function customerWordingFormForCount(
   entry: CustomerWordingManifestEntry,
   locale: string,
@@ -222,7 +216,6 @@ export function customerWordingFormForCount(
   }
 }
 
-/** Uses the exact English source form where available, then `other` for added target plural forms. */
 export function customerWordingSourceText(entry: CustomerWordingManifestEntry, form: CustomerWordingForm): string {
   return entry.sourceForms[form] ?? entry.sourceForms.other ?? entry.sourceForms.message ?? '';
 }
@@ -240,8 +233,7 @@ function placeholderCounts(value: string): ReadonlyMap<string, number> | null {
 function samePlaceholders(source: string, target: string, plural: boolean): boolean {
   const sourceCounts = placeholderCounts(source);
   let targetCounts = placeholderCounts(target);
-  // Item counts once read {{count}} and now read the grouped {{formattedCount}}. A plural message still receives
-  // `count`, so a merchant's earlier wording keeps working, ungrouped, instead of invalidating the whole overlay.
+  // A plural message still receives `count`, so a merchant's earlier wording keeps working.
   if (
     plural &&
     targetCounts &&
@@ -276,7 +268,7 @@ function inspectLocale(locale: unknown): { canonical: string | null; issue: Cust
   }
 }
 
-/** Texts that no longer exist. A shop's saved wording may still have them: they are left out, and the rest stays valid. */
+/** A shop's saved wording may still hold these removed texts: they are left out, not refused. */
 const retiredKeys: ReadonlySet<string> = new Set([
   'customer:artwork.printQuality',
   'customer:artwork.printQualityLargerImage',
@@ -294,7 +286,6 @@ const retiredKeys: ReadonlySet<string> = new Set([
   'customer:recovery.unavailableHelp',
 ]);
 
-/** Validates and freezes a sparse overlay before it reaches the customer translator or storage. */
 export function validateCustomerWordingOverlay(value: unknown): CustomerWordingValidation {
   const issues: CustomerWordingIssue[] = [];
   if (!isRecord(value)) return { status: 'invalid', issues: Object.freeze([issue('invalid-record')]) };
@@ -374,10 +365,6 @@ function assignPath(root: Record<string, unknown>, path: readonly string[], valu
   if (leaf) current[leaf] = value;
 }
 
-/**
- * Fills exact-locale custom copy with its built-in language baseline (`defaultText`), or English for unsupported
- * locales.
- */
 export function customerWordingCatalog(
   overlay: CustomerWordingOverlay,
   defaultText: (entry: CustomerWordingManifestEntry, form: CustomerWordingForm, locale: string) => string,
@@ -406,7 +393,6 @@ export function customerWordingCatalog(
   });
 }
 
-/** True only for locales all relevant Intl formatters can use without falling back. */
 export function customerIntlSupports(locale: string): boolean {
   try {
     return (
@@ -438,7 +424,6 @@ const rtlLanguages = new Set([
 ]);
 const rtlScripts = new Set(['Adlm', 'Arab', 'Hebr', 'Mand', 'Mend', 'Nkoo', 'Rohg', 'Samr', 'Syrc', 'Thaa']);
 
-/** Direction inferred from a canonical customer tag; callers with host direction may override it. */
 export function customerDirectionForLocale(locale: string): 'ltr' | 'rtl' {
   const parts = locale.split('-');
   const script = parts.find((part) => /^[A-Z][a-z]{3}$/.test(part));

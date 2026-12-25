@@ -311,7 +311,6 @@ test('customer preview includes only the ready placements', () => {
     ],
   };
   const config = buildCustomerPreviewConfig(product);
-  // The post-order page passes the published setup, which has more fields.
   const published = {
     ...product,
     productionChoices: {
@@ -368,7 +367,6 @@ test('a store page shows a draft only when all of it is what the app sends', () 
     return Object.values(draft.config.colors[0]?.images ?? {})[0];
   };
   assert.match(read(message()) ?? '', /^blob:nodedata:/, 'the page shows its own copy of the photo');
-  // Measuring is optional: a size in centimetres comes only from a measurement of the image shown.
   const unmeasured = message();
   assert.equal(buildCustomerPreviewConfig(unmeasured.product).positions[0]?.printAreasMm, undefined);
   Object.assign(unmeasured.product.views[0] ?? {}, {
@@ -385,7 +383,7 @@ test('a store page shows a draft only when all of it is what the app sends', () 
   assert.equal(Math.round(measured?.width ?? 0), 300);
   const shopify = 'https://cdn.shopify.com/s/files/tote.png';
   assert.equal(read(message(shopify)), shopify);
-  // An area that ends at the image's edge; as percentages it ends a rounding error past it.
+  // As percentages this area ends a rounding error past the image.
   const edge = message();
   const [placement] = edge.product.views[0]?.placements ?? [];
   assert.ok(placement);
@@ -396,7 +394,6 @@ test('a store page shows a draft only when all of it is what the app sends', () 
   assert.ok(chest?.movementArea);
   assert.ok(chest.movementArea.x + chest.movementArea.width / 2 > 100);
   assert.equal(isPrintAllowed({ size: 0 }, [{ position: chest, imageAspectRatio: 1 }], 2), true);
-  // A colour with its own print area: its movement area is calculated from the shared one, and ends just past the image.
   const source = edge.product.views[0];
   assert.ok(source);
   Object.assign(placement, {
@@ -813,7 +810,6 @@ test('a position and a size hold for the own area of every chosen colour', () =>
   const blue = colour(50);
   const white = colour(65);
   const both = [blue, white];
-  // Small has room from 55% to 60%; Large has none in common, and keeps the center of each colour.
   assert.deepEqual(allowedCenters(both, 0, 1), { minX: 55, maxX: 60, minY: 40, maxY: 60 });
   assert.deepEqual(clampArtworkCenter({ x: 40, y: 50 }, both, 0, 1), { x: 55, y: 50 });
   assert.equal(allowedCenters(both, 1, 1), null);
@@ -821,12 +817,10 @@ test('a position and a size hold for the own area of every chosen colour', () =>
   assert.deepEqual(availablePrintSizes(moved, both, 1), [0, 1]);
   assert.deepEqual(printAtSize(moved, 1, both, 1), { size: 1, position: undefined });
   assert.equal(isPrintAllowed({ size: 1 }, both, 1), true);
-  // Moved for Blue alone, before White was chosen.
   const early = { size: 0, position: { x: 40, y: 50 } };
   assert.equal(isPrintAllowed(early, [blue], 1), true);
   assert.equal(isPrintAllowed(early, both, 1), false);
   assert.deepEqual(printAtSize(early, 0, both, 1), { size: 0, position: { x: 55, y: 50 } });
-  // Blue's own center is a position as long as it isn't White's too.
   assert.deepEqual(printAtCenter(early, both, { x: 50, y: 50 }).position, { x: 50, y: 50 });
   assert.equal(printAtCenter(early, [blue], { x: 50, y: 50 }).position, undefined);
 });

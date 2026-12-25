@@ -1,7 +1,6 @@
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { helpLinks } from '../shared/help-links.js';
 
-/** The Help section at the bottom of Home and Settings: support by email, and the site's privacy policy and terms. */
 export default function AdminHelpSection() {
   const { t, activeLanguage } = useAdminLocale();
   const links = helpLinks(activeLanguage);

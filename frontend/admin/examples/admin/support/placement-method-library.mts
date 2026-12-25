@@ -1,4 +1,3 @@
-/** Explicit catalog-to-product snapshots for the loopback preview only. */
 import { methodErrors, methodPreviewSchema, newMethod } from '../../../src/methods/method-configuration.mts';
 import type { EditorMethod } from '../../../src/placement/placement-workflow-model.mts';
 
@@ -24,7 +23,6 @@ export async function loadPlacementMethodCatalog(signal: AbortSignal): Promise<M
   return { ...data, methods };
 }
 
-/** Demo "Add method": the new method joins the session's method library, like the production POST. */
 export async function createPlacementPreviewMethod(input: { id: string; name: string }): Promise<EditorMethod> {
   const large = sessionStorage.getItem('insignia-method-catalog') === 'large';
   const { methods } = await loadPlacementMethodCatalog(AbortSignal.timeout(10_000));

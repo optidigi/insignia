@@ -3,8 +3,7 @@ import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-// Markdown that no build, package, image or test reads: repository-root, docs/ and agent skill notes.
-// Source-tree Markdown (apps, packages, frontend, extensions, scripts, deployment) stays full-route.
+// Only Markdown that no build, package, image or test reads.
 const prose = /^(?:[^/]+|docs\/.+|\.agents\/.+)\.md$/;
 const full = (reason: string) => ({ route: 'full', reason });
 function refuse(code: string): never {
@@ -13,11 +12,7 @@ function refuse(code: string): never {
 const likelySecret =
   /shpat_|shpss_|cfat_|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|BEGIN (?:RSA |EC )?PRIVATE KEY|\bBearer\s+[\w.~+/=-]{20,}|[?&](?:token|secret|signature|X-Amz-Signature)=/i;
 
-/**
- * Classifies a change from the actual commit trees; no caller-supplied file list can select the docs
- * route. Markdown-only changes outside source trees take the docs route, whose CI step checks current
- * document links and command targets (`pnpm check:source`). Anything else is full.
- */
+/** Classified from the commit trees: no caller-supplied file list can select the docs route. */
 export function classifyStatusDocs({
   cwd,
   base,
@@ -100,7 +95,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       );
     console.log(`CI route: ${result.route} (${result.reason})`);
   } catch (error) {
-    // The code names the rule and file only; a refused value is never printed.
+    // A refused value is never printed.
     console.error(`Documentation route refused: ${error instanceof Error ? error.message : 'UNKNOWN'}`);
     process.exitCode = 1;
   }

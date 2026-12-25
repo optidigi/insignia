@@ -1,4 +1,3 @@
-/* Local placement workflow only. Keeps picker chrome outside its single scrolling gallery. */
 .placement-workflow .placement-image-picker.placement-image-picker {
   display: flex;
   flex: 1 1 auto;

@@ -132,7 +132,6 @@ function OrdersOverview({
 }) {
   const { productionTools, productionToolsUpgrade } = useMonthlyBilling(monthlyBilling);
   const productionToolsNoteId = productionToolsUpgrade ? PRODUCTION_TOOLS_NOTE_ID : undefined;
-  // Production queries cover the whole retained matching dataset; local examples remain isolated.
   const serverQueries =
     supportsServerQueries ||
     (typeof document !== 'undefined' && document.documentElement.dataset.previewOrderQueries === 'true');
@@ -304,14 +303,12 @@ function OrdersOverview({
           .includes(search.trim().toLocaleLowerCase(formatLocale)),
     ) ?? [];
   const selected = visible.filter((item) => selectedIds.includes(item.purchaseId));
-  // Exports need readable design detail; a selection of only orders without it has nothing to produce.
   const exportable = selected.some((item) => !['unavailable', 'checking'].includes(artworkStatus(item, now.getTime())));
   const allSelected = visible.length > 0 && selected.length === visible.length;
   const someSelected = selected.length > 0 && !allSelected;
   const selectionActive = selected.length > 0;
   useLayoutEffect(() => {
     if (restoreSelectionFocus.current) {
-      // Focus the visible header control after the selection layer changes.
       const target = selectionActive
         ? mobileSelectionControl.current
         : clearedSelectionControl(selectionControl.current);
@@ -331,7 +328,7 @@ function OrdersOverview({
       try {
         bridge?.loading?.(false);
       } catch {
-        /* Host may be gone during navigation. */
+        /* The host may be gone during navigation. */
       }
     };
   }, [busy]);

@@ -1,6 +1,5 @@
 import { type HomeGuidanceStepId, homeGuidanceStepIds } from './merchant-home.ts';
 
-/** Browser-local guide progress, separate from product/theme state and app authority. */
 export type HomePreferenceStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 function homeGuidanceStorageKey(shop: unknown): string | null {
@@ -43,7 +42,6 @@ export function homePreferenceStorage(): HomePreferenceStorage | null {
   }
 }
 
-/** Manual guide acknowledgments never publish products or configure a theme. */
 export function homeGuidanceCompletedSteps(storage: HomePreferenceStorage | null, shop: unknown): HomeGuidanceStepId[] {
   const scope = homeGuidanceStorageKey(shop);
   if (!scope || !storage) return [];

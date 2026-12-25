@@ -4,14 +4,7 @@ import { useAdminLocale } from '../shared/admin-i18n.js';
 import { authenticatedJson } from '../shared/admin-request';
 import { startOriginalArtworkDownload } from '../shared/original-artwork-download';
 
-export default function OriginalArtworkDownload({
-  path,
-  deny,
-}: {
-  /** From `artworkDownloadPath`. */
-  path: string;
-  deny: (error: unknown) => void;
-}) {
+export default function OriginalArtworkDownload({ path, deny }: { path: string; deny: (error: unknown) => void }) {
   const { t } = useAdminLocale();
   const [notice, setNotice] = useState<'expired' | 'download-failed' | null>(null);
   const [busy, setBusy] = useState(false);

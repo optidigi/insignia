@@ -1,4 +1,3 @@
-/** Read-only legacy snapshots adapted for local UI work, never a production migration. */
 import { readFile } from 'node:fs/promises';
 import { type PurchaseGroup, type PurchaseView, PurchaseViewSchema } from '@insignia/contracts';
 import { type GeometryV1, validateGeometry } from '@insignia/ui-visualizer/geometry';
@@ -310,7 +309,6 @@ export function legacyDemoOrders(
   const varied = orders.pop();
   const design = varied?.groups[0];
   if (!varied || !design) throw new Error('Missing multi-size demo order');
-  // These four size selections share one design and the same placement artwork.
   orders.push(
     PurchaseViewSchema.parse({
       ...varied,

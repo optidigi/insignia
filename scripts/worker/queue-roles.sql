@@ -1,5 +1,4 @@
--- Separate owner operation AFTER install-queue.mts. pg-boss 12.42.1 / schema 49 only.
--- No passwords, login provisioning, application-table grants, upgrades or destructive down.
+-- Owner operation after install-queue.mts, for pg-boss 12.42.1 / schema 49 only.
 BEGIN;
 DO $$ BEGIN
   IF (SELECT count(*) FROM pgboss.version) <> 1 OR (SELECT version FROM pgboss.version) <> 49 THEN
@@ -30,9 +29,7 @@ GRANT USAGE ON SCHEMA pgboss TO insignia_queue_enqueue, insignia_queue_consume;
 GRANT USAGE ON TYPE pgboss.job_state TO insignia_queue_enqueue, insignia_queue_consume;
 GRANT EXECUTE ON FUNCTION pgboss.job_now() TO insignia_queue_enqueue, insignia_queue_consume;
 GRANT SELECT ON pgboss.version, pgboss.queue, pgboss.job, pgboss.job_common TO insignia_queue_enqueue, insignia_queue_consume;
--- Retain the existing queue-schema capability boundary. Runtime never retries a
--- terminal job explicitly; the fixed job ID and the confirmed handoff prevent new budgets.
--- This is a queue-schema capability boundary, not per-operation or per-job row isolation.
+-- A queue-schema boundary, not row isolation. The fixed job ID and confirmed handoff prevent new retry budgets.
 GRANT INSERT, UPDATE ON pgboss.job, pgboss.job_common TO insignia_queue_enqueue;
 GRANT INSERT, UPDATE, DELETE ON pgboss.job, pgboss.job_common TO insignia_queue_consume;
 GRANT SELECT, DELETE ON pgboss.job_dependency TO insignia_queue_consume;
@@ -47,43 +44,39 @@ GRANT UPDATE(deferred_count, queued_count, ready_count, active_count, failed_cou
   created_delta, completed_delta, failed_delta, delta_on, delta_seconds, ready_history,
   singletons_active, monitor_claim_on, monitor_on, maintain_on, blocked_count,
   retained_count, retained_on) ON pgboss.queue TO insignia_queue_consume;
--- PUBLIC defaults for newly created objects owned by this installer are closed as well.
+-- PUBLIC defaults for objects this installer creates later are closed as well.
 ALTER DEFAULT PRIVILEGES IN SCHEMA pgboss REVOKE ALL ON TABLES FROM PUBLIC;
 ALTER DEFAULT PRIVILEGES IN SCHEMA pgboss REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 -- Existing M3 uninstall/credential consumers, through the reviewed durable repositories.
--- Row locks need UPDATE on at least one column; shops identity/generation cannot be rewritten.
+-- Row locks need UPDATE on one column; shop identity and generation can't be rewritten.
 GRANT USAGE ON SCHEMA public TO insignia_queue_consume;
 GRANT SELECT ON public.shops, public.installation_generations, public.shop_credentials,
   public.inbox_messages, public.shopify_webhook_deliveries, public.product_configs,
   public.publication_operations TO insignia_queue_consume;
--- Credential acquisition checks the issuance fence even on a fresh install where
--- this capability role was created after the credential migration. Read only.
+-- Also on a fresh install, where this role is created after the credential migration.
 GRANT SELECT ON public.shop_credential_acquisitions TO insignia_queue_consume;
 GRANT UPDATE(updated_at) ON public.shops TO insignia_queue_consume;
 GRANT UPDATE(deactivated_at) ON public.installation_generations TO insignia_queue_consume;
 GRANT UPDATE ON public.shop_credentials TO insignia_queue_consume;
 GRANT UPDATE(shop_id, installation_generation, state, attempts, last_error_class) ON public.inbox_messages TO insignia_queue_consume;
--- Raw-body erasure stays outside the queue role. The purchase grant script owns
--- lease updates, so replaying the baseline must preserve any grants it installed.
+-- The purchase grant script owns lease updates: replaying this must preserve its grants.
 REVOKE UPDATE(payload, erasure_state) ON public.inbox_messages FROM insignia_queue_consume;
 GRANT UPDATE(queue_handoff_state, queue_cleanup_pending, queue_recovery_selected_at) ON public.shopify_webhook_deliveries TO insignia_queue_consume;
 GRANT UPDATE(effective_revision_id, effective_operation_id, updated_at) ON public.product_configs TO insignia_queue_consume;
--- #945 (schema 84): the products/delete receipt and the presence sweep mark a setup whose product
--- Shopify no longer has, and the sweep records when it last saw the product.
+-- The products/delete receipt and the presence sweep mark setups whose product is gone.
 DO $$ BEGIN
  IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='public.product_configs'::regclass
    AND attname='shopify_deleted_at' AND NOT attisdropped) THEN
   GRANT UPDATE(shopify_deleted_at, shopify_checked_at) ON public.product_configs TO insignia_queue_consume;
  END IF;
 END $$;
--- Schema 95: after a reinstall the worker removes the product fields the earlier installation left.
+-- After a reinstall the worker removes the earlier installation's product fields.
 DO $$ BEGIN
  IF to_regclass('public.leftover_product_fields') IS NOT NULL THEN
   GRANT SELECT, INSERT, UPDATE ON public.leftover_product_fields TO insignia_queue_consume;
  END IF;
 END $$;
--- Schema 100: a method price that waited for a publish or take-off goes live as a new version of the product: one row in
--- each publication table, copied from the live version. Nothing existing is rewritten but the product's own pointers.
+-- A waiting method price goes live as a new product version, copied from the live one.
 DO $$ BEGIN
  IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='public.product_configs'::regclass
    AND attname='waiting_prices' AND NOT attisdropped) THEN
@@ -109,20 +102,18 @@ DO $$ BEGIN
   GRANT UPDATE(updated_at) ON public.merchant_preview_assets TO insignia_queue_consume;
  END IF;
 END $$;
--- A later qualified retention migration supplies only fixed-expiry executors.
--- No direct payload UPDATE or unexpired/Shop-wide erasure authority is granted.
+-- No direct payload UPDATE or Shop-wide erasure authority is granted.
 DO $$ BEGIN
  IF to_regprocedure('public.expire_shopify_webhook_bytes(uuid)') IS NOT NULL THEN
   GRANT EXECUTE ON FUNCTION public.expire_shopify_webhook_bytes(uuid), public.expire_shopify_webhook_facts(integer), public.pending_shopify_webhook_obligations(integer) TO insignia_queue_consume;
  END IF;
 END $$;
--- #963 (schema 85): outbox payloads past purge_after are erased through the same kind of fixed-expiry
--- executor; the role gets no access to outbox_events itself.
+-- Expired outbox payloads go through a fixed-expiry executor, without access to the table.
 DO $$ BEGIN
  IF to_regprocedure('public.expire_outbox_payloads(integer)') IS NOT NULL THEN
   GRANT EXECUTE ON FUNCTION public.expire_outbox_payloads(integer) TO insignia_queue_consume;
  END IF;
 END $$;
--- Waiting method prices (above) read whether a publish still runs, and copy the live version's record.
+-- Waiting method prices read whether a publish runs, and copy the live version's record.
 GRANT SELECT ON public.m4_publication_progress, public.m5_current_publication_pointer TO insignia_queue_consume;
 COMMIT;

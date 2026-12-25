@@ -67,16 +67,14 @@ const placementProductSchema = z.strictObject({
 });
 type PlacementProductSnapshot = z.infer<typeof placementProductSchema>;
 
-/** The largest photo the app stores or shows; a photo of the draft is never larger. */
 const photoMaxBytes = 10 * 1024 * 1024;
 const photoTypes = new Set(['image/png', 'image/jpeg', 'image/webp']);
 const shopifyPhoto = /^https:\/\/(?:cdn\.shopify\.com|[a-z0-9.-]+\.shopifycdn\.net)\//;
 const draftPreviewSchema = z.strictObject({
   type: z.literal('insignia:draft-preview:data'),
-  /** What the preview says about itself, in the merchant's own language. */
   notice: z.string().trim().min(1).max(200),
   product: placementProductSchema.refine((product) => JSON.stringify(product).length <= 2_000_000),
-  /** The bytes behind the uploaded photos; only the app can read those. */
+  /** Only the app can read the uploaded photos, so it sends their bytes. */
   photos: z
     .array(
       z.strictObject({
@@ -87,10 +85,7 @@ const draftPreviewSchema = z.strictObject({
     .max(100),
 });
 
-/**
- * The merchant's draft as the app sent it to a store page, ready for the Designer. Call only after checking who sent
- * it. Throws on anything but a complete draft whose photos are Shopify's or among the files sent.
- */
+/** Call only after checking who sent it. */
 export function readDraftPreview(input: unknown, productId: string) {
   const { notice, product, photos } = draftPreviewSchema.parse(input);
   if (product.id !== `gid://shopify/Product/${productId}`) throw new Error('Draft of another product');
@@ -116,12 +111,11 @@ export function readDraftPreview(input: unknown, productId: string) {
   };
 }
 
-/** The draft's currency isn't known here, so this says only whether a price is filled in. */
+/** The draft's currency isn't known here: this only says whether a price is filled in. */
 function hasPrice(value: string): boolean {
   return /^(?:0|[1-9]\d{0,10})(?:[.,]\d{1,3})?$/.test(value.trim());
 }
 
-/** Adapt an actual editor snapshot, already checked, into the existing customer designer's option model. */
 export function buildCustomerPreviewConfig(product: PlacementProductSnapshot): ProductConfig {
   if (!product.title.trim()) throw new Error('Empty product name');
   if (!product.views.length) throw new Error('No product views');
@@ -233,8 +227,7 @@ export function buildCustomerPreviewConfig(product: PlacementProductSnapshot): P
     productName: product.title.trim(),
     productDescription: 'Current product draft',
     artworkOnly: true,
-    // Required internal model placeholders. Artwork-only rendering must never show
-    // these as shop currency, a base price, a variant size or purchasable quantity.
+    // Internal model placeholders: never show them as currency, price, size or quantity.
     basePrice: 0,
     currency: 'EUR',
     locale: 'en-GB',

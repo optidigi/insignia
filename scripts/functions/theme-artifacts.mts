@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-/** Bind the complete flat buyer runtime, including retained CDN chunks, not only its bootstrap. */
 export function collectThemeArtifacts(root: string): string[] {
   const groups = [join(root, 'apps/storefront/dist'), join(root, 'extensions/insignia-theme/assets')].map(
     (directory) => {

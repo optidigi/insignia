@@ -19,7 +19,7 @@ try {
   rootWriteError = error && typeof error === 'object' && 'code' in error ? error.code : null;
 }
 const externalConnect = await new Promise<boolean>((resolve) => {
-  // Documentation-only IP: no Shopify/provider request, DNS lookup or provider payload.
+  // Documentation-only IP: no provider request or DNS lookup.
   const socket = connect({ host: '192.0.2.1', port: 443 });
   const finish = (value: boolean) => {
     socket.destroy();

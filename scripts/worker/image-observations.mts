@@ -29,8 +29,7 @@ export async function runImageCommand(
 ): Promise<ImageCommandResult> {
   signal?.throwIfAborted();
   return new Promise((resolve) => {
-    // Linux process groups include the installer and any child tools. Await close
-    // after SIGKILL rather than racing a still-running database operation.
+    // Await close after SIGKILL of the group, rather than racing a running database operation.
     const child = spawn(command, args, { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
@@ -85,8 +84,7 @@ export async function finalizeImageFixture({
   timeoutScale?: number;
 }) {
   assert.ok(Number.isFinite(timeoutScale) && timeoutScale > 0 && timeoutScale <= 1);
-  // Each operation owns a fresh budget, including the runner's raw-log write.
-  // An earlier timeout must never prevent a later owned removal from launching.
+  // Each operation has its own budget: an earlier timeout must not stop a later owned removal.
   const operationOptions = (timeout: number) => ({
     signal: AbortSignal.timeout(Math.ceil((timeout + 5000) * timeoutScale)),
     timeout: Math.ceil(timeout * timeoutScale),
@@ -200,7 +198,6 @@ export function qualifyImageConfiguration(value: unknown) {
   assert.equal(object(image.Config).User, 'node');
 }
 
-// Qualification of native Docker/Linux observations, never a substitute for collecting them.
 export function qualifyImageRuntime({
   imageId,
   container: containerInput,

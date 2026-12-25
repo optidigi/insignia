@@ -15,20 +15,13 @@ type Props = Omit<TextFieldProps, 'value' | 'prefix' | 'onInput' | 'onChange' | 
   value: string;
   /** Called on every edit with the canonical form of the typed text, or with the text itself while it is unreadable. */
   onValue(text: string): void;
-  /** Called after the merchant leaves the field or presses Enter, with the settled text. */
   onCommit?(text: string): void;
-  /** Makes it a price in this currency: a valid entry settles to exact text with the currency's decimals. */
   currency?: string;
-  /** What the value means, for screen readers. It is read with the field, not at every key. */
   description?: string;
 };
 
-/**
- * A Polaris text field for merchant decimals. Browsers discard a typed "," in a number input before the page sees
- * it ("7,5" would arrive as 75), so these fields keep the text and the shared decimal parser reads it. Polaris
- * does not forward `inputMode`, so the decimal keypad is requested on the rendered input directly.
- * Values stay dot text; only the settled text on screen uses the app language's separator.
- */
+/** Browsers discard a typed "," in a number input ("7,5" arrives as 75), so this is a text field. Polaris doesn't
+ * forward `inputMode`, so it is set on the rendered input. */
 export function DecimalField({ onValue, onCommit, currency, description, value, ...field }: Props) {
   const { formatLocale } = useAdminLocale();
   // While the merchant types, the field keeps their exact text; rewriting it would move the caret.
@@ -44,13 +37,11 @@ export function DecimalField({ onValue, onCommit, currency, description, value, 
     const input = host.current?.shadowRoot?.querySelector('input');
     if (input) input.ariaDescription = description || null;
   }, [description]);
-  // Text that will be refused is kept exactly as typed.
   const shown = (text: string) =>
     currency ? shownPriceText(text, currency, formatLocale) : localizedDecimalText(text, formatLocale);
   const settle = (typed: string) =>
     currency ? typedPriceText(typed, currency, formatLocale) : canonicalDecimalText(typed);
   const canonical = (text: string) => (currency ? canonicalPriceText(text, currency) : canonicalDecimalText(text));
-  // Text back at what the field showed before typing is not a new value.
   const stored = (typed: string) => (settle(typed) === canonical(started.current) ? started.current : settle(typed));
   const commit = (typed: string) => {
     const entered = unsettled.current;

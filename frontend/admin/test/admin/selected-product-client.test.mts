@@ -529,9 +529,6 @@ test('a publication validation rejection is durably fenced before local custody 
   assert.equal(client.hasPending(), false);
 });
 
-// A new store getting ready (STORE_PREPARING) is the same no-effect refusal: the merchant publishes again later.
-// The plan refusals (Free's taken product slot, a missing plan feature, orders without artwork) are too: the
-// merchant chooses this product for Free, changes the setup or upgrades.
 const planRefusals = ['FREE_PRODUCT_TAKEN', 'PLAN_FEATURE_REQUIRED', 'LOGO_LATER_PLAN_REQUIRED'];
 for (const code of ['PUBLICATION_UNAVAILABLE', 'STORE_PREPARING', 'STORE_SETUP_INTERRUPTED', ...planRefusals])
   test(`a definite first publish refusal (${code}) stays actionable when reconciliation is unavailable`, async () => {
@@ -562,8 +559,6 @@ for (const code of ['PUBLICATION_UNAVAILABLE', 'STORE_PREPARING', 'STORE_SETUP_I
     assert.equal(client.hasPending(), false);
   });
 
-// After the command recorded a revision, a later eligibility check refuses without `noEffect`: that publish may have
-// had an effect, so its custody stays until reconciliation settles it.
 for (const code of planRefusals)
   test(`a ${code} refusal without noEffect keeps custody when reconciliation is unavailable`, async () => {
     const f = fixture();
@@ -794,7 +789,7 @@ test('a matching terminal failed publication releases custody without claiming t
   assert.equal(client.hasPending(), false);
 });
 
-/** Scripted save answers: `lose` is a 503, `reject` the server's coded 422; the fence (reconcile) works or is down. */
+/** `lose` is a 503, `reject` the server's coded 422; the fence (reconcile) works or is down. */
 function scriptedSaves(writes: ('lose' | 'reject' | 'ok')[], fence: 'ok' | 'down') {
   const sent: { key: string; action: string }[] = [];
   let saved = false;
@@ -898,7 +893,6 @@ for (const outcome of ['ACTIVE', 'FAILED', 'CONFLICT'] as const)
       ...setup,
       product: { ...setup.product, methods: [{ id: 'print', name: 'Print', pricing: 'product' as const, amount: '' }] },
     };
-    // The server keeps its own canonical form of the saved setup, not byte-identical to the journal.
     const canonical = { ...candidate, product: { ...candidate.product, title: `${candidate.product.title} (stored)` } };
     const client = createSelectedProductClient({
       productId: product.id,
@@ -929,8 +923,6 @@ for (const outcome of ['ACTIVE', 'FAILED', 'CONFLICT'] as const)
     published = true;
     const later = await client.peek();
     assert.ok(later);
-    // Another request's outcome for the same draft does not settle this one, even when its
-    // published setup has exactly the journaled bytes.
     const other = structuredClone(later);
     other.config!.publication.requestKey = 'another-key:publish';
     if (outcome === 'ACTIVE') other.config!.publishedSetup = candidate;
@@ -940,7 +932,6 @@ for (const outcome of ['ACTIVE', 'FAILED', 'CONFLICT'] as const)
     assert.equal(client.hasPending(), false);
   });
 
-/** #468: a publish whose staff session ended between steps; the server answers `resend` `stops` times. */
 function continuingPublication(stops: number, retryAfterMs?: number) {
   const f = fixture();
   let saved = false,
@@ -1029,9 +1020,7 @@ test('#468: a publish that keeps answering resend offers Retry at once, not a fo
   assert.equal(stored.acceptedRevisionId, 'new-revision', 'its operation identity is kept for settlement');
 });
 
-/** An accepted publish the server left in progress (it stopped advancing or waits for Shopify) is
- * advanced only by sending the same request again. The `progressAfter`th send settles it;
- * `settleByWait` settles it on the server during that wait, without another send. */
+/** `progressAfter`: the send that settles it. `settleByWait` settles it during that wait. */
 function inProgressPublication(progressAfter: number, settleByWait = Number.POSITIVE_INFINITY) {
   const f = fixture();
   let clock = 1_000_000,
@@ -1113,7 +1102,6 @@ test('an accepted publish still in progress after the overall bound keeps custod
   assert.equal(f.sent.length, 61);
 });
 
-/** #713: a product without a configuration; `create` answers with the given shape. */
 function firstSave(created: 'versioned' | 'legacy', saves: ('reject' | 'ok')[] = ['ok']) {
   const sent: string[] = [];
   const bodies: Record<string, unknown>[] = [];
@@ -1239,7 +1227,6 @@ test('#713: when the first save after a create is rejected, the next save saves 
   assert.equal(server.bodies.filter((body) => body.action === 'create').length, 1);
 });
 
-/** #713: a product with a configuration; records each request and can answer writes with a denial. */
 function repeatSave(input: { canEdit?: boolean; denySave?: 401 | 403 } = {}) {
   const sent: string[] = [];
   const authorities: (string | null)[] = [];
@@ -1287,7 +1274,6 @@ test('#713: a repeat save sends the save first, with no preferences read before 
   await client.save(setup);
   await client.save({ ...setup, product: { ...setup.product, title: 'Second' } });
   assert.deepEqual(server.sent, ['PUT save', 'GET config', 'PUT save', 'GET config']);
-  // The server checks the authority the editor loaded, on every write.
   assert.deepEqual(server.authorities, [preferences.authority, preferences.authority]);
 });
 
@@ -1355,7 +1341,6 @@ for (const status of [401, 403] as const)
   });
 
 type Answer = 'ok' | 'permission' | 'network' | 'busy' | 'resend' | 403;
-/** #713: a session whose writes answer from a script, per action; an unscripted write succeeds. */
 function scriptedSession(script: { create?: Answer[]; save?: Answer[]; publish?: Answer[] }, configured = true) {
   const sent: string[] = [];
   let canEdit = true;
@@ -1379,8 +1364,7 @@ function scriptedSession(script: { create?: Answer[]; save?: Answer[]; publish?:
     sent.push(`${init.method} ${body.action}`);
     const answer = (script[body.action as 'create' | 'save' | 'publish'] ?? []).shift() ?? 'ok';
     if (answer === 'permission') {
-      canEdit = false; // The session now lacks edit permission, as the route's refusal says.
-      // The route's refusal before any effect, for a session that can still read (apps/web admin http.ts).
+      canEdit = false;
       throw Object.assign(new Error('Edit permission required'), { status: 403, code: 'EDIT_PERMISSION_REQUIRED' });
     }
     if (answer === 403) throw Object.assign(new Error('Current setup authority required'), { status: 403 });
@@ -1458,16 +1442,13 @@ for (const [label, script, configured, sent, resent] of permissionCases)
     server.sent.length = 0;
     await assert.rejects(client.save(setup), /^Error: Edit permission required$/);
     assert.deepEqual(server.sent, sent);
-    // Not disposed: no denial, nothing stored to reconcile, and the editor can still read.
     assert.equal(events.denied, 0);
     assert.deepEqual(events.permission, [false]);
     assert.equal(storage.getItem(custodyKey), null);
     assert.equal(client.hasPending(), false);
     server.sent.length = 0;
-    // The recorded permission now refuses a save before any request.
     await assert.rejects(client.save(setup), /Edit permission required/);
     assert.deepEqual(server.sent, []);
-    // Permission returns: a status read restores it, and the same draft saves (the created configuration, once).
     server.setCanEdit(true);
     await client.peek();
     assert.deepEqual(events.permission, [false, true]);
@@ -1489,7 +1470,6 @@ test('#713: a publish refused for lost edit permission after its save keeps the 
 });
 
 test('#713: a permission refusal for a key already sent keeps its custody, for Retry once permission returns', async () => {
-  // The resent publish: its first send was answered, so the publication may already be under way.
   const resent = scriptedSession({ publish: ['resend', 'permission'] });
   const first = session(resent);
   await first.client.load();
@@ -1498,7 +1478,6 @@ test('#713: a permission refusal for a key already sent keeps its custody, for R
   assert.equal(JSON.parse(first.storage.getItem(custodyKey)!).stage, 'publish');
   assert.equal(first.client.hasPending(), true);
 
-  // A Retry of a save whose reply was lost: the original may have committed.
   const lost = scriptedSession({ save: ['network', 'network', 'permission'] });
   const second = session(lost);
   await second.client.load();
@@ -1517,7 +1496,6 @@ test('#713: a save with no answer keeps its custody, and a later session loss re
   await assert.rejects(client.save(setup), /Failed to fetch/);
   assert.equal(client.hasPending(), true);
   assert.equal(JSON.parse(storage.getItem(custodyKey)!).key, key);
-  // Authority lost (not edit permission alone): the status read disposes and keeps the operation identity only.
   server.loseSession();
   await assert.rejects(client.peek());
   assert.equal(events.denied, 1);
@@ -1574,7 +1552,6 @@ test('#713: a permission refusal with the same authority keeps the draft, and an
   assert.equal(third.events.denied, 1);
 });
 
-/** #914: a new setup with one library Method, as the editor sends it before any save. */
 const libraryMethodId = '22222222-2222-4222-8222-222222222222';
 const newLibrarySetup = SelectedProductSetupSchema.parse({
   ...setup,
@@ -1618,8 +1595,6 @@ const newLibrarySetup = SelectedProductSetupSchema.parse({
     },
   },
 });
-/** The form the server's save stores for `newLibrarySetup` when the library still matches the editor's view: it adds
- * the Method's explanation and translations and the bound cell price from the binding. */
 function reconciledLibrarySetup() {
   const stored = structuredClone(newLibrarySetup);
   stored.product.methods[0] = {
@@ -1630,8 +1605,6 @@ function reconciledLibrarySetup() {
   stored.product.views[0]!.placements[0]!.sizes[0]!.prices[libraryMethodId] = '3.50';
   return stored;
 }
-/** A product with no configuration: the first publish creates, saves and then publishes. `stored` is what the save
- * persists for the draft it receives. */
 function firstPublish(stored: (sent: ReturnType<typeof SelectedProductSetupSchema.parse>) => unknown) {
   const sent: string[] = [];
   let exists = false;
@@ -1704,7 +1677,6 @@ test('#914: a first publish whose save changed an inherited default still stops 
     const server = firstPublish(() => {
       const stored = reconciledLibrarySetup();
       if (change === 'binding') {
-        // The library price changed after the editor loaded it: the save applies the new inherited price.
         stored.methodBindings[libraryMethodId]!.observedVersion = '2';
         stored.methodBindings[libraryMethodId]!.prices.default = { source: 'catalog', value: '4.00' };
         stored.methodBindings[libraryMethodId]!.prices['["chest","small"]'] = { source: 'catalog', value: '4.00' };
@@ -1729,7 +1701,6 @@ test('#914: a first publish whose save changed an inherited default still stops 
 test('#914: a value the editor sent and the save replaced from the binding still stops for review', async () => {
   for (const sent of ['cell price', 'translations', 'explanation'] as const) {
     const f = fixture();
-    // The editor shows its own value, but the binding the save applies holds another.
     const sentSetup = structuredClone(newLibrarySetup);
     if (sent === 'cell price') sentSetup.product.views[0]!.placements[0]!.sizes[0]!.prices[libraryMethodId] = '5.00';
     else if (sent === 'translations') sentSetup.product.methods[0]!.translations = { nl: { name: 'Bedrukking' } };
@@ -1769,7 +1740,6 @@ test('a status read that observed the product before its create commits does not
       if (path.endsWith('preferences')) return server.request(path, init);
       sent.push(init ? `${init.method} ${JSON.parse(String(init.body)).action}` : 'GET config');
       if (init?.method === 'PUT') {
-        // The create has answered: only now does the status read's answer from before it arrive.
         release();
         await reading.catch(() => undefined);
       }
@@ -1790,7 +1760,6 @@ test('a status read that observed the product before its create commits does not
   const view = await client.publish(setup);
   assert.equal(denied, 0);
   assert.equal(view.config?.publication.state, 'ACTIVE');
-  // A save answer without its view is read back; the 202 ACTIVE answer for this revision needs no read (#656).
   assert.deepEqual(sent.slice(1), ['POST create', 'PUT save', 'GET config', 'POST publish']);
   assert.equal(await reading, null, 'the observation from before the write is discarded');
   assert.equal(client.hasPending(), false);
@@ -1848,7 +1817,6 @@ test('a status read sent after the create still closes the editor on another con
           return { ...answer, config: changed && { ...answer.config, ...changed } };
         }
         if (init?.method === 'PUT') {
-          // Sent after the create answered, so the created configuration is what it must show.
           observe = true;
           await assert.rejects(client.peek(), /Product installation changed/);
         }
@@ -1862,8 +1830,6 @@ test('a status read sent after the create still closes the editor on another con
   }
 });
 
-/** #656 S6: a configured product whose save answers with its saved view when asked (X-Insignia-Save-Result: view),
- * and whose publish answers `answer`. Every request is logged, reads included. */
 function viewSavingServer(
   answer: { kind: 'accepted'; state: string; revisionId?: string } = {
     kind: 'accepted',
@@ -1988,7 +1954,6 @@ test('#656: a publish answer other than ACTIVE for this revision reads the produ
   for (const answer of [
     { kind: 'accepted' as const, state: 'CONFLICT', revisionId: 'new-revision' },
     { kind: 'accepted' as const, state: 'FAILED', revisionId: 'new-revision' },
-    // An answer without its revision cannot identify this request: only the read can settle it.
     { kind: 'accepted' as const, state: 'ACTIVE' },
   ]) {
     const f = fixture();
@@ -2014,7 +1979,6 @@ test('#656: a publish answer other than ACTIVE for this revision reads the produ
 
 test('#656: a 202 ACTIVE for a revision the read later contradicts is settled only by that answer, never by an older read', async () => {
   const f = fixture();
-  // A save view from before this publish (an older ACTIVE revision) must not stand in for the answer.
   const server = viewSavingServer(undefined, { saveView: () => configView('2', 'ACTIVE') });
   const client = createSelectedProductClient({
     productId: product.id,
@@ -2082,7 +2046,6 @@ test('#656: a save during the status read after a settled publish wins; the late
   const late = await reading;
   assert.equal(late, null, 'a write overtook the read');
   assert.equal(client.adoptObservation(late), false);
-  // The next save builds on the newer save, not on the discarded read.
   server.log.length = 0;
   const next = await client.save({ ...setup, product: { ...setup.product, title: 'Renamed again' } });
   assert.equal(next.config?.draftVersion, '4');
@@ -2150,14 +2113,12 @@ test('#656: a Retry after another tab saved a newer draft reads the product back
       throw Object.assign(new Error('Reply lost'), { status: 503 });
     }
     published = true;
-    // The stored result for this key: the revision published from draft version 2.
     return { kind: 'accepted', state: 'ACTIVE', revisionId: 'new-revision' };
   };
   const first = createSelectedProductClient({ productId: product.id, storage: f.storage, request, newKey: () => key });
   await first.load();
   await assert.rejects(first.publish(setup), /Reply lost/);
   assert.equal(first.hasPendingPublication(), true);
-  // Another tab saves draft version 3; the merchant reloads and retries the recorded publish.
   version = '3';
   const reloaded = createSelectedProductClient({
     productId: product.id,
@@ -2255,7 +2216,6 @@ test('#656: a saved view naming another product or installation stops the publis
   }
 });
 
-/** #1161: a product whose publish stopped in another tab; it was sent for draft version 2, and version 3 was saved since. */
 function stoppedElsewhere(publication: object = {}, canEdit = true) {
   const f = fixture();
   const sent: { key: string | null; authority: string | null; body: unknown; resendValidityMs?: number }[] = [];
@@ -2324,7 +2284,6 @@ test('#1161: a continued publish the server leaves in progress is sent again whi
   await f.client.continueStopped();
   assert.equal(f.sent.length, 3, 'until the server answered ACTIVE');
   assert.equal(f.client.view(), before, 'the reads in between replace no draft');
-  // Another tab finished it, or it ended: the read says so and nothing is sent again.
   for (const state of ['ACTIVE', 'FAILED'] as const) {
     const publication: { state?: string } = {};
     const other = stoppedElsewhere(publication);
@@ -2382,14 +2341,12 @@ test('a write that Shopify was too busy for leaves nothing pending, and the next
     assert.equal(storage.getItem(custodyKey), null);
     assert.equal(server.sent.includes('POST reconcile'), false);
     server.sent.length = 0;
-    // Not answered to the end here; it is sent, which is what the merchant's next click needs.
     await client.save(setup);
     assert.equal(server.sent.includes('PUT save'), true);
     assert.equal(client.hasPending(), false);
   }
 });
 test('BUSY for a key that may have had an effect keeps the write for Retry', async () => {
-  // Busy halfway through a publish, and busy again when a save whose answer was lost is sent again.
   const halfway = session(scriptedSession({ publish: ['resend', 'busy'] }));
   await halfway.client.load();
   await assert.rejects(halfway.client.publish(setup), { code: 'BUSY' });
@@ -2419,10 +2376,7 @@ test('a publish whose saved draft could not be read back while Shopify was busy 
   assert.equal(client.hasPending(), true);
 });
 
-/**
- * #1283: a server that does each request once per idempotency key and refuses a save of an older draft, like the real
- * one. `lose` answers the next writes with nothing: the request never `arrived`, or only its answer was lost.
- */
+/** Does each request once per key and refuses a save of an older draft, like the server. */
 function realServer(exists = true) {
   let stored = exists ? { version: 1, draft: { ...draft, selectedSetup: setup } as typeof draft } : null;
   const receipts = new Map<string, { status: number; body: object }>();
@@ -2495,7 +2449,6 @@ function realServer(exists = true) {
     lose: (arrives: boolean, times = 2, status?: number) => {
       for (let index = 0; index < times; index++) outages.push({ arrives, status });
     },
-    /** The write after the ones lost so far is answered. */
     answerNext: () => outages.push(null),
     title: () => stored?.draft.selectedSetup?.product.title,
     version: () => stored?.version,
@@ -2523,7 +2476,6 @@ function realServer(exists = true) {
     loseReads: (times: number) => {
       lostReads = times;
     },
-    /** The next reconciles arrive, but their answers are lost. */
     loseReconciles: (times: number) => {
       lostReconciles = times;
     },
@@ -2828,7 +2780,6 @@ test('#1331: a lost publish answer still settles after a saved method price gave
       if (path.endsWith('preferences')) return preferences;
       if (!init) {
         const view = configView(sent ? '3' : '1');
-        // The price version keeps the finished request's key; an ended request's key is gone.
         if (sent)
           Object.assign(view.config, {
             publishedSetup: setup,

@@ -17,7 +17,6 @@ export type PolarisInspectionOptions = {
   runtimeLayout?: string;
   versionManifest?: string;
 };
-/** Read-only source inspection; callers decide how violations affect verification. */
 export async function inspectPolarisPresentation(options: PolarisInspectionOptions): Promise<{
   violations: string[];
   merchantFiles: string[];
@@ -83,7 +82,7 @@ export async function inspectPolarisPresentation(options: PolarisInspectionOptio
       !resolved.endsWith('.d.ts')
     )
       return resolved;
-    // TypeScript does not resolve Astro component extensions; retain its paths/baseUrl for other modules.
+    // TypeScript does not resolve Astro component extensions.
     if (specifier.startsWith('.')) {
       const base = resolve(dirname(file), specifier);
       for (const candidate of [base, `${base}.astro`, `${base}.tsx`, `${base}.ts`])

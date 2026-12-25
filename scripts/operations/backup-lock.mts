@@ -2,9 +2,8 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { closeSync, constants, fstatSync, openSync } from 'node:fs';
 
-/** Linux flock belongs to the open-file description shared with the helper.
- * Keep our descriptor open after that helper exits; no pathname sentinel substitutes for a lock.
- * Ordinary subprocesses do not inherit this descriptor. */
+/** flock belongs to the open-file description shared with the helper, so keeping our descriptor open holds the lock
+ * after the helper exits. */
 export function acquireFileLock(path: string): { close(): void } {
   const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | constants.O_NOFOLLOW, 0o600);
   try {

@@ -1,4 +1,3 @@
-/* Task layout only. Public Polaris components own control appearance and focus. */
 .placement-setup-copy {
   min-width: 0;
   overscroll-behavior: contain;

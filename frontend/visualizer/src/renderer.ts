@@ -52,7 +52,6 @@ export interface Visualizer {
 
 export interface VisualizerOptions {
   element: HTMLElement;
-  /** Transparent lets an editor supply its own workspace backdrop behind the image. */
   background?: 'neutral' | 'transparent';
   onCommand(command: GeometryCommand): void;
   onStatus(status: RenderStatus): void;
@@ -74,13 +73,12 @@ function mapRect(rect: PixelRect, from: PixelRect, to: PixelRect): PixelRect {
   };
 }
 
-/** Import Konva only at the client renderer factory. No stage exists in domain or saved state. */
+/** Konva is imported only here: it is client-only. */
 export async function createVisualizer(options: VisualizerOptions): Promise<Visualizer> {
   const module = await import('konva');
   return createVisualizerWithKonva(options, module.default as unknown as KonvaFacade);
 }
 
-/** Injectable construction seam for deterministic renderer event tests. */
 export function createVisualizerWithKonva(options: VisualizerOptions, konva: KonvaFacade): Visualizer {
   const initialViewport: Viewport = {
     width: Math.max(1, options.element.clientWidth),
@@ -140,8 +138,7 @@ export function createVisualizerWithKonva(options: VisualizerOptions, konva: Kon
     anchorSize: 10,
     borderStrokeWidth: 1,
     anchorStyleFunc: (anchor: Node) => {
-      // Konva anchors scale with their layer. Counter-scale the hit stroke to
-      // keep each handle easy to grab at every zoom level.
+      // Konva anchors scale with their layer, so counter-scale the hit stroke.
       anchor.setAttrs({ hitStrokeWidth: 24 / cameraScale });
     },
     enabledAnchors: [
@@ -190,7 +187,7 @@ export function createVisualizerWithKonva(options: VisualizerOptions, konva: Kon
   }
 
   function fillViewport(): void {
-    // Counter the image layer's camera so the neutral workspace never pans or zooms.
+    // Counter the image layer's camera, so the workspace never pans or zooms.
     fallback.setAttrs({
       x: -cameraX / cameraScale,
       y: -cameraY / cameraScale,
@@ -240,7 +237,7 @@ export function createVisualizerWithKonva(options: VisualizerOptions, konva: Kon
     } catch {
       // Invalid bounds or a rejected/stale owner command never become renderer authority.
     } finally {
-      // A synchronous owner update is reflected here; otherwise the old scene restores the node.
+      // A synchronous owner update shows here; otherwise the old scene restores the node.
       restore();
     }
   }

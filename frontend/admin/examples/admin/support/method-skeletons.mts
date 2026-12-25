@@ -1,11 +1,9 @@
 import { createAdminTranslator } from '@insignia/ui-localization/admin';
 
-/** Static loading decoration is independent of component registration. */
 function bar(width: `${number}px` | '100%', height: `${number}px`) {
   return `<div class="admin-skeleton-bar" style="width:${width};height:${height}"><div data-skeleton-part="bar" data-skeleton-height="${height}" class="admin-skeleton-fill"></div></div>`;
 }
 
-/** Preview-only loading shells for the local Methods routes. */
 type SkeletonTextKey =
   | 'methods:index.region'
   | 'methods:library.loading'

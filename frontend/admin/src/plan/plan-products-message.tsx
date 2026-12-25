@@ -1,4 +1,3 @@
-/** The one message on Home and Products when a plan leaves out products, or when there is no plan (#1332). */
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import type { BillingView } from '../shared/billing-view.js';
 import { planProductsMessage, planStartDay } from '../shared/plan-products.ts';

@@ -13,8 +13,6 @@ import {
 } from 'graphql';
 
 const special = new Set(['hasAnyTag', 'hasTags', 'inAnyCollection', 'inCollections', 'metaobject', 'field']);
-/** Shopify Function input field-cost policy over the official GraphQL parser and supplied pinned schema.
- * This calculates query cost; it does not claim the runner measures that cost. */
 export function calculatedQueryCost(document: string, schemaSource: string): number {
   const schema = buildSchema(schemaSource),
     ast = parse(document),

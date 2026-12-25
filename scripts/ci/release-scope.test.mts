@@ -57,7 +57,6 @@ test('pull requests read the actual commit diff', () => {
     const scope = (head: string) => classifyReleaseScope({ cwd, event: 'pull_request', headRef: 'fix/x', base, head });
     assert.deepEqual(scope(product), { release: false, reason: 'NO_RELEASE_PATH_CHANGE' });
     assert.deepEqual(scope(release), { release: true, reason: 'RELEASE_PATH_CHANGED' });
-    // A merge group keeps the archives main publishes, so it packages even without a release-path change.
     const group = (head: string) => classifyReleaseScope({ cwd, event: 'merge_group', base, head });
     assert.deepEqual(group(product), { release: true, reason: 'NOT_PULL_REQUEST' });
   } finally {

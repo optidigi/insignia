@@ -1,7 +1,6 @@
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { paymentStatusLabel } from '../shared/payment-status-label.ts';
 
-/** Shopify's payment status, with the word and badge of Shopify's own order list. */
 export default function PaymentStatusBadge({ status, slot }: { status: string; slot?: 'supplemental' }) {
   const place = slot ? { slot } : {};
   const label = paymentStatusLabel(status, useAdminLocale().t);

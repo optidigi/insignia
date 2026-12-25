@@ -44,7 +44,6 @@ test('ordinary build produces a source-free embeddable Designer with closed asse
     mkdirSync(installed, { recursive: true });
     cpSync(library, join(installed, 'dist-library'), { recursive: true });
     cpSync(join(root, 'package.json'), join(installed, 'package.json'));
-    // Only the library's actual external runtime and declaration dependencies; no checkout links or demo entry.
     for (const name of ['preact', 'zod', '@insignia/ui-localization', 'i18next', '@fontsource-variable/inter']) {
       const resolver = name === 'i18next' ? localizationRequire : requireFrom;
       const source = (resolver.resolve.paths(name) ?? [])

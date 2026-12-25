@@ -1,4 +1,3 @@
-/** Exercise production public-key configuration against complete local Wasm Functions. */
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';

@@ -37,8 +37,7 @@ function project(root: string, path: string): ts.ParsedCommandLine {
   return parsed;
 }
 
-// Explicit retired roots from the cleanup inventory, grouped by their current job.
-// This does not ban future milestone names or rewrite preserved resource identities.
+// Not a ban on future milestone names or preserved resource identities.
 const retiredRoots = [
   ...['m1-functions', 'm4-002', 'm4-003'].map((name) => [`scripts/${name}/`, 'scripts/functions/']),
   ...['m5-003', 'm6-artwork', 'm7-storefront', 'm8-purchase'].map((name) => [
@@ -141,7 +140,6 @@ function inspectCurrentReferences(root: string, files: string[]): void {
   }
 }
 
-/** Inspect actual repository files and effective compiler inputs, including inherited excludes. */
 export function inspectMaintainedSources(root: string, policy: SourcePolicy) {
   const files = sources(root);
   const covered = new Set(
@@ -155,7 +153,7 @@ export function inspectMaintainedSources(root: string, policy: SourcePolicy) {
   return { untyped, uncheckedTypeScript };
 }
 
-/** Node type stripping is execution only; these are real compiler diagnostics. */
+/** Node type stripping only executes; these are real compiler diagnostics. */
 export function checkTypeProjects(root: string, policy: SourcePolicy): void {
   for (const path of policy.projects) {
     const config = project(root, path);

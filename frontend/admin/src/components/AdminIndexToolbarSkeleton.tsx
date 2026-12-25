@@ -1,7 +1,6 @@
 import AdminSkeletonBar from './AdminSkeletonBar';
 import { SkeletonGrid } from './AdminSkeletonLayout';
 
-/** Match the native index toolbar's owner insets and responsive search height. */
 export default function AdminIndexToolbarSkeleton() {
   return (
     <div class="admin-index-toolbar admin-skeleton-index-toolbar-owner">

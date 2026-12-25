@@ -1,4 +1,3 @@
-/** Map the reserved demo asset origin to loopback without changing production HTTPS contracts. */
 const worker = globalThis as unknown as {
   location: Location;
   skipWaiting(): Promise<void>;

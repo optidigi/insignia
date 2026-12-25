@@ -2,7 +2,7 @@ import type { ResolvedLocale, SupportedLanguage } from '../core.js';
 import type { TranslationCatalog } from '../internal/fixed-translator.js';
 import english from './customer-en.js';
 
-// One chunk per language: a buyer fetches English (the source and fallback) and their own language only.
+// One chunk per language: a buyer fetches English and their own language only.
 const loadCatalog = {
   de: () => import('./customer-de.js'),
   es: () => import('./customer-es.js'),

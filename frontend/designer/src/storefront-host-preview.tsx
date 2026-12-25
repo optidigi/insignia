@@ -4,7 +4,6 @@ import { ThemeControl } from './theme';
 import './storefront-host-preview.css';
 import './design-switch.css';
 
-/** Developer harness only. Shopify renders the real product page and cart. */
 export interface StorefrontHostPreviewProps {
   productName: string;
   savedDesigns: readonly Design[];
@@ -19,7 +18,6 @@ export interface StorefrontHostPreviewProps {
   onConfirmSwitch: () => void;
 }
 
-/** Never embedded in a merchant's theme or presented as an Insignia cart. */
 export function StorefrontHostPreview(props: StorefrontHostPreviewProps) {
   const [selectedId, setSelectedId] = useState(props.editing ?? props.savedDesigns[0]?.id ?? '');
   const selected = props.savedDesigns.find((design) => design.id === selectedId) ?? props.savedDesigns[0];

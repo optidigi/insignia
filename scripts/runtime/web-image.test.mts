@@ -94,7 +94,6 @@ test('actual disposable web image serves HTTP, stops, restarts and exports exact
     assert.equal(object(image.Config).User, 'node');
     assert.deepEqual(object(image.Config).Cmd, ['/usr/local/bin/node', '/srv/insignia/web/dist/server/entry.mjs']);
     assert.ok(!object(image.Config).Entrypoint || array(object(image.Config).Entrypoint).length === 0);
-    // The image's own Node must be the pinned runtime, not just the base tag the Dockerfile names.
     assert.equal(
       await docker(['run', '--rm', '--network=none', '--entrypoint', '/usr/local/bin/node', imageTag, '--version']),
       PINNED_NODE_VERSION,

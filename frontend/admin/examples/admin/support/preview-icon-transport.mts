@@ -1,4 +1,4 @@
-/** Preview-only icon transport, installed before the unmodified Polaris runtime. */
+/** Installed before the unmodified Polaris runtime. */
 const root = globalThis;
 const originalFetch = root.fetch.bind(root);
 const allowedPath = /^\/shopifycloud\/admin-ui-foundations\/(icons|experimental)\/([a-f0-9]{5})\.svg$/;

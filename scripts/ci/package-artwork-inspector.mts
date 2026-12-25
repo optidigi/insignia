@@ -9,7 +9,6 @@ import { copyPortableWorker, validatePortableWorker } from './portable-worker.mt
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const hash = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-/** Offline packaging of the existing portable worker; never starts inspection or reads credentials. */
 export async function packageInspector({
   workerPackage,
   destination,

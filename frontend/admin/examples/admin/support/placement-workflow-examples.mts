@@ -1,5 +1,3 @@
-/** Preview-only scale fixture. Reuses real garment photos; view names and extra methods are sample data. */
-
 import type { PlacementProduct } from '../../../src/placement/placement-workflow-model.mts';
 import type { PlacementSetupExample } from './placement-preview-storage.mts';
 import { isVariantPhotoExample, variantPhotoExample } from './placement-variant-photo-examples.mts';
@@ -24,7 +22,6 @@ export function applyPlacementSetupExample(
   return product;
 }
 
-/** Isolated method-scale example; no extra views or production catalog changes. */
 function manyMethodsPlacementExample(product: PlacementProduct): PlacementProduct {
   const names = [
     'Heat transfer',

@@ -2,11 +2,7 @@ import { BUYER_CART_CAPACITY } from '@insignia/contracts';
 import { type CustomerMessage, customerMessage } from '@insignia/ui-localization/customer';
 import type { PortFailure } from './port-failure';
 
-/**
- * Why a review (quote preparation) or Add to cart failed (spec §8.3). One cause each; a field exists only for
- * the causes it belongs to. `preparation`: the quote must be prepared again, so the primary action reviews again;
- * otherwise it repeats Add to cart.
- */
+/** `preparation`: the quote must be prepared again, so the primary action reviews again. */
 export type CommitFailure =
   | {
       cause:
@@ -19,41 +15,26 @@ export type CommitFailure =
         | 'unsupported-market'
         | 'country-required'
         | 'entitlement-denied'
-        /** The whole cart is over one signed set: 32 lines / 10,000 items (#335). */
         | 'capacity'
-        /** The cart is over 200 lines in total (#335). */
         | 'cart-lines';
       preparation: boolean;
     }
-  /**
-   * Retry helps after the server's `Retry-After` (`retryAfterSeconds`, when sent). `waiting` holds Retry until it
-   * passes; the runtime owns that timer.
-   */
+  /** `waiting` holds Retry until the server's `Retry-After` passes; the runtime owns the timer. */
   | { cause: 'busy' | 'rate-limited'; preparation: boolean; retryAfterSeconds?: number; waiting: boolean }
-  /** `retryAfterSeconds`: when the visitor window admits a new session, if the server said. */
   | { cause: 'session-limited'; preparation: boolean; retryAfterSeconds?: number }
-  /** This company has no price that can be signed, for `item` in the cart or else for this product (#1228). */
+  /** `item` in the cart has no signable price; without it, this product has none. */
   | { cause: 'company-buyer'; preparation: boolean; item?: string }
-  /** A lifetime quota of the buyer session is exhausted; nothing helps until the session expires (#371). */
   | { cause: 'session-quota'; preparation: boolean }
-  /** Another tab or the repair view holds the cart lock, which only applying an accepted set takes. */
   | { cause: 'cart-busy'; preparation: false }
-  /** Shopify definitely refused the cart write (only Add to cart reaches it); `detail` is its own explanation. */
+  /** Shopify definitely refused the cart write; `detail` is its own explanation. */
   | { cause: 'cart-rejected' | 'cart-rejected-stock'; preparation: false; detail?: string }
-  /** Shopify kept part of the add, which was then undone: the cart is unchanged and Shopify's words would mislead. */
+  /** Shopify kept part of the add, which was undone: Shopify's words would mislead. */
   | { cause: 'cart-undone-stock'; preparation: false }
-  /** Shopify accepted the add but it could not be confirmed, so it was undone. */
   | { cause: 'cart-unconfirmed'; preparation: false };
 
-/**
- * The primary action after a failure. Only the two retries repeat a request: `retry-review` prepares the quote
- * again, `retry-add` repeats Add to cart. `edit-quantities` returns to Quantities, `replace-artwork` and
- * `edit-design` to the Design step, and `close` uses the usual close flow, which keeps the design.
- */
 export type CommitFailureAction =
   'retry-review' | 'retry-add' | 'edit-quantities' | 'replace-artwork' | 'edit-design' | 'close';
 
-/** A failed port call's cause. A code outside the whitelist, or none, is `unknown`. */
 export function commitFailure(
   { code, reason, retryAfter, stock, detail, undone, item }: PortFailure,
   preparation: boolean,
@@ -104,17 +85,12 @@ export function commitFailure(
   }
 }
 
-/** Another quantity can solve it. */
 export const isQuantityFailure = ({ cause }: CommitFailure) =>
   ['cart-undone-stock', 'cart-rejected', 'cart-rejected-stock', 'capacity', 'cart-lines'].includes(cause);
 
-/** Whole minutes, rounded up. */
 const minutes = (seconds: number) => Math.ceil(seconds / 60);
 
-/**
- * The one place a failure's copy, primary action and Retry hold are decided. `detail`, when present, is Shopify's
- * own plain-text explanation and replaces the message. The server's English message is never shown.
- */
+/** `detail` is Shopify's plain-text explanation. The server's English message is never shown. */
 export function commitFailureView(
   failure: CommitFailure,
   formatLocale: string,
@@ -151,7 +127,6 @@ export function commitFailureView(
       return view(customerMessage('customer:recovery.cartUnconfirmed'));
     case 'cart-rejected':
     case 'cart-rejected-stock':
-      // Review and Add to cart prepare afresh after a refusal.
       return {
         ...view(
           customerMessage(
@@ -191,14 +166,12 @@ export function commitFailureView(
       return view(customerMessage('customer:recovery.countryRequired'), 'close');
     case 'entitlement-denied':
       return view(customerMessage('customer:recovery.entitlementDenied'), 'close');
-    // Neither a retry nor another file helps until the visitor window admits a new session (#348). Without
-    // Retry-After the one-hour window is the longest wait, as for an upload.
+    // Nothing helps until the visitor window admits a new session; without Retry-After, an hour.
     case 'session-limited':
       return view(
         customerMessage('customer:artwork.sessionLimited', { count: minutes(failure.retryAfterSeconds ?? 3600) }),
         'close',
       );
-    // The session's own lifetime quota: neither Retry nor a new file helps until it expires (#371).
     case 'session-quota':
       return view(customerMessage('customer:recovery.sessionQuota'), 'close');
   }
