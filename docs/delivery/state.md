@@ -102,7 +102,7 @@ All other deferred work is in the [backlog](../backlog/README.md).
 3. **Read** this section, [Known behaviour, limits and open follow-ups](#known-behaviour-limits-and-open-follow-ups) and the [checklist](#owneroperator-checklist) rows your task touches.
 4. **Find the owner of a fact.**
    - [Operating model](operating-model.md): workflow, permissions, standing approvals and protected resources.
-   - [Specification](../architecture/implementation-plan.md): requirements and the owner decisions behind them.
+   - [Specification](../architecture/implementation-plan.md): what the product must do and why.
    - [Runtime README](../../deployment/m5-runtime/README.md): deploy mechanics, [release channels](../../deployment/m5-runtime/README.md#release-channels) and the [guarded schema owner](../../deployment/m5-runtime/README.md#apply-a-migration-through-the-guarded-schema-owner).
    - Finished work: [Git and pull requests](operating-model.md#context-and-skills).
 5. **Local tests on the dev host:** use the toolchain pins in the [README](../../README.md). For `TMPDIR`, see [Dev host](#known-behaviour-limits-and-open-follow-ups).
