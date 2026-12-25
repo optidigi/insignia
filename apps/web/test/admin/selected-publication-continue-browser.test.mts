@@ -253,6 +253,11 @@ test('#1161: a refusal that can pass keeps Continue next to its reason, and a do
   const { server, tab } = sharedServer(t, { state: 'REMOTE_PENDING', quiet: true });
   server.staysQuiet = true;
   const { page } = await tab();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  // As tall as the spacer App Bridge ends the page with.
+  await page.evaluate(() => {
+    document.body.style.paddingBottom = '66px';
+  });
   await continueButton(page).evaluate((button: HTMLElement) => {
     button.click();
     button.click();
@@ -261,6 +266,7 @@ test('#1161: a refusal that can pass keeps Continue next to its reason, and a do
   server.answer.resolve(refusedPlan);
   await page.getByText(planText).waitFor();
   await page.waitForFunction(() => document.activeElement?.matches('[data-refusal-notice]'));
+  assert.equal(await page.evaluate(() => scrollY), 0, 'Both banners stay in view');
   assert.equal(server.sent.length, 1);
   await page.locator('s-banner').filter({ hasText: stopped }).waitFor();
   // Longer than one poll: both stay.
