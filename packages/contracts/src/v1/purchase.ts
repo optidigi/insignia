@@ -105,6 +105,13 @@ export const PurchaseViewSchema = z.strictObject({
   currency: z.string().regex(/^[A-Z]{3}$/),
   exponent: z.number().int().min(0).max(3),
   originalTotalMinor: minor,
+  /**
+   * What makes up `originalTotalMinor`: the items before discounts, less the discount, plus shipping and tax. The order
+   * detail only, and only when Shopify's amounts add up to it; `taxMinor` is absent when the prices include tax.
+   */
+  charged: z
+    .strictObject({ itemsMinor: minor, discountMinor: minor, shippingMinor: minor, taxMinor: minor.optional() })
+    .optional(),
   /** The orders list only: Shopify's total now, after order edits; absent when Shopify gave no answer. */
   currentTotalMinor: minor.optional(),
   firstPaidAt: date.nullable(),

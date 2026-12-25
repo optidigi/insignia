@@ -12,7 +12,7 @@ For native editor header actions, provide translated text labels on exported pro
 
 In Playwright Firefox tests, a `locator.click()` on a Polaris primary button in an `s-modal` can emit pointer events without a click when an ancestor reads layout during pointer down. Headed Firefox with real mouse input did not reproduce the failure. Use `page.mouse.click` or keyboard input for these controls. If a test uses a forced click, assert the action's resulting state. Keep dialogs outside inert editor content. The placement editor and Methods editor render dialogs as siblings of the wrapper that carries `inert`.
 
-The selected PR223 UI includes native editor/table/chart controls under the owner preservation instruction. Boundary checks retain strict defaults and a finite exact-node/count manifest at `scripts/boundaries/selected-native-presentation.json`; they reject new/changed/stale native nodes and raw HTML. Do not expand this manifest to silence a failure. Trace any change to the selected source/authorized UI requirement and independently review it; defaults for new ordinary controls remain Polaris.
+The selected PR223 UI includes native editor/table/chart controls under the owner preservation instruction. Defaults for new ordinary controls remain Polaris. Boundary checks reject raw HTML in merchant code and merchant runtime or components in buyer code, not the choice of element.
 
 All customer flows use the new selected UI under the latest owner decision in specification §15, including retained production choices. Preserve option definitions/labels/accepted values during merchant projection, copying and owned-cart recovery; no legacy UI fallback. Legacy unsupported pricing stays explicit; it is never made free by omission.
 

@@ -38,7 +38,6 @@ const emptyRestore: RestoreOptions = {
   pgRestore: 'pg_restore',
   psql: 'psql',
   node: process.execPath,
-  exclusionScript: '',
 };
 
 test('backup deadlines preserve PostgreSQL text offsets and require an explicit valid timezone', () => {

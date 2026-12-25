@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { BuyerDesiredGroup, SelectedProductSetup } from '@insignia/contracts';
+import { type BuyerDesiredGroup, rectInImage, type SelectedProductSetup } from '@insignia/contracts';
 import { type GeometryV1, projectScene } from '@insignia/visualizer/geometry';
-import {
-  clampArtworkCenterForImages,
-  isArtworkCenterAllowed,
-  printWidthPercentForArtwork,
-} from '../../../frontend/designer/src/position-geometry.ts';
+import { clampArtworkCenter, isPrintAllowed } from '../../../frontend/designer/src/position-geometry.ts';
 import {
   type PositionValidationPorts,
   validateBuyerProductionPositions,
@@ -155,7 +151,7 @@ test('a position the Designer allows at any edge is accepted, allowed again when
   const view = geometry.views[0];
   const step = geometry.steps[0];
   assert(placement && selection && view?.image && view.placements[0] && step);
-  // A second colour, whose photo has another shape.
+  // A second colour, whose photo has another shape and its own print area.
   view.variantImages = [{ variantId: '102', image: { revisionId: 'photo-2', width: 1, height: 1 } }];
   const other = view.variantImages[0]?.image;
   assert(other);
@@ -165,6 +161,7 @@ test('a position the Designer allows at any edge is accepted, allowed again when
   const count = (what: string) => {
     failed[what] = (failed[what] ?? 0) + 1;
   };
+  let checked = 0;
   for (let shape = 0; shape < 2000; shape++) {
     const movement = { width: random(0.2, 1), height: random(0.2, 1), centerX: 0.5, centerY: 0.5 };
     // Half of the areas end at the edges of the photo itself.
@@ -181,26 +178,54 @@ test('a position the Designer allows at any edge is accepted, allowed again when
     const manifest = { width: Math.round(random(50, 4000)), height: Math.round(random(50, 4000)) };
     other.width = Math.round(random(300, 4000));
     other.height = Math.round(random(300, 4000));
-    const imageAspects = [view.image, other].map((image) => image.width / image.height);
+    const scale = random(0.8, 1.2);
+    const otherRect = {
+      centerX: rect.centerX + random(-0.05, 0.05),
+      centerY: rect.centerY + random(-0.05, 0.05),
+      width: rect.width * scale,
+      height: rect.height * scale,
+    };
+    // As live-config.ts does it: the movement area goes along with the print area.
+    const otherMovement = {
+      centerX: otherRect.centerX + (movement.centerX - rect.centerX) * scale,
+      centerY: otherRect.centerY + (movement.centerY - rect.centerY) * scale,
+      width: movement.width * scale,
+      height: movement.height * scale,
+    };
+    // Every fourth shape keeps the shared area, and so does one whose own area would leave the photo.
+    const own = shape % 4 !== 3 && rectInImage(otherMovement);
+    view.placements[0].variantOverrides = own ? [{ variantId: '102', rect: otherRect }] : [];
     const artworkAspect = manifest.width / manifest.height;
-    const size = {
-      width: rect.width * step.widthFraction * 100,
-      maximumHeight: rect.height * step.heightFraction * 100,
-    };
-    const area = {
-      x: movement.centerX * 100,
-      y: movement.centerY * 100,
-      width: movement.width * 100,
-      height: movement.height * 100,
-    };
-    const position = { ...area, width: size.width, dimensions: [1], sizeBounds: [size], movementArea: area };
+    const photoOf = (image: { width: number; height: number }, print: typeof rect, area: typeof rect) => ({
+      imageAspectRatio: image.width / image.height,
+      position: {
+        x: print.centerX * 100,
+        y: print.centerY * 100,
+        width: print.width * step.widthFraction * 100,
+        dimensions: [1],
+        sizeBounds: [
+          { width: print.width * step.widthFraction * 100, maximumHeight: print.height * step.heightFraction * 100 },
+        ],
+        movementArea: {
+          x: area.centerX * 100,
+          y: area.centerY * 100,
+          width: area.width * 100,
+          height: area.height * 100,
+        },
+      },
+    });
+    const photos = [
+      photoOf(view.image, rect, movement),
+      photoOf(other, own ? otherRect : rect, own ? otherMovement : movement),
+    ];
     for (const [edge, [x, y]] of Object.entries(edges)) {
       // What the browser does with a drag: clamp it, then round it to a millionth of the photo (live-config.ts).
-      const center = clampArtworkCenterForImages({ x, y }, position, 0, artworkAspect, imageAspects);
+      const center = clampArtworkCenter({ x, y }, photos, 0, artworkAspect);
       if (!center) {
-        count('no room in the area');
+        if (!own) count('no room in the area');
         continue;
       }
+      checked++;
       const micros = { xMicros: Math.round(center.x * 10000), yMicros: Math.round(center.y * 10000) };
       selection.position = micros;
       await validateBuyerProductionPositions([group], {
@@ -212,10 +237,7 @@ test('a position the Designer allows at any edge is accepted, allowed again when
         count(`refused at the ${edge}`);
       });
       const saved = { x: micros.xMicros / 10000, y: micros.yMicros / 10000 };
-      for (const imageAspect of imageAspects) {
-        const width = printWidthPercentForArtwork(position, 0, artworkAspect, imageAspect);
-        if (!isArtworkCenterAllowed(saved, area, width, artworkAspect, imageAspect)) count('not allowed on a photo');
-      }
+      if (!isPrintAllowed({ size: 0, position: saved }, photos, artworkAspect)) count('not allowed on a photo');
       for (const variantId of ['101', '102'])
         try {
           // The order page and the print sheet.
@@ -248,6 +270,8 @@ test('a position the Designer allows at any edge is accepted, allowed again when
     }
   }
   assert.deepEqual(failed, {});
+  assert.ok(checked > 6000, `${checked} positions checked`);
+  view.placements[0].variantOverrides = [];
   // The room is for rounding only: two millionths past the edge is still refused.
   selection.position = { xMicros: 700000, yMicros: 500000 };
   Object.assign(placement, fixture().selectedSetup.product.views[0]?.placements[0]);
