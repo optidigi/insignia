@@ -592,7 +592,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
       beforeWrite,
     };
     const identity = { shopId, configId, operationId };
-    const restart = () => core.productionActivations.create({ ...options, recoveryAuthority });
+    let skipHold = false;
+    const restart = () => core.productionActivations.create({ ...options, recoveryAuthority, skipHold });
     const activation = restart();
     await activation.publications.prepare({ ...identity, revisionId, mode: initialMode });
     const prepareHold = async () => {
@@ -752,6 +753,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
       },
       set restoreMismatch(value: boolean) {
         restoreMismatch = value;
+      },
+      set skipHold(value: boolean) {
+        skipHold = value;
       },
       prepareHold,
       publish,
@@ -2855,6 +2859,31 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
       hold: null,
       operationSequence: '2',
     });
+  });
+  it('skipHold: first publish, take-off and publish again never change the product status', async () => {
+    const f = await fixture('required', 'ACTIVE', true);
+    f.skipHold = true;
+    await f.publish();
+    expect((await f.restart().advance(f.identity)).kind).toBe('ACTIVE');
+    for (const mode of ['optional', 'required'] as const) {
+      const revisionId = randomUUID();
+      const identity = { ...f.identity, operationId: randomUUID() };
+      await f.createRevision(revisionId, mode);
+      await f.restart().publications.prepare({ ...identity, revisionId, mode });
+      await f.publish(identity);
+      expect((await f.restart().advance(identity)).kind).toBe('ACTIVE');
+      expect((await f.restart().read(identity))?.state).toMatchObject({ kind: 'RESTORED', hold: null });
+    }
+    expect(f.providerWrites).toEqual([]);
+  });
+  it('skipHold: a publish that already took its hold still restores the product', async () => {
+    const f = await fixture('required', 'ACTIVE', true);
+    await f.prepareHold();
+    f.skipHold = true;
+    await f.publish();
+    expect((await f.restart().advance(f.identity)).kind).toBe('ACTIVATED_RESTORATION_PENDING');
+    expect((await f.restart().advance(f.identity)).kind).toBe('ACTIVE');
+    expect(f.providerWrites).toEqual(['DRAFT', 'ACTIVE']);
   });
   it.each(['required-to-optional', 'optional-to-required'])(
     'policy transition requires its own hold (%s)',

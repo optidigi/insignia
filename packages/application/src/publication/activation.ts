@@ -31,6 +31,7 @@ export function classifyPublicationAdmission(input: {
   prior: { mode: ProductPolicyMode; installationGeneration: string } | null;
   proposed: { mode: ProductPolicyMode; installationGeneration: string };
   phase: string;
+  skipHold?: boolean;
 }): AdmissionClass {
   if (
     ![
@@ -51,6 +52,7 @@ export function classifyPublicationAdmission(input: {
     )
       throw new Error('Invalid admission revision');
   }
+  if (input.skipHold) return 'SAME_MODE';
   if (!input.prior || input.prior.installationGeneration !== input.proposed.installationGeneration)
     return 'FIRST_PUBLICATION';
   return input.prior.mode === input.proposed.mode ? 'SAME_MODE' : 'MODE_CHANGE';
@@ -92,6 +94,8 @@ export type ActivationCandidate = ActivationIdentity &
     observedProjectionDigest: string | null;
     publicConfig: PublicConfig;
     selectedKeyId: number;
+    /** Staging measurement: this publish takes no hold. */
+    skipHold?: boolean;
     state: ActivationState;
   }>;
 export type ActivationEvidence = ActivationIdentity &
@@ -483,6 +487,7 @@ export function createPublicationActivation(input: {
             prior: c.prior,
             proposed: { mode: c.mode, installationGeneration: c.scope.installationGeneration },
             phase: c.phase,
+            skipHold: c.skipHold,
           });
           if (admission === 'SAME_MODE') return null;
           if (c.state.kind === 'HOLD_INTENT') {
@@ -643,6 +648,7 @@ export function createPublicationActivation(input: {
             prior: c.prior,
             proposed: { mode: c.mode, installationGeneration: c.scope.installationGeneration },
             phase: c.phase,
+            skipHold: c.skipHold,
           });
           let holdObservation: ProductAvailabilitySnapshotV3 | null = null;
           const deciding = c.phase === 'activation-pending' && c.status === 'observed';
