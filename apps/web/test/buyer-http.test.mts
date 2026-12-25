@@ -612,7 +612,7 @@ test('transient conditions are 409 BUSY with a retryable flag and Retry-After, l
     [new CatalogContextUnavailable('stale'), 'ProviderReadUnavailable'],
     [new CatalogContextUnavailable('rate_conflict'), 'ProviderReadUnavailable'],
     [new ShopifyAdminUnavailableError('Catalog read failed'), 'ProviderReadUnavailable'],
-    // The look at the store before the fence was too old at signing; the retry looks again (#345).
+    // The look at the store before the fence was too old at signing; the retry looks again.
     [new StaleStoreObservationError(), 'StoreObservationExpired'],
   ] as const;
   for (const [error, errorClass] of cases) {

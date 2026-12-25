@@ -116,8 +116,7 @@ type Publication = Pick<
   ReturnType<DurableCore['productionActivations']['create']>['publications'],
   'prepare' | 'advance'
 >;
-/** Within one publish request, an allowed subscription check for the same draft is reused for this
- * long instead of being read again before every publication step (#436). */
+/** One publish request reuses an allowed subscription check for the same draft this long. */
 const PUBLICATION_ELIGIBILITY_REUSE_MS = 30_000;
 /**
  * A step starts only with this much authority left; otherwise the publish stops between persisted
