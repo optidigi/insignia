@@ -770,12 +770,11 @@ test('a cleared held-row class is a known runtime event for the real logger', ()
   );
 });
 
-test('a method price that waited for a publish goes live in every pass, after stopped publishes are undone', async () => {
+test('a method price that waited for a publish goes live in every pass', async () => {
   const input = fixture();
   const order: string[] = [];
   const maintenance = createWorkerReconciliation({
     ...input,
-    publicationAbandonment: { runOnce: async () => order.push('undo') },
     core: {
       ...input.core,
       livePrices: {
@@ -789,7 +788,7 @@ test('a method price that waited for a publish goes live in every pass, after st
   });
   await maintenance.runOnce();
   await maintenance.runOnce();
-  assert.deepEqual(order, ['undo', 'prices 50', 'undo', 'prices 50']);
+  assert.deepEqual(order, ['prices 50', 'prices 50']);
   assert.ok(input.errors.some((entry) => entry.metadata?.errorClass === 'WAITING_METHOD_PRICES_UNAVAILABLE'));
   await maintenance.stop();
 });

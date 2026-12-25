@@ -24,8 +24,6 @@ export function createWorkerReconciliation(input: {
   };
   lifecycle?: { runOnce(): Promise<void> };
   signingKeys?: { destroyExpired?(maximumRows?: number): Promise<number> };
-  /** #466 B, absent when INSIGNIA_PUBLICATION_ABANDONMENT=off. */
-  publicationAbandonment?: { runOnce(): Promise<unknown> };
   /** #945, absent when INSIGNIA_PRODUCT_PRESENCE_SWEEP=off. */
   productPresence?: { runOnce(): Promise<unknown> };
   /** Absent when INSIGNIA_LEFTOVER_PRODUCT_FIELDS=off. */
@@ -124,12 +122,7 @@ export function createWorkerReconciliation(input: {
     },
     { errorClass: 'UNINSTALL_ENROLLMENT_UNAVAILABLE', run: () => input.lifecycle?.runOnce() },
     { errorClass: 'SIGNING_KEY_DESTRUCTION_UNAVAILABLE', run: destroyExpiredSigningKeys },
-    // Bounded (2 restores, 20 s), so it cannot starve the recovery passes above.
-    {
-      errorClass: 'PUBLICATION_ABANDONMENT_UNAVAILABLE',
-      run: () => input.publicationAbandonment?.runOnce(),
-    },
-    // #1331: after the pass above, which can end what a method price waits for. Database only.
+    // #1331. Database only.
     { errorClass: 'WAITING_METHOD_PRICES_UNAVAILABLE', run: () => input.core.livePrices?.settleDue(50) },
   ]);
   // Slow Shopify reads share a purchase pass, but each tick can still run private-data maintenance.

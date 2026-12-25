@@ -22,7 +22,6 @@ import {
 import { createWorkerLeftoverProductFields } from './leftover-product-fields.js';
 import { createWorkerResources, exitAfterFailedStart, startWorkerProcess } from './process.js';
 import { createWorkerProductPresence } from './product-presence.js';
-import { createWorkerPublicationAbandonment } from './publication-abandonment.js';
 import { createProductionPurchaseAdmission, resolveNativePurchaseQualification } from './purchase-admission.js';
 import { createPurchaseReleasePreparation } from './purchase-release.js';
 import { createPurchaseRunner } from './purchase-runner.js';
@@ -54,8 +53,7 @@ if (process.argv.includes('--diagnostic')) {
   const { pool, core, queue } = createWorkerDatabase(connectionString, keys);
   const transport = createShopifyOfflineRefreshTransport({ clientId, clientSecret });
   // The shop's offline token (the app's granted scopes) through M3's fenced refresh lifecycle.
-  // Purchase and lifecycle reads use it; so does #466's abandoned-hold restore, for exactly one
-  // status-only product write (spec §6.1 offline-token exception).
+  // Purchase and lifecycle reads use it.
   const offlineCredentials = createAdminReadCredentialSource({
     tenants: core.tenants,
     credentials: credentialLifecycle(core),
@@ -63,14 +61,6 @@ if (process.argv.includes('--diagnostic')) {
     onReauthRequired: credentialReauthReporter(queue.observability),
     onRefusalHeld: credentialRefusalHeldReporter(queue.observability),
     onRefreshUnpersisted: credentialUnpersistedReporter(queue.observability),
-  });
-  // #466 B. Validated before the worker starts: a bound outside its range is a startup error.
-  const publicationAbandonment = createWorkerPublicationAbandonment({
-    core,
-    env: process.env,
-    appClientId: clientId,
-    credentials: offlineCredentials,
-    observability: queue.observability,
   });
   const releaseProfile =
     process.env.INSIGNIA_M8_PURCHASE_ENABLED === '1'
@@ -170,7 +160,6 @@ if (process.argv.includes('--diagnostic')) {
     queue,
     purchases: purchaseRunner,
     lifecycle,
-    publicationAbandonment,
     productPresence,
     leftoverProductFields,
   });

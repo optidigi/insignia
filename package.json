@@ -16,7 +16,7 @@
     "test:database-query-plan": "node scripts/database/query-plan.mts",
     "check:database": "corepack pnpm db:migrate && corepack pnpm db:migrate && corepack pnpm test:database",
     "test:vectors": "node --test scripts/functions/*.test.mts",
-    "test:runtime": "node --test scripts/runtime/availability-replay.test.mts scripts/runtime/app-entry.test.mts",
+    "test:runtime": "node --test scripts/runtime/app-entry.test.mts",
     "test:publication-stress": "INSIGNIA_PUBLICATION_STRESS_ITERATIONS=25 corepack pnpm --filter @insignia/web exec node --test test/admin/selected-publication-stress-browser.test.mts",
     "test:browser": "bash scripts/ci/check-workspace.sh browser",
     "check:style": "biome check .",

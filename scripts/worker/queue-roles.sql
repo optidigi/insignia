@@ -100,7 +100,7 @@ DO $$ BEGIN
   GRANT INSERT(shop_id, config_id, operation_id, revision_id, installation_generation, operation_sequence,
     expected_projection, expected_projection_digest, status, acknowledged_at, observed_at, observed_projection,
     observed_projection_digest, activated_at) ON public.publication_operations TO insignia_queue_consume;
-  GRANT INSERT(shop_id, config_id, operation_id, phase, mode, prior_mode, last_observed, last_observed_at,
+  GRANT INSERT(shop_id, config_id, operation_id, phase, mode, last_observed, last_observed_at,
     activation_evidence) ON public.m4_publication_progress TO insignia_queue_consume;
   GRANT UPDATE(publication_sequence, waiting_prices) ON public.product_configs TO insignia_queue_consume;
   GRANT UPDATE(revision_id, source_draft_version, updated_at) ON public.m5_current_publication_pointer
@@ -123,18 +123,6 @@ DO $$ BEGIN
   GRANT EXECUTE ON FUNCTION public.expire_outbox_payloads(integer) TO insignia_queue_consume;
  END IF;
 END $$;
--- #466 B (schema 65): the abandoned-hold pass locks the six publication rows, claims and settles the
--- activation row, finalizes progress and operation and clears that request's current pointer.
--- Triggers guard every transition; the audit and the operator claim function stay owner-only.
-DO $$ BEGIN
- IF to_regclass('public.m5_publication_abandonment_audit') IS NOT NULL THEN
-  GRANT SELECT ON public.m5_activation_state, public.m4_publication_progress TO insignia_queue_consume;
-  GRANT UPDATE(kind, version, hold) ON public.m5_activation_state TO insignia_queue_consume;
-  GRANT UPDATE(phase, version) ON public.m4_publication_progress TO insignia_queue_consume;
-  GRANT UPDATE(status, failed_at, failure_class, availability_resolved_at) ON public.publication_operations TO insignia_queue_consume;
-  GRANT SELECT, DELETE ON public.m5_current_publication_pointer TO insignia_queue_consume;
-  -- Read by the existing invoker transition triggers the pass fires.
-  GRANT SELECT ON public.m5_availability_resolutions, public.m5_activation_evidence TO insignia_queue_consume;
- END IF;
-END $$;
+-- Waiting method prices (above) read whether a publish still runs, and copy the live version's record.
+GRANT SELECT ON public.m4_publication_progress, public.m5_current_publication_pointer TO insignia_queue_consume;
 COMMIT;
