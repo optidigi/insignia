@@ -39,10 +39,10 @@ interface ReleaseProfileEntry {
   /** The highest header flags its Functions read (docs/architecture/CART-LINE-V3.md), so the server may sign them:
    * 1 signs each garment's own price, 3 also a company's prices for its location. Older Functions refuse such a cart.
    * In production not 3 before the live check with an order submitted as a draft has passed (implementation plan §5.3, "Company buyers"). */
-  readonly maxLineFlags: 0 | 1 | 3;
+  readonly maxLineFlags: 1 | 3;
 }
-/** The running and the rollback release of each environment. Older images carry their own list. To register a release,
- * follow deployment/release-verifier/README.md, "Adding a release profile". */
+/** The running release of each environment, and its rollback if this server can sign for it. Older images carry their own
+ * list. To register a release, follow deployment/release-verifier/README.md, "Adding a release profile". */
 const entries = [
   {
     name: 'prod-staging21b-6dab481b-20261223',
@@ -53,14 +53,6 @@ const entries = [
     maxLineFlags: 1,
   },
   {
-    name: 'prod-staging15-6528984c-20261221',
-    activeVersionRef: '1305681100801',
-    functionsSourceCommit: '75db1b4c1a9113fc1d3f9576a7b45ab598997bc2',
-    app: SHOPIFY_APPS.production,
-    admitsPurchases: true,
-    maxLineFlags: 0,
-  },
-  {
     name: 'staging-insignia-staging-27-0cafc81e',
     activeVersionRef: '1311515344897',
     functionsSourceCommit: '3c41ce4142d5ffd24acaaedb76a3ee6395d66e4d',
@@ -68,7 +60,7 @@ const entries = [
     admitsPurchases: true,
     maxLineFlags: 3,
   },
-  // The rollback of Staging 27. Remove it and its binding file once Staging 28 is live; its Function build is the current one.
+  // The rollback of Staging 27. Remove it and its binding file once Staging 28 is live.
   {
     name: 'staging-insignia-staging-26-c57a0572',
     activeVersionRef: '1311376736257',

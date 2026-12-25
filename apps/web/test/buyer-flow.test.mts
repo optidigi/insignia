@@ -1107,15 +1107,6 @@ test('cart-state ignores native quantity and removal edits, and renewal re-signs
     409,
     'altered carrier',
   );
-  assert.equal(
-    (
-      await state([
-        { ...first, properties: { _insignia_quote_v2: 'x'.repeat(208), _insignia_member_v2: 'y'.repeat(30) } },
-      ])
-    ).status,
-    409,
-    'historical v2 leftovers',
-  );
   assert.equal((await state([{ ...first, variantId: '999' }])).status, 409, 'other variant');
   // Shop-local day D+3: the set lapsed; quantity edits keep it renewable.
   f.advance(3 * 86400000);

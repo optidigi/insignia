@@ -112,6 +112,7 @@ Old images keep working on newer application schemas except as listed. Migrate d
 | 101 counts of edited orders | None: an older web shows an edited order as one that needs review, without a production sheet, as before. | Put the old worker and web back first. Edited orders need review again until the next version reads them after another change. |
 | 102 artwork taken by the store | None: a shopper can't change artwork while an older web runs, as before. A download through that web isn't recorded, so once the new web is back the shopper can still change that file; the order's history shows both. | Put the old web back first. Loses which files the store has taken; the next version counts all of them as taken. |
 | 103 designs in a cart for 90 days | None: old images follow each record's own deadline. An older web can show a design that was deleted before its order arrived with the general text. An older web also stops a shop's uploads at 50 GiB of kept artwork instead of 200. | New designs get 72 hours again. Deadlines that were already extended stay. |
+| 104 larger artwork | Apply before the images: a web with it can't start any upload without it. After a file over 5 MiB is stored, an older inspector refuses such a file that still waits, an older web can't download it for staff, and an older backup package fails the whole backup. | Refuses while a file over 5 MiB or an upload link of over 5 minutes is on record. |
 
 ## Production artifact custody
 
@@ -614,9 +615,9 @@ The digests to release are then in the check's own `images` and `verifier manife
 
 ### Activate a production Shopify version
 
-The [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) says who may activate a production Shopify version. The verifier compares each store's Functions with the runtime profile. After releasing an approved candidate in Shopify, switch the profile in one infra commit. Production Staging 21b is Active. A Shopify rollback restores Staging 15 (v15) with its own profile. [Delivery state](../../docs/delivery/state.md#deployed-identities)
+The [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) says who may activate a production Shopify version. The verifier compares each store's Functions with the runtime profile. After releasing an approved candidate in Shopify, switch the profile in one infra commit. Production Staging 21b is Active. A Shopify rollback to Staging 15 (v15) with its own profile works only while production runs an image that still has that profile, as `3ee3ab1d` does. Later images always sign base prices, which its Functions refuse. After that, fix forward until a next version is Active and Staging 21b is its rollback. [Delivery state](../../docs/delivery/state.md#deployed-identities)
 
-|  | Staging 15 (rollback target) | Staging 21b (Active) |
+|  | Staging 15 (rollback target of image `3ee3ab1d`) | Staging 21b (Active) |
 | --- | --- | --- |
 | Shopify UTC observation | Released 21 December at 18:45:15–24 | Released 23 December at 10:33:55, read back at 10:34:01 |
 | Infra PR | [#92](https://github.com/Optidigi/infra/pull/92), merged as `ff054353` | [#99](https://github.com/Optidigi/infra/pull/99), merged as `cdd2a0ab` |
@@ -666,7 +667,7 @@ Infra also has `INSIGNIA_SHOPIFY_RELEASE_HOLD=1` in `prod.env`, which pauses buy
 
 **Rollback:**
 - **To a profile with a lower `maxLineFlags`, change the profile first**, then release the previous Shopify version at once. In the other order the server keeps signing sets that the restored Functions refuse. Signing pauses until both are back.
-- **From Staging 21b to Staging 15**, that means: revert [infra #99](https://github.com/Optidigi/infra/pull/99) and keep the current image pins, then run `shopify app release --config shopify.app.prod.toml --version prod-staging15-6528984c-20261221 --allow-updates`. The activation decision covers this rollback.
+- **From Staging 21b to Staging 15**, only with an image that still has its profile, that means: revert [infra #99](https://github.com/Optidigi/infra/pull/99) and keep the current image pins, then run `shopify app release --config shopify.app.prod.toml --version prod-staging15-6528984c-20261221 --allow-updates`. The activation decision covers this rollback.
 - **What shoppers lose on Staging 15.** Its theme can't decode cart lines signed with flags 1 and marks them for review. Its Functions refuse them at checkout until the customer renews them. In currencies other than USD and EUR its theme shows Designer's generic error screen, and checkout refuses customized items. So count the sets first ([rollback limits](#rollback-limits)) and prefer fixing forward.
 - **Server.** Images older than the binding of the running profile cannot start with it. The server goes back to the commit named in [Deployed identities](../../docs/delivery/state.md#deployed-identities), which runs the same profile. The oldest commit it can go back to is `c9e8f718`, which knows v15 and migrations 94 to 97 but not Staging 21b: first put the profile and Shopify back on Staging 15. Don't use `f6eea226` or older: it knows only 93 migrations, refuses stores that installed without `read_markets` and can't read sets with header flags 1.
 

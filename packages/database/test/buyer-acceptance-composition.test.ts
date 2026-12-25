@@ -247,8 +247,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
             authorizationSigner(keyScope, beforeSign) {
               const signer = signerClient.authorizationSigner(keyScope, beforeSign);
               return {
-                async signWholeQuote(input) {
-                  const result = await signer.signWholeQuote(input);
+                async signLineSet(input) {
+                  const result = await signer.signLineSet(input);
                   signatures++;
                   return result;
                 },

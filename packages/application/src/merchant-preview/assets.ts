@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { MERCHANT_PHOTO_MAX_BYTES } from '@insignia/contracts';
 import type { ArtworkInspection, ArtworkManifest, ArtworkStorage } from '../artwork/artwork.js';
 
 export type MerchantPreviewScope = { shopId: string; installationGeneration: string; kind: 'merchant' };
@@ -130,7 +131,7 @@ export function createMerchantPreviewCapture(input: MerchantPreviewCaptureInputs
       const source = await input.readImage(scope, request.productId, request.imageRevisionId);
       if (source === null) return null;
       const original = Uint8Array.from(source);
-      if (!original.byteLength || original.byteLength > 5 * 1024 * 1024) fail('INVALID_INPUT');
+      if (!original.byteLength || original.byteLength > MERCHANT_PHOTO_MAX_BYTES) fail('INVALID_INPUT');
       const inspection = await input.inspect(Uint8Array.from(original));
       const preview = Uint8Array.from(inspection.preview);
       if (

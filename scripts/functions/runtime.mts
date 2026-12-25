@@ -15,8 +15,6 @@ export type FunctionLine = Record<string, unknown> & {
   line: Attribute;
   /** The unsigned `_customized_label` that only Transform reads. */
   label?: Attribute;
-  /** A leftover `_insignia_member_v2` property; any value makes the cart need review. */
-  legacy: Attribute;
   cost: {
     /** Transform also queries `amount`: the garment's own unit price in the buyer's country. */
     amountPerQuantity: { currencyCode: string; amount?: string };
@@ -33,7 +31,7 @@ export type FunctionLine = Record<string, unknown> & {
 export type FunctionInput = Record<string, unknown> & {
   /** `purchasingCompany` is set when a Shopify B2B customer buys for a company. */
   cart: { buyerIdentity: null | { purchasingCompany: null | { location: { id: string } } }; lines: FunctionLine[] };
-  localization: { country: { isoCode: string }; market: { id: string }; language?: { isoCode: string } };
+  localization: { country: { isoCode: string }; language?: { isoCode: string } };
   shop: { localTime: { date: string }; publicConfig: { value: string } };
   buyerJourney?: { step: string };
 };
@@ -135,7 +133,6 @@ export function decodeInput(value: unknown): FunctionInput {
           id: text(line.id),
           quantity: number(line.quantity),
           line: attribute(line.line),
-          legacy: attribute(line.legacy),
           cost: {
             ...cost,
             amountPerQuantity: {
@@ -169,7 +166,6 @@ export function decodeInput(value: unknown): FunctionInput {
     localization: {
       ...localization,
       country: { isoCode: text(record(localization.country).isoCode) },
-      market: { id: text(record(localization.market).id) },
       ...(localization.language === undefined
         ? {}
         : { language: { isoCode: text(record(localization.language).isoCode) } }),
@@ -226,11 +222,10 @@ const field = (attribute: Attribute) => attribute && { v: attribute.value };
  * shorter ones, to leave room for the titles, and for no `amountPerQuantity`. */
 export function wire(target: Target, payload: FunctionInput): Record<string, unknown> {
   if (target === 'transform') return payload;
-  const lines = payload.cart.lines.map(({ id, quantity, line, legacy, cost, sellingPlanAllocation, merchandise }) => ({
+  const lines = payload.cart.lines.map(({ id, quantity, line, cost, sellingPlanAllocation, merchandise }) => ({
     id,
     quantity,
     line,
-    legacy,
     cost: { sum: { amount: cost.subtotalAmount?.amount, code: cost.subtotalAmount?.currencyCode } },
     plan: sellingPlanAllocation && { p: sellingPlanAllocation.sellingPlan },
     item: {

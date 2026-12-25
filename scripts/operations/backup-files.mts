@@ -18,6 +18,8 @@ import {
 import { dirname, join } from 'node:path';
 
 export const HOLD = 'HOLD_STORAGE_ERASURE_AND_AUTHORITY_REQUALIFICATION';
+/** OpenSSL encrypts an archive of up to 2 GiB, but cannot decrypt one of more than about 1.5 GiB. */
+export const MAX_ARCHIVE_BYTES = 1024 ** 3;
 export const root = new URL('../../', import.meta.url).pathname;
 export function check(condition: unknown, message: string): asserts condition {
   assert(condition, message);

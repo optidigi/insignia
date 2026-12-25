@@ -21,13 +21,7 @@ import {
   renewQuote,
   surchargeConversion,
 } from '@insignia/application';
-import {
-  currencyExponent,
-  decodeLineCarrierV3,
-  type HeaderV3,
-  LINE_ATTRIBUTE,
-  PREFIX_V3_CHARS,
-} from '@insignia/cart-authorization';
+import { currencyExponent, decodeLineCarrierV3, type HeaderV3, LINE_ATTRIBUTE } from '@insignia/cart-authorization';
 import {
   BUYER_CART_CAPACITY,
   type BUYER_CART_ITEM_STATES,
@@ -84,8 +78,6 @@ type ObservedLine = {
   properties: Record<string, unknown>;
   sellingPlan: string | null;
 };
-/** A line of the previous protocol. Checkout refuses the whole cart for it (cart-validation, `legacy`). */
-const LEGACY_MEMBER_ATTRIBUTE = '_insignia_member_v2';
 /**
  * Eligibility reads (cache misses) in flight across all requests of this process. The buyer pool has ten
  * connections; concurrent batched requests queue here instead of taking all of them.
@@ -155,10 +147,8 @@ const desired = (request: QuoteRequest): BuyerDesiredGroup[] =>
     const { shopId: _shop, version: _version, ...value } = group;
     return value;
   });
-/** One cart bucket per economics line, in quote-global line order, carrying only its v3 line carrier.
- * A replayed pre-cutover (v2) acceptance has no v3 carriers: the buyer reviews again instead. */
+/** One cart bucket per economics line, in quote-global line order, carrying only its line carrier. */
 function buckets(result: AcceptedQuoteResult): Bucket[] {
-  if (result.authorization.envelopeCarrier.length !== PREFIX_V3_CHARS) return review();
   return result.quote.economics.lines.map((line, i) => {
     const member = result.authorization.members[i];
     if (!member || member.lineIndex !== i || !member.carrier.startsWith(result.authorization.envelopeCarrier))
@@ -1180,7 +1170,6 @@ export function createBuyerServices(input: {
       let expired = false;
       for (const line of lines) {
         if (line.sellingPlan) return review();
-        // Historical v2 leftovers (or any other carrier) cannot be priced by the Functions: Designer repair.
         const signed = signedLine(line);
         if (!signed) return review();
         const { header, quoteId: id, setId } = signed;
@@ -1275,9 +1264,9 @@ export function createBuyerServices(input: {
       const off = await input.core.configs.certainlyOff(scope.shopId, [
         ...new Set(products.flatMap((product) => product ?? [])),
       ]);
-      const stateOf = async (line: ObservedLine, value: SignedLine | null, position: number) => {
-        // Checkout refuses a line of the previous protocol. Another unreadable one may be newer than this server.
-        if (!value) return Object.hasOwn(line.properties, LEGACY_MEMBER_ATTRIBUTE) ? 'gone' : 'named';
+      const stateOf = async (value: SignedLine | null, position: number) => {
+        // An unreadable line may be newer than this server.
+        if (!value) return 'named';
         const verdict = verdictOf(position);
         if (verdict === 'sign') return 'keep';
         if (off.includes(products[position] ?? '')) return 'gone';
@@ -1289,7 +1278,7 @@ export function createBuyerServices(input: {
       const items: { key: string; state: (typeof BUYER_CART_ITEM_STATES)[number]; group?: number }[] = [];
       for (const [position, line] of lines.entries()) {
         const group = indexes[position];
-        const state = await stateOf(line, signed[position] ?? null, position);
+        const state = await stateOf(signed[position] ?? null, position);
         items.push({ key: line.key, state, ...(group === undefined ? {} : { group }) });
       }
       const lapsed =

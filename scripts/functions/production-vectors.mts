@@ -3,9 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import accepted from '../../packages/cart-authorization/fixtures/accepted-quote-example.json' with { type: 'json' };
 import vectors from '../../packages/cart-authorization/fixtures/cart-line-v3.json' with { type: 'json' };
-import persisted from '../../packages/cart-authorization/fixtures/persisted-negative-vector.json' with { type: 'json' };
 import { COMPANY_FLAGS_V3, PREFIX_V3_CHARS } from '../../packages/cart-authorization/src/line-v3.ts';
 import { calculatedQueryCost } from './query-cost.mts';
 import {
@@ -48,7 +46,6 @@ export function makeInput(target: Target, entry: ReplayCase): FunctionInput {
   input.shop.publicConfig.value = compact(config).toString();
   input.shop.localTime.date = '2026-12-13';
   input.localization.country.isoCode = header.country;
-  input.localization.market.id = `gid://shopify/Market/${header.marketId}`;
   input.cart.buyerIdentity = buyerOf(header.flags === COMPANY_FLAGS_V3 ? header.marketId : undefined);
   const model = required(input.cart.lines[0]);
   input.cart.lines = [];
@@ -59,7 +56,6 @@ export function makeInput(target: Target, entry: ReplayCase): FunctionInput {
     const quantity = BigInt(record.unitMinor) > 1n << 40n ? 1 : 1 + (index % 3);
     line.id = `gid://shopify/CartLine/${index + 1}`;
     line.line = { value: required(entry.carriers[index]) };
-    line.legacy = null;
     line.quantity = quantity;
     line.merchandise.id = `gid://shopify/ProductVariant/${record.variantId}`;
     line.merchandise.product.policy = { value: `${header.generationHex}:1:required` };
@@ -67,7 +63,7 @@ export function makeInput(target: Target, entry: ReplayCase): FunctionInput {
     line.cost.subtotalAmount ??= { currencyCode: header.currency };
     line.cost.amountPerQuantity.currencyCode = header.currency;
     if (target === 'validation') line.cost.subtotalAmount.amount = money(BigInt(quantity) * BigInt(record.unitMinor));
-    else line.cost.amountPerQuantity.amount = money(record.baseMinor ?? '1');
+    else line.cost.amountPerQuantity.amount = money(required(record.baseMinor));
     line.cost.subtotalAmount.currencyCode = header.currency;
     input.cart.lines.push(line);
   }
@@ -75,7 +71,6 @@ export function makeInput(target: Target, entry: ReplayCase): FunctionInput {
     const line = structuredClone(model);
     line.id = `gid://shopify/CartLine/${entry.records.length + index + 1}`;
     line.line = null;
-    line.legacy = null;
     line.quantity = 1;
     line.merchandise.id = `gid://shopify/ProductVariant/${100000 + index}`;
     line.merchandise.product.policy = null;
@@ -87,40 +82,6 @@ export function makeInput(target: Target, entry: ReplayCase): FunctionInput {
     input.cart.lines.push(line);
   }
   return input;
-}
-/** Historical v2 quote fixtures still feed reconciliation; their v2 carriers cannot run through v3 Functions. */
-function validateSourceVectors() {
-  assert.equal(vectors.version, 'cart-line-v3-vectors-v1');
-  assert.equal(required(accepted.quote.economics.groups[0]).customizationUnitMinor, '-1');
-  assert.deepEqual(
-    accepted.quote.economics.lines.map((line) => line.unitPriceMinor),
-    ['1', '0'],
-  );
-  assert.equal(accepted.quote.economics.version, 'm4-quote-economics-v1');
-  for (const kind of ['groups', 'lines'] as const)
-    for (const entry of accepted.quote.economics[kind]) {
-      assert(!('canonicalIdentity' in entry));
-      assert.equal(entry.canonicalIdentitySha256.length, 64);
-    }
-  assert(!JSON.stringify(accepted.quote).includes('"art"'));
-  assert.equal(persisted.schemaVersion, 'm4-002-pg-persisted-vector-v1');
-  assert.equal(persisted.quoteSha256, hash(compact(persisted.quote)));
-  assert.equal(persisted.quoteEconomicsVersion, persisted.quote.economics.version);
-  assert.equal(persisted.quoteEconomicsVersion, 'm4-quote-economics-v1');
-  assert.equal(persisted.totalMinor, '1');
-  assert.equal(persisted.quote.economics.totalMinor, '1');
-  assert.deepEqual(persisted.lineUnitMinor, ['1', '0']);
-  assert.deepEqual(
-    persisted.quote.economics.lines.map((line) => line.unitPriceMinor),
-    persisted.lineUnitMinor,
-  );
-  assert.equal(persisted.functionVector.header.quoteHex, persisted.quoteId.replaceAll('-', ''));
-  assert.equal(persisted.functionVector.header.setHex, persisted.setId.replaceAll('-', ''));
-  assert.deepEqual(
-    persisted.functionVector.members.map((member) => member.unitMinor),
-    persisted.lineUnitMinor,
-  );
-  assert(!JSON.stringify(persisted.quote).includes('"art"'));
 }
 export interface ProductionVectorEvidence {
   target: Target;
@@ -144,7 +105,6 @@ export interface ProductionVectorEvidence {
   stackStatus: string;
 }
 export function productionVectors(runner: string) {
-  validateSourceVectors();
   const out = join(ROOT, '.m4-002-artifacts');
   mkdirSync(out, { recursive: true });
   const rows: ProductionVectorEvidence[] = [];
@@ -220,15 +180,6 @@ export function productionVectors(runner: string) {
       reordered.cart.lines.reverse();
       replay(target, `${entry.name}-reordered`, reordered, target === 'transform' ? count : 0, entry);
       const alterations: Record<string, (input: FunctionInput) => void> = {
-        // Another country or Market refuses only a set without base prices; `countries` below covers the others.
-        ...(entry.header.flags === 0 && {
-          country: (input) => {
-            input.localization.country.isoCode = entry.header.country === 'US' ? 'DE' : 'US';
-          },
-          market: (input) => {
-            input.localization.market.id = 'gid://shopify/Market/43';
-          },
-        }),
         currency: (input) => {
           const cost = required(input.cart.lines[0]).cost,
             currency = entry.header.currency === 'USD' ? 'EUR' : 'USD';
@@ -249,9 +200,6 @@ export function productionVectors(runner: string) {
         },
         'missing-carrier': (input) => {
           required(input.cart.lines[0]).line = null;
-        },
-        'legacy-v2-line': (input) => {
-          required(input.cart.lines[0]).legacy = { value: 'AAEAIAAAAAAAAQAAAAEAAAAAAAAL2g' };
         },
         'expired-d-plus-3': (input) => {
           input.shop.localTime.date = '2026-12-16';
@@ -296,6 +244,19 @@ export function productionVectors(runner: string) {
       changed.shop.publicConfig.value = compact(config).toString();
       replay(target, `${entry.name}-key-out-of-window`, changed, target === 'transform' ? 0 : 1);
     }
+  // Neither Function accepts a correctly signed set without base prices.
+  for (const target of TARGETS) {
+    const plain = vectors.withoutBasePrices,
+      input = makeInput(target, required(vectors.cases.find((entry) => entry.name === 'two_lines')));
+    for (const [index, line] of input.cart.lines.entries()) {
+      const record = required(plain.records[index]);
+      line.quantity = 1;
+      line.line = { value: required(plain.carriers[index]) };
+      line.merchandise.id = `gid://shopify/ProductVariant/${record.variantId}`;
+      if (target === 'validation') required(line.cost.subtotalAmount).amount = money(record.unitMinor);
+    }
+    replay(target, 'without-base-prices', input, target === 'transform' ? 0 : 1);
+  }
   // Every shared negative vector also fails through both complete Functions.
   const five = required(vectors.cases.find((entry) => entry.name === 'five_lines'));
   for (const target of TARGETS)
@@ -349,7 +310,6 @@ export function productionVectors(runner: string) {
       const input = makeInput(target, entry),
         model = required(input.cart.lines[0]);
       input.localization.country.isoCode = country.country;
-      input.localization.market.id = `gid://shopify/Market/${country.marketId}`;
       input.cart.buyerIdentity = buyerOf('companyLocationId' in country ? country.companyLocationId : undefined);
       input.cart.lines = country.lines.map((line, index) => {
         const next = structuredClone(model);
@@ -368,12 +328,6 @@ export function productionVectors(runner: string) {
   const manifest = {
     version: 1,
     sourceVectorsSha256: hash(readFileSync(join(ROOT, 'packages/cart-authorization/fixtures/cart-line-v3.json'))),
-    acceptedQuoteExampleSha256: hash(
-      readFileSync(join(ROOT, 'packages/cart-authorization/fixtures/accepted-quote-example.json')),
-    ),
-    pgPersistedQuoteVectorSha256: hash(
-      readFileSync(join(ROOT, 'packages/cart-authorization/fixtures/persisted-negative-vector.json')),
-    ),
     runnerSha256: hash(readFileSync(runner)),
     rows,
   };

@@ -131,12 +131,10 @@ export const configSchema = z
           printAreasMm: z
             .array(z.strictObject({ width: z.number().positive(), height: z.number().positive() }))
             .optional(),
-          price: cents,
           dimensions: z.array(z.number().positive()).min(1),
           /** Names each size across publications; without them a size is known by its place in the list. */
           sizeIds: z.array(label).optional(),
-          sizePrices: z.array(cents).min(1),
-          methodSizePrices: z.record(id, z.array(cents.nullable()).min(1)).optional(),
+          methodSizePrices: z.record(id, z.array(cents.nullable()).min(1)),
           methodIds: z.array(id).min(1),
           artworkLater: z.boolean().optional(),
         }),
@@ -148,7 +146,6 @@ export const configSchema = z
         z.strictObject({
           id,
           label,
-          surcharge: cents,
           description: z.string().optional(),
           defaultLabel: z.string().optional(),
           defaultDescription: z.string().optional(),
@@ -198,31 +195,26 @@ export const configSchema = z
       if (position.sizeLabels && position.sizeLabels.length !== position.dimensions.length) {
         issue(['positions', index, 'sizeLabels'], 'Provide one display label for each priced print size.');
       }
-      if (position.dimensions.length !== position.sizePrices.length) {
-        issue(['positions', index, 'sizePrices'], 'Provide one size price for each dimension.');
-      }
       if (position.maximumHeight !== undefined && position.maximumHeight <= 0) {
         issue(['positions', index, 'maximumHeight'], 'Provide a positive maximum artwork height.');
       }
-      if (position.methodSizePrices) {
-        for (const methodId of position.methodIds) {
-          const prices = position.methodSizePrices[methodId];
-          if (!prices) {
-            issue(['positions', index, 'methodSizePrices', methodId], `Provide prices for method ${methodId}.`);
-            continue;
-          }
-          if (prices.length !== position.dimensions.length) {
-            issue(
-              ['positions', index, 'methodSizePrices', methodId],
-              'Provide one price or unavailable value for each print size.',
-            );
-          }
-          if (!prices.some((price) => price !== null)) {
-            issue(
-              ['positions', index, 'methodSizePrices', methodId],
-              'A method must have at least one available print size.',
-            );
-          }
+      for (const methodId of position.methodIds) {
+        const prices = position.methodSizePrices[methodId];
+        if (!prices) {
+          issue(['positions', index, 'methodSizePrices', methodId], `Provide prices for method ${methodId}.`);
+          continue;
+        }
+        if (prices.length !== position.dimensions.length) {
+          issue(
+            ['positions', index, 'methodSizePrices', methodId],
+            'Provide one price or unavailable value for each print size.',
+          );
+        }
+        if (!prices.some((price) => price !== null)) {
+          issue(
+            ['positions', index, 'methodSizePrices', methodId],
+            'A method must have at least one available print size.',
+          );
         }
       }
       if (position.sizeIds && position.sizeIds.length !== position.dimensions.length)
@@ -244,7 +236,7 @@ export const configSchema = z
         if (seen.has(methodId)) issue(['positions', index, 'methodIds', methodIndex], `Duplicate method: ${methodId}`);
         seen.add(methodId);
       });
-      for (const methodId of Object.keys(position.methodSizePrices ?? {})) {
+      for (const methodId of Object.keys(position.methodSizePrices)) {
         if (!position.methodIds.includes(methodId)) {
           issue(['positions', index, 'methodSizePrices', methodId], `Unknown position method: ${methodId}`);
         }

@@ -96,7 +96,7 @@ corepack pnpm dev:ui:customer
 
 - `/scenarios` lists the sample products. `/?scenario=<id>` opens one; `&lab=1` adds the preview toolbar and `&example=accordion` starts with sample artwork. `/product` imitates a Shopify product page.
 - A sample product is a JSON file in `src/scenarios/`, found automatically. To add one, copy `minimal.json` and give it a unique `id`; `src/config.ts` defines the fields and `check:configs` names the field that is wrong.
-- Prices are whole cents. IDs are letters, digits, `_` and `-`. `x`, `y` and `width` are percentages of the photo, and `width` belongs to the first size. With `"preview": "photo"` every colour needs a photo for every view.
+- Prices are whole cents. `methodSizePrices` has for each method one price per width of `dimensions`, in the same order, or `null` where that width is unavailable. IDs are letters, digits, `_` and `-`. `x`, `y` and `width` are percentages of the photo, and `width` belongs to the first size. With `"preview": "photo"` every colour needs a photo for every view.
 - Uploads and the cart are simulated in memory (`src/demo/local-runtime.ts`); its `failUpload` and `failCommit` options simulate failures. Success here proves nothing about a real cart.
 - `src/public.ts` is what a host imports. It must not reach the preview, sample products or simulated ports; `check:runtime` proves that.
 - The garment photos come from a public Superfunny product; their sources are in [`product-image-sources.json`](public/product-image-sources.json).

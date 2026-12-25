@@ -362,8 +362,7 @@ function ownTerms({ prints, quantities, productionChoices }: Choices, product: P
         position?.printAreasMm?.[size],
         position?.sizeBounds?.[size],
         method?.defaultLabel ?? method?.label,
-        position?.methodSizePrices?.[methodId]?.[size] ??
-          (position?.price ?? 0) + (position?.sizePrices[size] ?? 0) + (method?.surcharge ?? 0),
+        position?.methodSizePrices[methodId]?.[size],
       ];
     }),
     (product.variantMatrix ?? []).flatMap(({ rowId, columnId, variantId, available }) =>
@@ -1327,15 +1326,7 @@ function isAvailableSize(state: DesignerState, color: ColorId, size: string): bo
 
 function isAllowedPrint(state: Pick<DesignerState, 'rules'>, print: Print): boolean {
   const position = state.rules.positions.find((entry) => entry.id === print.id);
-  if (
-    !position ||
-    !Number.isInteger(print.size) ||
-    position.dimensions[print.size] === undefined ||
-    !position.methodIds.includes(print.method)
-  )
-    return false;
-  const prices = position.methodSizePrices?.[print.method];
-  return prices === undefined || (prices[print.size] !== null && prices[print.size] !== undefined);
+  return typeof position?.methodSizePrices[print.method]?.[print.size] === 'number';
 }
 
 function selectPrintSize(state: DesignerState, positionId: PositionId, size: number): DesignerState {

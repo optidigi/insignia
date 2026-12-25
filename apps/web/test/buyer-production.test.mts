@@ -47,7 +47,7 @@ function testSigner(): ProductionBuyerInputs['signer'] {
       throw new Error('unused');
     },
     authorizationSigner: (_scope, beforeSign) => ({
-      async signWholeQuote(input) {
+      async signLineSet(input) {
         await beforeSign?.(input);
         return {
           keyId: input.keyId,
@@ -138,7 +138,7 @@ function fixture(authority?: {
     },
     clock: () => new Date(clock),
     maxObservationAgeMs: 30000,
-    maxLineFlags: 0,
+    maxLineFlags: 1,
   };
   return {
     input,
@@ -1541,10 +1541,11 @@ test('production buyer checks the price currency, not the Market, before Lean pr
           index,
           variantId: line.variantId,
           unitMinor: line.unitPriceMinor,
+          baseMinor: line.unitPriceMinor,
         })),
         acceptedDay,
         {
-          signWholeQuote: async (input) => ({
+          signLineSet: async (input) => ({
             keyId: input.keyId,
             publicKeyFingerprint: publicKeyFingerprint(publicKeyFromSeed(Buffer.alloc(32, 7))),
             firstValidDay: acceptedDay,

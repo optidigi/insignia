@@ -1040,35 +1040,27 @@ function DesignerSession({
   }
   function sizePriceLabel(position: Position, print: Print, sizeIndex: number): string {
     if (artworkOnly) return '';
-    if (position.methodSizePrices) {
-      if (!isCombinationAvailable(position.id, sizeIndex, print.method)) return t('customer:chrome.unavailable');
-      const exact = printPrice({ ...print, size: sizeIndex });
-      return exact === 0 ? t('customer:chrome.included') : `+${money(exact)}`;
-    }
-    const price = position.sizePrices[sizeIndex] ?? 0;
-    return price > 0 ? `+${money(price)}` : '';
+    if (!isCombinationAvailable(position.id, sizeIndex, print.method)) return t('customer:chrome.unavailable');
+    const exact = printPrice({ ...print, size: sizeIndex });
+    return exact === 0 ? t('customer:chrome.included') : `+${money(exact)}`;
   }
   function methodPriceLabel(position: Position, methodId: string): string {
     if (artworkOnly) return '';
-    if (position.methodSizePrices) {
-      const prices = position.dimensions.flatMap((_, sizeIndex) =>
-        isCombinationAvailable(position.id, sizeIndex, methodId)
-          ? [
-              printPrice({
-                ...initialPrint(position.id),
-                size: sizeIndex,
-                method: methodId,
-              }),
-            ]
-          : [],
-      );
-      if (!prices.length) return t('customer:chrome.unavailable');
-      return Math.max(...prices) === 0
-        ? t('customer:chrome.included')
-        : t('customer:chrome.fromPrice', { price: money(Math.min(...prices)) });
-    }
-    const surcharge = methodFor(methodId).surcharge;
-    return surcharge > 0 ? `+${money(surcharge)}` : '';
+    const prices = position.dimensions.flatMap((_, sizeIndex) =>
+      isCombinationAvailable(position.id, sizeIndex, methodId)
+        ? [
+            printPrice({
+              ...initialPrint(position.id),
+              size: sizeIndex,
+              method: methodId,
+            }),
+          ]
+        : [],
+    );
+    if (!prices.length) return t('customer:chrome.unavailable');
+    return Math.max(...prices) === 0
+      ? t('customer:chrome.included')
+      : t('customer:chrome.fromPrice', { price: money(Math.min(...prices)) });
   }
   function commitPosition(next: Print) {
     dispatch({
@@ -1923,13 +1915,10 @@ function DesignerSession({
                                     ? undefined
                                     : positionNotice(p)
                                 }
-                                priceForSize={
-                                  pos.methodSizePrices
-                                    ? (sizeIndex) =>
-                                        isCombinationAvailable(pos.id, sizeIndex, p.method)
-                                          ? printPrice({ ...p, size: sizeIndex })
-                                          : null
-                                    : undefined
+                                priceForSize={(sizeIndex) =>
+                                  isCombinationAvailable(pos.id, sizeIndex, p.method)
+                                    ? printPrice({ ...p, size: sizeIndex })
+                                    : null
                                 }
                                 onChange={commitPosition}
                                 canUndo={positionUndo[p.id] !== undefined}
@@ -1972,11 +1961,7 @@ function DesignerSession({
                                       key={pos.sizeBounds ? i : cm}
                                       value={i}
                                       disabled={
-                                        !(pos.methodSizePrices
-                                          ? isCombinationAvailable(pos.id, i, p.method)
-                                          : pos.methodIds.some((method) =>
-                                              isCombinationAvailable(pos.id, i, method),
-                                            )) ||
+                                        !isCombinationAvailable(pos.id, i, p.method) ||
                                         (!!art && failedArtworks.has(art.id))
                                       }
                                     >
@@ -2008,11 +1993,7 @@ function DesignerSession({
                                       key={pos.sizeBounds ? i : cm}
                                       aria-pressed={p.size === i}
                                       disabled={
-                                        !(pos.methodSizePrices
-                                          ? isCombinationAvailable(pos.id, i, p.method)
-                                          : pos.methodIds.some((method) =>
-                                              isCombinationAvailable(pos.id, i, method),
-                                            )) ||
+                                        !isCombinationAvailable(pos.id, i, p.method) ||
                                         (!!art && failedArtworks.has(art.id))
                                       }
                                       onClick={() =>

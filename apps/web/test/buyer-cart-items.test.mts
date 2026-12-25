@@ -100,7 +100,6 @@ test('only what checkout certainly refuses is gone; a changed, paid or unreadabl
         { ...line, key: 'subscription', sellingPlan: '7' },
         { ...line, key: 'unreadable', properties: { _insignia_line_v3: 'x'.repeat(300) } },
         { ...line, key: 'empty', properties: {} },
-        { ...line, key: 'previous protocol', properties: { _insignia_member_v2: 'y'.repeat(30) } },
         forged(line, { ...otherSet(), keyId: 8 }, 'unknown key'),
       ]),
     ),
@@ -110,7 +109,6 @@ test('only what checkout certainly refuses is gone; a changed, paid or unreadabl
       'subscription named',
       'unreadable named',
       'empty named',
-      'previous protocol gone',
       'unknown key gone',
     ],
   );

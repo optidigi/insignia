@@ -1,7 +1,7 @@
 import type { BuyerConfig } from './buyer';
 import { adoptTabSession, proxyBasePattern, readBuyerSession, sharedBuyerStorage } from './buyer-session';
 import type { trackCartFocus } from './cart-focus';
-import { isCustomized, LEGACY_QUOTE, LINE, shownLabel } from './cart-line';
+import { isCustomized, LINE, shownLabel } from './cart-line';
 import {
   type CartJsLine,
   type CartReviewReason,
@@ -802,8 +802,8 @@ export class InsigniaCartRepair extends HTMLElement {
         /* Resource timing unavailable: Insignia events still refresh. */
       }
     }
-    // The theme's Liquid marks a cart with no designed line and no leftover quote `cart-clean`: there is nothing to
-    // mark, review or clear, so the first read is skipped. A page from the history cache may show an older cart, and
+    // The theme's Liquid marks a cart with no designed line `cart-clean`: there is nothing to
+    // mark or review, so the first read is skipped. A page from the history cache may show an older cart, and
     // a reconnected element may have seen the cart change, so both read anyway. Every later cart change still reads
     // (above and `insignia-cart-updated`).
     const navigation = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
@@ -911,10 +911,6 @@ export class InsigniaCartRepair extends HTMLElement {
         }
         this.entry = undefined;
         this.showEntry();
-        if (!this.entryOutdated && cart.attributes?.[LEGACY_QUOTE])
-          void import('./renewal')
-            .then(({ clearStaleQuote }) => clearStaleQuote(cartRoot, controller.signal))
-            .catch(() => {});
       })
       .catch(() => {
         // Rows drawn since then have no link: the button is the way in.

@@ -76,12 +76,9 @@ test('Ajax v3 line carriers satisfy actual production Functions at any quantity;
       publicConfig.value = JSON.stringify(config);
       record(shop.localTime).date = '2026-12-13';
       record(localization.country).isoCode = c.header.country;
-      record(localization.market).id = `gid://shopify/Market/${c.header.marketId}`;
-      delete cart.quote;
       const lines = cart.lines;
       assert(Array.isArray(lines));
       const model = record(lines[0]);
-      delete model.member;
       cart.lines = required(result.cart).customized.map((line, index) => ({
         ...structuredClone(model),
         id: `gid://shopify/CartLine/${index + 1}`,
