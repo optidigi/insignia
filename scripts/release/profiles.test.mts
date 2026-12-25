@@ -74,10 +74,8 @@ test('both apps request every scope the store check requires, and the check no o
     const toml = read(config);
     assert.doesNotMatch(toml, /^optional_scopes = /m, config);
     const requested = toml.match(/^scopes = "([^"]+)"$/m)?.[1]?.split(',') ?? [];
-    // Nothing that signs, publishes or admits needs these two; every other one refuses a store that lacks it.
-    const needed = requested.filter(
-      (scope) => scope !== 'read_publications' && scope !== 'unauthenticated_read_product_listings',
-    );
+    // Nothing that signs, publishes or admits needs this one; every other one refuses a store that lacks it.
+    const needed = requested.filter((scope) => scope !== 'unauthenticated_read_product_listings');
     assert.deepEqual(needed.sort(), [...REQUIRED_SCOPES].sort(), config);
   }
 });
