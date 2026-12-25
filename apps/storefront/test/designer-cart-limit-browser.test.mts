@@ -93,13 +93,15 @@ test('Quantities says how much of the cart limit is used once it is near, with w
   const limit = ui.locator('.quantity-cart-limit');
   const fill = (index: number) => ui.locator(`#quantity-white-s${index}`).fill('2');
   await fill(0);
-  assert.equal(await limit.textContent(), '');
+  assert.equal(await limit.count(), 0);
   await fill(1);
-  await ui.getByText('28 of 32 customized cart lines used. Each option is one line.', { exact: true }).waitFor();
+  await ui
+    .locator('.quantity-cart-limit', { hasText: '28 of 32 customized cart lines used. Each option is one line.' })
+    .waitFor();
   for (const index of [2, 3, 4, 5, 6]) await fill(index);
   await ui
-    .getByText('Cart limit exceeded: 33 of 32 customized lines. Each option is one line.', { exact: true })
+    .locator('.quantity-cart-limit.exceeded', { hasText: 'Cart limit exceeded: 33 of 32 customized lines.' })
     .waitFor();
   await ui.locator('#quantity-white-s6').fill('0');
-  await ui.getByText(/^32 of 32 /).waitFor();
+  await ui.locator('.quantity-cart-limit:not(.exceeded)', { hasText: /^32 of 32 / }).waitFor();
 });

@@ -734,6 +734,18 @@ function DesignerSession({
   }, [step, designerOpen, suspended, editing, ports]);
   /** Every option with a quantity becomes one line in the cart. */
   const cartLines = otherCartLines + Object.values(quantities).filter((value) => (value ?? 0) > 0).length;
+  const cartLimitText =
+    step === 1 && cartLines >= CART_LINES_NEAR
+      ? t(
+          cartLines > BUYER_CART_CAPACITY.variants
+            ? 'customer:quantities.cartLinesExceeded'
+            : 'customer:quantities.cartLinesUsed',
+          {
+            formattedCount: new Intl.NumberFormat(formatLocale).format(cartLines),
+            formattedMax: new Intl.NumberFormat(formatLocale).format(BUYER_CART_CAPACITY.variants),
+          },
+        )
+      : '';
   function colorQuantity(id: ColorId): number {
     return sizes.reduce((sum, size) => {
       const value = quantities[`${id}:${size.id}`] ?? 0;
@@ -2280,7 +2292,7 @@ function DesignerSession({
                         : t('customer:chrome.viewCart')
                       : reviewUpdated
                         ? t('customer:review.updated')
-                        : ''
+                        : cartLimitText
                   }
                 />
                 {reviewUpdated && <p className="review-updated">{t('customer:review.updated')}</p>}
@@ -2290,29 +2302,17 @@ function DesignerSession({
                     <span id="cart-failure">{failureView.detail || message(failureView.message)}</span>
                   </div>
                 )}
+                {cartLimitText && (
+                  <p className={`quantity-cart-limit ${cartLines > BUYER_CART_CAPACITY.variants ? 'exceeded' : ''}`}>
+                    {cartLimitText}
+                  </p>
+                )}
                 {validationIssues.length > 0 && (
                   <button type="button" className="validation-return" onClick={showValidation}>
                     {t('customer:validation.issueCount', {
                       count: validationIssues.length,
                     })}
                   </button>
-                )}
-                {step === 1 && (
-                  <p
-                    className={`quantity-cart-limit ${cartLines > BUYER_CART_CAPACITY.variants ? 'exceeded' : ''}`}
-                    role="status"
-                  >
-                    {cartLines >= CART_LINES_NEAR &&
-                      t(
-                        cartLines > BUYER_CART_CAPACITY.variants
-                          ? 'customer:quantities.cartLinesExceeded'
-                          : 'customer:quantities.cartLinesUsed',
-                        {
-                          formattedCount: new Intl.NumberFormat(formatLocale).format(cartLines),
-                          formattedMax: new Intl.NumberFormat(formatLocale).format(BUYER_CART_CAPACITY.variants),
-                        },
-                      )}
-                  </p>
                 )}
                 <div className="footer-price">
                   <span>

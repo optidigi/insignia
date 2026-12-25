@@ -2149,9 +2149,6 @@ button svg {
 .quantity-cart-limit.exceeded {
   color: var(--danger);
 }
-.quantity-cart-limit:empty {
-  margin: 0;
-}
 .quantity-error,
 .upload-error {
   color: var(--danger);
