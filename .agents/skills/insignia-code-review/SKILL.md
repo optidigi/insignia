@@ -15,7 +15,7 @@ The [operating model](../../../docs/delivery/operating-model.md) says how much r
 ## Steps
 
 1. **Fix the range.** Use what the user named, or the merge-base with the base branch. Check that it exists and that `git diff <base>...HEAD` is not empty. For unfinished work, include uncommitted and new files.
-2. **Find the request**: the assignment or linked issue, then the [specification](../../../docs/architecture/implementation-plan.md) for the affected part. Without either, report "no spec available" and review the standards only.
+2. **Find the request**: the assignment or linked issue, then the [specification](../../../docs/specification.md) for the affected part. Without either, report "no spec available" and review the standards only.
 3. **Read the code around the diff**, not only the diff: the callers, the tests, and what happens when a step fails or runs twice.
 4. **Check every finding** against the code before you report it. Leave out what a tool already enforces.
 
