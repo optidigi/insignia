@@ -1118,7 +1118,7 @@
       "giftCard": "Shopify ne permet pas de personnaliser les cartes-cadeaux : ce produit ne peut donc être ni configuré ni publié.",
       "planFeatureRequired": "Votre forfait Insignia n’inclut pas tout ce qu’utilise cette configuration. Vérifiez votre forfait dans Facturation, puis publiez à nouveau.",
       "logoLaterPlanRequired": "Les commandes sans visuel nécessitent Insignia Pro. Désactivez « Autoriser les commandes sans visuel » pour ce produit ou passez à Insignia Pro dans Facturation, puis publiez à nouveau.",
-      "publicationUnavailable": "La publication n’est pas disponible pour cette boutique pour le moment, donc rien n’a été publié. Réessayez dans quelques minutes. Si le problème persiste, contactez le support.",
+      "publicationUnavailable": "La publication n’est pas disponible pour cette boutique pour le moment. Réessayez dans quelques minutes. Si le problème persiste, vérifiez dans Shopify, sous Paramètres > Paiement, que la règle de paiement « Insignia » est activée, ou contactez le support.",
       "storePreparing": "Votre boutique est encore en cours de préparation pour la personnalisation, donc rien n’a été publié. Cela prend jusqu’à 30 minutes. Publiez ensuite à nouveau.",
       "storePreparingAt_one": "Votre boutique est encore en cours de préparation pour la personnalisation, donc rien n’a été publié. Vous pourrez publier à nouveau à partir de {{time}}.",
       "storePreparingAt_many": "Votre boutique est encore en cours de préparation pour la personnalisation, donc rien n’a été publié. Vous pourrez publier à nouveau à partir de {{time}}.",
