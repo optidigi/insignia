@@ -176,12 +176,7 @@ export type CartTombstone = { set: string; at: number };
 export type CartMutationIntent = {
   version: 2;
   phase: 'pending' | 'abandoned';
-  /**
-   * The digest of the whole cart before the write. Once Shopify answered every write of the application but the
-   * cart could not be seen back at its start, the digest of its starting customized lines (`startDigest`) instead: a
-   * later read that finds them there settles the intent. The two digests never coincide, so an intent with a write
-   * still unanswered only settles at its goal or by explicit repair.
-   */
+  /** The digest of the whole cart before the write. A cart back at it is no proof that the write will not still land. */
   before: string;
   goal: string;
   quote: string;
@@ -246,8 +241,6 @@ async function observedSets(cart: CartSnapshot): Promise<Set<string>> {
   return new Set(await Promise.all(carriers.map((v) => digest(String(v)))));
 }
 const logicalState = (cart: CartSnapshot) => JSON.stringify([cart.currency, normalized(cart.items), cart.attributes]);
-/** The digest of a cart's customized lines alone, domain-separated from every `logicalState` digest. */
-const startDigest = (cart: CartSnapshot) => digest(JSON.stringify(['customized', normalized(cart.customized)]));
 export type CartApplicationLock = { run<T>(action: () => Promise<T>): Promise<T | null> };
 let samePageLocked = false;
 const defaultCartLock: CartApplicationLock = {
@@ -508,13 +501,6 @@ export function createAjaxCartAdapter({
           };
         prior = loadIntent();
       }
-      // Nothing of an answered but unseen write is in flight: a cart back at its starting customized lines settles it
-      // (spec §8.4), so a refusal whose cart was unreadable does not block the next Add once the cart can be read.
-      if (prior?.phase === 'pending' && prior.before === (await startDigest(current))) {
-        settle(prior);
-        prior = loadIntent();
-        inherited = new Set(prior?.abandoned.map((entry) => entry.set));
-      }
       if (current.fingerprint !== expectedFingerprint)
         return { status: 'review_required', cart: current, reason: 'cart_changed' };
       // The journal identifies an effect by its signed set: the shared v3 prefix.
@@ -711,10 +697,9 @@ export function createAjaxCartAdapter({
         if (missing().length) throw new Error('An old line could not be restored');
         return now;
       };
-      // After a definite failure, undo this application's own writes (B1). Only a cart whose customized lines are back
-      // at the start settles the intent here. Anything else stays unresolved: if every write was answered, a later
-      // application's first clean read that finds the start lines settles it (§8.4); otherwise it waits for its goal or
-      // explicit repair.
+      // After a definite failure, undo this application's own writes (B1). Nothing is in flight once Shopify answered
+      // every write, so the intent settles, also when the undo did not finish: the cart as it is counts from then on
+      // (§8.4). Only an undo with an unanswered write waits for its goal or explicit repair.
       const failed = async (
         reason: 'rejected' | 'vector_mismatch',
         refused?: Refusal,
@@ -742,14 +727,10 @@ export function createAjaxCartAdapter({
         } catch {
           /* The compensation's own outcome is unknown, or it could not restore every line. */
         }
-        // Even a refused add of one line can land in part ("Only 50 items were added"), so an outcome not seen back at
-        // the start stays unresolved (#339). If Shopify answered every write, nothing is in flight: the next read that
-        // finds the starting customized lines settles it, without a tombstone.
-        if (!restored) {
-          if (!unanswered) saveIntent({ ...own, before: await startDigest(start) });
-          return { status: 'review_required', cart: current, reason: 'mutation_unresolved' };
-        }
-        settle(own);
+        if (!unanswered) settle(own);
+        // Even a refused add of one line can land in part ("Only 50 items were added"), so a cart not seen back at the
+        // start is never reported as refused (#339).
+        if (!restored) return { status: 'review_required', cart: current, reason: 'mutation_unresolved' };
         const fresh: CartApplication['undone'] =
           reason !== 'rejected'
             ? undefined
@@ -887,9 +868,11 @@ export function createAjaxCartAdapter({
           return failed('rejected', refusal(error));
         }
       }
-      // An old line that survived an acknowledged removal leaves two signed sets: explicit repair (NB1).
-      if (desired.length && current.customized.some((line) => prefixOf(line.properties[LINE]) !== quote))
+      // An old line that survived an acknowledged removal leaves two signed sets, and nothing in flight (NB1).
+      if (desired.length && current.customized.some((line) => prefixOf(line.properties[LINE]) !== quote)) {
+        settle(own);
         return { status: 'review_required', cart: current, reason: 'mutation_unresolved' };
+      }
       // Every write above was acknowledged: nothing is in flight. The customized lines are what this
       // application owns; ordinary lines and foreign attributes may change meanwhile (theme drawer, other tab).
       const mismatch =
@@ -949,8 +932,7 @@ export function createAjaxCartAdapter({
       }
     );
   }
-  /** Goal-only: settles a pending intent only when the cart is at its goal. The start-lines settle (§8.4)
-   * runs on the first read of the next application, not here. Test-only today. */
+  /** Settles a pending intent only when the cart is at its goal. Test-only today. */
   async function reconcile(): Promise<CartApplication> {
     return (
       (await lock.run(async () => {

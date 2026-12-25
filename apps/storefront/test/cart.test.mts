@@ -1151,7 +1151,7 @@ test('a refused removal after a successful add takes the added lines out again (
   assert.equal(journal.state, null);
 });
 
-test('a compensation that cannot finish leaves the outcome unresolved (B1)', async () => {
+test('a compensation that Shopify refuses is reported, and the cart as it is counts (B1)', async () => {
   const journal = memoryJournal();
   const remote = provider([ordinary, existing], ({ url }) =>
     url.endsWith('cart/update.js') ? Response.json({ status: 429 }, { status: 429 }) : undefined,
@@ -1159,8 +1159,8 @@ test('a compensation that cannot finish leaves the outcome unresolved (B1)', asy
   const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
   const before = await cart.read();
   const result = await cart.apply(freshDesired(), { expectedFingerprint: before.fingerprint });
-  assert.equal(result.reason, 'mutation_unresolved');
-  assert.equal(journal.state?.phase, 'pending', 'two sets remain, so the intent stays open for repair');
+  assert.equal(result.reason, 'mutation_unresolved', 'two sets remain');
+  assert.equal(journal.state, null, 'Shopify answered every write');
 });
 
 test('a stock refusal falls back once to replacing the old lines in place (B2)', async () => {
@@ -1781,6 +1781,133 @@ test('whatever Shopify does with a refused write, the cart is as it was and the 
   assert.ok((outcomes.get('refused') ?? 0) > 1000 && (outcomes.get('applied') ?? 0) > 100);
 });
 
+/** What Shopify can answer while it does not answer: its connection check, in three forms, and a lost connection. */
+const checkPage = (status: number) =>
+  new Response('<!doctype html><title>Just a moment…</title>', { status, headers: { 'Content-Type': 'text/html' } });
+const BLOCKED = {
+  '429 page': () => checkPage(429),
+  '403 page': () => checkPage(403),
+  '200 page': () => checkPage(200),
+  'no connection': () => {
+    throw new TypeError('Failed to fetch');
+  },
+};
+
+test('wherever Shopify stops answering, the buyer goes on with the cart as it is once every write was answered', async (t) => {
+  const outcomes = new Map<string, number>();
+  const count = (outcome: string) => outcomes.set(outcome, (outcomes.get(outcome) ?? 0) + 1);
+  for (const [kind, blocked] of Object.entries(BLOCKED))
+    // Every cut: Shopify answers this many requests of the application, and then none.
+    for (const landed of kind === 'no connection' ? [false, true] : [false])
+      for (const designs of [1, 2])
+        for (const plain of PLAIN)
+          for (const raised of [900, 49, 2])
+            for (let answered = 1; ; answered++) {
+              const name = JSON.stringify({ kind, landed, designs, plain, raised, answered });
+              const [oldSet, newSet, nextSet] = [30, 31, 32].map(
+                (set) =>
+                  lineCarriers(
+                    Array.from({ length: designs }, (_, index) => ({
+                      variantId: '42',
+                      unitMinor: String(3000 + index),
+                    })),
+                    { set },
+                  ).carriers,
+              ) as [string[], string[], string[]];
+              const beside = { key: 'plain', variant_id: 42, quantity: 3, properties: {} };
+              const wanted = (carriers: string[], quantity: number): CartBucket[] =>
+                carriers.map((line, index) => ({
+                  variantId: '42',
+                  quantity: index ? 1 + index : quantity,
+                  properties: { [LINE]: line, [LABEL]: `Design ${index}` },
+                }));
+              const customized = wanted(oldSet, 1).map((bucket, index) => ({
+                key: `start-${index}`,
+                variant_id: 42,
+                quantity: bucket.quantity,
+                properties: bucket.properties,
+              }));
+              const remote = clamping(
+                [...(plain === 'older' ? [beside] : []), ...customized, ...(plain === 'newer' ? [beside] : [])],
+                { '42': 49 },
+              );
+              const journal = memoryJournal();
+              let requests = -1; // the read before the application
+              let open = true;
+              let lostWrite = false;
+              const fetchImpl: typeof fetch = async (input, init) => {
+                requests++;
+                if (open || requests <= answered) return remote.fetchImpl(input, init);
+                lostWrite ||= init?.method === 'POST';
+                // The write that lost its connection may have reached Shopify all the same.
+                if (landed && requests === answered + 1) await remote.fetchImpl(input, init);
+                return blocked();
+              };
+              const cart = createAjaxCartAdapter({ root: '/', fetchImpl, journal, ...fakeWaits() });
+              const before = await cart.read();
+              open = false;
+              const result = await cart.apply(wanted(newSet, raised), { expectedFingerprint: before.fingerprint });
+              const cut = requests > answered;
+              open = true;
+              if (!cut) break;
+              // A refusal, also with a page, is an answer. Without an answer the write may still land.
+              if (kind === '429 page' || kind === '403 page') assert.equal(journal.state, null, name);
+              else if (lostWrite && result.status !== 'applied') assert.equal(journal.state?.phase, 'pending', name);
+              // Every line is as it was signed, beside its own label: nothing has another design's price.
+              const signed = new Set(
+                [...wanted(oldSet, 1), ...wanted(newSet, 1)].map((b) => JSON.stringify(b.properties)),
+              );
+              for (const { properties } of remote.items)
+                assert.ok(!properties[LINE] || signed.has(JSON.stringify(properties)), `${name}: a known line`);
+              const now = await cart.read();
+              if (journal.state?.phase === 'pending') {
+                count('open');
+                const next = await cart.apply(wanted(nextSet, 2), { expectedFingerprint: now.fingerprint });
+                if (next.status === 'applied') continue;
+                const repaired = await cart.apply([], { expectedFingerprint: now.fingerprint, repair: true });
+                assert.equal(repaired.status, 'applied', name);
+                continue;
+              }
+              count(result.reason ?? 'applied');
+              const plainNow = now.ordinary.reduce((sum, line) => sum + line.quantity, 0);
+              const next = await cart.apply(wanted(nextSet, 2), { expectedFingerprint: now.fingerprint });
+              assert.equal(next.status, 'applied', `${name}: the next Add (${next.reason})`);
+              // One signed set, whatever was left of the two before it.
+              assert.deepEqual(
+                contents(remote.items),
+                contents([
+                  ...(plainNow ? [{ ...beside, quantity: plainNow }] : []),
+                  ...wanted(nextSet, 2).map((bucket) => ({ ...bucket, key: '', variant_id: 42 })),
+                ]),
+                name,
+              );
+            }
+  t.diagnostic(JSON.stringify(Object.fromEntries(outcomes)));
+  assert.ok((outcomes.get('mutation_unresolved') ?? 0) > 200 && (outcomes.get('open') ?? 0) > 50);
+});
+
+test('an intent that an older theme file left open for a refused write is retired by an explicit repair', async () => {
+  const journal = memoryJournal();
+  const digest = 'a'.repeat(64);
+  journal.writeIntent?.({
+    version: 2,
+    phase: 'pending',
+    before: digest,
+    goal: 'b'.repeat(64),
+    quote: 'c'.repeat(64),
+    abandoned: [],
+  });
+  journal.writeUnresolved(true);
+  const remote = provider([ordinary, existing]);
+  const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
+  const { fingerprint } = await cart.read();
+  const blocked = await cart.apply(only42(3), { expectedFingerprint: fingerprint });
+  assert.equal(blocked.reason, 'mutation_unresolved');
+  assert.equal((await cart.apply([], { expectedFingerprint: fingerprint, repair: true })).status, 'applied');
+  const next = await cart.apply(only42(3), { expectedFingerprint: (await cart.read()).fingerprint });
+  assert.equal(next.status, 'applied');
+});
+
 test('a readable label is written beside the carrier and never compared, reported or part of the cart fingerprint', async () => {
   const remote = provider([ordinary]);
   // Another app, or Shopify itself, changes the text while the line lands.
@@ -1863,7 +1990,7 @@ test('compensation never removes a swapped line it could not give its old carrie
     [3],
     'the 42 line is never removed',
   );
-  assert.equal(journal.state?.phase, 'pending');
+  assert.equal(journal.state, null);
 });
 
 test('a plain line that cannot be brought back is never reported as an unchanged cart', async () => {
@@ -1900,18 +2027,23 @@ test('the stock fallback pairs the largest old line first (NB2)', async () => {
   assert.deepEqual(customizedOf(remote.items), [[42, 6, b42]]);
 });
 
-test('an old line that survives an acknowledged removal leaves the outcome unresolved (NB1)', async () => {
+test('an old line that survives an acknowledged removal is reported, and the next Add works (NB1)', async () => {
   const journal = memoryJournal();
+  let keeps = true;
   const remote = provider([ordinary, existing], ({ url, body }) => {
     // Shopify answers 200 but keeps the old line.
-    if (url.endsWith('cart/update.js') && body.updates) delete body.updates['42:existing'];
+    if (keeps && url.endsWith('cart/update.js') && body.updates) delete body.updates['42:existing'];
     return undefined;
   });
   const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
   const before = await cart.read();
   const result = await cart.apply(freshDesired(), { expectedFingerprint: before.fingerprint });
   assert.equal(result.reason, 'mutation_unresolved', 'two signed sets remain visible');
-  assert.equal(journal.state?.phase, 'pending');
+  assert.equal(journal.state, null, 'Shopify answered every write');
+  keeps = false;
+  const next = await cart.apply(only42(3), { expectedFingerprint: required(result.cart).fingerprint });
+  assert.equal(next.status, 'applied');
+  assert.deepEqual(customizedOf(remote.items), [[42, 3, b42]]);
 });
 
 test('a refusal reports its status; its explanation loses control and format characters (NB3, NB4)', async () => {
@@ -2206,7 +2338,7 @@ test('a sold-out add whose witness read meets a transient bot check is still a d
   assert.equal(posts(remote.requests).filter(([url]) => url.endsWith('cart/add.js')).length, 2);
 });
 
-test('a refused add whose cart stays unreadable stays pending until a read finds its start; no tombstone is spent', async () => {
+test('a refused add whose cart stays unreadable is reported as unknown and leaves nothing open', async () => {
   for (const lines of [freshDesired, twoLines]) {
     const journal = memoryJournal();
     let soldOutNow = true;
@@ -2227,13 +2359,11 @@ test('a refused add whose cart stays unreadable stays pending until a read finds
       const before = await cart.read();
       const refused = await cart.apply(lines(), { expectedFingerprint: before.fingerprint });
       assert.equal(refused.reason, 'mutation_unresolved', 'a refused add can land in part, so it is never "refused"');
-      assert.equal(journal.state?.phase, 'pending');
-      assert.deepEqual(journal.state?.abandoned, [], 'no tombstone');
-      assert.equal(journal.flag, true);
+      assert.equal(journal.state, null, 'no tombstone either');
+      assert.equal(journal.flag, false);
     }
     blocked = false;
     soldOutNow = false;
-    // The cart is readable again and holds no customized line: the pending refusal settles and the Add proceeds.
     const next = await cart.apply(lines(), { expectedFingerprint: (await cart.read()).fingerprint });
     assert.equal(next.status, 'applied', 'the next Add proceeds with no repair');
     assert.equal(posts(remote.requests).filter(([url]) => url.endsWith('cart/add.js')).length, 7);
@@ -2242,7 +2372,7 @@ test('a refused add whose cart stays unreadable stays pending until a read finds
   }
 });
 
-test('an explicit repair of a refused add found at its start spends no tombstone; an unanswered one keeps it', async () => {
+test('an explicit repair after a refused add spends no tombstone; an unanswered one keeps it', async () => {
   for (const answered of [true, false]) {
     const journal = memoryJournal();
     let blocked = false;
@@ -2265,11 +2395,12 @@ test('an explicit repair of a refused add found at its start spends no tombstone
   }
 });
 
-test('a refused single-line add that landed in part and meets an unreadable cart stays pending for repair', async () => {
+test('after a refused add that landed in part and met an unreadable cart, the next Add takes the landed line out', async () => {
   const journal = memoryJournal();
   let blocked = false;
+  let sold = false;
   const remote = provider([ordinary], ({ url, body, items }) => {
-    if (url.endsWith('cart/add.js') && !blocked) {
+    if (url.endsWith('cart/add.js') && !sold) {
       // Observed natively (24 Nov 2026): a 422 for 100,000 units, of which 50 were added.
       const [line] = required(body.items);
       items.push({ key: '42:landed', variant_id: 42, quantity: 50, properties: required(line).properties });
@@ -2290,34 +2421,16 @@ test('a refused single-line add that landed in part and meets an unreadable cart
   const before = await cart.read();
   const result = await cart.apply(freshDesired(), { expectedFingerprint: before.fingerprint });
   assert.equal(result.reason, 'mutation_unresolved', 'never reported as a refusal while a signed line may be there');
-  assert.equal(journal.state?.phase, 'pending');
-  assert.equal(journal.flag, true);
+  assert.equal(journal.state, null, 'Shopify answered every write');
+  assert.equal(journal.flag, false);
   blocked = false;
-  // Readable again: the landed line keeps the intent pending, so no Add is sent and repair is offered.
   const seen = await cart.read();
-  assert.equal(required(seen.customized[0]).quantity, 50);
-  const again = await cart.apply(freshDesired(), { expectedFingerprint: seen.fingerprint });
-  assert.equal(again.reason, 'mutation_unresolved');
-  assert.equal(required(again.cart).customized.length, 1, 'the review sees the landed line');
-  assert.equal(posts(remote.requests).filter(([url]) => url.endsWith('cart/add.js')).length, 1);
-  const repaired = await cart.apply([], { expectedFingerprint: seen.fingerprint, repair: true });
-  assert.equal(repaired.status, 'applied');
-  assert.deepEqual(remote.items, [ordinary]);
-});
-
-test('a refused add of several lines whose cart stays unreadable stays unresolved (#339)', async () => {
-  const journal = memoryJournal();
-  const remote = provider([ordinary], ({ url, requests }) => {
-    if (url.endsWith('cart/add.js')) return soldOut();
-    if (url.endsWith('cart.js') && requests.some((r) => r.url.endsWith('cart/add.js'))) return botCheck();
-    return undefined;
-  });
-  const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal, ...fakeWaits() });
-  const before = await cart.read();
-  const result = await cart.apply(twoLines(), { expectedFingerprint: before.fingerprint });
-  assert.equal(result.reason, 'mutation_unresolved', 'part of a refused multi-line add may have landed');
-  assert.equal(journal.state?.phase, 'pending');
-  assert.equal(journal.flag, true);
+  assert.equal(required(seen.customized[0]).quantity, 50, 'the buyer sees the landed line');
+  // The Designer has the whole cart signed anew for the next Add.
+  sold = true;
+  const again = await cart.apply(only42(3), { expectedFingerprint: seen.fingerprint });
+  assert.equal(again.status, 'applied');
+  assert.deepEqual(customizedOf(remote.items), [[42, 3, b42]]);
 });
 
 test('a refused partial add whose compensating removal goes unanswered stays unresolved', async () => {
