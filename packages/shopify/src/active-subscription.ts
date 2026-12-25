@@ -3,7 +3,6 @@
 import { randomUUID } from 'node:crypto';
 import { hasControlCharacters, isCredentialText } from '@insignia/application';
 import { transientStatus } from './admin-deadline.js';
-import { PARTNER_HISTORY_QUERY, partnerHistoryVariables } from './partner-history-query.js';
 import { partnerInstant } from './partner-instant.js';
 /** Stays on 2026-07 while Admin requests use 2026-10 (spec §6.10): the §6.9 trial-to-cycle compatibility is
  * qualified at this version. Change only with requalification. */
@@ -70,10 +69,7 @@ export type ActiveSubscriptionSnapshot = {
   pendingUpdate: { billingPeriod: 'ANNUAL' | 'EVERY_30_DAYS'; itemHandles: string[] } | null;
 };
 export interface PartnerGraphqlTransport {
-  query(input: {
-    query: string;
-    variables: { appId: string; shopId: string; from?: string; through?: string; after?: string | null };
-  }): Promise<string>;
+  query(input: { query: string; variables: { appId: string; shopId: string } }): Promise<string>;
 }
 
 export const ACTIVE_SUBSCRIPTION_QUERY = `query ActiveSubscription($appId: ID!, $shopId: ID!) {
@@ -455,13 +451,10 @@ export function createPartnerGraphqlTransport(config: {
   const fetchImpl = config.fetchImpl ?? fetch;
   return {
     async query(input) {
-      const historyVariables = input.query === PARTNER_HISTORY_QUERY ? partnerHistoryVariables(input.variables) : null;
       if (
-        input.query === PARTNER_HISTORY_QUERY
-          ? !historyVariables
-          : input.query !== ACTIVE_SUBSCRIPTION_QUERY ||
-            !/^gid:\/\/shopify\/App\/[0-9]+$/.test(input.variables.appId) ||
-            !/^gid:\/\/shopify\/Shop\/[0-9]+$/.test(input.variables.shopId)
+        input.query !== ACTIVE_SUBSCRIPTION_QUERY ||
+        !/^gid:\/\/shopify\/App\/[0-9]+$/.test(input.variables.appId) ||
+        !/^gid:\/\/shopify\/Shop\/[0-9]+$/.test(input.variables.shopId)
       )
         throw new PartnerSubscriptionError('invalid_request');
       const controller = new AbortController();
@@ -472,7 +465,7 @@ export function createPartnerGraphqlTransport(config: {
           {
             method: 'POST',
             headers: { 'content-type': 'application/json', 'x-shopify-access-token': config.accessToken },
-            body: JSON.stringify(historyVariables ? { query: input.query, variables: historyVariables } : input),
+            body: JSON.stringify(input),
             signal: controller.signal,
             redirect: 'error',
           },
