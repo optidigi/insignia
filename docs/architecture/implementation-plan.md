@@ -132,7 +132,7 @@ crates/
   cart-authorization/          # Shared Rust wire decoder/verification/checked arithmetic
   cart-transform/              # Target-specific normalization and operations
   cart-validation/             # Target-specific normalization and validation errors
-test-fixtures/                 # Cross-package fixtures (shop erasure)
+test-fixtures/                 # Cross-package fixtures (recorded Shopify price audit trails)
 # TS/Rust protocol vectors live under packages/cart-authorization/fixtures.
 # Other curated fixtures live with their owning package/test, not a duplicate tree.
 scripts/                       # Typed build, verification, release and recovery tools
