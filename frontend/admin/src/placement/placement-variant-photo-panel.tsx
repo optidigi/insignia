@@ -259,11 +259,13 @@ export default function PlacementVariantPhotoPanel({
       <div class="variant-photo-panel__heading">
         <s-heading id={headingId}>{translateUi('editor:variantPanel.viewImages')}</s-heading>
         {!editingGrouping && setup.options.length > 0 && (
-          <s-button variant="tertiary" icon="select" onClick={editGrouping}>
-            {groupingNames.length
-              ? translateUi('editor:variantPanel.groupBy', { options: groupingList })
-              : translateUi('editor:variantPanel.group')}
-          </s-button>
+          <div class="variant-photo-panel__group">
+            <s-button variant="tertiary" icon="select" onClick={editGrouping}>
+              {groupingNames.length
+                ? translateUi('editor:variantPanel.groupBy', { options: groupingList })
+                : translateUi('editor:variantPanel.group')}
+            </s-button>
+          </div>
         )}
       </div>
       {editingGrouping ? (

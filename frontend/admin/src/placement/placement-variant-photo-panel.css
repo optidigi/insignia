@@ -20,7 +20,7 @@
   min-width: 0;
 }
 
-.placement-workflow .variant-photo-panel__heading s-button {
+.placement-workflow .variant-photo-panel__group {
   flex: 0 0 auto;
   /* Its text ends at the panel's edge, as the fields below do. */
   margin-inline-end: -12px;
