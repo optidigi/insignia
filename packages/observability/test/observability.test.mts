@@ -1121,7 +1121,7 @@ test('publication timing lines whitelist a bounded stage vocabulary and integer 
     state: 'ACTIVE',
     totalMs: 31000,
     truncated: false,
-    spans: [span, { ...span, id: 2, parentId: 1, stage: 'release-collect' as const, offsetMs: 300 }],
+    spans: [span, { ...span, id: 2, parentId: 1, stage: 'activation-advance' as const, offsetMs: 300 }],
     shop: 'SECRET.myshopify.com',
   };
   logger.info('publication_request_timing', { publicationTiming });
@@ -1134,7 +1134,7 @@ test('publication timing lines whitelist a bounded stage vocabulary and integer 
     (line.spans as Record<string, unknown>[]).map((item) => [item.id, item.parentId, item.stage]),
     [
       [1, null, 'preparation'],
-      [2, 1, 'release-collect'],
+      [2, 1, 'activation-advance'],
     ],
   );
   assert.doesNotMatch(output, /SECRET|secret/);
@@ -1234,7 +1234,7 @@ test('config request timing logs operation, outcome and finite stage spans only 
     { ...configTiming, outcome: 'SECRET' },
     { ...configTiming, totalMs: -1 },
     { ...configTiming, correlationId: 'SECRET' },
-    { ...configTiming, spans: [{ ...span, stage: 'release-collect' }] },
+    { ...configTiming, spans: [{ ...span, stage: 'activation-advance' }] },
   ])
     assert.throws(() => logger.info('config_request_timing', { configTiming: invalid as never }), /timing/);
 });

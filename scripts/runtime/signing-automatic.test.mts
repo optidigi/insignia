@@ -106,10 +106,10 @@ test('an active key that no longer covers today is left to the owner', async () 
   }
 });
 
-test('without fresh release evidence nothing is created', async () => {
+test('a store without its Functions gets no key', async () => {
   const { f, automatic } = await setup();
   try {
-    f.setReleaseReader(async () => null);
+    f.store.transform = 'missing';
     assert.equal(await automatic.ensure(actor(), 'SYNTHETIC_ID_TOKEN', 'Asia/Tokyo'), 'STOPPED');
     assert.equal(f.provisioned.length, 0);
     assert.equal(f.rows.length, 0);
@@ -291,9 +291,9 @@ test("a resumed run with this installation's own stale config still stops", asyn
 test('every stopped or owner-held provisioning is reported by its step', async () => {
   const { f, automatic, stages } = await reported();
   try {
-    f.setReleaseReader(async () => null);
+    f.store.transform = 'missing';
     assert.equal(await automatic.ensure(actor(), 'SYNTHETIC_ID_TOKEN', 'Asia/Tokyo'), 'STOPPED');
-    f.setReleaseReader(async () => f.record);
+    f.store.transform = 'present';
     assert.equal(await automatic.ensure(actor(), 'SYNTHETIC_ID_TOKEN', 'Asia/Tokyo'), 'PROVISIONED');
     const key = f.rows[0];
     assert.ok(key);

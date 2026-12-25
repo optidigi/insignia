@@ -1,6 +1,6 @@
 import type { DurableCore } from '@insignia/database';
 
-type Remote = Parameters<DurableCore['productionPublications']['create']>[0]['remote'];
+type Remote = Parameters<DurableCore['productionActivations']['create']>[0]['remote'];
 type Observed = NonNullable<Awaited<ReturnType<Remote['read']>>>;
 
 import assert from 'node:assert/strict';
@@ -97,8 +97,7 @@ async function run(mode: string) {
   };
   const activation = createSyntheticActivation({ core, appId, remote, shopId });
   const free = mode === 'free-stale' || mode === 'free-rechosen';
-  const publication =
-    mode === 'pending' || free ? core.productionPublications.create({ appId, remote }) : activation.publications;
+  const publication = activation.publications;
   const service = createProductionConfigService({
     core,
     catalog: {
@@ -342,15 +341,12 @@ async function run(mode: string) {
       }
       assert.equal(phase, 'activation-pending');
       const view = await service.read(actor, productId);
-      assert.equal(required(view.config).publication.state, 'ACTIVATION_WAITING_RELEASE');
+      assert.equal(required(view.config).publication.state, 'REMOTE_PENDING');
       assert.equal(required(view.config).publication.functionReadiness, 'RELEASE_BOUND_REQUIRED');
       assert.equal(required(view.config).publication.activeRevisionId, null);
     } else if (mode === 'conflict') {
       assert.equal((await publication.advance(shopId, created.configId, published.revisionId)).kind, 'CONFLICT');
       assert.equal(required((await service.read(actor, productId)).config).publication.state, 'CONFLICT');
-    } else if (mode === 'pending') {
-      assert.equal(required((await service.read(actor, productId)).config).publication.state, 'PUBLISH_REQUESTED');
-      assert.equal(remoteWrites, 0, 'Without a release check nothing is written');
     } else {
       await publication.advance(shopId, created.configId, published.revisionId);
       await publication.advance(shopId, created.configId, published.revisionId);
@@ -375,7 +371,7 @@ test('actual M4 prepare/advance over immutable M5 revision reports ready, confli
   skip: !database,
   timeout: 30000,
 }, async () => {
-  for (const mode of ['ready', 'conflict', 'unanswered', 'pending']) await run(mode);
+  for (const mode of ['ready', 'conflict', 'unanswered']) await run(mode);
 });
 
 test('publication waits for internal signing preparation before durable intent or provider writes', {

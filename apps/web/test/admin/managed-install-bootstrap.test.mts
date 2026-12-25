@@ -34,8 +34,8 @@ type Fixture = {
 };
 
 import assert from 'node:assert/strict';
-import { createHash, createHmac, randomUUID } from 'node:crypto';
-import { mkdir, readFile } from 'node:fs/promises';
+import { createHmac, randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import { createDurableCore } from '@insignia/database';
 import { abstractFetch, setAbstractFetchFunc } from '@shopify/shopify-api/runtime';
@@ -266,9 +266,8 @@ test(
       assert.equal(model.installationReads, 2);
       assert.equal(model.catalogReads, 1);
       const readiness = await required(services.inspectReadiness)(required(again));
-      assert.equal(readiness.functions.transform, 'missing');
-      assert.equal(readiness.functions.validation, 'missing');
-      assert.equal(readiness.trustedRelease, null);
+      assert.equal(readiness.store.transform, 'missing');
+      assert.equal(readiness.store.validation, 'missing');
       assert.equal(readiness.signingKeyPresent, false);
       assert.equal(readiness.publicConfigPresent, false);
       assert.equal(readiness.commercialConfigured, false);
@@ -519,8 +518,7 @@ test(
       assert.match(required(response.headers.get('Vary')), /Authorization/);
       const body = await response.json();
       assert.equal(body.shop, shop);
-      assert.equal(body.functions.transform, 'missing');
-      assert.equal(body.trustedRelease, null);
+      assert.equal(body.store.transform, 'missing');
       assert.equal(
         (await handleAdminRequest(new Request(`${url}?shop=wrong.myshopify.com`, { headers }), services, route)).status,
         403,
@@ -538,17 +536,6 @@ test(
       assert.doesNotMatch(JSON.stringify(body), /staffId|sessionId|accessToken|privateEnvelope/);
     }),
 );
-
-test('readiness collection fingerprints match the reviewed Function query artifacts', async () => {
-  const source = await readFile(new URL('../../src/server/admin/store-function-setup.ts', import.meta.url), 'utf8');
-  for (const path of [
-    'extensions/insignia-cart-transform/src/cart_transform_run.graphql',
-    'extensions/insignia-cart-validation/src/cart_validations_generate_run.graphql',
-  ]) {
-    const bytes = await readFile(new URL(`../../../../${path}`, import.meta.url));
-    assert.ok(source.includes(createHash('sha256').update(bytes).digest('hex')));
-  }
-});
 
 test(
   'B2: a catalog list whose online token is revoked by a concurrent fresh exchange still answers 200',

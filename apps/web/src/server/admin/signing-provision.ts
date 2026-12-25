@@ -401,10 +401,10 @@ export async function provisionSigningKey(
       ports.app.assertStoreRelease(store, { ...scope, externalInstallationId: provider.installationId }, ports.now());
     }
     async function readiness(name: Operation) {
-      enter('RELEASE_READINESS');
       await currentScope();
       dayCoverage();
       store = await operation(name, () => observeStore(tenant));
+      enter('RELEASE_READINESS');
       await currentScope();
       dayCoverage();
       assertStoreReady();

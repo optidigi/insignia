@@ -6,6 +6,7 @@ DROP FUNCTION public.enforce_m5_activation_binding();
 ALTER TABLE public.m4_publication_progress DROP CONSTRAINT m4_publication_progress_check;
 
 -- migrate:down
+LOCK TABLE public.m4_publication_progress IN ACCESS EXCLUSIVE MODE;
 UPDATE public.m4_publication_progress SET activation_evidence = 'none', version = version + 1
   WHERE phase = 'active' AND activation_evidence IS NULL;
 ALTER TABLE public.m4_publication_progress

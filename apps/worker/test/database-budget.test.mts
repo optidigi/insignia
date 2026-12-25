@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createDurableCore, sha256CanonicalJson } from '@insignia/database';
+import { createDurableCore } from '@insignia/database';
 import { Pool } from 'pg';
 import { installQueue } from '../../../scripts/database/install-queue.mts';
 import { isolatedDatabase } from '../../web/test/support/isolated-database.mts';
@@ -77,11 +77,16 @@ test('worker core and pinned queue complete overlapping demand within a four-ses
       (await owner.query('SELECT rolconnlimit FROM pg_roles WHERE rolname=$1', [login])).rows[0].rolconnlimit,
       4,
     );
-    const release = await appendRelease(owner, seed);
-    await owner.query(`GRANT SELECT ON trusted_release_records TO ${login}`);
-    const shop = (
-      await owner.query('SELECT shop_domain,shopify_shop_id FROM shops WHERE shop_id=$1', [release.scope.shopId])
-    ).rows[0];
+    const shopId = randomUUID();
+    await seed.transactions.run((tx) =>
+      seed.tenants.createShop(tx, {
+        shopId,
+        shopDomain: `m${randomUUID().replaceAll('-', '')}.myshopify.com`,
+        shopifyShopId: (BigInt(`0x${shopId.replaceAll('-', '').slice(0, 12)}`) + 1n).toString(),
+      }),
+    );
+    const shop = (await owner.query('SELECT shop_domain,shopify_shop_id FROM shops WHERE shop_id=$1', [shopId]))
+      .rows[0];
     const receipt = await seed.webhooks.receive({
       shopDomain: shop.shop_domain,
       deliveryId: randomUUID(),
@@ -132,15 +137,11 @@ test('worker core and pinned queue complete overlapping demand within a four-ses
     // Real handoff holds its own core transaction while calling the separate queue pool.
     const overlap = await Promise.all([
       worker.queue.ensureWebhookEnqueued(receipt.id),
-      worker.core.trustedReleaseRecords.read({
-        scope: release.scope,
-        expectedActiveAppVersionRef: release.build.appVersionRef,
-        now: new Date(),
-      }),
+      worker.core.tenants.getActiveProviderScope({ shopId, installationGeneration: '1' }),
       ...Array.from({ length: 6 }, () => queue.enqueueRefresh(randomUUID(), 1)),
     ]);
     assert.deepEqual(overlap[0], { inboxId: receipt.id, status: 'enqueued' });
-    assert.equal(overlap[1]?.record.recordId, release.record.recordId);
+    assert.equal(overlap[1]?.shopId, shopId);
     assert.deepEqual(await worker.queue.ensureWebhookEnqueued(receipt.id), {
       inboxId: receipt.id,
       status: 'already_enqueued',
@@ -167,63 +168,3 @@ test('worker core and pinned queue complete overlapping demand within a four-ses
     await database.close();
   }
 });
-
-async function appendRelease(pool: Pool, core: ReturnType<typeof createDurableCore>) {
-  const shopId = randomUUID();
-  await core.transactions.run((tx) =>
-    core.tenants.createShop(tx, {
-      shopId,
-      shopDomain: `m${randomUUID().replaceAll('-', '')}.myshopify.com`,
-      shopifyShopId: (BigInt(`0x${shopId.replaceAll('-', '').slice(0, 12)}`) + 1n).toString(),
-    }),
-  );
-  const observedAt = new Date().toISOString();
-  const build = {
-    schemaVersion: 1,
-    shopId,
-    installationGeneration: '1',
-    appClientId: `trusted-${shopId}`,
-    sourceCommit: 'a'.repeat(40),
-    appVersionRef: '1158986629121',
-    devPreviewRef: null,
-    transform: {
-      functionId: 'transform-id',
-      handle: 'insignia-experimental-v2-transform',
-      apiType: 'cart_transform',
-      apiVersion: '2026-07',
-      inputQuerySha256: 'b'.repeat(64),
-      wasmSha256: 'c'.repeat(64),
-    },
-    validation: {
-      functionId: 'validation-id',
-      handle: 'insignia-experimental-v2-validation',
-      apiType: 'cart_checkout_validation',
-      apiVersion: '2026-07',
-      inputQuerySha256: 'd'.repeat(64),
-      wasmSha256: 'e'.repeat(64),
-    },
-  };
-  const record = {
-    version: 'm5-trusted-release-v1',
-    recordId: randomUUID(),
-    activeAppVersionRef: build.appVersionRef,
-    attestation: {
-      ...build,
-      evidenceKind: 'RELEASE_BOUND',
-      observedAt,
-      expiresAt: new Date(Date.parse(observedAt) + 30_000).toISOString(),
-    },
-  };
-  const proof = 'f'.repeat(64);
-  const digest = sha256CanonicalJson({
-    trustedRecord: record,
-    expectedBuild: build,
-    activeVersionObservedAt: observedAt,
-    activeVersionEvidenceSha256: proof,
-  });
-  await pool.query(
-    'INSERT INTO trusted_release_records(record_id,shop_id,installation_generation,app_client_id,active_app_version_ref,expected_build,trusted_record,active_version_observed_at,active_version_evidence_sha256,evidence_digest) VALUES($1,$2,1,$3,$4,$5,$6,$7,$8,$9)',
-    [record.recordId, shopId, build.appClientId, build.appVersionRef, build, record, observedAt, proof, digest],
-  );
-  return { scope: { shopId, installationGeneration: '1', appClientId: build.appClientId }, record, build };
-}

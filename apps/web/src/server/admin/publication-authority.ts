@@ -17,7 +17,10 @@ import type { StaffSessions } from './staff-session.ts';
 export const PUBLICATION_STEP_RELEASE_LEAD_MS = 7_000;
 
 /** The store's own Admin API with this staff member's online grant. */
-export function staffTransport({ active, grant, call }: Pick<StaffSessions, 'active' | 'grant' | 'call'>, actor: AdminActor) {
+export function staffTransport(
+  { active, grant, call }: Pick<StaffSessions, 'active' | 'grant' | 'call'>,
+  actor: AdminActor,
+) {
   const { execute } = createPublicationAdminHttpTransport({
     credentials: {
       async acquire(input: { shopId: string; installationGeneration: string }) {

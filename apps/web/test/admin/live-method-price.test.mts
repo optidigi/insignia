@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import type { ExpectedFunctionBuild, FunctionArtifactIdentity } from '@insignia/application';
 import { SigningKeyLifecycle } from '@insignia/application';
 import { MerchantDraftSchema, type SelectedProductSetup, SelectedProductSetupSchema } from '@insignia/contracts';
 import {
@@ -25,17 +24,17 @@ import {
   type MethodLinks,
 } from '../../../../frontend/admin/src/placement/placement-setup-copy.mts';
 import { createMethodLibrary } from '../../src/server/admin/methods.ts';
-import { createServerActivationReadiness } from '../../src/server/admin/release-evidence.ts';
 import { reconcileIncomingSelectedSetup } from '../../src/server/selected-method-reconciliation.ts';
 import { selectedProductDraft } from '../../src/server/selected-product.ts';
 import { adminActor, createProductionConfigService, required } from './support/fixtures.mts';
 import { captureSyntheticPublicationPreviews } from './support/publication-previews.mts';
+import { SYNTHETIC_INSTALLATION_ID, syntheticStoreRelease } from './support/synthetic-activation.mts';
 
 const database = process.env.DATABASE_URL;
 const STRESS = (process.env.LIVE_PRICE_STRESS ?? '').split(',').filter(Boolean).map(Number);
 const now = () => new Date('2026-10-01T12:00:00.000Z');
 const day = 20727;
-type Remote = Parameters<DurableCore['productionPublications']['create']>[0]['remote'];
+type Remote = Parameters<DurableCore['productionActivations']['create']>[0]['remote'];
 type Shape = { views: number; placements: number; sizes: number; methods: number };
 const small: Shape = { views: 1, placements: 1, sizes: 2, methods: 1 };
 const large: Shape = { views: 4, placements: 2, sizes: 4, methods: 6 };
@@ -116,7 +115,6 @@ async function shop() {
   const core = createDurableCore(pool);
   const providerShop = String(BigInt(`0x${shopId.replaceAll('-', '').slice(0, 12)}`));
   const appId = '99999001';
-  const clientId = 'a'.repeat(32);
   const actor = adminActor({
     tenantShopId: shopId,
     shop: `s${shopId.replaceAll('-', '')}.myshopify.com`,
@@ -124,7 +122,12 @@ async function shop() {
     expiresAtMs: Date.now() + 3_600_000,
   });
   await core.transactions.run((tx) =>
-    core.tenants.createShop(tx, { shopId, shopDomain: actor.shop, shopifyShopId: providerShop }),
+    core.tenants.createShop(tx, {
+      shopId,
+      shopDomain: actor.shop,
+      shopifyShopId: providerShop,
+      externalInstallationId: SYNTHETIC_INSTALLATION_ID,
+    }),
   );
   const scope = required(await core.tenants.getActiveAuthorizationScope({ shopId, installationGeneration: '1' }));
   const lifecycle = new SigningKeyLifecycle(core.signingKeys, { currentKeyId: 'w', keys: { w: Buffer.alloc(32, 1) } });
@@ -164,60 +167,10 @@ async function shop() {
       return { observed };
     },
   };
-  const object = (kind: 'transform' | 'validation'): FunctionArtifactIdentity => ({
-    functionId: `gid://shopify/ShopifyFunction/${kind === 'transform' ? '1' : '2'}`,
-    handle: `synthetic-${kind}`,
-    apiType: kind === 'transform' ? 'cart_transform' : 'cart_checkout_validation',
-    apiVersion: '2026-07',
-    inputQuerySha256: 'b'.repeat(64),
-    wasmSha256: 'c'.repeat(64),
-  });
-  const artifact = { shopId, installationGeneration: '1', appClientId: clientId };
-  const build: ExpectedFunctionBuild = {
-    ...artifact,
-    schemaVersion: 1,
-    sourceCommit: 'd'.repeat(40),
-    appVersionRef: 'synthetic-release',
-    devPreviewRef: null,
-    transform: object('transform'),
-    validation: object('validation'),
-  };
-  const strip = ({ wasmSha256: _wasm, ...rest }: FunctionArtifactIdentity) => rest;
   const activation = core.productionActivations.create({
     appId,
-    appClientId: clientId,
     remote,
-    readiness: createServerActivationReadiness(
-      {
-        expectedBuild: { read: async () => build },
-        observeFunctions: async () => {
-          return {
-            transform: 'present',
-            validation: 'present',
-            observation: {
-              ...artifact,
-              observedAt: now().toISOString(),
-              transform: strip(build.transform),
-              validation: strip(build.validation),
-            },
-          };
-        },
-        currentDay: () => day,
-      },
-      {
-        read: async () => ({
-          version: 'm5-trusted-release-v1',
-          recordId: 'synthetic-release-1',
-          activeAppVersionRef: 'synthetic-release',
-          attestation: {
-            ...build,
-            evidenceKind: 'RELEASE_BOUND',
-            observedAt: now().toISOString(),
-            expiresAt: '2026-10-02T00:00:00Z',
-          },
-        }),
-      },
-    ),
+    readiness: { storeRelease: () => syntheticStoreRelease(shopId, now()), currentDay: () => day },
     now,
     maxObservationAgeMs: 1000,
   });

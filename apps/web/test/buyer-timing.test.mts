@@ -41,7 +41,7 @@ test('timings retain nested and parallel relationships with deterministic elapse
           now = 108;
           throw error;
         });
-        const b = proposalStage('release-prepare', async () => {
+        const b = proposalStage('function-ownership', async () => {
           now = 112;
         });
         await Promise.allSettled([a, b]);
@@ -57,7 +57,7 @@ test('timings retain nested and parallel relationships with deterministic elapse
         spans: [
           { id: 1, parentId: null, stage: 'prepare', offsetMs: 0, durationMs: 20, outcome: 'success' },
           { id: 2, parentId: 1, stage: 'availability', offsetMs: 5, durationMs: 7, outcome: 'failure' },
-          { id: 3, parentId: 1, stage: 'release-prepare', offsetMs: 8, durationMs: 4, outcome: 'success' },
+          { id: 3, parentId: 1, stage: 'function-ownership', offsetMs: 8, durationMs: 4, outcome: 'success' },
         ],
       });
     },
@@ -332,7 +332,7 @@ test('failure summaries distinguish an unfinished sibling from completed success
   });
   await proposalDiagnostics(
     async () => {
-      const sibling = proposalStage('release-prepare', () => held);
+      const sibling = proposalStage('function-ownership', () => held);
       try {
         await assert.rejects(
           proposalStage('availability', () => {

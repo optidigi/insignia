@@ -83,7 +83,6 @@ test('owner decision 25 Nov 2026: an owner plan is resent only while a usable to
     ['PROVISIONED', { ready: true, reason: null }],
     ['STOPPED', UNAVAILABLE],
     ['UNCERTAIN', UNAVAILABLE],
-    ['WAITING_FOR_VERIFICATION', UNAVAILABLE],
   ];
   for (const [state, outcome] of expected) {
     const h = owner(state);

@@ -73,7 +73,6 @@ import {
   type ProductPresenceRepository,
 } from './repositories/product-presence.js';
 import { createProductionActivation, type ProductionActivationOptions } from './repositories/production-activation.js';
-import { PgProductionPublication, type ProductionPublicationRemote } from './repositories/production-publication.js';
 import { createPurchaseRepository, type PurchaseRepository } from './repositories/purchase.js';
 import { PgQuoteRenewalRepository } from './repositories/quote-renewal.js';
 import {

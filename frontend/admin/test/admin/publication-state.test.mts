@@ -12,7 +12,7 @@ test('a publish or take-off that ended says so, and what it was', () => {
   assert.equal(publicationNotice({ state: 'FAILED' }), 'publicationEnded');
   assert.equal(publicationNotice({ state: 'FAILED', takingOff: true }), 'takeOff.ended');
   assert.equal(publicationNotice({ state: 'CONFLICT', takingOff: true }), 'publicationFieldsChanged');
-  for (const state of ['DRAFT', 'ACTIVE', 'REMOTE_PENDING', 'ACTIVATION_WAITING_RELEASE'] as const)
+  for (const state of ['DRAFT', 'ACTIVE', 'REMOTE_PENDING'] as const)
     assert.equal(publicationNotice({ state }), null, state);
 });
 

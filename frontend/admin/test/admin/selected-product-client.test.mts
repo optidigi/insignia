@@ -2316,7 +2316,7 @@ test('#1161: any tab continues a stopped publish with its original key and draft
 });
 
 test('#1161: a continued publish the server leaves in progress is sent again while it still shows it', async () => {
-  const waiting = { kind: 'accepted', state: 'ACTIVATION_WAITING_RELEASE', revisionId: 'stopped-revision' };
+  const waiting = { kind: 'accepted', state: 'REMOTE_PENDING', revisionId: 'stopped-revision' };
   const f = stoppedElsewhere();
   await f.client.load();
   const before = f.client.view();

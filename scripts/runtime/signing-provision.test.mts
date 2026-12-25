@@ -71,17 +71,23 @@ const failures: Record<string, (f: Awaited<ReturnType<typeof fixture>>) => void>
     const exchange = f.identity.exchangeOnline;
     f.identity.exchangeOnline = async (...args) => ({ ...(await exchange(...args)), userScopes: [] });
   },
-  'unknown trusted release': (f) => {
-    f.ports.core = {
-      ...f.ports.core,
-      trustedReleaseRecords: { ...f.ports.core.trustedReleaseRecords, read: async () => null },
-    };
+  'another Function build': (f) => {
+    f.store.transform = 'drift';
   },
-  'wrong trusted version': (f) => {
-    f.record.expectedBuild.appVersionRef = '1158986629121';
+  'a missing validation Function': (f) => {
+    f.store.validation = 'missing';
   },
-  'stale Function observation': (f) => {
-    f.observed.observedAt = new Date(clockStart - 30001).toISOString();
+  'a cart transform that does not block': (f) => {
+    f.store.transform = 'non_blocking';
+  },
+  'a missing scope': (f) => {
+    f.store.installation = { id: 'gid://shopify/AppInstallation/321', missingScopes: ['read_orders'] };
+  },
+  'Functions of another installation': (f) => {
+    f.store.installation = { id: 'gid://shopify/AppInstallation/999', missingScopes: [] };
+  },
+  'a stale look at the store': (f) => {
+    f.store.observedAt = new Date(clockStart - 30001).toISOString();
   },
   'first day is future': (f) => {
     f.plan.firstDay += 1;
@@ -288,10 +294,10 @@ test('existing lifecycle publishes exact config and activates only after qualifi
     await f.close();
   }
 });
-test('a pending-key wait cannot carry expired release authority into provider publication', async () => {
+test('a pending-key wait cannot carry an expired look at the store into provider publication', async () => {
   const f = await fixture();
   try {
-    f.record.record.attestation.expiresAt = new Date(clockStart + 5000).toISOString();
+    f.store.observedAt = new Date(clockStart - 25_000).toISOString();
     const provision = f.ports.signer.provision;
     f.ports.signer.provision = async (x) => {
       const created = await provision(x);

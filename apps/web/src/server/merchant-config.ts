@@ -134,7 +134,10 @@ function settle<T>(read: Promise<T>): () => Promise<T> {
     return result.value;
   };
 }
-type Publication = Pick<ReturnType<DurableCore['productionActivations']['create']>['publications'], 'prepare' | 'advance'>;
+type Publication = Pick<
+  ReturnType<DurableCore['productionActivations']['create']>['publications'],
+  'prepare' | 'advance'
+>;
 /** Within one publish request, an allowed subscription check for the same draft is reused for this
  * long instead of being read again before every publication step (#436). */
 const PUBLICATION_ELIGIBILITY_REUSE_MS = 30_000;

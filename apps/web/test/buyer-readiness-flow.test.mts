@@ -42,16 +42,12 @@ function readinessProbe(inside: () => boolean, current: () => void = () => {}) {
   };
 }
 
-test('buyer proposal is display-only: stock overlaps pricing and no release or Function readiness runs', {
+test('buyer proposal is display-only: stock overlaps pricing and no store or public-config check runs', {
   skip: !database,
   timeout: 15000,
 }, async (t) => {
-  const hints: { shopId: string; activeUntil: number }[] = [];
   const probe = readinessProbe(() => false);
-  const f = await fixture(t, {
-    readiness: probe.readiness,
-    releaseRefresh: (scope, activeUntil) => hints.push({ shopId: scope.shopId, activeUntil: +activeUntil }),
-  });
+  const f = await fixture(t, { readiness: probe.readiness });
   const entered = gate(),
     held = gate();
   f.availability(async () => {
@@ -59,7 +55,6 @@ test('buyer proposal is display-only: stock overlaps pricing and no release or F
     await held.promise;
     return true;
   });
-  const before = +f.now();
   const response = f.http('quote-proposals', f.body);
   try {
     await entered.promise;
@@ -70,20 +65,10 @@ test('buyer proposal is display-only: stock overlaps pricing and no release or F
       { observe: probe.calls.observe, assertReady: probe.calls.assertReady, signings: f.signings() },
       { observe: 0, assertReady: 0, signings: 0 },
     );
-    assert.deepEqual(hints, [{ shopId: f.shopId, activeUntil: before + 300000 }]);
   } finally {
     held.release();
     await response;
   }
-});
-
-test('a throwing release-refresh hint never changes the proposal', { skip: !database, timeout: 15000 }, async (t) => {
-  const f = await fixture(t, {
-    releaseRefresh: () => {
-      throw new Error('Synthetic refresher failure');
-    },
-  });
-  assert.equal((await f.http('quote-proposals', f.body)).status, 200);
 });
 
 for (const narrow of [false, true])
@@ -234,7 +219,7 @@ test('acceptance fails closed when readiness observed before the fence is no lon
   const probe = readinessProbe(
     () => false,
     () => {
-      throw new Error('Synthetic release evidence expired');
+      throw new Error('Synthetic store read expired');
     },
   );
   const f = await fixture(t, { readiness: probe.readiness });

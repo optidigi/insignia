@@ -288,7 +288,7 @@ test('#1161: the refusal goes away once another tab runs the publish again', { t
 test('#1161: a refusal that comes while the merchant types elsewhere leaves focus there, and stays', {
   timeout: 60_000,
 }, async (t) => {
-  const { server, tab } = sharedServer(t, { state: 'ACTIVATION_WAITING_RELEASE', quiet: true });
+  const { server, tab } = sharedServer(t, { state: 'REMOTE_PENDING', quiet: true });
   const { page } = await tab();
   const first = server.answer;
   await continueButton(page).click();
@@ -297,7 +297,7 @@ test('#1161: a refusal that comes while the merchant types elsewhere leaves focu
   server.answer.resolve(refusedPlan);
   first.resolve({
     status: 202,
-    json: { kind: 'accepted', state: 'ACTIVATION_WAITING_RELEASE', revisionId: 'revision-selected-111' },
+    json: { kind: 'accepted', state: 'REMOTE_PENDING', revisionId: 'revision-selected-111' },
   });
   await placementName(page).fill('');
   await page.keyboard.type('Typed');

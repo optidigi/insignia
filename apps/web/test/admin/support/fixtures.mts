@@ -68,36 +68,6 @@ export function adminActor(
     ...overrides,
   };
 }
-export function calendarCandidate(
-  scope: import('@insignia/application').FunctionArtifactScope,
-): import('@insignia/application').ActivationCandidate {
-  const keyScope = {
-    shopId: scope.shopId,
-    installationGeneration: scope.installationGeneration,
-    authorizationGeneration: '11111111-1111-4111-8111-111111111111',
-    authorizationEpoch: 0,
-  };
-  return {
-    shopId: scope.shopId,
-    configId: 'synthetic-config',
-    operationId: 'synthetic-operation',
-    revisionId: 'synthetic-revision',
-    revisionHash: 'a'.repeat(64),
-    operationSequence: '1',
-    scope: keyScope,
-    appClientId: scope.appClientId,
-    shopifyShopId: '1',
-    productId: 'gid://shopify/Product/1',
-    mode: 'optional',
-    phase: 'prepared',
-    status: 'prepared',
-    desiredProjection: {},
-    desiredProjectionDigest: 'b'.repeat(64),
-    observedProjectionDigest: null,
-    publicConfig: { value: '{}', digest: 'c'.repeat(64), scope: keyScope, keys: [], closedDestroyed: [] },
-    selectedKeyId: 7,
-  };
-}
 export function array(value: unknown): unknown[] {
   assert.ok(Array.isArray(value));
   return value;
