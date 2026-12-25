@@ -18,7 +18,6 @@ import { createPgBossRuntime, WEBHOOK_QUEUE } from '../dist/runtime.js';
 const connectionString = process.env.DATABASE_URL;
 const postgres = { skip: !connectionString && process.env.INSIGNIA_REQUIRE_POSTGRES_TEST !== '1', timeout: 120_000 };
 
-/** A migrated database with a started queue, and one order receipt received in it. */
 async function harness(prefix: string, orderNumber: string) {
   assert.ok(connectionString, 'Owned PostgreSQL test DATABASE_URL is required');
   const admin = new Pool({ connectionString });
@@ -31,7 +30,6 @@ async function harness(prefix: string, orderNumber: string) {
   const core = createDurableCore(new Pool({ connectionString: url.href }));
   let queue: ReturnType<typeof createPgBossRuntime> | undefined;
   const logLines: string[] = [];
-  /** The runtime's log records for one event, without their time. */
   const logged = (event: string) =>
     logLines
       .map((line) => JSON.parse(line) as Record<string, unknown>)
@@ -99,8 +97,8 @@ async function harness(prefix: string, orderNumber: string) {
     const recoverable = async () =>
       (await core.purchases.selectPurchaseRecoveryHints(10)).some((hint) => hint.inboxId === received.id);
     /**
-     * Runs the queue job until it settles. Time passes for both schedules alike: after each failed attempt
-     * the receipt and the queue retry are made due at once (the queue retry is never due before the receipt).
+     * After each failed attempt the receipt and the queue retry are made due at once (the retry is
+     * never due before the receipt).
      */
     const settle = async () => {
       const deadline = Date.now() + 100_000;
@@ -136,7 +134,6 @@ test(
     );
     try {
       let reads = 0;
-      // Shopify keeps failing for longer than the queue's attempts last.
       const runner = createPurchaseRunner({
         core,
         orders: {
@@ -159,7 +156,6 @@ test(
       await queue.work(handlers);
 
       const last = await settle();
-      // Every queue attempt read the order; the last one handed the receipt over instead of failing its job.
       assert.equal(last.state, 'completed');
       assert.equal(last.retryCount, QUEUE_POLICY.retryLimit);
       assert.equal(reads, QUEUE_POLICY.retryLimit + 1);
@@ -174,7 +170,6 @@ test(
       await pool.query(`UPDATE inbox_messages SET next_attempt_at=clock_timestamp() WHERE id=$1`, [received.id]);
       assert.equal(await recoverable(), true);
 
-      // A duplicate of the same Shopify delivery reaches the web route's handoff again.
       const duplicate = await core.webhooks.receive({ ...delivery });
       assert.equal(duplicate.id, received.id);
       assert.deepEqual(await queue.ensureWebhookEnqueued(received.id), {
@@ -187,7 +182,6 @@ test(
         last_error_class: 'PURCHASE_RECONCILIATION_UNAVAILABLE',
         handoff: 'confirmed',
       });
-      // The recovery pass still owns the receipt's remaining attempts.
       assert.equal(await recoverable(), true);
     } finally {
       await close();
@@ -206,8 +200,6 @@ test(
     try {
       let calls = 0;
       await queue.ensureWebhookEnqueued(received.id);
-      // Every attempt throws before the receipt is claimed (an inbox read or claim error), not as a
-      // PurchaseReceiptFailure: the last queue attempt fails the job.
       await queue.work({
         async processInbox() {
           calls++;
@@ -224,8 +216,6 @@ test(
       assert.deepEqual(required(await receipt()), untouched);
       assert.equal(await recoverable(), true);
 
-      // A duplicate delivery finds the job failed. The receipt has all its attempts left, so its handoff
-      // stays confirmed, the delivery is acknowledged, and the recovery pass still owns the receipt.
       const duplicate = await core.webhooks.receive({ ...delivery });
       assert.equal(duplicate.id, received.id);
       assert.deepEqual(await queue.ensureWebhookEnqueued(received.id), {
@@ -233,7 +223,6 @@ test(
         status: 'already_enqueued',
       });
       assert.deepEqual(required(await receipt()), untouched);
-      // The handover is logged by inbox id only (#910).
       assert.deepEqual(logged('webhook_receipt_handed_over'), [
         { level: 30, event: 'webhook_receipt_handed_over', inboxId: received.id },
       ]);

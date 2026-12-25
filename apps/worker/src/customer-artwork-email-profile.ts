@@ -2,7 +2,6 @@ import { constants } from 'node:fs';
 import { lstat, open, realpath } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-/** The composition root supplies its actual artifact boundary; source/module depth is never authority. */
 export async function readCustomerEmailPrivateJson(
   file: string,
   input: { artifactRoot: string; maxBytes: number },
@@ -29,9 +28,7 @@ export async function readCustomerEmailPrivateJson(
         roots.push(directory);
         break;
       }
-    } catch {
-      /* A portable artifact need not contain a source workspace. */
-    }
+    } catch {}
     const parent = dirname(directory);
     if (parent === directory) break;
     directory = parent;
@@ -64,7 +61,7 @@ export async function readCustomerEmailPrivateJson(
 
 import type { CustomerArtworkEmailProfile } from './customer-artwork-email.js';
 
-/** The reusable app credential is private custody, never the connected tooling token. */
+/** Private custody of the app credential, never the connected tooling token. */
 export async function loadCustomerArtworkEmailProfile(
   file: string,
   expected: { appOrigin: string; accountId?: string; artifactRoot?: string },

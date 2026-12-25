@@ -4,11 +4,9 @@ import { type BrowserType, chromium, firefox, type Page } from 'playwright';
 import { blueShirtConfig } from './buyer-configs.mts';
 import { createStorefrontTestServer, previewPhoto, selectedFrameAssets, serverPort } from './support.mts';
 
-/** The Designer and the product page around it: the browser's Back button, and the variant and quantity it starts with. */
 const BROWSER_TEST_TIMEOUT_MS = 60_000;
 const config = { ...blueShirtConfig, title: 'Back shirt', shopCurrency: 'USD' };
 
-/** A page visited earlier, then a product page whose theme keeps its filters in history state, as Dawn does. */
 async function fixture(t: TestContext, engine: BrowserType, configStatus = 200) {
   const server = await createStorefrontTestServer({
     plugins: [selectedFrameAssets()],
@@ -52,7 +50,6 @@ async function renderTheme(page: Page, attributes = '') {
     document.body.innerHTML = `<insignia-buyer product-id="111" country="US" ${extra}></insignia-buyer>`;
     history.replaceState({ theme: 'state' }, '');
     Reflect.set(window, 'themeRenders', 0);
-    // Another filter renders the product grid again, trigger included.
     addEventListener('popstate', (event) => {
       if (event.state?.theme === 'state') return;
       Reflect.set(window, 'themeRenders', Reflect.get(window, 'themeRenders') + 1);
@@ -70,7 +67,6 @@ async function open(page: Page) {
 }
 const designer = (page: Page) => page.frameLocator('dialog:modal > iframe');
 const closed = (page: Page) => page.waitForFunction(() => !document.querySelector('dialog:modal'));
-/** The page is on its own entry again, the theme rendered nothing, and the shopper is back on the trigger. */
 async function assertPageRestored(page: Page) {
   await page.waitForFunction(() => !history.state?.insigniaDesigner);
   assert.deepEqual(await page.evaluate(() => ({ state: history.state, theme: Reflect.get(window, 'themeRenders') })), {
@@ -79,14 +75,12 @@ async function assertPageRestored(page: Page) {
   });
   assert.equal(await trigger(page).evaluate((button) => button === document.activeElement), true);
 }
-/** Artwork comes before Quantities. */
 async function openQuantities(page: Page) {
   const ui = designer(page);
   await ui.getByRole('button', { name: 'Add artwork', exact: true }).first().click();
   await ui.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
   await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
 }
-/** The browser's own buttons: a same-page step gives no navigation to wait for. */
 const step = (page: Page, delta: -1 | 1) => page.evaluate((by) => history.go(by), delta);
 const left = (page: Page) => page.waitForURL(/\?earlier$/);
 
@@ -102,7 +96,6 @@ for (const engine of [chromium, firefox]) {
     await step(page, 1);
     await page.waitForTimeout(300);
     await assertPageRestored(page);
-    // Closed another way: the entry goes as well.
     await open(page);
     await designer(page).getByRole('button', { name: 'Close customizer', exact: true }).click();
     await closed(page);
@@ -127,7 +120,6 @@ for (const engine of [chromium, firefox]) {
     for (let attempt = 0; attempt < 2; attempt++) {
       await step(page, -1);
       await question.waitFor();
-      // Another Back closes the question again, as Escape does; the design stays.
       if (attempt) await step(page, -1);
       else await designer(page).getByRole('button', { name: 'Keep customizing', exact: true }).click();
       await question.waitFor({ state: 'detached' });
@@ -146,7 +138,6 @@ for (const engine of [chromium, firefox]) {
     }, async (t) => {
       const { page } = await fixture(t, engine);
       await open(page);
-      // Dawn writes the URL once its section fetch is done, which can be after the Designer opened.
       await page.evaluate(() => {
         document.querySelector('insignia-buyer')?.setAttribute('data-shown-variant', '333');
         history.replaceState({ theme: 'state' }, '', '/?variant=333');
@@ -172,7 +163,6 @@ for (const engine of [chromium, firefox]) {
   }, async (t) => {
     const { page } = await fixture(t, engine);
     await open(page);
-    // In one task, so before the entry is read again.
     await page.evaluate(() => {
       history.replaceState({ theme: 'state' }, '', '/?variant=333');
       document
@@ -205,7 +195,6 @@ test('a theme iframe that takes our step back does not stop Back from closing th
 }, async (t) => {
   const { page } = await fixture(t, chromium);
   await open(page);
-  // A chat or video in the theme navigates, which adds an entry of its own on top.
   await page.evaluate(async () => {
     const chat = document.createElement('iframe');
     chat.src = '/?chat=1';
@@ -255,7 +244,6 @@ test('Back and Close both leave the explanation for a company buyer, on the prod
   timeout: BROWSER_TEST_TIMEOUT_MS,
 }, async (t) => {
   const { page, origin } = await fixture(t, chromium);
-  // The configuration names no handle, so checkout can't sell at a company's prices.
   const reason = 'Not available for your company. Contact the store to order.';
   await renderTheme(page, 'company-location="77"');
   for (const way of ['Back', 'Close'] as const) {
@@ -276,7 +264,6 @@ test('Back and Close both leave the explanation for a company buyer, on the prod
     await closed(page);
     await assertPageRestored(page);
   }
-  // No Designer entry is left behind: one Back leaves the cart.
   await step(page, -1);
   await page.waitForURL(/\?variant=222$/);
 });
@@ -287,13 +274,11 @@ test('a fresh design starts with the variant and quantity of the product form', 
   const { page } = await fixture(t, chromium);
   const quantity = designer(page).locator('input[inputmode=numeric]:enabled').first();
   for (const [form, expected] of [
-    // Dawn: a form for instalments without a quantity comes first, and the quantity field stands outside its form.
     [
       '<form action="/cart/add"><input name="id" value="222"></form><input name="quantity" form="buy" value="3" max="5">' +
         '<form action="/cart/add" id="buy"><input name="id" value="222"></form>',
       '3',
     ],
-    // The variant's purchase limit, as the theme writes it on the field.
     ['<form action="/cart/add"><input name="id" value="222"><input name="quantity" value="9" max="5"></form>', '5'],
     ['<form action="/cart/add"><input name="id" value="222"></form>', '1'],
     ['<form action="/cart/add"><input name="id" value=""></form>', '0'],

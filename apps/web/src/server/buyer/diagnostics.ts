@@ -16,8 +16,8 @@ const context = new AsyncLocalStorage<{
   cache?: { status?: 'hit' | 'miss' };
   market?: { outcome?: BuyerMarketDiagnostic };
 }>();
-// Attribution belongs to one HTTP request. Never mutate or wrap original errors:
-// typed handling and stock-first rejection precedence retain their contracts.
+// Never mutate or wrap the original errors: typed handling and stock-first rejection precedence
+// depend on them.
 export function proposalDiagnostics<T>(run: () => T, now = () => performance.now()): T {
   return context.run(
     {
@@ -31,12 +31,10 @@ export function proposalDiagnostics<T>(run: () => T, now = () => performance.now
     run,
   );
 }
-/** Records whether this request was served from a short cache, for its Server-Timing header. */
 export function noteCache(status: 'hit' | 'miss'): void {
   const cache = context.getStore()?.cache;
   if (cache) cache.status = status;
 }
-/** #962: records the request's Market availability outcome for its timing line (the last one wins). */
 export function noteMarket(outcome: BuyerMarketDiagnostic): void {
   const market = context.getStore()?.market;
   if (market) market.outcome = outcome;
@@ -75,8 +73,8 @@ export async function proposalStage<T>(stage: Stage, run: () => T | Promise<T>):
       if (span) span.outcome = 'failure';
       const existing = parent.failures.get(error);
       if (!existing) parent.failures.set(error, { stage, path });
-      // A provider may reuse one error in distinct branches. Do not attribute
-      // that failure to whichever branch happened to reject first.
+      // A provider may reuse one error in distinct branches: don't attribute it to whichever
+      // rejected first.
       else if (!path.every((part, index) => existing.path[index] === part))
         parent.failures.set(error, { stage: 'ambiguous', path: [] });
       throw error;
@@ -105,8 +103,6 @@ export function proposalTiming(
     totalMs,
     truncated: timing.truncated,
     ...(store?.market?.outcome ? { market: store.market.outcome } : {}),
-    // A failed request can finish while initiated siblings still run. Snapshot
-    // their elapsed time explicitly, without delaying the response for telemetry.
     spans: timing.spans.map((span) => ({
       ...span,
       durationMs: span.outcome === 'unfinished' ? Math.max(0, totalMs - span.offsetMs) : span.durationMs,

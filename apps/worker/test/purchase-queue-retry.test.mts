@@ -69,7 +69,6 @@ test('#794: a failed order receipt is retried by its queue job once due, not def
       core,
       orders: {
         async read(target) {
-          // The first read fails as a transient Shopify-side change would (#794: `order_changed`).
           if (++reads === 1) throw new Error('order changed during the read');
           return {
             ...target,
@@ -134,7 +133,6 @@ test('#794: a failed order receipt is retried by its queue job once due, not def
       )
     ).rows[0];
     assert.equal(required(inbox).attempts, 1);
-    // One schedule: the queue retry starts no earlier than the receipt's own next attempt.
     assert.equal(required(inbox).due_before_job, true);
 
     const completed = await waitFor('completed', 30_000);

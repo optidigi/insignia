@@ -38,7 +38,6 @@ if (process.argv.includes('--diagnostic')) {
 } else {
   if (process.env.INSIGNIA_ARTWORK_HOST_RUNNER === '1')
     throw new Error('Use the dedicated artwork inspection entrypoint');
-  // A deployment whose Shopify app is not its release profile's app never starts.
   assertSelectedRuntimeAppIdentity(process.env);
   const connectionString = required('DATABASE_URL');
   const keys = loadCredentialKeys(process.env);
@@ -50,8 +49,7 @@ if (process.argv.includes('--diagnostic')) {
   const healthHost = resolveWorkerHealthHost(process.env);
   const { pool, core, queue } = createWorkerDatabase(connectionString, keys);
   const transport = createShopifyOfflineRefreshTransport({ clientId, clientSecret });
-  // The shop's offline token (the app's granted scopes) through M3's fenced refresh lifecycle.
-  // Purchase and lifecycle reads use it.
+  // Purchase and lifecycle reads use the shop's offline token.
   const offlineCredentials = createAdminReadCredentialSource({
     tenants: core.tenants,
     credentials: credentialLifecycle(core),
@@ -80,8 +78,6 @@ if (process.argv.includes('--diagnostic')) {
       })
     : undefined;
   const reportFailure = createWorkerFailureReporter({ core, logger: queue.observability.logger });
-  // #945: on unless INSIGNIA_PRODUCT_PRESENCE_SWEEP=off; an unknown value is a startup error. One ordinary
-  // read-only presence query per shop with the shop's offline token (spec §6.5.1).
   const productPresence = createWorkerProductPresence({
     core,
     env: process.env,
@@ -89,7 +85,6 @@ if (process.argv.includes('--diagnostic')) {
     observability: queue.observability,
     onFailure: (failure) => void reportFailure('PRODUCT_PRESENCE_UNAVAILABLE', failure),
   });
-  // On unless INSIGNIA_LEFTOVER_PRODUCT_FIELDS=off: product fields of an ended installation or a duplicate go.
   const leftoverProductFields = createWorkerLeftoverProductFields({
     core,
     env: process.env,
@@ -168,7 +163,7 @@ if (process.argv.includes('--diagnostic')) {
     process.on(signal, () => {
       if (stopping) return;
       stopping = true;
-      // During a fault exit, running.stop() waits for it, and release() is the one it already began.
+      // During a fault exit, running.stop() waits for it, and release() is the one already begun.
       void (async () => {
         await resources.stopPasses();
         await running.stop();

@@ -33,7 +33,6 @@ export function featurePolicy(
 }
 
 type IncludedProducts = NonNullable<AdminServices['includedProducts']>;
-/** Products per page of the window, and how many pages of them one search request looks through. */
 const PAGE = 50;
 const SEARCH_BATCHES = 5;
 
@@ -44,8 +43,6 @@ type Commerce = {
   partner: ReturnType<typeof createActiveSubscriptionClient>;
 };
 
-/** What a store's Shopify subscription lets it do: the plan it sees, what it may publish and which products its plan
- * includes. */
 export function createMerchantEntitlement({
   core,
   sessions: { active, grant, timeZone },
@@ -56,7 +53,6 @@ export function createMerchantEntitlement({
   core: DurableCore;
   sessions: Pick<StaffSessions, 'active' | 'grant' | 'timeZone'>;
   catalog: Pick<MerchantCatalog, 'presence' | 'rows' | 'matching'>;
-  /** Null when the app has no plan policy or Partner access: nothing may publish and no plan is shown. */
   commerce: Commerce | null;
   now: () => Date;
 }) {
@@ -101,8 +97,6 @@ export function createMerchantEntitlement({
         read: (actor) => subscription(actor, configured),
       })
     : undefined;
-  /** The Partner subscription read for one actor, then a decision per draft (#713: the editor read starts
-   * the subscription read alongside its other reads). */
   async function readEligibility(
     actor: AdminActor,
   ): Promise<(draft: MerchantDraft, productId: string) => Promise<Eligibility>> {
@@ -128,11 +122,9 @@ export function createMerchantEntitlement({
       });
     };
   }
-  /** One page of the published products, best sellers first, for the window where the store owner chooses. */
   const listIncluded: IncludedProducts['list'] = async (actor, { places, publishing, ids, query, cursor }) => {
     await active(actor);
     const all = await core.includedProducts.published(actor.tenantShopId);
-    // The product that is being published isn't in the list yet, and is what the merchant came for.
     if (publishing && !all.some(({ productId }) => productId === publishing))
       all.unshift({ productId: publishing, orders: 0 });
     const choice = async () => {
@@ -165,13 +157,11 @@ export function createMerchantEntitlement({
       ...(!cursor && !query && !ids && { choice: await choice() }),
     };
   };
-  /** Stores the store owner's choice for a plan with this many places, now or from its start. */
   const chooseIncluded: IncludedProducts['choose'] = async (actor, { places, productIds, version }) => {
     if (!actor.isAccountOwner || !actor.canEdit || !billing) return 'denied';
     const view = await billing(actor);
     const { current, next } = view.includedProducts ?? {};
     if (!view.newActionsAllowed) return 'denied';
-    // The plan changed since the window opened.
     if (current?.places !== places && next?.places !== places) return 'changed';
     return core.transactions.run(async (tx) => {
       const scope = await core.tenants.lockActiveAuthorizationScope(tx, shopScope(actor));

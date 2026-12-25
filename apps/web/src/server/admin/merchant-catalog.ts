@@ -44,23 +44,19 @@ function project(value: ShopifyCatalogProduct): CatalogProduct {
       : { collections: value.collections, collectionsTruncated: value.collectionsTruncated }),
   };
 }
-/** Reads the store's products with the actor's own online grant, between two checks of the installation. */
 export function createMerchantCatalog(
   { active, grant, call }: Pick<StaffSessions, 'active' | 'grant' | 'call'>,
   configs: Pick<DurableCore['configs'], 'summaries' | 'listProducts'>,
 ) {
   const reader = (actor: AdminActor) =>
     createCatalogReader(createCatalogTransport({ shop: actor.shop, accessToken: grant(actor).accessToken }));
-  /** The product as Shopify returned it. */
   async function product(actor: AdminActor, productId: string) {
     await active(actor);
     const found = await reader(actor).get(productId);
     await active(actor);
     return found;
   }
-  /** A search reads at most this many batches of 50 setups per request; its cursor continues after them. */
   const searchBatches = 5;
-  /** The next setups that match, by product number, from Insignia's own records. */
   async function configuredPage(actor: AdminActor, { query, cursor, limit, configuration }: CatalogListInput) {
     const state = configuration === 'draft' || configuration === 'published' ? configuration : undefined;
     const size = query ? 50 : limit;
@@ -93,7 +89,6 @@ export function createMerchantCatalog(
     return products.map((item) => productSummary(project(item), byProduct.get(number(item))));
   }
   return {
-    /** With `configuration`, the products that have a setup, newest setup first; without, the store's whole catalog. */
     async list(actor: AdminActor, input: CatalogListInput) {
       if (input.configuration) {
         const { numbers, nextCursor } = await configuredPage(actor, input);
@@ -119,14 +114,12 @@ export function createMerchantCatalog(
       await active(actor);
       return found;
     },
-    /** Which of up to 100 product numbers Shopify deleted; one read. */
     async presence(actor: AdminActor, productNumbers: readonly string[]) {
       await active(actor);
       const found = await reader(actor).productPresence(actor.shopId, productNumbers);
       await active(actor);
       return found;
     },
-    /** These products in this order, without the ones Shopify doesn't have. */
     async rows(actor: AdminActor, productNumbers: readonly string[]) {
       await active(actor);
       const reads = [];
@@ -136,7 +129,6 @@ export function createMerchantCatalog(
       await active(actor);
       return found;
     },
-    /** Which of these product numbers match a search. */
     async matching(actor: AdminActor, productNumbers: readonly string[], query: string) {
       const found = new Set<string>();
       for (let start = 0; start < productNumbers.length; start += 50) {

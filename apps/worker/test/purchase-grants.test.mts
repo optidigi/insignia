@@ -32,7 +32,6 @@ test('owner purchase grant rejects privileged flags, inherited roles, ownership 
     await assert.rejects(client.query(script), /unqualified_purchase_runtime_mutation/);
     await client.query('ROLLBACK');
     await client.query(`REVOKE DELETE ON purchase_orders FROM ${role}`);
-    // #865: a skipped order stays a reviewable exception; the runtime resolves it, never deletes it.
     for (const privilege of ['DELETE', 'TRUNCATE']) {
       await client.query(`GRANT ${privilege} ON purchase_discovery_skips TO ${role}`);
       await assert.rejects(client.query(script), /unqualified_purchase_runtime_mutation/);
@@ -46,7 +45,6 @@ test('owner purchase grant rejects privileged flags, inherited roles, ownership 
     await client.query(`ALTER TABLE m8_role_owned_${role} OWNER TO CURRENT_USER`);
     await client.query(`DROP TABLE m8_role_owned_${role}`);
     await client.query(script);
-    // #865: the existing-installation delta grants the same skip privileges and is idempotent.
     const skipDelta = (
       await readFile(new URL('../../../deployment/m5-runtime/discovery-skip-grants.sql', import.meta.url), 'utf8')
     ).replaceAll('insignia_queue_consume', role);
@@ -55,7 +53,6 @@ test('owner purchase grant rejects privileged flags, inherited roles, ownership 
     await assert.rejects(client.query(skipDelta), /unqualified_discovery_skip_mutation/);
     await client.query('ROLLBACK');
     await client.query(`REVOKE DELETE ON purchase_discovery_skips FROM ${role}`);
-    // #491: a failed receipt's backoff is written with its lease release.
     assert.deepEqual(
       (
         await client.query(

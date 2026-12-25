@@ -4,12 +4,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
 
 export type BuiltProcess = {
-  /** The loopback origin the process reported after binding, e.g. `http://127.0.0.1:41234`. */
   url: string;
   child: ChildProcess;
   closed: Promise<unknown>;
   output(): string;
-  /** SIGTERM, then SIGKILL after 5 s; resolves once the process has closed. */
   stop(): Promise<void>;
 };
 
@@ -25,16 +23,13 @@ function reportedUrl(kind: keyof typeof entries, stdout: string): string | undef
     try {
       const value: unknown = JSON.parse(line);
       if (value && typeof value === 'object' && 'url' in value && typeof value.url === 'string') return value.url;
-    } catch {
-      /* not the address line */
-    }
+    } catch {}
   }
 }
 
 /**
- * Starts the built web server or worker on a port the OS assigns and resolves with the address it
- * reports. A port picked by the test can already be in use on a busy runner: the process then
- * fails to bind, or a concurrent test reaches another test's process.
+ * A port picked by the test can already be in use on a busy runner, so the process picks and
+ * reports it.
  */
 export async function startBuilt(
   kind: keyof typeof entries,
@@ -67,7 +62,6 @@ export async function startBuilt(
   child.stdout.setEncoding('utf8').on('data', (chunk) => {
     stdout += chunk;
     url ??= reportedUrl(kind, stdout);
-    // Keep draining the pipe; retain only a bounded tail for diagnostics once the address is known.
     if (url) stdout = stdout.slice(-outputTail);
   });
   child.stderr.setEncoding('utf8').on('data', (chunk) => {

@@ -35,16 +35,12 @@ const proposal = (proposalId: string, hash = 'b'.repeat(64)) => ({
   changedGroups: [],
 });
 
-/** Every request is logged as `start <route>` / `end <route>`; listed routes wait for their gate. */
 function fixture(options: {
   held?: Record<string, ReturnType<typeof gate>>;
-  /** What the server answers for the product now; a response is its refusal. */
   config?: BuyerConfig | Response;
   source?: BuyerConfig;
   saveStatus?: number;
-  /** The owned groups the server reads from the cart's customized lines. */
   cartGroups?: DesiredGroup[];
-  /** The server's configuration of another product. */
   otherConfig?: BuyerConfig;
 }) {
   const log: string[] = [];
@@ -55,7 +51,6 @@ function fixture(options: {
   const reviews: DesignerQuoteReview[] = [];
   const unavailable: unknown[] = [];
   const priceRefreshes: BuyerConfig[] = [];
-  /** Per price refresh: whether the Designer has to follow a newer publication. */
   const followed: boolean[] = [];
   let failCartRead = false;
   let proposals = 0;
@@ -139,7 +134,6 @@ function fixture(options: {
       }
       if (name === 'quote-proposals') {
         proposedGroups = JSON.parse(String(init.body)).groups;
-        // Like the server's, the hash changes with the publication.
         const hash = proposedGroups[0]?.configRevisionId === 'republished' ? 'c'.repeat(64) : undefined;
         const quoted = proposal(`11111111-1111-4111-8111-${String(++proposals).padStart(12, '0')}`, hash);
         const [amounts] = quoted.groups;
@@ -209,7 +203,6 @@ function fixture(options: {
     priceRefreshes,
     followed,
     items,
-    /** The groups the last proposal priced. */
     get proposedGroups() {
       return proposedGroups;
     },
@@ -264,7 +257,6 @@ test('the draft save runs concurrently with the proposal and a failed save never
   await preparing;
   assert.equal(app.reviews.at(-1)?.totalMinor, '1500');
 
-  // The draft only lets the buyer reopen the design later; the proposal never reads it.
   const failing = fixture({ saveStatus: 500 });
   await failing.live.ports.review!.prepare(failing.request);
   assert.equal(failing.reviews.at(-1)?.totalMinor, '1500', 'the quote is presented although the draft was not saved');
@@ -296,7 +288,6 @@ test('Add after a republish never sells the earlier publication: the shopper see
   const options: Parameters<typeof fixture>[0] = {};
   const app = fixture(options);
   await app.live.ports.review!.prepare(app.request);
-  // The shown price is over at the press, and the product was published again meanwhile.
   options.config = republished;
   const clock = Date.now;
   Date.now = () => clock() + 400_000;
@@ -362,13 +353,11 @@ test('after a republish an edited cart line still replaces its own line; one rem
   assert.ok(group);
   app.live.registerDesign(app.request.design.id, group);
   app.items.push({ key: 'own', variant_id: 101, quantity: 9, properties: { _insignia_line_v3: v3Carrier('101') } });
-  // Its quantity changed in the cart too: the one in the Designer is the shopper's choice.
   options.cartGroups = [{ ...group, variants: group.variants.map((variant) => ({ ...variant, quantity: 9 })) }];
   options.config = republished;
   await app.live.ports.review!.prepare({ ...app.request, operation: 'updated' });
   const current = { configRevisionId: 'republished', revisionContentHash: republished.contentHash };
   assert.deepEqual(app.proposedGroups, [{ ...group, ...current }], 'one line, with the quantity of the Designer');
-  // Another tab removed this design's line; a different customization is in the cart.
   const sibling: DesiredGroup = {
     ...group,
     design: {
@@ -513,7 +502,6 @@ test('a product that is in the cart more than once also names its placements, in
       review: app.reviews.at(-1)?.groups.map(({ detail }) => detail),
     };
   };
-  // The last row of a review is the open design, on the front.
   assert.deepEqual(await details([group(['back'])]), { list: ['Ice'], review: ['Back · Ice', 'Front · Ice'] });
   assert.deepEqual(
     await details([group(['back', 'front']), group(['right', 'left', 'back', 'front'])]),
@@ -523,19 +511,16 @@ test('a product that is in the cart more than once also names its placements, in
     },
     "in the product's own order, and a long list stays short",
   );
-  // Without variants there is only the placement to name.
   assert.deepEqual(await details([group(['front'])], shirtConfig), {
     list: [undefined],
     review: ['Front', 'Front'],
   });
-  // Another product: nothing when it is there once.
   assert.deepEqual((await details([group(['front'], '333', '301')])).review, [undefined, 'Ice']);
   assert.deepEqual((await details([group(['front'], '333', '301'), group(['front'], '333', '301')])).review, [
     'Handle',
     'Handle',
     'Ice',
   ]);
-  // A renamed placement has its new name and a removed one none, never its ID.
   const renamed = { ...config, placements: [placement('front', 'Chest'), placement('back', 'Back')] };
   assert.deepEqual((await details([group(['back'])], config, renamed)).review, ['Back · Ice', 'Chest · Ice']);
   assert.deepEqual((await details([group(['gone']), group(['gone', 'back'])])).list, ['Ice', 'Back · Ice']);

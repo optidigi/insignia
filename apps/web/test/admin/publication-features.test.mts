@@ -62,7 +62,6 @@ test('anything else stays the generic plan refusal', () => {
     code: 'PLAN_FEATURE_REQUIRED',
     reason: 'Current subscription does not grant every configured feature',
   };
-  // Another feature missing too: turning the setting off would not be enough.
   assert.deepEqual(
     publicationFeatures(
       entitlement(['m5.configure', 'm5.pricing']),
@@ -75,7 +74,6 @@ test('anything else stays the generic plan refusal', () => {
     publicationFeatures(entitlement(['m5.configure']), rules, draft(false, { mode: 'required' })),
     generic,
   );
-  // The subscription itself is not usable.
   for (const extra of [
     { freshness: 'stale' as const },
     { active: false },
@@ -108,10 +106,8 @@ test('#1332: a plan with a number publishes that many products; one without a nu
       return { productIds };
     };
     const allowed = { allowed: true, reason: null, places };
-    // A free place, and a product that has one: no Shopify read.
     assert.deepEqual(await publish(places, '222', { included: included(held.slice(1)) }), allowed);
     assert.deepEqual(await publish(places, '100', { included: included(held) }), allowed);
-    // Full: refused.
     assert.deepEqual(
       await publish(places, '222', {
         included: included(held),
@@ -171,7 +167,6 @@ test('#945: products are read in one read per 100; only Shopify’s answer makes
     })(many),
     /ACCESS_DENIED/,
   );
-  // Inside an editor read, the Shopify call is its own span.
   const reported: ConfigTimingDiagnostic[] = [];
   await timeConfigRequest(
     '01234567-89ab-4cde-8123-456789abcdef',

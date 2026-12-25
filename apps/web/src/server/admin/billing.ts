@@ -9,9 +9,7 @@ import { type ActiveSubscriptionSnapshot, PartnerSubscriptionError } from '@insi
 import type { BillingView } from '../../shared/billing-view.js';
 import type { AdminActor } from './contracts.js';
 
-/** Shopify's supported top-level billing route for this app's configured handle.
- * No provider credential or app/client identity belongs in this display adapter.
- */
+/** No provider credential or app/client identity belongs in this display adapter. */
 function managementUrl(shop: string, appHandle: string): string | null {
   if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(shop)) return null;
   return `https://admin.shopify.com/store/${shop.slice(0, -'.myshopify.com'.length)}/charges/${appHandle}/pricing_plans`;
@@ -19,9 +17,7 @@ function managementUrl(shop: string, appHandle: string): string | null {
 
 type BoundSubscription = ActiveSubscriptionSnapshot & { tenantShopId: string; installationGeneration: string };
 const logger = createObservability().logger;
-/** Standard's nominal monthly listing rate, in USD. */
 const STANDARD_MONTHLY_AMOUNT = '49.99';
-/** Names and prices for a plan policy that has none of its own. */
 const monthlyPlans: ReadonlyMap<string, NonNullable<BillingView['plan']>> = new Map([
   ['insignia-free', { name: 'Insignia Free', monthlyAmount: '0.00' }],
   ['insignia-standard', { name: 'Insignia Standard', monthlyAmount: STANDARD_MONTHLY_AMOUNT }],
@@ -35,24 +31,20 @@ function displayPlan(plan: PlanFeaturePolicy | undefined): BillingView['plan'] {
 
 export function createMerchantBillingReader(ports: {
   appId: string;
-  /** Shopify app handle of the running release profile (production and staging differ). */
   appHandle: string;
   policy: EntitlementPolicyConfig;
   now(): Date;
-  /** Verify the current installation and staff grant before and after the provider read. */
+  /** Checked before and after the provider read. */
   current(actor: AdminActor): Promise<void>;
   read(actor: AdminActor): Promise<BoundSubscription>;
-  /** Stored facts about the products a limited plan includes (#1332). */
   products?: {
-    /** The products of the plan in force, or as they will be when a later one starts. */
     included(
       actor: AdminActor,
       places: number,
       inForce: boolean,
     ): Promise<{ productIds: readonly string[]; freedIds: readonly string[]; chosen: boolean }>;
-    /** This plan was seen in force at this moment: when every product fits it, earlier choices are over. */
+    /** When every product fits the plan seen, earlier choices are over. */
     endChoices(actor: AdminActor, places: number | null, seenAt: string): Promise<void>;
-    /** Every published product's number. */
     published(actor: AdminActor): Promise<readonly string[]>;
   };
   timeZone?(actor: AdminActor): string | null;
@@ -126,7 +118,6 @@ export function createMerchantBillingReader(ports: {
         ? pending.itemHandles[0]
         : undefined;
     const pendingPlan = displayPlan(policyFor(pendingHandle));
-    // Monthly or yearly, the plan's number is the same.
     const nextPolicy = pending?.itemHandles.length === 1 ? policyFor(pending.itemHandles[0]) : undefined;
     const startsAt = projection.trial ? snapshot?.trialEndsAt : snapshot?.currentBillingCycle?.endTime;
     const includedProducts = await includedView(actor, {
@@ -171,7 +162,6 @@ export function createMerchantBillingReader(ports: {
         ...(recognized && { logoLater: projection.features.includes('m5.logo-later') }),
       }),
       ...(includedProducts && { includedProducts }),
-      // The nominal Standard rate is known for the 30-day option.
       standardPrice:
         !snapshot || billingPeriod === 'ANNUAL' || (plan && plan.monthlyAmount !== STANDARD_MONTHLY_AMOUNT)
           ? null

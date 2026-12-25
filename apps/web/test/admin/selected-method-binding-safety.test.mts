@@ -381,8 +381,6 @@ test('a library Method publishes on any product whatever its legacy tag rule, an
       },
       publication: unexpected,
     });
-    // The product has no `shirts` tag; the legacy rule no longer limits availability. This fixture deliberately
-    // supplies no captured assets, so the independent complete-preview boundary stops after method admission.
     await assert.rejects(
       service.publish(actor, 'gid://shopify/Product/111', {
         configId,
@@ -393,7 +391,6 @@ test('a library Method publishes on any product whatever its legacy tag rule, an
       /Complete customer previews are unavailable/,
     );
     assert.equal(captures, 1);
-    // A draft saved before 18 Nov 2026 can still carry a pending `unassigned` review.
     const legacy = structuredClone(draft);
     required(required(legacy.selectedSetup).methodBindings.print).review = {
       reason: 'unassigned',
@@ -430,7 +427,6 @@ test('a library Method publishes on any product whatever its legacy tag rule, an
     );
     assert.equal(captures, 2);
     assert.equal(preparations, 0);
-    // The next save clears the resolved legacy review.
     assert.deepEqual(
       await service.save(actor, 'gid://shopify/Product/111', {
         configId,

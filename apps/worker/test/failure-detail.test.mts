@@ -32,7 +32,6 @@ const claim = {
   claimToken: 'claim-1',
 };
 
-/** The real worker logger, so the line shows exactly what reaches the log. */
 function reporter(credential: { version: string; state: 'active' | 'revoked'; expiresAt: number } | null) {
   const lines: Record<string, unknown>[] = [];
   const levels: number[] = [];
@@ -73,7 +72,6 @@ function reporter(credential: { version: string; state: 'active' | 'revoked'; ex
   return { lines, levels, clock, metadataFor, report };
 }
 
-/** A discovery pass whose one shop fails with `failure`; resolves once its failure line is written. */
 async function discoveryFailure(
   report: ReturnType<typeof reporter>['report'],
   changes: (target: ShopifyOrderChangesTarget) => Promise<ShopifyOrderChangesPage>,
@@ -264,13 +262,11 @@ test('a job that met a credential refresh in progress warns; it errors only once
     clock.now = now + minutes * 60_000;
     await report('UNINSTALL_ENROLLMENT_UNAVAILABLE', busy());
   };
-  // The hourly refresh, then again an hour later: separate contentions.
   await at(0);
   await at(0.5);
   await at(60);
   assert.deepEqual(levels, [WARN, WARN, WARN]);
   assert.equal(lines[0]?.failureKind, 'credential.busy');
-  // Retries keep meeting it: after five minutes it is no longer a refresh in progress.
   await at(65);
   await at(80);
   assert.deepEqual(levels.slice(3), [ERROR, ERROR]);
@@ -339,7 +335,6 @@ test('a receipt recovery that is busy warns while attempts remain and errors on 
   assert.deepEqual(levels, [WARN, ERROR]);
 });
 
-/** #790: a source that hands out version 4 and records each forced-refresh request. */
 function rejectingSource(rejectedImpl: () => Promise<unknown> = async () => 'refreshed') {
   const rejected: { shopId: string; installationGeneration: string; credentialVersion: string }[] = [];
   return {
@@ -372,11 +367,9 @@ test('#790: only an Admin 401 on the handed-out token asks for a forced refresh 
       await credentials.acquire({ shopId, installationGeneration: '2' });
       throw error;
     }).catch((caught: unknown) => caught);
-    // The job keeps its own failure; it is retried on the next normal attempt, not now.
     assert.equal(failure, error);
     assert.deepEqual(rejected, forced ? [{ shopId, installationGeneration: '2', credentialVersion: '4' }] : []);
   }
-  // A failing forced refresh never replaces the job's failure.
   const { source } = rejectingSource(async () => {
     throw new Error('database unavailable');
   });
@@ -496,7 +489,6 @@ test('#790: a refusal the fleet guard holds logs one error line with fixed codes
   const report = credentialRefusalHeldReporter(observability);
   report({ shopId, installationGeneration: '2', failure: 'refresh_refused_fleet', providerStatus: 401 });
   report({ shopId, installationGeneration: '3', failure: 'refresh_refused_fleet' });
-  // #912: the fleet guard held a forced-refresh bound instead of clearing the credential.
   report({ shopId, installationGeneration: '4', failure: 'forced_refresh_rejected_fleet' });
   assert.deepEqual(lines, [
     {
@@ -560,7 +552,6 @@ test('a receipt recovery that fails warns while attempts remain and errors on it
       reported.push(report(errorClass, failure));
     },
   });
-  // The claim counts the attempt it reserves: the receipt's last attempt is PURCHASE_RECEIPT_ATTEMPTS.
   for (const attempt of [1, PURCHASE_RECEIPT_ATTEMPTS - 1, PURCHASE_RECEIPT_ATTEMPTS]) {
     attempts = attempt;
     await runner.recover();

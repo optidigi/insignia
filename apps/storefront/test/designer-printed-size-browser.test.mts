@@ -4,7 +4,6 @@ import { chromium, type FrameLocator, type Page } from 'playwright';
 import { designerProduct, designerScripts, openShop, placedLogo } from './designer-support.mts';
 
 const names = ['Small', 'Medium', 'Large', 'XL', '2XL', '3XL', '4XL', '5XL'];
-/** Sizes of 15, 20, 25… cm wide and four fifths as high. */
 const product = (count: number, { movable = false, measured = true, scale = 1 } = {}) => {
   const widths = names.slice(0, count).map((_, index) => (150 + 50 * index) * scale);
   return {
@@ -63,7 +62,6 @@ test('the printed size stands beside every kind of size choice and is said once 
         assert.equal(await spoken.count(), 1, `${label}: said once`);
       });
 
-  // Every change, not only the first, writes the live text once: a second write is read out again.
   await open({ config: product(5), ...placed }, async (ui) => {
     for (const [name, text] of [
       ['Medium', '20 × 12 cm'],
@@ -103,7 +101,6 @@ test('the printed size stands beside every kind of size choice and is said once 
     assert.equal(await size(ui).count(), 0, 'not measured');
     assert.equal(await ui.locator('.width-options legend').innerText(), 'Decoration size');
   });
-  // The longest text on the narrowest phone.
   for (const [count, movable] of [
     [1, false],
     [3, false],

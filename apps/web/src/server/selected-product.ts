@@ -22,9 +22,7 @@ import type { CatalogProduct } from '../shared/admin-view.js';
 import type { ConfigRejectionCode, PublicationProblem, PublicationProblemCode } from '../shared/config-rejection.ts';
 
 export class SelectedSetupAuthorityError extends Error {}
-/** The session can still read but can no longer edit; thrown before any effect of the command. */
 export class SelectedEditPermissionError extends SelectedSetupAuthorityError {}
-/** A selected setup that breaks one identifiable authoring rule; the message carries no merchant content. */
 export class SelectedSetupValidationError extends Error {
   readonly code: ConfigRejectionCode;
   constructor(code: ConfigRejectionCode, message: string) {
@@ -37,9 +35,8 @@ type SelectedPlacement = SelectedProductSetup['product']['views'][number]['place
 type SelectedSize = SelectedPlacement['sizes'][number];
 
 /**
- * The single owner of "placement is complete": it has at least one method and one size. An incomplete
- * placement is unfinished authoring work. Drafts keep it (its values are still validated), the
- * commerce projection leaves it out, and publication readiness reports it (#438).
+ * Drafts keep an incomplete placement and validate its values; commerce omits it and publication
+ * readiness reports it.
  */
 function placementIsComplete(placement: Pick<SelectedPlacement, 'methodIds' | 'sizes'>): boolean {
   return placement.methodIds.length > 0 && placement.sizes.length > 0;
@@ -49,16 +46,15 @@ const validId = (value: string) => /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(va
 const positive = (value: string) =>
   /^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(value) && Number.isFinite(Number(value)) && Number(value) > 0;
 
-/** The storefront refuses a longer answer about one product (`request` in apps/storefront/src/buyer.ts). */
+/** The storefront refuses a longer answer (`request` in apps/storefront/src/buyer.ts). */
 const DESIGNER_ANSWER_MAX = 1_048_576;
-/** A signed address of a stored photo; the answer names it twice. */
 const PHOTO_ADDRESS_LENGTH = 600;
-/** What the answer holds beside the product: names, translated texts and identities. */
 const DESIGNER_ANSWER_REST = 65_536;
-/** The answer's exact length is unknown on save, so a setup within the limit from before #1302 is never refused for it:
- * it may already work for shoppers. */
+/**
+ * The exact length is unknown on save: the estimate must not refuse a setup that may already work
+ * for shoppers.
+ */
 const UNCHECKED_ENTRIES = 100;
-/** How long the storefront's answer about this product gets at most, estimated before it is saved. */
 function designerAnswerLength(
   { images, ...product }: SelectedProductSetup['product'],
   geometry: GeometryV1,
@@ -78,10 +74,7 @@ function designerAnswerLength(
   );
 }
 
-/**
- * Refuses a setup the Designer couldn't read whole. Only for the product's own save and publish: a method that several
- * products use must stay possible to change, also when that makes one of them too large.
- */
+/** Only for the product's own save and publish: a shared method must stay changeable. */
 export function requireDesignerCanRead({ selectedSetup, geometry, pricingRules }: MerchantDraft): void {
   if (!selectedSetup) return;
   const { views } = geometry as GeometryV1;
@@ -98,7 +91,6 @@ export function requireDesignerCanRead({ selectedSetup, geometry, pricingRules }
     throw invalid('SETUP_CAPACITY_EXCEEDED', 'This configuration is too large for the Designer to read.');
 }
 
-/** Authoring keeps the selected editor's values; commerce uses only this validated, exact projection. */
 export function selectedProductDraft(setupInput: SelectedProductSetup, previous: MerchantDraft): MerchantDraft {
   const setup = SelectedProductSetupSchema.parse(setupInput);
   const product = setup.product;
@@ -139,7 +131,7 @@ export function selectedProductDraft(setupInput: SelectedProductSetup, previous:
       throw invalid('PRICE_AMOUNT_INVALID', 'Review amount precision; amounts are never rounded.');
     return amount.trim().replace(',', '.');
   };
-  /** The exact configured amount for a method and size; '' is unavailable and never becomes free. */
+  /** '' is unavailable and never becomes free. */
   const priceDecimal = (methodId: string, size: SelectedSize) => {
     const method = selectedMethod(methodId);
     return exactDecimal(method.pricing === 'fixed' ? method.amount : (size.prices[methodId] ?? ''));
@@ -192,7 +184,6 @@ export function selectedProductDraft(setupInput: SelectedProductSetup, previous:
     for (const placement of view.placements) {
       claim(placement.id);
       if (!placementIsComplete(placement)) {
-        // Only completeness is deferred to publication; stored values still satisfy every rule.
         for (const methodId of placement.methodIds) {
           const method = selectedMethod(methodId);
           if (method.pricing === 'fixed') exactDecimal(method.amount);
@@ -212,8 +203,8 @@ export function selectedProductDraft(setupInput: SelectedProductSetup, previous:
         const { fraction, heightFraction } = sizeFractions(size);
         steps.push(id);
         if (size.name.trim()) labels.steps![id] = size.name.trim();
-        // Measuring is optional. Only a current measurement of the image shown gives real sizes: nothing is kept from an
-        // earlier draft, so a cleared or outdated measurement leaves none behind.
+        // Only a current measurement of the image shown gives real sizes; nothing carries over from
+        // an earlier draft.
         const physicalMm = printAreaMm(
           view,
           placement.rect,
@@ -260,7 +251,7 @@ export function selectedProductDraft(setupInput: SelectedProductSetup, previous:
     }
     for (const group of getVariantPhotoGroups(product)) {
       const resolved = resolveVariantPhotoView(product, view.id, group.key);
-      if (resolved.status !== 'ready') continue; // Incomplete authoring drafts may be saved; publication requires full coverage.
+      if (resolved.status !== 'ready') continue; // Incomplete drafts may be saved; publication requires full coverage.
       const assignment = product.variantPhotos!.assignments.find(
         (item) => item.groupKey === group.key && item.viewId === view.id,
       );
@@ -277,7 +268,7 @@ export function selectedProductDraft(setupInput: SelectedProductSetup, previous:
           });
         for (const area of resolved.view.placements) {
           const shared = mapped.placements.find((item) => item.id === area.id);
-          if (!shared) continue; // Unfinished placements have no projected area to override.
+          if (!shared) continue;
           if (
             ['centerX', 'centerY', 'width', 'height'].some(
               (key) => shared.rect[key as keyof typeof shared.rect] !== area.rect[key as keyof typeof area.rect],
@@ -299,7 +290,6 @@ export function selectedProductDraft(setupInput: SelectedProductSetup, previous:
       );
     geometry.views.push(mapped);
   }
-  // A newly empty setup is a valid draft, but cannot pass selected publication readiness.
   if (geometry.views.length === 0) geometry.views.push({ id: 'unconfigured', variantImages: [], placements: [] });
   const draft = MerchantDraftSchema.parse({
     ...previous,
@@ -316,7 +306,6 @@ export function selectedProductDraft(setupInput: SelectedProductSetup, previous:
   return draft;
 }
 
-/** Catalogue is freshly read through the current authenticated merchant actor, never supplied by the browser. */
 export function selectedPublicationProblems(draft: MerchantDraft, catalog?: CatalogProduct): PublicationProblem[] {
   const setup = draft.selectedSetup;
   if (!setup) return [];
@@ -357,7 +346,8 @@ export function selectedPublicationProblems(draft: MerchantDraft, catalog?: Cata
   const configuredMethods = new Set(
     product.views.flatMap((view) => view.placements.flatMap((placement) => placement.methodIds)),
   );
-  // A stored legacy `unassigned` review is resolved: every library Method is available on every product.
+  // A stored legacy `unassigned` review is resolved: every library Method is available on every
+  // product.
   for (const [localId, binding] of Object.entries(setup.methodBindings))
     if (configuredMethods.has(localId) && binding.review?.reason === 'deleted' && binding.review.decision === 'pending')
       add('method-review-required', 'Review the deleted method before publication.');
@@ -449,7 +439,7 @@ function selectedCatalogueProblems(
       problems.push(['media-not-owned', 'Choose product-owned preview media.']);
       continue;
     }
-    // Private upload ownership and inspected dimensions are verified by the authenticated immutable capture port.
+    // Upload ownership and dimensions are verified by the immutable capture port.
     if (/^upload_[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(image.id)) continue;
     const actual = catalog.images?.find((item) => item.id === image.id);
     if (!actual || actual.url !== image.url || actual.width !== image.width || actual.height !== image.height)

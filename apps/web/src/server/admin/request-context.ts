@@ -4,8 +4,6 @@ import type { AdminFailureDiagnostic } from '@insignia/observability';
 // A registry symbol, so separately bundled server modules share one id per request.
 const CORRELATION = Symbol.for('insignia.admin.correlationId');
 
-/** One correlation id per admin request: every authentication line and the request's failure
- * record carry the same id, including a recovery re-authentication of that request. */
 export function requestCorrelationId(request: Request): string {
   const holder = request as unknown as { [CORRELATION]?: string };
   const existing = holder[CORRELATION];
@@ -37,7 +35,6 @@ const ROUTES: [
   [/^\/api\/artwork(?:\/|$)/, 'merchant-artwork'],
   [/^\/api\/purchases\/v1(?:\/|$)/, 'purchases'],
 ];
-/** The admin route template of a request, from its URL path only; undefined for any other path. */
 export function adminRouteOf(request: Request): AdminFailureDiagnostic['adminRoute'] | undefined {
   let path: string;
   try {

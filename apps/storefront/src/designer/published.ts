@@ -6,7 +6,7 @@ import type { BuyerConfig } from '../buyer.ts';
 function unavailable(): never {
   throw new Error('Published facts cannot be represented safely');
 }
-/** Compatibility is a factual projection, never a rewrite of retained config/history or a financial fallback. */
+/** A factual projection, never a rewrite of retained config or history. */
 export function canonicalDesignerSource(source: BuyerConfig): PublishedDesignerSource {
   if (!source.ready) unavailable();
   if (source.selectedSetup) return source;
@@ -106,7 +106,9 @@ export function canonicalDesignerSource(source: BuyerConfig): PublishedDesignerS
   });
   return { ...source, readProduct, stepBindings, variantRowsById: true };
 }
-/** Liquid's `product.variants` stops here, so a list this long may miss variants that are for sale. */
+/**
+ * Liquid's `product.variants` stops here, so a list this long may miss variants that are for sale.
+ */
 const LIQUID_VARIANTS = 250;
 export function buildBuyerDesigner(
   source: BuyerConfig,
@@ -114,14 +116,14 @@ export function buildBuyerDesigner(
     locale: string;
     storeName: string;
     unavailableVariantIds?: ReadonlySet<string> | undefined;
-    /** The variants the theme lists. It leaves out those that are not on the Online Store. */
+    /** Leaves out variants that are not on the Online Store. */
     listedVariantIds?: ReadonlySet<string> | undefined;
   },
 ) {
   const published = canonicalDesignerSource(source);
   const { unavailableVariantIds, listedVariantIds } = options;
-  // The configuration has Shopify's answer for the whole store, which for an active product is about stock alone. The
-  // theme's list also has variants that this Market doesn't sell, without saying which.
+  // The configuration's availability covers the whole store and is about stock alone; the theme's
+  // list includes variants this Market doesn't sell.
   const listed =
     listedVariantIds && listedVariantIds.size < LIQUID_VARIANTS
       ? published.variants.filter(({ id }) => listedVariantIds.has(id))

@@ -199,7 +199,6 @@ test('bootstrap admits an explicit recurring-only policy and rejects mixed meter
     value.services,
   );
   assert.deepEqual(required(value.getComposition()).entitlementPolicy, policy);
-  // #1332: a plan's number of products, name and price are settings.
   const limited = seam();
   const three = {
     ...policy,
@@ -303,7 +302,6 @@ test('bootstrap provider transports refuse to dispatch inside a signing fence (#
   };
   await assert.rejects(runSigningFence(() => input.readSubscription(target)));
   assert.equal(requests, 0);
-  // Nothing is cached from the refused read: outside the fence the same read dispatches.
   assert.equal((await input.readSubscription(target)).active, false);
   assert.equal(requests, 1);
   await input.core.close();

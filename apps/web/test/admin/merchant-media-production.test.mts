@@ -113,7 +113,7 @@ async function fixture(connectionString = database) {
 test('private upload references roundtrip an isolated PostgreSQL archive without losing source identity or constraints', {
   skip: !database || !process.env.INSIGNIA_PG_BIN,
 }, async (t) => {
-  // A whole-database snapshot must not consume other tests' expired/in-flight rows.
+  // A whole-database snapshot must not consume other tests' expired or in-flight rows.
   const isolated = await isolatedDatabase('media_archive');
   t.after(() => isolated.close());
   const database = isolated.connectionString;
@@ -129,8 +129,7 @@ test('private upload references roundtrip an isolated PostgreSQL archive without
     const id = randomUUID();
     const media = await f.service.upload(f.actor, f.productId, id, png);
     await f.save([media.image]);
-    // Seed a historically saved library upload beyond its original abandonment deadline.
-    // Restore is allowed to retain this original creation time; normal app writes cannot restamp it.
+    // Restore may retain an old creation time; normal app writes cannot restamp it.
     const past = new Date(+f.now - 8 * 86400000);
     const historicalId = randomUUID();
     const historicalConfig = randomUUID();
@@ -461,7 +460,6 @@ test('uploaded originals are privately recaptured into separate immutable public
 test('a reinstalled shop opens its setup with the photo it uploaded before the uninstall and can publish it', {
   skip: !database,
 }, async (t) => {
-  // The backup and the heartbeat read the whole database.
   const isolated = await isolatedDatabase('media_reinstall');
   t.after(() => isolated.close());
   const f = await fixture(isolated.connectionString);
@@ -474,7 +472,6 @@ test('a reinstalled shop opens its setup with the photo it uploaded before the u
       [f.tenant],
     );
     while (await f.core.purchases.releaseEndedFiles());
-    // While it is uninstalled only the other upload is due for deletion, and the backup keeps the setup's photo.
     const { databaseSnapshot } = await import('../../../../scripts/operations/backup-snapshot.mts');
     const { collectDatabaseSnapshot } = await import('../../../../scripts/operations/heartbeat-snapshot.mts');
     const client = await f.pool.connect();
@@ -493,7 +490,6 @@ test('a reinstalled shop opens its setup with the photo it uploaded before the u
     }
     assert.equal(await f.core.transactions.run((tx) => f.core.tenants.startInstallation(tx, f.tenant)), '2');
     const actor = { ...f.actor, installationGeneration: '2' };
-    // The setup's own photo came along; an upload that was never saved did not.
     assert.deepEqual(
       (await f.service.read(actor, f.productId, [image.id, unsaved.id])).media.map((item) => item.image),
       [image],
@@ -544,15 +540,12 @@ test('a reinstalled shop opens its setup with the photo it uploaded before the u
       },
     });
     assert.equal(binding?.imageRevisionId, image.id);
-    // The published copy belongs to the new installation.
     const { rows } = await f.pool.query<{ generation: string }>(
       'SELECT installation_generation::text AS generation FROM merchant_preview_assets WHERE asset_id=$1',
       [binding.assetId],
     );
     assert.equal(rows[0]?.generation, '2');
 
-    // Replaced soon after the reinstall, the earlier installation's photo goes at once. It must not hold up backups for
-    // the rest of the 7 days that an unused upload stays.
     const replacement = (await f.service.upload(actor, f.productId, randomUUID(), png)).image;
     await f.save([replacement]);
     while (await f.core.purchases.releaseEndedFiles());
@@ -571,8 +564,6 @@ test('a reinstalled shop opens its setup with the photo it uploaded before the u
       replaced.release();
     }
 
-    // Uninstalled for 30 days without Shopify's erasure request: the photos are due, the heartbeat counts them, and a
-    // backup waits until the inspector deleted them, as for every file that is due.
     await f.pool.query(
       "UPDATE installation_generations SET activated_at=clock_timestamp()-interval '31 days',deactivated_at=clock_timestamp()-interval '30 days' WHERE shop_id=$1 AND generation=2",
       [f.tenant],

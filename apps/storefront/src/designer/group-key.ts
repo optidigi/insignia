@@ -2,7 +2,9 @@ import type { DesiredGroup } from '../buyer.ts';
 
 const ordered = (entries: readonly (readonly unknown[])[]) =>
   [...entries].sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : String(a[0]) > String(b[0]) ? 1 : 0));
-/** Browser comparison only, never a replacement for server canonical identity or signed authority. */
+/**
+ * Browser comparison only, never a replacement for server canonical identity or signed authority.
+ */
 export function desiredGroupKey(group: DesiredGroup, variants = true, revision = true): string {
   return JSON.stringify([
     group.productId,
@@ -23,11 +25,6 @@ export function desiredGroupKey(group: DesiredGroup, variants = true, revision =
   ]);
 }
 
-/**
- * Chooses the design to reopen for a cart line. A saved draft owns artwork, placement and
- * production choices; after a native cart edit since the draft's base, the cart's quantities
- * are the customer's latest decision.
- */
 export function restorableDesign(
   cart: DesiredGroup,
   draft: DesiredGroup | undefined,

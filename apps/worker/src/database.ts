@@ -3,9 +3,10 @@ import { createObservability, databasePoolErrorReporter } from '@insignia/observ
 import { Pool } from 'pg';
 import { createPgBossRuntime } from './runtime.js';
 
-/** Share the worker LOGIN ceiling of four across independent pools.
- * Handoff holds a core transaction while awaiting queue IO, so neither pool
- * can consume the whole budget. */
+/**
+ * Both pools share the worker LOGIN's limit of four. Handoff holds a core transaction while
+ * awaiting the queue, so neither may take it all.
+ */
 export function createWorkerDatabase(
   connectionString: string,
   credentialKeys: NonNullable<Parameters<typeof createDurableCore>[1]>['credentialKeys'],

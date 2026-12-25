@@ -66,7 +66,6 @@ async function fixture(t: TestContext) {
           'SELECT capability_digest,state,subscription_id FROM uninstall_destinations ORDER BY created_at,capability_digest',
         )
       ).rows,
-    // Stubs that never see an earlier-origin destination need no deleteForeign; it fails closed.
     enroll: (client: Omit<Client, 'deleteForeign'> & Partial<Pick<Client, 'deleteForeign'>>) =>
       createAutomaticUninstallEnrollment({
         core,
@@ -228,7 +227,6 @@ test(
       reconcile: async () => null,
     });
     const pending = Promise.all(Array.from({ length: 24 }, () => enroll(shop.grant, shop.scope)));
-    // A provider create remains pending while competing verified sessions enroll.
     const timer = setTimeout(() => releaseCreate(), 100);
     try {
       await pending;
@@ -385,7 +383,6 @@ test(
       },
       logger: { warn: (event) => warnings.push(event) },
     });
-    // Reauthorization is the operator's action: the pass moves on with one warning, not a failure.
     await reconciliation.runOnce();
     await reconciliation.runOnce();
     await reconciliation.runOnce();
@@ -455,7 +452,6 @@ test(
       newOrigin = 'https://new-host.example.test';
     await enrollAt(oldOrigin)(shop.grant, shop.scope);
     assert.equal(remote.size, 1);
-    // An ambiguous delete leaves the old destination registered; nothing is superseded on guesswork.
     ambiguousDelete = true;
     await enrollAt(newOrigin)(shop.grant, shop.scope);
     assert.equal(remote.size, 2);
@@ -463,7 +459,6 @@ test(
       (await f.rows()).map((row) => row.state),
       ['registered', 'registered'],
     );
-    // A later pass deletes the old-origin subscription and only then retires its capability.
     ambiguousDelete = false;
     await enrollAt(newOrigin)(shop.grant, shop.scope);
     assert.deepEqual(
@@ -539,7 +534,6 @@ test('an installation without a usable credential is a warning at most once per 
     logger,
     now: () => now,
   });
-  // Two hours of the worker's 30-second passes; each installation is visited every minute.
   const reportedAt: number[] = [];
   for (let pass = 0; pass < 240; pass++) {
     const before = lines.length;

@@ -12,7 +12,6 @@ import {
 import { createHeldRowReporter } from './held-rows.js';
 import type { PgBossRuntime } from './runtime.js';
 
-/** Production maintenance composition; facade/queue implementations own durable effects. */
 export function createWorkerReconciliation(input: {
   core: DurableCore;
   queue: PgBossRuntime;
@@ -24,24 +23,19 @@ export function createWorkerReconciliation(input: {
   };
   lifecycle?: { runOnce(): Promise<void> };
   signingKeys?: { destroyExpired?(maximumRows?: number): Promise<number> };
-  /** #945, absent when INSIGNIA_PRODUCT_PRESENCE_SWEEP=off. */
   productPresence?: { runOnce(): Promise<unknown> };
-  /** Absent when INSIGNIA_LEFTOVER_PRODUCT_FIELDS=off. */
   leftoverProductFields?: { runOnce(stopping?: () => boolean): Promise<unknown> };
   clock?: () => Date;
 }) {
   let stopped = false;
   const clock = input.clock ?? (() => new Date());
   const signingKeys = input.signingKeys ?? input.core.signingKeys;
-  // Held rows repeat every pass: one line per class when it appears, changes or clears, else hourly or daily.
   const held = createHeldRowReporter(() => clock().getTime());
   const reportFailure = createWorkerFailureReporter({
     core: input.core,
     logger: input.queue.observability.logger,
     now: () => clock().getTime(),
   });
-  // Daily: retired or revoked signing keys whose window closed become destroyed. Idempotent; a
-  // failed day is retried on the next pass, a completed day is skipped until the UTC day changes.
   let signingKeysDestroyedDay: number | undefined;
   const destroyExpiredSigningKeys = async () => {
     const day = Math.floor(clock().getTime() / 86_400_000);
@@ -53,7 +47,6 @@ export function createWorkerReconciliation(input: {
       if (destroyed < 100) break;
     }
     signingKeysDestroyedDay = day;
-    // Reporting cannot turn a completed pass into a failure.
     try {
       input.queue.observability.logger.info('signing_key_destruction', { count });
     } catch {}
@@ -103,7 +96,6 @@ export function createWorkerReconciliation(input: {
       errorClass: 'BUYER_PAYLOAD_CLEANUP_UNAVAILABLE',
       run: () => input.core.buyers?.cleanupDue(100),
     },
-    // #963: outbox payloads past purge_after, 100 per pass through an EXECUTE-only database function.
     {
       errorClass: 'OUTBOX_PAYLOAD_EXPIRY_UNAVAILABLE',
       run: () => input.core.outbox.eraseExpiredPayloads(100),
@@ -122,16 +114,15 @@ export function createWorkerReconciliation(input: {
     },
     { errorClass: 'UNINSTALL_ENROLLMENT_UNAVAILABLE', run: () => input.lifecycle?.runOnce() },
     { errorClass: 'SIGNING_KEY_DESTRUCTION_UNAVAILABLE', run: destroyExpiredSigningKeys },
-    // #1331. Database only.
     { errorClass: 'WAITING_METHOD_PRICES_UNAVAILABLE', run: () => input.core.livePrices?.settleDue(50) },
   ]);
-  // Slow Shopify reads share a purchase pass, but each tick can still run private-data maintenance.
+  // Slow Shopify reads get their own pass, so private-data maintenance still runs every tick.
   const purchases = pass([
     { errorClass: 'PURCHASE_RECOVERY_UNAVAILABLE', run: () => input.purchases?.recover() },
     { errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE', run: () => input.purchases?.discoverChanges() },
     { errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE', run: () => input.purchases?.retryDiscoverySkips?.() },
   ]);
-  // The sweeps over products in Shopify get their own pass, so they never delay the maintenance above.
+  // The sweeps over Shopify products get their own pass, so they never delay the maintenance above.
   const products = pass([
     {
       errorClass: 'LEFTOVER_PRODUCT_FIELDS_UNAVAILABLE',

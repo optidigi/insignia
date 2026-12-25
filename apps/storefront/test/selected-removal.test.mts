@@ -19,7 +19,6 @@ const config: BuyerConfig = {
   imageUrls: {},
   ready: true,
 };
-/** A cart with a customized line this session doesn't own. */
 function lostSession() {
   const ordinary = { key: 'ordinary', variant_id: 101, quantity: 3, properties: { Gift: 'Yes' } };
   let items: AjaxItem[] = [

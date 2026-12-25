@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { required } from './support.mts';
 
-/** The live Designer ports, bundled as the storefront build resolves them: plain Node cannot load these sources. */
+/** Bundled as the storefront resolves them: plain Node cannot load these sources. */
 async function loadLivePorts() {
   const bundle = await build({
     stdin: {

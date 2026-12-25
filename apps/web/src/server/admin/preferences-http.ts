@@ -31,7 +31,7 @@ async function commandBody(request: Request): Promise<unknown> {
   }
 }
 
-/** Same verified staff authority as other admin APIs; no tenant from a request body. */
+/** No tenant from a request body. */
 export async function handlePreferencesRequest(
   request: Request,
   services: AdminServices | undefined,

@@ -4,22 +4,20 @@ import type { CartJsLine } from './cart-review';
 import type { InsigniaBuyer } from './element';
 
 const MARKER = 'insignia-cart-line-marker';
-/** A tag name of its own: Horizon re-renders match children by tag name and would reuse a plain button as its own. */
+/** Horizon re-renders match children by tag name and would reuse a plain button as its own. */
 const EDIT = 'insignia-cart-edit';
-/** How long after the Designer closes the theme's new rows may still get the focus back. */
 const RETURN_LIMIT_MS = 5000;
 
 type Link = {
   button: HTMLButtonElement;
   href: string;
-  /** The signed property of the cart line the row shows. Kept here, never written in the theme. */
+  /** Never written into the theme's DOM. */
   carrier?: string;
 };
 
-/** The text about what the last Add took out besides its own item, or nothing. It is there once. */
 export function takeRemoved(texts: HTMLElement) {
   try {
-    // Same key as buyer.ts cartJournal.
+    // Same key as `cartJournal` in buyer.ts.
     const key = 'insignia-cart-removed-v1';
     const [count, name] = JSON.parse(sessionStorage.getItem(key) ?? '[]');
     sessionStorage.removeItem(key);
@@ -31,21 +29,14 @@ export function takeRemoved(texts: HTMLElement) {
     return '';
   }
 }
-/**
- * What the theme's cart rows show for customized items: the text "Customized" right after the product title link, and
- * "Edit customization" after that. Loaded once the cart holds a customized item.
- */
 export function createCartRows(input: {
-  /** Handed over: importing it here would split the page's first scripts into one more file. */
+  /** Passed in: importing it would split the page's first scripts into one more file. */
   cartLine: Pick<typeof cartLine, 'isCustomized' | 'LINE' | 'shownLabel'>;
-  /** Theme containers that list cart lines. */
   containers: string;
   labels: { customized: string; review: string; gone: string; edit: string };
   needsReview(line: CartJsLine): boolean;
-  /** Checkout certainly refuses the line with this key, and nothing here can change that. */
   isGone(key: string): boolean;
   isShown(element: HTMLElement): boolean;
-  /** The buyer is about to open the Designer. */
   prepare(): void;
   createBuyer(productId: string): InsigniaBuyer;
 }) {
@@ -55,9 +46,8 @@ export function createCartRows(input: {
     return typeof carrier === 'string' ? carrier : undefined;
   };
   const links = new Map<HTMLElement, Link>();
-  /** Opens the Designer for the links. It stays outside the rows, so a theme that draws them again leaves it open. */
+  /** Outside the rows, so a theme that redraws them leaves the Designer open. */
   let buyer: InsigniaBuyer | undefined;
-  /** Which link gets the focus back, by its line and its place among the links to that line. */
   let returning: { carrier: string; index: number; until: number } | undefined;
 
   const shownLinks = (carrier: string) =>
@@ -113,7 +103,6 @@ export function createCartRows(input: {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = input.labels.edit;
-    // A link in the theme's own font and color, whatever the theme gives its buttons.
     button.style.cssText =
       'appearance:none;display:inline-block;width:auto;min-width:0;height:auto;min-height:0;margin:0;padding:.5em 0;border:0;border-radius:0;background:none;box-shadow:none;color:inherit;font:inherit;font-size:.875em;letter-spacing:inherit;text-transform:none;text-align:start;text-decoration:underline;text-underline-offset:.2em;overflow-wrap:anywhere;cursor:pointer';
     for (const event of ['pointerenter', 'focus', 'touchstart'])
@@ -122,22 +111,20 @@ export function createCartRows(input: {
     return { edit, button };
   }
 
-  /** The parts of the page that hold this title link and no other one: its row, from the inside out. */
   function* rowParts(title: Element, titles: Element[]) {
     for (let part = title.parentElement; part && !part.matches(input.containers); part = part.parentElement) {
       if (titles.some((other) => other !== title && part?.contains(other))) return;
       yield part;
     }
   }
-  /** Shopify's keys of the variant's cart lines in a part of a row. */
   const keysIn = (html: string, variant: string) =>
     [...html.matchAll(/\b(\d+)(?::|%3A)([0-9a-f]{32})\b/gi)]
       .filter(([, id]) => id === variant)
       .map(([, id, sum]) => `${id}:${sum}`);
 
   /**
-   * Whether the row names, by Shopify's key, a line that can't be ordered anymore. The key stands for the line's own
-   * content, so this holds whatever happened to the cart since. No other sign is certain enough to say it.
+   * Shopify's line key stands for the line's content, so this holds whatever happened to the cart
+   * since. No other sign is certain.
    */
   function namesGone(title: Element, variant: string, titles: Element[]) {
     for (const part of rowParts(title, titles)) {
@@ -147,11 +134,7 @@ export function createCartRows(input: {
     return false;
   }
 
-  /**
-   * The cart line a theme's row names itself, by the line's key (Dawn, Horizon) or its number in the cart (`line=` in a
-   * remove link, the quantity field). `null` when that isn't one line of the row's variant, `undefined` when the row
-   * names none.
-   */
+  /** `null`: not one line of the row's variant. `undefined`: the row names no line. */
   function namedLine(title: Element, variant: string, titles: Element[], items: CartJsLine[]) {
     for (const own of rowParts(title, titles)) {
       const html = own.outerHTML;
@@ -173,20 +156,8 @@ export function createCartRows(input: {
   }
 
   /**
-   * A row that names its cart line (`namedLine`) is that line's. When one contradicts the cart, no row of its
-   * container is certain. Other rows go by cart order and variant: within one cart container the titled links to a
-   * variant map to that variant's cart lines in order, unless the container lists its variants in another order. When
-   * the theme shows a different number of rows, a variant is marked only if all its lines are customized. A line says
-   * where its design is (`Customized: Front`) only when the row is certainly that line's: a wrong position is worse
-   * than none. So a row drawn while the cart is read again (`current` is false) stays `Customized`, and with a
-   * different number of rows unless every line says the same. More rows than lines can include one just removed. The
-   * link needs the same certainty. While the cart is read again a row the theme left alone keeps its link, and a new
-   * row keeps the link's space free.
-   *
-   * A row of a line that can't be ordered anymore says so instead and has no link (`namesGone`).
-   *
-   * No signed content is shown, and lines the theme does not link are left unmarked. Returns whether every customized
-   * line has a link on the page itself: one in a slide-out cart may be out of sight.
+   * A wrong position is worse than none: a row names a design or gets a link only when it is
+   * certainly that line's. Rows naming no line go by cart order and variant within one container.
    */
   function mark(items: CartJsLine[], current: boolean) {
     const texts = new Map<Element, string>();
@@ -201,7 +172,6 @@ export function createCartRows(input: {
         const rows = new Map<string, HTMLAnchorElement[]>();
         const variants: string[] = [];
         for (const link of container.querySelectorAll<HTMLAnchorElement>('a[href*="variant="]')) {
-          // Image links repeat the title link without text; nested containers are handled on their own.
           if (link.closest(input.containers) !== container || !link.textContent?.trim()) continue;
           const variant = new URL(link.href, location.href).searchParams.get('variant');
           if (!variant) continue;
@@ -291,7 +261,6 @@ export function createCartRows(input: {
       } else if (link.href !== href) link.carrier = undefined;
       link.href = href;
       edit.style.visibility = link.carrier ? '' : 'hidden';
-      // Every row has the same link: a screen reader also hears which product it is for.
       const name = `${input.labels.edit}: ${anchor.textContent?.trim().replace(/\s+/g, ' ')}`;
       if (link.button.getAttribute('aria-label') !== name) link.button.setAttribute('aria-label', name);
       kept.add(edit);
@@ -314,8 +283,8 @@ export function createCartRows(input: {
 }
 
 /**
- * The Escape that closed the Designer can still be down when the focus is back in the theme's cart drawer. Dawn closes
- * the drawer when that key is let go, Horizon when it repeats.
+ * The closing Escape may still be held: Dawn closes its cart drawer on key release, Horizon on
+ * repeat.
  */
 function ignoreHeldEscape() {
   const handle = (event: KeyboardEvent) => {

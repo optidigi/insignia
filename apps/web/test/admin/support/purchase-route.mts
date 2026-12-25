@@ -6,7 +6,6 @@ import type { PurchaseView } from '@insignia/contracts';
 import type { Page } from 'playwright';
 
 export const purchaseId = 'd841ee12-2075-4101-b3bc-429ad31a4059';
-/** An unpaid order with one customized shirt whose logo is still to come; `ERASED` has lost its design. */
 export function purchaseView(state: PurchaseView['artworkState'] = 'PENDING_ARTWORK'): PurchaseView {
   return {
     version: 'm8-purchase-v1',
@@ -74,7 +73,6 @@ export function purchaseView(state: PurchaseView['artworkState'] = 'PENDING_ARTW
     artworkEvents: [],
   };
 }
-/** The built admin server in its own process, ready to answer. `env` adds server settings. */
 export async function startAdminServer(env: Record<string, string> = {}) {
   const child = spawn(
     process.execPath,
@@ -115,7 +113,6 @@ export async function startAdminServer(env: Record<string, string> = {}) {
   return { base, stop };
 }
 
-/** Shopify's scripts and fonts, answered locally: the pinned Polaris bundle and an empty App Bridge. */
 export async function serveShopifyScripts(page: Page) {
   await page.route('https://cdn.shopify.com/shopifycloud/app-bridge.js', (r) => r.fulfill({ body: '' }));
   const polaris = await readFile(

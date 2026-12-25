@@ -13,7 +13,6 @@ declare global {
 }
 const front = required(shirtConfig.placements[0]);
 const [frontView] = shirtConfig.geometry.views;
-/** What is left of the shirt when only its back can be printed. */
 const onlyBack: Partial<BuyerConfig> = {
   placements: [{ ...front, id: 'back', label: 'Back' }],
   decorationPrices: [{ placementId: 'back', methodId: 'print', stepId: 'small', minor: '500' }],
@@ -68,7 +67,6 @@ for (const mode of [
           : []),
       ],
     };
-    /** The same product, published again while its Designer is open. */
     const republishedSource: BuyerConfig = {
       ...source,
       revisionId: 'x-republished',
@@ -94,7 +92,6 @@ for (const mode of [
     const proposals: string[] = [];
     let desired: DesiredGroup[] = [];
     const attempts: { id: string; key: string }[] = [];
-    // Republished under the open Designer, before Review or while it was open.
     let republishedNow = false;
     const republished = () => republishedNow || (mode === 'declined-republished' && attempts.length > 0);
     let saved: { version: number; value: DesiredGroup } | undefined;
@@ -241,7 +238,6 @@ for (const mode of [
             retained: null,
           },
         });
-      // Like the server: a draft or quote of an older publication is refused.
       const refused = (group: DesiredGroup) => republished() && group.configRevisionId !== 'x-republished';
       if (/\/designs\/[^/]+$/.test(path)) {
         if (refused(body.group)) return route.fulfill({ status: 409, json: { code: 'REVIEW_REQUIRED' } });
@@ -330,15 +326,13 @@ for (const mode of [
       }
     };
     if (mode.startsWith('republished-cart-line')) {
-      // The cart line's edits are kept too, and it still replaces its own line, on the current publication.
+      // The cart line's edits are kept too, and it still replaces its own line.
       await frame.getByRole('button', { name: 'Choose quantities', exact: true }).click();
-      // Its quantity also changes in the theme's cart: the one typed here is the buyer's choice.
       ownLine.variants = [{ variantId: '101', quantity: 2 }];
       republishedNow = true;
       await quantity.fill('3');
       if (mode === 'republished-cart-line') await review.click();
       else {
-        // The price is prepared while still on Quantities, so the Designer already follows the product there.
         await changed.waitFor();
         await frame.locator('.app[data-step="0"]').waitFor();
         assert.equal(await frame.locator('article.print-card').count(), 0, 'the place is empty');
@@ -373,7 +367,7 @@ for (const mode of [
     await frame.getByRole('button', { name: 'Add artwork', exact: true }).click();
     await frame.locator('.later-button').click();
     if (mode.startsWith('republished-')) {
-      // The artwork is autosaved, then the product is republished: the quantity is only in the open Designer.
+      // The artwork is autosaved before the republish; the quantity is only in the open Designer.
       for (let wait = 0; !saved; wait++) {
         assert.ok(wait < 400, 'the artwork is autosaved');
         await new Promise((resolve) => setTimeout(resolve, 25));
@@ -383,7 +377,8 @@ for (const mode of [
     await frame.getByRole('button', { name: 'Choose quantities', exact: true }).click();
     await frame.locator('input[inputmode=numeric]:enabled').first().fill('1');
     if (mode === 'declined-one-size-sold-out') await frame.locator('input[inputmode=numeric]:enabled').nth(1).fill('2');
-    // With a choice gone, preparing the price on Quantities already opens the step with the empty place.
+    // With a choice gone, preparing the price on Quantities already opens the step with the empty
+    // place.
     if (!mode.endsWith('-gone')) await review.click();
     if (!mode.startsWith('republished-')) await frame.getByRole('button', { name: 'Add to cart', exact: true }).click();
 
@@ -408,7 +403,6 @@ for (const mode of [
         await review.click();
       }
       if (mode === 'republished-connection-fails-once') {
-        // Nothing is changed or lost: an error in place, and another try.
         await frame.locator('.cart-submit-error').waitFor();
         await frame.getByText('Artwork to follow', { exact: true }).waitFor();
         assert.equal(await changed.count(), 0);
@@ -455,7 +449,6 @@ for (const mode of [
     if (mode === 'delayed-decline' || mode === 'delayed-observation') {
       await delayed;
       await frame.getByRole('button', { name: 'Close customizer', exact: true }).click();
-      // The decline is known, so nothing is being added: closing asks, as for any unfinished design.
       if (mode === 'delayed-observation') await frame.getByRole('button', { name: 'Close', exact: true }).click();
       await page.waitForFunction(() => !document.querySelector('dialog[open]'));
       releaseDelay();
@@ -464,7 +457,6 @@ for (const mode of [
       const known = attempts.length;
       const add = frame.getByRole('button', { name: 'Add to cart', exact: true }).and(frame.locator(':enabled'));
       if (mode === 'delayed-observation') {
-        // The decline was known, the current terms not yet: they are shown before anything is asked again.
         await add.click();
         await price.filter({ hasText: '$17.00' }).waitFor();
         assert.equal(attempts.length, known);
@@ -481,8 +473,6 @@ for (const mode of [
       return;
     }
     if (mode === 'ordinary409') {
-      // A plain 409 REVIEW_REQUIRED at acceptance is a definite no-commit (#337): the Designer re-reviews the
-      // current terms instead of resending the same acceptance, and the next Add accepts the fresh proposal.
       await until(() => proposals.length === 2);
       await frame.locator('.footer-price strong', { hasText: '$17.00' }).waitFor();
       assert.equal(await frame.locator('.cart-submit-error').count(), 0, 'the refreshed quote is shown, not a failure');
@@ -507,7 +497,6 @@ for (const mode of [
       return;
     }
     if (mode.includes('sold-out')) {
-      // The chosen size sold out while Review was open: the first refusal names it, without a Retry that cannot help.
       await frame
         .getByRole('alert')
         .getByText(
@@ -540,7 +529,6 @@ for (const mode of [
       return;
     }
     if (mode === 'unavailable-observation') {
-      // The current terms can't be read: nothing changes, and another try is offered.
       await frame.locator('.cart-submit-error').waitFor();
       await frame.getByText('Artwork to follow', { exact: true }).waitFor();
       assert.equal(await oldScreen.count(), 0);
@@ -548,7 +536,6 @@ for (const mode of [
       assert.equal(writes, 0);
       return;
     }
-    // Declined: the current terms are shown at once, and only another press asks for them.
     await price.filter({ hasText: '$17.00' }).waitFor();
     await frame.getByText('Artwork to follow', { exact: true }).waitFor();
     assert.equal(await oldScreen.count(), 0);

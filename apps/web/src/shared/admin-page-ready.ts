@@ -1,6 +1,5 @@
 import { useEffect } from 'preact/hooks';
 
-/** Release the initial route shell after its authenticated read settles, including errors. */
 export function useAdminPageReady(ready: boolean) {
   useEffect(() => {
     if (!ready) return;

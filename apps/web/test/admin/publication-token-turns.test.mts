@@ -11,11 +11,9 @@ import { createPublicationAuthority } from '../../src/server/admin/publication-a
 import type { createStaffSessions } from '../../src/server/admin/staff-session.ts';
 import { SYNTHETIC_INSTALLATION_ID, syntheticStoreRelease } from './support/synthetic-activation.mts';
 
-// About 60 publishes a test: the model's Shopify answers at once.
 process.env.PUBLICATION_LATENCY_MS = '1';
 const { database, firstPublication } = await import('./support/publication-latency.mts');
 
-/** The real staff sessions, publication ports and coordinator; only Shopify is a double. */
 let modules: {
   createStaffSessions: typeof createStaffSessions;
   createPublicationActivation: typeof createPublicationActivation;
@@ -49,9 +47,10 @@ const FIELDS: Record<string, [key: string, type: string]> = {
   InsigniaReadPolicy: ['insignia_policy_v2', 'single_line_text_field'],
 };
 
-/** A store on which another request of the same staff session (a publish in a second tab) exchanges its online
- * token while the publish's Shopify call number `at` is in flight. As observed, Shopify refuses the older token
- * from the moment it handles the exchange, before it answers. */
+/**
+ * As observed, Shopify refuses the older token from the moment it handles the exchange, before it
+ * answers.
+ */
 async function store(t: TestContext) {
   let accepted = '';
   let exchanges = 0;
@@ -161,7 +160,6 @@ async function store(t: TestContext) {
       })(actor);
     },
   });
-  /** Runs one request with the other tab's exchange landing on its call number `call`, if any. */
   const run = async (call: number, request: () => Promise<unknown>) => {
     sent.length = 0;
     at = call;
@@ -209,7 +207,6 @@ for (const kind of ['publish', 'takeOff'] as const)
     };
     const { seen: alone, order } = await attempt(-1);
     const { operations, ...outcome } = alone;
-    // The shop's config (unchanged by a take-off), registration twice and policy.
     const writes = kind === 'publish' ? 4 : 3;
     assert.deepEqual(outcome, { state: 'ACTIVE', writes, refused: [] });
     const kinds = [...new Set(operations)];
@@ -219,7 +216,6 @@ for (const kind of ['publish', 'takeOff'] as const)
       'InsigniaReadRegistration',
       'InsigniaSetMetafield',
     ]);
-    // Every call of a publish; of a take-off, which takes the same steps, the first and last call of each kind.
     const calls =
       kind === 'publish'
         ? [...order.keys()]

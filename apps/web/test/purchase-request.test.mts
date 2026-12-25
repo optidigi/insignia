@@ -43,7 +43,6 @@ const view: PurchaseView = {
   artworkEvents: [],
 };
 test('a page from before the release that still asks to lock or check an order gets a plain 404', async () => {
-  // Every service of this fixture throws, so nothing is read or written.
   const services = purchaseHttpFixture({ appOrigin: 'https://insignia.example', authenticate: async () => actor });
   for (const [route, method, body] of [
     ['lock', 'POST', { expectedVersion: 0 }],
@@ -121,7 +120,6 @@ test('only a production sheet gets the order note, and a note that could not be 
     assert.equal(response.status, 200);
     return PurchaseViewSchema.parse(await response.json());
   };
-  // A page from before the note refuses an answer with a field it doesn't know.
   assert.equal('orderNote' in (await read()), false);
   assert.equal((await read('?note=1')).orderNote, 'For Friday\nCall first');
   assert.deepEqual(asked, [undefined, true]);
@@ -201,14 +199,12 @@ test('purchase listing batches optional order names once and never performs per-
       ['#1001', 'PARTIALLY_FULFILLED'],
     ],
   );
-  // Shopify's total after an order edit, only in the currency the order was recorded in.
   const totals = (list: typeof result) => list.items.map((item) => [item.originalTotalMinor, item.currentTotalMinor]);
   assert.deepEqual(totals(result), [
     ['100', '250'],
     ['100', '250'],
   ]);
   assert.deepEqual(totals(await services.list(actor, { limit: 10, before: null }))[0], ['100', undefined]);
-  // Shopify busy or no answer (#1306): the same list, without names, shipping statuses and current totals.
   const busy = createPurchaseServices({
     core: coreFixture({ purchases: { listPage: async () => ({ purchases: [record], nextCursor: null }) } }),
     appOrigin: 'https://insignia.example',
@@ -386,7 +382,6 @@ test('needs-review follows the newest observation: an earlier exception a later 
     });
     return required((await services.list(actor, { limit: 10, before: null })).items[0]).exceptions;
   };
-  // Newest first, as the repository returns them.
   assert.deepEqual(
     await listed([
       observation('2026-11-16T22:20:57Z', null),

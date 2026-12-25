@@ -28,7 +28,6 @@ test('a server-rendered Customise button gets the unavailable notice when the th
       return;
     }
     if (path.startsWith('/cdn/')) {
-      // The element entry (and everything else) is unavailable, e.g. a CDN outage.
       response.writeHead(404).end();
       return;
     }

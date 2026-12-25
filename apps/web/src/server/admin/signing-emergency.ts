@@ -1,6 +1,4 @@
-// Owner emergency command (#375): revoke named keys, optionally bump the authorization epoch, and
-// publish the resulting stricter public config. It never creates or activates a key and needs no
-// private key material: the signer and its wrapping key are not involved.
+// Never creates or activates a key and needs no private key material.
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -17,16 +15,14 @@ import {
 } from './signing-provision.ts';
 
 /**
- * `authorizationEpoch` is the binding's epoch before this plan runs. It is part of the plan so that
- * the epoch command (keyed by the plan digest) is distinct for every incident and idempotent within
- * one: re-running the plan after an interruption finds its bump already recorded.
- * Publish-only mode: no `revokeKeyIds` and no `bumpEpoch`.
+ * `authorizationEpoch` is the epoch before this plan runs: it keys the bump, so re-running after
+ * an interruption bumps only once.
  */
 export type SigningEmergencyPlan = {
   authorizationEpoch: number;
   revokeKeyIds: number[];
   bumpEpoch: boolean;
-  /** Explicit consent to leave no active key: issuance stops until a rotation (the emergency result). */
+  /** Explicit consent to leave no active key: issuance stops until a rotation. */
   allowNoActiveKey: boolean;
   reason: string;
 };
@@ -53,17 +49,16 @@ const operations = new Set<Operation>([
 ]);
 export type SigningEmergencyResult = {
   classification: 'SIGNING_EMERGENCY_PUBLISHED' | 'SIGNING_EMERGENCY_STOPPED';
-  /** This plan's epoch command is recorded (by this run or an earlier run of the same plan). */
   epochBumped: boolean;
-  /** The plan's keys that are revoked (or already destroyed) after this run. */
   revokedKeyIds: number[];
   publicConfigWriteAttempted: boolean;
   publicConfigWriteAcknowledged: boolean;
   ambiguousPublicationSettledByRead: boolean;
-  /** Only the publication can be uncertain: the database steps are idempotent for the plan, so a
-   * lost acknowledgement there is settled by running the same plan again. */
+  /**
+   * Database steps are idempotent for the plan, so a lost publication acknowledgement is settled
+   * by running the same plan again.
+   */
   ambiguousOperation: 'PUBLISH_CONFIG' | null;
-  /** After a published run: the remaining active key, and whether it can issue today. */
   activeKeyId: number | null;
   issuanceReady: boolean;
   retryAuthorized: false;
@@ -93,7 +88,6 @@ export function qualifySigningEmergencyPlan(plan: SigningEmergencyPlan): Signing
   assert.ok(plan.revokeKeyIds.every((id) => Number.isInteger(id) && id >= 1 && id <= 65535));
   assert.equal(new Set(plan.revokeKeyIds).size, plan.revokeKeyIds.length);
   assert.ok(typeof plan.bumpEpoch === 'boolean' && typeof plan.allowNoActiveKey === 'boolean');
-  // The store's revocation reason limit.
   assert.ok(typeof plan.reason === 'string' && plan.reason.trim() && plan.reason.length <= 500);
   return Object.freeze({ ...plan, revokeKeyIds: [...plan.revokeKeyIds].sort((a, b) => a - b) });
 }
@@ -114,10 +108,8 @@ const sha256 = (value: unknown) =>
   typeof value === 'string' ? createHash('sha256').update(value).digest('hex') : null;
 
 /**
- * One journaled owner run. Order: pre-check (before any write), epoch bump, revocations, the same
- * pre-check against the new stored config, compare-and-set publication, exact readback. Every
- * database write is idempotent for the plan, so the same plan re-run in a new run root completes an
- * interrupted run and never bumps the epoch twice.
+ * Order: pre-check, epoch bump, revocations, pre-check, compare-and-set publication, readback.
+ * Writes are idempotent for the plan, so a re-run completes an interrupted run.
  */
 export async function applySigningEmergency(
   inputPlan: SigningEmergencyPlan,
@@ -144,7 +136,6 @@ export async function applySigningEmergency(
     const start = ports.now().getTime();
     assert.ok(Number.isFinite(start));
     const identity = await operation('VERIFY_IDENTITY', () => ports.identity.verify(idToken));
-    // The store is the one the verified session token names; every later read must agree with it.
     const shop = identity.shop;
     assert.match(shop, SHOP_DOMAIN);
     assert.ok(identity.staffId && identity.sessionId && identity.expiresAtMs > start);
@@ -171,7 +162,6 @@ export async function applySigningEmergency(
       installationGeneration: managed.currentGeneration,
     });
     assert.ok(active && active.shopDomain === shop && active.shopifyShopId === managed.shopifyShopId);
-    // The plan's epoch, or the one its own bump produced in an earlier run (checked by the bump).
     assert.ok(
       active.authorizationEpoch === plan.authorizationEpoch ||
         (plan.bumpEpoch && active.authorizationEpoch === plan.authorizationEpoch + 1),
@@ -208,14 +198,12 @@ export async function applySigningEmergency(
     const lifecycle = new ports.app.SigningKeyLifecycle(ports.core.signingKeys);
     const rows = await ports.core.signingKeys.list(scope);
     for (const id of plan.revokeKeyIds) assert.ok(rows.some((row) => row.id === id));
-    // Refuse before any write to leave the shop without an active key unless the plan consents.
     const remaining = rows.filter((row) => row.state === 'active' && !plan.revokeKeyIds.includes(row.id));
     assert.ok(remaining.length > 0 || plan.allowNoActiveKey);
     const prior = await operation('READ_CONFIG_BEFORE', () => admin.read({ ...tenant, field: 'public_config' }));
     const evidence = { publishedSha256: sha256(prior?.value), compareDigest: prior?.compareDigest ?? null };
-    // Pre-check before any write: the published config is the stored one, or one the database has
-    // since only tightened. A pending key may be unpublished only if this plan revokes it; any other
-    // unpublished pending key would become verifiable by this publication, so the run stops.
+    // A pending key may be unpublished only if this plan revokes it; any other would become
+    // verifiable by this publication, so the run stops.
     const stored = await lifecycle.desiredPublicConfig(scope, ports.now());
     const leakedPending = rows.find((row) => row.state === 'pending' && plan.revokeKeyIds.includes(row.id));
     const precheck = ports.app.rotationRepublishDifferences(stored, prior?.value ?? null, leakedPending?.id ?? 0);
@@ -226,7 +214,7 @@ export async function applySigningEmergency(
       differences: precheck,
     });
     if (plan.bumpEpoch) {
-      // Idempotent by command key: a re-run returns the epoch this plan produced, never a second bump.
+      // Idempotent by command key: a re-run returns this plan's epoch, never a second bump.
       const epoch = await operation('BUMP_EPOCH', async () => {
         live();
         return lifecycle.incrementEpoch({
@@ -240,7 +228,6 @@ export async function applySigningEmergency(
       scope = { ...planned, authorizationEpoch: epoch };
       await currentScope();
     } else assert.equal(scope.authorizationEpoch, plan.authorizationEpoch);
-    // A key already revoked (an earlier run of this plan, or by hand) or destroyed needs nothing.
     const revocable = (await ports.core.signingKeys.list(scope)).filter(
       (row) => plan.revokeKeyIds.includes(row.id) && ['pending', 'active', 'retiring'].includes(row.state),
     );
@@ -259,7 +246,6 @@ export async function applySigningEmergency(
     );
     revokedKeyIds = plan.revokeKeyIds;
     assert.ok(after.some((row) => row.state === 'active') || plan.allowNoActiveKey);
-    // The same pre-check as the owner rotation, with no pending key: only tightening is published.
     const desired = await lifecycle.desiredPublicConfig(scope, ports.now());
     const differences = ports.app.rotationRepublishDifferences(desired, prior?.value ?? null, 0);
     assert.ok(differences);
@@ -273,7 +259,8 @@ export async function applySigningEmergency(
       differences,
     });
     await currentScope();
-    // Already published (a re-run after a lost acknowledgement, or nothing to tighten): read back only.
+    // Already published (a re-run after a lost acknowledgement, or nothing to tighten): read back
+    // only.
     if (prior?.value !== desired.value)
       await operation('PUBLISH_CONFIG', async () => {
         flags.publicConfigWriteAttempted = true;
@@ -313,7 +300,6 @@ export async function applySigningEmergency(
     const final = await lifecycle.desiredPublicConfig(scope, ports.now());
     assert.equal(final.value, desired.value);
     assert.ok(ports.app.publishedConfigMatches(final, observed.value));
-    // Readiness after the run: the remaining active key issues; with none, issuance is blocked.
     const remainingActive = final.keys.find((key) => key.state === 'active');
     if (remainingActive) {
       activeKeyId = remainingActive.id;
@@ -325,7 +311,7 @@ export async function applySigningEmergency(
         });
         issuanceReady = true;
       } catch {
-        /* Reported, not fatal: the stricter config is published either way. */
+        /* Not fatal: the stricter config is published either way. */
       }
     }
     await ports.journal.record('emergency-readback', {
@@ -336,7 +322,7 @@ export async function applySigningEmergency(
     });
     completed = true;
   } catch {
-    /* Only closed facts survive; private provider/DB errors never do. */
+    /* Only closed facts survive; private provider and database errors never do. */
   }
   const result: SigningEmergencyResult = {
     classification: completed ? 'SIGNING_EMERGENCY_PUBLISHED' : 'SIGNING_EMERGENCY_STOPPED',

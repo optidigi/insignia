@@ -62,7 +62,6 @@ function baseDraft(): FixtureDraft {
           ],
         },
       ],
-      // Explicit synthetic production dimensions, independent of preview pixel geometry.
       steps: [{ id: sharedId, widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 100, height: 75 } }],
     },
   };
@@ -114,8 +113,8 @@ test('overlapping distinct-key M5 creates serialize before the command FK lock u
         async reserve(tx, identity) {
           const result = await core.commands.reserve(tx, identity);
           if (++arrivals === 2) required(release)();
-          // Bound a pause after reservation. The correct tenant-first path serializes
-          // before the second reservation, so this gate must also release by time.
+          // The correct tenant-first path serializes before the second reservation, so this gate
+          // must also release by time.
           await Promise.race([bothReserved, new Promise((resolve) => setTimeout(resolve, 100))]);
           return result;
         },
@@ -247,7 +246,6 @@ test('currency precision rejects invalid saved and legacy publication amounts wi
         assert.ok(required(invalid.validationIssues).some((issue) => issue.path.startsWith('pricingRules')));
       }
       assert.equal(required(await core.configs.getConfig(shopId, created.configId)).draftVersion, '2');
-      // A draft written before the precision guard must also fail at the public publish command.
       const legacy = structuredClone(draft);
       required(legacy.pricingRules[0]).rate.amount.presentmentOverrides = [{ currency: 'JPY', decimal: '0.000' }];
       if (String(currency) === 'JPY')
@@ -445,7 +443,6 @@ test('durable editor CAS, exact-key replay, independent products, immutable geom
       'invalid',
     );
     currentCurrency = 'USD';
-    // A second product's own complete configuration, with its own preview, publishes independently.
     const second = await service.create(staff, productB, 'create-productB-key');
     assert.equal(second.kind, 'created');
     const secondDraft = baseDraft();
@@ -484,7 +481,6 @@ test('durable editor CAS, exact-key replay, independent products, immutable geom
         [shopId, second.configId],
       );
       assert.equal(count.rows[0].count, 1, 'different publish keys must commit only one immutable intent');
-      // Retained synthetic history exercises the keyed current pointer without altering old rows.
       await secondHistory.query(
         `INSERT INTO config_revisions
           (shop_id, config_id, revision_id, schema_version, published_value, content_hash, created_by_ref)
@@ -796,7 +792,6 @@ test('a committed publish that never prepared is abandoned after its bound and n
     publication() {
       return {
         async prepare(input) {
-          // E.g. the reinstall anchor failure: the durable command committed, no operation exists.
           if (failPrepare) throw new Error('synthetic prepare failure after the command committed');
           if (anchorConflict)
             throw new PublicationAnchorConflictError(
@@ -844,14 +839,13 @@ test('a committed publish that never prepared is abandoned after its bound and n
     );
   const state = async (productId: string) => required(readConfig(await service.read(staff, productId))).publication;
   try {
-    // Closed tab: the original key is gone; only fresh requests arrive.
     const a = await configured(productA, 'product_111');
     const publishA = (idempotencyKey: string) =>
       service.publish(staff, productA, { configId: a.configId, draftVersion: a.draftVersion, idempotencyKey });
     const stale = await failedPublish(productA, a.configId, a.draftVersion, 'publish-closed-tab-original');
     assert.equal((await state(productA)).state, 'PUBLISH_REQUESTED');
-    // The bound is measured by the database clock alone: an application clock ahead of it never
-    // abandons a request that may still be running.
+    // The bound uses the database clock alone: an application clock ahead of it never abandons a
+    // running request.
     const realNow = Date.now;
     Date.now = () => realNow() + 11 * 60_000;
     try {
@@ -881,8 +875,6 @@ test('a committed publish that never prepared is abandoned after its bound and n
     );
     assert.deepEqual(prepared, [fresh.revisionId]);
 
-    // Reverse lock order: a prepare holding the config row lock creates the operation first; the
-    // publish command waiting on that lock then sees a prepared request and is refused (409).
     await age(a.configId);
     const holder = await sql.connect();
     let blocked: Promise<unknown> | undefined;
@@ -909,8 +901,6 @@ test('a committed publish that never prepared is abandoned after its bound and n
     }
     assert.deepEqual(await blocked, { kind: 'conflict', message: 'A publication request is already in progress' });
 
-    // Draft changed since the lapsed request: its own key says that it ended and never
-    // prepares; the next publish of the current draft supersedes it.
     const b = await configured(productB, 'product_222');
     const old = await failedPublish(productB, b.configId, b.draftVersion, 'publish-changed-original');
     const changed = structuredClone(b.draft);
@@ -942,7 +932,6 @@ test('a committed publish that never prepared is abandoned after its bound and n
     assert.equal(projected.revisionId, current.revisionId);
     assert.equal(projected.sourceDraftVersion, resaved.draftVersion);
 
-    // Another installation generation: its unprepared command never resumes, nor does it block.
     const again = await service.save(staff, productB, {
       configId: b.configId,
       draftVersion: resaved.draftVersion,
@@ -950,7 +939,7 @@ test('a committed publish that never prepared is abandoned after its bound and n
       idempotencyKey: 'save-before-reinstall',
     });
     assert.equal(again.kind, 'saved');
-    await age(b.configId); // The synthetic prepare creates no operation: let the accepted intent lapse.
+    await age(b.configId);
     await failedPublish(productB, b.configId, again.draftVersion, 'publish-before-reinstall');
     await core.transactions.run((tx) =>
       core.tenants.startInstallation(tx, shopId, 'gid://shopify/AppInstallation/456'),
@@ -977,7 +966,6 @@ test('a committed publish that never prepared is abandoned after its bound and n
     assert.equal(afterReinstall.kind, 'accepted');
     assert.equal(prepared.at(-1), afterReinstall.revisionId);
 
-    // Product anchors no publication can explain: a typed refusal the editor shows, never a 503.
     await age(b.configId);
     anchorConflict = true;
     const refused = await service.publish(reinstalled, productB, {
@@ -1050,7 +1038,6 @@ test('publish reports a changed shop currency before a denied plan and drains th
     });
     assert.deepEqual(saved, { kind: 'saved', draftVersion: '2' });
 
-    // Both checks fail: the changed currency wins, as it did before the reads overlapped.
     currency = async () => 'EUR';
     eligibility = async () => ({ allowed: false, reason: 'Synthetic' });
     const changed = await service.publish(staff, productA, {
@@ -1061,8 +1048,6 @@ test('publish reports a changed shop currency before a denied plan and drains th
     assert.equal(changed.kind, 'invalid');
     assert.equal((changed as { code?: string }).code, 'SHOP_CURRENCY_CHANGED');
 
-    // The currency read fails while the plan read is still pending: the plan read settles first, then the
-    // currency failure surfaces unchanged and nothing is left rejecting unhandled.
     let releasePlan: (() => void) | undefined;
     let planSettled = false;
     eligibility = () =>
@@ -1102,8 +1087,6 @@ test('publish reports a changed shop currency before a denied plan and drains th
   }
 });
 
-// #713: save and create take the product's identity and the shop currency from one light read (the route's own,
-// when it hands one over) and compare the currency inside the version-checked transaction, as before.
 test('#713: save and create use one identity read; currency, product, retry and version checks are unchanged', {
   skip: !database,
   timeout: 30000,
@@ -1139,7 +1122,6 @@ test('#713: save and create use one identity read; currency, product, retry and 
     });
     const routed = (shopCurrency: string, id = productA): CatalogProductIdentity => ({ product: { id }, shopCurrency });
 
-    // A command handed the route's read reads nothing from Shopify; one without it reads the identity once.
     const created = await service.create(staff, productA, 'create-713', undefined, routed('USD'));
     assert.equal(created.kind, 'created');
     assert.deepEqual(calls, []);
@@ -1155,15 +1137,12 @@ test('#713: save and create use one identity read; currency, product, retry and 
     assert.deepEqual(calls, ['identity']);
     calls.length = 0;
 
-    // The exact retry replays its first answer, whatever the shop currency is now.
     assert.deepEqual(await save('save-713', '1', routed('EUR')), { kind: 'saved', draftVersion: '2' });
-    // A stale draft version is a no-effect conflict.
     assert.deepEqual(await save('save-713-stale', '1', routed('USD')), {
       kind: 'conflict',
       noEffect: true,
       message: 'Draft changed. Reload and review the current version.',
     });
-    // A shop currency that no longer matches the draft is refused inside the transaction, with no effect.
     const changed = await save('save-713-currency', '2', routed('EUR'));
     assert.equal(changed.kind, 'invalid');
     assert.equal(changed.kind === 'invalid' && changed.code, 'SHOP_CURRENCY_CHANGED');
@@ -1173,11 +1152,9 @@ test('#713: save and create use one identity read; currency, product, retry and 
     assert.equal(required(await core.configs.getConfig(shopId, configId)).draftVersion, '2');
     assert.deepEqual(calls, ['identity']);
 
-    // A product missing from this shop, or an identity read for another product, is refused before any effect.
     await assert.rejects(save('save-713-missing', '2', { product: null, shopCurrency: 'USD' }), /does not belong/);
     await assert.rejects(save('save-713-other', '2', routed('USD', productB)), /does not belong/);
     await assert.rejects(service.create(staff, productB, 'create-713-missing'), /does not belong/);
-    // Another tenant's actor is refused by the installation check before the product is considered.
     await assert.rejects(
       service.save(
         { ...staff, shop: 'other.myshopify.com' },
@@ -1196,7 +1173,6 @@ test('#713: save and create use one identity read; currency, product, retry and 
     for (const key of ['save-713-missing', 'save-713-other', 'save-713-tenant'])
       assert.equal(await core.commands.lookup({ shopId, namespace: 'm5-save-draft', key }), null);
 
-    // Created with a different currency, a new draft records the currency read with the identity.
     const euro = await service.create(staff, productC, 'create-713-eur', undefined, routed('EUR', productC));
     assert.equal(euro.kind, 'created');
     const euroDraft = required(await core.configs.getByProduct(shopId, '333')).draftValue;
@@ -1249,7 +1225,6 @@ test('#713: create answers with the version and draft its transaction created; a
     assert.equal(created.draftVersion, '1');
     assert.equal(MerchantDraftSchema.parse(created.draft).shopCurrency, 'EUR');
 
-    // A save moves the draft on and the shop currency changes; the same create key still answers what it created.
     const draft = { ...baseDraft(), shopCurrency: 'EUR', pricingRules: [] };
     assert.deepEqual(
       await service.save(
@@ -1261,13 +1236,11 @@ test('#713: create answers with the version and draft its transaction created; a
       { kind: 'saved', draftVersion: '2' },
     );
     assert.deepEqual(await service.create(staff, productA, 'create-713-version', undefined, routed('USD')), created);
-    // Another key is still a conflict.
     assert.equal(
       (await service.create(staff, productA, 'create-713-other', undefined, routed('EUR'))).kind,
       'conflict',
     );
 
-    // A receipt recorded before #713 holds the bare config id; its replay answers with the id alone.
     const legacyId = randomUUID();
     const legacy = {
       shopId,
@@ -1375,20 +1348,17 @@ test('#713: through the route, a save, a create and an editor read each make one
         services,
         { kind: 'config', productId: productA },
       );
-    // Without the opt-in header the same create answers with the id alone, as an older editor expects.
     const plain = await send('POST', 'route-create-713', { action: 'create' });
     assert.equal(plain.status, 201);
     assert.deepEqual(calls.splice(0), ['identity']);
     const plainBody = record(await plain.json());
     assert.deepEqual(Object.keys(plainBody).sort(), ['configId', 'kind']);
-    // The same key replays the same receipt, now in the opted-in shape.
     optIn = true;
     const created = await send('POST', 'route-create-713', { action: 'create' });
     assert.equal(created.status, 201);
     assert.deepEqual(calls.splice(0), ['identity']);
     const createdBody = record(await created.json());
     const { configId } = createdBody as { configId: string };
-    // The create answer carries what the first save needs (#713).
     assert.equal(createdBody.draftVersion, '1');
     assert.equal(createdBody.installationGeneration, staff.installationGeneration);
     assert.equal(MerchantDraftSchema.parse(createdBody.draft).shopCurrency, 'USD');
@@ -1402,7 +1372,6 @@ test('#713: through the route, a save, a create and an editor read each make one
     assert.deepEqual(calls.splice(0), ['identity']);
     const read = await send('GET', '');
     assert.equal(read.status, 200);
-    // The product once; the currency and the Partner subscription run alongside the database reads.
     assert.deepEqual(calls.splice(0).sort(), ['currency', 'get', 'partner']);
   } finally {
     await core.close();
@@ -1450,7 +1419,6 @@ test('#713: an actor that cannot read or has expired is refused as a setup autho
       service.create({ ...staff, expiresAtMs: Date.now() - 1, canEdit: false }, productA, 'refuse-expired'),
       refusedAs,
     );
-    // The same session that can read and only lacks edit permission is the permission refusal.
     await assert.rejects(
       service.create({ ...staff, canEdit: false }, productA, 'refuse-no-edit'),
       SelectedEditPermissionError,

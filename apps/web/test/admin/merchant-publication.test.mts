@@ -49,7 +49,6 @@ function draft() {
           placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.4, height: 0.3 } }],
         },
       ],
-      // Explicit synthetic production dimensions, independent of preview pixel geometry.
       steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 80, height: 60 } }],
     },
   };
@@ -111,14 +110,12 @@ async function run(mode: string) {
       },
     },
     async eligibility() {
-      // #945: Free, with the chosen product 999 deleted in Shopify.
       if (free) return { allowed: true, reason: null, places: 1, goneProducts: ['999'] };
       return { allowed: eligible, reason: eligible ? null : 'Synthetic feature revoked' };
     },
     prepareDraft(staff) {
       assert.equal(staff, actor);
       draftPreparations++;
-      // A failing start never changes the draft write's outcome (spec §6.2).
       if (mode === 'setup-waiting') throw new Error('Synthetic Function setup failure');
       return mode === 'unanswered' ? Promise.reject(new Error('Synthetic Function setup failure')) : Promise.resolve();
     },
@@ -148,7 +145,6 @@ async function run(mode: string) {
       assert.equal(captured.productId, productId);
       assert.equal(captured.draftVersion, '2');
       assert.deepEqual(captured.draft, draft());
-      // #945: another staff member chooses a live product after the decision, before the command.
       if (mode === 'free-rechosen')
         await core.transactions.run(async (tx) => {
           const scope = { shopId, installationGeneration: '1' };
@@ -162,8 +158,6 @@ async function run(mode: string) {
           const { version } = await core.includedProducts.upcoming(scope, 1);
           assert.equal(await core.includedProducts.choose(tx, scope, 1, ['888'], version), 'chosen');
         });
-      // A separate real transaction must be able to lock the tenant/config while
-      // this hook runs. Capture must not hold the publication command's locks.
       await core.transactions.run(async (tx) => {
         await core.tenants.lockActiveAuthorizationScope(tx, {
           shopId,
@@ -250,7 +244,6 @@ async function run(mode: string) {
       await core.transactions.run((tx) =>
         core.includedProducts.take(tx, { shopId, installationGeneration: '1' }, 1, '999'),
       );
-      // The deleted Free product still has its stored setup.
       await core.transactions.run((tx) =>
         core.configs.createConfig(tx, {
           shopId,
@@ -272,8 +265,6 @@ async function run(mode: string) {
       idempotencyKey: `publish-${mode}`,
     });
     if (mode === 'setup-waiting' || mode === 'store-preparing' || mode === 'store-interrupted') {
-      // A refused preparation is a coded rejection with no effect, never an access denial. A new store whose
-      // Functions do not block yet has its own code, so the admin shows it as getting ready (spec §6.2).
       assert.equal(published.kind, 'invalid');
       assert.equal(
         published.kind === 'invalid' && published.code,
@@ -283,7 +274,6 @@ async function run(mode: string) {
             ? 'STORE_SETUP_INTERRUPTED'
             : 'STORE_PREPARING',
       );
-      // The admin tells the merchant when they can publish again.
       assert.equal(
         published.kind === 'invalid' && published.readyAt,
         mode === 'store-preparing' ? '2026-12-13T17:14:27.000Z' : undefined,
@@ -300,7 +290,6 @@ async function run(mode: string) {
       return;
     }
     if (mode === 'free-rechosen') {
-      // The decision named 999 as stale, but the choice is now a live product: the slot stays held.
       assert.equal(published.kind, 'invalid');
       assert.equal(published.kind === 'invalid' && published.code, 'FREE_PRODUCT_TAKEN');
       assert.equal(published.kind === 'invalid' && published.noEffect, true);
@@ -309,7 +298,6 @@ async function run(mode: string) {
       ]);
       assert.equal(await core.configs.getCurrentPublication(shopId, created.configId), null);
       assert.equal(remoteWrites, 0);
-      // A refused publish writes nothing, so the deleted product's setup is not marked either.
       assert.equal(required(await staleSetup()).shopify_deleted_at, null);
       return;
     }
@@ -317,11 +305,9 @@ async function run(mode: string) {
     assert.equal(preparations, 1);
     assert.equal(captures, 1);
     if (mode === 'free-stale') {
-      // The publish replaced the deleted Free product with this one ...
       assert.deepEqual((await core.includedProducts.read({ shopId, installationGeneration: '1' }, 1)).productIds, [
         '555',
       ]);
-      // ... and marked that product's setup as deleted in Shopify, leaving its draft alone.
       const staleAfter = required(await staleSetup());
       assert.ok(staleAfter.shopify_deleted_at instanceof Date);
       assert.deepEqual(

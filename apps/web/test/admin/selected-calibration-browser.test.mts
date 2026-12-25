@@ -6,10 +6,6 @@ import type { Page } from 'playwright';
 import { required } from './support/fixtures.mts';
 import { draft, fixture, hostSave, imageUrl } from './support/selected-browser.mts';
 
-// Scope: real built merchant UI/Polaris in an isolated browser with synthetic provider HTTP (issue #443).
-// These are not native Shopify observations.
-
-/** Front was never measured; Back was. */
 function twoViewDraft() {
   const value = structuredClone(draft);
   const setup = required(value.selectedSetup);
@@ -108,7 +104,6 @@ test('a photo that changed in Shopify after it was measured shows no size and sa
 test('the real size of the production sheet stands under each percentage while its photo is measured', {
   timeout: 60000,
 }, async (t) => {
-  // Red has its own area on the shared photo; the production sheet prints one size for all colours.
   const initialDraft = appearanceDraft();
   const product = required(initialDraft.selectedSetup).product;
   required(product.views[0]).calibration = structuredClone(
@@ -195,7 +190,6 @@ const navyKey = JSON.stringify([['colour', 'Navy']]);
 const redKey = JSON.stringify([['colour', 'Red']]);
 const redImage = { id: 'image_2', url: redImageUrl, width: 1000, height: 1000, alt: 'Red hoodie' };
 
-/** Front is uncalibrated and has a Red appearance whose own photo differs from the base view image (#454). */
 function appearanceDraft() {
   const value = structuredClone(draft);
   const setup = required(value.selectedSetup);
@@ -219,7 +213,6 @@ function appearanceDraft() {
   return MerchantDraftSchema.parse(value);
 }
 
-/** A solid red PNG: unmistakable next to the base hoodie photograph. */
 function redPng() {
   const width = 8;
   const row = Buffer.concat([
@@ -246,7 +239,6 @@ function redPng() {
   ]);
 }
 
-/** Share of clearly red pixels on the painted canvas: the appearance photo is red, the base photo is not. */
 async function redShare(page: Page) {
   const shot = await page.locator('.placement-canvas canvas').first().screenshot();
   return page.evaluate(async (base64) => {
@@ -273,7 +265,6 @@ async function waitForRedShare(page: Page, test: (share: number) => boolean, mes
   assert.fail(`${message} (red share ${share})`);
 }
 
-/** Opens an appearance draft with its Navy and Red variants, then chooses Red, which has its own photo. */
 async function openRedAppearance(f: Awaited<ReturnType<typeof fixture>>) {
   await f.page.route(redImageUrl, (route) =>
     route.fulfill({ body: redPng(), contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' } }),
@@ -309,7 +300,6 @@ test('#454: the offer to measure uses the base image, not the active appearance 
   timeout: 45000,
 }, async (t) => {
   const f = await fixture(t, { initialDraft: appearanceDraft() });
-  // Choose the Red appearance: the canvas now shows its own photo.
   await openRedAppearance(f);
   await waitForRedShare(f.page, (share) => share > 0.3, 'The Red appearance photo is shown');
   await measureOffered(f);
@@ -320,7 +310,6 @@ test('#454: the offer to measure uses the base image, not the active appearance 
     'Measuring shows the base image, not the Red appearance photo',
   );
   await drawAndApply(f);
-  // The calibration the merchant measured is the one stored, on the base view image.
   await hostSave(f.page);
   const deadline = Date.now() + 8000;
   const stored = () => required(f.read().selectedSetup).product.views[0]?.calibration;
@@ -408,7 +397,6 @@ test('a dragged line is finished on release, and the text stands above the photo
     assert.ok(text.y + text.height <= box.y + 1, `${width}: nothing over the photo`);
     const at = (x: number, y: number) => [box.x + box.width * x, box.y + box.height * y] as const;
     const form = f.page.locator('.placement-measure-controls');
-    // A click with an unsteady hand is a first point, not a line.
     await f.page.mouse.move(...at(0.4, 0.3));
     await f.page.mouse.down();
     await f.page.mouse.move(at(0.4, 0.3)[0] + 3, at(0.4, 0.3)[1]);

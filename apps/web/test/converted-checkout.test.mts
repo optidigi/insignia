@@ -31,13 +31,8 @@ const signingKey = createPrivateKey({
   type: 'pkcs8',
 });
 const publicKey = publicKeyFromSeed(seed);
-/** Two placements of one garment, entered by the merchant in euros. */
 const SURCHARGES = { front: '5.00', back: '3.50' };
 
-/**
- * One EUR store with recorded Shopify prices: the Designer's configuration, the signed quote and both real Functions,
- * each reading what the previous one produced. Only Shopify's answers, storage and the signer are synthetic.
- */
 async function buy(country: string, currency: string, own: string, others: string[] = []) {
   const answers = (name: string) => {
     const { price, auditTrail } = required(recorded.find((entry) => entry.name === name));
@@ -203,7 +198,6 @@ async function buy(country: string, currency: string, own: string, others: strin
     }),
   };
 
-  // 1. What the shopper's page gets.
   const query = {
     country,
     marketId: '42',
@@ -251,7 +245,6 @@ async function buy(country: string, currency: string, own: string, others: strin
   }).config(new Request(`https://app.invalid/v1/config?${new URLSearchParams({ ...query, signature })}`));
   const configReads = reads.splice(0);
 
-  // 2. The quote it reviews and signs.
   const catalogTransport = createShopifyAdminGraphqlReadTransport({ credentials, fetchImpl, now: () => now });
   const ports = createQuoteAuthorityPorts({
     core,
@@ -327,7 +320,6 @@ async function buy(country: string, currency: string, own: string, others: strin
   const { header, records } = verifyLineSetV3(carriers, publicKey);
   assert.deepEqual([header.currency, header.country], [currency, country]);
 
-  // 3. The Function that sets the price and the one that guards checkout, as Shopify runs them.
   const checkout = async (runner: string, garment: string, paid: string, buyerCountry = country) => {
     const scratch = await mkdtemp(join(tmpdir(), 'insignia-converted-'));
     try {
@@ -371,9 +363,9 @@ for (const { name, sale, base, garment, otherGarment, surcharges, fx, unitPrice,
     name: 'EUR store, shopper in pounds',
     sale: ['GB', 'GBP', 'gbp'] as const,
     base: '10548',
-    garment: '105.48', // As Shopify writes it on the cart line.
+    garment: '105.48',
     otherGarment: '105.49',
-    surcharges: { front: '427', back: '299' }, // 4.2722… and 2.9905…
+    surcharges: { front: '427', back: '299' },
     fx: { rateDecimal: '0.837687', feeDecimal: '1.02', source: 'PRODUCT' },
     unitPrice: '112.74',
     subtotal: '338.22',
@@ -386,7 +378,7 @@ for (const { name, sale, base, garment, otherGarment, surcharges, fx, unitPrice,
     base: '21796',
     garment: '21796.0',
     otherGarment: '21797.0',
-    surcharges: { front: '883', back: '618' }, // 882.7794 and 617.94558
+    surcharges: { front: '883', back: '618' },
     fx: { rateDecimal: '173.094', feeDecimal: '1.02', source: 'PRODUCT' },
     unitPrice: '23297',
     subtotal: '69891',
@@ -423,7 +415,6 @@ for (const { name, sale, base, garment, otherGarment, surcharges, fx, unitPrice,
       presentmentCurrency: currency,
       economics: { fx: { fromCurrency: 'EUR', toCurrency: currency, ...fx } },
     });
-    // The amounts on the page, added up, are the signed price: nothing is rounded a second time.
     const total = Object.values(surcharges).reduce((sum, minor) => sum + BigInt(minor), BigInt(base));
     assert.deepEqual(records, [{ index: 0, variantId: '222', unitMinor: total.toString(), baseMinor: base }]);
     for (const reads of [configReads, quoteReads]) {
@@ -431,7 +422,6 @@ for (const { name, sale, base, garment, otherGarment, surcharges, fx, unitPrice,
       assert.equal(reads.filter((read) => read === 'InsigniaStoreConversions').length, storeRead);
     }
 
-    // CI's functions suite builds both Functions and sets the runner; elsewhere the signed line is the last step.
     const runner = process.env.INSIGNIA_FUNCTION_RUNNER;
     if (!runner) return;
     const [transformed, validated] = await checkout(runner, garment, subtotal);
@@ -442,7 +432,6 @@ for (const { name, sale, base, garment, otherGarment, surcharges, fx, unitPrice,
     assert.deepEqual(validated, [], 'checkout stays open at the signed price');
     const [, refused] = await checkout(runner, garment, tampered);
     assert.equal(required(refused).length, 1, 'any other price closes checkout');
-    // In another country with the same currency the signed price holds only while the garment costs the same there.
     assert.deepEqual(await checkout(runner, garment, subtotal, 'CH'), [transformed, []]);
     const [unpriced, closed] = await checkout(runner, otherGarment, tampered, 'CH');
     assert.deepEqual(unpriced, [], 'another garment price gets no signed price');

@@ -21,7 +21,6 @@ export function coreFixture(overrides: Overrides): MutableCore {
   Object.defineProperty(pool, 'query', { value: deny });
   Object.defineProperty(pool, 'connect', { value: deny });
   const core = createDurableCore(pool);
-  // Every order list asks this beside its page.
   core.purchases.firstOrderReadPending = async () => false;
   for (const key in overrides) {
     const value: unknown = Object.getOwnPropertyDescriptor(overrides, key)?.value;
@@ -75,7 +74,6 @@ export function effectiveRevision(overrides: Partial<EffectiveQuoteRevision> = {
   };
 }
 type BuyerServices = ReturnType<typeof createBuyerServices>;
-/** Every setting the buyer server needs to start, all synthetic. */
 export function buyerEnvironment() {
   return {
     INSIGNIA_M7_BUYER_ENABLED: '1',

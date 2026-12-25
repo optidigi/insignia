@@ -47,7 +47,6 @@ function fixture(topic: string, kind: CustomerPrivacyProcessing['kind'] = 'ERASU
 }
 
 test('customer privacy dispatch uses only durable inbox identity and reports staged erasure separately from pending export', async () => {
-  // Unsigned topic is only routing: the repository derives purpose and shop from retained signed bytes.
   for (const topic of ['customers/redact', 'customers/data_request']) {
     const erasure = fixture(topic);
     assert.equal(await erasure.handlers.processInbox('durable-inbox', context), undefined);

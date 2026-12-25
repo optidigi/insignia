@@ -16,22 +16,18 @@ export type PublicationPreviewPrefetch = NonNullable<MerchantConfigInput['prefet
 type PreviewSource = { bytes: Uint8Array; inspection: ArtworkInspection };
 type DraftRequest = Parameters<PublicationPreviewPrefetch>[1];
 
-/** Capture's bound: it captures the draft's images in groups of at most this many. */
 const CAPTURE_GROUP = 3;
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
-/** Authenticated server composition only. No browser URL/key/inspection authority. */
 export function createMerchantPublicationPreviews(input: {
   store: MerchantPreviewStore;
   storage(): Promise<ArtworkStorage>;
   current(actor: AdminActor): Promise<void>;
-  /** `ahead`: read ahead beside the request's own online exchange, which it must not wait for. */
+  /** `ahead`: read beside the request's own online exchange, which it must not wait for. */
   readProduct(actor: AdminActor, productId: string, ahead: boolean): Promise<CatalogProduct | null>;
   readImage(product: CatalogProduct, imageRevisionId: string, signal?: AbortSignal): Promise<Uint8Array | null>;
   readUploadedImage?(actor: AdminActor, productId: string, imageRevisionId: string): Promise<Uint8Array>;
   inspect(bytes: Uint8Array): Promise<ArtworkInspection>;
-  /** #656 O3: an inspection only read ahead, null while the decoder is busy (`createInspectionGate`). Without
-   * it, nothing is read ahead. */
   inspectAhead?(bytes: Uint8Array): Promise<ArtworkInspection> | null;
 }): { capture: PublicationPreviewCapture; prefetch: PublicationPreviewPrefetch } {
   function scoped(actor: AdminActor, request: Omit<DraftRequest, 'signal'>, signal?: AbortSignal) {
@@ -53,7 +49,6 @@ export function createMerchantPublicationPreviews(input: {
         throw new Error('Publication preview authorization unavailable');
       await input.current(actor);
     }
-    /** The draft's images in canonical order; conflicting dimensions throw. */
     function ordered() {
       const images = new Map<string, { width: number; height: number }>();
       for (const view of (request.draft.geometry as GeometryV1).views) {
@@ -66,7 +61,6 @@ export function createMerchantPublicationPreviews(input: {
       }
       return [...images.entries()].sort(([a], [b]) => a.localeCompare(b));
     }
-    /** The preview asset of one image of this exact command. */
     function assetId(imageRevisionId: string) {
       const hex = createHash('sha256')
         .update(
@@ -86,7 +80,6 @@ export function createMerchantPublicationPreviews(input: {
       return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
     }
     let product: Promise<CatalogProduct | null> | undefined;
-    /** One image's original bytes, as the merchant's own media or the product's Shopify image. */
     async function source(imageRevisionId: string) {
       await current();
       if (imageRevisionId.startsWith('upload_')) {
@@ -102,14 +95,12 @@ export function createMerchantPublicationPreviews(input: {
       await current();
       return bytes;
     }
-    /** The inspection matches the draft's dimensions. */
     function fits(inspected: ArtworkInspection, dimensions: { width: number; height: number }) {
       if (inspected.width !== dimensions.width || inspected.height !== dimensions.height)
         throw new Error('Product image dimensions changed. Review the draft before publication.');
       return inspected;
     }
-    // The private host admits one decoder. Overlap independent IO, never
-    // concurrent inspection RPCs that the host would reject as unavailable.
+    // The host admits one decoder: overlap IO, never inspection RPCs.
     let inspecting = Promise.resolve();
     function serially<T>(run: () => Promise<T>) {
       const result = inspecting.then(run);
@@ -126,7 +117,6 @@ export function createMerchantPublicationPreviews(input: {
         await current();
         return fits(inspected, dimensions);
       });
-    /** Null when the decoder is busy (`input.inspectAhead`). */
     const inspectAhead = (
       bytes: Uint8Array,
       dimensions: { width: number; height: number },
@@ -143,10 +133,6 @@ export function createMerchantPublicationPreviews(input: {
     return { scope, current, ordered, assetId, source, inspect, inspectAhead, fits };
   }
 
-  /** #656 O3: reads and inspects the images of capture's first group (at most CAPTURE_GROUP) of this exact
-   * command, with no effect: no preview row, claim or stored object. It runs while the publish's gates are
-   * still being checked. An image whose preview row already exists, or that fails, finds nothing, finds the
-   * decoder busy or is aborted, is left out; capture then reads and inspects it itself, as before. */
   const prefetch: PublicationPreviewPrefetch = (actor, request) => {
     const controller = new AbortController();
     const signal = controller.signal;
@@ -166,7 +152,7 @@ export function createMerchantPublicationPreviews(input: {
       const read = (async (): Promise<PreviewSource | null> => {
         const inspectAhead = input.inspectAhead;
         if (!inspectAhead) return null;
-        // Capture reads a source only for a new or still preparing row; a resend whose row is stored needs none.
+        // Capture reads a source only for a new or still preparing row.
         const row = await input.store.get(reader.scope, reader.assetId(imageRevisionId));
         if (row && row.state !== 'PREPARING') return null;
         const found = await reader.source(imageRevisionId);
@@ -176,7 +162,6 @@ export function createMerchantPublicationPreviews(input: {
         return inspection && !signal.aborted ? { bytes, inspection } : null;
       })().catch(() => null);
       held.set(imageRevisionId, read);
-      // Nothing found is nothing held.
       return read.then((value) => {
         if (!value && held.get(imageRevisionId) === read) held.delete(imageRevisionId);
       });
@@ -201,7 +186,6 @@ export function createMerchantPublicationPreviews(input: {
 
   const capture: PublicationPreviewCapture = async (actor, request) => {
     const { scope, current, source, inspect, fits, ...draft } = scoped(actor, request);
-    // #656 O3: sources read ahead for this exact tenant, installation and command only.
     const ahead: PublicationPreviewSources | undefined =
       request.sources &&
       request.sources.shopId === scope.shopId &&
@@ -219,7 +203,6 @@ export function createMerchantPublicationPreviews(input: {
       if (!productId) throw new Error('Publication preview product unavailable');
       const ordered = draft.ordered();
       if (!ordered.length) return [];
-      // Every read ahead has settled before capture inspects anything itself, so inspections never overlap.
       if (ahead) await ahead.settled;
       const storage = await input.storage();
       await current();
@@ -227,7 +210,6 @@ export function createMerchantPublicationPreviews(input: {
       const captureImage = async ([imageRevisionId, dimensions]: (typeof ordered)[number]) => {
         await current();
         const assetId = draft.assetId(imageRevisionId);
-        // Taken once: capture holds this image's bytes only while it captures it.
         const ready = (await ahead?.take(imageRevisionId)) ?? null;
         const capture = createMerchantPreviewCapture({
           store: input.store,
@@ -260,9 +242,8 @@ export function createMerchantPublicationPreviews(input: {
         }
         return null;
       };
-      // Drain each bounded group before reporting failure: immutable in-flight claims
-      // must settle before the same publication can be resumed. Never schedule the
-      // following group after a failure; identity and returned order stay canonical.
+      // Drain each group before reporting failure: in-flight claims must settle before the
+      // publication can be resumed.
       for (let offset = 0; offset < ordered.length; offset += CAPTURE_GROUP) {
         const captured = await Promise.allSettled(ordered.slice(offset, offset + CAPTURE_GROUP).map(captureImage));
         for (const result of captured) {
@@ -272,14 +253,12 @@ export function createMerchantPublicationPreviews(input: {
       }
       return bindings;
     } finally {
-      // Nothing read ahead outlives capture.
       ahead?.discard();
     }
   };
   return { capture, prefetch };
 }
 
-/** The capture alone, for compositions without the read-ahead. */
 export function createMerchantPublicationCapture(
   input: Parameters<typeof createMerchantPublicationPreviews>[0],
 ): PublicationPreviewCapture {

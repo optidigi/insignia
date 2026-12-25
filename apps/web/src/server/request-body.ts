@@ -1,7 +1,6 @@
-// Leave time for Shopify's durable webhook handoff within its five-second delivery window.
+// Leaves time for the durable handoff within Shopify's five-second webhook window.
 const BODY_DEADLINE_MS = 3_000;
 
-/** Own one stream read until completion, disconnection or the total read deadline. */
 export async function withRequestBodyReader<T>(
   body: ReadableStream<Uint8Array>,
   requestSignal: AbortSignal,
@@ -11,7 +10,7 @@ export async function withRequestBodyReader<T>(
   const deadline = new AbortController();
   const signal = AbortSignal.any([requestSignal, deadline.signal]);
   const stopReading = () => {
-    // Pending reads settle immediately even if the transport takes longer to finish canceling.
+    // Pending reads settle immediately even if the transport takes longer to cancel.
     void reader.cancel().catch(() => {});
   };
   const timer = setTimeout(() => deadline.abort(new Error('Request body deadline')), BODY_DEADLINE_MS);

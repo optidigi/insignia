@@ -1,8 +1,7 @@
-/** Fresh process composed like main.ts: the queue starts, then faults for good after start. */
 import { startWorkerProcess } from '../dist/process.js';
 import { queueFixture } from './support/queue-fixture.mts';
 
-// Stands in for the pg pool and pg-boss timers that keep the event loop alive while the worker runs.
+// Stands in for the pg pool and pg-boss timers that keep the event loop alive.
 setInterval(() => {}, 1000);
 let ready = false;
 let fault = () => {};
@@ -17,7 +16,6 @@ const queue = queueFixture({
   onFault(listener) {
     fault = listener;
   },
-  // Postgres stays unreachable: every probe fails.
   recoverFromFault: async () => false,
 });
 // The fixture spread copies values; readiness must track the queue.

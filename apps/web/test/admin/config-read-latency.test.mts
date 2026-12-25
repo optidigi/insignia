@@ -9,8 +9,6 @@ import {
 import { fixtureCore } from './support/durable-core.mts';
 import { adminActor, configRecord, unexpected } from './support/fixtures.mts';
 
-// #713: the editor read starts its currency, Partner subscription and database reads together, then decides
-// publish eligibility in the same order as before, so the reason a merchant sees does not change.
 const productId = 'gid://shopify/Product/111';
 const actor = adminActor();
 const product = { id: productId, title: 'Synthetic garment', status: 'ACTIVE' as const, imageUrl: null, variants: [] };
@@ -88,7 +86,6 @@ function service(reads: Reads = {}) {
     }),
   };
 }
-/** Reads the editor view as the route does: its product read is still in flight (#713). */
 async function eligibility(reads: Reads) {
   const f = service(reads);
   const view = await f.configs.read(actor, productId, Promise.resolve(product));
@@ -120,7 +117,6 @@ test('#713: a changed shop currency is the reason, even when the Partner read al
 test('#713: a denied entitlement keeps its own reason', async () => {
   const denied = { allowed: false, reason: 'Upgrade to publish this product.' };
   const { eligibility: result } = await eligibility({ partner: async () => async () => denied });
-  // The admin says it by code, never by this English reason; a plan refusal without a code is the generic plan refusal.
   assert.deepEqual(result, { ...denied, refusalCode: 'PLAN_FEATURE_REQUIRED' });
 });
 
@@ -166,7 +162,6 @@ test('#713: an optional, incomplete or historical draft keeps its reason and mak
   const required = 'Configured products require customization. Review and save the required policy.';
   const unavailable = 'Draft or entitlement unavailable';
   const historical = 'This historical configuration needs a new Lean price proposal before publication.';
-  // Lean prices have no setup charge; only an older configuration can hold one.
   const setupCharge = {
     id: 'setup',
     scope: { kind: 'general' as const },
@@ -201,8 +196,8 @@ test('a gift card can’t be published, whatever its draft and plan allow', asyn
 });
 
 test('#713: a valid required draft makes one Partner read, also when the shop currency then differs', async () => {
-  // Valid and required is the condition for the Partner read; a changed currency is learned only from the
-  // currency read it overlaps, so that case still makes the read and discards it.
+  // A changed currency is learned only from the currency read it overlaps, so that case still makes
+  // the read.
   for (const currency of [undefined, async () => 'EUR']) {
     const { calls } = await eligibility({ currency });
     assert.equal(calls.filter((call) => call === 'partner').length, 1);
@@ -253,10 +248,8 @@ test('#713: the product, currency, Partner and database reads all start before a
     openedBy ??= 'timeout';
     release();
   }, 1_000);
-  // The route's product read, started before the view's reads and answered only once they have all started.
   const view = await configs.read(actor, productId, waitFor('product', product));
   clearTimeout(timeout);
-  // A sequential read would wait at its first read until the timeout; here every read had started first.
   assert.equal(openedBy, 'all-started');
   assert.deepEqual([...started].sort(), ['currency', 'partner', 'product', 'publication']);
   assert.equal(view.product, product);
@@ -289,7 +282,6 @@ test('#713: a product without a configuration makes no currency or Partner read'
   assert.deepEqual(calls, []);
 });
 
-/** A route-style product read answered on demand, with the service's other reads recorded as they start. */
 function deferredProduct() {
   let answer: (value: typeof product | null | Error) => void = () => {};
   const read = new Promise<typeof product | null>((resolve, reject) => {
@@ -318,7 +310,6 @@ test('#713: a missing product is not found, and the currency and Partner reads i
       const deferred = deferredProduct();
       const view = f.configs.read(actor, productId, deferred.read);
       await settledTurns();
-      // The currency and Partner reads started while the product read was in flight.
       assert.deepEqual(
         f.calls.filter((call) => call === 'currency' || call === 'partner'),
         ['currency', 'partner'],
@@ -506,7 +497,6 @@ test('the publish review learns the wait of a store or product that cannot be pu
       prepareDraft: async () => {
         prepared = true;
       },
-      // The store's wait is known only once its check ran.
       storePreparingUntil: () => (prepared ? store : null),
     });
     assert.equal(await configs.preparingUntil(actor, productId), expected);

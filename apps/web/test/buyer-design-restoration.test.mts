@@ -43,7 +43,6 @@ test('a draft saved before quantities is stored and restored with its artwork an
   );
   assert.equal(saved.status, 200, await saved.clone().text());
   assert.deepEqual((await saved.json()).value, draft);
-  // A choice the publication does not offer is for the buyer to review, not an outage.
   const placements = draft.design.placements.map((placement) => ({ ...placement, methodId: 'not-offered' }));
   const refused = await f.http(
     `designs/${id}`,
@@ -56,7 +55,6 @@ test('a draft saved before quantities is stored and restored with its artwork an
   );
   assert.equal(refused.status, 409);
   assert.equal((await refused.json()).code, 'REVIEW_REQUIRED');
-  // Later edits save to the same draft: an update, never another draft.
   const edited = { ...f.group, variants: [{ variantId: '222', quantity: 4 }] };
   for (const [version, group] of [
     [1, edited],
@@ -79,6 +77,5 @@ test('a draft saved before quantities is stored and restored with its artwork an
   const restored = await response.json();
   assert.equal(restored.version, 3);
   assert.deepEqual(restored.value, draft);
-  // Quotes still need a size or colour with a quantity.
   assert.equal((await f.http('quote-proposals', { ...f.body, groups: [draft] })).status, 400);
 });

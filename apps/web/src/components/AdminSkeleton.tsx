@@ -1,6 +1,5 @@
 import { type AdminSkeletonVariant, adminSkeletonDimensions } from '../shared/admin-route';
 
-/** Reserve real content space without showing invented merchant data. */
 export default function AdminSkeleton({
   label,
   rows = 3,

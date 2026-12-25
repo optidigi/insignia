@@ -5,11 +5,6 @@ import { SignerUnavailableError } from '@insignia/application';
 import { Client } from 'pg';
 import { fixture } from './support/buyer-fixture.mts';
 
-/**
- * A server-side dependency failing between a buyer's proposal and their signed set (spec §8.3, §8.4):
- * the signer, the shop signing fence and the web process itself. Each failure signs and stores
- * nothing, answers with a coded response, and the identical request then succeeds exactly once.
- */
 const connectionString = process.env.DATABASE_URL;
 
 async function counts(f: Awaited<ReturnType<typeof fixture>>) {
@@ -55,10 +50,7 @@ test('an unavailable or timed-out signer signs and stores nothing; the same acce
   const accept = { capability: f.session.capability, hash: proposal.hash, idempotencyKey: randomUUID() };
   const route = `quote-proposals/${proposal.proposalId}/accept`;
 
-  // A stopped signer and one that misses the client deadline both surface as TRANSPORT.
   f.signerFault(new SignerUnavailableError('TRANSPORT'));
-  // Spec §8.3: the signer is not a listed transient condition, so it is "anything else": 503 UNAVAILABLE.
-  // The Designer keeps the design and offers Retry, which resends the same acceptance key.
   assert.deepEqual(await failure(await f.http(route, accept)), {
     status: 503,
     code: 'UNAVAILABLE',
@@ -100,8 +92,8 @@ test('a signing fence held past lock_timeout is 409 BUSY with Retry-After; the s
   skip: !connectionString,
   timeout: 30000,
 }, async (t) => {
-  // Readiness is observed after the buyer command is reserved and before the signing fence, so the
-  // hold starts exactly where a concurrent rotation, epoch bump or uninstall would take the fence.
+  // Readiness is observed after the command is reserved and before the signing fence, so the hold
+  // starts where a rotation or uninstall would.
   let beforeFence: (() => Promise<void>) | undefined;
   const f = await fixture(t, {
     readiness: {
@@ -116,7 +108,6 @@ test('a signing fence held past lock_timeout is 409 BUSY with Retry-After; the s
   });
   const holder = await fenceHolder(t);
   let started = 0;
-  // The fence every signing-key writer, epoch bump and uninstall takes (FOR UPDATE OF s, i).
   const hold = async () => {
     await holder.query('BEGIN');
     await holder.query('SELECT * FROM signing_key_scope($1, 1::bigint, true)', [f.shopId]);
@@ -132,7 +123,7 @@ test('a signing fence held past lock_timeout is 409 BUSY with Retry-After; the s
   assert.deepEqual(await failure(await f.http(route, accept)), busy);
   {
     const waited = Date.now() - started;
-    // At least the lock_timeout elapsed (so this BUSY is the fence, not another cause) and no more than its bound.
+    // At least the lock_timeout elapsed, so this BUSY is the fence and not another cause.
     assert.ok(started && waited >= 1900 && waited < 6000, `the 2 s lock_timeout bounds the wait (${waited} ms)`);
   }
   await release();
@@ -152,7 +143,6 @@ test('a signing fence held past lock_timeout is 409 BUSY with Retry-After; the s
   assert.deepEqual(await failure(await f.http(renewRoute, renew)), busy);
   {
     const waited = Date.now() - started;
-    // At least the lock_timeout elapsed (so this BUSY is the fence, not another cause) and no more than its bound.
     assert.ok(started && waited >= 1900 && waited < 6000, `the 2 s lock_timeout bounds the wait (${waited} ms)`);
   }
   await release();
@@ -176,7 +166,6 @@ test('a web process restart between proposal and acceptance, or before a lost re
   const accepted = await f.http(route, accept);
   assert.equal(accepted.status, 200, await accepted.clone().text());
   const original = await accepted.json();
-  // The buyer never saw that answer (the process died); the retry on the next process replays it.
   await f.restart();
   const replay = await f.http(route, accept);
   assert.equal(replay.status, 200, await replay.clone().text());

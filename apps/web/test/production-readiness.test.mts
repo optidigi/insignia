@@ -42,7 +42,6 @@ const quote = {
     },
   ],
 };
-/** A store that runs the release, unless a test changes it. */
 function fixture(options: Pick<ReadinessInput, 'stage'> = {}) {
   const { data } = storeBody({
     shopifyShopId: shopGid,
@@ -53,7 +52,6 @@ function fixture(options: Pick<ReadinessInput, 'stage'> = {}) {
   const state = { now: instant, active: true, revoked: false, configValue: '', store: data };
   state.configValue = buildPublicConfig({ scope, keys: [key] }).value;
   const requests: string[] = [];
-  /** Runs before a request is answered. */
   let answering: (operation: string) => Promise<void> = async () => {};
   const read = createProductionQuoteReadiness({
     core: coreFixture({

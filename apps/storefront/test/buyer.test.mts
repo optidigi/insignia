@@ -6,7 +6,6 @@ import { createBuyerApi } from '../src/buyer.ts';
 import { shirtConfig } from './buyer-configs.mts';
 import { jsonRecord, record, requestUrl, required } from './support.mts';
 
-/** One tab's view of the browser-wide store: a distinct object over the same entries. */
 function tabStorage(values: Map<string, string>) {
   return {
     getItem: (key: string) => values.get(key) ?? null,
@@ -221,7 +220,6 @@ test('private session survives another instance without persisting design or URL
 test('a tab whose unused session expired server-side mints one replacement and retries', async () => {
   const values = new Map<string, string>();
   const storage = tabStorage(values);
-  // The capability is still within its grant, but the server already expired the unused session.
   values.set(
     'insignia-buyer-session:/apps/insignia',
     JSON.stringify({
@@ -319,14 +317,12 @@ test('tabs opening together create one shared session, and every tab follows the
     used.push(jsonRecord(String(init.body)).capability);
     return Response.json({ groups: [], repairRequired: false });
   };
-  // Separate storage objects stand for separate tabs: nothing in memory is shared between them.
   const [first, second] = [tabStorage(values), tabStorage(values)].map((storage) =>
     createBuyerApi({ proxyBase: '/apps/insignia', productId: '12', fetchImpl, storage }),
   );
   await Promise.all([first, second].map((api) => required(api).private('cart-state', {})));
   assert.equal(sessions, 1);
   assert.deepEqual(used, ['cap1.def', 'cap1.def']);
-  // Another tab replaced the session: this instance follows it instead of its remembered one.
   values.set(
     SESSION_KEY,
     JSON.stringify({ capability: 'other.def', sessionId: 's', expiresAt: new Date(Date.now() + 60000).toISOString() }),
@@ -453,7 +449,6 @@ test('a company sees the garment prices of its own Shopify session, or is refuse
     '/nl/apps/insignia/v1/config?productId=111&country=NL&company=1',
     '/nl/products/shirt.js',
   ]);
-  // Shopify gives hundredths in every currency.
   assert.equal(await read({ price: 150000 }, { currency: 'JPY' }), '1500');
   assert.equal(await read({ price: 150 }, { currency: 'KWD' }), '1500');
   for (const refused of [
@@ -464,10 +459,8 @@ test('a company sees the garment prices of its own Shopify session, or is refuse
     { price: 54000, id: 102 },
   ])
     await assert.rejects(read(refused), { code: 'COMPANY_BUYER' });
-  // Shopify has no page for a product outside the company's catalog; any other failure may pass.
   await assert.rejects(read({}, { status: 404 }), { code: 'COMPANY_BUYER' });
   await assert.rejects(read({}, { status: 503 }), { status: 503 });
-  // A server whose checkout can't sell at company prices names no handle.
   await assert.rejects(read({ price: 54000 }, { handle: null }), { code: 'COMPANY_BUYER' });
 });
 test('the storefront reads a product with a photo and a position for each of 250 variants', async () => {
@@ -542,7 +535,6 @@ for (const [status, code, outcome, expected] of [
   });
 }
 
-/** Scripted private responses after one session grant; records each private call's path and body. */
 function scripted(responses: (() => Response)[]) {
   const calls: { path: string; body: Record<string, unknown> }[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
@@ -598,7 +590,6 @@ test('only acceptance BUSY is retried automatically', async () => {
   assert.equal(outage.calls.length, 1);
 });
 
-/** Settles the scripted fetch, session grant and body reads between mocked timer ticks. */
 async function settle() {
   for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
 }

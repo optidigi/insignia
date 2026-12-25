@@ -97,8 +97,6 @@ function policy(text: string): EntitlementPolicyConfig {
   if (!validEntitlementPolicy(config)) throw new Error('Buyer configuration unavailable');
   return config;
 }
-/** Explicit runtime enable gate; no provisioning.
- * The caller owns one cached bootstrap promise, including an unavailable result. */
 export async function createBuyerBootstrap(
   env: NodeJS.ProcessEnv = process.env,
   seam: BootstrapSeam = {},
@@ -114,9 +112,8 @@ export async function createBuyerBootstrap(
       if (!nonempty(value, maximum)) throw new Error('Buyer configuration unavailable');
       return value;
     };
-    // Structured JSON permits its normal whitespace; identifiers and credentials
-    // still use the stricter single-line reader above. The parsers below retain
-    // their exact schemas and document-size bounds before allocating resources.
+    // Structured JSON may contain whitespace; identifiers and credentials use the stricter
+    // single-line reader.
     const jsonConfiguration = (key: string, maximum: number) => {
       const value = env[key];
       if (typeof value !== 'string' || value.length === 0 || value.length > maximum)
@@ -149,7 +146,7 @@ export async function createBuyerBootstrap(
       throw new Error('Buyer configuration unavailable');
     const signer = seam.signer ?? createSignerClient();
     const clock = seam.clock ?? (() => new Date());
-    // Token refresh and Partner reads are provider IO too: refused inside a signing fence (#390).
+    // Token refresh and Partner reads are provider IO too, refused inside a signing fence.
     const providerFetch = fenceGuardedFetch(seam.fetchImpl ?? fetch);
     const refresh = createShopifyOfflineRefreshTransport({
       clientId,
@@ -161,11 +158,8 @@ export async function createBuyerBootstrap(
       transport: createPartnerGraphqlTransport({ organizationId, accessToken, fetchImpl: providerFetch }),
       now: clock,
     });
-    // All configuration and actual adapter constructors qualify before allocating a pool/core.
-    // Ten connections: an acceptance's or renewal's fence holder reads only on its own fence connection (#381, #386),
-    // beside concurrent buyer requests. Postgres keeps its default max_connections
-    // (100); the web process's other pools (runtime/admin 10 each, purchase 4, notification 2) and
-    // the worker's pools stay well below it.
+    // Ten connections: a fence holder reads only on its own connection. All web and worker pools
+    // stay well below Postgres's default max_connections (100).
     const poolOptions = {
       connectionString,
       max: 10,

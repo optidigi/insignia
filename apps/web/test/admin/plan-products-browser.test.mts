@@ -5,7 +5,6 @@ import { assertAccessible } from './support/accessibility.mts';
 import { type PlanStore, planStore } from './support/plan-store.mts';
 import { fixture } from './support/selected-browser.mts';
 
-// #1332: which products stay available on a plan with a limit. Built pages with real Polaris and a synthetic store.
 async function open(
   t: TestContext,
   store: PlanStore,
@@ -38,7 +37,6 @@ const fits = (page: Page) => page.evaluate(() => document.documentElement.scroll
 test('before a smaller plan starts, Products says what stops and when, and the owner keeps the best sellers or others', {
   timeout: 40000,
 }, async (t) => {
-  // In Los Angeles this plan starts on 14 January, in Europe on the 15th: the store's own day counts.
   const { page, state } = await open(t, {
     published: 60,
     places: 3,
@@ -63,7 +61,6 @@ test('before a smaller plan starts, Products says what stops and when, and the o
   assert.deepEqual(await page.locator('[data-tab]').allInnerTexts(), ['All 60', 'Selected 3']);
   assert.equal(await count(page).innerText(), '3 of 3 selected');
   assert.match(await row(page, 'Club hoodie').innerText(), /148 orders/);
-  // One too many: Save waits, and the count says what to do.
   await row(page, 'Classic cap').getByRole('checkbox').click();
   assert.equal(await count(page).innerText(), '4 of 3 selected\nLimit exceeded. Deselect 1 product.');
   await save(page).and(page.locator(':disabled, [disabled]')).waitFor();
@@ -73,7 +70,6 @@ test('before a smaller plan starts, Products says what stops and when, and the o
   await save(page).click();
   await chooser(page).waitFor({ state: 'detached' });
   assert.deepEqual(state.saves, [{ places: 3, productIds: ['1001', '1003', '1004'], version: 'none' }]);
-  // The message stays until the plan starts.
   await message(page)
     .getByText(
       'Your new plan includes 3 of your 60 customizable products. Choose which ones stay available or upgrade your plan.',
@@ -105,7 +101,6 @@ test('once the plan is in force the message has no date, and saving the best sel
   await message(page).waitFor({ state: 'detached' });
   assert.deepEqual(state.saves[0]?.productIds, ['1001', '1002', '1003']);
   assert.equal((await badge(page, 'Classic cap').textContent())?.trim(), 'Unavailable', 'the badge still says it');
-  // The same window later, from a selected product.
   await page.getByRole('checkbox', { name: 'Select Classic cap', exact: true }).check();
   await page
     .locator('.resource-selection-desktop')
@@ -178,7 +173,6 @@ test('800 products: search covers all of them, 50 at a time, and keeps the selec
   await more.click();
   await rows(page).nth(99).waitFor();
   assert.equal(await rows(page).count(), 100);
-  // The keyboard goes on at the first new product.
   await rows(page).nth(50).locator('s-checkbox:focus').waitFor({ state: 'attached' });
 
   await search(page).fill('team shirt 799');
@@ -193,7 +187,6 @@ test('800 products: search covers all of them, 50 at a time, and keeps the selec
   await rows(page).nth(49).waitFor();
   assert.equal(await tab(page, 'all').innerText(), 'All 800');
 
-  // The Selected tab lists what was found anywhere; a product deselected there stays to be selected again.
   await tab(page, 'selected').click();
   assert.equal(await rows(page).count(), 26);
   await row(page, 'Team shirt 799').waitFor();
@@ -240,7 +233,6 @@ test('the keyboard chooses: search, tabs, a product, Save, and back to the butto
   await chooser(page).waitFor({ state: 'detached' });
   assert.deepEqual(state.saves[0]?.productIds, ['1002', '1003']);
   await opener.and(focused).waitFor();
-  // Escape saves nothing.
   await page.keyboard.press('Enter');
   await rows(page).first().waitFor();
   await page.keyboard.press('Escape');
@@ -258,7 +250,6 @@ test('a choice saved in another tab is shown, not overwritten; a failed save kee
   await save(page).click();
   await page.getByText('Unable to save your selection. Try again.', { exact: true }).waitFor();
   assert.equal(await count(page).innerText(), '2 of 3 selected');
-  // Another tab chose the cap and the T-shirt while this window was open.
   state.chosen = ['1004', '1005'];
   await save(page).click();
   await page.getByText('This selection was updated elsewhere. Review it and save again.', { exact: true }).waitFor();
@@ -278,14 +269,12 @@ test('the plan changes while the window is open: it goes on with the new number,
     const { page, state } = await open(t, { published: 60, places: 3, plan: 'coming' }, { path });
     await openChooser(page);
     await row(page, 'Club hoodie').getByRole('checkbox').click();
-    // The merchant picked another plan in Shopify meanwhile; the server refuses a choice for the old number.
     state.store.places = 5;
     state.refuse = { status: 409, json: { error: 'Changed' } };
     await save(page).click();
     await count(page).getByText('5 of 5 selected', { exact: true }).waitFor();
     await page.getByText('This selection was updated elsewhere. Review it and save again.', { exact: true }).waitFor();
     await row(page, 'Club hoodie').getByRole('checkbox').click();
-    // Then one without a limit: there is nothing left to choose or to say.
     state.store.places = 100;
     state.refuse = { status: 409, json: { error: 'Changed' } };
     await save(page).click();
@@ -357,7 +346,6 @@ for (const [locale, choose, heading] of [
     assert.deepEqual(size, [], 'nothing in the window is cut off sideways');
     assert.ok(await fits(page), 'the window fits');
     assert.match(await count(page).innerText(), /26.*25/);
-    // What to do before saving is readable without scrolling: nothing covers its last line.
     assert.ok(
       await count(page).evaluate((element) => {
         const { left, bottom } = element.getBoundingClientRect();

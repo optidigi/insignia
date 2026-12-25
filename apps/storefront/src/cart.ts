@@ -1,7 +1,7 @@
 import { keptLabel, withLabel } from './cart-label.ts';
 import { isCustomized, LABEL, LINE, PREFIX_CHARS } from './cart-line.ts';
 
-/** Ajax is a non-transactional transport. Only Shopify Functions authorize purchase. */
+/** Ajax is a non-transactional transport; only Shopify Functions authorize purchase. */
 export type CartBucket = { variantId: string; quantity: number; properties: Record<string, string> };
 export type CartProperty = string | boolean | number | null;
 export type CartLine = Omit<CartBucket, 'properties'> & {
@@ -16,26 +16,23 @@ export type CartSnapshot = {
   currency: string;
   attributes: Record<string, string>;
   fingerprint: string;
-  /** By line key, for presentation only: the product's title, the observed unit price in hundredths and the line's
-   * readable label. Kept apart from the lines, which are compared and sent to the server as they are. */
+  /**
+   * Presentation only: kept apart from the lines, which are compared and sent to the server as
+   * they are.
+   */
   shown: ReadonlyMap<string, { title?: string; unitPrice?: number; label?: string }>;
 };
 export type CartApplication = {
   status: 'applied' | 'review_required';
   cart: CartSnapshot | null;
   recovery?: 'late_effects_possible';
-  /**
-   * `rejected`: Shopify refused a write with a 4xx (typically stock) and the cart is back at its starting
-   * customized lines, so nothing is left pending. `detail` carries Shopify's own explanation when it gave one.
-   */
+  /** `rejected`: a 4xx refusal, with the cart back at its starting customized lines. */
   reason?: 'cart_changed' | 'mutation_unresolved' | 'vector_mismatch' | 'cart_unavailable' | 'busy' | 'rejected';
-  /** The HTTP status of the refusal behind `rejected` (422 is Shopify's stock/limit refusal). */
+  /** 422 is Shopify's stock or limit refusal. */
   refusal?: number;
   /**
-   * Set when `rejected` came with compensation that undid what this application had written, so Shopify's own
-   * words would misdescribe the cart. `stock`: a 422 that landed in part ("Only 50 items were added") and was
-   * undone; `unconfirmed`: the add was accepted but the witness read failed, so the lines were undone. `detail` is
-   * then withheld.
+   * Compensation undid a partial write, so Shopify's words would misdescribe the cart and `detail`
+   * is withheld.
    */
   undone?: 'stock' | 'unconfirmed';
   detail?: string;
@@ -61,7 +58,7 @@ function properties(value: unknown): Record<string, string> {
     throw new Error('Invalid cart properties');
   return stableProperties(Object.fromEntries(entries));
 }
-/** A line's properties without its readable label, which nothing may refuse, compare or send to the server. */
+/** Drops the readable label, which nothing may refuse, compare or send to the server. */
 function cartProperties(value: unknown): Record<string, CartProperty> {
   if (value === null || value === undefined) return {};
   if (typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid cart properties');
@@ -80,9 +77,8 @@ function cartProperties(value: unknown): Record<string, CartProperty> {
   return stableProperties(Object.fromEntries(entries)) as Record<string, CartProperty>;
 }
 /**
- * A canonical form of cart lines. Without keys, lines with the same variant, plan and properties are one line with
- * their summed quantity: checkout and discounts split one line into several (e.g. "Buy X get Y", owner decision
- * 21 December 2026, CART-LINE-V3.md), so every comparison of what was requested with what the cart holds is by sum.
+ * Without keys, identical lines are summed: checkout and discounts split one line into several
+ * (CART-LINE-V3.md).
  */
 function normalized(lines: readonly (CartLine | CartBucket)[], keys = false): string {
   const merged = new Map<
@@ -120,7 +116,7 @@ function snapshot(value: unknown): CartSnapshot {
     value.items.length > 500
   )
     throw new Error('Invalid cart');
-  // A write's answer still lists a line that Shopify took out with quantity 0; `cart.js` does not.
+  // A write's answer still lists a removed line with quantity 0; `cart.js` does not.
   const lines = value.items.filter((item) => item?.quantity !== 0);
   const items: CartLine[] = lines.map((item) => {
     if (
@@ -167,30 +163,29 @@ function snapshot(value: unknown): CartSnapshot {
     shown,
   };
 }
-/**
- * An abandoned signed set whose write had an unknown outcome and might still land: the digest of its shared v3
- * prefix (`LEGACY_SET` for an identity-free legacy uncertainty) and when this tab wrote it (epoch milliseconds).
- */
+/** A signed set whose unanswered write might still land; `at` is epoch milliseconds. */
 export type CartTombstone = { set: string; at: number };
 export type CartMutationIntent = {
   version: 2;
   phase: 'pending' | 'abandoned';
-  /** The digest of the whole cart before the write. A cart back at it is no proof that the write will not still land. */
+  /** A cart back at this digest is no proof that the write will not still land. */
   before: string;
   goal: string;
   quote: string;
   abandoned: CartTombstone[];
 };
-/** A journal holds at most this many tombstones; a full journal refuses new sets until an explicit repair. */
 const TOMBSTONES = 4;
-/** A signed line is never valid after D+2 (CART-LINE-V3), so three days after a tombstone was written its set can no longer be admitted anywhere. */
+/**
+ * A signed line is never valid after D+2 (CART-LINE-V3), so after three days its set can't be
+ * admitted anywhere.
+ */
 const TOMBSTONE_LIFETIME_MS = 3 * 86_400_000;
-/** SHA-256 of the empty string: the tombstone of a legacy boolean-only uncertainty, which has no carrier identity. */
+/** SHA-256 of the empty string: a legacy uncertainty without a carrier identity. */
 const LEGACY_SET = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 const isDigest = (v: unknown) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
 /**
- * Validates a journal entry. A version-1 entry predates dated tombstones: each of its tombstones counts as written
- * at `now`, so a caller that persists the result lets it expire three days after this first read.
+ * A version-1 entry's undated tombstones count from `now`, so a caller that persists the result
+ * lets them expire.
  */
 export function parseCartMutationIntent(value: unknown, now = Date.now()): CartMutationIntent | null {
   if (value === null) return null;
@@ -228,7 +223,6 @@ const digest = async (value: string) =>
   Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))), (v) =>
     v.toString(16).padStart(2, '0'),
   ).join('');
-/** Digests of every signed set with a carrier in the cart. */
 async function observedSets(cart: CartSnapshot): Promise<Set<string>> {
   return new Set(await Promise.all(cart.customized.map((line) => digest(prefixOf(line.properties[LINE])))));
 }
@@ -237,13 +231,11 @@ export type CartApplicationLock = { run<T>(action: () => Promise<T>): Promise<T 
 let samePageLocked = false;
 const defaultCartLock: CartApplicationLock = {
   async run<T>(action: () => Promise<T>): Promise<T | null> {
-    // Browser Locks are origin scoped, so locales/instances/tabs share one cart.
     if (typeof navigator !== 'undefined' && navigator.locks) {
       return navigator.locks.request('insignia-customized-cart-v2', { ifAvailable: true }, (lock) =>
         lock ? action() : null,
       );
     }
-    // A local UX fallback cannot serialize other tabs or external theme writes.
     if (samePageLocked) return null;
     samePageLocked = true;
     try {
@@ -253,7 +245,6 @@ const defaultCartLock: CartApplicationLock = {
     }
   },
 };
-/** Resolves after `ms`, or rejects with the signal's reason as soon as it aborts. */
 export function waitFor(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(signal.reason);
@@ -268,7 +259,6 @@ export function waitFor(ms: number, signal?: AbortSignal): Promise<void> {
     signal?.addEventListener('abort', abort, { once: true });
   });
 }
-/** All transient cart-read retries of one read or one application together wait at most this long. */
 const READ_RETRY_BUDGET_MS = 12_000;
 export function createAjaxCartAdapter({
   root,
@@ -283,7 +273,6 @@ export function createAjaxCartAdapter({
   journal?: CartMutationJournal;
   lock?: CartApplicationLock;
   now?: () => number;
-  /** The pause before a cart read is retried (tests replace it). */
   wait?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }) {
   // Shopify.routes.root is a same-origin locale path, never a remote URL.
@@ -295,7 +284,6 @@ export function createAjaxCartAdapter({
     if (!journal?.readIntent) return intent;
     const stored = journal.readIntent();
     const value = parseCartMutationIntent(stored, now());
-    // An entry written before tombstones carried a date is dated by this first read, so it expires three days later.
     if (value && (stored as { version?: unknown }).version !== value.version) saveIntent(value);
     return value;
   }
@@ -309,9 +297,8 @@ export function createAjaxCartAdapter({
     saveIntent(value.abandoned[0] ? { ...value, phase: 'abandoned', quote: value.abandoned[0].set } : null);
   }
   /**
-   * Owner decision, 12 November 2026 (#371): a tombstone is kept while a line of its set may be in `cart` (any
-   * customized line for the identity-free legacy one). Otherwise it is dropped three days after it was written, or
-   * when it is in `retired`: the tombstones a successful explicit repair or removal found when it began.
+   * A tombstone stays while a line of its set may be in `cart`; otherwise it goes after three days
+   * or once an explicit repair or removal retires it.
    */
   async function prune(list: CartTombstone[], cart: CartSnapshot, retired: ReadonlySet<string> = new Set()) {
     const sets = await observedSets(cart);
@@ -332,8 +319,8 @@ export function createAjaxCartAdapter({
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     if (!response.ok) {
-      // A 4xx refusal is a definite outcome; Shopify explains it (e.g. stock) in `description`, shown as plain
-      // text without control or bidi/format characters.
+      // Shopify explains a 4xx in `description`; show it as plain text without control or bidi
+      // characters.
       const failure: unknown = await bounded(response)
         .then((text) => JSON.parse(text))
         .catch(() => null);
@@ -359,14 +346,13 @@ export function createAjaxCartAdapter({
     try {
       parsed = JSON.parse(bodyText);
     } catch (error) {
-      // A page in place of cart JSON (a bot check, a theme redirect) is not an answer about the cart either.
+      // A bot check or theme redirect page is no answer about the cart either.
       throw Object.assign(error as Error, { transient: true });
     }
     if (parsed && typeof parsed === 'object' && 'errors' in parsed && parsed.errors)
       throw new Error('Cart response error');
     return parsed;
   }
-  /** Reads a response body as text, refusing more than 1 MiB. */
   async function bounded(response: Response): Promise<string> {
     if (!response.body) throw new Error('Missing cart response');
     const reader = response.body.getReader();
@@ -390,10 +376,8 @@ export function createAjaxCartAdapter({
     }
   }
   /**
-   * A cart read is safe to repeat: a transient answer is read again at most twice, after `Retry-After` clamped to
-   * 1–10 s plus up to 250 ms jitter, like an acceptance on `BUSY`. Nothing that writes is ever repeated. A retry
-   * starts only if its wait ends by `deadline` (one shared budget per application). `signal` aborts the read and
-   * its waits; `retrySignal` only the waits.
+   * Only reads are repeated, never writes. A retry starts only if its wait ends by `deadline`;
+   * `retrySignal` aborts only the waits.
    */
   async function read(
     signal?: AbortSignal,
@@ -421,9 +405,7 @@ export function createAjaxCartAdapter({
     }: { expectedFingerprint: string; repair?: boolean; removal?: boolean; signal?: AbortSignal },
   ): Promise<CartApplication> {
     if (applying) return { status: 'review_required', cart: null, reason: 'busy' };
-    /** By carrier, the readable label to write beside it. Never part of what is checked or compared. */
     const labels = new Map<unknown, string | undefined>();
-    // Validate the captured vector before dispatch.
     const desired = buckets.map((bucket) => {
       const { [LABEL]: label, ...signed } = properties(bucket.properties);
       labels.set(signed[LINE], keptLabel(label));
@@ -449,17 +431,15 @@ export function createAjaxCartAdapter({
       throw new Error('Accepted cart payload too large');
     if (repair && desired.length) throw new Error('Repair removes observed customization only');
     applying = true;
-    // Retries of every cart read in this application share one budget; aborting `signal` ends their waits only,
-    // never a request in flight, so the cross-tab lock is not held for long by a throttled cart.
+    // Aborting `signal` ends retry waits only, never a request in flight, so a throttled cart
+    // doesn't hold the cross-tab lock long.
     const deadline = now() + READ_RETRY_BUDGET_MS;
     const readNow = () => read(undefined, deadline, signal);
     let current: CartSnapshot | null = null;
     let dispatched = false;
     let pending: CartMutationIntent | null = null;
-    /** Explicit repair or removal of customized lines: on success it retires the tombstones it found (#371). */
     const explicit = repair || removal;
     let inherited: ReadonlySet<string> = new Set();
-    /** The intent to settle on success: an explicit operation drops the tombstones it may clear in `cart`. */
     const succeeded = async (value: CartMutationIntent, cart: CartSnapshot) =>
       explicit ? { ...value, abandoned: await prune(value.abandoned, cart, inherited) } : value;
     try {
@@ -494,7 +474,6 @@ export function createAjaxCartAdapter({
       }
       if (current.fingerprint !== expectedFingerprint)
         return { status: 'review_required', cart: current, reason: 'cart_changed' };
-      // The journal identifies an effect by its signed set: the shared v3 prefix.
       const quote = prefixOf(desired[0]?.properties[LINE]);
       const quoteDigest = await digest(quote);
       let abandoned = prior?.abandoned ?? [];
@@ -503,8 +482,8 @@ export function createAjaxCartAdapter({
       if (prior?.phase === 'pending' || ((unresolved || journal?.readUnresolved()) && !prior)) {
         if (!repair) return { status: 'review_required', cart: current, reason: 'mutation_unresolved' };
         if (prior && prior.quote !== LEGACY_SET) abandoned = tombstone(prior.quote);
-        // A legacy boolean has no carrier identity. Retain an empty-carrier digest as an unknown-effect
-        // tombstone; only a later successful explicit repair that observes no customized line clears it.
+        // A legacy boolean has no carrier identity: only a later explicit repair that sees no
+        // customized line clears it.
         if (!prior) abandoned = tombstone(LEGACY_SET);
       }
       if (!repair && prior?.phase === 'abandoned') {
@@ -533,12 +512,10 @@ export function createAjaxCartAdapter({
           ...(prior || abandoned.length ? { recovery: 'late_effects_possible' as const } : {}),
         };
       }
-      saveIntent(pending); // Closed digest-only intent is durable before any mutation.
+      saveIntent(pending); // The intent is durable before any mutation.
       const own = pending;
-      // Add before remove (#339): a refused or interrupted add never costs the buyer the lines they had.
-      // Old and new sets side by side are a tolerated transient state (spec §6.3: cart interaction stays
-      // possible, checkout requires one set). A line already carrying a desired carrier is kept and only
-      // resized: adding identical properties again would merge into it.
+      // Add before remove, so a failed add never costs the buyer their lines. A line with a desired
+      // carrier is only resized: adding identical properties would merge into it.
       const start = current;
       const sameLine = (line: CartLine, bucket: CartBucket) =>
         line.variantId === bucket.variantId &&
@@ -549,18 +526,12 @@ export function createAjaxCartAdapter({
         a.sellingPlan === b.sellingPlan &&
         JSON.stringify(a.properties) === JSON.stringify(b.properties);
       const total = (lines: CartLine[]) => lines.reduce((sum, line) => sum + line.quantity, 0);
-      /** Every part of `line` in `cart`: a discount can split it. */
       const partsIn = (cart: CartSnapshot, line: CartLine) => cart.items.filter((candidate) => same(candidate, line));
       const keptLine = (bucket: CartBucket) => start.customized.find((line) => sameLine(line, bucket));
-      /** The bucket a line already carries: every part of a split line belongs to it. */
       const keptBucket = (line: CartLine) => desired.find((bucket) => sameLine(line, bucket));
       /**
-       * Finds lines' keys in `cart` by variant, plan and properties. Shopify's key also covers the line's discount
-       * allocation, so a write that changes which lines an automatic discount reaches re-keys other lines; and a
-       * write naming a key no longer in the cart lands on another line of that variant instead of failing. A discount
-       * can also split one line into several with the same properties, so each lookup claims a different cart line:
-       * first its own key with the same quantity, then any line of the same quantity (a discount can move a key between
-       * halves without changing their quantities), then its own key, else any unclaimed match.
+       * Shopify's key covers the discount allocation, so a write can re-key other lines: look keys
+       * up again by variant, plan and properties. A gone key hits another line of the variant.
        */
       const keysIn = (cart: CartSnapshot) => {
         const claimed = new Set<string>();
@@ -590,7 +561,7 @@ export function createAjaxCartAdapter({
         })),
       });
       type Refusal = { status: number; detail?: string };
-      /** A 4xx is a definite refusal; any other failure (network, abort, timeout) stays unknown and propagates. */
+      /** Only a 4xx is a definite refusal; any other failure stays unknown. */
       const refusal = (error: unknown): Refusal => {
         const status = error && typeof error === 'object' && 'status' in error ? Number(error.status) : 0;
         if (status < 400 || status >= 500) throw error;
@@ -598,29 +569,19 @@ export function createAjaxCartAdapter({
           ? { status, detail: error.description }
           : { status };
       };
-      /** Old lines the stock fallback replaces in place, newest last. A line is listed before its write. */
+      /** A line is listed before its write. */
       const swapped: { line: CartLine; bucket: CartBucket }[] = [];
-      /** The cart as Shopify last confirmed it before a write that may be refused. */
       let confirmed = start;
-      /** An earlier compensation undid a partial add; a later refusal in the stock fallback must not revive Shopify's words. */
+      /** A partial add was undone earlier, so Shopify's words must not come back. */
       let earlierUndone: CartApplication['undone'];
       /**
-       * Brings the cart back to `start` after a definite refusal, whatever Shopify made of the refused write. It
-       * compares the cart with `start` and writes only the difference. Measured on staging, 24 December 2026:
-       * - `cart/change.js` above the stock answers 422 and still writes the new properties. That line takes the stock
-       *   newer lines leave, and older lines of the same variant leave the cart, plain ones too. With a 200 as well,
-       *   when the line itself just fits;
-       * - `cart/update.js` does not look at the stock, and brings such a line back whole by its last key. The old key of
-       *   a line that got other properties, or that a buyer removed, lands on another line instead: replaced lines are
-       *   changed back first, and what is still missing then is added again;
-       * - `cart/add.js` is held to the stock and leaves other lines alone.
-       * A line this application wrote is removed only when the old line it replaced is in the cart (B3).
+       * `cart/change.js` above stock answers 422 yet writes properties and can drop sibling lines.
+       * `cart/update.js` ignores stock, restoring by last key: change lines back before adding.
        */
       const restore = async (cart: CartSnapshot, write: (path: string, body: unknown) => Promise<unknown>) => {
         let now = cart;
         const owed = [
           ...start.customized,
-          // Only a refused replacement can cost a plain line, and only of its own variant.
           ...start.ordinary.filter((line) => swapped.some((swap) => swap.line.variantId === line.variantId)),
         ].filter((line, index, lines) => lines.findIndex((other) => same(other, line)) === index);
         const missing = () => owed.filter((line) => !partsIn(now, line).length);
@@ -628,7 +589,7 @@ export function createAjaxCartAdapter({
           quantity: total(partsIn(start, line)),
           properties: withLabel(line.properties, start.shown.get(line.key)?.label),
         });
-        /** A 422 may have written something as well: the cart is read, never assumed. */
+        /** A 422 may have written something as well: read the cart, never assume. */
         const stockHeld = async (path: string, body: unknown) => {
           try {
             await write(path, body);
@@ -641,14 +602,13 @@ export function createAjaxCartAdapter({
           const replaced = now.customized.find((candidate) => sameLine(candidate, bucket));
           if (!replaced || partsIn(now, line).length) continue;
           const { quantity, properties } = before(line);
-          // Never more than it holds, so the stock cannot refuse it: the whole quantity follows below.
+          // Never more than it holds, so the stock cannot refuse it.
           await stockHeld('cart/change.js', {
             id: replaced.key,
             quantity: Math.min(quantity, replaced.quantity),
             properties,
           });
         }
-        /** Our lines whose old line is back go, old lines get their whole quantity, and with `keys` dropped ones return. */
         const settleLines = async (keys: boolean) => {
           const updates = new Map<string, number>();
           for (const line of now.customized)
@@ -680,24 +640,19 @@ export function createAjaxCartAdapter({
           });
           await settleLines(false);
         }
-        // Also a plain line: the cart is then not as it was, whatever its customized lines say.
         if (missing().length) throw new Error('An old line could not be restored');
         return now;
       };
-      // After a definite failure, undo this application's own writes (B1). Nothing is in flight once Shopify answered
-      // every write, so the intent settles, also when the undo did not finish: the cart as it is counts from then on
-      // (§8.4). Only an undo with an unanswered write waits for its goal or explicit repair.
+      // Once Shopify answered every write, nothing is in flight and the intent settles, even if the
+      // undo did not finish. An unanswered undo waits for its goal or explicit repair.
       const failed = async (
         reason: 'rejected' | 'vector_mismatch',
         refused?: Refusal,
         unconfirmed = false,
       ): Promise<CartApplication> => {
         let restored = false;
-        /** The cart held something of what this application wrote. */
         let changed = false;
-        /** The refused write itself changed the cart. */
         let landed = false;
-        /** A compensating write went unanswered (no 4xx): its effect may still land. */
         let unanswered = false;
         const write = (path: string, body: unknown) =>
           request(path, body).catch((error: unknown) => {
@@ -711,12 +666,10 @@ export function createAjaxCartAdapter({
           landed = normalized(found.customized) !== normalized(confirmed.customized);
           current = await restore(found, write);
           restored = normalized(current.customized) === normalized(start.customized);
-        } catch {
-          /* The compensation's own outcome is unknown, or it could not restore every line. */
-        }
+        } catch {}
         if (!unanswered) settle(own);
-        // Even a refused add of one line can land in part ("Only 50 items were added"), so a cart not seen back at the
-        // start is never reported as refused (#339).
+        // Even a refused add of one line can land in part, so a cart not seen back at the start is
+        // never reported as refused.
         if (!restored) return { status: 'review_required', cart: current, reason: 'mutation_unresolved' };
         const fresh: CartApplication['undone'] =
           reason !== 'rejected'
@@ -736,7 +689,6 @@ export function createAjaxCartAdapter({
           reason,
           ...(refused ? { refusal: refused.status } : {}),
           ...(undone ? { undone } : {}),
-          // Shopify's explanation describes its refusal, not the cart after our undo.
           ...(refused?.detail && !undone ? { detail: refused.detail } : {}),
         };
       };
@@ -755,14 +707,11 @@ export function createAjaxCartAdapter({
           } catch (error) {
             return failed('rejected', refusal(error), true);
           }
-          // Remove nothing unless the witness shows exactly the added lines beside the untouched old ones.
           if (normalized(current.customized) !== normalized([...start.customized, ...additions]))
             return failed('vector_mismatch');
         } else {
-          // Shopify checks stock against the variant's whole cart quantity, so a re-signed set needs the old
-          // lines' stock twice. Fall back once to replacing old lines of the same variant in place (change.js
-          // keeps the line and needs stock only for an increase), after undoing any partial add. The largest
-          // lines pair first and decreases run before increases, so a swap rarely needs stock still held elsewhere.
+          // Shopify checks stock per variant total, so a re-signed set needs the old stock twice.
+          // Fall back once to replacing in place, decreases before increases.
           const byQuantity = <T extends { quantity: number }>(list: T[]) =>
             [...list].sort((a, b) => b.quantity - a.quantity);
           const pool = byQuantity(removals);
@@ -775,13 +724,11 @@ export function createAjaxCartAdapter({
           }
           pairs.sort((a, b) => a.bucket.quantity - a.line.quantity - (b.bucket.quantity - b.line.quantity));
           if (refused.status !== 422 || !pairs.length) return failed('rejected', refused);
-          /** An old line, or the half of one that a discount split, that no new line replaces. */
           const leaves = (line: CartLine) => pool.some((removed) => same(removed, line));
           const outOfStock = () => Object.assign(new Error('Another line lost its stock'), { status: 422 });
           const undone = await failed('rejected', refused);
-          // Only a cart seen back at its start may be written again.
           if (undone.reason !== 'rejected' || !undone.cart) return undone;
-          saveIntent(own); // The same intent covers the fallback.
+          saveIntent(own);
           confirmed = undone.cart;
           try {
             for (const pair of pairs) {
@@ -799,8 +746,8 @@ export function createAjaxCartAdapter({
                   properties: written(pair.bucket.properties),
                 }),
               );
-              // Up to exactly the stock Shopify answers 200, and still takes other lines of the variant out. Only
-              // lines that go anyway may be lost like that.
+              // At exactly the stock Shopify answers 200 and still drops other lines of the
+              // variant; only lines that go anyway may be lost so.
               const others = confirmed.items.filter(
                 (line) => line.variantId === pair.line.variantId && !same(line, pair.line) && !leaves(line),
               );
@@ -816,7 +763,6 @@ export function createAjaxCartAdapter({
           try {
             current = await readNow();
           } catch (error) {
-            // Shopify accepted the fallback but its witness read stayed refused: undone as unconfirmed, not refused.
             return failed('rejected', refusal(error), true);
           }
           const expected = [...start.customized.filter(keptBucket), ...pairs.map((pair) => pair.bucket), ...rest];
@@ -825,14 +771,12 @@ export function createAjaxCartAdapter({
           removals = pool;
         }
       }
-      // Lines are named by their keys in the witness, which may differ from their keys before the add, and a discount
-      // may have split or merged them since: every witness line of a removed line's variant, plan and properties goes.
+      // Keys may have changed since the add (discounts split or merge lines), so match by variant,
+      // plan and properties.
       const witness = current;
       const changes: (readonly [string, number])[] = witness.customized
         .filter((line) => removals.some((removed) => same(line, removed)))
         .map((line) => [line.key, 0] as const);
-      // A kept line may be split into parts (each with the bucket's properties): when their sum is not the bucket's
-      // quantity, the first part takes the whole quantity and the others are removed; Shopify may split it again.
       for (const bucket of desired.filter((value) => keptLine(value))) {
         const parts = witness.customized.filter((line) => sameLine(line, bucket));
         if (!parts.length) return failed('vector_mismatch');
@@ -849,13 +793,13 @@ export function createAjaxCartAdapter({
           return failed('rejected', refusal(error));
         }
       }
-      // An old line that survived an acknowledged removal leaves two signed sets, and nothing in flight (NB1).
+      // Two signed sets remain, but nothing is in flight.
       if (desired.length && current.customized.some((line) => prefixOf(line.properties[LINE]) !== quote)) {
         settle(own);
         return { status: 'review_required', cart: current, reason: 'mutation_unresolved' };
       }
-      // Every write above was acknowledged: nothing is in flight. The customized lines are what this
-      // application owns; ordinary lines and foreign attributes may change meanwhile (theme drawer, other tab).
+      // Nothing is in flight. Only customized lines are compared: ordinary lines may change
+      // meanwhile.
       const mismatch = current.currency !== currency || normalized(current.customized) !== normalized(desired);
       settle(mismatch ? own : await succeeded(own, current));
       if (mismatch) return { status: 'review_required', cart: current, reason: 'vector_mismatch' };
@@ -891,7 +835,7 @@ export function createAjaxCartAdapter({
     buckets: CartBucket[],
     options: { expectedFingerprint: string; repair?: boolean; removal?: boolean; signal?: AbortSignal },
   ): Promise<CartApplication> {
-    // Lock acquisition is asynchronous too: capture reviewed input first.
+    // Capture the reviewed input before the asynchronous lock.
     const captured = buckets.map((bucket) => ({
       variantId: bucket.variantId,
       quantity: bucket.quantity,
@@ -910,7 +854,7 @@ export function createAjaxCartAdapter({
       }
     );
   }
-  /** Settles a pending intent only when the cart is at its goal. Test-only today. */
+  /** Only tests call this. */
   async function reconcile(): Promise<CartApplication> {
     return (
       (await lock.run(async () => {
@@ -931,10 +875,6 @@ export function createAjaxCartAdapter({
       })) ?? { status: 'review_required', cart: null, reason: 'busy' }
     );
   }
-  /**
-   * Takes lines out for good, in one write. `false`: nothing was written, because the cart changed or another tab is
-   * changing it. An unknown earlier write stays as it is: only an explicit repair retires it.
-   */
   async function remove(keys: readonly string[], expectedFingerprint: string): Promise<boolean> {
     return !!(await lock.run(async () => {
       if ((await read()).fingerprint !== expectedFingerprint) return false;

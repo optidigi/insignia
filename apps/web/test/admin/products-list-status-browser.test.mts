@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fixture, includes, product } from './support/selected-browser.mts';
 
-// Built Products list with real Polaris (pre-resubmission testing, T2-3, T3b-3 and T4-6).
 const published = { state: 'published', methods: ['Embroidery', 'Screen printing'], locations: ['Left chest'] };
 
 test('the Products list marks products the plan leaves out and products shoppers cannot see in Shopify, and fits a phone', {
@@ -92,8 +91,6 @@ test('the Products list marks products the plan leaves out and products shoppers
     0,
     'an active product is not warned',
   );
-  // Customers can still buy an unlisted product with a direct link: grey text, no warning. An active product and a
-  // status this list doesn't know say nothing (#1355).
   await row('Secret mug').locator('s-text[color="subdued"]', { hasText: 'Shopify: Unlisted' }).waitFor();
   assert.equal(await row('Secret mug').locator('s-badge[tone="warning"]').count(), 0);
   for (const title of ['Heavyweight', 'Future bag'])
@@ -105,14 +102,11 @@ test('the Products list marks products the plan leaves out and products shoppers
       `the Products list fits a ${width}px viewport`,
     );
   }
-  // With a row selected the header hides its column names but keeps them for screen readers; that hidden text
-  // once widened the page on a phone (T4-6).
   await f.page.setViewportSize({ width: 1280, height: 900 });
   await f.page.getByRole('checkbox', { name: 'Select Draft polo' }).click();
   await f.page.getByText('1 selected', { exact: true }).waitFor();
   const preview = f.page.locator('.resource-selection-desktop').getByText('Preview in store', { exact: true });
   await preview.first().waitFor();
-  // Shopify can't sell a gift card customized, so there is nothing to look at in the store.
   await f.page.getByRole('checkbox', { name: 'Select Draft polo' }).click();
   await f.page.getByRole('checkbox', { name: 'Select Gift voucher' }).click();
   await preview.first().waitFor({ state: 'detached' });
@@ -125,7 +119,6 @@ test('the Products list marks products the plan leaves out and products shoppers
   }
 });
 
-// The page's own way to set up a product: Shopify's picker, then the editor a row click opens.
 test('the Products list opens the picked product, also from its empty state', {
   timeout: 30000,
 }, async (t) => {
@@ -168,8 +161,6 @@ test('the Products list opens the picked product, also from its empty state', {
       selection,
     );
 
-  // Page actions belong to Shopify's title bar, which presses the element itself. A second press while
-  // the picker is open does not open another one; cancelling does nothing.
   await configure.dispatchEvent('click');
   await configure.dispatchEvent('click');
   assert.deepEqual(await calls(), [
@@ -189,8 +180,6 @@ test('the Products list opens the picked product, also from its empty state', {
   await answer([]);
   await f.page.locator('s-banner[tone="warning"]', { hasText: 'The product could not be selected' }).waitFor();
 
-  // The button stays busy while the editor loads, and is free again on a page that Back restored.
-  // A 204 answer leaves the browser on this page.
   const editor = '**/admin/products/111/config*';
   await f.page.route(editor, (route) => route.fulfill({ status: 204 }));
   const leaving = f.page.waitForRequest(editor);
@@ -207,13 +196,11 @@ test('the Products list opens the picked product, also from its empty state', {
   await f.page.waitForURL((url) => url.pathname === '/admin/products/111/config');
   assert.equal(new URL(f.page.url()).searchParams.get('shop'), 'selected-browser.myshopify.com');
 
-  // Without a plan the button goes, as Home's does.
   newActionsAllowed = false;
   await f.page.goto(listUrl);
   await f.page.getByRole('link', { name: 'Plain tee' }).waitFor();
   await configure.waitFor({ state: 'detached' });
 
-  // Nothing is set up yet: one short sentence, and the same button in the page itself.
   products = [];
   await f.page.goto(`${f.base}/admin/products?locale=en`);
   const empty = f.page.locator('s-empty-state');
@@ -224,14 +211,13 @@ test('the Products list opens the picked product, also from its empty state', {
   await f.page.goto(`${f.base}/admin/products?locale=en`);
   await configure.waitFor();
   assert.equal(await configure.count(), 1);
-  // Polaris draws the button itself a moment after the element is there. A second one would refuse this wait.
+  // Polaris draws the button a moment after the element is there.
   await empty.getByRole('button', { name: 'Configure product' }).waitFor();
   await empty.getByRole('button', { name: 'Configure product' }).click();
   await answer([{ id: 'gid://shopify/Product/111' }]);
   await f.page.waitForURL((url) => url.pathname === '/admin/products/111/config');
 });
 
-// The list holds only products that are set up, so a search for another product leads to nothing.
 test('a search without a result says how a product gets into the list, with the button that does it', {
   timeout: 30000,
 }, async (t) => {
@@ -288,7 +274,6 @@ test('without Shopify’s picker the empty Products list adds a product and lead
   await add.and(f.page.locator(':not([loading])')).waitFor();
   assert.equal(await f.page.locator('s-banner[tone="success"]').count(), 0);
 
-  // Shopify does not promise the new product's ID; without it the page still says what happened.
   await add.click();
   await finish({ code: 'ok' });
   await f.page.locator('s-banner[tone="success"]', { hasText: 'The product was added to Shopify' }).waitFor();

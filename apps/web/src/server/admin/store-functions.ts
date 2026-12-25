@@ -9,17 +9,12 @@ import {
 import type { AdminActor } from './contracts.ts';
 import { type AutomaticFunctionResult, ensureStoreFunctions } from './function-automatic.ts';
 
-/** `ready` when the store's cart transform and validation block (or verification decides); `preparing` until a
- * publish can turn blocking on (spec §6.2); `interrupted` when creating or promoting stopped part-way and the
- * next publish resumes from the store; `unavailable` when only the owner can resolve it. */
 export type StoreFunctions =
   { status: 'ready' | 'unavailable' | 'interrupted' } | { status: 'preparing'; readyAt: string };
 
 type Credentials = Parameters<typeof createPublicationAdminHttpTransport>[0]['credentials'];
 type Grant = Readonly<{ shop: string; accessToken: string; expiresAtMs: number }>;
 
-/** A fresh authentication confirms the original actor only as the same staff member, session, shop and
- * installation, still able to edit. */
 function sameStaffAuthority(original: AdminActor, confirmed: AdminActor | null, now: number) {
   return (
     !!confirmed &&
@@ -36,23 +31,17 @@ function sameStaffAuthority(original: AdminActor, confirmed: AdminActor | null, 
 }
 
 /**
- * One check of a store's Functions with this staff member's online authority. A draft write may run on a
- * reused grant and installation observation, so before it creates a new store's Functions it confirms the
- * same staff member with a fresh authentication, as a publish does; every later write of the check then uses
- * that fresher authority. A publish has just had its own fresh exchange and confirms nothing further.
+ * A draft write may run on a reused grant, so before creating Functions it re-authenticates. A
+ * publish just did.
  */
 export async function runStoreFunctions(input: {
   actor: AdminActor;
   mode: 'draft' | 'publish';
   tenant: PublicationTenant;
   expected: ExpectedFunctionOwnership;
-  /** Throws unless the actor's installation is still the active one. */
   active(actor: AdminActor): Promise<void>;
-  /** The actor's current online grant; throws when it is unusable. */
   grant(actor: AdminActor): Grant;
-  /** A fresh online exchange and installation read for the actor's own request. */
   authenticateFresh(): Promise<AdminActor | null>;
-  /** Creation is about to write: see `ensureStoreFunctions`. */
   onCreating?(): void;
   transportFor?(credentials: Credentials): PublicationAdminTransport;
   now?: () => number;
@@ -108,8 +97,7 @@ export async function runStoreFunctions(input: {
   });
 }
 
-/** What a publish does with a check's result. An unreadable state is left to verification, which reads with
- * the store's own token. A stop part-way is resumable by publishing again; owner action is not. */
+/** An unreadable state is left to verification, which reads with the store's own token. */
 export function storeFunctionsStatus(result: AutomaticFunctionResult): StoreFunctions {
   switch (result.state) {
     case 'CREATED':
@@ -127,33 +115,27 @@ export function storeFunctionsStatus(result: AutomaticFunctionResult): StoreFunc
   }
 }
 
-/** Results after which a draft write need not check the store again in this process: its Functions exist,
- * or only the owner can change them. A stop or an unreadable store is checked again after a pause. */
 export const draftCheckSettled = (result: AutomaticFunctionResult): boolean =>
   result.state !== 'STOPPED' && result.state !== 'UNREAD';
 
-/** How much later than creation start + the wait a provisional time is: Shopify's `createdAt` comes after creation
- * starts, and creation's writes each run within a 30-second authority window, so this errs later, never earlier. */
+/**
+ * `createdAt` comes after creation starts and each write has a 30 s authority window, so this errs
+ * later, never earlier.
+ */
 const PROVISIONAL_READY_MARGIN_MS = 5 * 60_000;
 
 /**
- * Until when a new store is preparing (spec §6.2), as this process last learned it from the Function checks
- * that Home, the editor, draft writes and publishes make, so Home and the editor can say so before a publish without
- * any Shopify read. When creation starts, a provisional time (start + wait + margin) stands in until creation
- * reads back Shopify's `createdAt`; a creation that stops or cannot be read leaves none behind. Otherwise a
- * check that learns nothing (unreadable, stopped) keeps what is known; blocking Functions, a fresh release
- * record or a store only the owner can fix show nothing. A restart forgets it until the next such view, draft write or
- * publish checks the store again. Keyed by shop and installation generation.
+ * What this process last learned, so Home and the editor need no Shopify read. A restart forgets
+ * it.
  */
 export function createStorePreparation(now: () => number = Date.now) {
   const until = new Map<string, { at: number; provisional: boolean }>();
-  /** Drops passed times, so stores that never read again do not stay in memory. */
+  /** Stores that never read again must not stay in memory. */
   function prune() {
     const at = now();
     for (const [key, known] of until) if (at >= known.at) until.delete(key);
   }
   return {
-    /** Creation is about to write for this store. */
     creating(key: string) {
       prune();
       until.set(key, { at: now() + FUNCTION_BLOCKING_WAIT_MS + PROVISIONAL_READY_MARGIN_MS, provisional: true });
@@ -183,9 +165,7 @@ export function createStorePreparation(now: () => number = Date.now) {
     clear(key: string) {
       until.delete(key);
     },
-    /** Entries held, for tests of the memory bound. */
     size: () => until.size,
-    /** The ISO time a publish can turn blocking on, or null once it has passed or nothing is known. */
     readyAt(key: string): string | null {
       const known = until.get(key);
       if (known === undefined) return null;
@@ -198,8 +178,7 @@ export function createStorePreparation(now: () => number = Date.now) {
   };
 }
 
-/** Runs one Functions check that may create, recording what it learns. A check that throws (creation included)
- * leaves no provisional time behind, as an unreadable one does, and the error still reaches the caller. */
+/** A check that throws leaves no provisional time behind. */
 export async function trackStorePreparation(
   preparation: ReturnType<typeof createStorePreparation>,
   key: string,

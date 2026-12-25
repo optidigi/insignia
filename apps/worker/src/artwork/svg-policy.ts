@@ -6,9 +6,8 @@ const XLINK = 'http://www.w3.org/1999/xlink';
 const XML = 'http://www.w3.org/XML/1998/namespace';
 const XMLNS = 'http://www.w3.org/2000/xmlns/';
 /**
- * Editor metadata namespaces. Renderers ignore these elements and attributes, so they are skipped rather than
- * rejected. Any other foreign namespace (XHTML, XInclude, XSLT, unknown) is rejected because a renderer or browser
- * might act on it.
+ * Renderers ignore editor metadata, so it is skipped; any other foreign namespace might be acted
+ * on and is rejected.
  */
 const METADATA_NAMESPACES = [
   'http://www.inkscape.org/namespaces/inkscape',
@@ -26,7 +25,10 @@ const METADATA_PREFIXES = ['http://ns.adobe.com/', 'http://www.serif.com/'];
 const isMetadataNamespace = (uri: string) =>
   METADATA_NAMESPACES.includes(uri) || METADATA_PREFIXES.some((prefix) => uri.startsWith(prefix));
 
-/** Static rendering subset. Animation, scripting, foreignObject, feImage, textPath, markers and links stay out. */
+/**
+ * Static rendering subset: no animation, scripting, foreignObject, feImage, textPath, markers or
+ * links.
+ */
 const ELEMENTS = new Set([
   'svg',
   'g',
@@ -69,16 +71,13 @@ const ELEMENTS = new Set([
   'metadata',
 ]);
 const TEXT_ELEMENTS = new Set(['text', 'tspan', 'style', 'title', 'desc']);
-/** Elements whose `href` is a local template/instance reference. `image` accepts only an embedded raster. */
+/** `href` here is a local reference; `image` accepts only an embedded raster. */
 const HREF_ELEMENTS = new Set(['use', 'linearGradient', 'radialGradient', 'pattern']);
 const ATTRIBUTES = new Set(
   [
-    // Structure and harmless document annotations.
     'id class style version baseProfile width height viewBox preserveAspectRatio x y transform href type media',
     'focusable role tabindex lang zoomAndPan',
-    // Geometry.
     'x1 x2 y1 y2 cx cy r rx ry fx fy fr d points pathLength dx dy rotate textLength lengthAdjust',
-    // Presentation.
     'fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin',
     'stroke-miterlimit stroke-dasharray stroke-dashoffset opacity clip-path clip-rule mask mask-type filter',
     'color display visibility overflow enable-background color-interpolation color-interpolation-filters',
@@ -87,7 +86,6 @@ const ATTRIBUTES = new Set(
     'font font-family font-size font-size-adjust font-weight font-style font-variant font-stretch',
     'letter-spacing word-spacing text-anchor text-decoration dominant-baseline alignment-baseline',
     'baseline-shift writing-mode direction unicode-bidi white-space',
-    // Paint servers, clipping, masking and filters.
     'gradientUnits gradientTransform spreadMethod offset clipPathUnits maskUnits maskContentUnits',
     'patternUnits patternContentUnits patternTransform filterUnits primitiveUnits in in2 result',
     'stdDeviation edgeMode values operator k1 k2 k3 k4 mode tableValues slope intercept amplitude exponent',
@@ -112,7 +110,7 @@ const CSS_FUNCTIONS = new Set([
   'skewx',
   'skewy',
 ]);
-/** Element and expansion budgets cover representative editor exports (10k+ shapes) with headroom. */
+/** Budgets cover representative editor exports (10k+ shapes) with headroom. */
 const SVG_LIMITS = {
   elements: 20_000,
   depth: 32,
@@ -122,16 +120,15 @@ const SVG_LIMITS = {
   text: 64 * 1024,
   references: 20_000,
   expansion: 100_000,
-  // Each filtered element is rasterized separately; this bounds blur/composite work well inside the wall clock.
+  // Each filtered element is rasterized separately; this bounds the work within the wall clock.
   filteredElements: 1_000,
   rasterPixels: MAX_PIXELS,
   rasterEdge: MAX_EDGE,
 } as const;
 
 /**
- * All a DOCTYPE may say, as the text between `<!DOCTYPE` and `>`: `svg`, alone or with one of W3C's public SVG names and
- * its address on www.w3.org. An internal part `[ … ]`, where a file can declare entities, never matches. Nothing opens
- * the address.
+ * `svg` alone or a W3C public SVG name. An internal subset, which can declare entities, never
+ * matches.
  */
 const DOCTYPE =
   /^[ \t\r\n]+svg(?:[ \t\r\n]+PUBLIC[ \t\r\n]+(["'])-\/\/W3C\/\/DTD SVG [\w. ]{1,40}\/\/EN\1[ \t\r\n]+(["'])https?:\/\/www\.w3\.org(?:\/\w[\w.-]{0,60}){1,8}\.dtd\2)?[ \t\r\n]*$/;
@@ -140,14 +137,13 @@ const reject = (reason: string): never => {
   throw new Error(reason);
 };
 
-/** Fragment-only `url(#id)` references; any other url(), at-rule, escape or function call is rejected. */
 function cssReferences(css: string): string[] {
   const source = css.replace(/\/\*[\s\S]*?\*\//g, ' ');
   if (/[@\\<]|\/\*|expression|behavior|-moz-binding|javascript:/i.test(source)) reject('SVG style unsupported');
   for (const call of source.matchAll(/([\w-]*)\s*\(/g))
     if (!CSS_FUNCTIONS.has((call[1] ?? '').toLowerCase())) reject('SVG style function unsupported');
   const refs: string[] = [];
-  // Anchor at every url( so an unterminated url(… cannot slip past a closed-paren pattern.
+  // Anchored at every `url(` so an unterminated one cannot slip past.
   const fragment = /url\s*\(\s*(['"]?)#([A-Za-z_][\w.-]{0,127})\1\s*\)/iy;
   for (const url of source.matchAll(/url\s*\(/gi)) {
     fragment.lastIndex = url.index;
@@ -156,7 +152,7 @@ function cssReferences(css: string): string[] {
   return refs;
 }
 
-/** Rightmost compound selector, over-approximated by its first class, then id, then tag; otherwise universal. */
+/** Over-approximated by first class, then id, then tag. */
 function selectorKey(selector: string): string {
   const compound = (
     selector
@@ -172,7 +168,6 @@ function selectorKey(selector: string): string {
   return tag ? tag : '*';
 }
 
-/** Decoded pixels of an embedded `data:` PNG/JPEG; anything else is rejected. */
 function embeddedRasterPixels(href: string): number {
   const match = /^data:image\/(png|jpe?g);base64,([A-Za-z0-9+/=\s]+)$/i.exec(href);
   if (!match?.[1] || !match[2]) return reject('SVG image must be an embedded PNG or JPEG');
@@ -209,13 +204,10 @@ interface SvgNode {
   refs: string[];
 }
 
-/**
- * Bounded static SVG policy. Executable, external and unbounded constructs are rejected; harmless editor metadata
- * and presentation attributes are ignored. The original bytes are never rewritten.
- */
+/** The original bytes are never rewritten. */
 export function assertSafeSvg(bytes: Uint8Array): void {
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  // Only predefined XML entities and character references parse: no accepted DOCTYPE declares others.
+  // Only predefined entities parse: no accepted DOCTYPE declares others.
   const parser = new SaxesParser({ xmlns: true });
   const nodes: SvgNode[] = [];
   const stack: number[] = [];
@@ -252,14 +244,14 @@ export function assertSafeSvg(bytes: Uint8Array): void {
     const parent = stack.at(-1);
     if (parent !== undefined) nodes[parent]?.children.push(index);
     stack.push(index);
-    // Metadata subtrees (editor state, RDF, SVG <metadata>) may carry inert text; elements inside are still checked.
+    // Metadata subtrees may carry inert text; their elements are still checked.
     const inMetadata = metadataStack.at(-1) === true || metadata || tag.local === 'metadata';
     metadataStack.push(inMetadata);
     textAllowed.push(inMetadata || TEXT_ELEMENTS.has(tag.local));
     for (const attr of Object.values(tag.attributes)) {
       if (attr.value.length > SVG_LIMITS.attributeValue && !(tag.local === 'image' && attr.local === 'href'))
         reject('SVG resource limit');
-      if (attr.uri === XMLNS) continue; // Declarations are inert; element/attribute use is checked.
+      if (attr.uri === XMLNS) continue;
       if (attr.uri === XML) {
         if (attr.local !== 'space' && attr.local !== 'lang') reject('Unsupported SVG attribute');
         continue;
@@ -329,7 +321,6 @@ export function assertSafeSvg(bytes: Uint8Array): void {
   });
   parser.write(text).close();
   if (!nodes.length) reject('Empty SVG');
-  // Stylesheet references apply to every element their (over-approximated) selector may match.
   if (cssRules.size)
     for (const node of nodes) {
       if (!node.tag) continue;

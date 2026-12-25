@@ -248,7 +248,6 @@ test('privacy receipt recovery runs every pass, logs each failure by class and r
     input.errors.filter((entry) => entry.metadata?.errorClass === 'PrivacyReceiptUnprocessed'),
     [{ event: 'queue_job_rejected', metadata: { errorClass: 'PrivacyReceiptUnprocessed', count: 2 } }],
   );
-  // Each failed receipt logs its id and fixed SQLSTATE class only: a lock wait warns, bad data is an error.
   assert.deepEqual(warnings, [
     {
       event: 'queue_job_rejected',
@@ -277,7 +276,6 @@ test('privacy receipt recovery runs every pass, logs each failure by class and r
   await maintenance.runOnce();
   assert.equal(calls, 2);
   assert.equal(failures, 2, 'failed receipts count as a queue failure even when none is overdue');
-  // A recovery failure is reported under its own class and cannot block later maintenance.
   input.core.customerPrivacy.recoverPending = async () => {
     throw new Error('privacy recovery unavailable');
   };
@@ -543,7 +541,6 @@ test('signing key destruction is a known runtime event for the real logger', () 
 });
 
 test('every class reconciliation reports reaches the operator through the real logger', async () => {
-  // The worker's own calls are the source of truth: tee each one through the real logger.
   const lines: Record<string, unknown>[] = [];
   const real = createObservability({
     stream: new Writable({
@@ -568,7 +565,6 @@ test('every class reconciliation reports reaches the operator through the real l
   const fail = async (): Promise<never> => {
     throw new Error('synthetic failure');
   };
-  // Pass 1: every maintenance operation fails.
   input.core.uninstallPrivacy.recoverPending = fail;
   input.core.customerPrivacy.cleanupInboxes = fail;
   input.core.customerPrivacy.recoverPending = fail;
@@ -585,7 +581,6 @@ test('every class reconciliation reports reaches the operator through the real l
   input.signingKeys = { destroyExpired: async () => (keysFail ? fail() : 0) };
   const maintenance = createWorkerReconciliation(input);
   await maintenance.runOnce();
-  // Pass 2: operations complete but report blocked work they cannot resolve.
   const clean = fixture();
   Object.assign(input.core, clean.core);
   input.artwork.cleanup = clean.artwork.cleanup;
@@ -621,10 +616,6 @@ test('every class reconciliation reports reaches the operator through the real l
   );
 });
 
-// Held rows stay held for hours or days: one error line per class per minute (about 4,300 a day in
-// production) says nothing new. A class logs when it appears, when its count changes, at most hourly
-// while it is unchanged (the two privacy holds: daily at warn, #1032), and once at info when it clears;
-// the failure counter still counts every pass.
 test('held-row errors log on change and repeat sparingly while unchanged; the failure metric counts every pass', async () => {
   const input = fixture();
   let now = Date.parse('2026-11-24T00:00:00Z');
@@ -684,7 +675,6 @@ test('held-row errors log on change and repeat sparingly while unchanged; the fa
     ['error', 'queue_job_rejected', 'SHOP_PRIVACY_DEPENDENCY_PENDING', 1],
   ]);
   assert.equal(failures, 3, 'the metric counts as before (dependency_pending never counted)');
-  // Unchanged counts: silent for the rest of the hour, while the metric keeps counting.
   for (let minute = 1; minute < 60; minute++) assert.deepEqual(await pass(), [], `minute ${minute}`);
   assert.equal(failures, 3 * 60);
   assert.deepEqual(await pass(), first.slice(1, 3), 'after an hour the privacy holds stay quiet');
@@ -694,10 +684,8 @@ test('held-row errors log on change and repeat sparingly while unchanged; the fa
     ['error', 'queue_job_rejected', 'UninstallRecoveryUnresolved', 1],
     ['warn', 'queue_job_rejected', 'SHOP_PRIVACY_DEPENDENCY_PENDING', 1],
   ]);
-  // A changed count logs at once; the others stay quiet.
   held = 5;
   assert.deepEqual(await pass(), [['error', 'queue_job_rejected', 'PrivacyRetentionBlocked', 5]]);
-  // Cleared classes log once at info, then nothing; a class that returns logs immediately.
   held = 0;
   pending = 0;
   holds = 0;
@@ -714,7 +702,6 @@ test('held-row errors log on change and repeat sparingly while unchanged; the fa
   await maintenance.stop();
 });
 
-/** One reporter on a fake clock; `at(hour, count)` returns what that report logged. */
 function heldRowLines(errorClass: RuntimeErrorClass) {
   let now = 0;
   const lines: [string, unknown][] = [];
@@ -743,7 +730,6 @@ test('an unchanged privacy hold repeats once a day at warn; appearing or changin
     assert.deepEqual(at(49, 2), [['error', 2]], errorClass);
     assert.deepEqual(at(50, 0), [['info', undefined]], errorClass);
     assert.deepEqual(at(51, 2), [['error', 2]], errorClass);
-    // A restarted worker has no memory of the hold.
     assert.deepEqual(heldRowLines(errorClass)(52, 2), [['error', 2]], errorClass);
   }
 });

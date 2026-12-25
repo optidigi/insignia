@@ -1,12 +1,10 @@
-/** Without any progress for this long, the connection is taken as dead. */
 const STALL_MS = 20_000;
 /**
- * The browser counts bytes as sent once they are in the device's own send buffer. The wait for storage's answer
- * therefore grows with the file: enough to empty that buffer at this many bytes per millisecond.
+ * The browser counts bytes as sent once they are in the send buffer, so the wait for the answer
+ * grows with the file.
  */
 const DRAIN_BYTES_PER_MS = 100;
 
-/** One PUT. `onProgress` hears how many bytes have left; the answer is the HTTP status. */
 export type StoragePut = (
   url: string,
   init: {
@@ -17,7 +15,7 @@ export type StoragePut = (
   },
 ) => Promise<number>;
 
-/** XMLHttpRequest, because fetch does not report upload progress. It sends no cookies to another origin. */
+/** XMLHttpRequest, because fetch does not report upload progress. */
 const xhrPut: StoragePut = (url, { headers, body, signal, onProgress }) =>
   new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
@@ -33,7 +31,6 @@ const xhrPut: StoragePut = (url, { headers, body, signal, onProgress }) =>
     request.send(body);
   });
 
-/** One attempt that lasts as long as it makes progress. It rejects when the connection stalls or drops. */
 export async function putWhileMoving(
   url: string,
   headers: Record<string, string>,

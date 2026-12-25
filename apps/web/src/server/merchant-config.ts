@@ -47,7 +47,6 @@ type Outcome =
   | {
       kind: 'created';
       configId: string;
-      /** #713: the created draft, its version and installation; absent on a replay of an older receipt. */
       draftVersion?: string;
       installationGeneration?: string;
       draft?: MerchantDraft;
@@ -65,23 +64,16 @@ type Outcome =
       code: ConfigRejectionCode;
       noEffect?: true;
       message: string;
-      /** STORE_PREPARING only: when a publish can turn the store's Function blocking on (ISO 8601). */
       readyAt?: string;
       validationIssues?: ({ path: string; message: string } & Partial<PublicationProblem>)[];
     };
 export type Eligibility = {
   allowed: boolean;
   reason: string | null;
-  /** Only on a plan with a limited number of products: that number. The publish then takes a place (#1332). */
   places?: number;
-  /** Included product numbers Shopify no longer has, whose place this publish may take (#945). */
   goneProducts?: string[];
-  /** The refusal's code; omitted means the generic plan refusal. */
   code?: Extract<PublishEligibilityCode, 'PLAN_FEATURE_REQUIRED' | 'LOGO_LATER_PLAN_REQUIRED' | 'FREE_PRODUCT_TAKEN'>;
 };
-/** #656 O3: preview sources of one exact publish command (each image's bytes and inspection), read with no
- * effect while the publish's gates are still being checked: at most capture's first group of images. An image
- * left out is read by capture itself. */
 export type PublicationPreviewSources = {
   shopId: string;
   installationGeneration: string;
@@ -89,41 +81,26 @@ export type PublicationPreviewSources = {
   configId: string;
   draftVersion: string;
   idempotencyKey: string;
-  /** Hands over one image's source and forgets it. Settles, never rejects; null when it was not read ahead,
-   * failed, found nothing, was already taken or was discarded. */
   take(imageRevisionId: string): Promise<{ bytes: Uint8Array; inspection: ArtworkInspection } | null>;
-  /** How many sources are still held. */
   held(): number;
-  /** Aborts what is still running (image reads; no inspection starts) and forgets every source not taken. */
   discard(): void;
-  /** Settles once nothing started is still running. Holds no bytes. */
   settled: Promise<void>;
 };
 /** The Partner subscription read a plan decision was made on. */
 type SubscriptionRead = NonNullable<Awaited<PublishReadAhead['eligibility']>>;
-/** #656 O3: a publish request's reads that have no effect, started alongside its fresh staff exchange
- * (`readAhead`). `publish` uses them only for the same shop, installation, product, config and draft version,
- * after that exchange has confirmed the staff member, and only once the gates they feed have passed. */
 export type PublishReadAhead = {
   actor: Pick<Actor, 'shopId' | 'tenantShopId' | 'installationGeneration'>;
   productId: string;
   configId: string;
   draftVersion: string;
-  /** The Partner subscription read (`readEligibility`) and when it started; null when it failed, and publish
-   * reads again. The request's pre-command decision uses it, then (#656 O4) the post-command decisions of the
-   * command that decision admitted, within PUBLICATION_ELIGIBILITY_REUSE_MS of its start. */
   eligibility: Promise<{
     decide: (draft: MerchantDraft, productId: string) => Promise<Eligibility>;
     startedAt: number;
   } | null>;
-  /** Null when nothing was read ahead. */
   previews: Promise<PublicationPreviewSources | null>;
-  /** Stops the preview reads and forgets their sources: the request will not capture them. */
   abort(): void;
-  /** Settles once every read above has: nothing it started is still running. Holds no bytes. */
   settled: Promise<void>;
 };
-/** A started read whose failure is observed only when, and if, the caller decides it needs the value. */
 function settle<T>(read: Promise<T>): () => Promise<T> {
   const settled = read.then(
     (value) => ({ value }),
@@ -139,26 +116,16 @@ type Publication = Pick<
   ReturnType<DurableCore['productionActivations']['create']>['publications'],
   'prepare' | 'advance'
 >;
-/** Within one publish request, an allowed subscription check for the same draft is reused for this
- * long instead of being read again before every publication step (#436). */
+/** One publish request reuses an allowed subscription check for the same draft this long. */
 const PUBLICATION_ELIGIBILITY_REUSE_MS = 30_000;
-/** #468, as changed by the owner decision of 25 Nov 2026: a publish starts a step (preview capture,
- * preparation plus the durable command, or one publication or activation advance) only while the
- * request's authority has at least this long left; otherwise it stops between persisted steps and
- * answers `resend`. That authority is no longer the App Bridge session token (60 s, not refreshable
- * early): a request that authenticated with a valid token and a fresh online staff exchange runs to
- * PUBLICATION_REQUEST_DEADLINE_MS after it was accepted, bounded by that online grant (auth.ts). The
- * largest step is a field write with its reads (7 Admin calls), and a stale release record adds a
- * ~6 s collection before it. */
+/**
+ * A step starts only with this much authority left; otherwise the publish stops between persisted
+ * steps and answers `resend`. The largest step is 7 Admin calls plus a ~6 s release collection.
+ */
 export const PUBLICATION_STEP_MARGIN_MS = 15_000;
-/** Owner decision (25 Nov 2026): a publish's steps run at most this long after its request was
- * accepted, whatever its session token's remaining life; no step starts within
- * PUBLICATION_STEP_MARGIN_MS of it. */
 export const PUBLICATION_REQUEST_DEADLINE_MS = 60_000;
-/** Session-token validity the client waits for before it re-sends: more than the margin, so the
- * next request has room for at least one step (App Bridge then hands out a new 60 s token). */
+/** More than the step margin, so the next request has room for at least one step. */
 export const PUBLICATION_RESEND_VALIDITY_MS = 30_000;
-/** `resend` when the request's authority is too short for another publication step. */
 function resendWhenSessionEnds(actor: Actor, revisionId?: string): Extract<Outcome, { kind: 'resend' }> | null {
   return actor.expiresAtMs - Date.now() < PUBLICATION_STEP_MARGIN_MS ? resendOutcome(revisionId) : null;
 }
@@ -176,10 +143,9 @@ const targetOccupied = (error: unknown) =>
   (error as { code?: string; constraint?: string }).code === '23505' &&
   (error as { constraint?: string }).constraint === 'product_configs_shop_id_external_product_id_key';
 
-/** Its cart transform skips them, and a required product couldn't be bought plain either. */
+/** Cart transform skips gift cards, and a required product couldn't be bought plain either. */
 const GIFT_CARD_UNSUPPORTED = 'Shopify does not support customizing gift cards.';
 
-/** The draft a new configuration starts with. */
 function initialDraft(shopCurrency: string): MerchantDraft {
   return {
     version: 'm5-merchant-draft-v1',
@@ -196,9 +162,7 @@ function initialDraft(shopCurrency: string): MerchantDraft {
     },
   };
 }
-/** #713: a create receipt records the version and currency its own transaction created, so the outcome, and
- * every replay of it, carries the draft to save next without an editor read. Receipts from before this keep
- * the bare config id and answer with the id alone. */
+/** A create receipt records its version and currency; older receipts hold the bare config id. */
 const CREATED_RECEIPT = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}):([0-9]+):([A-Z]{3})$/;
 function createdReceipt(configId: string, draftVersion: string, shopCurrency: string): string {
   const receipt = `${configId}:${draftVersion}:${shopCurrency}`;
@@ -216,7 +180,6 @@ function createdOutcome(resultRef: string, actor: Actor): Extract<Outcome, { kin
     draft: initialDraft(shopCurrency),
   };
 }
-/** The product is missing from the current shop (the route answers 404). */
 export class ConfigProductNotFoundError extends Error {
   constructor() {
     super('Product does not belong to current shop');
@@ -245,7 +208,6 @@ function draftPublished(draft: MerchantDraft, actor: Actor, productId: string, r
     pricingRules: draft.pricingRules,
   };
 }
-/** Nothing was recorded: the product's old fields are being removed, and this publication can follow at `until`. */
 class ProductFieldsFencedError extends Error {
   readonly until: Date;
   constructor(until: Date) {
@@ -312,9 +274,7 @@ function validatedDraft(
     }
   }
   const geometry = draft.geometry as GeometryV1;
-  // Check every configured amount, including unselected tiers and overrides.
-  // M2 still owns signed-role, range and final allocation semantics; never round
-  // a lexical amount to make it fit a currency's precision.
+  // Never round a lexical amount to make it fit a currency's precision.
   const shopExponent = currencyExponent(draft.shopCurrency);
   if (shopExponent === undefined) throw new Error('Unsupported shop currency');
   for (const [index, rule] of draft.pricingRules.entries()) {
@@ -392,21 +352,15 @@ function validatedDraft(
   }
   return { ...draft, geometry };
 }
-/** One Publish request, as its route read it. */
 type PublishRequest = {
   configId: string;
   draftVersion: string;
   idempotencyKey: string;
   authority?: string;
-  /** The route's own catalog read of this product for this request, read again when absent (#713, #656). */
   product?: CatalogProduct;
-  /** This request's reads started alongside its fresh staff exchange (#656 O3). */
   readAhead?: PublishReadAhead;
-  /** Take customization off the product instead of publishing the draft. Only a new command reads it: a recorded one
-   * says itself what it publishes. */
   takeOff?: boolean;
 };
-/** #656 O3: reads started before this request's staff exchange stand only for the same installation and draft. */
 function usableReadAhead(actor: Actor, productId: string, data: PublishRequest): PublishReadAhead | undefined {
   const ahead = data.readAhead;
   return ahead &&
@@ -419,7 +373,6 @@ function usableReadAhead(actor: Actor, productId: string, data: PublishRequest):
     ? ahead
     : undefined;
 }
-/** What passed admission; its command checks again, under locks, that it still holds. */
 type AdmittedPublish = {
   kind: 'admitted';
   capturedDraftDigest: string;
@@ -430,7 +383,6 @@ type AdmittedPublish = {
 const NOT_PUBLISHED: Outcome = { kind: 'conflict', noEffect: true, message: 'This product has no live customization.' };
 const SETUP_INCOMPLETE = 'At least one view, placement and method is required';
 const UPLOAD_UNAVAILABLE = 'An uploaded product photo is no longer available. Choose another photo before publication.';
-/** What a completed publish command that recorded no revision answers, now and on every replay. */
 const REFUSED_PUBLISH: Record<string, Outcome | undefined> = {
   conflict: { kind: 'conflict', message: 'Draft changed. Reload before publication.' },
   open: { kind: 'conflict', message: 'A publication request is already in progress' },
@@ -454,43 +406,24 @@ const REFUSED_PUBLISH: Record<string, Outcome | undefined> = {
   },
 };
 
-/** Commands bind every product read and mutation to the verified current M3 tenant. */
 export function createMerchantConfigService(input: {
   core: DurableCore;
   catalog: {
     get(actor: Actor, productId: string): Promise<CatalogProduct | null>;
     shopCurrency(actor: Actor): Promise<string>;
-    /** One light read of product identity and shop currency for save and create (#713). */
     identity(actor: Actor, productId: string): Promise<CatalogProductIdentity>;
   };
   eligibility(actor: Actor, draft: MerchantDraft, productId: string): Promise<Eligibility>;
-  /** The editor read's first half of `eligibility` (#713): the actor-only reads (the Partner subscription),
-   * started alongside the read's other reads. The returned decision makes the same choice `eligibility`
-   * would for that draft. */
   readEligibility(actor: Actor): Promise<(draft: MerchantDraft, productId: string) => Promise<Eligibility>>;
-  /** Internal preparation on an eligible new publish command only. Reads, saves
-   * and durable-request replay must never initialize technical resources.
-   * `resend`: preparation needs the session token itself (first signing key) and the request's token
-   * is too short for it; nothing was dispatched, and the request is resent with a new token. */
-  /** After a staff draft write commits (create or save), or when staff open the review of a first publish: starts a
-   * new store's Function setup early, so the wait before checkout Functions can block overlaps setup (spec §6.2).
-   * For a draft write it runs in the background; its failure or delay never changes the write's outcome. Reads never
-   * call it. */
   prepareDraft?(actor: Actor): Promise<void> | void;
-  /** Until when a new store is preparing (spec §6.2), from checks already made; no I/O. Null when not known. */
   storePreparingUntil?(actor: Actor): string | null;
   preparePublication?(actor: Actor): Promise<{
     ready: boolean;
     reason: string | null;
     resend?: true;
-    /** A new store's Functions do not block yet (spec §6.2): nothing was published, publish again after `readyAt`.
-     * `STORE_SETUP_INTERRUPTED`: setting them up stopped part-way; publishing again resumes from the store. */
     code?: 'STORE_PREPARING' | 'STORE_SETUP_INTERRUPTED';
     readyAt?: string;
   }>;
-  /** Capture outside command/tenant locks, then bind only to this exact draft.
-   * Completed durable intents bypass capture, including provider recovery. `sources` are this draft's images
-   * read ahead (#656 O3); capture uses them only for the same tenant, installation and draft. */
   capturePublicationPreviews?(
     actor: Actor,
     request: {
@@ -502,8 +435,6 @@ export function createMerchantConfigService(input: {
       sources?: PublicationPreviewSources;
     },
   ): Promise<{ imageRevisionId: string; assetId: string }[]>;
-  /** #656 O3: reads and inspects the images of capture's first group, with no effect (no row, claim or stored
-   * object). `signal` aborts it and drops what it read. */
   prefetchPublicationPreviews?(
     actor: Actor,
     request: {
@@ -578,7 +509,6 @@ export function createMerchantConfigService(input: {
     if (!scope || scope.shopDomain !== actor.shop || `gid://shopify/Shop/${scope.shopifyShopId}` !== actor.shopId)
       throw new Error('Current tenant installation required');
   }
-  /** Whether every uploaded photo a view or a variant group shows is still there. */
   async function uploadsAvailable(actor: Actor, productId: string, geometry: GeometryV1): Promise<boolean> {
     const uploads = new Set(
       geometry.views
@@ -597,7 +527,7 @@ export function createMerchantConfigService(input: {
   async function currentLocked(actor: Actor, tx: DurableTransaction, authority?: string): Promise<void> {
     if (!actor.canRead || actor.expiresAtMs <= Date.now())
       throw new SelectedSetupAuthorityError('Current edit permission required');
-    // The first lock of every command, before any of its effects; this transaction rolls back.
+    // The first lock of every command; this transaction rolls back.
     if (!actor.canEdit) throw new SelectedEditPermissionError('Current edit permission required');
     const scope = await core.tenants.lockActiveAuthorizationScope(tx, {
       shopId: actor.tenantShopId,
@@ -612,22 +542,18 @@ export function createMerchantConfigService(input: {
     return {
       run<T>(work: (tx: DurableTransaction) => Promise<T>): Promise<T> {
         return core.transactions.run(async (tx) => {
-          // Reserve inserts reference shops and take a FK key-share lock. Lock
-          // the current tenant first so concurrent commands cannot both upgrade
-          // that shared lock to FOR UPDATE and deadlock inside their callbacks.
+          // Lock the tenant before reserve's FK key-share lock, or concurrent commands deadlock
+          // upgrading it.
           await currentLocked(actor, tx, authority);
           return work(tx);
         });
       },
     };
   }
-  /** `read` is the route's own catalog read of this product for this request (#713). */
   async function product(actor: Actor, gid: string, read?: CatalogProduct): Promise<CatalogProduct> {
     await configStage('database-read', () => current(actor));
     return ownProduct(read ?? (await configStage('product-read', () => input.catalog.get(actor, gid))), gid);
   }
-  /** Save and create need the product's identity and the current shop currency only: one light read,
-   * or the route's own read for this request (#713). Returns the shop currency. */
   async function productCurrency(actor: Actor, gid: string, source?: CatalogProductIdentity): Promise<string> {
     await configStage('database-read', () => current(actor));
     const read = source ?? (await configStage('product-read', () => input.catalog.identity(actor, gid)));
@@ -644,8 +570,6 @@ export function createMerchantConfigService(input: {
   ) {
     return command(actor, 'm5-publish-config', idempotencyKey, { productId, configId, draftVersion });
   }
-  /** The editor read (#713). `found` settles the product read, started before this call; it throws for a
-   * missing product. The config lookup and every read after it overlap that product read. */
   async function readConfig(actor: Actor, productId: string, found: () => Promise<CatalogProduct>) {
     let config: Awaited<ReturnType<DurableCore['configs']['getByProduct']>>;
     try {
@@ -654,14 +578,13 @@ export function createMerchantConfigService(input: {
         core.configs.getByProduct(actor.tenantShopId, productNumber(productId)),
       );
     } catch (error) {
-      // A failed or missing product answers first, as when the product was read before these reads.
       await found();
       throw error;
     }
     const preparing = input.storePreparingUntil?.(actor);
     const storePreparing = preparing ? { storePreparingUntil: preparing } : {};
     if (!config) return { product: await found(), ...storePreparing, config: null };
-    // The draft checks are synchronous; their outcome is applied below, after the currency read, as before.
+    // Applied after the currency read below, so error precedence holds.
     const checked = ((): { draft: MerchantDraft } | { error: unknown } => {
       try {
         const draft = validatedDraft(config.draftValue, actor, productId, false);
@@ -671,13 +594,9 @@ export function createMerchantConfigService(input: {
         return { error };
       }
     })();
-    // #713: every read below depends only on the actor and this config, so all start together, while the
-    // product read is still in flight; the decisions after them keep their order, so a failed read the
-    // decision never reaches changes nothing, and a missing product discards them all.
     const shopCurrency = settle(configStage('shop-currency', () => input.catalog.shopCurrency(actor)));
-    // The Partner read (one app-wide token and rate limit) starts exactly when the draft is valid and
-    // required. Only a changed shop currency, unknown until the currency read it overlaps, can still
-    // leave it unused; every other draft never reads the subscription, as before #713.
+    // The Partner read shares one app-wide token and rate limit, so it starts only for a valid
+    // required draft.
     const decideEligibility =
       'draft' in checked && checked.draft.mode === 'required'
         ? settle(configStage('partner-read', () => input.readEligibility(actor)))
@@ -703,11 +622,8 @@ export function createMerchantConfigService(input: {
         ]),
       ),
     );
-    // The decision and view are about this product: a missing product answers before any of them.
     const item = await found();
     const [progress, effectiveSetup, effectiveGeometry, inEffect] = await databaseReads();
-    // A product whose customization was taken off has a technical live version, but nothing is published on it: the
-    // editor shows it as the draft it can be published from again.
     const takenOff = effectiveGeometry?.mode === 'optional';
     const publishedSetup = takenOff ? null : effectiveSetup;
     let eligibility: Pick<Eligibility, 'allowed' | 'reason'> & { code?: PublishEligibilityCode };
@@ -748,7 +664,6 @@ export function createMerchantConfigService(input: {
       live: config.effectiveOperationId !== null,
     });
     const publicationState = takenOff && projectedState === 'ACTIVE' ? 'DRAFT' : projectedState;
-    // The latest request took customization off and has not finished, or ended without doing so.
     const takingOff = publicationState !== 'DRAFT' && progress?.mode === 'optional';
     return {
       product: item,
@@ -783,19 +698,15 @@ export function createMerchantConfigService(input: {
                 : 'ACTIVATION_PENDING'
             : null,
         },
-        // Only the answer leaves the server: the decision's Free internals (#945) stay here. A Free refusal names
-        // its code and the holding product's title, so the editor can offer to choose this product instead.
         publishEligibility: {
           allowed: eligibility.allowed,
           reason: eligibility.reason,
-          // Every refusal names its code; a plan refusal without one is the generic plan refusal, as in a publish.
           ...(eligibility.allowed ? {} : { refusalCode: eligibility.code ?? 'PLAN_FEATURE_REQUIRED' }),
           ...(eligibility.code === 'FREE_PRODUCT_TAKEN' ? { code: eligibility.code } : {}),
         },
       },
     };
   }
-  /** Starts a new store's Function setup after a committed draft write, never delaying or changing it. */
   function draftWritten(actor: Actor) {
     const prepare = input.prepareDraft;
     if (!prepare) return;
@@ -803,16 +714,10 @@ export function createMerchantConfigService(input: {
       .then(() => prepare(actor))
       .catch(() => undefined);
   }
-  /** Whether the plan lets one publish request publish a draft. An allowed plan without a limit is reused for that
-   * same draft within PUBLICATION_ELIGIBILITY_REUSE_MS of the read it was decided on; any other answer is decided again. */
   function publishEligibility(actor: Actor, productId: string) {
     const allowed = new Map<string, number>();
-    /** #656 O4: the Partner read behind this request's pre-command decision, kept only when that decision
-     * allowed a plan without a limit. Set only for a new command (a replay or resend makes no pre-command decision),
-     * so only that command's post-command decisions use it, within the reuse window from when the read started. */
+    /** Set only for a new command: a replay or resend makes no pre-command decision. */
     let commandSubscription: SubscriptionRead | null = null;
-    /** `precommand`: only the pre-command decision passes it, with `early`, the subscription read started with
-     * the request's staff exchange (#656 O3); it reads again if that read failed. */
     async function eligible(
       draft: MerchantDraft,
       precommand?: { early?: PublishReadAhead['eligibility'] },
@@ -832,17 +737,13 @@ export function createMerchantConfigService(input: {
             subscription = { decide: await input.readEligibility(actor), startedAt };
           }
         } else if (commandSubscription && checkedAt - commandSubscription.startedAt < PUBLICATION_ELIGIBILITY_REUSE_MS)
-          // #656 O4: a new command's post-command decision is made for the immutable revision, on the Partner read
-          // its pre-command decision used; the plan is as old as that read. Past the window, it reads again.
           subscription = commandSubscription;
         if (!subscription) return input.eligibility(actor, draft, productId);
-        // A decision is as old as the read it used: it is reused from when that read started.
         checkedAt = subscription.startedAt;
         return subscription.decide(draft, productId);
       }).catch(
         (): Awaited<ReturnType<typeof input.eligibility>> => ({ allowed: false, reason: 'Entitlement unavailable' }),
       );
-      // A plan with a limited number of products also depends on the current choice.
       const lasting = result.allowed && result.places === undefined;
       if (lasting) allowed.set(key, checkedAt);
       else allowed.delete(key);
@@ -851,14 +752,12 @@ export function createMerchantConfigService(input: {
     }
     return eligible;
   }
-  /** Prepares the store for a new command, or again for one that has `started`; null once it is ready. */
   async function prepareStore(actor: Actor, started = false): Promise<Outcome | null> {
     const prepare = input.preparePublication;
     if (!prepare) return null;
     const preparation = await publicationStage('preparation', () => prepare(actor));
     if (preparation.ready) return null;
     if (preparation.resend) return resendOutcome();
-    // Release collection is bounded by the session: one cut short by it is resent, not denied.
     return (
       resendWhenSessionEnds(actor) ?? {
         kind: 'invalid',
@@ -873,8 +772,6 @@ export function createMerchantConfigService(input: {
     tx
       ? core.configs.getCurrentPublicationInTransaction(tx, actor.tenantShopId, configId)
       : core.configs.getCurrentPublication(actor.tenantShopId, configId);
-  /** Everything a new publish must pass before its command: its draft is current and complete, its methods and plan
-   * allow it, its customer previews are stored and the store is prepared. Records nothing about the publication. */
   async function admitPublish(
     actor: Actor,
     productId: string,
@@ -962,10 +859,9 @@ export function createMerchantConfigService(input: {
         message: SETUP_INCOMPLETE,
         validationIssues: [{ path: 'configuration', code: 'setup-incomplete', message: SETUP_INCOMPLETE }],
       };
-    // Two independent provider reads, run together; a changed currency is still reported first.
-    // The subscription read is drained before a currency failure is rethrown.
+    // A changed currency is reported first; the subscription read is drained before rethrowing.
     const checkingEligibility = eligible(snapshot, { early: ahead?.eligibility });
-    // Handled now so a rejection while the currency read is pending is never unhandled; awaited below.
+    // Handled now so a rejection is never unhandled; awaited below.
     checkingEligibility.catch(() => undefined);
     const shopCurrency = await publicationStage('shop-currency', () => input.catalog.shopCurrency(actor)).catch(
       async (error) => {
@@ -992,7 +888,6 @@ export function createMerchantConfigService(input: {
     const beforeCapture = resendWhenSessionEnds(actor);
     if (beforeCapture) return beforeCapture;
     const previewAssets = await publicationStage('preview-capture', async () => {
-      // #656 O3: started before the gates, but only read; capture's writes start here, after them.
       const sources = ahead ? await ahead.previews : null;
       return capture(actor, {
         productId,
@@ -1016,7 +911,6 @@ export function createMerchantConfigService(input: {
     if (unprepared) return unprepared;
     return { kind: 'admitted', capturedDraftDigest, shopCurrency, eligibility, previewAssets };
   }
-  /** One immutable revision with its publication intent, for the command that records it; its result reference. */
   async function recordRevision(
     tx: DurableTransaction,
     actor: Actor,
@@ -1027,7 +921,8 @@ export function createMerchantConfigService(input: {
     > & { publishedValue: { productId: string; revisionId: string } },
   ): Promise<string> {
     const { revisionId, mode } = revision;
-    // The worker may still be removing fields an earlier installation left on this product (publication-flow.md).
+    // The worker may still be removing fields an earlier installation left on this product
+    // (publication-flow.md).
     const fencedUntil = await core.leftoverProductFields.fencedUntil(
       tx,
       actor.tenantShopId,
@@ -1075,7 +970,6 @@ export function createMerchantConfigService(input: {
     );
     return `${revisionId}:${mode}`;
   }
-  /** Admits and records a take-off: the live version again, no longer required. Everything after it is a publish. */
   async function recordTakeOff(actor: Actor, productId: string, data: PublishRequest): Promise<Outcome | string> {
     if (publicationRunning(await publicationOf(actor, data.configId))) return REFUSED_PUBLISH.open!;
     const before = await core.configs.getConfig(actor.tenantShopId, data.configId);
@@ -1108,8 +1002,6 @@ export function createMerchantConfigService(input: {
     );
     return resultRef;
   }
-  /** Commits the admitted draft as an immutable revision with its publication intent, under the tenant and config
-   * locks, or refuses it (REFUSED_PUBLISH) when what was admitted no longer holds. */
   async function recordPublish(
     actor: Actor,
     productId: string,
@@ -1137,7 +1029,8 @@ export function createMerchantConfigService(input: {
           const geometry = draft.geometry as GeometryV1;
           if (geometry.views.length === 0 || draft.placements.length === 0 || draft.methods.length === 0)
             return 'invalid';
-          // Decided again under the shop's lock: two publishes at once never both take the last place.
+          // Decided again under the shop's lock: two publishes at once never both take the last
+          // place.
           if (
             eligibility.places !== undefined &&
             (await core.includedProducts.take(
@@ -1169,16 +1062,14 @@ export function createMerchantConfigService(input: {
     );
     return resultRef;
   }
-  /** The draft a recorded revision was made of, complete with its stored previews; null when the shop currency has
-   * changed since. `shopCurrency` is this request's own read, made again when absent. */
   async function recordedDraft(
     actor: Actor,
     configId: string,
     revisionId: string,
     shopCurrency: string | null,
   ): Promise<MerchantDraft | null> {
-    // A command can commit its immutable revision before prepare or advance reaches Shopify.
-    // Recovery must authorize that exact revision again; the editable draft may have changed.
+    // A command can commit its revision before Shopify is reached; recovery authorizes that exact
+    // revision, as the draft may have changed.
     const revision = await core.configs.getValidatedPublishedRevision(actor.tenantShopId, revisionId);
     const geometry = await core.configs.getRevisionGeometry(actor.tenantShopId, revisionId);
     if (!revision || revision.configId !== configId || !geometry || geometry.mode !== 'required')
@@ -1216,8 +1107,6 @@ export function createMerchantConfigService(input: {
       geometry: geometry.value,
     });
   }
-  /** Advances a prepared publication and its activation, one persisted step at a time, until it is active, waits for
-   * something this request cannot do, stops making progress or the session cannot cover the next step. */
   async function advancePublish(
     actor: Actor,
     {
@@ -1239,7 +1128,6 @@ export function createMerchantConfigService(input: {
     let unchanged = 0;
     for (let attempt = 0; attempt < 16; attempt++) {
       if (activation) await current(actor);
-      // The stop points: between persisted steps, before each step that can write.
       const beforePublicationStep = resendWhenSessionEnds(actor, revisionId);
       if (beforePublicationStep) return beforePublicationStep;
       const advanced = await publicationStage('publication-advance', () =>
@@ -1279,9 +1167,8 @@ export function createMerchantConfigService(input: {
       let inspectReceipt = false;
       let publicationRecorded = false;
       await commandTransactions(actor, data.authority).run(async (tx) => {
-        // Same tenant-first lock order and original unique operation key as the write.
-        // An absent write is fenced before any late request can reserve it; an
-        // in-flight transaction settles before reserve can observe its receipt.
+        // Same lock order and operation key as the write: an absent write is fenced, and an
+        // in-flight one settles first.
         const prior = await core.commands.reserve(tx, identity);
         if (prior.kind === 'reserved') await core.commands.complete(tx, identity, 'reconciled:no-effect');
         else if (prior.kind === 'digest_conflict') inspectReceipt = true;
@@ -1296,11 +1183,7 @@ export function createMerchantConfigService(input: {
       }
       return { kind: 'resolved', ...(data.stage === 'publish' ? { publicationRecorded } : {}) };
     },
-    /** `read` is the route's own catalog read of this product for this request (#713): a finished read, or
-     * one still in flight, which the reads below overlap. A missing product throws ConfigProductNotFoundError
-     * once that read settles, and every read started meanwhile is discarded. */
     async read(actor: Actor, productId: string, read?: CatalogProduct | Promise<CatalogProduct | null>) {
-      // Observed now, so a failure is never unhandled when this read stops first.
       const found = settle(
         read === undefined
           ? configStage('product-read', () => input.catalog.get(actor, productId))
@@ -1365,8 +1248,6 @@ export function createMerchantConfigService(input: {
       },
       source?: CatalogProductIdentity,
     ): Promise<Outcome> {
-      // #713: the shop currency comes from the same light read as the product identity; it is compared
-      // with the draft inside the version-checked transaction below, as before.
       const shopCurrency = await productCurrency(actor, productId, source);
       let draft: MerchantDraft;
       try {
@@ -1439,8 +1320,6 @@ export function createMerchantConfigService(input: {
           ),
         );
       } catch (error) {
-        // Re-validation after Method reconciliation rolls back the whole command, including its key,
-        // and reports the same coded rejection as the pre-transaction check.
         if (error instanceof DraftValidationError) return invalidDraft(error);
         throw error;
       }
@@ -1463,10 +1342,10 @@ export function createMerchantConfigService(input: {
               }
             : { kind: 'saved', draftVersion: result.resultRef.slice('saved:'.length) };
     },
-    /** Removes a product's setup: its draft becomes the blank one a new setup starts with, which the Products list and
-     * the editor read as no setup. The row and its published revisions stay, so orders keep their design, production
-     * sheet and downloads. Refused while its publication is in effect or one didn't finish (the product's fields may
-     * then keep it from being bought), and when the saved draft is another version than the merchant saw. */
+    /**
+     * The row and revisions stay, so orders keep their design and downloads. Refused while
+     * published or unfinished: the product's fields may still block buying.
+     */
     async remove(
       actor: Actor,
       productId: string,
@@ -1502,12 +1381,6 @@ export function createMerchantConfigService(input: {
       );
       return resultRef === 'live' || resultRef === 'changed' ? resultRef : 'removed';
     },
-    /** #656 O3: starts the publish reads that have no effect, for the route to run alongside the request's
-     * fresh staff exchange: the Partner subscription read (the app's credential, not the staff grant that
-     * exchange replaces) and, for a command not yet recorded on the current required draft, the preview sources
-     * of capture's first group. Its own reads (the command, the config and the preview rows) are database reads
-     * under the route's actor. Nothing here writes, claims or dispatches; `publish` decides with them only after
-     * the exchange. */
     readAhead(
       actor: Actor,
       productId: string,
@@ -1523,7 +1396,6 @@ export function createMerchantConfigService(input: {
         configId: data.configId,
         draftVersion: data.draftVersion,
       };
-      // A staff member who may not edit starts no read: the exchange refuses the publish.
       if (!actor.canEdit)
         return {
           ...identity,
@@ -1533,13 +1405,12 @@ export function createMerchantConfigService(input: {
           settled: Promise.resolve(),
         };
       const controller = new AbortController();
-      // The command and the config, read first (milliseconds): a recorded command needs neither read below.
       const recorded = Promise.all([
         core.commands.lookup(publishCommand(actor, productId, data)),
         core.configs.getConfig(actor.tenantShopId, data.configId),
       ]);
-      // A replay or resend decides after its command, with its own Partner read: reading here too would
-      // spend a second read of the app's Partner quota.
+      // A replay or resend makes its own Partner read; reading here too would spend the quota
+      // twice.
       const eligibility = recorded
         .then(
           async ([prior]) => {
@@ -1555,7 +1426,6 @@ export function createMerchantConfigService(input: {
       const previews = (async (): Promise<PublicationPreviewSources | null> => {
         if (!prefetch) return null;
         const [prior, config] = await recorded;
-        // A known command key captures nothing new; publish refuses another draft before capture.
         if (
           controller.signal.aborted ||
           prior ||
@@ -1584,19 +1454,15 @@ export function createMerchantConfigService(input: {
       };
     },
     async publish(actor: Actor, productId: string, data: PublishRequest): Promise<Outcome> {
-      // #468: the publish runs under this request's staff session. It starts the next step only
-      // while the session can cover it, so it stops between persisted steps, never inside one; the
-      // client re-sends the same idempotent request with a new session token and the work resumes
-      // from the persisted command, previews, release evidence and publication state.
+      // Stops between persisted steps, never inside one; the client re-sends the same idempotent
+      // request.
       const ahead = usableReadAhead(actor, productId, data);
-      // Anything else is dropped now.
       if (!ahead) data.readAhead?.abort();
       const stop = resendWhenSessionEnds(actor);
       if (stop) return stop;
       const catalogProduct = await publicationStage('product-read', () => product(actor, productId, data.product));
       if (data.authority) await core.transactions.run((tx) => currentLocked(actor, tx, data.authority));
       const eligible = publishEligibility(actor, productId);
-      // Set when this request admits a new intent; a replay or recovery reads the currency again.
       let requestShopCurrency: string | null = null;
       const identity = publishCommand(actor, productId, data);
       const prior = await core.commands.lookup(identity);
@@ -1611,13 +1477,11 @@ export function createMerchantConfigService(input: {
       if (!resultRef) {
         const admitted = await admitPublish(actor, productId, data, { catalogProduct, eligible, ahead });
         if (admitted.kind !== 'admitted') return admitted;
-        // Preparation and the durable command are one span: the command commits under the session.
         const beforeCommand = resendWhenSessionEnds(actor);
         if (beforeCommand) return beforeCommand;
         resultRef = await recordPublish(actor, productId, data, admitted);
         requestShopCurrency = admitted.shopCurrency;
       }
-      // #656 O3: past capture, or never capturing (a recorded command), nothing read ahead is used again.
       data.readAhead?.abort();
       const refused = REFUSED_PUBLISH[resultRef];
       if (refused) return refused;
@@ -1637,15 +1501,15 @@ export function createMerchantConfigService(input: {
         if (publicationEnded(existing))
           return { kind: 'accepted', revisionId, state: projectPublicationState({ ...existing, live: false }) };
       }
-      // It finished, and a method price saved since gave the product a newer version: the answer stays the same.
+      // A method price saved since gave the product a newer version: the answer stays the same.
       if (existing && existing.operationId !== revisionId && existing.requestKey === data.idempotencyKey)
         return { kind: 'accepted', revisionId, state: 'ACTIVE' };
       if (existing && existing.operationId !== revisionId && existing.phase !== 'active')
         return { kind: 'conflict', message: 'A newer publication request exists' };
       const beforeRecovery = resendWhenSessionEnds(actor, revisionId);
       if (beforeRecovery) return beforeRecovery;
-      // Asked before a publish starts, never halfway: one that can't finish leaves a product nobody can buy. New quotes
-      // check the plan themselves. A take-off depends on no plan: the product must stay sellable without one.
+      // Asked before a publish starts, never halfway, which would leave a product nobody can buy. A
+      // take-off depends on no plan.
       if (mode === 'required' && (existing?.operationId !== revisionId || existing.phase === 'intent')) {
         const immutableDraft = await recordedDraft(actor, data.configId, revisionId, requestShopCurrency);
         if (!immutableDraft)
@@ -1676,8 +1540,8 @@ export function createMerchantConfigService(input: {
           }),
         );
       } catch (error) {
-        // Nothing was journaled or written; the unprepared request lapses (spec §6.2) and a retry
-        // is refused the same way until support reconciles the product's fields (spec §5.5).
+        // The unprepared request lapses (spec §6.2); retries are refused until support reconciles
+        // the product's fields (spec §5.5).
         if (error instanceof PublicationAnchorConflictError)
           return {
             kind: 'invalid',
@@ -1691,7 +1555,7 @@ export function createMerchantConfigService(input: {
         if (!(error instanceof StoreNotVerifiedError)) throw error;
         return (await prepareStore(actor, true)) ?? advance();
       });
-      // A method price saved meanwhile goes live now; when this fails, the worker does it within a minute.
+      // When this fails, the worker does it within a minute.
       if (outcome.kind === 'accepted' && outcome.state === 'ACTIVE')
         await core.livePrices.settle(actor.tenantShopId, data.configId).catch(() => {});
       return outcome;
@@ -1699,10 +1563,10 @@ export function createMerchantConfigService(input: {
   };
   return {
     ...service,
-    /** #468: a step the ending session cut short (a write its pre-dispatch check refused, an expired
-     * command lock, a release collection that reached the session deadline) dispatched nothing new;
-     * the request is resent with a new session. Any other failure, or one with session time left,
-     * is reported as before; a resend re-authenticates, so a genuine denial is reported then. */
+    /**
+     * A step the ending session cut short dispatched nothing new: resend. A genuine denial is
+     * reported after re-authentication.
+     */
     async publish(actor: Actor, productId: string, data: Parameters<typeof service.publish>[2]): Promise<Outcome> {
       try {
         return await service.publish(actor, productId, data);
@@ -1716,7 +1580,6 @@ export function createMerchantConfigService(input: {
             message: 'Insignia is still preparing this product. Publish again shortly.',
           };
         const resend = resendWhenSessionEnds(actor);
-        // The publish stays as it is, to continue once the store matches.
         if (!resend && error instanceof StoreNotVerifiedError)
           return { kind: 'invalid', code: 'PUBLICATION_UNAVAILABLE', message: `${error.message}. Contact support.` };
         if (!resend) throw error;
@@ -1727,8 +1590,6 @@ export function createMerchantConfigService(input: {
             : null;
         return committed?.[1] ? { ...resend, revisionId: committed[1] } : resend;
       } finally {
-        // #656 O3: nothing the request read ahead outlives it, whatever its outcome. A publish that ended
-        // before capture (a conflict, an invalid draft, a changed currency, a denial) stops its preview reads.
         data.readAhead?.abort();
         await data.readAhead?.settled;
       }

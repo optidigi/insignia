@@ -23,7 +23,6 @@ const { t } = localization;
     {apiKey && <meta name="shopify-api-key" content={apiKey} />}
     <title>{localization.canonicalRequestedLocale ? t('admin-shell:pageTitle', { title: t(titleKey) }) : 'Insignia'}</title>
     <style is:inline>
-      /* Keep server-rendered controls out of the first paint until the runtime is ready. */
       html:not([data-admin-ready="true"]) #admin-route-content { visibility: hidden; pointer-events: none; }
       html[data-admin-locale-ready="false"] s-app-nav { visibility: hidden; }
     </style>

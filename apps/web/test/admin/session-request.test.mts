@@ -26,16 +26,13 @@ for (const [name, request] of [
       const init = { method: 'POST', body: JSON.stringify({ action: 'publish' }) };
       await request('/api/admin/products/111/config', init);
       assert.equal(sent, 1, 'a 20 s token is enough to send a publish');
-      // The resend asks for 30 s; the host keeps returning the 20 s token, so nothing is sent.
       const result = request('/api/admin/products/111/config', init, false, 30000);
       const rejected = assert.rejects(result, (error) => {
         assert.match(String(error), /Admin request timed out/);
-        // #436: nothing was sent, so the editor must not follow it as a possibly running publish.
         assert.equal(isUnansweredRequest(error), false);
         return true;
       });
       await new Promise((resolve) => setImmediate(resolve));
-      // The publication budget: the server's 60 s publish deadline plus a resend's token wait (25 Nov 2026).
       t.mock.timers.tick(95000);
       await rejected;
       await new Promise((resolve) => setImmediate(resolve));
@@ -72,8 +69,6 @@ for (const [name, request] of [
         () => (settled = true),
       );
       await new Promise((resolve) => setImmediate(resolve));
-      // The server may run a publish's steps for 60 s after accepting it (owner decision, 25 Nov 2026):
-      // the editor still waits for its answer then, and gives up only after the 95 s budget.
       t.mock.timers.tick(60000);
       await new Promise((resolve) => setImmediate(resolve));
       assert.equal(settled, false, 'still waiting at 60 s');
@@ -496,7 +491,6 @@ test('selected and retained consumers share one in-flight session token acquisit
   }
 });
 
-/** Requests on a fake clock, against a server that gives `answers` in order and then succeeds. */
 async function answering(
   t: TestContext,
   answers: (number | 'BUSY' | 'lost')[],

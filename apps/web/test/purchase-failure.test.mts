@@ -72,7 +72,6 @@ test('an unexpected purchase failure records one admin failure by safe fields an
   assert.equal(failure.errorClass, 'RangeError');
   assert.equal(failure.errorCode, 'ERR_INJECTED_FAILURE');
   assert.match(String(failure.errorSite), /^apps\/web\/test\/purchase-failure\.test\.mts:[1-9][0-9]*$/);
-  // A plain error whose message is not a purchase code is unexpected too.
   await handlePurchaseRequest(
     statistics(),
     services({
@@ -118,7 +117,6 @@ test('handled purchase outcomes, including classified and authentication failure
         'statistics',
       )
     ).status;
-  // The purchase service's own message-classified errors keep their status and are handled.
   for (const [message, expected] of [
     ['UNAVAILABLE', 503],
     ['SEARCH_UNAVAILABLE', 503],
@@ -136,7 +134,6 @@ test('handled purchase outcomes, including classified and authentication failure
     ['UNAVAILABLE', 503],
   ] as const)
     assert.equal(await status(Object.assign(new Error(secret), { code })), expected);
-  // Authentication failures are observed by admin_authentication, not as unexpected failures.
   const throwing = (error: unknown) => async () => {
     throw error;
   };
@@ -190,7 +187,6 @@ test('B4: an order search whose online grant Shopify rejects recovers the read o
   assert.equal(response.status, 200);
   assert.equal(listed.length, 2);
   assert.deepEqual(recoveries, [false, true]);
-  // A recovery that finds another staff session refuses the search.
   listed.length = 0;
   const refused = await search(async (_request, options) =>
     options?.recoverFrom ? { ...actor, sessionId: 'other-session' } : actor,

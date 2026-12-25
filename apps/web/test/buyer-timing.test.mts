@@ -315,7 +315,6 @@ test('a renewal logs one timing line with its Market availability outcome (#962)
     () => {},
     (value) => seen.push(value),
   );
-  // The malformed renewal fails response validation; its timing line is still written once.
   assert.equal(response.status, 503);
   assert.equal(seen.length, 1);
   assert.equal(seen[0]?.operation, 'renewal');

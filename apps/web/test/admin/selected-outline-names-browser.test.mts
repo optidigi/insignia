@@ -5,7 +5,6 @@ import type { Page } from 'playwright';
 import { required } from './support/fixtures.mts';
 import { draft, fixture } from './support/selected-browser.mts';
 
-// #1285: in the outline, a photo, its name and the number of placements share one line.
 const long = 'Vorderansicht Langarm Damen mit Kapuze und Reissverschluss in allen Farben Gr. S';
 const unbroken = 'Vorderansichtlangarmdamenmitkapuzeundreissverschlussinallenfarbenundgroessenxsxl';
 
@@ -66,7 +65,6 @@ const noSideScroll = (page: Page) =>
   page.locator('.placement-outline-body').evaluate((body) => body.scrollWidth <= body.clientWidth);
 
 test('photo, name and number share one line for every count and width', { timeout: 60_000 }, async (t) => {
-  // Twenty views; the counts stay within what one editor can hold comfortably on screen.
   const views: [string, number][] = [
     ['Front', 2],
     [long, 12],
@@ -96,7 +94,6 @@ test('photo, name and number share one line for every count and width', { timeou
       ['2', '12', '100', '0', '1'],
     );
     assert.ok(await noSideScroll(page), `sideways at ${width}`);
-    // The row's buttons take the place of the number.
     const count = page.locator('.placement-view-heading').first().locator('.placement-count');
     await page.locator('.placement-view').first().hover();
     assert.equal(await count.evaluate((element) => getComputedStyle(element).opacity), '0', `hover at ${width}`);

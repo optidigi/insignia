@@ -16,7 +16,8 @@ async function upgradeExistingQueue(connectionString: string) {
   const owner = new Pool({ connectionString });
   const oldQueue = new Schema48PgBoss({ connectionString, supervise: false, schedule: false });
   const version = async () => (await owner.query('select version from pgboss.version')).rows[0]?.version;
-  // pg-boss reformats its copies of the function between releases; compare the code, not its layout.
+  // pg-boss reformats its copies of the function between releases; compare the code, not its
+  // layout.
   const createQueueSource = async () =>
     String(
       (await owner.query("select prosrc from pg_proc where oid='pgboss.create_queue(text,jsonb)'::regprocedure"))
@@ -49,7 +50,6 @@ async function upgradeExistingQueue(connectionString: string) {
     const schema48Acl = await acl();
     assert.ok(schema48Acl.includes('function|pgboss.create_queue(text,jsonb)|PUBLIC|EXECUTE'));
 
-    // Fail at the index build, after the DDL. The version, function and jobs must roll back together.
     await owner.query('create table pgboss.job_common_i18 (id integer)');
     await assert.rejects(installQueue(connectionString, 'pgboss', 'upgrade-from-48'), { code: '42P07' });
     assert.equal(await version(), 48);
@@ -57,7 +57,6 @@ async function upgradeExistingQueue(connectionString: string) {
     assert.deepEqual(await jobs(), expected);
     await owner.query('drop table pgboss.job_common_i18');
 
-    // The runbook's dry run: the printed SQL with its COMMIT swapped for ROLLBACK changes nothing.
     const dryRun = queueUpgradeSql()
       .replace(/^\\set .*\n/, '')
       .replace(/^COMMIT;$/m, 'ROLLBACK;');
@@ -81,7 +80,6 @@ async function upgradeExistingQueue(connectionString: string) {
     await upgraded();
     await assert.rejects(installQueue(connectionString, 'pgboss', 'upgrade-from-48'), /Expected queue schema 48/);
 
-    // pg-boss's own reverse restores schema 48 exactly, keeping the jobs, and the upgrade applies again.
     await installQueue(connectionString, 'pgboss', 'rollback-to-48');
     assert.equal(await version(), 48);
     assert.equal(await createQueueSource(), schema48CreateQueue);
@@ -91,7 +89,6 @@ async function upgradeExistingQueue(connectionString: string) {
     await assert.rejects(installQueue(connectionString, 'pgboss', 'rollback-to-48'), /Expected queue schema 49/);
     await upgraded();
 
-    // Only the seeded transport rows are synthetic. Leave the built process test its own inbox-linked jobs.
     await owner.query('delete from pgboss.job where id = any($1::uuid[])', [expected.map(({ id }) => id)]);
   } finally {
     await owner.end();
@@ -214,9 +211,7 @@ test('built HTTP ingress authenticates raw bytes and durably deduplicates throug
           workerReady = true;
           break;
         }
-      } catch {
-        /* worker starting */
-      }
+      } catch {}
       await delay(100);
     }
     assert.ok(workerReady, 'worker did not reach durable readiness');

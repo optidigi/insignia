@@ -51,7 +51,8 @@ test('a fixture closed while its post-scan dependency bundle runs leaves no opti
   });
   let bundling = false;
   let bundleEndedBeforeClose = false;
-  // Vite runs these plugins in its dependency scan too; only the bundle's input is a dependency record.
+  // Vite runs these plugins in its dependency scan too; only the bundle's input is a dependency
+  // record.
   const observer: Plugin = {
     name: 'observe-dependency-bundle',
     buildStart(options) {
@@ -72,7 +73,8 @@ test('a fixture closed while its post-scan dependency bundle runs leaves no opti
   });
   try {
     await server.listen();
-    // With no requests the crawl ends first, so Vite's crawl-end handler, not close(), owns the scan's bundle.
+    // With no requests the crawl ends first, so Vite's crawl-end handler, not close(), owns the
+    // scan's bundle.
     await server.environments.client.waitForRequestsIdle();
     await bundleStarted;
     bundleEndedBeforeClose = !bundling;

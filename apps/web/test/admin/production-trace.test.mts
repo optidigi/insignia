@@ -19,12 +19,11 @@ import { store, tenant } from './support/function-store.mts';
 import { traceStatements } from './support/statement-trace.mts';
 
 /**
- * What the production admin composition does, step by step: every SQL statement, Shopify call, token exchange
- * and log line, in order. A change here is a change in cost or behaviour: if it is meant,
- * regenerate the snapshot with `--test-update-snapshots`.
+ * A change here is a change in cost or behaviour: if meant, regenerate the snapshot with
+ * `--test-update-snapshots`.
  */
 const database = process.env.DATABASE_URL;
-const client = 'synthetic-client'; // The app key of support/function-store.mts.
+const client = 'synthetic-client';
 const secret = 'synthetic-trace-secret';
 const scopes = ['read_products', 'write_products', 'read_orders', 'read_cart_transforms', 'read_validations'];
 
@@ -35,7 +34,6 @@ type Hooks = {
   ports(ports: Ports): void;
   publish(): Promise<unknown>;
 };
-/** Wraps the composition's real collaborators at their module boundary; nothing is replaced but publish. */
 const observed = (real: string, exports: string): Plugin => ({
   name: `observe ${real}`,
   setup(bundle) {
@@ -82,7 +80,6 @@ function staffToken(shop: string) {
   return `${unsigned}.${createHmac('sha256', secret).update(unsigned).digest('base64url')}`;
 }
 
-/** Function writes by GraphQL operation, answered by the stateful store of support/function-store.mts. */
 const FUNCTION_OPERATIONS: Record<string, string> = {
   InsigniaOwnedFunctions: 'function_ownership',
   InsigniaCreateOwnedTransform: 'function_transform_create',
@@ -97,7 +94,6 @@ async function composition(env: Record<string, string> = {}) {
   const installationId = 'gid://shopify/AppInstallation/31';
   const functions = store();
   functions.clock.now = Date.now();
-  /** Whether the installed app has every scope this release needs. */
   const app = { complete: true };
   const seen: {
     ports?: Ports;
@@ -243,7 +239,6 @@ async function composition(env: Record<string, string> = {}) {
     seen,
     ports: () => required(seen.ports),
     trace,
-    /** Runs one step and returns what it did; equal consecutive entries are counted. */
     async step(work: () => unknown) {
       trace.length = 0;
       await work();
@@ -318,7 +313,6 @@ test('the admin composition does the same work, in the same order, with the same
     done['publish that finds the store ready, then signs'] = await f.step(async () =>
       assert.deepEqual(await required(preparePublication)(staff), stopped),
     );
-    // Their later signing steps overlap or not, by timing; the look at the store before them is shared.
     const newcomer = await authenticate();
     const concurrent = await f.step(async () =>
       assert.deepEqual(
@@ -417,7 +411,6 @@ test("another tab's token exchange waits for a publish's Function reads and writ
   });
   t.after(() => f.close());
   const answer = globalThis.fetch;
-  /** Runs `work`, in which another tab signs in afresh while Shopify handles the first `operation`; what followed. */
   const during = async (operation: string, work: () => Promise<unknown>) => {
     let other: Promise<unknown> | undefined;
     const exchanges = () => f.trace.filter((entry) => entry === 'exchange online').length;
@@ -427,7 +420,6 @@ test("another tab's token exchange waits for a publish's Function reads and writ
       if (other || !new RegExp(`(query|mutation) ${operation}\\b`).test(String(init?.body))) return response;
       const before = exchanges();
       other = f.services.authenticate(f.request(), { fresh: true });
-      // Long enough for an exchange that does not wait; one that does is sent after this call is answered.
       for (let waited = 0; waited < 100 && exchanges() === before; waited += 5)
         await new Promise((resolve) => setTimeout(resolve, 5));
       whileInFlight = exchanges() - before;
@@ -444,7 +436,6 @@ test("another tab's token exchange waits for a publish's Function reads and writ
   assert.ok(f.functions.state.validation, 'the Function setup went on after the exchange');
   await during('InsigniaOwnedFunctions', () => required(f.services.inspectReadiness)(staff));
   const image = { revisionId: 'image_1', width: 1, height: 1 };
-  // The product has no such image, so the capture stops after its product read.
   await during('M5001Product', () =>
     assert.rejects(
       required(capturePublicationPreviews)(staff, {

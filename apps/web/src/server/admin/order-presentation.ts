@@ -5,7 +5,6 @@ import { createOrderPresentationTransport, readOrderCustomized, readOrderPresent
 import type { AdminServices, OrderSummary } from './contracts.js';
 import type { StaffSessions } from './staff-session.ts';
 
-/** What the customer owes for the order now, in the currency they paid in. */
 function currentTotal(value: unknown): OrderSummary['currentTotal'] {
   const money = (value as { presentmentMoney?: { amount?: unknown; currencyCode?: unknown } | null } | null | undefined)
     ?.presentmentMoney;
@@ -19,7 +18,6 @@ function currentTotal(value: unknown): OrderSummary['currentTotal'] {
   }
 }
 
-/** Reads Shopify's order names, shipping statuses, current totals and order details for staff who may see orders; nothing is stored. */
 export function createOrderPresentation({
   active,
   grant,

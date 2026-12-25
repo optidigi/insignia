@@ -1,6 +1,9 @@
 import { CustomerSelectedSetupSchema, getVariantPhotoGroups, type SelectedProductSetup } from '@insignia/contracts';
 import { type GeometryV1, validateGeometry } from '@insignia/visualizer/geometry';
-/** Only configured presentation and captured preview URLs cross the customer boundary. Frozen authoring stays private. */
+/**
+ * Only configured presentation and captured preview URLs cross the customer boundary. Frozen
+ * authoring stays private.
+ */
 export function publicSelectedSetup(
   selected: SelectedProductSetup,
   geometry: GeometryV1,
@@ -32,7 +35,7 @@ export function publicSelectedSetup(
       const parsed = new URL(url);
       if (parsed.protocol === 'https:' && !parsed.username && !parsed.password) available.set(id, url);
     } catch {
-      /* An optional delivery URL is unavailable; source/admin URLs never replace it. */
+      /* Source or admin URLs never replace a missing delivery URL. */
     }
   }
   const images = [...references.values()].flatMap((reference) => {

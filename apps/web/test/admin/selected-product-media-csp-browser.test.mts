@@ -53,7 +53,6 @@ test('picker-prepared data images upload without a data connection under the pro
       'Content-Type',
       path.endsWith('.js') ? 'text/javascript' : path.endsWith('.png') ? 'image/png' : 'text/html',
     );
-    // The real editor permits data images in img-src, not data requests in connect-src.
     response.setHeader(
       'Content-Security-Policy',
       "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self' data: blob:",

@@ -87,7 +87,6 @@ test('selected draft custody recovers a lost CAS acknowledgement through the sam
   });
   await custody.save(id, group, group);
   assert.equal(writes, 1);
-  // Besides the UUID hint, only the SHA-256 of the cart quantities the draft is based on (#341).
   assert([...data.values()].every((value) => value === id || /^[a-f0-9]{64}$/.test(value)));
   assert.equal([...data.values()].filter((value) => value !== id).length, 1);
   assert.equal((await custody.restore(group))?.id, id);
@@ -155,11 +154,9 @@ test('a draft resumes its own quantities until the cart quantities it was based 
     },
   });
   const at = (quantity: number): DesiredGroup => ({ ...group, variants: [{ variantId: '101', quantity }] });
-  // An unsent Designer edit (2 -> 4) of the cart line at 2.
   await custody.save(id, at(4), at(2));
   assert.equal((await custody.restore(at(2)))?.cartQuantitiesChanged, false, 'the cart still holds the base');
   assert.equal((await custody.restore(at(3)))?.cartQuantitiesChanged, true, 'a native cart edit is newer');
-  // After Update cart the accepted line is the base: a later native return to 2 is a change, not the old base.
   await custody.rebase(id, at(4));
   assert.equal((await custody.restore(at(4)))?.cartQuantitiesChanged, false);
   assert.equal((await custody.restore(at(2)))?.cartQuantitiesChanged, true);
@@ -185,7 +182,6 @@ test('a cancelled draft save that still reached the server never blocks the next
         if (body.expectedVersion !== (stored?.version ?? 0))
           throw Object.assign(new Error('Draft changed'), { status: 409 });
         stored = { version: (stored?.version ?? 0) + 1, value: body.group as DesiredGroup };
-        // The server applied the write, but the buyer's next edit cancelled the request before its answer.
         if (signal === cancelled.signal) cancelled.abort();
         signal?.throwIfAborted();
         return { id, ...stored } as T;
@@ -193,17 +189,14 @@ test('a cancelled draft save that still reached the server never blocks the next
     },
   });
   const at = (quantity: number): DesiredGroup => ({ ...group, variants: [{ variantId: '101', quantity }] });
-  // The eager review saves the cart line's 3; the buyer types 4, which cancels that preparation.
   const cancelled = new AbortController();
   await assert.rejects(custody.save(id, at(3), at(3), cancelled.signal));
   assert.equal(stored?.version, 1, 'the cancelled save reached the server');
-  // The explicit Review saves the buyer's 4: it replaces this tab's own earlier write.
   await custody.save(id, at(4), at(3));
   assert.deepEqual(stored?.value.variants, at(4).variants);
   const restored = await custody.restore(at(3));
   assert.deepEqual(restored?.value.variants, at(4).variants, 'reopening resumes the edit');
   assert.equal(restored?.cartQuantitiesChanged, false, 'the cart still holds the base');
-  // A draft this tab never sent (another tab's) is still never overwritten.
   stored = { version: stored.version + 1, value: at(7) };
   await assert.rejects(custody.save(id, at(5), at(3)));
   assert.deepEqual(stored.value.variants, at(7).variants);
@@ -228,7 +221,6 @@ test('forgetting a draft without a recorded base writes no storage (#341)', asyn
   assert.deepEqual(writes, []);
 });
 
-/** A Storage stand-in that records every key it holds. */
 function memoryStorage() {
   const data = new Map<string, string>();
   return {
@@ -275,7 +267,6 @@ function draftServer(owner: { session: string }) {
   };
 }
 const LATEST = 'insignia:selected-design-latest:v1:/apps/insignia:11';
-/** Hashing takes real time: waits until this many requests were sent, then a moment for one too many. */
 async function requests(sent: unknown[], count: number) {
   for (let turn = 0; sent.length < count && turn < 200; turn++) await new Promise((resolve) => setTimeout(resolve, 20));
   await new Promise((resolve) => setTimeout(resolve, 50));
@@ -298,21 +289,17 @@ test('the latest unfinished new design is kept per product and buyer session in 
   assert.deepEqual(JSON.parse(shared.data.get(LATEST) ?? 'null'), { session: 'session-1', id });
   assert.equal(custody.hasLatest('11'), true);
   assert.equal(custody.hasLatest('12'), false, 'one pointer per product');
-  // The pointer is independent of the group contents a fresh page load starts from.
   const resumed = await custody.latest('11');
   assert.equal(resumed?.id, id);
   assert.deepEqual(resumed?.value, group);
-  // Only IDs and hashes: a new design has no cart base, so nothing else is written to shared storage.
   assert.deepEqual([...shared.data.keys()], [LATEST]);
 
-  // A cart-line edit is not an unfinished new design. Its quantity base stays in this tab, beside the hints that read it.
   const edit = '22222222-2222-4222-8222-222222222222';
   await custody.save(edit, { ...group, variants: [{ variantId: '101', quantity: 4 }] }, group);
   assert.equal(JSON.parse(shared.data.get(LATEST) ?? 'null').id, id);
   assert.match(tab.data.get(`insignia:selected-design-cart:v1:/fr/apps/insignia:${edit}`) ?? '', /^[a-f0-9]{64}$/);
   assert.deepEqual([...shared.data.keys()], [LATEST], 'shared storage holds only the latest pointer');
 
-  // Adding it to the cart finishes the design; another design's completion leaves the pointer alone.
   custody.forgetLatest('11', edit);
   assert.equal(custody.hasLatest('11'), true);
   custody.forgetLatest('11', id);
@@ -352,7 +339,6 @@ test('pointers of a session that is no longer current are swept for every produc
     session: () => 'session-2',
     api: draftServer({ session: 'session-2' }).api,
   });
-  // Opening product 11 also clears product 12's stale pointer, which may never be reopened.
   assert.equal(custody.hasLatest('11'), false);
   assert.deepEqual(
     [...shared.data.keys()].sort(),
@@ -416,7 +402,6 @@ test('saves to one draft run in order at acknowledged versions, so an autosave n
       async private<T>(path: string, body: Record<string, unknown>): Promise<T> {
         if (path.endsWith('/restore')) throw Object.assign(new Error('missing'), { status: 404 });
         await new Promise((resolve) => setTimeout(resolve, 5));
-        // A real CAS: a write at a stale version is a conflict.
         if (body.expectedVersion !== version) throw Object.assign(new Error('conflict'), { status: 409 });
         stored.push(body.group as DesiredGroup);
         return { id, version: ++version, value: body.group } as T;
@@ -449,7 +434,6 @@ test('a draft with artwork but no quantities is the latest unfinished design and
   const artworkOnly: DesiredGroup = { ...group, variants: [] };
   await custody.save(id, artworkOnly, undefined);
   assert.deepEqual((await custody.latest('11'))?.value, artworkOnly);
-  // A cart line edited down to no quantities keeps its base: an unchanged cart still resumes the draft.
   const edit = '22222222-2222-4222-8222-222222222222';
   await custody.save(edit, artworkOnly, group);
   const restored = await custody.restore(group);
@@ -470,12 +454,10 @@ test('an autosave of what the server already holds writes nothing, not even a dr
     api: server.api,
   });
   await custody.save(id, group, undefined);
-  // Another tab found this design in the cart and dropped its pointer.
   custody.forgetLatest('11', id);
   await custody.save(id, group, undefined, undefined, { onlyChanges: true });
   assert.equal(shared.data.get(LATEST), undefined, 'the unchanged autosave leaves it dropped');
   assert.equal(server.calls.filter((call) => !call.endsWith('/restore')).length, 1);
-  // A changed design is unfinished again.
   await custody.save(id, { ...group, variants: [] }, undefined, undefined, { onlyChanges: true });
   assert.equal(JSON.parse(shared.data.get(LATEST) ?? 'null').id, id);
 });
@@ -545,7 +527,6 @@ test('a save that fails hides no other design and keeps the quantities the draft
   await assert.rejects(open().save(other, at(2), undefined));
   assert.equal((await open().latest('11'))?.id, id, 'the saved design is still offered');
 
-  // A cart line's first save failed. After a reload the next draft must be findable, also before its answer.
   const line = memoryStorage();
   await assert.rejects(open(line).save(other, at(2), at(1)));
   const reloaded = open(line);
@@ -590,7 +571,6 @@ test('a save sent beside an unanswered one follows its version, and the next fol
   custody.flush();
   await requests(versions, 2);
   assert.deepEqual(versions, [0, 1], 'only the newest is sent');
-  // The answers may arrive the other way round.
   answers[1]?.();
   await third;
   answers[0]?.();
@@ -620,7 +600,6 @@ test('a queued save cancelled before it is sent leaves the next save at the ackn
             retained: null,
           } as T;
         }
-        // Like fetch: an aborted request is never sent.
         if (signal?.aborted) {
           trace.push('aborted-before-send');
           throw new DOMException('Aborted', 'AbortError');
@@ -642,7 +621,6 @@ test('a queued save cancelled before it is sent leaves the next save at the ackn
     release = resolve;
   });
   const second = custody.save(id, at(2), undefined);
-  // An autosave queued behind it is cancelled before its turn (Start new, Add to cart or a newer edit).
   const cancelled = new AbortController();
   const third = custody.save(id, at(3), undefined, cancelled.signal);
   cancelled.abort();
@@ -668,7 +646,6 @@ test('a draft keeps one tab hint for its current contents and Start new forgets 
   });
   const hints = () =>
     [...storage.data].filter(([key, value]) => key.startsWith('insignia:selected-design:v1:') && value === id);
-  // A cart line (the original) edited twice: the original's hint stays, only the latest edit's beside it.
   await custody.save(id, moved('first-edit'), group);
   await custody.save(id, moved('second-edit'), group);
   assert.equal(hints().length, 2, 'the original and the current contents');
@@ -712,25 +689,20 @@ test('this tab names the artwork of an unfinished draft after a reload, and only
   const reloaded = load();
   await reloaded.latest('11');
   assert.equal(reloaded.fileNames.get(revisionId), 'jane-doe.png');
-  // In the cart.
   reloaded.forgetLatest('11', id);
   assert.equal(kept(), false);
-  // Discarded.
   await reloaded.save(id, { ...uploaded, variants: [{ variantId: '101', quantity: 2 }] }, undefined);
   assert.equal(kept(), true);
   await reloaded.forget(id, uploaded);
   assert.equal(kept(), false);
-  // Replaced by "artwork later".
   await reloaded.save(id, uploaded, undefined);
   await reloaded.save(id, group, undefined);
   assert.equal(kept(), false);
-  // Gone from the server.
   await reloaded.save(id, uploaded, undefined);
   assert.equal(kept(), true);
   server.drafts.clear();
   assert.equal(await load().latest('11'), null);
   assert.equal(kept(), false);
-  // Its session expired or was replaced: looking for any product's draft removes the pointer and the names.
   for (const next of [undefined, 'session-2']) {
     session = 'session-1';
     server.drafts.clear();

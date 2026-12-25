@@ -5,12 +5,10 @@ import type { SigningOwnerConfiguration } from './signing-owner-action.js';
 const PLAN_PATH = '/run/insignia/signing-owner-plan.json';
 const RUN_DIRECTORY = '/var/lib/insignia/signing-owner';
 
-/** Only private owner metadata. It cannot supply release observations or SDK ports. */
 export function parseSigningOwnerConfiguration(metadata: unknown, _env?: NodeJS.ProcessEnv): SigningOwnerConfiguration {
   assert.ok(metadata && typeof metadata === 'object' && !Array.isArray(metadata));
   const input = metadata as Record<string, unknown>;
   assert.deepEqual(Object.keys(input).sort(), ['binding', 'plan', 'version']);
-  // A rotation plan, or an emergency plan (#375) armed the same way; each version has its own shape.
   assert.ok(input.version === 'm5-signing-owner-plan-v1' || input.version === 'm5-signing-emergency-plan-v1');
   const plan = input.plan;
   assert.ok(plan && typeof plan === 'object' && !Array.isArray(plan));
@@ -22,7 +20,6 @@ export function parseSigningOwnerConfiguration(metadata: unknown, _env?: NodeJS.
   };
 }
 
-/** Fixed read-only owner file. Absent allocation leaves the action unavailable. */
 export function signingOwnerConfiguration(env: NodeJS.ProcessEnv): SigningOwnerConfiguration | undefined {
   let descriptor: number;
   try {

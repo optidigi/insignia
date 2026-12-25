@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import { fixture, methodId } from './support/selected-browser.mts';
 import { methodsFixture, saveMethod } from './support/selected-methods-browser.mts';
 
-// Shopify's floating bar covers the bottom left and middle of an embedded page.
 const failure = 'These methods could not be saved. Keep this page open and try again.';
 
 test('a saved method shows as Shopify’s own message, a problem as a red notice at the top of the page', {

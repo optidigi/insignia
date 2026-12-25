@@ -4,8 +4,6 @@ import { required } from './support/fixtures.mts';
 import { draft, fixture, hostSave, methodId } from './support/selected-browser.mts';
 import { methodsFixture, saveMethod } from './support/selected-methods-browser.mts';
 
-// Saved amounts are dot text ("5.00") in every language; only what the field shows follows the language.
-
 function germanDraft() {
   const initial = structuredClone(draft);
   const selected = required(initial.selectedSetup);
@@ -46,7 +44,6 @@ test('German decimal fields show a comma and leave the saved values alone', { ti
   assert.equal(await f.scale.inputValue(), '62,5');
   assert.equal(await f.centerX.inputValue(), '38');
 
-  // Saving an unrelated change sends the untouched numbers exactly as they were.
   await f.page.locator('.placement-size-row').getByRole('textbox').first().fill('Klein');
   await f.save();
   assert.equal(f.size().prices[methodId], '5.00');
@@ -87,7 +84,6 @@ test('retyping the same German number leaves nothing to save', { timeout: 30000 
   const saveBar = (state: 'show' | 'hide') =>
     f.page.waitForFunction((last) => window.saveBarEvents.at(-1)?.[0] === last, state, { timeout: 5000 });
   for (const [field, digits] of [
-    // One zero less is still the same price, so this removes both.
     [f.price, '00'],
     [f.scale, '5'],
     [f.centerX, '8'],
@@ -126,7 +122,6 @@ test('undoing a typed position without leaving the field restores its exact valu
   const centerX = f.page.locator('s-text-field[name="area-centerX"]').getByRole('textbox');
   await centerX.fill('45');
   await f.page.waitForFunction(() => window.saveBarEvents.at(-1)?.[0] === 'show');
-  // A touch can press the button while the field keeps focus.
   await f.page.locator('s-button[data-editor-control="undo"]').evaluate((button: HTMLElement) => button.click());
   await f.page.waitForFunction(() => window.saveBarEvents.at(-1)?.[0] === 'hide');
   await centerX.blur();
@@ -162,7 +157,6 @@ for (const [name, first, shown] of [
     assert.equal(await field.inputValue(), original);
   });
 
-/** A position the field shows rounded, as "43,2". */
 async function openRoundedPosition(t: Parameters<typeof fixture>[0]) {
   const initialDraft = germanDraft();
   required(required(initialDraft.selectedSetup).product.views[0]?.placements[0]).rect.centerX = 0.43214;
@@ -176,7 +170,6 @@ async function openRoundedPosition(t: Parameters<typeof fixture>[0]) {
     page: f.page,
     centerX,
     saveBar,
-    /** Saves an unrelated change and returns the position stored with it. */
     async savedCenterX() {
       await f.page.locator('.placement-size-row').getByRole('textbox').first().fill('Klein');
       await saveBar('show');
@@ -237,7 +230,6 @@ test('a price and a size added while the field keeps focus are separate undo ste
   await f.price.click();
   await f.price.press('Control+A');
   await f.price.pressSequentially('7,5');
-  // A touch presses the button while the field keeps focus.
   await f.page
     .locator('section:has(> .placement-size-row) s-button[icon="plus"]')
     .evaluate(async (button: HTMLElement) => {
