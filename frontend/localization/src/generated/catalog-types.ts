@@ -2543,6 +2543,8 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_postOrder_title': object;
   'settings:translations.fields.customer_postOrder_unavailable': object;
   'settings:translations.fields.customer_quantities_addOption': object;
+  'settings:translations.fields.customer_quantities_cartLinesExceeded': object;
+  'settings:translations.fields.customer_quantities_cartLinesUsed': object;
   'settings:translations.fields.customer_quantities_checkQuantity': object;
   'settings:translations.fields.customer_quantities_decreaseQuantity': object;
   'settings:translations.fields.customer_quantities_fieldLabel': object;

@@ -386,6 +386,8 @@
       "customer_quantities_unavailableSelection": "Nicht verfügbare Auswahl",
       "customer_quantities_selectionName": "Name der Auswahl",
       "customer_quantities_removeUnavailableToContinue": "Nicht verfügbare Auswahlen entfernen, um fortzufahren",
+      "customer_quantities_cartLinesExceeded": "Warenkorblimit überschritten",
+      "customer_quantities_cartLinesUsed": "Belegte Warenkorbpositionen",
       "customer_quantities_checkQuantity": "Menge prüfen",
       "customer_quantities_useWholeNumbers": "Ganze Zahlen verwenden",
       "customer_quantities_fieldLabel": "Feldbezeichnung",

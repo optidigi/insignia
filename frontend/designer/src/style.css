@@ -2142,10 +2142,12 @@ button svg {
   background: var(--surface-danger);
 }
 .quantity-cart-limit {
-  color: var(--danger);
   font-size: 13px;
   line-height: 1.5;
-  margin: 10px 0 0;
+  margin: 0 0 8px;
+}
+.quantity-cart-limit.exceeded {
+  color: var(--danger);
 }
 .quantity-cart-limit:empty {
   margin: 0;

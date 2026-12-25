@@ -2187,18 +2187,6 @@ function DesignerSession({
                     }}
                     onAddRow={() => openModal({ kind: 'colors', mode: 'add' })}
                   />
-                  <p className="quantity-cart-limit" role="status">
-                    {cartLines >= CART_LINES_NEAR &&
-                      t(
-                        cartLines > BUYER_CART_CAPACITY.variants
-                          ? 'customer:quantities.cartLinesExceeded'
-                          : 'customer:quantities.cartLinesUsed',
-                        {
-                          formattedCount: new Intl.NumberFormat(formatLocale).format(cartLines),
-                          formattedMax: new Intl.NumberFormat(formatLocale).format(BUYER_CART_CAPACITY.variants),
-                        },
-                      )}
-                  </p>
                   {config.productionOptions?.map((option) => (
                     <div className="review-section floating-select" key={option.id}>
                       <label htmlFor={`production-${option.id}`}>{option.label}</label>
@@ -2308,6 +2296,23 @@ function DesignerSession({
                       count: validationIssues.length,
                     })}
                   </button>
+                )}
+                {step === 1 && (
+                  <p
+                    className={`quantity-cart-limit ${cartLines > BUYER_CART_CAPACITY.variants ? 'exceeded' : ''}`}
+                    role="status"
+                  >
+                    {cartLines >= CART_LINES_NEAR &&
+                      t(
+                        cartLines > BUYER_CART_CAPACITY.variants
+                          ? 'customer:quantities.cartLinesExceeded'
+                          : 'customer:quantities.cartLinesUsed',
+                        {
+                          formattedCount: new Intl.NumberFormat(formatLocale).format(cartLines),
+                          formattedMax: new Intl.NumberFormat(formatLocale).format(BUYER_CART_CAPACITY.variants),
+                        },
+                      )}
+                  </p>
                 )}
                 <div className="footer-price">
                   <span>

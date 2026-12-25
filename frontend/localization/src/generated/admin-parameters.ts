@@ -2578,6 +2578,8 @@ export const adminParameterContracts = {
   'settings:translations.fields.customer_postOrder_title': {},
   'settings:translations.fields.customer_postOrder_unavailable': {},
   'settings:translations.fields.customer_quantities_addOption': {},
+  'settings:translations.fields.customer_quantities_cartLinesExceeded': {},
+  'settings:translations.fields.customer_quantities_cartLinesUsed': {},
   'settings:translations.fields.customer_quantities_checkQuantity': {},
   'settings:translations.fields.customer_quantities_decreaseQuantity': {},
   'settings:translations.fields.customer_quantities_fieldLabel': {},

@@ -17,8 +17,8 @@ test('the first position a shopper picks can be removed before it has artwork', 
   const ui = page.frameLocator('dialog > iframe');
   await ui.locator('#add-first-artwork').click();
   await ui.getByRole('dialog').getByRole('button', { name: /Chest/ }).click();
-  const close = ui.getByRole('dialog').getByRole('button', { name: 'Close', exact: true });
-  if (await close.isVisible()) await close.click();
+  const close = ui.getByRole('dialog').getByRole('button', { name: 'Close dialog' });
+  await close.click();
   await ui.locator('#print-heading-chest').waitFor();
   await ui.getByRole('button', { name: 'Remove', exact: true }).click();
   await ui.locator('#add-first-artwork').waitFor();

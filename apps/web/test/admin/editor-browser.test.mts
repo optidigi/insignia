@@ -899,7 +899,7 @@ test('Settings lists App permissions only while one is missing that the merchant
 }, async (t) => {
   const { source, server, browser } = await browserFixture(t);
   for (const missing of [false, true]) {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const page = await browser.newPage();
     page.setDefaultTimeout(8000);
     await page.addInitScript((missing) => {
       const granted = ['write_products', 'read_publications', 'write_cart_transforms'];

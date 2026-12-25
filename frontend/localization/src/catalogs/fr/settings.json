@@ -387,6 +387,8 @@
       "customer_quantities_unavailableSelection": "Sélection indisponible",
       "customer_quantities_selectionName": "Nom de la sélection",
       "customer_quantities_removeUnavailableToContinue": "Retirez les sélections indisponibles pour continuer.",
+      "customer_quantities_cartLinesExceeded": "Limite du panier dépassée",
+      "customer_quantities_cartLinesUsed": "Lignes du panier utilisées",
       "customer_quantities_checkQuantity": "Vérifiez la quantité",
       "customer_quantities_useWholeNumbers": "Utiliser des nombres entiers",
       "customer_quantities_fieldLabel": "Libellé du champ",
