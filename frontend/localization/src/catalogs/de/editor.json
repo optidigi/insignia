@@ -1039,6 +1039,7 @@
     "realPublicationBlocked": "Die Veröffentlichung muss geprüft werden.",
     "publicationStopped": "Die Veröffentlichung wurde unterbrochen. Bis sie abgeschlossen ist, können Kunden dieses Produkt möglicherweise nicht kaufen.",
     "publicationStoppedContinue": "Beim Fortsetzen wird die Version veröffentlicht, mit der die Veröffentlichung begonnen hat. Spätere Änderungen bleiben in Ihrem Entwurf.",
+    "unavailableMeanwhile": "Während der Veröffentlichung ist es kurz nicht verfügbar.",
     "publicationEnded": "Die Veröffentlichung wurde nicht abgeschlossen. Veröffentlichen Sie erneut; bis dahin können Kunden dieses Produkt möglicherweise nicht kaufen.",
     "publicationFieldsChanged": "Der Vorgang wurde nicht abgeschlossen, weil die Insignia-Felder dieses Produkts in Shopify anderweitig geändert wurden. Versuchen Sie es erneut. Wenn er wieder stoppt, wenden Sie sich an den Support unter {{email}}.",
     "takeOff": {
@@ -1077,7 +1078,7 @@
       "giftCard": "Shopify unterstützt keine Personalisierung von Geschenkgutscheinen. Dieses Produkt kann daher nicht eingerichtet oder veröffentlicht werden.",
       "planFeatureRequired": "Ihr Insignia-Tarif umfasst nicht alles, was diese Konfiguration verwendet. Prüfen Sie Ihren Tarif unter Abrechnung und veröffentlichen Sie dann erneut.",
       "logoLaterPlanRequired": "Bestellungen ohne Motiv erfordern Insignia Pro. Deaktivieren Sie „Bestellungen ohne Motiv erlauben“ für dieses Produkt oder wechseln Sie unter Abrechnung zu Insignia Pro und veröffentlichen Sie dann erneut.",
-      "publicationUnavailable": "Veröffentlichen ist für diesen Shop gerade nicht möglich. Versuchen Sie es in einigen Minuten erneut. Wenn das Problem bleibt, prüfen Sie in Shopify unter „Einstellungen > Checkout“, ob die Checkout-Regel „Insignia“ eingeschaltet ist, oder wenden Sie sich an den Support.",
+      "publicationUnavailable": "Veröffentlichen ist für diesen Shop gerade nicht möglich, daher wurde nichts veröffentlicht. Versuchen Sie es in einigen Minuten erneut. Wenn das Problem bleibt, wenden Sie sich an den Support.",
       "storePreparing": "Ihr Shop wird noch für Produktanpassungen eingerichtet, daher wurde nichts veröffentlicht. Das dauert bis zu 30 Minuten. Veröffentlichen Sie danach erneut.",
       "storePreparingAt_one": "Ihr Shop wird noch für Produktanpassungen eingerichtet, daher wurde nichts veröffentlicht. Sie können ab {{time}} erneut veröffentlichen.",
       "storePreparingAt_other": "Ihr Shop wird noch für Produktanpassungen eingerichtet, daher wurde nichts veröffentlicht. Sie können ab {{time}} erneut veröffentlichen.",

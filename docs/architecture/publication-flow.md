@@ -43,7 +43,7 @@ One record follows a publish: `m4_publication_progress.phase`. Web drives it ins
 
 Every step reads before it writes, so repeating one is safe: a write that already arrived is recognized and not sent again. Two tabs at once take turns under the shop's lock.
 
-The server gives every tab the key of the current request. When nothing was recorded for 20 seconds, the editor says that the publish stopped and offers **Continue publication** to anyone who may edit. That sends the same request again and goes on from the last step. The tab that published offers the same.
+The server gives every tab the key of the current request. When nothing was recorded for 20 seconds, the editor says that the publish stopped and offers **Continue publication** to anyone who may edit. That sends the same request again and goes on from the last step. The tab that published keeps its own Retry, which sends the same request.
 
 | It stops | Product meanwhile | What follows |
 | --- | --- | --- |
