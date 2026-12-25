@@ -155,7 +155,7 @@ FROM unfinished_publications u JOIN publication_operations o USING (shop_id, con
 JOIN m4_publication_progress p USING (shop_id, config_id, operation_id) ORDER BY u.updated_at;
 ```
 
-- **`requested`, `acknowledged` or `observed`:** the merchant can press **Continue publication** on the product at any time. In `activation-pending` it waits for a fresh release record: check the [verifier](../release-verifier/README.md).
+- **`requested`, `acknowledged` or `observed`:** the merchant can press **Continue publication** on the product at any time. If that is refused with `PUBLICATION_UNAVAILABLE`, check the [verifier](../release-verifier/README.md); with `STORE_FUNCTIONS_UNAVAILABLE`, the store's cart transform and checkout rule in Shopify.
 - **`failed`:** the merchant publishes again. `publication-field-conflict` means that something else changed the product's Insignia fields. If the next publish is refused with `PUBLICATION_ANCHOR_CONFLICT`, support has to correct the fields first ([publication flow](../../docs/architecture/publication-flow.md#when-a-publish-stops)).
 
 A row leaves the count once the product's publish or take-off is live. While `processing` is already in trouble, a new one sends no separate mail: it raises the count in the next six-hour reminder.
