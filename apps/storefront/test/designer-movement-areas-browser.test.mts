@@ -53,7 +53,7 @@ test('the artwork moves only where every chosen colour allows it', async (t) => 
   const artwork = ui.locator('.inline-artwork');
   /** The artwork's centre and the sides of the dashed area, as percentages of the photo. */
   const seen = () =>
-    artwork.evaluate((element) => {
+    artwork.evaluate((element: HTMLElement) => {
       const photo = element.offsetParent?.getBoundingClientRect();
       if (!photo) throw new Error('No photo');
       const percent = (x: number) => Math.round(((x - photo.left) / photo.width) * 100);
