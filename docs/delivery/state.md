@@ -6,10 +6,14 @@ This file owns current status, deployed identities, known limits and open owner/
 
 Updated 25 December 2026.
 
-1. **Done on 23 December: the [production release](../history/delivery-2026-12-23.md#production-release-and-staging-21b-activation).** A [second, server-only release](../history/delivery-2026-12-23.md#second-release-remove-a-live-setup-in-one-step) the same day added the owner's points about the Products page. Production now sells customized products in every active Market and every currency, like staging, and has the admin and storefront changes of [22 December](../history/delivery-2026-12-22.md#what-was-merged). Only company buyers (Shopify B2B) still have to wait: production's release profile has `maxLineFlags` 1.
-2. **25 December: the company check.** Does a company order that was submitted as a draft keep its price and design when staff approve it after its signed days? On `insignia-t3-b2b-1222` (staging), approve draft #D19 (one item, €545.00) unchanged, then edit and approve #D20 (two items, €1,090.00).
-3. **If it passes: company prices on production.** One PR sets `maxLineFlags` to 3 for `prod-staging21b-6dab481b-20261223` ([spec](../architecture/implementation-plan.md#company-buyers-shopify-b2b)). After staging, [release the server](../../deployment/m5-runtime/README.md#promote-to-production). It needs no Shopify version, profile switch or migration. If the check fails, production stays at 1. The same release brings the [fixes found while testing the second release](../history/delivery-2026-12-23.md#after-the-second-release) to production.
-4. **Owner: the resubmission.** Do the owner's steps of the [Shopify review checklist](shopify-review-resubmission.md), and set up the [encrypted backups](#owneroperator-checklist) before it: the public pages and the answers to Shopify already say that they exist. There is no deadline; the last resubmission was on 30 November.
+**One hardening round before the resubmission** (owner, 25 December). Everything below is built and reviewed on staging first; production gets it in one release with one Shopify app version.
+
+1. **Side by side.** Artwork up to 20 MB ([#1268](https://github.com/optidigi/insignia/issues/1268)); artwork in the Designer stays inside the print area of every chosen colour; delete the usage billing code (its tables stay), the erasure rehearsal, the Designer's second price system, quote format v2 with the deprecated Market query, and the check that stores fingerprints of standard HTML; work off the [backlog](../backlog/README.md).
+2. **Simplify publishing.** Measure on staging how fast Shopify applies new product fields. If it is a few seconds without going back, drop the [publish hold](../architecture/publication-flow.md); otherwise keep it. Then remove the release verifier: web and worker compare their own live reads.
+3. **Shorten the docs and the code comments:** one owner per fact, no diaries.
+4. **One complete review** of everything since the last production commit, with one test round (merchant, shopper, Shopify reviewer) and the checks below.
+5. **Release**, with company prices (`maxLineFlags` 3). **Condition:** the company check on `insignia-t3-b2b-1222` (staging), due on 25 December: approve draft #D19 (one item, €545.00) unchanged, then edit and approve #D20 (two items, €1,090.00) after their signed days; price and design stay. If it fails, production stays at 1.
+6. **Owner: the resubmission.** Do the owner's steps of the [Shopify review checklist](shopify-review-resubmission.md), and set up the [encrypted backups](#owneroperator-checklist) before it: the public pages and the answers to Shopify already say that they exist. There is no deadline; the last resubmission was on 30 November.
 
 The [engineering lead decides](operating-model.md#effective-resource-scope) everything except the resubmission, within the limits listed there. Checklist rows that name the owner need the owner's access, custody or acceptance.
 
@@ -71,10 +75,8 @@ The [engineering lead decides](operating-model.md#effective-resource-scope) ever
 **Next Shopify review.** Watch purchase discovery as the [#790 reopen criteria](shopify-review-resubmission.md#9-december-review-feedback) say. Shopify has yet to confirm how it classifies the Cart Transform price under its fee guidance ([1.1.9](shopify-review-resubmission.md#other-review-items)).
 
 **Open issues** (25 December).
-- Open on purpose until after the review: [#1212](https://github.com/optidigi/insignia/issues/1212) (split the five largest functions), [#1222](https://github.com/optidigi/insignia/issues/1222) (a fixed surcharge per currency) and [#1268](https://github.com/optidigi/insignia/issues/1268) (photos over 5 MB).
-- [#1228](https://github.com/optidigi/insignia/issues/1228) (company prices) is on staging and waits for steps 2 and 3 above. Volume prices for companies are not built.
-- Being built, from the review of the admin and the Designer of 22 to 24 December: [#1301](https://github.com/optidigi/insignia/issues/1301), [#1302](https://github.com/optidigi/insignia/issues/1302), [#1328](https://github.com/optidigi/insignia/issues/1328) and [#1385](https://github.com/optidigi/insignia/issues/1385). New or changed screens go to the owner first. The others from that review are merged.
-- [#1294](https://github.com/optidigi/insignia/issues/1294) (order card) is on staging. For later: a step for it in the setup guide.
+- [#1268](https://github.com/optidigi/insignia/issues/1268) (photos over 5 MB) is being built. Volume prices for companies are not built.
+- For later: a step for the order card in the setup guide.
 - Renovate's dashboard [#728](https://github.com/optidigi/insignia/issues/728), with a three-day dependency age gate.
 - Nine GitHub alerts (three for `css-what`, six for `domutils`) stay until `svgo` and `node-html-parser` update them: they only parse our own files at build time.
 
@@ -167,6 +169,8 @@ Long-lived staging development stores: `insignia-staging-us-review` and `insigni
 - While a first publish or **Take off customization** runs, the product page can answer 404 for some seconds, at most about 15 in the tests.
 - When Shopify's prices show two rates for one currency, for example during a rate change, shoppers in that currency are asked to try again for up to a minute. The answer is shared for 60 seconds to spare the store's API budget.
 - A garment with a price of zero can't confirm an exchange rate, so its rate is accepted unchecked. Refusing it would stop stores that sell a free garment with paid decoration.
+- A product with volume prices for a company can't be customized for that company.
+- **Buy again** on a past order adds the plain product, without its customization.
 
 **Limits.**
 - The signer's 120 signatures per minute per shop (burst 60) is the next per-shop throughput cap.

@@ -71,17 +71,4 @@ export type {
   ShopRecord,
 } from './repositories/tenant.js';
 export { ManagedInstallationError } from './repositories/tenant.js';
-export {
-  type UsageDeliveryBinding,
-  type UsageDeliveryIntent,
-  type UsageDeliveryIntentRepository,
-  UsageDeliveryIntentStateError,
-  type UsageDeliveryPreparation,
-} from './repositories/usage-delivery-intent.js';
-export {
-  type UsageLedgerRecord,
-  type UsageLedgerRepository,
-  type UsageLedgerScope,
-  UsageLedgerStateError,
-} from './repositories/usage-ledger.js';
 export { createSignerKeyStore } from './signer-store.js';

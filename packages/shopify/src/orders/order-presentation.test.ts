@@ -54,6 +54,46 @@ test('retained order labels bind to exact order and purchased line identities', 
   expect((await readOrderPresentation({ read: async () => ({ order: foreign }) }, target))?.lines).toEqual([]);
 });
 
+test('an order that was not edited gives what Shopify charged, or nothing when an amount is missing', async () => {
+  const money = (amount: string, currencyCode = 'EUR') => ({ presentmentMoney: { amount, currencyCode } });
+  const placed = {
+    ...order,
+    taxesIncluded: false,
+    totalDiscountsSet: money('10.0'),
+    totalShippingPriceSet: money('5.95'),
+    totalTaxSet: money('18.06'),
+    lineItems: {
+      ...order.lineItems,
+      nodes: [
+        { ...required(order.lineItems.nodes[0]), currentQuantity: 4, originalUnitPriceSet: money('9.0') },
+        { id: 'gid://shopify/LineItem/3', quantity: 1, currentQuantity: 1, originalUnitPriceSet: money('2.5') },
+      ],
+    },
+  };
+  const read = async (changed: object) =>
+    (await readOrderPresentation({ read: async () => ({ order: { ...placed, ...changed } }) }, target))?.charged;
+  const charged = {
+    currency: 'EUR',
+    lines: [
+      { unitPrice: '9.0', quantity: 10 },
+      { unitPrice: '2.5', quantity: 1 },
+    ],
+    discount: '10.0',
+    shipping: '5.95',
+    tax: '18.06',
+  };
+  expect(await read({})).toEqual(charged);
+  expect(await read({ taxesIncluded: true })).toEqual({ ...charged, tax: null });
+  for (const changed of [
+    { edited: true },
+    { totalDiscountsSet: null },
+    { totalTaxSet: money('18.06', 'USD') },
+    { lineItems: { ...placed.lineItems, pageInfo: { hasNextPage: true } } },
+    { lineItems: order.lineItems },
+  ])
+    expect(await read(changed)).toBeUndefined();
+});
+
 test('a single-variant (Default Title) line keeps its product title without a variant title', async () => {
   // Shopify reports no variantTitle for a product's only "Default Title" variant.
   const single = {

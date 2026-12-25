@@ -1946,6 +1946,7 @@ export interface AdminMessageTable {
   'orders:purchaseArtwork.design.heading': { formattedNumber: string; productName: string };
   'orders:purchaseArtwork.design.noPlacementsHeading': object;
   'orders:purchaseArtwork.design.productUnavailable': object;
+  'orders:purchaseArtwork.payment.discount': object;
   'orders:purchaseArtwork.payment.firstFullyPaid': object;
   'orders:purchaseArtwork.payment.heading': object;
   'orders:purchaseArtwork.payment.notRecorded': object;
@@ -1955,6 +1956,9 @@ export interface AdminMessageTable {
   'orders:purchaseArtwork.payment.refundLine': { amount: string; formattedQuantity: string; itemName: string };
   'orders:purchaseArtwork.payment.refundRecords': object;
   'orders:purchaseArtwork.payment.settlementNote': object;
+  'orders:purchaseArtwork.payment.shipping': object;
+  'orders:purchaseArtwork.payment.subtotal': object;
+  'orders:purchaseArtwork.payment.taxes': object;
   'orders:purchaseArtwork.placement.accessFailed': object;
   'orders:purchaseArtwork.placement.ariaLabel': { placementName: string };
   'orders:purchaseArtwork.placement.attach': object;

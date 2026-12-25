@@ -17,9 +17,6 @@ insignia_refresh_claim_contention_total 0
 # HELP insignia_inbox_ingress_resolution_total Inbox resolution observed after accepted ingress
 # TYPE insignia_inbox_ingress_resolution_total counter
 
-# HELP insignia_usage_qualification_pass_total Completed usage qualification passes, not billed usage
-# TYPE insignia_usage_qualification_pass_total counter
-
 # HELP insignia_publication_abandonment_total Abandoned publication hold outcomes
 # TYPE insignia_publication_abandonment_total counter
 
