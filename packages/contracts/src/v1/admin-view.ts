@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { MerchantDraftSchema, SelectedProductSetupSchema } from './merchant-draft.js';
 
-/** The refusal codes of `publishEligibility`: apps/web `PUBLISH_ELIGIBILITY_CODES`, which a test keeps equal. */
+/** Mirrors apps/web `PUBLISH_ELIGIBILITY_CODES`; a test keeps them equal. */
 export const AdminPublishEligibilityCodeSchema = z.enum([
   'PLAN_FEATURE_REQUIRED',
   'LOGO_LATER_PLAN_REQUIRED',
@@ -82,7 +82,7 @@ export const AdminPublicationStateSchema = z.enum([
 ]);
 export const AdminConfigViewSchema = z.object({
   product: AdminCatalogProductSchema,
-  /** While a new store's checkout Functions are in their wait (spec §6.2): when a publish can succeed. */
+  /** When a publish can succeed, while a new store's checkout Functions are in their wait. */
   storePreparingUntil: z.iso.datetime().optional(),
   config: z
     .object({
@@ -110,11 +110,9 @@ export const AdminConfigViewSchema = z.object({
       publishEligibility: z.object({
         allowed: z.boolean(),
         reason: nullableText,
-        /** Present only when every product the plan includes is in use. Never widen it: pages open since before a release parse
-         * this strictly, so another value would fail their whole view. */
+        /** Never widen it: pages open since before a release parse this strictly and would fail their whole view. */
         code: z.literal('FREE_PRODUCT_TAKEN').optional(),
-        /** Why a refusal is one, for the admin to say in the merchant's language; present on every refusal. A code this
-         * page does not know reads as none instead of failing the view. */
+        /** A code this page doesn't know reads as none instead of failing the view. */
         refusalCode: AdminPublishEligibilityCodeSchema.optional().catch(undefined),
       }),
     })

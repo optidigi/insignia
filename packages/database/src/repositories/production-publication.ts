@@ -66,17 +66,15 @@ type Stored = {
   progress: Progress;
 };
 export type PublicationAdvanceResult =
-  /** Send again: a step was written, or its write did not land or could not be confirmed. */
+  /** Send again: a step was written, or its write didn't land or couldn't be confirmed. */
   | { kind: 'PENDING'; phase: ProgressPhase }
   | { kind: 'ACTIVE'; phase: 'active' }
   | { kind: 'REMOTE_READY_ACTIVATION_PENDING'; phase: 'activation-pending' }
-  /** A field holds a value Insignia didn't write. Nothing was written over it, and this publish has ended. */
+  /** A field holds a value Insignia didn't write: nothing was overwritten and this publish has ended. */
   | { kind: 'CONFLICT'; phase: 'conflict' }
-  /** The keys, the installation or a newer publish made this one impossible to finish. */
   | { kind: 'FAILED'; phase: ProgressPhase };
 
-/** The product's Shopify enforcement anchors contradict durable publication state in a way no
- * publication can explain. Publication stops before any write; it needs support, not a retry. */
+/** Shopify's anchors contradict stored publication state in a way no publication explains: support, not a retry. */
 export class PublicationAnchorConflictError extends Error {
   override readonly name = 'PublicationAnchorConflictError';
 }
@@ -131,9 +129,8 @@ function parseAnchor(value: string | undefined, pattern: RegExp) {
 
 type Anchor = NonNullable<ReturnType<typeof parseAnchor>>;
 
-/** Anchors exactly as a deactivated generation's publication leaves them, finished or stopped by its
- * uninstall. A publication writes `pending` registration, then policy, then `ready` registration.
- * Across installations, compare generation numbers because erasure can reset the sequence. */
+/** A publication writes `pending` registration, policy, then `ready` registration. Compare generation numbers
+ * across installations: erasure can reset the sequence. */
 function deactivatedLeftover(
   registration: Anchor,
   policy: Anchor | null,
@@ -149,8 +146,6 @@ function deactivatedLeftover(
   return policyGeneration !== undefined && policyGeneration < registrationGeneration;
 }
 
-/** Whether a product without a live publication has fields its next publish may replace: none, those an earlier
- * installation left, or the finished pair Shopify's Duplicate copied from another product. */
 function replaceable(
   registration: Observed | null,
   policy: Observed | null,
@@ -173,7 +168,6 @@ function replaceable(
   );
 }
 
-/** One production seam: callers select immutable revision and mode, never remote values. */
 export class PgProductionPublication {
   constructor(
     private readonly database: Kysely<Database>,
@@ -287,11 +281,8 @@ export class PgProductionPublication {
       this.remote.read(this.target(tenant, 'registration', productId)),
       this.remote.read(this.target(tenant, 'policy', productId)),
     ]);
-    // Read outside the prepare transaction, like the remote anchors it judges. That is safe: a
-    // generation is deactivated once and never reactivated (a reinstall starts a new one), so the set
-    // only grows: a stale read can only refuse (typed), never admit, and the
-    // transaction below rechecks under lock that the current generation (whose hex is never in this
-    // set) and effective record are unchanged before anything is journaled.
+    // Safe outside the transaction: the deactivated set only grows, so a stale read can only refuse, never admit,
+    // and the transaction rechecks the current generation and effective record under lock.
     const deactivated = await sql<{ authorization_generation: string; generation: string }>`
       SELECT authorization_generation::text, generation::text FROM installation_generations
       WHERE shop_id=${input.shopId} AND generation < ${first.generation}::bigint AND deactivated_at IS NOT NULL`.execute(
@@ -327,7 +318,7 @@ export class PgProductionPublication {
         !first.recorded,
       );
     if (!own) {
-      // The latest publish ended halfway: each field still holds what that publish found, or what it wrote.
+      // The latest publish ended halfway: each field holds what it found, or what it wrote.
       const ended = (
         await sql<{
           expected_projection: unknown;
@@ -380,8 +371,7 @@ export class PgProductionPublication {
         row.effective_operation_id !== first.effective_operation_id
       )
         throw new Error('Publication installation or revision changed while preparing');
-      // The config row lock orders this against the publish command that moves the pointer: a request
-      // superseded while unprepared (an abandoned unprepared intent) never prepares afterwards.
+      // The config row lock orders this against the pointer move: a request superseded while unprepared never prepares.
       const pointer = await sql<{ revision_id: string }>`SELECT revision_id FROM m5_current_publication_pointer
         WHERE shop_id=${input.shopId} AND config_id=${input.configId}`.execute(tx);
       if (pointer.rows[0] && pointer.rows[0].revision_id !== input.revisionId)
@@ -554,8 +544,7 @@ export class PgProductionPublication {
         })),
       });
     } catch {
-      // The pure registry builder rejects deterministic invalid premises.
-      // Database/provider failures still escape rather than becoming false evidence.
+      // Only deterministic invalid premises return false; database and provider failures still escape.
       return false;
     }
     return currentConfig.value === expected.publicConfig;

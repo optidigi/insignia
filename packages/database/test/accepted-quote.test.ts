@@ -20,7 +20,6 @@ import { signLinesV3 } from './support/line-v3.js';
 import { openTestDatabase } from './support/postgres.js';
 import { publishedShop } from './support/purchase-fixture.js';
 
-/** Lean pricing: one final surcharge, which real acceptance can price. */
 const finalUnitRule = {
   id: 'final-unit',
   scope: { kind: 'step', placementId: 'front', methodId: 'method', stepId: 'step' },
@@ -214,7 +213,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL aut
         authorization: { ...authorization, publicKeyFingerprint: 'a'.repeat(64) },
       })),
     ).rejects.toThrow(/signer does not match active durable key/);
-    // A signed base price must be the one the quote was calculated from.
     const wrongBase = signedMembers.map((member) => ({ ...member, baseMinor: '1000' }));
     await expect(
       repo.accept({ ...input, idempotencyKey: 'wrong-base' }, async () => ({
@@ -230,7 +228,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL aut
       WHERE shop_id=${value.shopId} AND key_id=7`.execute(database);
     await expect(repo.findCompleted(input)).rejects.toThrow(/revoked signing key/);
     await expect(repo.accept(input, async () => ({ quote, authorization }))).rejects.toThrow(/revoked signing key/);
-    // Restore only this isolated fixture to exercise the separate epoch race below.
     // Revocation is final in production (identity trigger); the fixture bypasses it as schema owner.
     await sql`ALTER TABLE signing_keys DISABLE TRIGGER signing_key_identity_guard`.execute(database);
     await sql`UPDATE signing_keys SET state='retiring', revoked_at=NULL,
@@ -319,8 +316,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL aut
           ${authorization.lastValidDay}, ${authorization.validThroughDay}, ${authorization.envelopeCarrier},
           ${JSON.stringify(authorization.members)}::jsonb)`.execute(database);
       void directSetInsert.catch(() => {});
-      // Observe each query waiting in the blocker chain ending at our row holder.
-      // The epoch update then wins before replay or either insert reads that row.
       let waiting = false;
       for (let attempt = 0; attempt < 100; attempt++) {
         const activity = await sql<{
@@ -372,8 +367,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL aut
       blocker.release();
       await blockerPool.end();
     }
-    // A caller may have read the old tenant epoch before a revocation. The replay query
-    // must compare with the current installation row, not just that stale caller value.
     await expect(repo.findCompleted(input)).rejects.toThrow(/revoked authorization identity/);
     await expect(
       sql`INSERT INTO quote_authorization_sets (set_id, quote_id, shop_id, installation_generation,
@@ -409,7 +402,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL aut
     const value = await publishedShop(database, { pricingRules: [finalUnitRule] });
     const credentialKeys = { currentKeyId: 'accept-test', keys: { 'accept-test': Buffer.alloc(32, 29) } };
     const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }), { credentialKeys });
-    // A separate real connection models the production catalog credential boundary.
     // Bound lock waits so a cross-transaction lock cycle fails instead of hanging CI.
     const catalogCore = createDurableCore(
       new Pool({
@@ -541,8 +533,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL aut
         },
       },
       currency: { exponent: (code: string) => currencyExponent(code) ?? null },
-      // Release evidence remains synthetic in this persistence fixture, but readiness
-      // crosses the real catalog credential boundary used during production acceptance.
       readiness: {
         assertReady: async () => {
           const credential = await catalogCore.credentials.acquire({

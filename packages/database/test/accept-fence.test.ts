@@ -9,7 +9,6 @@ import { acceptance } from './support/acceptance.js';
 import { openTestDatabase } from './support/postgres.js';
 import { purchaseFixture } from './support/purchase-fixture.js';
 
-/** #381: what the acceptance fence protects, exercised at the real lock boundary. */
 describe.runIf(Boolean(process.env.DATABASE_URL))('acceptance fence', () => {
   let database: Kysely<Database>;
   let observer: Pool;
@@ -21,7 +20,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('acceptance fence', () => {
     await Promise.all([database?.destroy(), observer?.end()]);
   });
 
-  /** Resolves once `count` other backends wait on a heavyweight lock (tuple or transaction). */
   async function lockWaiters(count: number): Promise<void> {
     const deadline = Date.now() + 5000;
     while (Date.now() < deadline) {
@@ -40,11 +38,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('acceptance fence', () => {
     authorizationEpoch: fixture.authorizationEpoch,
   });
 
-  /**
-   * Two pool connections: `hold` takes the shop fence on one, then a queued acceptance waits for the
-   * fence on the other. The holder's stored-fact reads (production: readiness and the signer's key
-   * re-selection) must not need the second connection, or both wait until the acceptance lock timeout.
-   */
+  /** The holder's stored-fact reads must not need the second connection, or both wait until the lock timeout. */
   async function holderWithQueuedAcceptance(
     hold: (core: ReturnType<typeof createDurableCore>, inside: () => Promise<void>) => Promise<unknown>,
     fixture: Awaited<ReturnType<typeof purchaseFixture>>,
@@ -114,7 +108,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('acceptance fence', () => {
           },
           async () => {
             await inside();
-            // Only the fence's pool use is under test; stop before issuing a renewal.
             throw new Error('renewal stopped after stored reads');
           },
         ),
@@ -145,7 +138,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('acceptance fence', () => {
       const rows = await sql<{ n: string }>`SELECT count(*)::text n FROM accepted_quotes
         WHERE shop_id=${fixture.shopId} AND idempotency_key='duplicate-command'`.execute(database);
       expect(rows.rows[0]?.n).toBe('1');
-      // Replay after commit returns the stored result without signing; a changed request conflicts.
       await expect(
         core.acceptedQuotes.accept(command.input, async () => {
           throw new Error('replay must not sign');
@@ -235,7 +227,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('acceptance fence', () => {
         firstDay: 20000,
         lastDay: 21000,
       });
-      // Rotation that starts while an acceptance signs with key 7 waits for that acceptance to commit.
       const during = acceptance(fixture, 'rotation-during');
       let rotation: Promise<void> | undefined;
       let rotated = false;
@@ -249,7 +240,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('acceptance fence', () => {
         return during.sign();
       });
       await rotation;
-      // Key 7 is now retiring: its committed quote still replays, a new signature with it is refused.
       expect(await core.acceptedQuotes.findCompleted(during.input)).toMatchObject({
         authorization: { keyId: 7 },
       });
@@ -270,8 +260,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('acceptance fence', () => {
     let running = true;
     let completed = 0;
     try {
-      // Overlapping acceptances: an exclusive fence queues the writer behind at most the acceptances already
-      // holding or waiting (one per loop); a shared fence lets every new acceptance overtake it until the stream ends.
+      // An exclusive fence queues the writer behind only the acceptances already there; a shared one would let new
+      // ones overtake it.
       const loops = Array.from({ length: loopCount }, async () => {
         while (running && Date.now() < stopAt) {
           const command = acceptance(fixture, `stream-${randomUUID()}`);
@@ -290,7 +280,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('acceptance fence', () => {
         // Each wait behind a shared locker is short, so lock_timeout alone would never end a starved writer.
         await writer.query("SET LOCAL statement_timeout = '10s'");
         const before = completed;
-        // The fence every signing key writer and epoch bump takes (signing_key_scope with lock).
         await writer.query('SELECT * FROM signing_key_scope($1, $2::bigint, true)', [
           fixture.shopId,
           fixture.generation,

@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-// Browser/process payloads are JSON-safe; exact economic arithmetic stays in domain.
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/);
 const currency = z.string().regex(/^[A-Z]{3}$/);
 const revisionContentHash = z.string().regex(/^[a-f0-9]{64}$/);

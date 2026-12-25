@@ -1,12 +1,8 @@
 import { DOMAIN_V3, decodeHeaderV3, HEADER_V3_BYTES, type HeaderV3 } from '@insignia/cart-authorization';
 import type { KeyScope } from './crypto.js';
 
-/**
- * Private signer protocol: JSON over HTTP on a Unix socket that only the web runtime mounts.
- * The signer process alone holds the signing wrapping key and reads private envelopes; web sends
- * the exact v3 bytes to sign and receives a signature, or asks for a new pending key and receives
- * only its public half.
- */
+/** The signer alone holds the signing wrapping key and reads private envelopes; web reaches it over
+ * this Unix socket. */
 export const SIGNER_SOCKET_DIRECTORY = '/run/insignia/signer';
 export const SIGNER_SOCKET = `${SIGNER_SOCKET_DIRECTORY}/signer.sock`;
 export const SIGNER_MAX_BODY_BYTES = 4096;
@@ -35,7 +31,6 @@ export type SignerProvisionRequest = {
 export type SignerProvisionResponse = { keyId: number; publicKeyFingerprint: string; publicKeyHex: string };
 export type SignerErrorCode = 'INVALID_REQUEST' | 'KEY_UNAVAILABLE' | 'RATE_LIMITED' | 'UNAVAILABLE';
 
-/** Signer unreachable, overloaded or refusing: the caller fails closed and may retry. */
 export class SignerUnavailableError extends Error {
   readonly retryable = true;
   constructor(readonly code: SignerErrorCode | 'TRANSPORT' = 'UNAVAILABLE') {
@@ -94,10 +89,7 @@ export function parseSignerSignRequest(value: unknown): SignerSignRequest {
   signerMessageHeader(request);
   return request;
 }
-/**
- * The message must be exactly the v3 domain followed by a well-formed v3 header whose key,
- * generation, epoch and D+2 expiry match the request. Nothing else is ever signed.
- */
+/** Signs nothing but a well-formed v3 message whose key, generation, epoch and expiry match the request. */
 export function signerMessageHeader(request: SignerSignRequest): { header: HeaderV3; message: Buffer } {
   const message = base64url(request.message, DOMAIN_V3.length + HEADER_V3_BYTES);
   if (message.length !== DOMAIN_V3.length + HEADER_V3_BYTES || !message.subarray(0, DOMAIN_V3.length).equals(DOMAIN_V3))

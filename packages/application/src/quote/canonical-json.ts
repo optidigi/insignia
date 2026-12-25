@@ -1,5 +1,4 @@
-/** Key-sorted, undefined-free JSON whose bytes feed stored quote material hashes and request digests.
- * Changing its output changes durable evidence: pinned by the quote canonical encoding tests. */
+/** Its bytes feed stored quote hashes and request digests: changing the output changes durable evidence. */
 export function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
   if (value && typeof value === 'object')

@@ -6,7 +6,7 @@ import {
   transientStatus,
   withAdminDeadline,
 } from './admin-deadline.js';
-/** A non-transient catalog failure. An HTTP 401 requires a different credential. */
+/** An HTTP 401 requires a different credential. */
 export class CatalogReadError extends Error {
   constructor(
     readonly kind:
@@ -26,14 +26,13 @@ export class CatalogReadError extends Error {
     return false;
   }
 }
-/** Bounded, read-only Admin catalog projection. The caller supplies a verified online grant. */
+/** The caller supplies a verified online grant. */
 export interface CatalogTransport {
   read<T>(operation: CatalogOperation, variables: Record<string, unknown>): Promise<T>;
 }
 export type CatalogOperation =
   'list' | 'detail' | 'variants' | 'currency' | 'availability' | 'identity' | 'presence' | 'rows' | 'search';
-/** A product's identity and the shop's current currency, read together (#713). `product` is null when
- * this shop has no such product. */
+/** `product` is null when this shop has no such product. */
 export type CatalogProductIdentity = {
   product: { id: string; title?: string; isGiftCard?: true } | null;
   shopCurrency: string;
@@ -43,7 +42,7 @@ export type CatalogImage = { url: string; alt: string | null; id?: string; width
 export type CatalogProduct = {
   id: string;
   title: string;
-  /** Its storefront address (`/products/<handle>`), in the detail read only. */
+  /** Detail reads only. */
   handle?: string;
   status: 'ACTIVE' | 'ARCHIVED' | 'DRAFT' | 'UNLISTED';
   image: CatalogImage | null;
@@ -54,7 +53,7 @@ export type CatalogProduct = {
     image: CatalogImage | null;
   }[];
   variantsTruncated: boolean;
-  /** Shopify's whole-product variant count (row reads only); AT_LEAST means the count is a lower bound. */
+  /** `AT_LEAST`: the count is a lower bound. */
   variantsCount?: { count: number; precision: 'EXACT' | 'AT_LEAST' };
   tags?: string[];
   collections?: { id: string; title: string }[];
@@ -62,9 +61,8 @@ export type CatalogProduct = {
   options?: { id: string; name: string; values: string[] }[];
   images?: { revisionId: string; image: CatalogImage }[];
   imagesTruncated?: boolean;
-  /** The product's page in the store; null while shoppers can't open it there (detail reads only). */
+  /** null while shoppers can't open it there (detail reads only). */
   onlineStoreUrl?: string | null;
-  /** Shopify's preview of that page, also for a draft product (detail reads only). */
   onlineStorePreviewUrl?: string | null;
   /** Shopify's cart transform leaves gift cards alone, so one can't be sold customized. */
   isGiftCard?: true;
@@ -102,15 +100,13 @@ type RawProduct = {
   isGiftCard?: boolean;
 };
 
-// Product.tags and Product.collections are declared by the pinned Admin 2026-10 schema.
 const productFields =
   'id title status tags options { id name optionValues { id name } } featuredMedia { preview { image { id url altText width height } } }';
 const detailMetadata =
   'media(first: 100) { nodes { __typename ... on MediaImage { id image { id url altText width height } } } pageInfo { hasNextPage } } collections(first: 100) { nodes { id title } pageInfo { hasNextPage } }';
-// Both product reads ask for the same variant fields, so a variant costs the same in each query (#913).
+// Both product reads ask for the same variant fields, so a variant costs the same in each query.
 const variantNode =
   'id title selectedOptions { name value optionValue { swatch { color } } } image { id url altText width height }';
-// What a line in a list shows, without nested connections.
 const rowFields = 'id title status isGiftCard featuredMedia { preview { image { id url altText width height } } }';
 const listQuery = `query M5001Products($first: Int!, $after: String, $search: String) {
   products(first: $first, after: $after, query: $search, sortKey: TITLE) {
@@ -122,24 +118,17 @@ const detailQuery = `query M5001Product($id: ID!, $after: String) { product(id: 
   ${productFields} handle isGiftCard onlineStoreUrl onlineStorePreviewUrl ${detailMetadata}
   variants(first: 100, after: $after) { nodes { ${variantNode} } pageInfo { hasNextPage endCursor } }
 } }`;
-// #913: later variant pages repeat none of the product metadata above, so they can be larger. A query that
-// asked for 160 of these variant nodes plus product metadata worked, so a page of at most 150 variant nodes
-// with only the product's scalar identity requests less than it, whatever Shopify charges for each node. 100 + 150
-// covers the 250-variant customization capacity in two calls instead of three.
+// Later pages repeat no product metadata, so 150 variant nodes cost less than a query known to work (160 plus
+// metadata). 100 + 150 covers 250 variants in two calls.
 const continuationVariants = 150;
 const variantsQuery = `query M5001ProductVariants($id: ID!, $after: String!, $first: Int!) { product(id: $id) { id title status variants(first: $first, after: $after) { nodes { ${variantNode} } pageInfo { hasNextPage endCursor } } } }`;
 const currencyQuery = 'query M5001ShopCurrency { shop { currencyCode } }';
-// Draft save and create need only the product's identity and the shop currency: one call, no variant pages (#713).
 const identityQuery =
   'query M5001ProductIdentity($id: ID!) { product(id: $id) { id title isGiftCard } shop { currencyCode } }';
-// #945: the worker's presence sweep asks which stored products Shopify still has, with the shop's id so the answer
-// is bound to the tenant. A deleted product's node is null. The cost is about one point per id, so 100 ids stay far
-// below a single query's limit.
+// The shop's id binds the answer to the tenant; a deleted product's node is null. About one point per id.
 const presenceQuery =
   'query M5945ProductPresence($ids: [ID!]!) { shop { id } nodes(ids: $ids) { ... on Product { id } } }';
-// The configured-products list knows its product ids. A row also shows the whole-product
-// Product.variantsCount of the pinned Admin 2026-10 schema; search asks for scalars only, in batches whose tags stay
-// far below the response limit.
+// Search asks for scalars only, in batches whose tags stay far below the response limit.
 const rowsQuery = `query InsigniaProductRows($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { ${rowFields} variantsCount { count precision } } } }`;
 const searchQuery =
   'query InsigniaProductSearch($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { id title vendor productType tags } } }';
@@ -169,7 +158,7 @@ function image(value: RawImage): CatalogImage | null {
   };
 }
 
-/** A page in the store that a browser tab may be sent to. Anything else counts as no page. */
+/** A browser tab may be sent here: anything else counts as no page. */
 function storePage(value: string | null): string | null {
   if (typeof value !== 'string' || value.length > 2048) return null;
   const url = URL.parse(value);
@@ -321,20 +310,15 @@ function project(value: RawProduct, maxVariants: number): CatalogProduct {
   };
 }
 
-/** A product read without its variants. */
 const projectRow = (value: Omit<RawProduct, 'variants'>) =>
   project({ ...value, variants: { nodes: [], pageInfo: { hasNextPage: true } } }, 0);
 
-/** Case and accents do not matter in a search. */
 const searchable = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
 
-// Admin 2026-10 Product.variants is a connection; 250 plus hasNextPage bounds support.
-// https://shopify.dev/docs/api/admin-graphql/2026-10/objects/Product
 const availabilityQuery = `query InsigniaAvailabilityProduct($id: ID!) {
   product(id: $id) { id status variants(first: 250) { nodes { id } pageInfo { hasNextPage } } }
 }`;
 export function createCatalogReader(transport: CatalogTransport) {
-  /** One node per product number, in order; null for a product this shop does not have. */
   async function byNumber<T extends { id: string }>(
     operation: 'rows' | 'search',
     productNumbers: readonly string[],
@@ -358,12 +342,11 @@ export function createCatalogReader(transport: CatalogTransport) {
     return nodes;
   }
   return {
-    /** Table rows for up to 20 product numbers, in order, without variants. A deleted product is left out. */
+    /** A deleted product is left out. */
     async rows(productNumbers: readonly string[]): Promise<CatalogProduct[]> {
       const nodes = await byNumber<Omit<RawProduct, 'variants'>>('rows', productNumbers, 20);
       return nodes.flatMap((node) => (node ? [projectRow(node)] : []));
     },
-    /** Which of up to 50 product numbers have every word in their title, vendor, type or tags. */
     async matching(productNumbers: readonly string[], query: string): Promise<Set<string>> {
       const words = searchable(query).split(/\s+/).filter(Boolean);
       const nodes = await byNumber<{ id: string; title: string; vendor: string; productType: string; tags: string[] }>(
@@ -440,10 +423,8 @@ export function createCatalogReader(transport: CatalogTransport) {
         shopCurrency: response.shop.currencyCode,
       };
     },
-    /**
-     * #945: which of these product numbers the shop still has. Only a null node is a deleted product. The answer
-     * must name `shopGid` and list exactly one node per id, in order; anything else is a failed read.
-     */
+    /** Only a null node is a deleted product. The answer must name `shopGid` and list one node per id, in order,
+     * or the read failed. */
     async productPresence(
       shopGid: string,
       productNumbers: readonly string[],
@@ -481,7 +462,6 @@ export function createCatalogReader(transport: CatalogTransport) {
       if (!/^[A-Z]{3}$/.test(response?.shop?.currencyCode ?? '')) throw new Error('Invalid shop currency');
       return response.shop.currencyCode;
     },
-    /** The store's whole catalog by title, without variants. */
     async list(input: { after?: string; search?: string; first?: number } = {}) {
       const first = input.first ?? 20;
       if (
@@ -523,7 +503,7 @@ export function createCatalogReader(transport: CatalogTransport) {
       let product: CatalogProduct | null = null;
       const seenVariants = new Set<string>();
       const seenCursors = new Set<string>();
-      // At most 500 variants, as before: pages of 100, 150, 150 and 100, and never more than four calls.
+      // At most 500 variants: pages of 100, 150, 150 and 100.
       for (let page = 0; page < 4; page++) {
         const first = Math.min(continuationVariants, 500 - seenVariants.size);
         const response: { product: RawProduct | null } = await transport.read<{ product: RawProduct | null }>(
@@ -560,9 +540,7 @@ export function createCatalogReader(transport: CatalogTransport) {
   };
 }
 
-/** The admin constructs it after online staff authorization and active-installation binding. The worker's presence
- * sweep (#945) constructs it with the shop's offline token for its read-only `presence` query, as the worker's
- * other Admin reads use that token. */
+/** Used with an online staff grant; the worker's presence sweep uses the shop's offline token, for `presence`. */
 export function createCatalogTransport(input: {
   shop: string;
   accessToken: string;

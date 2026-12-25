@@ -51,8 +51,6 @@ export const request = {
   capacity: { ordinaryLineCount: 0, inputBytes: 100 },
 };
 
-/** Every port of one acceptable quote: a two-item order of one product at a 0.01 surcharge. `saved` holds what the
- * store accepted; each issued set gets its own id, for the renewal window when there is one. */
 export function quoteFixture() {
   const saved: unknown[] = [];
   let issuedSets = 0;

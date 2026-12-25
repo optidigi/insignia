@@ -18,7 +18,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('whole-dataset purchase list q
   it('searches all retained labels, applies date sorting/cursors before pagination, and keeps tenants separate', async () => {
     const tenant = await createTestShop(db),
       other = await createTestShop(db);
-    // Both installations were active when their orders were created; earlier orders are never recorded.
     await sql`UPDATE installation_generations SET activated_at='2026-10-01T00:00:00Z' WHERE shop_id IN (${tenant.shopId},${other.shopId})`.execute(
       db,
     );
@@ -37,7 +36,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('whole-dataset purchase list q
         order: {
           shopId: tenant.shopId,
           installationGeneration: tenant.generation,
-          // Stable IDs cannot accidentally match a label-search term. Tenant ownership remains independently generated.
           orderId: `gid://shopify/Order/${orderId}`,
           orderName: name,
           createdAt: date,
@@ -95,7 +93,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('whole-dataset purchase list q
     ).toEqual([]);
     expect(await repo.missingOrderNames(scope)).toEqual([]);
     expect(await repo.list(scope, { artwork: 'complete' })).toEqual([]);
-    // Refused for good, so never matched to a design: there is no artwork to ask for, and that is said at once.
     expect(await repo.list(scope, { artwork: 'needed' })).toEqual([]);
     expect((await repo.list(scope, { artwork: 'unavailable' })).length).toBe(4);
     const days = await repo.statistics(scope, 'Europe/Amsterdam', new Date('2026-11-05T12:00:00Z'));
@@ -143,7 +140,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('whole-dataset purchase list q
     } finally {
       await measured.destroy();
     }
-    // Owner decision, 18 November 2026: test orders count on Home; cancelled orders still do not.
     const test = inputs[1];
     if (!test) throw new Error('Expected second retained order');
     await repo.reconcile({

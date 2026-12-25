@@ -23,7 +23,6 @@ const current = {
   },
   version: '2',
 };
-/** A binding whose deletion review was answered with "keep": every field is the product's own. */
 function keptCopy(): MethodDraftBinding {
   return {
     ...binding(),
@@ -53,7 +52,6 @@ describe('global Method draft inheritance', () => {
     const next = reconcileMethodBinding(legacy, current);
     expect(next.review).toBeNull();
     expect(next.name.value).toBe('Printing');
-    // A legacy review on a since-deleted Method becomes the ordinary deletion review.
     expect(reconcileMethodBinding(legacy, null).review).toEqual({
       reason: 'deleted',
       catalogVersion: '1',
@@ -78,7 +76,6 @@ it('a deletion review asks once and keeps the decision', () => {
   expect(reconcileMethodBinding(binding(), null).review?.decision).toBe('pending');
   const kept = keptCopy();
   expect(reconcileMethodBinding(kept, null).review?.decision).toBe('keep');
-  // Stored decisions that carry a legacy assignment key keep it.
   const stored = { ...kept, review: { ...kept.review!, assignmentKey: 'b'.repeat(64) } };
   expect(reconcileMethodBinding(stored, null).review).toEqual(stored.review);
 });

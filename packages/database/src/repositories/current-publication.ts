@@ -2,8 +2,8 @@ import { sql } from 'kysely';
 import type { DatabaseExecutor } from '../client/database.js';
 import { UNPREPARED_PUBLICATION_LAPSE } from './publication.js';
 
-/** #1161: a publish records a step every second or two, so one without a new step for this long has very likely stopped.
- * Continuing one that still runs is safe too: every step takes the shop's lock and reads before it writes. */
+/** A publish records a step every second or two. Continuing one that still runs is safe: every step takes the
+ * shop's lock and reads before it writes. */
 const QUIET_PUBLICATION = '20 seconds';
 export type CurrentPublication = {
   operationId: string;
@@ -13,14 +13,11 @@ export type CurrentPublication = {
   requestKey: string | null;
   mode: 'required' | 'optional';
   status: string;
-  /** The pointer's request never prepared an operation and is older than
-   * UNPREPARED_PUBLICATION_LAPSE, by the database clock (never for a historical operation). */
+  /** By the database clock; never for a historical operation. */
   unpreparedLapsed?: boolean;
-  /** The pointer's request recorded no step for QUIET_PUBLICATION, by the database clock. */
   quiet?: boolean;
 };
 
-/** The product's newest publish or take-off of the current installation. */
 export async function currentPublication(
   executor: DatabaseExecutor,
   shopId: string,
@@ -110,7 +107,7 @@ type Progress = Pick<CurrentPublication, 'unpreparedLapsed' | 'status' | 'phase'
 /** Ended without going live, so the merchant can publish again. */
 export const publicationEnded = (progress: Progress | null): boolean =>
   !!progress && (progress.unpreparedLapsed === true || ['failed', 'superseded'].includes(progress.status));
-/** Not live and not lapsed before it began: the product's fields may be half-written, also after it ended. */
+/** The product's fields may be half-written, also after it ended. */
 export const publicationOpen = (progress: Progress | null): boolean =>
   !!progress && progress.phase !== 'active' && progress.unpreparedLapsed !== true;
 /** Can still go live, so no other publish or take-off starts. */

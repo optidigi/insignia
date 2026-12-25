@@ -2,7 +2,6 @@ import type { KeyScope } from './crypto.js';
 import { type PublicConfig, publishedConfigMatches, requireIssuanceReady } from './public-config.js';
 import { assertFreshObservation, assertStoreRelease, type StoreRelease } from './store-release.js';
 
-/** The published Function config differs from the expected projection (beyond tolerated closed keys). */
 export class PublicConfigDriftError extends Error {
   constructor() {
     super('Public Function config unobserved or drifted');
@@ -10,7 +9,7 @@ export class PublicConfigDriftError extends Error {
   }
 }
 
-/** `non_blocking`: a new store's deployment before Shopify runs it, without blockOnFailure (spec §6.2). */
+/** `non_blocking`: a new store's deployment before Shopify runs it, without blockOnFailure. */
 export type FunctionPresence = 'present' | 'non_blocking' | 'missing' | 'duplicate' | 'drift' | 'unknown';
 export type QuoteIssuanceReadinessInput = {
   scope: KeyScope;
@@ -21,12 +20,11 @@ export type QuoteIssuanceReadinessInput = {
   now: Date;
   maxObservationAgeMs: number;
   release: StoreRelease;
-  /** The stored Shopify installation ID. */
   externalInstallationId: string | null;
   effectiveRevision: boolean;
 };
 
-/** Fail closed immediately before signing; a Shopify Admin readback is only observation, not propagation proof. */
+/** A Shopify Admin readback is only an observation, not proof of propagation. */
 export function assertQuoteIssuanceReady(input: QuoteIssuanceReadinessInput): void {
   const { scope, desired, observed } = input;
   if (

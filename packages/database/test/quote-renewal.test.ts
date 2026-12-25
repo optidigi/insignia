@@ -57,7 +57,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('immutable owned quote renewal
     expect(quote).not.toMatchObject(context);
     const elsewhere = signQuoteV3(value, { ...quote, ...context }, issuance.validThroughDay);
     const commit = (authorization: typeof elsewhere) => async () => ({ ...result, authorization });
-    // Signed for the original country while the buyer asked for another one, and the other way round.
     await expect(repo.renew({ ...command, context }, commit(result.authorization))).rejects.toThrow('header');
     await expect(repo.renew(command, commit(elsewhere))).rejects.toThrow('header');
     const renewed = await repo.renew({ ...command, context }, commit(elsewhere));
@@ -80,7 +79,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('immutable owned quote renewal
     expect(await repo.getOwned({ ...command, ownerBinding: 'e'.repeat(64) })).toBeNull();
     await expect(repo.findCompleted({ ...command, ownerBinding: 'e'.repeat(64) })).rejects.toThrow('ownership');
     await expect(repo.renew({ ...command, requestDigest: 'e'.repeat(64) }, commit)).rejects.toThrow('digest');
-    // Republished between the pre-fence read and signing: the buyer reviews again, as at acceptance (#336).
     await expect(
       repo.renew(
         {

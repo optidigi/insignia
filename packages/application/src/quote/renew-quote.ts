@@ -29,7 +29,6 @@ export type QuoteRenewalCommand = QuoteRenewalIdentity & {
   idempotencyKey: string;
   requestDigest: string;
   materialHash: string;
-  /** The buyer's current country and Market, which the new set is signed for. */
   context: QuoteContext;
   effectiveRevisions: AcceptedQuote['effectiveRevisions'];
 };
@@ -70,14 +69,8 @@ function canonical(value: unknown, depth = 0, budget = { nodes: 0, bytes: 0 }): 
   return encoded;
 }
 
-/** Renewal extends only an independently qualified issuance window; accepted history stays immutable.
- * Like acceptance, its one provider pass (re-pricing and readiness observation) runs before the shop
- * fence; inside it the store re-checks stored facts (installation, authorization epoch, ownership,
- * effective publication, idempotency), stored artwork usability is re-read and readiness re-checks the
- * signing key and observation freshness at the signing instant, then signs (#386, #390).
- * The accepted quote keeps the country and Market it was accepted in; the new set is signed for the buyer's
- * current ones, and only when every price and other material fact there is the same. A company's set stays with the
- * company location it was accepted for. */
+/** Renewal never changes accepted history. As in acceptance, provider IO runs before the shop fence and stored
+ * facts are re-checked inside it. It signs only if every price and material fact is the same in the buyer's context. */
 export async function renewQuote(
   request: { quoteId: string; desired: QuoteRequest },
   ports: QuoteRenewalPorts,
@@ -127,7 +120,7 @@ export async function renewQuote(
   const completed = await ports.renewalStore.findCompleted(command);
   if (completed) return completed;
   const { quote: prepared } = await proposeQuote(desired, ports);
-  // The buyer may have moved to another country or Market: the same offer there needs no new review.
+  // The buyer may have moved: the same offer there needs no new review.
   if (materialHashIn(prepared, original) !== command.materialHash) throw new BuyerRejectedError('REVIEW_REQUIRED');
   const readiness = await observeReadiness(prepared, ports);
   const issuance: QuoteIssuanceWindow = {

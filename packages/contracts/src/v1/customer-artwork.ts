@@ -31,7 +31,7 @@ export const CustomerSelectedSetupSchema = SelectedProductSetupSchema.safeExtend
       .optional(),
   }),
 });
-/** Frozen read projection; absent pixel metadata never invents a garment image. */
+/** Absent pixel metadata never invents a garment image. */
 export const CustomerCanonicalProductSchema = z.strictObject({
   ...CustomerSelectedSetupSchema.shape.product.shape,
   views: z.array(
@@ -57,9 +57,8 @@ export const CustomerArtworkPublicViewSchema = z.strictObject({
   currency: CurrencyCodeSchema.optional(),
   wording: MerchantCustomerWordingViewSchema.optional(),
   artworkVersion: z.number().int().nonnegative(),
-  /** Places without artwork. */
   slots: z.array(CustomerArtworkSlotSchema).max(1024),
-  /** What the shopper sent through a link. `taken`: the store has or replaced the file, so it can't be changed here. */
+  /** `taken`: the store has or replaced the file, so it can't be changed here. */
   received: z
     .array(
       z.strictObject({

@@ -22,7 +22,7 @@ type Row = {
   claim_id: string | null;
 };
 const referenced = `EXISTS (SELECT 1 FROM config_revision_preview_assets r WHERE r.asset_id=a.asset_id) OR EXISTS (SELECT 1 FROM public.merchant_preview_draft_references d WHERE d.asset_id=a.asset_id)`;
-// The photos of an ended installation are RETIRED by release_ended_installation_files once no order or setup uses them.
+// release_ended_installation_files retires photos of an ended installation once no order or setup uses them.
 const eligible = `a.state NOT IN ('WRITING','DELETED') AND (a.state IN ('RETIRED','DELETING') OR (a.abandon_at <= $1 AND NOT (${referenced})))`;
 const map = (r: Row): MerchantPreviewRecord => ({
   assetId: r.asset_id,
@@ -233,7 +233,7 @@ export function createMerchantPreviewRepository(pool: Pool): MerchantPreviewStor
           ).rows[0];
           if (!candidate) return null;
           if (row.state === 'DELETING') {
-            // Rotate attempted reads behind unvisited rows. This is never a new DELETE claim.
+            // Rotates attempted reads behind unvisited rows; never a new DELETE claim.
             await c.query(
               "UPDATE merchant_preview_assets SET updated_at=GREATEST(updated_at + interval '1 microsecond',$2::timestamptz,clock_timestamp()) WHERE asset_id=$1",
               [id, now],

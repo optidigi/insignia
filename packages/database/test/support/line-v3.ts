@@ -9,7 +9,6 @@ import {
   merkleRootV3,
 } from '@insignia/cart-authorization';
 
-/** Synchronous synthetic cart-line v3 authorization for repository fixtures. */
 export function signLinesV3(
   claims: HeaderV3Claims,
   records: readonly LineRecordV3[],

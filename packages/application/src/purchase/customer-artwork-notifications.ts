@@ -22,9 +22,7 @@ export interface CustomerArtworkNotificationStore {
     receipt?: string,
   ): Promise<void>;
 }
-/** A customer sender and independently authorized recipient reader must be explicitly supplied.
- * A thrown send is uncertain, never a reason to automatically send the same email again.
- */
+/** A thrown send is uncertain: never send the same email again automatically. */
 export function createCustomerArtworkNotificationDelivery(input: {
   store: CustomerArtworkNotificationStore;
   links: ReturnType<typeof createCustomerArtworkLinks>;
@@ -52,7 +50,7 @@ export function createCustomerArtworkNotificationDelivery(input: {
           shopId: notice.shopId,
           installationGeneration: notice.installationGeneration,
         };
-        // Recipient capability does not come from webhook/body/customer input and is never persisted here.
+        // The recipient never comes from webhook or customer input and is never persisted.
         let recipient: string | null = null;
         try {
           recipient = await input.recipients.read(scope, notice.orderId);

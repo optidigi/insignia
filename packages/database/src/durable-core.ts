@@ -109,7 +109,6 @@ import { createUninstallPrivacyRepository } from './repositories/uninstall-priva
 
 const transactionBrand: unique symbol = Symbol('insignia durable transaction');
 
-/** A transaction may only be passed to the scoped repository methods below. */
 export type DurableTransaction = { readonly [transactionBrand]: true };
 
 type ConfigInput = {
@@ -163,7 +162,6 @@ export interface DurableCore {
       command: import('@insignia/contracts').MerchantPreferencesCommand,
     ): ReturnType<ReturnType<typeof createMerchantPreferencesRepository>['save']>;
   };
-  /** #1332: which products a plan with a limited number of products includes. */
   readonly includedProducts: {
     read(scope: IncludedProductsScope, places: number): Promise<IncludedProducts>;
     upcoming(scope: IncludedProductsScope, places: number): Promise<UpcomingProducts>;
@@ -186,9 +184,7 @@ export interface DurableCore {
     ): Promise<'chosen' | 'changed'>;
   };
   readonly customerPrivacy: CustomerPrivacyRepository;
-  /** #945: products/delete receipts and the presence sweep. */
   readonly productPresence: ProductPresenceRepository;
-  /** #1331: a method's saved price, live in every product that uses it. */
   readonly livePrices: Omit<LivePriceRepository, 'save' | 'saveDrafts'> & {
     save(
       transaction: DurableTransaction,
@@ -199,9 +195,8 @@ export interface DurableCore {
       ...input: Tail<Parameters<LivePriceRepository['saveDrafts']>>
     ): ReturnType<LivePriceRepository['saveDrafts']>;
   };
-  /** The product fields an earlier installation left in Shopify, and the fence of their removal. */
   readonly leftoverProductFields: LeftoverProductFieldsRepository & {
-    /** Until when no publication of this product may be recorded; null when it may. Under the shop lock. */
+    /** null when it may. Under the shop lock. */
     fencedUntil(transaction: DurableTransaction, shopId: string, productNumber: string): Promise<Date | null>;
   };
   readonly purchases: PurchaseRepository;
@@ -224,7 +219,6 @@ export interface DurableCore {
     } | null>;
   };
   readonly outbox: OutboxRepository<DurableTransaction> & {
-    /** #963: erases up to `limit` (1-100) outbox payloads past purge_after; returns how many it erased. */
     eraseExpiredPayloads(limit: number): Promise<number>;
   };
   readonly configs: {
@@ -235,21 +229,18 @@ export interface DurableCore {
       lock?: boolean,
     ): Promise<ConfigRecord[]>;
     summaries(shopId: string, productIds: readonly string[]): Promise<ConfigSummaryRecord[]>;
-    /** Product numbers of the shop's setups, newest setup first, after the given product number. */
     listProducts(
       shopId: string,
       input: { state?: 'draft' | 'published'; after: string | null; limit: number },
     ): Promise<string[]>;
     hasPublished(shopId: string): Promise<boolean>;
-    /** When this installation first had a customizable product live (ISO 8601); publishing again never moves it. */
+    /** Publishing again never moves it. */
     firstPublishedAt(shopId: string): Promise<string | null>;
-    /** Whether the product's publication is in effect in this installation, so its setup can't be removed. */
     inEffect(shopId: string, configId: string, transaction?: DurableTransaction): Promise<boolean>;
     /** Those of these product numbers whose customization is certainly off: nothing of them is published. */
     certainlyOff(shopId: string, productNumbers: readonly string[]): Promise<string[]>;
-    /** #945, database-only: the shop's setup for this product number is marked as deleted in Shopify. */
     isShopifyDeleted(shopId: string, productNumber: string): Promise<boolean>;
-    /** #945: marks the shop's setup for this product number as deleted in Shopify; draft and history stay. */
+    /** Draft and history stay. */
     markShopifyDeleted(transaction: DurableTransaction, shopId: string, productNumber: string): Promise<boolean>;
     createConfig(transaction: DurableTransaction, input: ConfigInput): Promise<ConfigRecord>;
     getConfig(shopId: string, configId: string): Promise<ConfigRecord | null>;
@@ -395,7 +386,7 @@ export interface DurableCore {
     >;
   };
   readonly credentials: {
-    /** SELECT-only usable pair; insufficient validity never claims or refreshes. */
+    /** SELECT-only: insufficient validity never claims or refreshes. */
     readUsable(
       input: CredentialIdentity & { minimumRemainingMs: number },
     ): Promise<Extract<CredentialAcquire, { kind: 'usable' }> | null>;
@@ -405,33 +396,24 @@ export interface DurableCore {
       input: AcquisitionAttempt & { pair: ExpiringOfflinePair },
     ): Promise<'installed' | 'stale' | 'inactive'>;
     rejectAcquisition(input: AcquisitionAttempt): Promise<boolean>;
-    /** Ends a dispatched attempt's in-flight lease after an unknown outcome; it stays dispatched (unresolved). */
     settleUnresolved(input: AcquisitionAttempt): Promise<void>;
     install(input: CredentialIdentity & { pair: ExpiringOfflinePair }): Promise<string>;
     acquire(
       input: CredentialIdentity & { minimumRemainingMs: number; claimLeaseMs: number },
     ): Promise<CredentialAcquire>;
     replaceClaim(input: ClaimIdentity & { pair: ExpiringOfflinePair }): Promise<'replaced' | 'stale' | 'inactive'>;
-    /** With `retryAfterMs`, keeps the claim that long as backoff instead of releasing it (#790). */
     releaseClaim(input: ClaimIdentity & { retryAfterMs?: number }): Promise<boolean>;
     markReauthRequired(input: ClaimIdentity): Promise<boolean>;
-    /** A terminal refresh refusal: clears the credential unless the fleet guard holds it (#790). */
     markRefusedReauthRequired(input: ClaimIdentity): Promise<'marked' | 'held' | 'stale' | 'inactive'>;
-    /**
-     * Expires this version's access token after an Admin 401, at most once per version (#790). A version a
-     * forced refresh stored under an hour ago becomes reauth-required or held instead (#912).
-     */
     markAccessRejected(
       input: CredentialIdentity & { credentialVersion: string },
     ): Promise<'marked' | 'reauth_required' | 'held' | 'stale' | 'inactive'>;
-    /** #962: the Storefront token (sealed on the credential row) and whether its scope is granted. */
     readStorefrontToken(input: CredentialIdentity): Promise<StorefrontTokenRecord | null>;
-    /** #962: compare-and-set on the stored envelope; changes no other credential column. */
+    /** Compare-and-set on the stored envelope; changes no other credential column. */
     replaceStorefrontToken(
       input: CredentialIdentity & { token: string | null; expected: unknown },
     ): Promise<'stored' | 'changed' | 'inactive'>;
-    /** #962: leases one token creation for this installation (10 minutes apart, at most 5 a UTC day), if the
-     * stored envelope still equals `expected`. */
+    /** One token creation per 10 minutes and at most 5 a UTC day, only if the stored envelope equals `expected`. */
     claimStorefrontCreation(
       input: CredentialIdentity & { expected: unknown; now: Date },
     ): Promise<'claimed' | 'blocked' | 'changed' | 'inactive'>;
@@ -455,7 +437,6 @@ export interface DurableCore {
   close(): Promise<void>;
 }
 
-/** The caller supplies a dedicated pool; no raw database or executor escapes. */
 export function createDurableCore(pool: Pool, options: { credentialKeys?: CredentialKeyRing } = {}): DurableCore {
   const database = createDatabase(pool);
   const active = new WeakMap<DurableTransaction, Transaction<Database>>();

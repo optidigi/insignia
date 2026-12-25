@@ -172,7 +172,6 @@ it('does not write storage if durable ownership or the one-use capture claim fai
 it('requires merchant scope and trustworthy inspection before creating custody or writing objects', async () => {
   const guest = fixture();
   await expect(
-    // Deliberately forge the merchant-only type to prove guest capability rejection at runtime.
     createMerchantPreviewCapture(guest.input).capture({ ...scope, kind: 'guest' as 'merchant' }, request),
   ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
   expect(guest.calls).toEqual([]);
@@ -258,7 +257,6 @@ it('reconciles an uncertain DELETE only through absence and never repeats a muta
   const before = [...f.calls];
   await expect(service.cleanup()).rejects.toMatchObject({ code: 'UNRESOLVED' });
   expect(f.calls).toEqual(before);
-  // Independent provider settlement is simulated at this explicit storage boundary.
   f.objects.clear();
   expect(await service.cleanup()).toBe(1);
   expect(f.calls.filter((v) => v === 'remove')).toHaveLength(1);
@@ -292,7 +290,7 @@ it('cleanup reporting preserves unresolved custody while continuing unrelated du
   await createMerchantPreviewCapture(due.input).capture(scope, second);
   const row = blocked.row();
   if (!row) throw Error('missing');
-  row.state = 'DELETING'; // Explicit store-boundary double: a previous ambiguous deletion still has objects.
+  row.state = 'DELETING';
   const choose = (id: string) => (id === request.assetId ? blocked : due);
   const errors: string[] = [];
   const cleanup = createMerchantPreviewCapture({

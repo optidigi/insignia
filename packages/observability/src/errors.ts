@@ -2,9 +2,7 @@ export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 export const HTTP_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const;
 /** A code identifier, never message text. */
 export const ERROR_CLASS = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
-/** Upper-case codes such as ECONNRESET, ERR_INVALID_ARG_TYPE or a PostgreSQL SQLSTATE (42P01). */
 export const ERROR_CODE = /^[A-Z0-9][A-Z0-9_]{2,63}$/;
-/** A relative path into Insignia's own code and a line number; no absolute prefix, query or text. */
 export const ERROR_SITE =
   /^(?:@insignia\/)?[A-Za-z0-9_.[\]-]+(?:\/[A-Za-z0-9_.[\]-]+){0,15}\.(?:[cm]?js|[cm]?ts):[1-9][0-9]{0,6}$/;
 export const ERROR_KIND = /^[A-Za-z][A-Za-z0-9_]{1,63}$/;
@@ -31,8 +29,7 @@ export function unexpectedErrorDetails(f: UnexpectedErrorDiagnostic): Unexpected
   };
 }
 
-/** Reduce a stack frame location to a path relative to Insignia's own code, or null for a
- * third-party, runtime-internal or unrecognized frame. Only the path and line survive. */
+/** null for third-party, runtime or unrecognized frames: only an own path and line survive. */
 function ownCodeSite(frame: string): string | null {
   const location = /\(?((?:file:\/\/)?\/[^\s()]*?)(?:\?[^\s():]*)?:(\d+):\d+\)?$/.exec(frame.trim());
   const [, located, line] = location ?? [];
@@ -53,8 +50,7 @@ function ownCodeSite(frame: string): string | null {
   return site && site.length <= 200 && ERROR_SITE.test(site) ? site : null;
 }
 
-/** Name an unexpected error without its message: constructor name, a short code and the first
- * stack frame in Insignia's own code. Messages may carry shop, customer or provider text. */
+/** Without the message, which may carry shop, customer or provider text. */
 export function describeUnexpectedError(error: unknown): UnexpectedErrorDiagnostic {
   if (typeof error !== 'object' || error === null) return { errorClass: 'Error' };
   const name: unknown = (error as { constructor?: { name?: unknown } }).constructor?.name;

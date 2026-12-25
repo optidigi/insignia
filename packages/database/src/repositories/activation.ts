@@ -16,7 +16,7 @@ import { publicationProjection } from './production-publication.js';
 import { createPublicationRepository } from './publication.js';
 import { createTenantRepository } from './tenant.js';
 
-/** Never exported from the database package. Only the production coordinator receives this store. */
+/** Never exported: only the production coordinator receives this store. */
 export class PgActivationStore implements ActivationStore {
   constructor(
     private readonly database: Kysely<Database>,

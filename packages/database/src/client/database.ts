@@ -41,11 +41,10 @@ interface ProductConfigsTable {
   effective_operation_id: string | null;
   created_at: GeneratedTimestamp;
   updated_at: GeneratedTimestamp;
-  /** #945: when Insignia learned that Shopify has no such product; never cleared. */
+  /** When Insignia learned that Shopify has no such product; never cleared. */
   shopify_deleted_at: Generated<Date | null>;
-  /** #945: when the presence sweep last saw the product in Shopify. */
   shopify_checked_at: Generated<Date | null>;
-  /** Method prices saved during a publish or take-off, live when that ends; see repositories/live-prices.ts. */
+  /** Method prices saved during a publish or take-off, live when that ends. */
   waiting_prices: Generated<Json | null>;
 }
 
@@ -145,11 +144,11 @@ interface ShopCredentialsTable {
   refresh_envelope: Json | null;
   refresh_claim_id: string | null;
   refresh_claim_until: NullableTimestamp;
-  /** #912: when a 401 forced this version's refresh, or when a forced refresh stored this version. */
+  /** When a 401 forced this version's refresh, or a forced refresh stored it. */
   forced_refresh_at: NullableTimestamp;
-  /** #962: the sealed Storefront API access token, or null (the buyer path then keeps the Admin check). */
+  /** Sealed; null keeps the buyer path on the Admin check. */
   storefront_envelope: Generated<Json | null>;
-  /** #962: the last Storefront token creation lease, and how many were taken in that UTC day. */
+  /** The last token creation lease, and how many were taken in that UTC day. */
   storefront_attempted_at: Generated<Date | null>;
   storefront_attempts: Generated<number>;
   created_at: GeneratedTimestamp;
@@ -209,9 +208,8 @@ export interface Database {
 
 export type DatabaseExecutor = Kysely<Database> | Transaction<Database>;
 
-/** PostgreSQL compiles a statement it estimates to be expensive. Ours are short but some are costed high: compiling the
- * orders list's artwork filter took over a second for milliseconds of work. So every connection turns that off before
- * its first query here; one that code took from the pool itself first keeps the server's setting until then. */
+/** PostgreSQL JIT-compiles queries it costs high, which took over a second for milliseconds of work, so every
+ * connection turns jit off. One taken from the pool directly first keeps it until then. */
 export function createDatabase(pool: Pool): Kysely<Database> {
   return new Kysely<Database>({
     dialect: new PostgresDialect({

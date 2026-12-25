@@ -2,8 +2,7 @@ import { ADMIN_PROVIDER_CODES } from './admin.js';
 import { ERROR_SITE, isHttpErrorStatus, providerKinds, UUID } from './errors.js';
 import type { RuntimeLogDetails } from './events.js';
 
-/** Every errorClass a non-buyer event may carry. RuntimeLogDetails types errorClass against this list,
- * so an emitter cannot introduce a class that the log envelope would silently drop. */
+/** RuntimeLogDetails types errorClass against this list, so no emitter can add a class the log would drop. */
 const RUNTIME_ERROR_CLASSES = [
   'CUSTOMER_EMAIL_RUNTIME_UNAVAILABLE',
   'QueueStartupError',
@@ -56,10 +55,7 @@ const RUNTIME_ERROR_CLASSES = [
 ] as const;
 export type RuntimeErrorClass = (typeof RUNTIME_ERROR_CLASSES)[number];
 
-/**
- * Why a background job failed for one shop: `<source>.<kind>` from each source's own fixed codes.
- * Never a provider message, URL, token or shop domain.
- */
+/** `<source>.<kind>` from fixed codes: never a provider message, URL, token or shop domain. */
 export const WORKER_FAILURE_KINDS = [
   ...providerKinds('order_read', [
     'invalid_request',
@@ -90,21 +86,15 @@ export const WORKER_FAILURE_KINDS = [
     'refresh_unexpected_status',
     'refresh_invalid_request',
     'refresh_blocked',
-    /** Why a credential became `reauth-required` (offline_credential_reauth_required, #790). */
     'refresh_terminal_invalid_refresh',
     'refresh_terminal_refused',
     'refresh_token_expired',
-    /** An Admin 401 on a version a forced refresh stored under an hour ago (offline_credential_reauth_required, #912). */
     'forced_refresh_rejected',
-    /** The fleet guard held a terminal refusal (offline_credential_refresh_refused_fleet, #790). */
     'refresh_refused_fleet',
-    /** The fleet guard held that #912 bound instead (offline_credential_refresh_refused_fleet). */
     'forced_refresh_rejected_fleet',
   ] as const),
   'uninstall_subscription.unavailable',
-  /** A durable purchase command refused the attempt by its fixed code (e.g. a lost claim). */
   ...providerKinds('purchase_state', ['not_found', 'conflict', 'invalid', 'locked', 'expired', 'not_ready'] as const),
-  /** A privacy receipt the recovery pass could not stage, by SQLSTATE class (#863). */
   ...providerKinds('privacy_recovery', [
     'lock_unavailable',
     'canceled',
@@ -113,7 +103,6 @@ export const WORKER_FAILURE_KINDS = [
     'refused',
     'unexpected',
   ] as const),
-  /** A Shopify request for Insignia's own product fields. */
   ...providerKinds('product_fields', [
     'invalid_request',
     'credential_missing',
@@ -130,13 +119,10 @@ export const WORKER_FAILURE_KINDS = [
     'provider_shape',
     'owner_mismatch',
   ] as const),
-  /** Not a classified failure; `errorSite` names where it was thrown. */
   'unexpected.error',
 ] as const;
 export type WorkerFailureKind = (typeof WORKER_FAILURE_KINDS)[number];
 const CREDENTIAL_STATES = ['active', 'refresh-in-progress', 'reauth-required', 'revoked', 'absent'] as const;
-/** Why an accepted refresh was not stored (offline_credential_refresh_unpersisted, #936): the claim was no longer
- * this refresh's, or storing it failed twice. */
 export const CREDENTIAL_UNPERSISTED_STAGES = ['claim_stale', 'store_failed'] as const;
 export type CredentialUnpersistedStage = (typeof CREDENTIAL_UNPERSISTED_STAGES)[number];
 export type CredentialStateDiagnostic = (typeof CREDENTIAL_STATES)[number];

@@ -219,8 +219,8 @@ export function createObservability(options: { stream?: Writable; level?: 'debug
       backlog.set(count);
     },
   };
-  /** Resolves once the line just logged is written; call it right after logging. pino's own flush does not wait for its
-   * unbuffered default stream. It never resolves when the output is broken or blocked, so the caller sets a limit. */
+  /** Resolves once the line just logged is written; pino's flush doesn't wait for its default stream. Never resolves
+   * on a broken or blocked output, so the caller sets a limit. */
   const written = () => {
     const { [pino.symbols.streamSym]: stream } = rawLogger as unknown as { [pino.symbols.streamSym]: Writable };
     return new Promise<void>((resolve) => stream.once('drain', resolve));

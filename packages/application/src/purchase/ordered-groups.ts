@@ -1,4 +1,3 @@
-/** The parts of a stored purchase binding this mapping reads (structural; owned by the purchase repository). */
 export type OrderedGroupsBinding = {
   economics: unknown;
   designPayload: {
@@ -48,16 +47,8 @@ function economicLines(economics: unknown): EconomicLine[] | null {
   return result;
 }
 
-/**
- * Ordered physical quantities per signed design, aligned with `designPayload.request.groups`.
- *
- * Purchase lines are the Shopify order truth. Each line's signed index selects its accepted economics line;
- * economics lines are priced contiguously per design in request order, so each design owns the run of lines
- * whose quantities sum to its accepted quantity. A design with no ordered line yields an empty vector.
- *
- * Returns null when that mapping cannot be verified, so callers keep the accepted vectors and the existing
- * line/design completeness check still blocks production output.
- */
+/** Each line's signed index selects its accepted economics line; each design owns the contiguous run whose
+ * quantities sum to its accepted one. Null when that mapping can't be verified. */
 export function orderedGroupVariants(binding: Binding): Variant[][] | null {
   const groups = binding.designPayload?.request.groups.map(({ group }) => group);
   const economics = economicLines(binding.economics);
@@ -102,11 +93,7 @@ export function orderedGroupVariants(binding: Binding): Variant[][] | null {
   );
 }
 
-/**
- * Whether each signed design (aligned with `designPayload.request.groups`, signed indices kept) has at least
- * one ordered line. Designs that were not ordered need no artwork and are not production work. When the mapping
- * cannot be verified every design counts as ordered, so readiness stays conservative.
- */
+/** If the mapping can't be verified every design counts as ordered, so readiness stays conservative. */
 export function orderedGroups(binding: Binding): boolean[] {
   const groups = binding.designPayload?.request.groups ?? [];
   const ordered = orderedGroupVariants(binding);

@@ -59,24 +59,20 @@ describe('Shopify expiring offline refresh transport', () => {
     [401, { error: 'invalid_request' }, 'terminal_invalid_refresh'],
     [200, { ...valid, refresh_token: undefined }, 'malformed_response'],
     [200, { ...valid, expires_in: 0 }, 'malformed_response'],
-    // #790: an undocumented 400/401/403 refusal is terminal only when it names an OAuth error code.
     [400, { error: 'invalid_request' }, 'terminal_refused'],
     [400, { error: 'invalid_grant' }, 'terminal_refused'],
     [401, { error: 'invalid_grant' }, 'terminal_refused'],
     [403, { error: 'invalid_grant' }, 'terminal_refused'],
-    // No parsed OAuth error code: an edge, proxy or allowlist answer says nothing about this credential.
     [400, {}, 'unexpected_status'],
     [401, {}, 'unexpected_status'],
     [403, {}, 'unexpected_status'],
     [401, { error: '' }, 'unexpected_status'],
     [401, { error: 42 }, 'unexpected_status'],
     [401, { error: 'Invalid API key or access token' }, 'unexpected_status'],
-    // Lowercase but with spaces: a message, not an OAuth code.
     [400, { error: 'invalid grant' }, 'unexpected_status'],
     [401, { error: 'invalid api key or access token' }, 'unexpected_status'],
     [400, [], 'unexpected_status'],
     [401, null, 'unexpected_status'],
-    // Not about this credential: the app's own client credentials.
     [401, { error: 'invalid_client' }, 'unexpected_status'],
     [400, { error: 'unauthorized_client' }, 'unexpected_status'],
     [403, { error: 'invalid_client' }, 'unexpected_status'],
@@ -85,7 +81,6 @@ describe('Shopify expiring offline refresh transport', () => {
   ] as const)('classifies HTTP %i response %# as %s', async (status, data, kind) => {
     const fetchImpl = vi.fn<typeof fetch>(async () => Response.json(data, { status }));
     const transport = createShopifyOfflineRefreshTransport({ ...configuration, fetchImpl });
-    // A refusal keeps Shopify's status (never its body); a malformed success has none.
     await expect(transport.refresh(request)).rejects.toMatchObject({
       kind,
       status: status === 200 ? undefined : status,

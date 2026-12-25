@@ -252,7 +252,6 @@ describe('verified purchase reconciliation', () => {
       expect.objectContaining({ exception: null, bindings: [expect.anything()], firstPaidAt: expected }),
     );
   });
-  // The fixture's order is created on 20 October at 10:00.
   it.each<[string, VerifiedOrder['transactions'], string]>([
     ['one payment', [sale('2026-10-21T10:00:00.000Z')], '2026-10-21T10:00:00.000Z'],
     [
@@ -397,7 +396,6 @@ describe('verified purchase reconciliation', () => {
       { shopId: 'shop', installationGeneration: '2', orderId: order.orderId },
       { ...ports, checkout },
     );
-    // Generation 2's Functions say nothing about the checkout that enforced generation 1's cart.
     expect(checkout.admit).not.toHaveBeenCalled();
     expect(ports.store.reconcile).toHaveBeenCalledWith(
       expect.objectContaining({ exception: 'CHECKOUT_ENFORCEMENT_UNVERIFIED', bindings: [] }),

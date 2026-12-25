@@ -27,7 +27,6 @@ const now = new Date('2026-11-12T00:28:00.000Z');
 const key1 = key(1, 'retiring', 20736, 20767);
 const key2 = key(2, 'retiring', 20766, 20771);
 const key3 = key(3, 'active', 20768, 0x7fffffff);
-// What the rotation published on 11 Nov: keys 1, 2 and 3.
 const published = buildPublicConfig({ scope, keys: [key1, key2, key3] }).value;
 
 describe('published Function config comparison', () => {
@@ -36,7 +35,6 @@ describe('published Function config comparison', () => {
     expect(desired.value).not.toBe(published);
     expect(desired.closedDestroyed.map((k) => k.id)).toEqual([1]);
     expect(publishedConfigMatches(desired, published)).toBe(true);
-    // The exact expected value still matches, and readiness accepts the older published copy.
     expect(publishedConfigMatches(desired, desired.value)).toBe(true);
   });
 
@@ -51,7 +49,6 @@ describe('published Function config comparison', () => {
     const desired = buildPublicConfig({ scope, keys: [{ ...key1, state: 'destroyed' }, key2, key3], now });
     const unknown = buildPublicConfig({ scope, keys: [key2, key3, key(4, 'retiring', 20700, 20701)] }).value;
     expect(publishedConfigMatches(desired, unknown)).toBe(false);
-    // Same id as the destroyed key but a different public key is also unknown.
     const swapped = buildPublicConfig({ scope, keys: [key(1, 'retiring', 20736, 20767), key2, key3] }).value;
     expect(publishedConfigMatches(desired, swapped)).toBe(false);
   });
@@ -92,7 +89,6 @@ describe('rotation republish pre-check (#334)', () => {
   const NON_EXPIRING = 0x7fffffff;
   const today = 20769;
   const active = key(1, 'active', 20700, NON_EXPIRING);
-  // Rotation to key 2: the outgoing key is shortened to today + 3 before publication.
   const shortened = { ...active, lastDay: today + 3 };
   const pending = key(2, 'pending', today, NON_EXPIRING);
   const before = buildPublicConfig({ scope, keys: [active] }).value;
@@ -103,14 +99,10 @@ describe('rotation republish pre-check (#334)', () => {
   });
 
   it('accepts what a rotation of this plan left when it stopped before publishing', () => {
-    // Stopped after creating the pending key, before shortening the outgoing key.
     expect(rotationMayRepublish(buildPublicConfig({ scope, keys: [active, pending], now }), before, 2)).toBe(true);
-    // Stopped after shortening the outgoing key.
     const desired = buildPublicConfig({ scope, keys: [shortened, pending], now });
     expect(rotationMayRepublish(desired, before, 2)).toBe(true);
-    // Quote readiness stays exact: issuance stops until the rotation is resumed.
     expect(publishedConfigMatches(desired, before)).toBe(false);
-    // Only the pending key of this plan may be missing.
     expect(rotationMayRepublish(desired, before, 3)).toBe(false);
     expect(rotationMayRepublish(desired, before, 1)).toBe(false);
   });
@@ -120,7 +112,6 @@ describe('rotation republish pre-check (#334)', () => {
     expect(rotationMayRepublish(buildPublicConfig({ scope: bumped, keys: [active], now }), before, 2)).toBe(true);
     const revoked = { ...active, state: 'revoked' as const, lastDay: today + 3 };
     expect(rotationMayRepublish(buildPublicConfig({ scope, keys: [revoked], now }), before, 2)).toBe(true);
-    // Both, and a pending key of this plan, together.
     expect(rotationMayRepublish(buildPublicConfig({ scope: bumped, keys: [revoked, pending], now }), before, 2)).toBe(
       true,
     );
@@ -130,7 +121,6 @@ describe('rotation republish pre-check (#334)', () => {
     const desired = buildPublicConfig({ scope, keys: [pending], now });
     expect(rotationMayRepublish(desired, null, 2)).toBe(true);
     expect(rotationMayRepublish(buildPublicConfig({ scope, keys: [active, pending], now }), null, 2)).toBe(false);
-    // That pending key was abandoned and revoked; the next plan's key is the only other one.
     const abandoned = { ...key(5, 'revoked', today, today + 3) };
     expect(
       rotationRepublishDifferences(buildPublicConfig({ scope, keys: [abandoned, pending], now }), null, 2),
@@ -139,15 +129,12 @@ describe('rotation republish pre-check (#334)', () => {
 
   it('rejects anything looser in the database than in the published copy, and any other drift', () => {
     const desired = buildPublicConfig({ scope, keys: [shortened, pending], now });
-    // A published epoch ahead of the database.
     const ahead = buildPublicConfig({ scope: { ...scope, authorizationEpoch: 1 }, keys: [active] }).value;
     expect(rotationMayRepublish(buildPublicConfig({ scope, keys: [active], now }), ahead, 2)).toBe(false);
-    // A published window shorter than the database's, or a published revocation the database lacks.
     const narrower = buildPublicConfig({ scope, keys: [shortened] }).value;
     expect(rotationMayRepublish(buildPublicConfig({ scope, keys: [active], now }), narrower, 2)).toBe(false);
     const publishedRevoked = buildPublicConfig({ scope, keys: [{ ...active, state: 'revoked' }] }).value;
     expect(rotationMayRepublish(buildPublicConfig({ scope, keys: [active], now }), publishedRevoked, 2)).toBe(false);
-    // An unknown key, a swapped public key, another generation, an earlier first day or garbage.
     expect(
       rotationMayRepublish(desired, buildPublicConfig({ scope, keys: [active, key(5, 'active', 1, 9)] }).value, 2),
     ).toBe(false);
@@ -195,8 +182,6 @@ describe('rotation republish differences (#334 review)', () => {
   });
 
   it('drops a revoked key that was never published, such as an abandoned pending key (suspected leak)', () => {
-    // A rotation to key 2 stopped before publishing; then keys 1 and 2 are revoked, the epoch is
-    // bumped, and the next rotation is to key 3.
     const revoked1 = { ...active, state: 'revoked' as const, lastDay: today + 3 };
     const revoked2 = { ...key(2, 'revoked', today, today + 3) };
     const pending3 = key(3, 'pending', today, NON_EXPIRING);
@@ -212,7 +197,6 @@ describe('rotation republish differences (#334 review)', () => {
       `key 1 published through day ${NON_EXPIRING}`,
       'key 1 revocation not published',
     ]);
-    // Without the revocation, a missing key that is not this plan's pending key still stops it.
     const unrevoked = buildPublicConfig({ scope, keys: [active, key(2, 'pending', today, today + 3), pending3], now });
     expect(rotationRepublishDifferences(unrevoked, before, 3)).toBeNull();
   });

@@ -13,13 +13,9 @@ import {
 } from './live-price-version.js';
 import { UNPREPARED_PUBLICATION_LAPSE } from './publication.js';
 
-/**
- * A method's price in the shop (#1331). Saving it gives every live product that uses it a new version at once, without
- * a write to Shopify. A product that is being published, taken off or put back on sale keeps its version until that
- * ends: the price waits on the product (`waiting_prices`), and the request that ends it, or the worker, puts it live.
- */
+/** A saved price goes live at once without a Shopify write. While a product is being published, taken off or put
+ * back, the price waits in `waiting_prices` for that request or the worker to put it live. */
 
-/** Live products with the method: how many get its price, and how many have only prices of their own. */
 export type LivePriceUse = { changed: number; own: number };
 type Effect =
   | 'none'
@@ -27,21 +23,19 @@ type Effect =
   | 'same'
   /** `clean`: the draft then holds nothing the shop doesn't have. */
   | { version: PriceVersion; clean: boolean; sourceDraftVersion: string };
-/** One product, by the versions it has now. `busy`: a publish or take-off is still working on it. */
+/** `busy`: a publish or take-off is still working on it. */
 type Product = {
   configId: string;
   draftVersion: string;
   /** The version shoppers have, or had until `busy`. */
   live: string | null;
-  /** The version a running publish puts live. */
   next: string | null;
   busy: boolean;
 };
 type Version = { published: PublishedConfigDto; presentation: MerchantPresentation; sourceDraftVersion: string };
-/** The slow part of a save, done before the shop's lock so that shoppers don't wait for it. */
+/** Prepared before the shop's lock so that shoppers don't wait. */
 export type PreparedLivePrices = ReadonlyMap<string, { product: Product; effect: Effect }>;
-/** The drafts that use the method, by config, worked out before the lock: from which version, and as the save leaves
- * them. `json`: the draft to write, or null when nothing in it changes. */
+/** `json` null: nothing in it changes. */
 export type PreparedDrafts = ReadonlyMap<
   string,
   { fromVersion: string; draftVersion: string; setup: SelectedProductSetup; json: string | null }
@@ -54,11 +48,11 @@ const usesMethod = (value: ReturnType<typeof sql>, methodId: string) => sql`EXIS
     CASE WHEN jsonb_typeof(${value}#>'{selectedSetup,methodBindings}')='object'
       THEN ${value}#>'{selectedSetup,methodBindings}' ELSE '{}'::jsonb END) b WHERE b.value->>'catalogMethodId'=${methodId})`;
 
-/** Also a copy from before #1399, which has the method without a link. */
+/** Also an old copy that has the method without a link. */
 const offersMethod = (value: ReturnType<typeof sql>, methodId: string) => sql`(${usesMethod(value, methodId)}
     OR ${value}#>'{selectedSetup,product,methods}' @> ${JSON.stringify([{ id: methodId }])}::jsonb)`;
 
-/** Of product config `c` in shop `s`: the live version `l`, the latest request `q`, and whether something still runs. */
+/** `l`: the live version; `q`: the latest request. */
 const STATE = sql`LEFT JOIN LATERAL (SELECT o.revision_id, o.operation_sequence FROM publication_operations o
       WHERE o.shop_id=c.shop_id AND o.config_id=c.config_id AND o.operation_id=c.effective_operation_id
         AND o.status='activated' AND o.installation_generation=s.current_generation
@@ -106,7 +100,7 @@ async function products(
   }));
 }
 
-/** These versions, checked when they were written, and read a few at a time: a large one is hundreds of kilobytes. */
+/** Read a few at a time: a large one is hundreds of kilobytes. */
 async function versions(db: DatabaseExecutor, shopId: string, list: readonly Product[]) {
   const rows = await sql<{
     revision_id: string;
@@ -136,7 +130,7 @@ async function draftSetup(db: DatabaseExecutor, shopId: string, configId: string
   return row.rows[0]?.setup ?? null;
 }
 
-/** What one price does to a product, without making the version: its live version decides, or else the coming one. */
+/** The live version decides, or else the coming one. */
 function useOf(product: Product, found: ReadonlyMap<string, Version>, price: Omit<MethodPrice, 'by'>) {
   const uses = [product.live, product.next].map((id) => {
     const version = id === null ? undefined : found.get(id);
@@ -146,7 +140,6 @@ function useOf(product: Product, found: ReadonlyMap<string, Version>, price: Omi
   return uses.some((use) => typeof use === 'object') ? 'changed' : uses.includes('own') ? 'own' : 'none';
 }
 
-/** The live version with these prices. */
 function effectOf(
   shopId: string,
   configId: string,
@@ -203,7 +196,7 @@ export function createLivePriceRepository(db: Kysely<Database>) {
     );
   }
 
-  /** One product, once nothing runs on it any more: its waiting prices go live, or end with its customization. */
+  /** Once nothing runs on the product: waiting prices go live, or end with its customization. */
   async function settle(shopId: string, configId: string): Promise<void> {
     const waits = await sql`SELECT 1 FROM product_configs WHERE shop_id=${shopId} AND config_id=${configId}
       AND waiting_prices IS NOT NULL`.execute(db);
@@ -231,7 +224,6 @@ export function createLivePriceRepository(db: Kysely<Database>) {
   }
 
   return {
-    /** The counts a save of this method's price would have now. */
     async use(shopId: string, methodId: string, currency: string): Promise<LivePriceUse> {
       const result = { changed: 0, own: 0 };
       await inBatches(await products(db, shopId, { methodId }), 25, async (batch) => {
@@ -245,7 +237,7 @@ export function createLivePriceRepository(db: Kysely<Database>) {
       return result;
     },
 
-    /** Reads, checks and hashes the new versions. Nothing here is trusted later: `save` redoes what changed since. */
+    /** Nothing here is trusted later: `save` redoes what changed since. */
     async prepare(shopId: string, price: MethodPrice, drafts: PreparedDrafts): Promise<PreparedLivePrices> {
       const prepared = new Map<string, { product: Product; effect: Effect }>();
       await inBatches(await products(db, shopId, { methodId: price.methodId }), 25, async (batch) => {
@@ -270,8 +262,7 @@ export function createLivePriceRepository(db: Kysely<Database>) {
       return prepared;
     },
 
-    /** Writes the prepared drafts of a saved method, and returns the products whose draft changed since. Caller holds the
-     * shop's lock. */
+    /** Returns the products whose draft changed since. Caller holds the shop's lock. */
     async saveDrafts(
       tx: Transaction<Database>,
       shopId: string,
@@ -295,7 +286,7 @@ export function createLivePriceRepository(db: Kysely<Database>) {
       return now.rows.filter((row) => !current(row)).map((row) => row.config_id);
     },
 
-    /** Part of saving the price. Caller holds the shop's lock and has written the drafts. */
+    /** Caller holds the shop's lock and has written the drafts. */
     async save(
       tx: Transaction<Database>,
       shopId: string,
@@ -333,8 +324,7 @@ export function createLivePriceRepository(db: Kysely<Database>) {
 
     settle,
 
-    /** The worker's pass, for a publish or take-off that nobody's request ended. One product that fails doesn't stop
-     * the others; its error is thrown at the end. */
+    /** For publishes nobody's request ended. One failing product doesn't stop the others; its error is thrown last. */
     async settleDue(limit: number): Promise<number> {
       if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError('Invalid budget');
       const due = await sql<{ shop_id: string; config_id: string }>`SELECT c.shop_id, c.config_id
@@ -350,7 +340,7 @@ export function createLivePriceRepository(db: Kysely<Database>) {
     },
   };
 }
-/** A version whose draft now has nothing more is the draft's own, so the product doesn't look changed. */
+/** A version whose draft has nothing more is the draft's own, so the product doesn't look changed. */
 const withDraft = (product: Product, { version, clean, sourceDraftVersion }: Exclude<Effect, string>) => ({
   ...version,
   sourceDraftVersion: clean ? product.draftVersion : sourceDraftVersion,

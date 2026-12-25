@@ -1,10 +1,8 @@
 import { UUID } from './errors.js';
 
-/** The steps of one publish request (`POST .../config` action publish), in rough order. */
 export const PUBLICATION_TIMING_STAGES = [
   'authentication',
-  // #656 O3: the Partner subscription read, run alongside the fresh staff exchange; `eligibility` is the
-  // decision that waits for it (or reads again).
+  // The Partner read runs alongside the staff exchange; `eligibility` is the decision that waits for it.
   'partner-read',
   'product-read',
   'shop-currency',
@@ -22,11 +20,9 @@ export const PUBLICATION_TIMING_STAGES = [
   'release-check',
 ] as const;
 export type PublicationTimingStage = (typeof PUBLICATION_TIMING_STAGES)[number];
-/** #656 O4: the Shopify calls of a publish request's publication and activation advances, by kind. */
 export const PUBLICATION_CALL_KINDS = ['field-read', 'field-write'] as const;
 export type PublicationCallKind = (typeof PUBLICATION_CALL_KINDS)[number];
-/** Every call of one kind in a request: how many, their summed and longest duration, and how many failed.
- * Calls of one kind can overlap, so `totalMs` can exceed the request's own time. */
+/** Calls of one kind can overlap, so `totalMs` can exceed the request's own time. */
 export type PublicationCallSummary = {
   kind: PublicationCallKind;
   count: number;
@@ -35,11 +31,10 @@ export type PublicationCallSummary = {
   failures: number;
 };
 export const PUBLICATION_TIMING_OUTCOMES = ['accepted', 'resend', 'conflict', 'invalid', 'refused', 'failure'] as const;
-/** One summary per publish request; at most 64 spans. Spans nest and overlap: never sum them. */
+/** At most 64 spans; they nest and overlap: never sum them. */
 export type PublicationTimingDiagnostic = {
   correlationId: string;
   outcome: (typeof PUBLICATION_TIMING_OUTCOMES)[number];
-  /** The projected publication state of an accepted request (for example ACTIVE). */
   state?: string;
   totalMs: number;
   truncated: boolean;
@@ -51,11 +46,9 @@ export type PublicationTimingDiagnostic = {
     durationMs: number;
     outcome: 'success' | 'failure' | 'unfinished';
   }[];
-  /** #656 O4: one entry per call kind made, in PUBLICATION_CALL_KINDS order; absent when none was. */
   calls?: PublicationCallSummary[];
 };
 
-/** The steps of a product configuration read (GET), draft save or draft create (#713). */
 export const CONFIG_TIMING_STAGES = [
   'authentication',
   'product-read',
@@ -63,14 +56,12 @@ export const CONFIG_TIMING_STAGES = [
   'partner-read',
   'database-read',
   'transaction',
-  // #945: on Free, whether the product chosen for Free still exists in Shopify (one identity read).
   'free-product-read',
 ] as const;
 export type ConfigTimingStage = (typeof CONFIG_TIMING_STAGES)[number];
 export const CONFIG_TIMING_OPERATIONS = ['read', 'save', 'create'] as const;
 export const CONFIG_TIMING_OUTCOMES = ['success', 'not_found', 'conflict', 'invalid', 'refused', 'failure'] as const;
-/** One summary per configuration request; at most 64 spans. Spans nest and overlap: never sum them.
- * The correlation id is the request's admin correlation id, shared with its authentication lines. */
+/** At most 64 spans; they nest and overlap: never sum them. */
 export type ConfigTimingDiagnostic = {
   correlationId: string;
   operation: (typeof CONFIG_TIMING_OPERATIONS)[number];
@@ -113,16 +104,14 @@ export const ARTWORK_REQUEST_FAILURES = [
   'RATE_LIMITED',
   'UNAVAILABLE',
 ] as const;
-/** One line per guest artwork begin/complete/status request, so a stalled check can be matched to its requests. */
 export type ArtworkTimingDiagnostic = {
   correlationId: string;
   operation: (typeof ARTWORK_OPERATIONS)[number];
   outcome: 'success' | 'failure';
   httpStatus: number;
   totalMs: number;
-  /** Opaque server-generated asset id; absent for begin failures. */
+  /** Absent for begin failures. */
   assetId?: string;
-  /** Asset state returned to the buyer (status/complete). */
   state?: (typeof ARTWORK_STATES)[number];
   failure?: (typeof ARTWORK_REQUEST_FAILURES)[number];
 };

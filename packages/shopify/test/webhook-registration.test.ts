@@ -4,8 +4,7 @@ import { ApiVersion, DeliveryMethod, Session, shopifyApi } from '@shopify/shopif
 import { abstractFetch, setAbstractFetchFunc } from '@shopify/shopify-api/runtime';
 import { describe, expect, test } from 'vitest';
 
-// Actual pinned SDK, synthetic transport only. Success characterizes reconciliation,
-// not provider acceptance, confidential delivery or production generation authority.
+// The pinned SDK with a synthetic transport: success proves reconciliation, not provider acceptance.
 const uri = 'https://callback-control.invalid/uninstall/synthetic-not-a-live-capability';
 const subscription = (id: string, topic = 'APP_UNINSTALLED', callbackUrl = uri) => ({
   node: {

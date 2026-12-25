@@ -13,31 +13,20 @@ import { currentPublication, publicationOpen } from './current-publication.js';
 import { markShopifyProductDeleted } from './product-presence.js';
 import { createTenantRepository } from './tenant.js';
 
-/**
- * Which products a plan with a limited number of products includes (#1332): the one answer for the Designer, price,
- * publish and admin. Product numbers throughout. `places` is the plan's number, and each number has its own stored
- * choice (migration 20261224000100). A plan without a number asks nothing here: it includes every product.
- *
- * - The owner's choice stays as it is; only a publish fills a free place in it. It belongs to one change of plan: once a
- *   plan is in force that every published product fits, it counts as an automatic choice (`endChoices`).
- * - Without one, the first publishes take the places. When published products are left over while there is room, or were
- *   published after the choice (so on a bigger plan), the best sellers get the places. That is stored, once.
- * - A product deleted in Shopify holds no place, and neither does one whose customization was taken off (#1357). It
- *   keeps its place while a publish or take-off of it is running.
- */
+/** The one answer for Designer, price, publish and admin. The owner's choice lasts until a plan fits every
+ * product; without one, first publishes, then best sellers, take places. Deleted and taken-off products hold none. */
 export type IncludedProducts = {
   productIds: string[];
-  /** Stored products that no longer hold their place: deleted in Shopify, or customization taken off. */
+  /** Deleted in Shopify, or customization taken off. */
   freedIds: string[];
-  /** The store owner chose them. */
   chosen: boolean;
 };
-/** The products as they will be kept, and which stored choice that is: a new choice is saved only over that one. */
+/** A new choice is saved only over the stored one that this `version` names. */
 export type UpcomingProducts = IncludedProducts & { version: string };
 export type IncludedProductsScope = { shopId: string; installationGeneration: string };
 
 type State = UpcomingProducts & {
-  /** Nobody chose, and these no longer are the products to include: `fill` adds to them, `replace` starts again. */
+  /** Nobody chose and these are out of date: `fill` adds to them, `replace` starts again. */
   settle: 'fill' | 'replace' | null;
 };
 const PRODUCT = /^[1-9][0-9]{0,19}$/;
@@ -46,8 +35,7 @@ function assertPlaces(places: number) {
     throw new TypeError('Invalid number of included products');
 }
 
-/** Those whose customization was taken off, with nothing of them running. First what runs, then what sells: a publish
- * that ends in between never frees its product's place, and a new one waits for the shop's lock. */
+/** First what runs, then what sells: a publish ending in between never frees its product's place. */
 async function takenOff(db: DatabaseExecutor, shopId: string, productIds: readonly string[]): Promise<string[]> {
   const idle: string[] = [];
   for (const { productId, configId } of await customizationOff(db, shopId, productIds))
@@ -91,7 +79,7 @@ async function readState(db: DatabaseExecutor, scope: IncludedProductsScope, pla
   return { ...state, settle };
 }
 
-/** The stored choices of preferences `p`, one row each. One of an older image has no time of its own (see `readState`). */
+/** One of an older image has no time of its own (see `readState`). */
 const choices = (generation: ReturnType<typeof sql>) => sql`(
     SELECT e.key AS places, e.value->'products' AS products, (e.value->>'chosen')::boolean AS chosen,
       (e.value->>'at')::timestamptz AS at
@@ -102,7 +90,6 @@ const choices = (generation: ReturnType<typeof sql>) => sql`(
     WHERE p.free_product_generation=${generation} AND p.free_product_id IS DISTINCT FROM
       (CASE WHEN p.included_products_generation=${generation} THEN p.included_products#>>'{1,products,0}' END)) c`;
 
-/** Stores the products for this number. Under the shop's lock. */
 async function store(
   tx: DatabaseExecutor,
   scope: IncludedProductsScope,
@@ -133,7 +120,6 @@ async function store(
   return { productIds: [...productIds], freedIds: [], chosen };
 }
 
-/** The products when the automatic choice is due: the stored ones that stay, then the best sellers. */
 async function withBestSellers(db: DatabaseExecutor, scope: IncludedProductsScope, places: number, state: State) {
   const kept = state.settle === 'fill' ? state.productIds : [];
   const added = await bestSellingPublished(db, scope.shopId, { except: kept, limit: places - kept.length });
@@ -141,7 +127,7 @@ async function withBestSellers(db: DatabaseExecutor, scope: IncludedProductsScop
 }
 const answer = ({ productIds, freedIds, chosen }: State): IncludedProducts => ({ productIds, freedIds, chosen });
 
-/** The included products now; stores the automatic choice when it is due. Under the shop's lock. */
+/** Under the shop's lock. */
 async function settle(tx: DatabaseExecutor, scope: IncludedProductsScope, places: number): Promise<IncludedProducts> {
   const state = await readState(tx, scope, places);
   if (!state.settle) return answer(state);
@@ -150,7 +136,7 @@ async function settle(tx: DatabaseExecutor, scope: IncludedProductsScope, places
 
 export function createIncludedProductsRepository(db: Kysely<Database>) {
   return {
-    /** What the plan in force includes. Writes only when the automatic choice is due. */
+    /** Writes only when the automatic choice is due. */
     async read(scope: IncludedProductsScope, places: number): Promise<IncludedProducts> {
       const state = await readState(db, scope, places);
       if (!state.settle) return answer(state);
@@ -161,7 +147,7 @@ export function createIncludedProductsRepository(db: Kysely<Database>) {
         return settle(tx, scope, places);
       });
     },
-    /** What a plan with this many places will include, also before it starts. Stores nothing. */
+    /** Stores nothing. */
     async upcoming(scope: IncludedProductsScope, places: number, tx: DatabaseExecutor = db): Promise<UpcomingProducts> {
       const state = await readState(tx, scope, places);
       const { version } = state;
@@ -169,9 +155,8 @@ export function createIncludedProductsRepository(db: Kysely<Database>) {
         ? { productIds: await withBestSellers(tx, scope, places, state), freedIds: [], chosen: false, version }
         : { ...answer(state), version };
     },
-    /** A plan with this many places (null: no limit) was seen in force, with no smaller one coming. When every product
-     * fits it, the owner's choices made before that moment are over, so the next smaller plan asks again. The products
-     * stay as an automatic choice. */
+    /** null: no limit. When every product fits, the owner's choices made before `before` are over, so the next
+     * smaller plan asks again; the products stay as an automatic choice. */
     async endChoices(scope: IncludedProductsScope, places: number | null, before: string): Promise<void> {
       const generation = sql`${scope.installationGeneration}::bigint`;
       const over = sql`p.shop_id=${scope.shopId} AND EXISTS (SELECT 1 FROM ${choices(generation)}
@@ -190,16 +175,12 @@ export function createIncludedProductsRepository(db: Kysely<Database>) {
           WHERE ${over}`.execute(tx);
       });
     },
-    /** Every published product, best sellers first. */
     published: (shopId: string): Promise<PublishedProduct[]> => bestSellingPublished(db, shopId),
   };
 }
 
-/**
- * Gives this product a place for its publish, or refuses. The caller holds the shop's lock, so two publishes never take
- * the same last place. `gone`: included products that Shopify said no longer exist; the place of one is free, and when
- * this publish needs it, their setups are marked as deleted.
- */
+/** Caller holds the shop's lock, so two publishes never take the same last place. `gone`: included products that
+ * Shopify says no longer exist; their setups are marked deleted when this publish needs the place. */
 export async function takeIncludedPlace(
   tx: DatabaseExecutor,
   scope: IncludedProductsScope,
@@ -219,10 +200,7 @@ export async function takeIncludedPlace(
   return 'included';
 }
 
-/**
- * Stores the store owner's choice, if the stored one is still the one they saw (`version`). `changed`: nothing is
- * stored; someone chose or published meanwhile, or a product no longer has a setup. The caller holds the shop's lock.
- */
+/** Caller holds the shop's lock. `changed`: someone chose or published meanwhile, or a product lost its setup. */
 export async function chooseIncludedProducts(
   tx: DatabaseExecutor,
   scope: IncludedProductsScope,

@@ -31,7 +31,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
     await sql`INSERT INTO purchase_bindings(shop_id,installation_generation,purchase_id,quote_id,set_id,economics) VALUES(${base.shopId},${base.generation}::bigint,${purchaseId}::uuid,${base.quote.quoteId}::uuid,${base.authorization.setId}::uuid,${subset ? JSON.stringify({ economics: base.quote.economics }) : '{}'}::jsonb)`.execute(
       db,
     );
-    // Subset: two signed designs, only design 1 (economics line 1) ordered.
     if (subset)
       await sql`INSERT INTO purchase_lines VALUES(${base.shopId},${base.generation}::bigint,${purchaseId}::uuid,${base.authorization.setId}::uuid,'gid://shopify/LineItem/56',1,${base.productId},'2',4,1000)`.execute(
         db,
@@ -79,7 +78,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
     const repo = createCustomerArtworkRepository(db);
     const hash = 'a'.repeat(64);
     const request = { purchaseId, requestId: randomUUID(), purpose: 'merchant' as const, capabilityHash: hash };
-    // Every fixture has a distinct capability, even when concurrent suites use the same database.
+    // Distinct per fixture: concurrent suites share the database.
     request.capabilityHash = purchaseId.replaceAll('-', '').repeat(2);
     return { ...base, scope, purchaseId, expiresAt, repo, request };
   }
@@ -141,7 +140,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
     const f = await fixture();
     const first = await f.repo.issue(f.scope, f.request);
     expect(first?.slots.map((slot) => slot.placementId)).toEqual(['front']);
-    // The link lasts as long as the recorded order's design: six months from collection, not the 7-day draft.
     const design = (
       await sql<{
         expires_at: Date;
@@ -180,7 +178,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
     const purchase = await createPurchaseRepository(db).get(f.scope, f.purchaseId);
     expect(purchase?.originalTotalMinor).toBe('2001');
     expect(purchase?.artworkEvents).toHaveLength(1);
-    // Artwork supplied through the link is the order's artwork: kept with the order, not 7 days.
     const kept = (
       await sql<{
         expires_at: Date;
@@ -194,7 +191,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
     expect(purchase?.artworkEvents[0]?.expiresAt).toBe(kept.expires_at.toISOString());
     expect(+kept.unused).toBeLessThanOrEqual(Date.now() + 7 * 86400000);
   });
-  /** An order whose shopper already sent a file for each of `places`, not for those in `open`. */
   async function sent(places = ['front'], open: string[] = []) {
     const f = await fixture(false, [...places, ...open]);
     const hash = f.request.capabilityHash;
@@ -212,7 +208,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
     };
     const files: string[] = [];
     for (const place of places) files.push((await send(place)).input.assetId);
-    /** For a place, from the history, or as a page from before places were sent. */
     const take = (assetId: string, use: { placementId: string } | 'history' | 'old page' = { placementId: 'front' }) =>
       orders.takeArtwork(f.scope, {
         purchaseId: f.purchaseId,
@@ -234,17 +229,14 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
     expect(await f.received()).toEqual([{ placementId: 'front', assetId: wrong, taken: false }]);
     const { input } = await f.send();
     const right = input.assetId;
-    // A repeated request attaches once.
     await f.repo.attach(f.hash, input);
     const order = (await f.orders.get(f.scope, f.purchaseId))!;
     expect(order.artworkEvents.map((event) => event.assetId)).toEqual([wrong, right]);
     expect(order.artworkState).toBe('READY');
-    // A page that still shows the first file is told; reading it from the history takes nothing.
     await expect(f.take(wrong)).rejects.toMatchObject({ code: 'CONFLICT' });
     await expect(f.take(wrong, 'old page')).rejects.toMatchObject({ code: 'CONFLICT' });
     await f.take(wrong, 'history');
     expect(await f.received()).toEqual([{ placementId: 'front', assetId: right, taken: false }]);
-    // Looking at the current file takes nothing either.
     await f.orders.takeArtwork(f.scope, {
       purchaseId: f.purchaseId,
       assetId: right,
@@ -322,7 +314,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
     const [logo] = f.files as [string];
     await f.send('back', undefined, logo);
     const { input } = await f.send('front');
-    // An open page still shows the first file on both places.
     await expect(f.take(logo)).rejects.toMatchObject({ code: 'CONFLICT' });
     await expect(f.take(logo, 'old page')).rejects.toMatchObject({ code: 'CONFLICT' });
     const places = async () => Object.fromEntries((await f.received()).map((place) => [place.placementId, place]));
@@ -333,7 +324,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
       back: { assetId: logo, taken: true },
     });
     await f.send('front', undefined, logo);
-    // An old page can't say for which place, so it takes them all.
     await f.take(logo, 'old page');
     expect(await places()).toMatchObject({ front: { taken: true }, back: { taken: true } });
   });
@@ -348,7 +338,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
       )
     ).rows;
     expect(event).toHaveLength(1);
-    // The shopper keeps seeing their own file, never the store's.
     expect(await replaced.received()).toEqual([{ placementId: 'front', assetId: replaced.files[0], taken: true }]);
     await expect(replaced.send()).rejects.toThrow('CUSTOMER_ARTWORK_UNAVAILABLE');
 
@@ -489,7 +478,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
     await pay(f.purchaseId);
     const listed = (await f.repo.pendingNotifications(100)).find((notice) => notice.purchaseId === f.purchaseId);
     if (!listed) throw new Error('Missing planned notification');
-    // The merchant turns it off after the notice was selected but before it is claimed: the claim is fenced.
     const off = await preferences.save(f.shopId, shop, {
       action: 'notifications',
       authority,
@@ -508,7 +496,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
     });
     expect(await f.repo.claimNotification(listed.notificationId, hash)).toBe(false);
     expect(await state(listed.notificationId)).toEqual({ state: 'SUPPRESSED', settled: true, attempts: 0 });
-    // A stale version does not overwrite the choice.
     expect(
       await preferences.save(f.shopId, shop, {
         action: 'notifications',
@@ -517,7 +504,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
         notifications: { customerArtworkEmail: true },
       }),
     ).toBeNull();
-    // A notice planned while it is off (another store, turned off before payment) is settled at the next scan.
     const later = await fixture();
     expect(
       (
@@ -545,7 +531,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
     );
     expect(await state(planned.notification_id)).toEqual({ state: 'SUPPRESSED', settled: true, attempts: 0 });
     const second = await fixture();
-    // Turning it back on does not revive suppressed notices; another store was never affected.
     const on = await preferences.save(f.shopId, shop, {
       action: 'notifications',
       authority,
@@ -674,7 +659,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
           (row) => row.notificationId === notice.notificationId,
         ),
       ).toBe(false);
-      // The web role alone can turn the store's customer email off and settle a waiting notice (#D7).
       const core = runtime;
       const later = await fixture();
       await owner.query(
@@ -760,8 +744,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
       address.username = role;
       address.password = password;
       monitor = new Pool({ connectionString: address.href });
-      // Test files share the database. A receipt that another file left leased for a minute must not stall between
-      // two of the counts below.
+      // Test files share the database: a receipt another file left leased must not stall between the counts below.
       await owner.query("UPDATE inbox_messages SET lease_until=clock_timestamp() WHERE state='leased'");
       const before = await collectDatabaseSnapshot(monitor);
       await owner.query(

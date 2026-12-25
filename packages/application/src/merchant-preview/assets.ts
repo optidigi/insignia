@@ -20,7 +20,7 @@ export type MerchantPreviewRecord = {
 };
 /** No expired lease may turn an unresolved storage writer into a cleanup candidate. */
 export interface MerchantPreviewStore {
-  /** The usable uploads of the shop's product, whichever of its installations received them, for its active one. */
+  /** Uploads from any of the shop's installations, for the active one. */
   getUploads(
     scope: MerchantPreviewScope,
     productId: string,
@@ -55,7 +55,6 @@ export type MerchantPreviewCaptureInputs = {
   readImage(scope: MerchantPreviewScope, productId: string, imageRevisionId: string): Promise<Uint8Array | null>;
   inspect(bytes: Uint8Array): Promise<ArtworkInspection>;
   clock?: () => Date;
-  /** A host reporter enables independent per-row cleanup; unresolved rows retain custody. */
   onCleanupError?: (code: 'MERCHANT_PREVIEW_CLEANUP_UNAVAILABLE') => void;
 };
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -90,9 +89,7 @@ function owned(row: MerchantPreviewRecord) {
     fail('CONFLICT');
   return row.manifest;
 }
-/** Internal orchestration: authenticated catalog source and isolated inspector are injected ports.
- * A durable WRITING claim is never expired/replayed. Unknown writes remain explicit obligations.
- */
+/** A durable WRITING claim is never expired or replayed; unknown writes stay explicit obligations. */
 export function createMerchantPreviewCapture(input: MerchantPreviewCaptureInputs) {
   const clock = input.clock ?? (() => new Date());
   async function bytes(key: string, maxBytes: number): Promise<Uint8Array | null> {

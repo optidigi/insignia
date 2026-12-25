@@ -1,4 +1,4 @@
-// Published pricing values are resolved snapshots. No catalog lookup is performed here.
+// Published pricing values are resolved snapshots: no catalog lookup happens here.
 export const PUBLISHED_CONFIG_VERSION = 'm2-published-config-v1' as const;
 
 export interface ComponentAmount {
@@ -59,7 +59,7 @@ function assertDecimal(value: string, signed: boolean): void {
   ) {
     throw new Error('invalid component decimal');
   }
-  // An amount cannot exceed the bounded u64 minor representation at any supported exponent.
+  // No amount exceeds the u64 minor representation at any supported exponent.
   const [whole = '', fraction = ''] = value.replace('-', '').split('.');
   const minorAtThree = BigInt(whole) * 1000n + BigInt(fraction.padEnd(3, '0') || '0');
   if (minorAtThree > (1n << 64n) - 1n) throw new Error('component amount overflows u64');

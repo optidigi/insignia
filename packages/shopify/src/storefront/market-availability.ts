@@ -8,46 +8,39 @@ import {
   type VariantAvailabilityTarget,
 } from './variant-availability.js';
 
-/**
- * Market availability of selected variants (#962). `observed` is Shopify's Storefront answer in the buyer's
- * country. `unanswered` and `token_rejected` mean Shopify gave no Market answer: the caller keeps the
- * shop-wide Admin check, exactly as before the Storefront read existed. Other failures throw
- * `VariantAvailabilityError` with the Admin read's kinds, so they keep its refusal semantics.
- */
+/** `unanswered` and `token_rejected`: no Market answer, so the caller keeps the shop-wide Admin check. Other
+ * failures throw with the Admin read's kinds, keeping its refusal semantics. */
 export type MarketAvailabilityRead =
   | {
       kind: 'observed';
-      /** An incomplete observation contains a definite refusal and omits the unknown variants. */
+      /** An incomplete observation holds a definite refusal and omits the unknown variants. */
       snapshot: VariantAvailabilitySnapshot;
-      /** A variant had no node in the buyer's country but has one without a country: the buyer's Market does not
-       * sell it, and the snapshot reports it unavailable. */
+      /** No node in the buyer's country but one without it: the buyer's Market does not sell the variant. */
       outsideMarket: boolean;
     }
   | {
       kind: 'unanswered';
-      /** `channel_locked`: a password-protected Online Store (development and review stores). `not_visible`: the
-       * token sees no node for a variant even without a country (its channel does not list the product).
-       * `throttled`: a THROTTLED error or HTTP 429/430, which a public token used from one server address can
-       * meet for every shop at once. */
+      /** `channel_locked`: a password-protected Online Store. `not_visible`: no node even without a country.
+       * `throttled`: a public token used from one server address can meet this for every shop at once. */
       reason: 'channel_locked' | 'not_visible' | 'throttled';
     }
-  /** 401, a 403 that is not the locked store, or ACCESS_DENIED: the token is revoked or refused. */
+  /** The token is revoked or refused. */
   | { kind: 'token_rejected' };
 
 export type StorefrontAccess = { shopDomain: string; accessToken: string };
 
-/** The Storefront API shares the Admin API's version names; Insignia pins one version for both. */
+/** The Storefront API shares the Admin API's version names. */
 const STOREFRONT_API_VERSION = SHOPIFY_ADMIN_API_VERSION;
-/** The scope `storefrontAccessTokenCreate` delegates to the token, and the only one Insignia requests for it. */
+/** The only scope Insignia requests for the token. */
 export const STOREFRONT_PRODUCT_SCOPE = 'unauthenticated_read_product_listings';
 const QUERY = `query InsigniaMarketVariantAvailability($ids: [ID!]!, $country: CountryCode!) @inContext(country: $country) {
   nodes(ids: $ids) { ... on ProductVariant { id availableForSale product { id } } }
 }`;
-/** The same read without a country: Shopify then answers for the shop's primary Market, whichever the buyer's is. */
+/** Without a country Shopify answers for the shop's primary Market, whichever the buyer's is. */
 const VISIBLE = `query InsigniaVariantVisibility($ids: [ID!]!) {
   nodes(ids: $ids) { ... on ProductVariant { id availableForSale product { id } } }
 }`;
-/** Every token Insignia creates carries this title, so the app's own tokens can be found and cleaned up. */
+/** Marks the app's own tokens so that they can be found and cleaned up. */
 export const STOREFRONT_TOKEN_TITLE = 'Insignia Market availability';
 const CREATE = `mutation InsigniaStorefrontToken($input: StorefrontAccessTokenInput!) {
   storefrontAccessTokenCreate(input: $input) {
@@ -61,8 +54,7 @@ const LIST = `query InsigniaStorefrontTokens {
 const DELETE = `mutation InsigniaStorefrontTokenDelete($input: StorefrontAccessTokenDeleteInput!) {
   storefrontAccessTokenDelete(input: $input) { deletedStorefrontAccessTokenId userErrors { field message } }
 }`;
-/** Shopify's answer for Storefront requests to a password-protected Online Store: observed on 15 Dec 2026 as
- * "Online Store channel is locked." in `errors[].message`; the other shapes and letter cases are accepted too. */
+/** A password-protected store answers "Online Store channel is locked."; other shapes and cases pass too. */
 const CHANNEL_LOCKED = /\blocked\b/i;
 const tokenGid = /^gid:\/\/shopify\/StorefrontAccessToken\/[1-9][0-9]{0,19}$/;
 const variantGid = /^gid:\/\/shopify\/ProductVariant\/[1-9][0-9]{0,19}$/;
@@ -83,7 +75,6 @@ function channelLocked(payload: Record<string, unknown> | null): boolean {
   return messages.some((message) => typeof message === 'string' && CHANNEL_LOCKED.test(message));
 }
 
-/** Reads a JSON body of at most 128 KiB; anything else is `invalid_provider_shape`. */
 async function boundedJson(response: Response, track: (reader: ReadableStreamDefaultReader<Uint8Array>) => void) {
   const reader = response.body?.getReader();
   if (!reader) throw new VariantAvailabilityError('invalid_provider_shape');
@@ -111,21 +102,8 @@ async function boundedJson(response: Response, track: (reader: ReadableStreamDef
   }
 }
 
-/**
- * The selected variants' `availableForSale` in the buyer's country (`@inContext(country:)`): Shopify's own answer
- * for that country's Market, which accounts for the Market's catalog and the locations that can fulfil there.
- * It is not a quantity check, and with a country it can be true when only local pickup can fulfil. Native cart
- * mutation and checkout remain authoritative.
- * `@inContext(country:)` filters out products not published for the country, so a variant without a node is
- * read once more without a country unless the country response already denies the selection. A node there
- * means the buyer's Market does not sell it (unavailable). If no variant is definitely unavailable and one
- * remains unknown, the caller keeps the Admin check.
- * Sources: https://shopify.dev/docs/api/storefront/2026-10/objects/ProductVariant#field-ProductVariant.fields.availableForSale
- * and https://shopify.dev/docs/storefronts/headless/building-with-the-storefront-api/markets/international-pricing
- * The token is a public Storefront token (`storefrontAccessTokenCreate`); Shopify documents the
- * `Shopify-Storefront-Buyer-IP` header only for private tokens, so it is not sent. `signal` is the caller's
- * budget: aborting it stops the read.
- */
+/** Shopify's `availableForSale` in the buyer's country, not a quantity check. A country hides unpublished variants,
+ * so a missing one is re-read without it: a node then means the buyer's Market doesn't sell it. */
 export async function readMarketVariantAvailability(
   target: VariantAvailabilityTarget & { country: string },
   dependencies: { storefront: StorefrontAccess; fetchImpl?: typeof fetch; clock?: () => Date; signal?: AbortSignal },
@@ -259,11 +237,7 @@ export async function readMarketVariantAvailability(
 
 const PROBE = `query InsigniaStorefrontProbe { products(first: 1) { nodes { id } } }`;
 
-/**
- * Whether the token sees any product at all (#962 diagnostics): true or false, or null when Shopify gave no
- * usable answer. It reads one product id without a country and returns nothing about it. A token from an app
- * that owns no sales channel may see none; this records which, without reading any shop data.
- */
+/** A token from an app that owns no sales channel may see no product. Reads one id and returns nothing about it. */
 export async function probeStorefrontProducts(
   storefront: StorefrontAccess,
   dependencies: { fetchImpl?: typeof fetch; signal?: AbortSignal } = {},
@@ -310,7 +284,7 @@ export async function probeStorefrontProducts(
 
 type AdminDependencies = { credentials: AdminCredentialSource; fetchImpl?: typeof fetch; clock?: () => Date };
 
-/** One Admin GraphQL request with the installation's offline credential; null on any failure. */
+/** null on any failure. */
 async function adminRequest(
   target: { shopId: string; installationGeneration: string },
   dependencies: AdminDependencies,
@@ -368,13 +342,8 @@ function hasProductScope(scopes: unknown): boolean {
   return Array.isArray(scopes) && scopes.some((scope) => jsonObject(scope)?.handle === STOREFRONT_PRODUCT_SCOPE);
 }
 
-/**
- * Creates one public Storefront access token with the installation's offline Admin credential
- * (`storefrontAccessTokenCreate`, which needs the app's `unauthenticated_read_product_listings` grant).
- * Returns the token only when it carries that scope; every failure returns null and the caller keeps the
- * Admin check. Shopify allows 100 active tokens per shop, so callers reuse a listed token first.
- * Source: https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/storefrontAccessTokenCreate
- */
+/** Needs the app's `unauthenticated_read_product_listings` grant. Shopify allows 100 active tokens per shop,
+ * so callers reuse a listed one first. */
 export async function createStorefrontAccessToken(
   target: { shopId: string; installationGeneration: string },
   dependencies: AdminDependencies,
@@ -396,14 +365,9 @@ export async function createStorefrontAccessToken(
   return { id: token.id, accessToken: token.accessToken };
 }
 
-/** One of the app's Storefront tokens titled `STOREFRONT_TOKEN_TITLE`. */
 export type ListedStorefrontToken = { id: string; accessToken: string; createdAt: string; productScope: boolean };
 
-/**
- * The app's own Storefront tokens titled `STOREFRONT_TOKEN_TITLE` (Shopify scopes the list per app), or null
- * when they cannot be read. Insignia never creates more than a few, so the first 100 are all of them.
- * Source: https://shopify.dev/docs/api/admin-graphql/2026-10/objects/Shop#field-Shop.fields.storefrontAccessTokens
- */
+/** Shopify scopes the list per app. Insignia creates only a few, so the first 100 are all. null: unreadable. */
 export async function listStorefrontAccessTokens(
   target: { shopId: string; installationGeneration: string },
   dependencies: AdminDependencies,
@@ -434,10 +398,7 @@ export async function listStorefrontAccessTokens(
   return listed;
 }
 
-/**
- * Deletes one of the app's Storefront tokens. True when it is gone, including when it no longer existed.
- * Source: https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/storefrontAccessTokenDelete
- */
+/** True when it is gone, including when it no longer existed. */
 export async function deleteStorefrontAccessToken(
   target: { shopId: string; installationGeneration: string },
   id: string,

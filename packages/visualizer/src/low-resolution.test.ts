@@ -10,7 +10,6 @@ it.each([
   ['the example of the order page', px(180, 180), cm(10, 10), px(394, 394)],
   ['the example of the Designer', px(180, 180), cm(18, 18), px(709, 709)],
   ['a tiny image on a tiny print', px(60, 60), cm(1, 1), undefined],
-  // 20 x 10 cm: a wide image is judged on its width, a tall one on its height.
   ['landscape, too small', px(566, 100), cm(20, 10), px(788, 140)],
   ['landscape, enough', px(567, 100), cm(20, 10), undefined],
   ['portrait, too small', px(100, 283), cm(20, 10), px(140, 394)],
@@ -24,7 +23,6 @@ it.each([
   ['a file whose pixels are not known', undefined, cm(10, 10), undefined],
 ])('%s', (_name, pixels, area, needed) => {
   expect(lowResolution(pixels, area)).toEqual(needed);
-  // Who follows the advice gets no label.
   if (needed) expect(lowResolution(needed, area)).toBeUndefined();
 });
 

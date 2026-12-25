@@ -6,7 +6,6 @@ import { buildPublicConfig } from '../src/keys/public-config.js';
 
 const lines = (count: number, quantity = 1) => Array.from({ length: count }, (_, index) => ({ index, quantity }));
 
-/** The buyer-facing cart limit, the published Function config and candidate admission must agree (#335). */
 test('the buyer cart capacity equals the published Function limits and candidate admission', () => {
   const publicKey = generateKeyPairSync('ed25519').publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
   const config = JSON.parse(

@@ -17,11 +17,8 @@ const BUYER_STAGES = [
   'cart-applications',
   'cart-state',
   'request',
-  /** Guest (App Proxy) artwork upload, status and preview. */
   'artwork',
-  /** Guest (App Proxy) artwork session issue. */
   'artwork-session',
-  /** The emailed customer artwork link (bearer capability). */
   'customer-artwork',
 ] as const;
 const BUYER_FAILURES = [
@@ -72,17 +69,13 @@ export const BUYER_PROPOSAL_FAILURE_STAGES = [
   'response-validation',
   'ambiguous',
 ] as const;
-/** Which check refused an UNSUPPORTED_MARKET; one code per check (the application's MarketRefusalReason). */
 export const MARKET_REFUSAL_REASONS = [
   'STOREFRONT_MARKET_UNAVAILABLE',
   'COUNTRY_UNRECOGNISED',
   'CURRENCY_UNSUPPORTED',
   'CURRENCY_RATE_UNAVAILABLE',
 ] as const;
-/**
- * Which buyer-path Shopify read failed, and how: `<reader>.<kind>` from each reader's own fixed
- * error kinds. Never a provider message, URL, token or shop data.
- */
+/** `<reader>.<kind>` from each reader's fixed error kinds: never a provider message, URL, token or shop data. */
 export const BUYER_PROVIDER_KINDS = [
   ...providerKinds('variant_availability', [
     'invalid_request',
@@ -156,16 +149,13 @@ export type BuyerFailureDiagnostic = {
   correlationId: string;
   buyerStage: (typeof BUYER_STAGES)[number];
   errorClass: (typeof BUYER_FAILURES)[number];
-  /** UNSUPPORTED_MARKET only. Shop configuration, never the buyer's country, IP or cart. */
+  /** Shop configuration, never the buyer's country, IP or cart. */
   refusalReason?: (typeof MARKET_REFUSAL_REASONS)[number];
-  /** Numeric Market ID (digits only), present only when the check knew it. */
   storefrontMarketId?: string;
-  /** A provider read failure only: which reader failed and its fixed failure kind. */
   providerKind?: BuyerProviderKind;
 };
 
-// One summary per proposal/acceptance; at most 64 spans, each with finite vocabulary.
-// Integer milliseconds cap the timing payload below 12 KiB. Spans overlap: never sum.
+// At most 64 spans, under 12 KiB. Spans overlap: never sum them.
 export type BuyerTimingSpan = {
   id: number;
   parentId: number | null;
@@ -174,10 +164,8 @@ export type BuyerTimingSpan = {
   durationMs: number;
   outcome: 'success' | 'failure' | 'unfinished';
 };
-/**
- * #962: why the Market availability branch answered or fell back. `answered` and `outside_market` are Market
- * answers, `failed` kept the refusal, and every other value means the shop-wide Admin check decided.
- */
+/** `answered` and `outside_market` are Market answers, `failed` kept the refusal; after any other value the
+ * shop-wide Admin check decided. */
 export const BUYER_MARKET_AVAILABILITY_OUTCOMES = [
   'answered',
   'outside_market',
@@ -192,7 +180,6 @@ export const BUYER_MARKET_AVAILABILITY_OUTCOMES = [
   'budget',
   'failed',
 ] as const;
-/** #962: where the Storefront token came from: stored, reused from Shopify's list, created, or why none. */
 export const STOREFRONT_TOKEN_OUTCOMES = [
   'stored',
   'reused',
@@ -205,22 +192,20 @@ export const STOREFRONT_TOKEN_OUTCOMES = [
 export type BuyerMarketDiagnostic = {
   market: (typeof BUYER_MARKET_AVAILABILITY_OUTCOMES)[number];
   token?: (typeof STOREFRONT_TOKEN_OUTCOMES)[number];
-  /** Whether a token this request created or reused sees any product (one id probe; no shop data). */
+  /** One id probe; no shop data. */
   seesProducts?: boolean;
 };
 export type BuyerTimingDiagnostic = {
   correlationId: string;
   operation: 'proposal' | 'acceptance' | 'renewal' | 'config';
-  /** Transport cancellation at snapshot time does not prove a write did not commit. */
+  /** Cancellation at snapshot time doesn't prove that a write did not commit. */
   outcome: 'success' | 'failure' | 'cancelled';
   totalMs: number;
   truncated: boolean;
   spans: BuyerTimingSpan[];
-  /** #962: the request's last Market availability outcome, when it ran one. */
   market?: BuyerMarketDiagnostic;
 };
 
-/** Some products of one batched eligibility request failed: the first error, how many failed, of how many. */
 export type EligibilityFailureDiagnostic = UnexpectedErrorDiagnostic & { failedProducts: number; products: number };
 function marketDetails(market: BuyerMarketDiagnostic): BuyerMarketDiagnostic {
   if (
@@ -295,7 +280,6 @@ export function buyerFailureDetails(input: RuntimeLogDetails) {
 }
 export function eligibilityFailureDetails(input: RuntimeLogDetails) {
   const f = input.eligibilityFailure;
-  // Counts only; the batch cap (BUYER_ELIGIBILITY_BATCH_MAX in the contracts package) is the service's to enforce.
   if (
     !f ||
     !validUnexpectedError(f) ||

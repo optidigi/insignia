@@ -16,7 +16,7 @@ export type BuyerProposal = {
 export class BuyerStateError extends Error {
   constructor(
     public readonly code: 'NOT_FOUND' | 'CONFLICT' | 'RATE_LIMITED' | 'SESSION_RATE_LIMITED' | 'INVALID',
-    /** SESSION_RATE_LIMITED only: whole seconds until the visitor window admits another session. */
+    /** SESSION_RATE_LIMITED only. */
     public readonly retryAfterSeconds?: number,
   ) {
     super(code);
@@ -25,7 +25,6 @@ export class BuyerStateError extends Error {
 const fail = (code: BuyerStateError['code'], retryAfterSeconds?: number): never => {
   throw new BuyerStateError(code, retryAfterSeconds);
 };
-/** A lifetime quota of the session is exhausted: RATE_LIMITED until the session expires (#371). */
 const quotaExhausted = (): never => {
   throw new BuyerRejectedError('RATE_LIMITED', 'buyer session quota exhausted', 'SESSION_QUOTA');
 };
@@ -35,35 +34,25 @@ function bounded(value: unknown, bytes: number) {
   if (!encoded || Buffer.byteLength(encoded) > bytes) fail('INVALID');
   return encoded;
 }
-/**
- * Shop-wide safety ceilings sit far above legitimate traffic. Per-visitor protection comes from
- * short-lived unused sessions and, when Cloudflare supplies a client address, a per-address
- * issuance limit keyed by an HMAC of that address (owner decision, 11 November 2026). The limit is
- * a sliding hour: a session stops counting one hour after it was issued (owner decision, 12 November 2026).
- */
+/** Shop-wide ceilings sit far above legitimate traffic; visitors are limited by short-lived unused sessions and
+ * a sliding-hour limit per HMAC of the client address. */
 export const BUYER_SESSION_POLICY = {
   shopIssuancePerMinute: 600,
   shopActiveSessions: 100_000,
   unusedSessionMs: 86_400_000,
   maxSessionMs: 604_800_000,
   sessionWritesPerMinute: 60,
-  /**
-   * Lifetime counts of one buyer session, which every tab shares for up to 7 days (#340). Sized for
-   * days of active editing, where each edit re-quotes (owner decision, 12 November 2026, #371):
-   * a 429 here (`details.reason` SESSION_QUOTA) lasts until the session expires and never mints a replacement.
-   */
+  /** Lifetime counts of one session, shared by all tabs for up to 7 days; every edit re-quotes. A 429 here lasts
+   * until the session expires. */
   sessionDrafts: 100,
-  /** Proposals are retained privately until the session or its artwork ends, so expired ones count. */
+  /** Proposals are kept until the session or artwork ends, so expired ones count. */
   sessionProposals: 1000,
-  /** Refused proposals for a company (#1228), so that its prices can't be found by guessing. Then all of them are. */
+  /** Refused company proposals, limited so prices can't be found by guessing; after that all are refused. */
   sessionCompanyRefusals: 20,
-  /** Cart applications plus pending accept/renew reservations; each reservation holds one slot. */
+  /** Includes pending accept and renew reservations; each holds one slot. */
   sessionCartApplications: 250,
-  /**
-   * Sessions one worker erasure statement may remove. Erasing a full session cascades to some 1,600
-   * rows and took 0.13–0.25 s on the development host, so ten stay well inside the worker's 10 s
-   * statement timeout; a timed-out statement rolls back and would retry the same oldest sessions.
-   */
+  /** Erasing a full session cascades to some 1,600 rows (up to 0.25 s), so ten stay well inside the worker's 10 s
+   * statement timeout; a timed-out statement would retry the same sessions. */
   cleanupSessionsPerStatement: 10,
   visitorSessionsPerHour: 60,
   visitorWindowMs: 3_600_000,
@@ -71,9 +60,8 @@ export const BUYER_SESSION_POLICY = {
 function validScope(scope: BuyerScope) {
   if (!/^[a-f0-9]{64}$/.test(scope.ownerHash) || !/^[1-9][0-9]*$/.test(scope.installationGeneration)) fail('INVALID');
 }
-/** Marks a refused company proposal, which is kept as a row without request or candidate that no read can return. */
+/** A refused company proposal is kept as a row without request or candidate that no read can return. */
 const REFUSED_DIGEST = '0'.repeat(64);
-/** Every command serializes on the owned session, without browser-supplied tenant authority. */
 export function createBuyerRepository(db: Kysely<Database>) {
   async function session(tx: Kysely<Database>, scope: BuyerScope, now: Date, lock = false) {
     validScope(scope);
@@ -92,12 +80,8 @@ export function createBuyerRepository(db: Kysely<Database>) {
       )
     ).rows[0];
   }
-  /**
-   * Every buyer session write waits behind a held shop fence no longer than the fence itself (spec §8.4,
-   * owner decision 2, 24 November 2026): 55P03 is a retryable 409 BUSY and rolls back everything the
-   * transaction wrote. The bound covers every lock it takes: the shop and installation rows, the session
-   * row and a concurrent write of the same idempotency key.
-   */
+  /** Session writes wait on any lock no longer than the shop fence holds (spec §8.4): 55P03 is a retryable 409
+   * BUSY and rolls everything back. */
   async function boundLockWait(tx: Transaction<Database>) {
     await sql`SET LOCAL lock_timeout = '2s'`.execute(tx);
   }
@@ -133,7 +117,7 @@ export function createBuyerRepository(db: Kysely<Database>) {
       tx,
     );
   }
-  /** The first stored design or proposal extends an unused session once, to its capability grant. */
+  /** Extends an unused session once, to its capability grant. */
   async function retain(tx: Transaction<Database>, row: NonNullable<Awaited<ReturnType<typeof session>>>) {
     if (!row.grant_expires_at || +row.expires_at >= +row.grant_expires_at) return row;
     await sql`UPDATE buyer_sessions SET expires_at=grant_expires_at WHERE session_id=${row.session_id}::uuid`.execute(
@@ -198,7 +182,6 @@ export function createBuyerRepository(db: Kysely<Database>) {
     if (Number(n?.n) >= BUYER_SESSION_POLICY.sessionCompanyRefusals) quotaExhausted();
   }
   return {
-    /** A committed terminal marker can be replayed without preparing or reserving again. */
     async commandDeclined(scope: BuyerScope, input: BuyerCommandIdentity & { now: Date }): Promise<boolean> {
       validScope(scope);
       validCommand(input);
@@ -213,12 +196,8 @@ export function createBuyerRepository(db: Kysely<Database>) {
       if (row && row.request_digest !== input.requestDigest) fail('CONFLICT');
       return row?.declined_at != null;
     },
-    /**
-     * Commit admission before authoritative provider work, including failures in later commands.
-     * One atomic per-session counter update: no shop or installation row lock, so admission never
-     * waits behind the shop fence itself. It can wait on the session row while another write of the
-     * same session holds it; such a write takes the row only after it has the shop lock.
-     */
+    /** Commits before provider work. No shop lock: it waits only on the session row, which another write of the
+     * session may hold while it has the shop lock. */
     async admitRequest(scope: BuyerScope, now: Date) {
       validScope(scope);
       const limit = BUYER_SESSION_POLICY.sessionWritesPerMinute;
@@ -233,7 +212,7 @@ export function createBuyerRepository(db: Kysely<Database>) {
       if (await session(db, scope, now)) fail('RATE_LIMITED');
       fail('NOT_FOUND');
     },
-    /** Pending reservations consume one of the session's cart-application slots; uncertainty never refunds a slot. */
+    /** Uncertainty never refunds a reserved slot. */
     async reserveCommand(
       scope: BuyerScope,
       input: BuyerCommandIdentity & { now: Date },
@@ -244,7 +223,7 @@ export function createBuyerRepository(db: Kysely<Database>) {
         async (tx, row) => {
           const prior = await command(tx, row.session_id, input);
           if (prior) {
-            // Only completed replay skips admission. Pending retries can repeat expensive provider work.
+            // Only a completed replay skips admission: pending retries can repeat expensive provider work.
             if (!prior.application_id) await chargeWrite(tx, row, input.now);
             return { applicationId: prior.application_id };
           }
@@ -283,7 +262,6 @@ export function createBuyerRepository(db: Kysely<Database>) {
         false,
       );
     },
-    /** Atomically fill the reserved slot; concurrent completed retries return the original application. */
     async finishApplication(
       scope: BuyerScope,
       input: BuyerCommandIdentity & {
@@ -380,7 +358,7 @@ export function createBuyerRepository(db: Kysely<Database>) {
               tx,
             )
           ).rows[0];
-          // Sessions issued within the last hour, oldest first; the shop row lock serializes issuance.
+          // The shop row lock serializes issuance.
           const recent = visitor?.issued_at ?? [];
           const limit = BUYER_SESSION_POLICY.visitorSessionsPerHour;
           if (recent.length >= limit) {
@@ -388,12 +366,11 @@ export function createBuyerRepository(db: Kysely<Database>) {
             fail('SESSION_RATE_LIMITED', Math.max(1, Math.ceil((admitsAt - +now) / 1000)));
           }
           const issued = [...recent, now].map((at) => at.toISOString());
-          // window_at only moves forward: a web instance whose clock lags must not let the purge drop the row early.
+          // window_at only moves forward: a lagging web instance's clock must not let the purge drop the row early.
           await sql`INSERT INTO buyer_visitor_admission(shop_id,installation_generation,visitor_key,window_at,issued_at) VALUES(${scope.shopId},${scope.installationGeneration}::bigint,${visitorKey},${now},${issued}::timestamptz[]) ON CONFLICT(shop_id,installation_generation,visitor_key) DO UPDATE SET window_at=GREATEST(buyer_visitor_admission.window_at,EXCLUDED.window_at),issued_at=EXCLUDED.issued_at`.execute(
             tx,
           );
         }
-        // Unused sessions expire early; first use extends them to the full capability grant.
         const unusedUntil = new Date(Math.min(+expiresAt, +now + BUYER_SESSION_POLICY.unusedSessionMs));
         await sql`INSERT INTO buyer_admission VALUES(${scope.shopId},${scope.installationGeneration}::bigint,${reset ? now : (admission?.window_at ?? now)},${reset ? 1 : (admission?.issued ?? 0) + 1}) ON CONFLICT(shop_id,installation_generation) DO UPDATE SET window_at=EXCLUDED.window_at,issued=EXCLUDED.issued`.execute(
           tx,
@@ -404,7 +381,7 @@ export function createBuyerRepository(db: Kysely<Database>) {
         return { sessionId, expiresAt };
       });
     },
-    /** expiresAt is the lifetime private state may use; an unused session is live for 24 hours only. */
+    /** expiresAt bounds private state; an unused session lives for 24 hours only. */
     async getSession(scope: BuyerScope, now: Date): Promise<BuyerSession | null> {
       const row = await session(db, scope, now);
       return row ? { sessionId: row.session_id, expiresAt: row.grant_expires_at ?? row.expires_at } : null;
@@ -465,7 +442,7 @@ export function createBuyerRepository(db: Kysely<Database>) {
         materialHash: string;
         request: unknown;
         candidate: unknown;
-        /** Priced for a company: refused once the session has used up its refusals, also when it is right. */
+        /** Refused once the session has used up its refusals, also when it is right. */
         company?: boolean;
         expiresAt: Date;
         retainPrivateUntil?: Date;
@@ -507,13 +484,13 @@ export function createBuyerRepository(db: Kysely<Database>) {
         };
       });
     },
-    /** Answers a session without refusals left before a proposal reads prices; storing it checks again under the lock. */
+    /** Checked before prices are read; storing checks again under the lock. */
     async assertCompanyRefusalsLeft(scope: BuyerScope, now: Date): Promise<void> {
       const row = await session(db, scope, now);
       if (!row) return fail('NOT_FOUND');
       await companyRefusalsLeft(db, row.session_id);
     },
-    /** Counts a refused company proposal against the session, which costs the same writes as a stored one. */
+    /** Costs the same writes as a stored proposal. */
     async refuseCompanyProposal(scope: BuyerScope, input: { id: string; now: Date }): Promise<void> {
       await write(scope, input.now, async (tx, live) => {
         const row = await retain(tx, live);
@@ -524,7 +501,7 @@ export function createBuyerRepository(db: Kysely<Database>) {
         );
       });
     },
-    /** Retained reads enable completed-command replay only; expired proposals never grant new acceptance. */
+    /** Expired proposals are read for completed-command replay only; they never grant new acceptance. */
     async getProposal(scope: BuyerScope, id: string, now: Date, allowExpired = false): Promise<BuyerProposal | null> {
       const row = await session(db, scope, now);
       if (!row) return null;
@@ -633,7 +610,7 @@ export function createBuyerRepository(db: Kysely<Database>) {
           }
         : null;
     },
-    /** Private comparison input only: this does not authorize new economics or replay signatures. */
+    /** Comparison input only: authorizes no new economics or signatures. */
     async getLatestOwnedQuote(
       scope: BuyerScope,
       ownerBinding: string,
@@ -655,7 +632,6 @@ export function createBuyerRepository(db: Kysely<Database>) {
       ).rows[0];
       return r ? { quote: r.quote_value, request: r.desired_request } : null;
     },
-    /** The reviewed request behind one owned accepted quote; renewal re-prices exactly this request. */
     async getOwnedRequest(
       scope: BuyerScope,
       input: { quoteId: string; ownerBinding: string; now: Date },
@@ -675,7 +651,7 @@ export function createBuyerRepository(db: Kysely<Database>) {
       ).rows[0];
       return r ? { quote: r.quote_value, request: r.desired_request } : null;
     },
-    /** The signed lines of a set, whoever's it is: only to compare with a line the browser already holds. */
+    /** Whoever's set it is: only to compare with a line the browser already holds. */
     async getSignedLines(
       scope: BuyerScope,
       input: { quoteId: string; setId: string },
@@ -698,8 +674,7 @@ export function createBuyerRepository(db: Kysely<Database>) {
       input: { quoteId: string; setId: string; ownerBinding: string; now: Date },
     ): Promise<{ quote: AcceptedQuote; authorization: QuoteAuthorizationSet; request: unknown } | null> {
       validScope(scope);
-      // The set records its key's window at signing; retirement later shortens the key's last day, so the
-      // key need only still cover the set's valid-through day, not equal the recorded window (#342).
+      // Retirement shortens a key's window after signing, so it need only still cover the set's valid-through day.
       const r = (
         await sql<{
           quote_value: AcceptedQuote;
@@ -782,7 +757,7 @@ export function createBuyerRepository(db: Kysely<Database>) {
         false,
       );
     },
-    /** Fingerprints compare server-normalized complete bucket vectors; UX reconciliation is never payment proof. */
+    /** UX reconciliation is never payment proof. */
     async confirmApplication(scope: BuyerScope, input: { id: string; observedFingerprint: string; now: Date }) {
       return write(scope, input.now, async (tx, row) => {
         const result = (
@@ -796,11 +771,7 @@ export function createBuyerRepository(db: Kysely<Database>) {
         return { id: input.id, status: result.status };
       });
     },
-    /**
-     * Production worker uses the database clock through an EXECUTE-only erasure capability. The
-     * budget is spent in statements of a few sessions each; every statement also erases as many due
-     * drafts and proposals as sessions, so a pass keeps its full budget for each.
-     */
+    /** Spends the budget in small statements; each also erases as many due drafts and proposals as sessions. */
     async cleanupDue(limit = 100): Promise<number> {
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) fail('INVALID');
       let erased = 0;
@@ -813,7 +784,6 @@ export function createBuyerRepository(db: Kysely<Database>) {
       }
       return erased;
     },
-    /** Visitor windows hold only keyed hashes and are kept until one hour after their latest session. */
     async purgeVisitorAdmission(now: Date, limit = 1000): Promise<number> {
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 10000) fail('INVALID');
       const cutoff = new Date(+now - BUYER_SESSION_POLICY.visitorWindowMs);

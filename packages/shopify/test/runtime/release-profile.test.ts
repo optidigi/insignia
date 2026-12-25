@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RUNTIME_RELEASE_PROFILES, resolveRuntimeReleaseProfile } from '../../src/runtime-release-profile.js';
 
-// Which releases are registered, and their versions, is checked against the binding files in
-// scripts/release/profiles.test.mts.
+// Registered releases and versions are checked against the binding files in scripts/release/profiles.test.mts.
 describe('closed server release targets', () => {
   it('resolves each registered profile by its exact name, unchangeable at run time', () => {
     for (const entry of RUNTIME_RELEASE_PROFILES) {

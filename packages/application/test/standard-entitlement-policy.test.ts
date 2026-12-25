@@ -18,7 +18,6 @@ const identity = {
   installationGeneration: '1',
 };
 const context = { ...identity, now };
-// Synthetic source shapes, not a claim that the new plan has been selected.
 function source(planHandle: string, trial = false): ProviderSubscriptionSnapshot {
   return {
     ...identity,
@@ -55,7 +54,6 @@ test('exact private Standard plan enables all released features without metered 
     billableUsageAllowed: false,
     qualifyingUsageDisposition: 'NOT_METERED',
   });
-  // A paid cycle is also flat-only; neither period creates a usage obligation.
   expect(projectEntitlement(source('insignia-standard'), candidate, context)).toMatchObject({
     recognizedPolicyId: 'lean-v1-standard-all-features',
     trial: false,

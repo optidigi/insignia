@@ -31,7 +31,7 @@ test('generic uninstall refuses both fresh and legacy header-derived generation 
       resolution: 'unqualified',
       installationGeneration: null,
     });
-    // Synthetic legacy pending row: its old binding is evidence, not authority.
+    // A legacy pending row: its old binding is evidence, not authority.
     await pool.query('UPDATE inbox_messages SET shop_id=$1,installation_generation=2 WHERE id=$2', [
       shopId,
       receipt.id,
@@ -84,7 +84,6 @@ test.each([false, true])('M5-025 conservative bootstrap fence with old-body repl
     );
     const removed = await core.webhooks.receive(delivery(new Date()));
     expect(await core.webhooks.processUninstall(removed.id)).toBe('unqualified');
-    // Trusted local fixture removal, not authority inferred from the receipt.
     await core.transactions.run((tx) => core.tenants.deactivateCurrent(tx, first.state.shopId, '1'));
     const expected = await core.tenants.getManagedInstallationState(shopDomain);
     // Ensure the original delivery predates the next trusted observation.
@@ -112,8 +111,6 @@ test.each([false, true])('M5-025 conservative bootstrap fence with old-body repl
         state: { currentGeneration: '2', active: true },
       });
     }
-    // Synthetic provider-bound inputs exercise the repository seam. They do
-    // not establish a native reinstall or justify changing the bootstrap fence.
   } finally {
     await core.close();
   }
@@ -138,7 +135,6 @@ test('historical processed uninstall evidence remains unchanged and cannot affec
       rawBody: Buffer.from(JSON.stringify({ id: shopifyShopId, myshopify_domain: shopDomain })),
     };
     const receipt = await core.webhooks.receive(input);
-    // Explicit historical fixture, never claimed as a new qualified outcome.
     await pool.query(
       "UPDATE inbox_messages SET shop_id=$1,installation_generation=1,state='processed',attempts=1 WHERE id=$2",
       [shopId, receipt.id],

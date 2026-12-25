@@ -25,7 +25,7 @@ function required<T>(value: T | undefined): T {
   return value;
 }
 
-// Explicit disposable-cluster grant: never inherit a native/default database target.
+// Explicit disposable-cluster grant: never inherit a native or default database target.
 it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
   'pre-erasure pg_dump restored into an isolated database stays excluded before readiness and across late purchase discovery',
   async () => {
@@ -123,7 +123,6 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
         externalInstallationId: 'gid://shopify/AppInstallation/1234567890',
       }),
     );
-    // Staged while the shop was installed, so the backup still holds its order link.
     const erasedRequest = await createShopifyWebhookRepository(db).receive({
       shopDomain: erasedDomain,
       topic: 'customers/data_request',
@@ -171,7 +170,6 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
     try {
       const economicBefore = await economics(source),
         deadlinesBefore = await deadlines(source);
-      // Related order transport can be erased without its own privacy receipt.
       const orderReceipt = await createShopifyWebhookRepository(db).receive({
         shopDomain: 'untrusted-routing.myshopify.com',
         topic: 'orders/create',
@@ -184,8 +182,6 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
           '{"id":101,"admin_graphql_api_id":"gid://shopify/Order/101","updated_at":"2026-10-17T00:00:00Z"}',
         ),
       });
-      // Only independently settled economic transport is eligible for early
-      // privacy cleanup. Pending notifications keep their reconciliation job.
       await source.query("UPDATE inbox_messages SET state='processed' WHERE id=$1", [orderReceipt.id]);
       const stagedTransport = await createShopifyWebhookRepository(db).receive({
         shopDomain: 'synthetic-routing.myshopify.com',
@@ -201,8 +197,7 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
         staged.shopId,
         stagedTransport.id,
       ]);
-      // Ordinary 7-day byte expiry keeps minimal obligation facts for 180 days.
-      // It is retention, not a privacy erasure, so it must not hold the export.
+      // Ordinary byte expiry is retention, not a privacy erasure, so it must not hold the export.
       const expiredOrder = async (shopId: string, body: object, state: 'processed' | 'pending') => {
         const receipt = await createShopifyWebhookRepository(db).receive({
           shopDomain: 'synthetic-routing.myshopify.com',
@@ -232,11 +227,7 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
           )
         ).rows[0];
       const ordinaryExpired = await expiredOrder(f.shopId, { id: 404, customer: { id: 44 } }, 'processed');
-      // Production shape (rehearsal aaf547ed): an unresolved receipt outlived its byte deadline.
       const pendingExpired = await expiredOrder(f.shopId, { id: 405, customer: { id: 45 } }, 'pending');
-      // Bytes of the erased shop's receipt expired before shop erasure; its
-      // retained facts hold the order ID until the finalizer erases them.
-      // The buyer's email is never captured from an order body (#813).
       const compactedExpired = await expiredOrder(
         erasedShop,
         { id: 406, customer: { email: 'compacted-facts@example.invalid' } },
@@ -273,7 +264,6 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
         });
         await createCustomerPrivacyRepository(db).processInbox(receipt.id);
       }
-      // Only after the backup, which therefore still holds order 409 and no fence.
       const erasedOrders = await createShopifyWebhookRepository(db).receive({
         shopDomain: erasedDomain,
         topic: 'customers/redact',
@@ -314,7 +304,6 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
       await source.query('SELECT public.cleanup_customer_privacy_inboxes(100)');
       await createCustomerPrivacyRepository(db).processInbox(erasedInbox.id);
       let drained = '';
-      // Erasing retained facts hands the receipt back to queue cleanup once more.
       for (let round = 0; round < 3 && drained !== 'drained'; round++) {
         await erasedHooks.cleanupExpiredQueueJobs(100, async (id) => {
           await source.query("DELETE FROM pgboss.job WHERE name='insignia.shopify-webhook.v1' AND id=$1", [id]);
@@ -329,7 +318,6 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
       expect(drained).toBe('drained');
       expect(await factsOf(source, compactedExpired)).toEqual({ captured_fields: {}, erased: true });
       const ordinaryFacts = await factsOf(source, ordinaryExpired);
-      // Order facts keep the order ID only, never the buyer (#813).
       expect(ordinaryFacts).toEqual({ captured_fields: { id: '404' }, erased: false });
       const exclusions = await exportErasureExclusions(source);
       const exportedInboxes = exclusions.data.inboxes.map((row) => row.id);
@@ -479,10 +467,7 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
         "UPDATE pgboss.job SET data=jsonb_build_object('inboxId',id) WHERE name='insignia.shopify-webhook.v1' AND id=$1",
         [erasedInbox.id],
       );
-      // The backup still holds the erased shop receipt's live facts and its
-      // raw routing.
       expect(await factsOf(target, compactedExpired)).toMatchObject({ erased: false });
-      // Exported while the finalizer was still deleting those links and fences in batches.
       const partlyErased = structuredClone(exclusions);
       partlyErased.data.links.push({ inbox_id: erasedRequest.id, order_id: 'gid://shopify/Order/407' });
       partlyErased.data.links.push({ inbox_id: erasedOrders.id, order_id: 'gid://shopify/Order/410' });
@@ -506,7 +491,6 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
       const result = await importErasureExclusions(target, reseal(partlyErased));
       expect(result.finalization.drained).toBe(1);
       expect(await orderIdsOf(erasedShop)).toEqual([]);
-      // Retention-expired receipts keep the backup's own minimal facts and state.
       expect(await factsOf(target, ordinaryExpired)).toEqual(ordinaryFacts);
       expect(await factsOf(target, pendingExpired)).toEqual({
         captured_fields: { id: '405' },
@@ -515,7 +499,6 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
       expect((await target.query('SELECT state FROM inbox_messages WHERE id=$1', [pendingExpired])).rows[0].state).toBe(
         'pending',
       );
-      // The privacy erasure is reapplied: no bytes, no facts, no routing.
       expect(await factsOf(target, compactedExpired)).toEqual({ captured_fields: {}, erased: true });
       expect(
         (
@@ -532,8 +515,6 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
           )
         ).rowCount,
       ).toBe(0);
-      // Like the finalizer (#810), import keeps the compacted receipt's topic, so
-      // the restored copy does not report it as an unknown retained obligation.
       expect(
         (
           await target.query('SELECT topic,domain_digest FROM shopify_expired_transport WHERE inbox_id=$1', [
@@ -709,7 +690,6 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
       expect(await importErasureExclusions(target, exclusions)).toMatchObject({
         readiness: 'HOLD_STORAGE_AND_AUTHORITY_REQUALIFICATION',
       });
-      // Repeating the bundle from the middle of that deletion brings no order ID back either.
       expect((await importErasureExclusions(target, partlyErased)).finalization.drained).toBe(1);
       expect(await orderIdsOf(erasedShop)).toEqual([]);
       const activeErasure = required(
@@ -722,7 +702,6 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
           'incomplete order exclusions',
         );
       }
-      // A shop fence excuses only the customer erasures that no unfenced installation received.
       const otherInstallation = structuredClone(exclusions);
       otherInstallation.data.inboxes = otherInstallation.data.inboxes.map((row) =>
         row.id === erasedOrders.id ? { ...row, installation_generation: '2' } : row,
@@ -730,7 +709,6 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
       await expect(importErasureExclusions(target, reseal(otherInstallation))).rejects.toThrow(
         'incomplete order exclusions',
       );
-      // One that no installation received needs a fence for every installation that had ended by then.
       const unfencedInstallation = structuredClone(exclusions);
       unfencedInstallation.data.inboxes = unfencedInstallation.data.inboxes.map((row) =>
         row.id === erasedOrders.id ? { ...row, installation_generation: null } : row,
@@ -764,10 +742,7 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
         SELECT id,payload_sha256,collected_at,collected_at+interval '30 days',collected_at+interval '180 days','{"unresolved":true}'::jsonb FROM inbox_messages WHERE id=$1`,
         [orderReceipt.id],
       );
-      // Live facts mean the source still keeps that obligation: leave the
-      // receipt to the restored copy's own retention instead of erasing facts.
       expect((await exportErasureExclusions(source)).data.inboxes.map((row) => row.id)).not.toContain(orderReceipt.id);
-      // A privacy receipt always erases its own facts; live facts contradict it.
       await source.query(
         `INSERT INTO webhook_obligation_facts(inbox_id,raw_body_sha256,collected_at,fulfill_by,forget_after,captured_fields)
         SELECT id,payload_sha256,collected_at,collected_at+interval '30 days',collected_at+interval '180 days','{"unresolved":true}'::jsonb FROM inbox_messages WHERE id=$1`,
@@ -1106,7 +1081,6 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
       await expect(importErasureExclusions(target, unbacked)).rejects.toThrow('foreign erasure fence');
       expect(await importErasureExclusions(target, exclusions)).toMatchObject({
         readiness: 'HOLD_STORAGE_AND_AUTHORITY_REQUALIFICATION',
-        // Each generation waits for the other once; the worker finishes the drain.
         finalization: { dependency_pending: 2 },
       });
       expect(
@@ -1125,7 +1099,6 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
         (await target.query('SELECT operation FROM customer_privacy_receipts WHERE inbox_id=$1', [privacy.id])).rows[0]
           .operation,
       ).toBe('SHOP_ERASURE_BLOCKED');
-      // A repeated import after the successor's installation ID was tokenised is exact.
       expect(await importErasureExclusions(target, exclusions)).toMatchObject({
         readiness: 'HOLD_STORAGE_AND_AUTHORITY_REQUALIFICATION',
       });
@@ -1149,7 +1122,6 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
       expect((await target.query('SELECT shopify_shop_id FROM shops WHERE shop_id=$1', [shopId])).rows).toEqual([
         { shopify_shop_id: null },
       ]);
-      // Export refuses a source whose successor fence no decision backs.
       await source.query(
         'ALTER TABLE shop_privacy_successor_decisions DISABLE TRIGGER USER; DELETE FROM shop_privacy_successor_decisions',
       );
@@ -1253,7 +1225,6 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
         expect(data.orderFences).toMatchObject([{ order_id: order(503), source_inbox_id: afterReinstall.id }]);
       };
       await exported();
-      // The finalizer deletes the stored orders and the shop's order fences, and then stays pending.
       let outcome = 'progress';
       while (outcome === 'progress')
         outcome = (await source.query('SELECT public.finalize_shop_privacy_generation($1,1,100) AS result', [shopId]))
@@ -1286,7 +1257,6 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
           .digest('hex');
         return changed;
       };
-      // Without the shop's fence, or with one made after the customer erasure, nothing covers the order.
       await expect(
         importErasureExclusions(
           target,
@@ -1303,7 +1273,6 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
           }),
         ),
       ).rejects.toThrow(refused);
-      // The backup stores one of the orders for the new installation, which the shop erasure doesn't cover.
       const move = async (generation: number) => {
         await target!.query('ALTER TABLE purchase_orders DISABLE TRIGGER USER');
         await target!.query('UPDATE purchase_orders SET installation_generation=$1 WHERE order_id=$2', [
@@ -1326,7 +1295,6 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
         readiness: 'HOLD_STORAGE_AND_AUTHORITY_REQUALIFICATION',
       });
 
-      // The same order stored for the active installation in the source itself: no export.
       await store(501, 2);
       await expect(exportErasureExclusions(source)).rejects.toThrow(refused);
     } finally {

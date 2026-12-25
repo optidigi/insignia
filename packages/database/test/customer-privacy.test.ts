@@ -293,7 +293,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('body-bound customer privacy p
         }>`SELECT payload FROM purchase_design_payloads WHERE purchase_id=${purchaseId}::uuid`.execute(db)
       ).rows[0]?.payload,
     ).toBeNull();
-    // The inspector deletes the objects now, not at the extended deadline.
     const pool = new Pool({ connectionString: process.env.DATABASE_URL });
     try {
       expect((await createArtworkRepository(pool).markDeleting(assetId, new Date()))?.assetId).toBe(assetId);
@@ -502,7 +501,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('body-bound customer privacy p
         )
       ).rows,
     ).toEqual(historyBefore);
-    // A settled old receipt cannot erase names created by a new installation.
     await sql`INSERT INTO installation_generations(shop_id,generation) VALUES(${inactive.shopId},2)`.execute(db);
     await sql`UPDATE shops SET current_generation=current_generation+1 WHERE shop_id=${inactive.shopId}`.execute(db);
     await sql`INSERT INTO method_catalog(shop_id,method_id,name) VALUES(${inactive.shopId},${randomUUID()}::uuid,'New install label')`.execute(
@@ -531,8 +529,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('body-bound customer privacy p
       'shop/redact',
       `{"shop_id":${active.shopifyShopId},"shop_domain":"${active.shopId}.myshopify.com"}`,
     );
-    // A request captured during an active installation never becomes retrospective
-    // authority merely because that installation later deactivates.
     await sql`UPDATE installation_generations SET deactivated_at=clock_timestamp() WHERE shop_id=${active.shopId}`.execute(
       db,
     );
@@ -609,16 +605,13 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('body-bound customer privacy p
     const inboxState = async () =>
       (await sql<{ state: string }>`SELECT state FROM inbox_messages WHERE id=${inbox}::uuid`.execute(db)).rows[0]
         ?.state;
-    // The last queue attempt fails transiently; pg-boss will not run it again.
     await db.transaction().execute(async (transaction) => {
       await sql`SELECT 1 FROM inbox_messages WHERE id=${inbox}::uuid FOR UPDATE`.execute(transaction);
       await expect(repo.processInbox(inbox)).rejects.toMatchObject({ code: '55P03' });
     });
-    // A receipt inside the queue's own retry window is left to the queue.
     expect(await repo.recoverPending(100)).toMatchObject({ recovered: 0 });
     expect(await inboxState()).toBe('pending');
     await sql`UPDATE inbox_messages SET received_at=received_at-interval '2 hours' WHERE id=${inbox}::uuid`.execute(db);
-    // Contention during recovery leaves it pending, counted overdue, and backed off.
     await db.transaction().execute(async (transaction) => {
       await sql`SELECT 1 FROM inbox_messages WHERE id=${inbox}::uuid FOR SHARE`.execute(transaction);
       const contended = await repo.recoverPending(100);
@@ -635,7 +628,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('body-bound customer privacy p
     expect((await repo.recoverPending(100)).recovered).toBeGreaterThanOrEqual(1);
     expect(await inboxState()).toBe('processed');
     expect(await fences()).toBe(1);
-    // Idempotent: a processed receipt is never selected again.
     await sql`UPDATE shopify_webhook_deliveries SET queue_recovery_selected_at=NULL WHERE inbox_id=${inbox}::uuid`.execute(
       db,
     );

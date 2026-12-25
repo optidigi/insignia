@@ -22,10 +22,8 @@ import {
   type WindowShop,
 } from './support/uninstall-window-fixture.js';
 
-/**
- * The migration 88 runbook (deployment/m5-runtime/privacy-uninstall-window/README.md) on synthetic data, with the
- * shipped SQL files and guarded migrator. The steps run in order on one database and share its state.
- */
+/** The migration 88 runbook (deployment/m5-runtime/privacy-uninstall-window) on synthetic data. The steps run
+ * in order on one database. */
 const tools = process.env.INSIGNIA_PG_BIN;
 const required = process.env.INSIGNIA_REQUIRE_PG_TOOLS_TEST === '1';
 const rehearse = it.runIf(Boolean(tools) || required);
@@ -54,7 +52,6 @@ const file = (path: string, database = name) => psql(readFileSync(join(runbook, 
 const guarded = (dryRun = false, database = name) =>
   psql(guardedMigrationSql(migrations, { ...before, dryRun, allowManual: true }).sql, database);
 const previousRule = () => psql(execFileSync('sh', [join(runbook, 'previous-rule.sh')], { encoding: 'utf8' }));
-/** A report's `a|b|n` lines as a map. */
 const report = (path = 'preflight.sql', database = name) =>
   Object.fromEntries(
     file(path, database)
@@ -99,7 +96,7 @@ beforeAll(async () => {
     await owner.query('INSERT INTO public.schema_migrations VALUES($1)', [migration.version]);
   }
   await owner.query('GRANT USAGE ON SCHEMA public TO insignia_worker');
-  // The grants read on staging and production: recovery is granted to the worker and, again, to its parent role.
+  // As on staging and production: recovery is granted to the worker and again to its parent role.
   await owner.query(
     'GRANT EXECUTE ON FUNCTION public.recover_pending_uninstall_privacy(integer) TO insignia_worker,insignia_queue_consume',
   );
@@ -115,18 +112,15 @@ beforeAll(async () => {
   held = [
     await f.window({}, { generic: null }),
     await f.window({ uninstall: '5 minutes 1 microsecond' }),
-    // Only the first of these two is selected once its 48 hours are over.
     await f.window({ inactiveHours: 47 }),
     await f.window({ inactiveHours: 47 }, { generic: null }),
   ];
-  // Uninstalled in its first installation, with a shop/redact the worker has not processed yet.
   const shop = await f.createShop();
   await owner.query("INSERT INTO method_catalog(shop_id,method_id,name) VALUES($1,gen_random_uuid(),'First')", [
     shop.shopId,
   ]);
   await f.privateUninstall(shop, 1);
   first = { shop, request: await f.receive(shop, 'shop/redact') };
-  // A second, active tenant that must stay untouched.
   other = (await f.createShop()).shopId;
   await f.credential({ shopId: other, shopDomain: '', shopifyShopId: '' }, 1);
   await owner.query("INSERT INTO method_catalog(shop_id,method_id,name) VALUES($1,gen_random_uuid(),'Other')", [other]);
@@ -168,7 +162,6 @@ const isHeld = {
   'rows|idempotency_records': '8',
   'rows|installation_generations': '2',
 };
-/** Only proof and accounting rows are left; every table that held merchant data is gone from this list. */
 const finished = {
   'decided|shops': '1',
   'generations|drained': '2',
@@ -209,7 +202,6 @@ rehearse('1. the shipped rule holds the case and the preflight names it on ledge
 });
 
 rehearse('1b. the preflight warns about a proven uninstall whose deactivation has not run yet', async () => {
-  // The uninstall proof is stored, but the queue job that deactivates the installation is late.
   const waiting = [held[2]!.shop.shopId, held[3]!.shop.shopId];
   const { rows } = await owner.query(
     'SELECT shop_id,generation,deactivated_at::text FROM installation_generations WHERE shop_id=ANY($1) AND generation=2',
@@ -300,7 +292,6 @@ rehearse('4c. the practice run erases the case in an isolated copy and refuses a
   const live = connect({ connectionString: url.href, max: 1 });
   const copied = connect({ connectionString: address(copy), max: 1 });
   try {
-    // An open data request also ends on its own, so the case that only waits still counts.
     await uninstallWindowFixture(createDatabase(copied)).receive(held[2]!.shop, 'customers/data_request');
     expect(report('preflight.sql', copy)).toMatchObject({ ...isHeld, 'held|OPEN_DATA_REQUEST': '1' });
     expect(() => file('practice-run.sql', copy)).toThrow('not started as a practice copy');
@@ -316,7 +307,6 @@ rehearse('4c. the practice run erases the case in an isolated copy and refuses a
 
   file('practice-run.sql', copy);
   expect(report('verify.sql', copy)).toEqual(finished);
-  // The database the copy was taken from is untouched.
   expect(await f.decisions(selected.shop.shopId)).toEqual([]);
   expect(await f.merchantRows(selected.shop.shopId)).toEqual(seededRows);
 });
@@ -325,7 +315,7 @@ rehearse('5. after the resume one pass decides one shop and the finalizer drains
   const others = await otherRows();
   file('resume.sql');
   expect(await recover()).toBe(1);
-  // The fence itself already deleted these: a pause of the finalizer alone comes too late.
+  // The fence itself already deleted these: pausing the finalizer alone comes too late.
   expect(await f.merchantRows(selected.shop.shopId)).toMatchObject({ method_catalog: 0, merchant_preferences: 0 });
   expect(() => previousRule()).toThrow('shop erasure under the uninstall window has started');
   const finalizer = createCustomerPrivacyRepository(worker);
