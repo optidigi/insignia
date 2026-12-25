@@ -47,11 +47,9 @@
 
 - **Release binding.** For each release, read the asset URL from a live Shopify product page and compare the CDN bytes with the qualified build. Shopify's manifest declares the production R2 origin.
 - **Artwork bucket** `insignia-production` (EU), prefix `artwork`.
-- **`INSIGNIA_M7_EXPECTED_FUNCTIONS_JSON`** in web is `{"appKey":…}` only ([Expected Function configuration](#expected-function-configuration)). Worker and verifier never carry it.
 - **Web grants on `buyer_visitor_admission`:** `SELECT, INSERT, DELETE` and `UPDATE(window_at,issued_at)`, as in [web-runtime-grants.sql](../m8-journey/web-runtime-grants.sql). The worker has no access.
-- **Any installed store (#520):** the verifier verifies the store a request names, with that store's own offline token (its startup file carries the credential wrapping key; see the [verifier README](../release-verifier/README.md)). The worker admits orders from any store with its own release record and Functions.
+- **Any installed store (#520):** the verifier verifies the store a request names, with that store's own offline token (its startup file carries the credential wrapping key; see the [verifier README](../release-verifier/README.md)). Web and worker check each store themselves ([store check](../../docs/architecture/implementation-plan.md#store-check)) and don't read its records.
 - **`INSIGNIA_STORE_SETUP_ENABLED=1`** in web (#520, changed by #956): for a store with no cart transform or validation, web creates both without blocking at the first staff draft create or save (the first publish is the fallback) and turns blocking on at a later publish ([spec §6.2](../../docs/architecture/implementation-plan.md#62-function-installation-and-projections)). A first publish also creates the store's first non-expiring signing key, with the publishing staff member's verified session. Foreign or other partial Function deployments, revoked or retired keys and an owner's pending rotation are left to the owner. Unset (or any other value), web does none of this; remove it to stop automatic setup.
-- **`INSIGNIA_PUBLICATION_RELEASE_REFRESH`** in web (owner decision 3): unset, a publish in progress keeps its shop's trusted release record fresh in the background; `0` switches that off, and each publication step collects on its own when its record is stale.
 - **Worker health host.** The worker serves `/live`, `/ready` and `/metrics` on port 4301. `INSIGNIA_WORKER_HEALTH_HOST` accepts only `127.0.0.1` (default) and `0.0.0.0`; anything else is a startup error. Infra sets `0.0.0.0` and publishes the port on the host loopback only (`127.0.0.1:9464`, staging `9465`) for the heartbeat's availability probe ([alerts README](../alerts/README.md#vps-producer-and-aggregate-sources)). Never publish it on a public interface.
 - **Plans.** The current plan mapping is [monthly-plan-entitlement-policy-candidate.json](../m8-journey/monthly-plan-entitlement-policy-candidate.json); infra's Compose file carries the deployed policy. [`entitlement-policy.json`](entitlement-policy.json) is the historical Standard-only policy. For plan handles, listing prices, legacy annual contracts and downgrades follow the [monthly plan rollout](../m8-journey/monthly-plan-rollout.md), and verify effective pricing and access on the authorized test store.
 
@@ -136,12 +134,12 @@ Old images keep working on newer application schemas except as listed. Migrate d
    - Do this twice in separate folders. The two `.js` files must be equal; only the `.js.map` differs.
    - Put the extension with this `dist/` in the package, with its `node_modules` reachable. After creating the candidate, compare the file with `.shopify/deploy-bundle/<card uid>/dist/insignia-order-card.js`.
 2. Read the candidate back through App Management: one new version, still inactive; the Active version and its modules unchanged; the same module registrations (uuid and identifier) in both versions, plus one for the order card in an app's first version with it; only the expected modules changed. Function modules must keep identical config, including `module_wasm_size_bytes`. Record the binding's `moduleHash` ([method](../release-verifier/README.md#adding-a-release-profile)).
-3. Bind it while it is inactive, in a PR from a `release/` branch in this repository so Runtime retains the qualified archives. It holds one release profile entry and one binding file ([steps](../release-verifier/README.md#adding-a-release-profile)). On the binding tree, run the native purchase qualification tests to check that the runtime can resolve the version and send an exact release verification request.
+3. Bind it while it is inactive, in a PR from a `release/` branch in this repository so Runtime retains the qualified archives. It holds one release profile entry and one binding file ([steps](../release-verifier/README.md#adding-a-release-profile)). On the binding tree, run the native purchase qualification tests to check that the worker admits a store with this version.
 4. Let the binding reach the running images (staging `:main`; production `:stable`). The new profile stays unused until the environment selects it.
 5. Release the candidate with exactly one `app release`, then switch `INSIGNIA_RELEASE_PROFILE` for web, worker and verifier in one infra change. On production, follow [Activate a production Shopify version](#activate-a-production-shopify-version).
-6. Obtain fresh admission: web and quiesced worker reads match one new release record labelled with the new version.
+6. Check that a store gets a signed price and that the worker admits its order.
 
-**Signing pause.** Creating the candidate changes nothing at runtime, because the verifier does not read the app's version list ([verifier README](../release-verifier/README.md#what-it-verifies)). Step 5 pauses signing for every shop for about a minute, until web, worker and verifier all run the new profile and a fresh release record is collected.
+**Signing pause.** Creating the candidate changes nothing at runtime. In step 5 signing, publishing and purchase admission stop only when the two versions differ in something Shopify shows ([store check](../../docs/architecture/implementation-plan.md#store-check)): the Functions' API version or a required scope. Then they wait until the app version and the running profile agree, about a minute in either order. Prices that are already signed keep working and the worker retries waiting orders.
 
 **Native staging.** Staging must retain the prior qualified theme manifest's UID/name. The repository's `extensions/insignia-theme/shopify.extension.toml` is explicitly local-preview configuration, not the native registration manifest. Copy reviewed blocks/snippets/locales and exact CI assets into fresh staging while preserving that native manifest, original Function targets and `.shopify/project.json`; omit cached deploy bundles. Compare every module identity and non-theme configuration before release, not only file hashes.
 
@@ -155,7 +153,7 @@ FROM unfinished_publications u JOIN publication_operations o USING (shop_id, con
 JOIN m4_publication_progress p USING (shop_id, config_id, operation_id) ORDER BY u.updated_at;
 ```
 
-- **`requested`, `acknowledged` or `observed`:** the merchant can press **Continue publication** on the product at any time. In `activation-pending` it waits for a fresh release record: check the [verifier](../release-verifier/README.md).
+- **`requested`, `acknowledged` or `observed`:** the merchant can press **Continue publication** on the product at any time. In `activation-pending` it waits for a good [store check](../../docs/architecture/implementation-plan.md#store-check).
 - **`failed`:** the merchant publishes again. `publication-field-conflict` means that something else changed the product's Insignia fields. If the next publish is refused with `PUBLICATION_ANCHOR_CONFLICT`, support has to correct the fields first ([publication flow](../../docs/architecture/publication-flow.md#when-a-publish-stops)).
 
 A row leaves the count once the product's publish or take-off is live. While `processing` is already in trouble, a new one sends no separate mail: it raises the count in the next six-hour reminder.
@@ -229,14 +227,6 @@ DATABASE_URL=<schema owner> node scripts/database/destroy-generation-signing-key
 DATABASE_URL=<schema owner> node scripts/database/destroy-generation-signing-keys.mts --shop <tenant shop uuid> --generation <n> --apply
 ```
 Both refuse an active or unknown generation. Public keys stay, so that generation's recorded orders still verify. Output holds no key material.
-
-## Expected Function configuration
-
-The app takes each Function's expected input-query fingerprint from the trusted release record (Active version plus module baseline, including the query), the same authority admin activation, signing and checkout admission already use. The private web value `INSIGNIA_M7_EXPECTED_FUNCTIONS_JSON` needs only `{"appKey":"<SHOPIFY_CLIENT_ID>"}` and does not change at a Function release.
-
-Live Shopify Admin returns `inputQuery: null` for both owned Functions. Observation v2 records that as not observable (`inputQuerySha256: null`) and does not compare it; the trusted release record is the query gate, and readiness still fails closed without a fresh release-bound record. If Admin returns a query, it must equal the record's.
-
-The legacy `transformInputQuerySha256`, `validationInputQuerySha256` and `observationVersion` fields are still accepted (64-hex and `2` when present), then ignored.
 
 ## Qualify an immutable candidate
 
@@ -390,7 +380,7 @@ The first value is the binding, ready to paste; the second lists the keys. Leave
    - `keyId`: a number from 1 to 65535 that this installation generation has never used.
    - `firstDay` and `lastDay` are days since 1 January 1970, in the shop's time zone. `firstDay` is today (20806 is 19 December 2026); `lastDay` 2147483647 means no expiry. For today: `echo $(( $(date -ud "$(TZ=<shop time zone> date +%F)" +%s) / 86400 ))`.
    - At most four keys fit, the new one included. Every key that is not yet `destroyed` counts, retired and revoked ones too. With four others the run stops before any write; wait until the worker has destroyed one whose window has closed.
-2. Open the app's `/admin/signing` page in that shop's Shopify Admin, as staff who can edit, and start the action. `WAITING_FOR_VERIFICATION` means the shop has no fresh verifier record yet. The flow runs:
+2. Open the app's `/admin/signing` page in that shop's Shopify Admin, as staff who can edit, and start the action. The [store check](../../docs/architecture/implementation-plan.md#store-check) must pass: a run in a store that doesn't match stops, and a new run needs a new directory. The flow runs:
    1. the signer creates the pending key and web receives only its public half;
    2. the outgoing key is scheduled to today + 3;
    3. both Functions are published;
@@ -609,7 +599,7 @@ Use the candidate and currently Active identities for each new activation, and u
    Always pass `--allow-updates`: without it, Shopify CLI 5.2.2 refuses a non-interactive release that changes extensions, and releases nothing.
 2. Read Shopify back through App Management: the candidate is the sole Active version, the version count is unchanged, `1248762724353` and the NEVER_RELEASE versions are inactive, and the Active module config matches the candidate `moduleHash` recorded before activation.
 3. Merge the infra PR at once and let infra-sync deploy it (it runs every minute). It recreates web, worker and verifier with the new profile.
-4. Expect signing to pause for every shop for about a minute, until all three services run the new profile and the verifier has collected a fresh record.
+4. Signing pauses only when the versions differ in something the [store check](../../docs/architecture/implementation-plan.md#store-check) compares; then until both agree.
 
 Infra also has `INSIGNIA_SHOPIFY_RELEASE_HOLD=1` in `prod.env`, which pauses buyer issuance and defers purchase processing around a switch. Its [README](https://github.com/Optidigi/infra#readme) says how to set and clear it.
 
@@ -618,7 +608,6 @@ Infra also has `INSIGNIA_SHOPIFY_RELEASE_HOLD=1` in `prod.env`, which pauses buy
 
 **Verify:**
 - Web, worker and verifier (its command) run the candidate profile. The switch is done only when `/var/lib/infra/last-sync.json` on the host shows the infra commit with an empty `failed`; the containers can be healthy before that.
-- A fresh release record names the released version and its Function modules.
 - The storefront serves the candidate's theme asset version and every served asset hash matches the candidate package.
 - On the production development fixtures an NL/EUR test order may be paid with the test payment method ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)); its order webhooks must be processed and the purchase recorded.
 - A sold-out product shows the #901 sold-out Customise state.
@@ -643,7 +632,7 @@ Infra also has `INSIGNIA_SHOPIFY_RELEASE_HOLD=1` in `prod.env`, which pauses buy
   | Site | `sha256:8a5f4ece2465c232e7296411890fb9aa7beefe9a5be08cc8ce102f6768fbe967` | `sha256:5c6641327ec7eecd738732b7c1f1753bf86894c811f884474a16defc49bb0b23` |
 
 - If the step-2 Shopify readback fails, don't merge the infra PR; roll back.
-- Read the rollback back: the previous version is the sole Active version, the version count is unchanged, and web, worker and verifier run the restored profile. Verify a fresh release record for that version and its Function modules, and service health.
+- Read the rollback back: the previous version is the sole Active version, the version count is unchanged, and web, worker and verifier run the restored profile. Check service health.
 
 ## Apply a migration through the guarded schema owner
 
