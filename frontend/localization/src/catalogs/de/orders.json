@@ -290,6 +290,10 @@
     },
     "payment": {
       "heading": "Zahlungsinformationen",
+      "subtotal": "Zwischensumme",
+      "discount": "Rabatt",
+      "shipping": "Versand",
+      "taxes": "Steuern",
       "originalTotal": "Ursprünglicher Bestellbetrag",
       "firstFullyPaid": "Erstmals vollständig bezahlt",
       "notRecorded": "Nicht erfasst",

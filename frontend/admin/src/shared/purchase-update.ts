@@ -4,6 +4,7 @@ import type { PurchaseView } from '@insignia/contracts';
 export function keepKnownNames(next: PurchaseView, known: PurchaseView | null): PurchaseView {
   if (!known) return next;
   const timeZone = next.timeZone ?? known.timeZone;
+  const charged = next.charged ?? (next.orderEditedAt === undefined ? known.charged : undefined);
   return {
     ...next,
     orderName: next.orderName ?? known.orderName,
@@ -13,6 +14,7 @@ export function keepKnownNames(next: PurchaseView, known: PurchaseView | null): 
       return label ? { ...line, title: label.title, variantTitle: label.variantTitle } : line;
     }),
     ...(timeZone && { timeZone }),
+    ...(charged && { charged }),
   };
 }
 
