@@ -502,7 +502,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261224000200_waiting_method_prices.sql',
         '20261224000300_edited_order_quantities.sql',
         '20261224000400_customer_artwork_taken.sql',
-        '20261225000100_larger_artwork.sql',
+        '20261225000200_larger_artwork.sql',
       ]);
       await applyMigrations(owner, names.slice(0, 20));
       await owner.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');

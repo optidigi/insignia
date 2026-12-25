@@ -132,7 +132,7 @@ crates/
   cart-authorization/          # Shared Rust wire decoder/verification/checked arithmetic
   cart-transform/              # Target-specific normalization and operations
   cart-validation/             # Target-specific normalization and validation errors
-test-fixtures/                 # Cross-package fixtures (shop erasure)
+test-fixtures/                 # Cross-package fixtures (recorded Shopify price audit trails)
 # TS/Rust protocol vectors live under packages/cart-authorization/fixtures.
 # Other curated fixtures live with their owning package/test, not a duplicate tree.
 scripts/                       # Typed build, verification, release and recovery tools
@@ -1108,7 +1108,7 @@ Current state: no outbox dispatcher exists. The only outbox rows written today, 
 
 ### 10.4 Retention and erasure
 
-Buyer artwork and identifying customization payloads expire no later than six calendar months from original collection; reuse or reference count cannot extend that deadline. Use shorter explicit defaults for transient states: presigned PUT 5 minutes, incomplete uploads 24 hours, abandoned drafts/artwork 7 days unless a shorter security/abuse policy applies. These are configurable implementation budgets, always bounded by the approved maximum.
+Buyer artwork and identifying customization payloads expire no later than six calendar months from original collection; reuse or reference count cannot extend that deadline. Use shorter explicit defaults for transient states: presigned PUT 10 minutes, incomplete uploads 24 hours, abandoned drafts/artwork 7 days unless a shorter security/abuse policy applies. These are configurable implementation budgets, always bounded by the approved maximum.
 
 Do not issue an authorization that can outlive the usable lifetime of required artwork. Near retention expiry, require new usable artwork/review or a deliberate logo-later selection when allowed; never promise production with a file scheduled to disappear mid-offer.
 

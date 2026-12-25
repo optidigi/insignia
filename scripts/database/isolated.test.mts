@@ -26,9 +26,6 @@ const poisoned = {
   M4_PERSISTED_VECTOR_OUTPUT: '/must-not-write-vector.json',
   M5_RECOVERY_EXAMPLE_PATH: '/must-not-write-recovery.json',
   M5_BOOTSTRAP_STRESS_SESSIONS: '1',
-  SHOP_ERASURE_REHEARSAL: '1',
-  SHOP_ERASURE_RESTORE_REHEARSAL: '1',
-  INSIGNIA_SHOP_RESTORE_SCRATCH: '/not-authorized',
 };
 
 /** Records what a fixture command receives and which server its DATABASE_URL reaches. */

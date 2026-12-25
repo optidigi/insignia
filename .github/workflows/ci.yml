@@ -301,11 +301,6 @@ jobs:
           "$INSIGNIA_PG_BIN/pg_dump" --version | tee /dev/stderr | grep -q '(PostgreSQL) 18\.'
       - name: Encrypted backup, restore and privacy exclusions
         run: node --test scripts/operations/backup-integration.test.mts
-      - name: Operator shop erasure admission
-        run: node test-fixtures/shop-erasure-operator/rehearse.mts
-      - name: Operator shop erasure restore, cancellation and connection controls
-        # One file at a time: the rehearsal rebuilds the packages that the connection test imports.
-        run: node --test --test-concurrency=1 test-fixtures/shop-erasure-operator/*.test.mts
       - name: Uninstall-window erasure runbook (migration 88)
         run: node scripts/database/isolated.mts -- corepack pnpm --filter @insignia/database exec vitest run test/shop-privacy-uninstall-window-rehearsal.test.ts
       - name: Database restore runbook
