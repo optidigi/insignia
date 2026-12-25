@@ -237,9 +237,8 @@ export function createAdminAuthenticationCache<G extends OnlineAdminGrant = Onli
       });
     },
     /**
-     * No exchange replaces the token during `run`. `run` must take its token itself and must not
-     * `call` or exchange for the same session, which would deadlock. Turns hold within one web
-     * process only.
+     * No exchange replaces the token during `run`, which must not `call` or exchange for this
+     * session (deadlock) and takes its token itself. Turns hold within one web process only.
      */
     async call<T>(key: string, run: () => Promise<T>): Promise<T> {
       for (let turn = turns.get(key); turn; turn = turns.get(key)) await turn;

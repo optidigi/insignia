@@ -514,9 +514,8 @@ export function createAjaxCartAdapter({
       }
       saveIntent(pending); // The intent is durable before any mutation.
       const own = pending;
-      // Add before remove: a refused or interrupted add never costs the buyer their lines. A line
-      // already carrying a desired carrier is only resized, as adding identical properties would
-      // merge into it.
+      // Add before remove, so a failed add never costs the buyer their lines. A line with a desired
+      // carrier is only resized: adding identical properties would merge into it.
       const start = current;
       const sameLine = (line: CartLine, bucket: CartBucket) =>
         line.variantId === bucket.variantId &&
@@ -531,9 +530,8 @@ export function createAjaxCartAdapter({
       const keptLine = (bucket: CartBucket) => start.customized.find((line) => sameLine(line, bucket));
       const keptBucket = (line: CartLine) => desired.find((bucket) => sameLine(line, bucket));
       /**
-       * Shopify's key covers the discount allocation: a write can re-key other lines, and one
-       * naming a gone key lands on another line of the variant. So keys are looked up again by
-       * variant, plan and properties.
+       * Shopify's key covers the discount allocation, so a write can re-key other lines: look keys
+       * up again by variant, plan and properties. A gone key hits another line of the variant.
        */
       const keysIn = (cart: CartSnapshot) => {
         const claimed = new Set<string>();
@@ -577,9 +575,8 @@ export function createAjaxCartAdapter({
       /** A partial add was undone earlier, so Shopify's words must not come back. */
       let earlierUndone: CartApplication['undone'];
       /**
-       * `cart/change.js` above the stock answers 422 yet writes the properties and can remove
-       * other lines of the variant; `cart/add.js` is held to the stock. `cart/update.js` ignores
-       * it and restores by last key, so change replaced lines back before adding missing ones.
+       * `cart/change.js` above stock answers 422 yet writes properties and can drop sibling lines.
+       * `cart/update.js` ignores stock, restoring by last key: change lines back before adding.
        */
       const restore = async (cart: CartSnapshot, write: (path: string, body: unknown) => Promise<unknown>) => {
         let now = cart;
@@ -713,9 +710,8 @@ export function createAjaxCartAdapter({
           if (normalized(current.customized) !== normalized([...start.customized, ...additions]))
             return failed('vector_mismatch');
         } else {
-          // Shopify checks stock against the variant's whole cart quantity, so a re-signed set
-          // needs the old stock twice. Fall back once to replacing in place, with decreases before
-          // increases.
+          // Shopify checks stock per variant total, so a re-signed set needs the old stock twice.
+          // Fall back once to replacing in place, decreases before increases.
           const byQuantity = <T extends { quantity: number }>(list: T[]) =>
             [...list].sort((a, b) => b.quantity - a.quantity);
           const pool = byQuantity(removals);

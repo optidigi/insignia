@@ -1,9 +1,8 @@
 import type { ArtworkInspection } from '@insignia/application';
 
 /**
- * The inspection host admits one decoder and answers 503 to a second caller. So a read-ahead never
- * queues, others wait for it, and once sent it is never cut short: cancelling would leave the host
- * busy.
+ * The inspection host admits one decoder (503 otherwise). So a read-ahead never queues, and
+ * once sent it is never cut short: cancelling would leave the host busy.
  */
 export function createInspectionGate(inspect: (bytes: Uint8Array) => Promise<ArtworkInspection>) {
   let running = 0;

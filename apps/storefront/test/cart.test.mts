@@ -1426,9 +1426,8 @@ test('when the in-place replacement is refused too, every swapped line gets its 
 });
 
 /**
- * Stock behaviour measured on the staging store: `change.js` takes from older lines and may answer
- * 200 or 422; `update.js` ignores stock and restores a removed line by key; other unknown keys hit
- * the newest line; `add.js` leaves other lines alone.
+ * Measured on staging: `change.js` takes older lines (200 or 422); `update.js` ignores stock,
+ * restores by key; other unknown keys hit the newest line; `add.js` leaves other lines alone.
  */
 function clamping(initial: AjaxItem[], stock: Record<string, number>) {
   let gone: { item: AjaxItem; before: AjaxItem[] }[] = [];

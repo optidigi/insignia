@@ -48,9 +48,8 @@ export const withLabel = <T extends Record<string, unknown>>(properties: T, labe
   label ? { ...properties, [LABEL]: label } : properties;
 
 /**
- * Pricing may split a variant into two lines, so each variant takes lines until their quantities
- * add up. A set that doesn't add up stays unlabelled rather than naming another design's
- * placements.
+ * A variant split into pricing lines takes lines until the quantities add up; a set that
+ * doesn't stays unlabelled rather than naming another design's placements.
  */
 export function labelledBuckets(
   buckets: readonly CartBucket[],

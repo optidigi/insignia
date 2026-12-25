@@ -2,9 +2,8 @@ import { createHmac } from 'node:crypto';
 import { isIPv4, isIPv6 } from 'node:net';
 
 /**
- * Cloudflare rule on app.insigniacustomizer.com: `X-Insignia-Client-Chain` replaces client copies
- * with the X-Forwarded-For from Shopify's app proxy. Use the last entry; missing or malformed
- * fails open.
+ * Our Cloudflare rule overwrites `X-Insignia-Client-Chain` with Shopify app proxy's
+ * X-Forwarded-For. Use the last entry; missing or malformed fails open.
  */
 const CLIENT_CHAIN_HEADER = 'x-insignia-client-chain';
 

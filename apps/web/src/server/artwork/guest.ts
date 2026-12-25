@@ -56,9 +56,8 @@ export function createArtworkGuestAuthority(input: {
     const url = new URL(request.url);
     const proxy = await input.verifyProxy(url);
     if (!proxy || (expected && expected.shop !== proxy.shop)) return null;
-    // Routing authority is the signed proxy shop, never the unsigned Origin header: custom domains
-    // are supported. Mutation authority is a body capability, so there are no cookies or CORS
-    // grants.
+    // Route by the signed proxy shop, never the unsigned Origin (custom domains). Mutation
+    // authority is a body capability, so there are no cookies or CORS grants.
     const shop = await lookupShop(proxy.shop, lookup);
     if (!shop || (expected && (shop.shopId !== expected.shopId || shop.currentGeneration !== expected.generation)))
       return null;

@@ -36,9 +36,8 @@ export type MarketRequestBudget = { remainingMs: number };
 export const createMarketRequestBudget = (): MarketRequestBudget => ({ remainingMs: MARKET_REQUEST_BUDGET_MS });
 
 /**
- * `null`: no Market answer, so the Admin check decides; other Storefront failures throw. Token
- * creation runs under a cross-process lease and reuses or deletes listed tokens, staying under
- * Shopify's 100-token limit.
+ * `null`: no Market answer, so the Admin check decides. Token creation is leased across
+ * processes and reuses or deletes listed tokens: Shopify's limit is 100.
  */
 export function createMarketAvailability(deps: {
   store: StorefrontTokenStore;

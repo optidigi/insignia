@@ -7,9 +7,8 @@ import { loadSigningWrapKeys } from './signer/ring.js';
 import { createSignerServer, type SignerAuditEntry } from './signer/server.js';
 
 /**
- * Separate process under its own uid: it alone holds the signing wrapping keys and reads private
- * envelopes. No TCP listener. `--rewrap` re-seals every envelope under the current KEK, then
- * exits.
+ * Own process and uid: it alone holds signing wrapping keys and reads private envelopes.
+ * No TCP listener. `--rewrap` re-seals every envelope under the current KEK, then exits.
  */
 const line = (value: Record<string, unknown>) => process.stdout.write(`${JSON.stringify(value)}\n`);
 
