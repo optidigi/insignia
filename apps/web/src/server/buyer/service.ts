@@ -64,9 +64,7 @@ class BuyerPrecommitReviewError extends BuyerRejectedError {
 }
 
 type GuestAuthority = ReturnType<typeof createArtworkGuestAuthority>;
-/** Proposal lifetime; acceptance after it requires a new proposal. */
 const PROPOSAL_TTL_MS = 300000;
-/** A renewal names no company: its location comes from the accepted quote. */
 type BuyerProposal = BuyerDesired & Pick<BuyerProposalRequest, 'company'>;
 type Bucket = { variantId: string; quantity: number; properties: Record<string, string> };
 type ObservedLine = {
@@ -76,15 +74,9 @@ type ObservedLine = {
   properties: Record<string, unknown>;
   sellingPlan: string | null;
 };
-/**
- * Eligibility reads (cache misses) in flight across all requests of this process. The buyer pool has ten
- * connections; concurrent batched requests queue here instead of taking all of them.
- */
+/** The buyer pool has ten connections: batched requests queue here instead of taking them all. */
 const ELIGIBILITY_READS = 4;
-/**
- * At most `limit` calls of the returned function run at once; the others wait in call order. A call whose `signal`
- * has aborted by its turn does not run (it rejects with the signal's reason) and frees its slot at once.
- */
+/** An aborted call does not run and frees its slot at once. */
 function createLimit(limit: number) {
   let running = 0;
   const waiting: (() => void)[] = [];
@@ -101,10 +93,6 @@ function createLimit(limit: number) {
     }
   };
 }
-/**
- * `map` over `items` with at most `limit` calls in flight, in order. A call that throws leaves its item out and is
- * counted; no item starts once `signal` is aborted. Answers keep the order of `items`.
- */
 async function mapSettled<T, R>(
   items: readonly T[],
   limit: number,
@@ -130,8 +118,10 @@ async function mapSettled<T, R>(
 const notFound = (): never => {
   throw new BuyerStateError('NOT_FOUND');
 };
-/** Whether the page showed this price. Its hundredths can't hold a third decimal (KWD 1.505), so there less than one
- * hundredth apart is the same, as in the storefront's cart. The quote is always Shopify's exact price. */
+/**
+ * Hundredths can't hold a third decimal (KWD 1.505), so less than one hundredth apart is the same.
+ * The quote is always Shopify's exact price.
+ */
 const wasShown = (shown: string | undefined, minor: string, exponent: number) => {
   if (shown === undefined) return false;
   const apart = BigInt(shown) - BigInt(minor);
@@ -145,7 +135,6 @@ const desired = (request: QuoteRequest): BuyerDesiredGroup[] =>
     const { shopId: _shop, version: _version, ...value } = group;
     return value;
   });
-/** One cart bucket per economics line, in quote-global line order, carrying only its line carrier. */
 function buckets(result: AcceptedQuoteResult): Bucket[] {
   return result.quote.economics.lines.map((line, i) => {
     const member = result.authorization.members[i];
@@ -158,21 +147,19 @@ function buckets(result: AcceptedQuoteResult): Bucket[] {
     };
   });
 }
-/** Quantity is not signed in v3, so the confirmation fingerprint covers only variants and carriers. */
+/** Quantity is not signed in v3, so the fingerprint covers only variants and carriers. */
 function vectorHash(vector: readonly Bucket[]): string {
   if (vector.some((v) => typeof v.properties[LINE_ATTRIBUTE] !== 'string')) return review();
   return sha256CanonicalJson(vector.map((v) => `${v.variantId}\0${String(v.properties[LINE_ATTRIBUTE])}`).sort());
 }
-/** `renewalStore` defaults to the core's; production runs its signing fence in the SELECT-only context. */
 type BuyerQuotePorts = QuoteAuthorityPorts & { renewalStore?: QuoteRenewalStore };
 
-/** Server authority is injected once; client amounts, shop IDs and resource keys are never accepted. */
+/** Client amounts, shop IDs and resource keys are never accepted. */
 export function createBuyerServices(input: {
   core: DurableCore;
   guest: GuestAuthority;
   presentationAccess?(scope: { shopId: string; installationGeneration: string; productId: string }): Promise<{
     allowed: boolean;
-    /** Not allowed, and certainly because of the plan: the shop's button may say "Unavailable" (#1332). */
     notInPlan?: boolean;
     allowsDeferredArtwork: boolean;
   }>;
@@ -183,7 +170,6 @@ export function createBuyerServices(input: {
     context?: { country: string },
   ): Promise<{
     title?: string;
-    /** Only when checkout can sell at a company's own prices. */
     handle?: string;
     currency?: string;
     variants: {
@@ -194,14 +180,9 @@ export function createBuyerServices(input: {
       baseUnitMinor?: string;
     }[];
     imageUrls: Record<string, string>;
-    /** How Shopify converted these variants' prices, where that shows. */
     conversions?: readonly (CurrencyConversion | undefined)[];
   }>;
-  /** The conversions other products of the store show in this country. */
   storeConversions: QuoteAuthorityPorts['catalog']['resolveStoreConversions'];
-  /** Late readiness only; full catalog remains the presentation/restore contract. With the buyer's country it
-   * answers for that country's Market when Shopify can (#962), otherwise shop-wide. `marketBudget` bounds the
-   * Market reads of all products in one stock check. */
   availability?(
     scope: { shopId: string; installationGeneration: string },
     productId: string,
@@ -209,9 +190,7 @@ export function createBuyerServices(input: {
     context?: { country: string; marketBudget?: MarketRequestBudget },
   ): Promise<{ variants: readonly { id: string; available: boolean }[] }>;
   previewImages?: FrozenPreviewReader;
-  /** Keyed hash of the trusted visitor address, or null when none is available (fail open). */
   visitorKey?(request: Request): Uint8Array | null;
-  /** Some products of a batched eligibility request could not be read; data-free (no shop or product ids). */
   recordEligibilityFailure?(failure: EligibilityFailureDiagnostic): void;
   clock?: () => Date;
 }) {
@@ -273,7 +252,6 @@ export function createBuyerServices(input: {
           .some((group) => group.variants.some((variant) => available.get(variant.variantId) === false))
       )
         throw new BuyerPrecommitReviewError();
-      // A variant missing from the product was deleted: the buyer chooses another one.
       if (current.variants.length === available.size && selectedIds.some((variantId) => !available.has(variantId)))
         throw new BuyerRejectedError('PRODUCT_UNAVAILABLE', 'selected variant no longer exists');
       if (
@@ -285,7 +263,7 @@ export function createBuyerServices(input: {
         return review();
     }
   }
-  /** Settle both started branches; stock denial retains precedence over readiness failure. */
+  /** Settle both branches; stock denial takes precedence over readiness failure. */
   async function stockFirst<T>(stock: Promise<void>, other: Promise<T>): Promise<T> {
     const [stocked, result] = await Promise.allSettled([stock, other]);
     if (stocked.status === 'rejected') throw stocked.reason;
@@ -305,15 +283,12 @@ export function createBuyerServices(input: {
     return {
       ...ports,
       readiness: {
-        // One complete check at once, serial after stock.
         async assertReady(target) {
           await proposalStage('positions', () => validatePositions(scope, groups));
           await proposalStage('availability', () => assertAvailable(scope, groups, country));
           await proposalStage('current-readiness', () => ports.readiness.assertReady(target));
         },
-        // Acceptance and renewal: stock and provider readiness are observed before the signing fence.
-        // Acceptance relies on its proposal's position validation for this design and immutable revision
-        // (renewal re-validates); the artwork usability read still re-checks artwork state and lifetime.
+        // Stock and provider readiness are observed before the signing fence.
         observe: (target) =>
           stockFirst(
             proposalStage('availability', () => assertAvailable(scope, groups, country)),
@@ -361,9 +336,8 @@ export function createBuyerServices(input: {
     };
   }
   /**
-   * Whether checkout certainly rejects a line this session does not own (#340, #371): the Functions' own
-   * rules applied to the line's signed header and the shop's current public state (authorization identity,
-   * key registry, local day). Never whether its set exists or whose it is, so the answer is no oracle.
+   * Applies the Functions' own rules to the signed header and public shop state. Never whether its
+   * set exists or whose it is, so the answer is no oracle.
    */
   async function checkoutRejects(scope: BuyerScope, header: HeaderV3): Promise<boolean> {
     // The earliest local day anywhere (UTC-12) needs no shop state.
@@ -387,7 +361,6 @@ export function createBuyerServices(input: {
     });
     const key = keys.find((value) => value.id === header.keyId);
     if (!key || key.state === 'revoked' || key.state === 'destroyed') return true;
-    // The shop's own day; without a fresh shop context only what is past at UTC-12 is certain.
     const timezone = await input
       .ports({ ...scope, kind: 'guest' })
       .shop.getContext({
@@ -406,7 +379,6 @@ export function createBuyerServices(input: {
     return day > header.validThroughDay || day < key.firstDay || day > key.lastDay;
   }
   type OwnedSet = NonNullable<Awaited<ReturnType<typeof store.getOwnedSet>>>;
-  /** A line's signed parts, or null when it carries none that can be read. */
   function signedLine(line: ObservedLine) {
     try {
       const decoded = decodeLineCarrierV3(line.properties[LINE_ATTRIBUTE]);
@@ -420,11 +392,9 @@ export function createBuyerServices(input: {
   type SignedLine = NonNullable<ReturnType<typeof signedLine>>;
   const ownedSet = (scope: BuyerScope, { quoteId, setId }: SignedLine) =>
     store.getOwnedSet(scope, { quoteId, setId, ownerBinding: binding(scope), now: clock() });
-  /** The accepted design a line of an owned set belongs to; null when the line isn't as it was signed. */
   async function lineDesign(scope: BuyerScope, owned: OwnedSet, { prefix, record }: SignedLine, line: ObservedLine) {
-    // Every line carries its index's stored carrier on the signed variant. A discount may split one signed
-    // line into several cart lines (CART-LINE-V3.md, split lines): they repeat that same carrier, and their
-    // quantities add up below. A different carrier or variant on an index reviews here.
+    // A discount may split one signed line into several (CART-LINE-V3.md): they repeat its carrier
+    // and their quantities add up.
     if (
       owned.authorization.envelopeCarrier !== prefix ||
       owned.authorization.members[record.index]?.carrier !== line.properties[LINE_ATTRIBUTE] ||
@@ -437,7 +407,6 @@ export function createBuyerServices(input: {
     const candidates = request.groups.filter((v) => v.group.productId === economicLine.productId).map((v) => v.group);
     const published = await revisions.getValidatedPublishedRevision(scope.shopId, economicLine.configRevisionId);
     if (!published) return null;
-    // Match exact canonical design; observed cart quantities are the buyer's current choice.
     const normalized = normalizeCustomizationGroups(candidates, [
       published.publishedValue as Parameters<typeof normalizeCustomizationGroups>[1][number],
     ]);
@@ -447,7 +416,6 @@ export function createBuyerServices(input: {
     const { canonicalIdentity: _identity, shopId: _shop, version: _version, ...group } = found;
     return { key, group };
   }
-  /** Adds observed lines up to one group per design. */
   function observedGroups() {
     const indexes = new Map<string, number>(),
       groups: BuyerDesiredGroup[] = [];
@@ -474,7 +442,6 @@ export function createBuyerServices(input: {
     }
     return Object.keys(labels).length ? { labels } : {};
   }
-  /** Whether the uploaded artwork of these designs lasts as long as prices signed today (accept-quote.ts). */
   async function artworkLasts(scope: BuyerScope, groups: readonly BuyerDesiredGroup[], shopTimezone: string) {
     const ids = groups.flatMap(({ design }) =>
       design.placements.flatMap(({ artwork }) => (artwork.kind === 'revision' ? [artwork.revisionId] : [])),
@@ -490,7 +457,6 @@ export function createBuyerServices(input: {
       ({ status, lastFullyUsableLocalDay }) => status === 'usable' && lastFullyUsableLocalDay >= lastDay,
     );
   }
-  /** Whether this session can sign a design again on the product as it is now. Stock and price are the browser's to ask. */
   async function signable(scope: BuyerScope, group: BuyerDesiredGroup, shopTimezone: string) {
     if (!(await artworkLasts(scope, [group], shopTimezone))) return 'artwork';
     const current = (await input.core.acceptedQuotes.getEffective(scope.shopId, group.productId))?.config;
@@ -511,15 +477,8 @@ export function createBuyerServices(input: {
     store,
     clock,
     async eligibility(request: Request) {
-      // Only a signed proxy request for an active installation gets an answer; an
-      // unknown shop stays 404. A product without an effective required
-      // publication is an ordinary product, an expected answer rather than an
-      // error, so storefront pages that list such products log nothing.
-      // Presentation hints never grant purchase authority. The shop read and the answer are reused for
-      // at most 5 s (eligibility-cache.ts); nothing else reads this cache, and proposal and acceptance
-      // re-read the effective publication.
-      // A read may wait for one of the ELIGIBILITY_READS slots; that wait counts against its 5 s reuse. A batch
-      // passes its request's signal: a read every asking request has abandoned is skipped when its turn comes.
+      // Presentation hints never grant purchase authority. A batch passes its request's signal, so
+      // a read every asker abandoned is skipped.
       const configured = (
         scope: { shopId: string; installationGeneration: string; productId: string },
         signal?: AbortSignal,
@@ -535,11 +494,8 @@ export function createBuyerServices(input: {
             }),
           signal,
         );
-      // One page's products in one request (`productIds`): the same checks and cached answers. A product whose read
-      // fails is left out of `products` (the storefront treats a missing answer as unknown, never as ordinary), so
-      // one bad product cannot hide Customize on the whole page; only when every product fails does the request.
-      // Once the buyer has gone (the request is aborted) no further product starts, and a queued read no other
-      // request shares is skipped. A batch that has gone before any answer ends as cancelled, which is not logged.
+      // A product whose read fails is left out, which the storefront treats as unknown, never
+      // ordinary; the request fails only if every product does.
       if (new URL(request.url).searchParams.has('productIds')) {
         const scope = await input.guest.resolveShopProducts(request, eligibilityCache.shop);
         if (!scope) return notFound();
@@ -561,9 +517,7 @@ export function createBuyerServices(input: {
               failedProducts: failures.length,
               products: scope.productIds.length,
             });
-          } catch {
-            /* Diagnostics cannot change the answer. */
-          }
+          } catch {}
         return { products };
       }
       const scope = await input.guest.resolveShop(request, eligibilityCache.shop);
@@ -603,9 +557,7 @@ export function createBuyerServices(input: {
       const company = params.has('company');
       if ((presentation.selectedSetup || marketId) && !contextual)
         throw new BuyerRejectedError('COUNTRY_REQUIRED', 'Country context required');
-      // Selection reads complete published/contextual facts. Purchase authority is
-      // checked by proposal/acceptance, not by opening the editor. Provider reads are reused for
-      // 30 s per exact revision and country; proposal and acceptance re-check and re-price.
+      // Purchase authority is checked by proposal and acceptance, not by opening the editor.
       const access = await input.presentationAccess?.(scope);
       if (access && !access.allowed)
         throw new BuyerRejectedError(
@@ -630,7 +582,7 @@ export function createBuyerServices(input: {
             input.catalog(scope, scope.productId, country ? { country } : undefined),
           );
           let conversion: Awaited<ReturnType<typeof surchargeConversion>> = null;
-          // The country decides the currency; the Market ID only names a refusal in the log, and older assets omit it.
+          // The country decides the currency; the Market ID only names a refusal in the log.
           if (contextual && catalog.currency) {
             const currencies = {
               shopCurrency: config.shopCurrency,
@@ -638,8 +590,8 @@ export function createBuyerServices(input: {
               ...(marketId ? { marketId } : {}),
             };
             assertSupportedCurrency(currencies);
-            // The rate is read with the prices, so it is reused with them: for this country and for 30 s. A company's
-            // quote only takes the store-wide rate, so without that one it is refused here, before the Designer opens.
+            // A company's quote only takes the store-wide rate, so without that one it is refused
+            // here, before the Designer opens.
             conversion = await proposalStage('variant', () =>
               surchargeConversion(currencies, company ? [] : (catalog.conversions ?? []), () =>
                 input.storeConversions({
@@ -655,7 +607,6 @@ export function createBuyerServices(input: {
                 input.core.transactions.run((tx) => input.core.preferences.readWording(tx, scope)),
               )
             : undefined;
-          // Only a result whose installation and publication stayed current is reused.
           const current = await proposalStage('tenant', () => input.guest.resolve(request));
           if (
             !current ||
@@ -685,15 +636,12 @@ export function createBuyerServices(input: {
           ? {}
           : catalog.imageUrls;
       const selected = presentation.selectedSetup;
-      // Older readers can omit country and still receive the retained canonical DTO.
-      // Editable financial metadata requires actual contextual catalogue facts, independently of authoring sidecars.
       let editable:
         | {
             shopCurrency: string;
             decorationPrices: { placementId: string; methodId: string; stepId: string; minor: string }[];
           }
         | undefined;
-      // The Designer gets every amount in the shopper's currency and never converts one itself.
       const currency = catalog.currency;
       const exponent = currencyExponent(currency ?? '');
       const shopExponent = currencyExponent(config.shopCurrency);
@@ -736,9 +684,7 @@ export function createBuyerServices(input: {
             };
           });
           editable = { shopCurrency: currency, decorationPrices };
-        } catch {
-          // Historical setup/tier/override/multiplicity or ambiguous rules remain readable; new UI repairs them.
-        }
+        } catch {}
       }
       const title = catalog.title ?? selected?.product.title;
       if (contextual && !wording) throw new Error('Customer wording unavailable');
@@ -752,8 +698,7 @@ export function createBuyerServices(input: {
         ...editable,
         version: 'm7-config-v1',
         productId: scope.productId,
-        // Where the storefront reads a company's own garment prices, in the company's own session. Only on request: a page
-        // from before company prices refuses a config with a field it doesn't know.
+        // Sent only on request: an older page refuses a config with a field it doesn't know.
         ...(company && catalog.handle !== undefined && { handle: catalog.handle }),
         revisionId: config.revisionId,
         contentHash: config.revisionContentHash,
@@ -772,8 +717,7 @@ export function createBuyerServices(input: {
         variants: catalog.variants,
         geometry,
         imageUrls,
-        // Retained revisions remain readable, but the selected Designer must never
-        // present a publication without prices or variants as a usable selection.
+        // Never present a publication without prices or variants as usable.
         ready:
           !contextual ||
           (!!editable &&
@@ -786,7 +730,6 @@ export function createBuyerServices(input: {
     async session(request: Request) {
       const grant = await input.guest.issue(new Request(request.url, { method: 'GET' }));
       if (!grant) return notFound();
-      // The grant's scope is derived from the token it just minted; no second verification.
       const scope = grant.scope;
       if (!scope || scope.kind !== 'guest' || !scope.ownerHash) return notFound();
       const session = await store.issueSession({
@@ -831,7 +774,7 @@ export function createBuyerServices(input: {
           imageUrls,
         };
       } else if (!presentation?.selectedSetup) compatibility = 'legacy';
-      // Recheck the exact owned retained design after asynchronous image reads.
+      // Recheck the design after the asynchronous image reads.
       const currentSaved = await store.getDesign(scope, id, clock());
       if (!currentSaved || currentSaved.version !== saved.version || +currentSaved.expiresAt !== +saved.expiresAt)
         return notFound();
@@ -852,14 +795,12 @@ export function createBuyerServices(input: {
         revision.config.revisionContentHash !== body.group.revisionContentHash
       )
         return review();
-      // A draft may have no sizes or colours yet (#366); quotes still require them.
       try {
         validateCustomizationDraft(
           { ...body.group, shopId: scope.shopId, version: 'm2-customization-group-v1' },
           revision.config,
         );
       } catch {
-        // A choice this publication does not offer: the buyer reviews it, nothing failed here.
         return review();
       }
       await validatePositions(scope, [body.group]);
@@ -873,14 +814,14 @@ export function createBuyerServices(input: {
       });
     },
     async propose(scope: BuyerScope, body: BuyerProposal) {
-      // Before any price is read, so that no later answer can tell a right guess from a wrong one.
+      // Checked before any price is read, so no later answer can tell a right guess from a wrong
+      // one.
       if (body.company) await store.assertCompanyRefusalsLeft(scope, clock());
       const id = randomUUID(),
         ports = checkedPorts(scope, body.groups, body.country),
         request = requestFor(scope, body, id);
-      // A proposal is display-only: no Function verification (owner decision 10 Nov 2026). Acceptance verifies
-      // the store's app and Functions before signing.
-      // Request-shape and capacity bounds reject before any provider read, including stock.
+      // A proposal is display-only: no Function verification; acceptance verifies before signing.
+      // Shape and capacity bounds reject before any provider read.
       quoteRequestDigest(request, ports);
       await proposalStage('positions', () => validatePositions(scope, body.groups));
       const [prepared, stock] = await Promise.allSettled([
@@ -888,8 +829,8 @@ export function createBuyerServices(input: {
         proposalStage('availability', () => assertAvailable(scope, body.groups, body.country)),
       ]);
       const { company } = body;
-      // An unsupported country or currency keeps its own explanation (5.1.2): a stock read in that country (#962)
-      // may also deny, and acceptance checks the context before stock too. For a company it would tell about its prices.
+      // Country and currency keep their own explanation; for a company a stock answer would tell
+      // about its prices.
       if (
         !company &&
         prepared.status === 'rejected' &&
@@ -897,10 +838,10 @@ export function createBuyerServices(input: {
         prepared.reason.code === 'UNSUPPORTED_MARKET'
       )
         throw prepared.reason;
-      // Stock denial (sold out, deleted variant) takes precedence, as in acceptance.
+      // Stock denial takes precedence, as in acceptance.
       if (stock.status === 'rejected') throw stock.reason;
-      // The location is a claim, so a refusal says neither the price nor the reason. A right guess is confirmed, which
-      // is why a session gets few refusals.
+      // The location is a claim: a refusal says neither price nor reason, and a session gets few of
+      // them.
       if (
         company &&
         (prepared.status === 'rejected'
@@ -1017,7 +958,6 @@ export function createBuyerServices(input: {
         ...ports,
         readiness: {
           ...ports.readiness,
-          // The proposal hash binds the fresh pass; a changed price or context stops before readiness IO.
           observe: async (target) => {
             unchanged(target.quote);
             const observe = ports.readiness.observe;
@@ -1068,7 +1008,7 @@ export function createBuyerServices(input: {
         }
         throw error;
       });
-      // Material hash binds replay as well as new signing; a different original acceptance cannot be linked.
+      // The material hash binds replay too: a different original acceptance cannot be linked.
       if (materialHash(result.quote) !== proposal.materialHash) return review();
       await store.linkQuote(scope, {
         quoteId: result.quote.quoteId,
@@ -1080,9 +1020,8 @@ export function createBuyerServices(input: {
       return accepted(scope, result, request, command);
     },
     /**
-     * Renewal re-prices the stored accepted request (the reviewed offer), not the client's groups: a cart
-     * whose quantities changed natively still renews, and the storefront applies the new line carriers to
-     * the cart's current quantities. Only country, Market, capacity and the idempotency key come from the client.
+     * Re-prices the stored accepted request, not the client's groups, so a cart whose quantities
+     * changed natively still renews.
      */
     async renew(scope: BuyerScope, id: string, body: BuyerDesired & { idempotencyKey: string }) {
       const owned = await store.getOwnedRequest(scope, { quoteId: id, ownerBinding: binding(scope), now: clock() });
@@ -1110,7 +1049,8 @@ export function createBuyerServices(input: {
           ...ports,
           readiness: {
             ...ports.readiness,
-            // The stored request may predate the current geometry: positions are re-validated before the fence.
+            // The stored request may predate the current geometry: re-validate positions before the
+            // fence.
             observe: async (target) => {
               await proposalStage('positions', () => validatePositions(scope, groups));
               return observe(target);
@@ -1127,7 +1067,7 @@ export function createBuyerServices(input: {
     },
     async cartState(scope: BuyerScope, lines: ObservedLine[]) {
       if (!lines.length) return { groups: [], repairRequired: false };
-      // The Functions bound customized units summed over every line, split parts included: over it, checkout refuses.
+      // The Functions bound customized units summed over every line, split parts included.
       if (lines.reduce((sum, line) => sum + line.quantity, 0) > BUYER_CART_CAPACITY.quantity) return review();
       const observed = observedGroups(),
         sets = new Set<string>(),
@@ -1140,12 +1080,11 @@ export function createBuyerServices(input: {
         const { header, quoteId: id, setId } = signed;
         sets.add(setId);
         quoteIds.add(id);
-        // One acceptance per cart: the Functions verify a single signed set.
+        // The Functions verify a single signed set per cart.
         if (sets.size > 1) return review();
         const owned = await ownedSet(scope, signed);
-        // Not this session's set (an earlier or expired one, or none stored). Still a review: ownership is not
-        // relaxed and nothing about the set is disclosed beyond its own signed header. The buyer can keep the
-        // lines while checkout can still accept them, else only remove them (#340, #371).
+        // Ownership is not relaxed, and nothing about the set is disclosed beyond its own signed
+        // header.
         if (!owned)
           throw new BuyerRejectedError(
             'REVIEW_REQUIRED',
@@ -1158,25 +1097,21 @@ export function createBuyerServices(input: {
         observed.add(design, line);
       }
       const result = BuyerDesiredGroupsSchema.parse(observed.groups);
-      // A subset of the set or changed quantities is valid under v3: only expiry needs a buyer action here.
+      // A subset or changed quantities stays valid under v3: only expiry needs a buyer action.
       return {
         groups: result,
         ...(await productTitles(scope, result)),
         quoteId: [...quoteIds][0],
         repairRequired: expired,
-        // Only the validity window lapsed; renewal still compares every value itself, also when the buyer is in another
-        // country by then.
         renewable: expired,
       };
     },
     /**
-     * The same question per line (#1301), so that one bad line doesn't hide the good ones. Only a line that checkout
-     * certainly refuses and this session can't renew is `gone`, and one of a product whose customization was taken off
-     * (#1387); whatever isn't certain is `named`. The country and currency never count: the shopper can switch back.
+     * Only a line that checkout certainly refuses and this session can't renew is `gone`. Country
+     * and currency never count: the shopper can switch back.
      */
     async cartItems(scope: BuyerScope, lines: ObservedLine[]) {
       const signed = lines.map(signedLine);
-      // By signed header and signature, which the lines of one set share.
       const sets = new Map<string, OwnedSet | null>();
       for (const value of signed)
         if (value && !sets.has(value.prefix)) sets.set(value.prefix, await ownedSet(scope, value));
@@ -1186,8 +1121,8 @@ export function createBuyerServices(input: {
         refusals.set(value.prefix, known);
         return known;
       };
-      // A cart holds one signed set. Two of this session's are an interrupted update: the newest one counts, or the
-      // quantities of an item would add up.
+      // Two of this session's sets are an interrupted update: only the newest counts, or quantities
+      // would add up twice.
       const newest = [...sets.values()]
         .flatMap((owned) => owned ?? [])
         .sort(
@@ -1212,8 +1147,7 @@ export function createBuyerServices(input: {
         const group = indexes[position];
         return group === undefined ? undefined : verdicts[group];
       };
-      // Per line, never per set: one set can hold other products. The product comes from the set that signed exactly
-      // this line, also another session's; without that nothing is certain.
+      // The product comes from the set that signed exactly this line, even another session's.
       const signedSets = new Map<string, Awaited<ReturnType<typeof store.getSignedLines>>>();
       const products: (string | undefined)[] = [];
       // One read after the other: a cart of many sets must not take every database connection.
@@ -1235,8 +1169,6 @@ export function createBuyerServices(input: {
         const verdict = verdictOf(position);
         if (verdict === 'sign') return 'keep';
         if (off.includes(products[position] ?? '')) return 'gone';
-        // An own line that isn't as signed, an own older set and a product that may only be offline for a moment could
-        // still be renewed. Artwork that ends before new prices would, and another session's set, can't be.
         const lost = verdict === 'artwork' || (verdict === undefined && !sets.get(value.prefix));
         return lost && (await refused(value)) ? 'gone' : 'named';
       };
@@ -1256,7 +1188,6 @@ export function createBuyerServices(input: {
         groups,
         ...(await productTitles(scope, groups)),
         ...(newest ? { quoteId: newest.quote.quoteId } : {}),
-        // Renewal prices the whole accepted request again, also the designs that have left the cart.
         renewable:
           lapsed && (await artworkLasts(scope, desired(newest.request as QuoteRequest), newest.quote.shopTimezone)),
       };

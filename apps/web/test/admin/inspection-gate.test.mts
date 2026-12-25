@@ -1,5 +1,3 @@
-// #656 O3: the inspection gate (inspection-gate.ts), one per web instance, in front of the private
-// inspection host that admits one decoder and answers 503 to a second caller.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Worker } from 'node:worker_threads';
@@ -17,7 +15,6 @@ const inspected = {
 const bytes = new Uint8Array([1]);
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-/** A host double: each call waits until the test settles it; a second concurrent call is counted as busy. */
 function host() {
   const calls: { resolve: () => void; reject: (error: Error) => void }[] = [];
   let active = 0;
@@ -43,7 +40,7 @@ function host() {
 
 for (const failure of ['rejected', '503', 'timeout']) {
   test(`#656 O3: a read-ahead inspection that fails (${failure}) releases the inspection waiting for it`, async () => {
-    // A stuck gate spins in microtasks, which starve this thread's timers: run it in a worker and terminate it.
+    // A stuck gate spins in microtasks, which starve this thread's timers: run it in a worker.
     const worker = new Worker(new URL('./support/inspection-gate-failure.mts', import.meta.url), {
       workerData: { failure },
     });
@@ -74,7 +71,6 @@ test('#656 O3: no read-ahead starts between a read-ahead settling and the waitin
   assert.ok(ahead);
   const waiting = gate.inspect(bytes);
   await tick();
-  // Runs right after the gate clears the read-ahead, before the waiting inspection resumes.
   let inWindow: ReturnType<typeof gate.inspectAhead> | undefined;
   const window = ahead.then(() => {
     inWindow = gate.inspectAhead(bytes);

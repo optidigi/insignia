@@ -125,7 +125,6 @@ test('each signed line gets its own design placements, in the order the shopper 
   const result = labelledBuckets(signed, quoted, names, 'Customized');
   assert.deepEqual(labels(result), ['Customized: Front, Back', 'Customized: Front, Back', 'Customized: Lid']);
   assert.deepEqual(labels(signed), [undefined, undefined, undefined], 'the accepted answer itself is unchanged');
-  // Two designs on one variant: the order decides.
   const same = proposal([group('11', ['front'], ['1']), group('11', ['back'], ['1'])]);
   assert.deepEqual(labels(labelledBuckets(buckets('1', '1'), same, names, 'Customized')), [
     'Customized: Front',
@@ -133,7 +132,6 @@ test('each signed line gets its own design placements, in the order the shopper 
   ]);
 });
 
-/** What the server answers: the real pricing's groups as the proposal and its lines as the signed buckets. */
 function priced(designs: { product: string; placement: string; variants: [string, number][] }[]) {
   const setup = { id: 'setup', role: 'setup', scope: { kind: 'general' } } as const;
   const configs = [...new Set(designs.map(({ product }) => product))].map(
@@ -195,7 +193,6 @@ function priced(designs: { product: string; placement: string; variants: [string
       quantity,
       properties: { _insignia_line_v3: v3Carrier(variantId, index + 1) },
     })),
-    /** The placement that pricing itself put on each line. */
     expected: economics.lines.map(({ canonicalIdentity, productId }) =>
       productId === '12' ? 'Customized: Lid' : `Customized: ${canonicalIdentity.includes('back') ? 'Back' : 'Front'}`,
     ),
@@ -217,7 +214,6 @@ test('a variant that pricing splits over two lines is labelled on both', () => {
   assert.deepEqual(labels(labelledBuckets(two.signed, two.proposal, names, 'Customized')), two.expected);
   assert.equal(new Set(two.expected).size, 2);
 
-  // Quantities that don't add up name nothing, also not on the lines that did match.
   for (const quantity of [1, 2]) {
     const changed = one.signed.map((bucket) => ({ ...bucket, quantity }));
     assert.deepEqual(labelledBuckets(changed, one.proposal, names, 'Customized'), changed);

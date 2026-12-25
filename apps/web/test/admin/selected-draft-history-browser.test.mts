@@ -4,9 +4,6 @@ import type { Page } from 'playwright';
 import { required } from './support/fixtures.mts';
 import { draft, editName, fixture, hostSave, methodId } from './support/selected-browser.mts';
 
-// Undo and Redo against what is saved: every step moves the product and its prices' origin together, the save bar
-// compares both with the last saved draft, and saving keeps the steps while discarding ends them.
-
 const name = (page: Page) => page.getByRole('textbox', { name: /^Placement name/ });
 const history = (page: Page, direction: 'Undo' | 'Redo') =>
   page.locator('[data-placement-editor]').getByRole('button', { name: direction, exact: true });
@@ -77,7 +74,6 @@ test('a price and where it comes from are undone, redone and discarded together'
   const f = await fixture(t, { initialDraft });
   await f.open();
   const price = f.page.getByRole('textbox', { name: 'Price for Small', exact: true });
-  // A price typed here belongs to this product, no longer to the Method library.
   await price.fill('4.00');
   await price.blur();
   await saveBar(f.page, 'show');

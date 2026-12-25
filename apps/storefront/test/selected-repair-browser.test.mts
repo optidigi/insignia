@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { bundleDesignerModule, designerProduct, openShop } from './designer-support.mts';
 
-/** After an unknown cart write only a confirmed removal frees the tab; a changed product has no such view (#1301). */
 test('repair keeps the cart unchanged until the removal is confirmed; Escape does what Close does', async (t) => {
   const host = await bundleDesignerModule('frame-host.ts');
   const html = `<!doctype html><button id="trigger">Customize</button><script type="module">import{createDesignerFrame}from'/host.js';
@@ -41,7 +40,6 @@ async onRepair(action){window.calls.push(action);if(action==='confirm')return ne
   await button('Cancel').click();
   assert.deepEqual(await calls(), ['remove-all', 'remove-all'], 'nothing is removed yet');
 
-  // Pending action: Close is disabled, so Escape does nothing.
   await button('Review removing all customized items').click();
   await button('Confirm cart update').click();
   await page.waitForFunction(() => typeof Reflect.get(window, 'releaseConfirm') === 'function');

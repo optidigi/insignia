@@ -54,7 +54,6 @@ async function shop(t: { after(callback: () => Promise<void>): void }) {
     actor,
     shopId,
     config,
-    /** What the page sends: the draft version it shows, by default the current one. */
     async remove(
       number: string,
       { draftVersion, key = randomUUID(), as = actor }: { draftVersion?: string; key?: string; as?: typeof actor } = {},
@@ -64,7 +63,6 @@ async function shop(t: { after(callback: () => Promise<void>): void }) {
     },
     listed: () => core.configs.listProducts(shopId, { after: null, limit: 20 }),
     summary: async (number: string) => (await core.configs.summaries(shopId, [number]))[0],
-    /** A saved setup with something in it. */
     async setup(number: string) {
       await service.create(actor, `gid://shopify/Product/${number}`, randomUUID());
       const created = await config(number);
@@ -80,7 +78,6 @@ async function shop(t: { after(callback: () => Promise<void>): void }) {
       );
       return { created, draftValue };
     },
-    /** A publication as the publish flow (`open`, `live`) or support's recovery (`closed`) leaves it. */
     async publication(
       number: string,
       sequence: number,
@@ -173,7 +170,6 @@ test('a setup that someone saved since the page was opened stays', { skip: !data
   assert.deepEqual((await config('111')).draftValue, newer);
   assert.deepEqual(await listed(), ['111']);
 
-  // A save and a removal of the same version at once: whichever is first, the other one changes nothing.
   const { draftVersion } = await config('111');
   const [saved, removed] = await Promise.all([save(draftVersion), remove('111', { draftVersion })]);
   assert.equal(saved.kind === 'updated', removed === 'changed');
@@ -202,7 +198,6 @@ test('a setup stays while its publication is in effect or open, and goes once cu
   assert.equal((await summary('222'))?.published, true);
   await refused('222', draftValue, 'live');
 
-  // Support closed a later publish: buyers can't order, but the live version's fields are still on the product.
   await publication('222', 2, 'closed');
   const closed = required(await summary('222'));
   assert.deepEqual([closed.published, closed.inEffect], [false, true]);

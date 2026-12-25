@@ -194,7 +194,6 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       advance: unexpected,
       unpublished: unexpected,
       restart: unexpected,
-      // No product's old fields are being removed unless a test says so.
       fencedUntil: async () => null,
       ...overrides.leftoverProductFields,
     },
@@ -246,7 +245,6 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       getCurrentPublication: unexpected,
       getCurrentPublicationInTransaction: unexpected,
       setCurrentPublicationPointer: unexpected,
-      // #945: no product is marked deleted in Shopify unless a test says so.
       isShopifyDeleted: async () => false,
       markShopifyDeleted: unexpected,
       ...overrides.configs,

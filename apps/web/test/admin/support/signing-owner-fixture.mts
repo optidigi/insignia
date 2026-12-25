@@ -31,7 +31,6 @@ export async function fixture({ initial = clockStart, shop = 'insignia-rewrite-d
     publicValue: string | null = null;
   const rows: app.DurableSigningKey[] = [];
   const epochCommands = new Map<string, { requestDigest: string; epoch: number }>();
-  // In-memory stand-in with the durable store's rules (packages/database signing-keys repository).
   const keyStore: app.SigningKeyStore = {
     async revoke(input, keyId) {
       if (input.authorizationEpoch !== scope.authorizationEpoch)
@@ -140,8 +139,6 @@ export async function fixture({ initial = clockStart, shop = 'insignia-rewrite-d
     },
   });
   const requests: string[] = [];
-  // Off by default (a constant digest); `strictCompareAndSet()` makes the digest follow the value and
-  // rejects a write whose compareDigest is stale, as Shopify does.
   let strictCas = false;
   const compareDigest = () =>
     strictCas
@@ -175,8 +172,6 @@ export async function fixture({ initial = clockStart, shop = 'insignia-rewrite-d
       return { status: 200, body: { data: { metafieldsSet: { userErrors: [], metafields: [value()] } } } };
     },
   };
-  // Stands in for the separate signer process: it alone holds a wrapping key and creates the
-  // pending key; the owner flow receives only the public half.
   const signerRing = { currentKeyId: 'synthetic-wrap', keys: { 'synthetic-wrap': randomBytes(32) } };
   const provisioned: app.SignerProvisionRequest[] = [];
   const signer: SigningProvisionPorts['signer'] = {

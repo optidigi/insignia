@@ -9,7 +9,6 @@ const records = [
   { variantId: '101', unitMinor: '1745' },
   { variantId: '102', unitMinor: '2000' },
 ];
-/** The cart lines of one accepted set, priced as signed. */
 const signedSet = (context: Parameters<typeof lineCarriers>[1] = {}): CartJsLine[] =>
   lineCarriers(records, { validThroughDay: TODAY + 1, ...context }).carriers.map((carrier, index) => ({
     variant_id: Number(records[index]?.variantId),
@@ -21,7 +20,6 @@ const here = { currency: 'EUR', country: 'DE', marketId: 'gid://shopify/Market/4
 const [first, second] = signedSet() as [CartJsLine, CartJsLine];
 const lost = (lines: CartJsLine[]) => lines.map((line) => ({ ...line, original_price: 900 }));
 const carrier = String(first.properties?.[LINE]);
-/** The line with one carrier byte replaced. */
 const withByte = (index: number, value: number): CartJsLine => {
   const bytes = Buffer.from(carrier, 'base64url');
   bytes[index] = value;
@@ -32,7 +30,6 @@ const reasons: [string, CartJsLine[], Parameters<typeof cartReviewReason>[1], Re
   ['an empty cart', [], here, undefined],
   ['a set at its signed prices', [first, second], here, undefined],
   ['a removed line and a changed quantity', [{ ...second, quantity: 9 }], here, undefined],
-  // Checkout refuses another currency at any price, and another country only where a garment costs something else.
   ['another currency at the signed prices', [first, second], { ...here, currency: 'USD' }, 'context'],
   [
     'another country and Market at the signed prices',
@@ -89,7 +86,6 @@ test('a set belongs to the company location it was signed for, or to buyers with
   const at = (companyLocationId: string) => ({ ...here, companyLocationId });
   assert.equal(cartReviewReason(company(), at('77'), TODAY), undefined);
   assert.equal(cartReviewReason(lost(company(TODAY)), at('77'), TODAY), 'expired');
-  // Even at its signed prices, and never `expired`: renewal keeps the set's buyer.
   assert.equal(cartReviewReason(company(), at('78'), TODAY), 'changed');
   assert.equal(cartReviewReason(company(TODAY), here, TODAY), 'changed');
   assert.equal(cartReviewReason([first], at('77'), TODAY), 'changed');
@@ -124,7 +120,6 @@ test('cart.js amounts are hundredths in every currency, so signed prices compare
   assert.equal(shown('1500', 'JPY', 0, 1500), true);
   assert.equal(shown('1500', 'JPY', 0, 149900), true);
   assert.equal(shown('1500', 'KWD', 3, 150), false);
-  // A third decimal doesn't fit in hundredths, whichever way Shopify rounds it.
   assert.equal(shown('1505', 'KWD', 3, 150), false);
   assert.equal(shown('1505', 'KWD', 3, 151), false);
   assert.equal(shown('1505', 'KWD', 3, 149), true);

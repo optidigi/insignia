@@ -5,7 +5,6 @@ import { createRequest } from 'astro/app/node';
 import config, { allowedDomains } from '../astro.config.ts';
 import { mutationOrigin, type OriginDenialRecorder } from '../src/server/admin/http.ts';
 
-// Each Shopify app's public origin, from its app configuration (production and staging share one image).
 const appOrigin = (profile: 'prod' | 'staging') =>
   new URL(
     /^application_url = "([^"]+)"/m.exec(
@@ -16,7 +15,6 @@ const production = appOrigin('prod');
 const staging = appOrigin('staging');
 
 function proxied(host: string) {
-  // What Traefik hands the Node server: plain HTTP with the public Host and X-Forwarded-Proto.
   return {
     method: 'PUT',
     url: '/api/admin/methods/00000000-0000-4000-8000-000000000000',
@@ -80,7 +78,6 @@ test('behind the proxy a staging admin mutation keeps its public origin and pass
     true,
   );
   assert.deepEqual(denials, []);
-  // Each deployment checks against its own APP_URL only.
   assert.equal(
     mutationOrigin(request, production, () => {}),
     false,

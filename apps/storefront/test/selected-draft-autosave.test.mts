@@ -6,13 +6,7 @@ import { shirtConfig } from './buyer-configs.mts';
 import { createLiveDesignerPorts, designerAlias } from './live-ports.mts';
 import { requestUrl } from './support.mts';
 
-/**
- * #366: the Designer saves the unfinished design to its one draft a couple of seconds after the last change,
- * spaced so normal editing stays far below the session's 60 writes per minute.
- */
-
 const DESIGN_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
-/** The design as its cart line holds it. */
 const lineGroup = (quantity: number) => ({
   productId: '111',
   configRevisionId: 'x-revision',
@@ -41,7 +35,6 @@ const design = (quantity: number, x = 50, id = DESIGN_ID): Design => ({
   variants: quantity ? [{ variantId: '101', quantity }] : [],
 });
 
-/** Storage every tab shares (`localStorage`), where the latest unfinished design's pointer lives. */
 function sharedStorage() {
   const data = new Map<string, string>();
   const storage = {
@@ -60,11 +53,9 @@ function sharedStorage() {
 }
 const LATEST = 'insignia:selected-design-latest:v1:/apps/insignia:111';
 
-/** One refused draft write, as the API sends it (spec §8.2/§8.3). A missing `code` is a 429 from something else. */
 type Refusal = { retryAfter?: number; reason?: 'SESSION_QUOTA'; code?: string };
 
 function fixture(options: { statuses?: number[]; refusals?: Refusal[]; hold?: Promise<void> } = {}) {
-  // The first draft write is answered only when `hold` settles, so a later save can start while it is in flight.
   let hold = options.hold;
   const saves: { expectedVersion: number; group: { variants: unknown[] } }[] = [];
   const shared = sharedStorage();
@@ -87,7 +78,6 @@ function fixture(options: { statuses?: number[]; refusals?: Refusal[]; hold?: Pr
           sessionId: '11111111-1111-4111-8111-111111111111',
           expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
         });
-      // Only a design the refused writes never created is restored here: the server has none.
       if (path.endsWith('/restore')) return Response.json({ code: 'NOT_FOUND' }, { status: 404 });
       if (/\/designs\/[^/]+$/.test(path)) {
         const body = JSON.parse(String(init.body));
@@ -127,15 +117,13 @@ function fixture(options: { statuses?: number[]; refusals?: Refusal[]; hold?: Pr
   return { live, saves, changed, reverted, shared };
 }
 /**
- * The product hashes with Web Crypto, which answers from the libuv thread pool: real time that neither the mocked
- * timers nor a fixed number of turns waits for. On a loaded runner a save could then still be hashing when the test
- * looked for the next save queued behind it. Hashing on the main thread leaves only work that `settle` drains.
+ * Web Crypto answers from the libuv thread pool, which mocked timers don't drain, so hash on the
+ * main thread.
  */
 mock.method(crypto.subtle, 'digest', async (algorithm: string, data: Uint8Array) => {
   assert.equal(algorithm, 'SHA-256');
   return new Uint8Array(createHash('sha256').update(data).digest()).buffer;
 });
-/** Lets fetch and promise chains run between mocked timer ticks. */
 async function settle() {
   for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
 }
@@ -160,7 +148,6 @@ test('artwork with no quantities is saved to its draft about two seconds after t
   assert.equal(saves.length, 1);
   assert.deepEqual(saves[0]?.group.variants, [], 'a draft without sizes or colours');
   assert.equal(saves[0]?.expectedVersion, 0);
-  // An edit after that updates the same draft.
   changed(design(3, 45));
   await advance(10_000);
   assert.equal(saves.length, 2);
@@ -170,19 +157,17 @@ test('artwork with no quantities is saved to its draft about two seconds after t
 
 test('a minute of rapid editing stays far below the 60 writes per minute and ends with the latest design saved', async () => {
   const { changed, saves } = fixture();
-  // Worst case for a debounce: every edit lands just after the previous one would have saved.
   let x = 10;
   for (let elapsed = 0; elapsed < 60_000; elapsed += 2_100) {
     changed(design(1, x++));
     await advance(2_100);
   }
-  // Fast typing never pauses long enough to save in between.
   for (let elapsed = 0; elapsed < 10_000; elapsed += 150) {
     changed(design(2, x++));
     await advance(150);
   }
   await advance(10_000);
-  // Each draft write costs two of the session's 60 writes a minute (admission and the save itself).
+  // Each draft write costs two of the session's 60 writes a minute.
   assert.ok(saves.length <= 8, `${saves.length} draft writes in 70 seconds`);
   const last = saves.at(-1)?.group as unknown as { design: { placements: { position?: { xMicros: number } }[] } };
   assert.equal(last.design.placements[0]?.position?.xMicros, (x - 1) * 10_000, 'the last edit is saved');
@@ -215,7 +200,6 @@ test('after a transient 429 with Retry-After, autosave pauses until then and sav
   changed(design(1));
   await advance(3_000);
   assert.equal(saves.length, 1, 'the refused write');
-  // Edits during the pause replace the pending design; none is sent before Retry-After.
   changed(design(2));
   await advance(30_000);
   changed(design(3));
@@ -259,7 +243,6 @@ test('a long Retry-After is capped at five minutes, and a repeated refusal pause
   assert.equal(saves.length, 3);
 });
 
-/** Resolves a promise from outside, to let a held request answer at a chosen moment. */
 function gate() {
   let open = () => {};
   const opened = new Promise<void>((resolve) => {
@@ -274,7 +257,6 @@ test('overlapping saves refused with a 429 end with the newest design, never an 
   changed(design(1));
   await advance(3_000);
   assert.equal(saves.length, 1, 'save 1 is in flight');
-  // The next save starts while save 1 is still unanswered; it waits behind it for the draft's CAS version.
   changed(design(2));
   await advance(15_000);
   assert.equal(saves.length, 1, 'save 2 is queued behind save 1');
@@ -360,7 +342,6 @@ test('a new design emptied after its autosave cancels the pending save and is no
   );
   changed(design(2));
   await advance(1_000);
-  // The buyer removes the artwork before that edit is saved.
   reverted();
   await advance(15_000);
   assert.equal(shared.data.get(LATEST), undefined, 'nothing is offered after a reload');

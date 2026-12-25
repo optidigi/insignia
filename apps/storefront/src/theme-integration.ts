@@ -1,7 +1,7 @@
 import { proxyBasePattern } from './buyer-session';
 
 const idPattern = /^[1-9][0-9]{0,19}$/;
-/** Most products one eligibility request names; BUYER_ELIGIBILITY_BATCH_MAX in the buyer contract. */
+/** `BUYER_ELIGIBILITY_BATCH_MAX` in the buyer contract. */
 const eligibilityBatch = 50;
 const contextAttributes = [
   'proxy-base',
@@ -108,8 +108,8 @@ function decorativeThemeIcon(native: HTMLButtonElement): HTMLElement | undefined
   return wrapper;
 }
 
-// Slotting adds a DOM ancestor: direct-child theme rules can stop matching.
-// Retain visual classes for interaction states and fill only lost presentation.
+// Slotting adds a DOM ancestor, so direct-child theme rules can stop matching: keep visual classes
+// and fill only lost presentation.
 const presentationProperties = [
   'background-color',
   'background-image',
@@ -138,7 +138,7 @@ function inheritThemePresentation(button: HTMLButtonElement, native: HTMLButtonE
   const idle = idlePresentation.get(button) ?? new Map<string, string>();
   const beforeStyle = getComputedStyle(button);
   const before = presentationProperties.map((property) => [property, beforeStyle.getPropertyValue(property)] as const);
-  // Sample the cascade's destination, not an intermediate CSS transition value.
+  // Sample the cascade's destination, not an intermediate transition value.
   const transition = button.style.getPropertyValue('transition');
   const transitionPriority = button.style.getPropertyPriority('transition');
   button.style.setProperty('transition', 'none', 'important');
@@ -160,15 +160,15 @@ function inheritThemePresentation(button: HTMLButtonElement, native: HTMLButtonE
     );
     copied.add(property);
   }
-  // Read every value before the first write: a write between reads would force a style recalculation per property.
+  // Read every value before the first write, or each write forces a style recalculation.
   const source = getComputedStyle(native),
     target = getComputedStyle(button);
   const sampled = presentationProperties.map(
     (property) => [property, source.getPropertyValue(property), target.getPropertyValue(property)] as const,
   );
   for (const [property, value, current] of sampled) {
-    // Keep lost ancestor styling only where the theme has no state-specific value.
-    // Inline fallbacks must yield to real hover/focus rules on the retained classes.
+    // Inline fallbacks must yield to the theme's real hover and focus rules on the retained
+    // classes.
     if (interacting && idle.has(property) && current !== idle.get(property)) continue;
     if (!interacting) idle.set(property, current);
     if (value === current) continue;
@@ -178,8 +178,8 @@ function inheritThemePresentation(button: HTMLButtonElement, native: HTMLButtonE
   if (transition) button.style.setProperty('transition', transition, transitionPriority);
   else button.style.removeProperty('transition');
   const destination = button.style.cssText;
-  // Sampling is synchronous and unpainted. Restore the visible starting point
-  // before committing the destination so the theme can animate between them.
+  // Restore the visible starting point before committing the destination, so the theme can animate
+  // between them.
   button.style.setProperty('transition', 'none', 'important');
   for (const [property, value] of before) button.style.setProperty(property, value);
   void getComputedStyle(button).padding;
@@ -188,13 +188,11 @@ function inheritThemePresentation(button: HTMLButtonElement, native: HTMLButtonE
   idlePresentation.set(button, idle);
 }
 
-/** Presentation only. Signed publication, quote and Shopify validation remain authoritative. */
 export function connectThemeIntegration(host: HTMLElement): () => void {
   const placements = new Map<HTMLElement, Placement>();
   const eligibility = new Map<string, boolean | 'pending' | 'failed'>();
-  /** Products a scan found without an answer; the scan then asks about all of them together. */
   let unasked: string[] = [];
-  /** Set when the app server answered `productIds` 404 (older than version 10): ask one product per request. */
+  /** `productIds` answered 404 (app server older than version 10): ask one product per request. */
   let singleEligibility = false;
   const abort = new AbortController();
   const interactionTriggers = new WeakSet<HTMLButtonElement>();
@@ -208,16 +206,12 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
       if (target instanceof HTMLButtonElement) target.tabIndex = isIntersecting ? 0 : -1;
     }
   });
-  /** What a hover, press or focus restyles: the trigger's native purchase button and its style host. */
   const triggerPresentation = new WeakMap<HTMLButtonElement, { primary: HTMLButtonElement; host: HTMLElement }>();
   const interacted = new Set<HTMLButtonElement>();
-  // As of the last scan: roots of eligible products, and the manual Customise blocks whose visibility decides
-  // whether automatic placement steps aside. Only changes around these can change what a scan does.
   let eligibleRoots: HTMLElement[] = [];
   let manualBuyers: HTMLElement[] = [];
   let interactionFrame: number | undefined;
   let scanFrame: number | undefined;
-  /** A scan ran since the current animation frame began. */
   let scannedThisFrame = false;
   let resizeTimer: ReturnType<typeof setTimeout> | undefined;
   let queued = false;
@@ -265,7 +259,6 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
     }
     placements.delete(root);
   }
-  /** Discrete events (an eligibility answer, a variant change, a section reload): scan before this task ends. */
   function schedule() {
     if (queued || disposed) return;
     queued = true;
@@ -274,11 +267,8 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
     });
   }
   /**
-   * Relevant page mutations scan at once, as discrete events do, unless a scan already ran in this animation frame;
-   * then they share one scan in the next frame. A theme changing its form from many tasks therefore costs at most
-   * about one scan per frame, and a re-shown purchase control is hidden again within a frame. A theme that re-renders
-   * inside its own animation frame callback after such a scan can paint the native control for that one frame. A
-   * submit in between is still diverted to Customise by `preventPlainSubmission`.
+   * Scans at most about once per animation frame, so a theme that keeps changing its form stays
+   * cheap. A submit in between is still diverted by `preventPlainSubmission`.
    */
   function mutated(records: MutationRecord[]) {
     if (!records.some(relevant)) return;
@@ -292,15 +282,13 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
       scan();
     });
   }
-  // Theme interaction states (hover, press, focus) change only the trigger's own presentation: restyle that trigger
-  // once per frame, before it paints, instead of scanning the page.
   function scheduleInteraction(event: Event) {
     if (disposed || !(event.currentTarget instanceof HTMLButtonElement)) return;
     interacted.add(event.currentTarget);
     if (interactionFrame !== undefined) return;
     interactionFrame = requestAnimationFrame(() => {
       interactionFrame = undefined;
-      // Theme changes still pending are handled as usual; this restyle's own style writes are not theme changes.
+      // This restyle's own style writes are not theme changes.
       mutated(observer.takeRecords());
       for (const trigger of interacted) {
         const presentation = triggerPresentation.get(trigger);
@@ -318,16 +306,8 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
   const structure =
     'form,quick-add-component,sticky-add-to-cart,insignia-buyer,[data-product-id],input[name="id"],input[name="product-id"],dialog,[role="dialog"],style,link';
   /**
-   * Whether a mutation can change placement or the trigger's inherited presentation. Animated themes (carousels,
-   * marquees, announcement rotators, tickers, lazy images) change styles, classes and text many times a second far
-   * from any product form; those changes are ignored:
-   * - added or removed markup matters when it is, or holds, a form, card, surface, Customise block, product
-   *   identity, variant input or stylesheet; any markup change inside an eligible root or a manual block matters;
-   * - `class` matters on an eligible root or manual block, inside one, or on an ancestor of one (theme states and
-   *   colour schemes are classes, often on a section or the body);
-   * - `style` matters inside an eligible root or manual block (a theme re-showing a purchase control), or on an
-   *   ancestor of a manual block (hiding it); a carousel's per-frame transform around a card does not;
-   * - product identity, values, `hidden`, `inert` and `open` always matter.
+   * Animated themes change styles, classes and text many times a second far from any product form,
+   * so only changes that can affect placement or the trigger's presentation count.
    */
   function relevant(record: MutationRecord): boolean {
     const target = record.target;
@@ -352,11 +332,6 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
     eligibility.set(id, 'pending');
     unasked.push(id);
   }
-  /**
-   * Asks the app server about `ids`: all of them in one `productIds` request, or one product (`productId`), the only
-   * form an app server before version 10 answers. It answers `productIds` 404 like an unknown route, so from then on
-   * this page asks one product at a time, as version 9 did; reverting the app server keeps Customize.
-   */
   function ask(ids: readonly string[]) {
     const batch = !singleEligibility;
     void fetch(
@@ -370,8 +345,8 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
           for (const id of ids) ask([id]);
           return;
         }
-        // Ordinary products are answered `configured: false`; 404 is an unknown shop or proxy route, which no
-        // retry fixes either. Unknown/outage never downgrades a known required product to ordinary.
+        // 404 is an unknown shop or proxy route. Unknown or outage never downgrades a known
+        // required product to ordinary.
         const value: unknown = response.ok ? await response.json() : undefined;
         const answers: unknown = batch ? (value as { products?: unknown } | undefined)?.products : [value];
         for (const id of ids) {
@@ -387,7 +362,6 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
         if (!disposed) for (const id of ids) eligibility.set(id, 'failed');
       });
   }
-  /** One request for the products a scan found (a collection page's cards), at most `eligibilityBatch` each. */
   function askUnasked() {
     const ids = unasked;
     unasked = [];
@@ -408,7 +382,8 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
     observer.disconnect();
     const roots = new Set<HTMLElement>();
     const eligible: HTMLElement[] = [];
-    // Products found before a throw are still asked about, so none stays `pending` and blocks later scans.
+    // Products found before a throw are still asked about, so none stays `pending` and blocks later
+    // scans.
     try {
       for (const form of document.querySelectorAll<HTMLFormElement>('form[action]')) {
         let url: URL;
@@ -472,7 +447,7 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
           const soldOut = id === mainId ? host.getAttribute('sold-out') : null;
           if (soldOut !== null) {
             buyer.setAttribute('sold-out', soldOut);
-            // A sticky bar is one row: keep the copy disabled but leave the visible reason to the main button.
+            // A sticky bar is one row: the visible reason is left to the main button.
             if (root.matches('sticky-add-to-cart')) buyer.setAttribute('sold-out-quiet', '');
           }
           for (const key of contextAttributes) {
@@ -518,7 +493,6 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
         }
       }
     } finally {
-      // Even after a throw (a theme quirk): the products found are asked about and the page is watched again.
       askUnasked();
       eligibleRoots = eligible;
       manualBuyers = [
@@ -533,7 +507,6 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
     }
   }
   const observer = new MutationObserver(mutated);
-  // A theme's breakpoint changes the native button's presentation; follow it at most every 100 ms while resizing.
   const resize = () => {
     if (disposed || resizeTimer !== undefined) return;
     resizeTimer = setTimeout(() => {

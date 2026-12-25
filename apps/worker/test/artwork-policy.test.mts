@@ -10,7 +10,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import sharp from 'sharp';
 import { assertSafeSvg } from '../dist/artwork/svg-policy.js';
 
-// Policy and decode behavior of the inspector child itself. OS isolation is qualified in artwork-inspection.test.mts.
 const child = fileURLToPath(new URL('../dist/artwork/child.js', import.meta.url));
 const fixture = (name: string) => readFile(new URL(`./fixtures/artwork/${name}`, import.meta.url));
 type Inspection = { mimeType: string; width: number; height: number; originalSha256: string; preview: Buffer };
@@ -27,7 +26,6 @@ async function inspect(bytes: Buffer): Promise<Inspection> {
 }
 const rejected = (bytes: Buffer, label: string) =>
   assert.rejects(inspect(bytes), { exitCode: 65 }, `${label} must be rejected by policy`);
-/** The pixel limit is its own buyer-actionable outcome (#445): exit 66, never the generic policy exit 65. */
 const tooLarge = (bytes: Buffer, label: string) =>
   assert.rejects(inspect(bytes), { exitCode: 66 }, `${label} must be rejected for its pixel size`);
 const svg = (body: string, attributes = '') =>
@@ -76,7 +74,6 @@ test('filter use is bounded per element so heavy filter graphs cannot hold a wor
     svg(`${filter}${Array.from({ length: count }, () => '<rect width="40" height="20" filter="url(#f)"/>').join('')}`);
   assert.equal((await inspect(filtered(10))).mimeType, 'image/svg+xml');
   await rejected(filtered(1_001), 'excessive filtered elements');
-  // Expansion through <use> counts every rendered application.
   await rejected(
     svg(`${filter}<rect id="r" width="40" height="20" filter="url(#f)"/>${'<use href="#r"/>'.repeat(1_000)}`),
     'filtered element repeated through use',
@@ -104,12 +101,10 @@ test('embedded PNG/JPEG rasters are allowed only inside the decoded pixel budget
 });
 
 test('a valid image over the pixel limit is rejected for its size, not as an unsupported file (#445)', async () => {
-  // Real 8000x8000 PNG: 64 megapixels, a few hundred KB. sharp refuses it while reading the header.
   const huge = await sharp({ create: { width: 8000, height: 8000, channels: 3, background: 'white' } })
     .png()
     .toBuffer();
   await tooLarge(huge, '8000x8000 PNG');
-  // Edge limit: within 50 megapixels (12001 x 1) but over 12000 on one side.
   const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: 'red' } })
     .png()
     .toBuffer();
@@ -133,14 +128,11 @@ const SVG_10 = 'svg PUBLIC "-//W3C//DTD SVG 1.0//EN" "http://www.w3.org/TR/2001/
 const root = svg('<rect width="40" height="20" fill="red"/>').toString();
 
 test('the standard DOCTYPE line of a drawing program is accepted and the original kept (#1304)', async () => {
-  // Self-made in the style of CorelDRAW, not a real export.
   const corel = await fixture('coreldraw-style.svg');
   const result = await inspect(corel);
   assert.equal(result.mimeType, 'image/svg+xml');
   assert.equal(result.originalSha256, createHash('sha256').update(corel).digest('hex'));
-  // Everyone but the merchant's download sees this PNG, never the SVG.
   assert.equal((await sharp(result.preview).metadata()).format, 'png');
-  // The line changes nothing about the picture.
   const without = Buffer.from(corel.toString().replace(/<!DOCTYPE[^>]*>/, ''));
   assert.notEqual(without.length, corel.length);
   assert.deepEqual((await inspect(without)).preview, result.preview);
@@ -220,8 +212,6 @@ test('any other DOCTYPE stays rejected (#1304)', async () => {
 });
 
 test('drawing an SVG never opens the address in its DOCTYPE (#1304)', async () => {
-  // Straight to the image library, past the policy, with addresses that would show: a server that counts, and a local
-  // DTD that would turn the black rectangle red.
   const directory = await mkdtemp(join(tmpdir(), 'insignia-dtd-'));
   let connections = 0;
   const server = createServer((socket) => {
@@ -235,7 +225,6 @@ test('drawing an SVG never opens the address in its DOCTYPE (#1304)', async () =
     await writeFile(dtd, '<!ATTLIST rect fill CDATA "red">');
     const black = svg('<rect width="40" height="20"/>').toString();
     const expected = await sharp(Buffer.from(black)).raw().toBuffer();
-    // The same rule inside the file does turn it red, so the DTD above would be noticed.
     const internal = await sharp(Buffer.from(`<!DOCTYPE svg [<!ATTLIST rect fill CDATA "red">]>${black}`))
       .raw()
       .toBuffer();
@@ -319,7 +308,6 @@ test('vector previews are rendered at preview scale rather than intrinsic size',
   assert.deepEqual([widePreview.width, widePreview.height], [512, 256]);
 });
 
-/** A JPEG with an MPF APP2 index, a secondary image after the primary EOI and a vendor trailer. */
 async function phoneJpeg() {
   const primary = await sharp({ create: { width: 64, height: 32, channels: 3, background: 'red' } })
     .jpeg()
@@ -364,7 +352,6 @@ test('PNG bytes after IEND are inert and kept in the original', async () => {
 });
 
 test('EXIF orientation is applied to the preview and the reported dimensions', async () => {
-  // Distinct quadrants make every rotation/mirror distinguishable.
   const quadrant = (color: string) =>
     sharp({ create: { width: 32, height: 16, channels: 3, background: color } })
       .png()

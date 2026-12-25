@@ -3,17 +3,14 @@ import node from '@astrojs/node';
 import preact from '@astrojs/preact';
 import { defineConfig } from 'astro/config';
 
-// Middleware mode only disables the adapter's autostart; src/server/entry.ts starts its standalone server and
-// reports a failed bind, which the adapter's autostart would drop silently. Replacing `serverEntrypoint` through
-// `setAdapter` is not a documented Astro API: verified against @astrojs/node 11.1.14 (pinned); re-check on any adapter
-// upgrade. If it stopped applying, entry.mjs would exit without listening; the runtime/app-entry tests catch that.
+// Disables the adapter's autostart, which drops a failed bind silently. Replacing
+// `serverEntrypoint` via `setAdapter` is undocumented (checked on @astrojs/node 11.1.14): re-check
+// on upgrades.
 const nodeAdapter = node({ mode: 'middleware' });
 const serverEntrypoint = fileURLToPath(new URL('./src/server/entry.ts', import.meta.url));
 
-// Public hosts the web app is served on behind Traefik. Since Astro 7.4 the Node adapter trusts the Host and
-// X-Forwarded-* headers only for these; any other request gets `http://localhost:<port>` as its URL, which fails
-// every admin mutation's same-origin check (`mutationOrigin`). Keep in sync with APP_URL of each deployment.
-// The list is fixed at build time and the same image runs on staging and production, so it holds both hosts.
+// The Node adapter trusts Host and X-Forwarded-* only for these, else same-origin checks fail.
+// Fixed at build time; keep in sync with each deployment's APP_URL.
 export const allowedDomains = [
   { hostname: 'app.insigniacustomizer.com', protocol: 'https' },
   { hostname: 'app-staging.insigniacustomizer.com', protocol: 'https' },
@@ -55,7 +52,7 @@ export default defineConfig({
     build: { assetsInlineLimit: (filePath) => (filePath.endsWith('.js') ? false : undefined) },
     environments: {
       client: {
-        // Only this client build opts into async catalogs. SSR and the standalone preview use the synchronous entry.
+        // Only this client build loads catalogs asynchronously; SSR uses the synchronous entry.
         resolve: { conditions: ['insignia-lazy-admin-locales', 'module', 'browser', 'development|production'] },
       },
     },

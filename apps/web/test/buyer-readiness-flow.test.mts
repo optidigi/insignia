@@ -18,7 +18,6 @@ function gate() {
   return { promise, release };
 }
 
-/** Counts every readiness entry point; observation completes outside or inside the fence as recorded. */
 function readinessProbe(inside: () => boolean, current: () => void = () => {}) {
   const calls = { observe: 0, assertReady: 0, assertCurrent: 0, observedInside: 0, currentOutside: 0 };
   return {
@@ -58,7 +57,6 @@ test('buyer proposal is display-only: stock overlaps pricing and no store or pub
   const response = f.http('quote-proposals', f.body);
   try {
     await entered.promise;
-    // Pricing persisted nothing yet, but stock already started beside it.
     held.release();
     assert.equal((await response).status, 200);
     assert.deepEqual(
@@ -149,7 +147,6 @@ for (const invalid of ['position', 'artwork'] as const) {
       { observe: probe.calls.observe, assertReady: probe.calls.assertReady, signings: f.signings() },
       { observe: 0, assertReady: 0, signings: 0 },
     );
-    // The position guard is checked before any provider read; stock may overlap artwork pricing.
     if (invalid === 'position') assert.equal(availability, 0);
   });
 }
@@ -285,7 +282,6 @@ for (const change of ['authorization epoch', 'effective publication'] as const)
     };
     const result = await accepted.submit();
     assert.notEqual(result.status, 200);
-    // A republished product needs the buyer's review (#336); the epoch change stays an outage.
     if (change === 'effective publication') {
       assert.equal(result.status, 409);
       assert.equal((await result.json()).code, 'REVIEW_REQUIRED');
@@ -305,8 +301,6 @@ test('a held signing fence makes another acceptance fail fast with a retryable e
   const f = await fixture(t, {
     readiness: {
       assertReady: async () => {},
-      // Simulates a concurrent acceptance owning the fence when this one reaches it. The command
-      // was reserved earlier, so only the signing fence itself waits for this lock.
       observe: async () => {
         if (hold) {
           const client = await holder.connect();
@@ -326,7 +320,6 @@ test('a held signing fence makes another acceptance fail fast with a retryable e
     const started = Date.now();
     const result = await accepted.submit(key);
     elapsed = Date.now() - started;
-    // 4xx so Shopify's app proxy passes the code and Retry-After through (#336).
     assert.equal(result.status, 409);
     assert.equal(result.headers.get('Retry-After'), '1');
     const body = await result.json();
@@ -396,8 +389,6 @@ for (const stage of ['persistence', 'owned-history'] as const) {
     assert.equal((await f.pool.query('SELECT 1 FROM accepted_quotes WHERE shop_id=$1', [f.shopId])).rowCount, 0);
     const proposals = await f.pool.query('SELECT 1 FROM quote_proposals WHERE shop_id=$1', [f.shopId]);
     assert.equal(proposals.rowCount, stage === 'owned-history' ? 1 : 0);
-    // Reusing the exact provider error in another request must not retain its
-    // previous attribution or correlate it to the previous response.
     f.core.buyers.admitRequest = async () => {
       throw error;
     };

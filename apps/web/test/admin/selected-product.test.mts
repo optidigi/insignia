@@ -99,12 +99,10 @@ test('a featured photo that Shopify also lists as media validates under either i
     variants: [],
     variantsTruncated: false,
   };
-  // An existing draft keeps resolving through the featured identity it saved.
   assert.deepEqual(
     selectedPublicationProblems(selectedProductDraft(setup, previous), catalog).map(({ message }) => message),
     [],
   );
-  // A draft saved after the editor de-duplicated the picker references the stable media identity.
   const deduplicated = structuredClone(setup);
   deduplicated.product.images = [{ id: 'image_9', url, width: 1000, height: 1200, alt: 'Front' }];
   const saved = selectedProductDraft(deduplicated, previous);
@@ -266,7 +264,6 @@ test('an appearance is checked only where its photo or area differs from the vie
 
 test('each publication problem carries a stable code and the names it mentions, so the admin can say it in any language', () => {
   const value = groupedSetup();
-  // Its own photo was chosen and is gone.
   delete value.product.variantPhotos!.assignments[1]!.imageId;
   const problems = selectedPublicationProblems(selectedProductDraft(value, previous));
   const missing = problems.find((problem) => problem.code === 'variant-image-required');
@@ -449,7 +446,6 @@ test('qualified per-view image and per-placement alignment limits fail explicitl
   });
 });
 
-/** A shirt by colour and size, with a photo and a position per colour, or for every variant on its own. */
 function shirt(colors: number, sizes: number, views = 1, photosPer: 'colour' | 'variant' = 'colour') {
   const value = structuredClone(setup);
   const [color, size] = ['gid://shopify/ProductOption/10', 'gid://shopify/ProductOption/11'];
@@ -530,7 +526,6 @@ test('14 colours in 8 sizes and 18 in 6 with a photo per colour can be saved, an
   assert.throws(() => selectedProductDraft(shirt(251, 1), previous), { code: 'SETUP_CAPACITY_EXCEEDED' });
 });
 test('a setup the storefront could not read whole is refused on save', () => {
-  // The address of a photo in storage, signed for a shopper.
   const address = `https://${'a'.repeat(32)}.r2.cloudflarestorage.com/${'k'.repeat(180)}?${'s'.repeat(310)}`;
   const answer = (value: ReturnType<typeof shirt>, draft: { geometry: unknown }) => {
     const geometry = buyerGeometry(draft.geometry as GeometryV1);
@@ -558,7 +553,6 @@ test('a setup the storefront could not read whole is refused on save', () => {
     code: 'SETUP_CAPACITY_EXCEEDED',
     message: /too large for the Designer/,
   });
-  // Within the limit of 100 from before, a setup of about the largest size may already work, so it still saves.
   assert.doesNotThrow(() => requireDesignerCanRead(selectedProductDraft(shirt(10, 10, 6, 'variant'), previous)));
 });
 
@@ -596,7 +590,6 @@ test('a product can be published without measuring; an outdated or cleared measu
 });
 
 test('saved sizes are the millimetres they always were, for any area and percentage', () => {
-  // The calculation as it was written here before the editor and the server shared one (#1362).
   const before = (view: (typeof setup)['product']['views'][number], widthPercent: string, heightPercent: string) => {
     const { imageWidth, imageHeight, a, b, distanceCm } = view.calibration!;
     const pixelsPerCm = Math.hypot((b.x - a.x) * imageWidth, (b.y - a.y) * imageHeight) / distanceCm;

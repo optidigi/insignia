@@ -3,7 +3,6 @@ import { type TestContext, test } from 'node:test';
 import { type BrowserType, chromium, firefox, type Page } from 'playwright';
 import { designerProduct, designerScripts, openShop, placedLogo } from './designer-support.mts';
 
-/** A second colour so the product page's selected variant can choose the Designer's starting colour (#499). */
 const twoColours = {
   ...designerProduct,
   colors: [...designerProduct.colors, { ...designerProduct.colors[0], id: 'navy', name: 'Navy' }],
@@ -13,7 +12,6 @@ const twoColours = {
   ],
 };
 
-/** The theme's trigger opens the Designer, as the storefront element does. */
 async function openProductPage(
   t: TestContext,
   engine: BrowserType,
@@ -41,7 +39,6 @@ async function openProductPage(
   return page;
 }
 
-/** Where keyboard focus is, as a keyboard user would learn it: the host element and the one inside the frame. */
 const focusState = (page: Page) =>
   page.evaluate(() => {
     const iframe = document.querySelector('dialog > iframe');
@@ -78,7 +75,6 @@ for (const engine of [chromium, firefox]) {
   test(`${engine.name()}: opening the Designer focuses its first control with a visible ring, and Escape returns focus`, async (t) => {
     const page = await openProductPage(t, engine, {});
     await openWithKeyboard(page);
-    // Wait for the open focus to settle rather than sleeping.
     await page.waitForFunction(
       () =>
         document.querySelector<HTMLIFrameElement>('dialog > iframe')?.contentDocument?.activeElement?.tagName === 'A',
@@ -118,7 +114,6 @@ for (const engine of [chromium, firefox]) {
     assert.equal(state.frameFocused, true);
     assert.equal(state.outline, false, 'the Designer itself shows no ring');
     assert.ok((await skipTop()) <= 0, 'the skip link stays off screen');
-    // The keyboard still starts inside the Designer: the first Tab reaches the skip link, now visible.
     await page.keyboard.press('Tab');
     const next = await focusState(page);
     assert.equal(next.name, 'Skip to customization controls');
@@ -174,7 +169,6 @@ for (const engine of [chromium, firefox]) {
         return state;
       };
       const first = await inside('open');
-      // Forwards through every control and one past the last: focus wraps to the first control.
       const seen: string[] = [];
       for (let i = 0; i < 80; i++) {
         await page.keyboard.press('Tab');
@@ -184,7 +178,6 @@ for (const engine of [chromium, firefox]) {
       }
       assert.ok(seen.length > 2 && seen.length < 80, `Tab wrapped to the first control after ${seen.length} presses`);
       const last = seen.at(-2) ?? '';
-      // Backwards from the first control: focus wraps to the last control.
       await page.keyboard.press('Shift+Tab');
       const state = await inside('Shift+Tab');
       assert.equal(`${state.tag}:${state.name}`, last);
@@ -229,7 +222,6 @@ for (const engine of [chromium, firefox]) {
       );
     }
 
-    // An edited design: Escape asks "Close without adding to cart?" with focus on Keep customizing (#350).
     const page = await openProductPage(t, engine, { artwork: true });
     await openWithKeyboard(page);
     const frame = page.frameLocator('dialog > iframe');
@@ -254,7 +246,6 @@ for (const engine of [chromium, firefox]) {
     await frame
       .getByRole('heading', { name: 'Close without adding to cart?', exact: true })
       .waitFor({ state: 'detached' });
-    // The Designer restores focus on the next frame; wait for that state rather than a delay.
     await page.waitForFunction(() => {
       const inner = document.querySelector<HTMLIFrameElement>('dialog > iframe')?.contentDocument;
       return Boolean(inner?.activeElement && inner.activeElement !== inner.body);
@@ -312,8 +303,6 @@ for (const engine of [chromium, firefox]) {
         .querySelector<HTMLIFrameElement>('dialog > iframe')
         ?.contentDocument?.querySelector('[aria-label="Choose Navy"][aria-pressed="true"]'),
     );
-    // A colour chosen in the Designer survives closing and reopening while the product page is unchanged. The quantity
-    // moves to that colour: the shopper replaced the first one, and none of it is unsaved work to ask about.
     await frame.getByRole('button', { name: 'Choose White', exact: true }).click();
     await frame.getByRole('button', { name: 'Close customizer', exact: true }).click();
     await waitForClosed(page, 1);
@@ -323,7 +312,6 @@ for (const engine of [chromium, firefox]) {
         .querySelector<HTMLIFrameElement>('dialog > iframe')
         ?.contentDocument?.querySelector('[aria-label="Choose White"][aria-pressed="true"]'),
     );
-    // A new product-page choice applies to the still untouched design.
     for (const [variant, quantity, closed] of [
       ['101', 1, 2],
       ['102', 3, 3],

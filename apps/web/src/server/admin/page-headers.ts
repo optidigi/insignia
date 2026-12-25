@@ -2,10 +2,10 @@ import { adminFrameAncestors } from './frame-ancestors.ts';
 
 const cdn = 'https://cdn.shopify.com';
 const foundations = `${cdn}/shopifycloud/admin-ui-foundations`;
-// Astro inlines its island runtime and the `client:polaris` bootstrap; the policy allows those two scripts by hash.
+// Astro inlines its island runtime and the `client:polaris` bootstrap; the policy allows those two
+// scripts by hash.
 const inlineScripts = `'sha256-jhGSUCvcMvCYqWDeLC25tZj/9bI8dLUE6SEdoepo1gE=' 'sha256-xKBggZ2csD5Lp4tQr9izOLUTCZc1Nf4gged/rUHQ2+Y='`;
 
-/** The artwork storage origin, when ARTWORK_R2_ENDPOINT is a bare HTTPS origin. */
 function storageOrigin(): string | undefined {
   try {
     const endpoint = new URL(process.env.ARTWORK_R2_ENDPOINT ?? '');
@@ -21,13 +21,6 @@ function storageOrigin(): string | undefined {
   } catch {}
 }
 
-/**
- * Sets the privacy and Content-Security-Policy headers of one embedded admin document, and returns the API key
- * App Bridge needs, or null when this deployment has no usable one.
- *
- * `storage` pages also fetch artwork from storage. The `not-found` and `unavailable` documents show no images and
- * submit nothing; `unavailable` also calls no route of this app.
- */
 export function adminPageHeaders(
   url: URL,
   headers: Headers,

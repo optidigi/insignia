@@ -8,10 +8,8 @@ import { copyThemeAssets } from '../scripts/copy-theme-asset.mts';
 import config from '../vite.config.ts';
 
 /**
- * Shopify CLI's pre-deploy validation of a theme app extension, as it stands in @shopify/cli 5.1.0
- * (`dist/chunk-HMPRWNGG.js`: the `theme` extension specification's `preDeployValidation`; identical in 4.8.2 and 4.9.4).
- * `app deploy` refuses the whole release on any violation ("Invalid filename in your theme app extension"), and
- * Theme Check does not catch it, so the built extension is checked here. Directory → allowed file endings:
+ * Mirrors `preDeployValidation` in @shopify/cli 5.1.0: `app deploy` refuses the whole release on a
+ * violation, and Theme Check doesn't catch it.
  */
 const CLI_RULES: Record<string, readonly string[]> = {
   assets: ['.jpg', '.jpeg', '.json', '.js', '.css', '.png', '.svg', '.wasm'],
@@ -27,7 +25,6 @@ test('the built theme app extension passes the Shopify CLI deploy file rules', {
   t.after(() => rm(directory, { recursive: true, force: true }));
   const extension = join(directory, 'insignia-theme');
   const output = join(directory, 'dist');
-  // The committed extension plus exactly this build's assets: no stale local files.
   await cp(new URL('../../../extensions/insignia-theme/', import.meta.url), extension, {
     recursive: true,
     filter: (source) => !source.includes('/assets/'),
@@ -42,7 +39,7 @@ test('the built theme app extension passes the Shopify CLI deploy file rules', {
   assert.ok(copied.includes('insignia-designer.css'), 'the Designer stylesheet is part of the extension');
   let total = 0;
   let liquid = 0;
-  // The CLI bundles every `*/*` file except its ignore list (dotfiles such as .gitkeep, *.toml, config.yml).
+  // The CLI bundles every `*/*` file except its ignore list (dotfiles, *.toml, config.yml).
   for (const entry of await readdir(extension, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     assert.ok(entry.name in CLI_RULES, `the CLI refuses files in ${entry.name}/`);

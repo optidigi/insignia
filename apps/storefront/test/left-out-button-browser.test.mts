@@ -10,7 +10,6 @@ import {
   serverPort,
 } from './support.mts';
 
-/** #1332: the button of a product the shop's plan leaves out reads "Unavailable" once the server is certain. */
 const BROWSER_TEST_TIMEOUT_MS = 60_000;
 const config = { ...blueShirtConfig, title: 'Cap', shopCurrency: 'USD' };
 type Answer = { status?: number; json?: unknown; body?: string; delay?: number; abort?: boolean };
@@ -64,7 +63,6 @@ async function fixture(
     reads.push(id);
     const { delay = 0, abort, ...answer } = answers[id] ?? { json: config };
     if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
-    // The page may have reloaded or closed meanwhile.
     await (abort ? route.abort() : route.fulfill(answer)).catch(() => {});
   });
   const open = async (markup: string) => {
@@ -122,7 +120,6 @@ for (const engine of [chromium, firefox]) {
       else await page.keyboard.press('Tab');
       await turnedOff(page);
       assert.deepEqual(await state(page), [OFF], way);
-      // It is read out, and the keyboard keeps its place.
       await page.waitForFunction(
         () =>
           document.querySelector('insignia-buyer')?.shadowRoot?.querySelector('[role=status]')?.textContent ===
@@ -145,7 +142,6 @@ for (const engine of [chromium, firefox]) {
   }, async (t) => {
     const { page, open } = await fixture(t, { engine, phone: true, answers: { '111': { ...leftOut, delay: 1500 } } });
     const button = page.locator('insignia-buyer > button');
-    // A real tap, and a click without a press before it, as a screen reader sends.
     for (const act of [() => button.tap(), () => press(page)]) {
       await open(manual());
       await act();
@@ -253,7 +249,6 @@ test("the product's buttons on the page follow: product page, sticky bar and car
     await page.locator(`${selector} > button[aria-disabled="true"]`).waitFor();
     assert.deepEqual(await state(page, selector), [OFF]);
   };
-  // The theme draws the product again for another variant.
   await page.locator('#product').evaluate(
     (section, html) => {
       section.innerHTML = html;
@@ -262,13 +257,11 @@ test("the product's buttons on the page follow: product page, sticky bar and car
   );
   await page.locator(product).waitFor({ state: 'attached' });
   await corrected(product);
-  // It writes its own text and attributes back into the same button.
   await page.locator(`${product} > button`).evaluate((button) => {
     button.textContent = 'Personalise';
     button.removeAttribute('aria-disabled');
   });
   await corrected(product);
-  // A quick view that opens, and then shows another product.
   await page.locator('#quick').evaluate((element, html) => {
     element.innerHTML = html;
   }, manual());
@@ -285,7 +278,6 @@ test('two quick taps on two cards open one window', { timeout: BROWSER_TEST_TIME
     answers: { '111': { json: config, delay: 700 }, '222': { json: { ...config, productId: '222' }, delay: 700 } },
   });
   await open(manual() + manual('222'));
-  // The window's code is loaded already, so only the answers are slow.
   await page.evaluate(() => import('/src/designer/modal.ts' as string));
   const second = await page.locator('insignia-buyer > button').nth(1).boundingBox();
   assert.ok(second);

@@ -29,11 +29,6 @@ const plainLine = {
 };
 const origin = { creatorAppId: 'gid://shopify/App/77', sourceName: 'web', checkoutTokenDigest: 'a'.repeat(64) };
 
-/**
- * A correctly signed customized order without provider context, read by installation generation 2.
- * `offerGeneration` '2' is this installation's own offer (binding needs checkout admission); '1' is
- * the earlier installation's, deactivated after the order was placed.
- */
 function signed(offerGeneration: '1' | '2') {
   const { order, offer } = signedOrderFixture();
   offer.quote = { ...offer.quote, installationGeneration: offerGeneration };
@@ -46,7 +41,6 @@ function signed(offerGeneration: '1' | '2') {
   return { order: customized, offer };
 }
 
-/** A runner whose checkout admission rejects until `verify()`, as on a store without its checkout Functions. */
 function unverifiedRunner(read: () => VerifiedOrder, offer: HistoricalPurchaseOffer | null = null) {
   const calls: string[] = [];
   const facts: Observation[] = [];
@@ -159,7 +153,6 @@ test('a customized order of a store that cannot be verified is not stored, and i
   calls.length = 0;
   verify();
   await runner.processInbox('inbox');
-  // One order read and one look at the store admit it.
   assert.deepEqual(calls, ['order:gid://shopify/Order/1', 'offer', 'admit', 'fact:gid://shopify/Order/1']);
   assert.deepEqual(
     facts.map((fact) => [fact.exception, fact.bindings[0]?.evidence?.kind]),
@@ -180,7 +173,6 @@ test("an earlier installation's customized order is recorded unbound without a l
     'fact:gid://shopify/Order/2',
     'complete',
   ]);
-  // Generation 2's checkout enforcement never vouches for generation 1's cart.
   assert.deepEqual(
     facts.map((fact) => [fact.exception, fact.bindings.length]),
     [
@@ -272,7 +264,7 @@ test('purchase webhook is processed only after an independent owned order read; 
 
 test('the purchase runner refuses to start when the JSON parser cannot supply exact numeric ids', () => {
   const parse = JSON.parse;
-  // Simulates a runtime whose reviver receives no `context` (no `context.source`).
+  // Simulates a runtime whose JSON reviver receives no `context.source`.
   JSON.parse = (text: string, reviver?: (this: unknown, key: string, value: unknown) => unknown) =>
     parse(text, reviver && ((key, value) => reviver(key, value)));
   try {

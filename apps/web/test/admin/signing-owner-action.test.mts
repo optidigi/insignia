@@ -291,8 +291,8 @@ test('restart after a reserved incomplete run is uncertain and cannot start anot
 test('nonregular, wrong-mode and hostile closed status files cannot block or qualify status', async () => {
   const f = await bound();
   try {
-    // A readable terminal result can precede the final fsync/cleanup. Tamper
-    // only after the owning execution has completed, through its existing API.
+    // A readable terminal result can precede the final fsync and cleanup: tamper only after the
+    // execution completes.
     assert.equal((await f.action.prepare(f.actor, 'synthetic-token')).state, 'PROVISIONED');
     const path = join(f.config.directory, 'owner-result.json');
     await writeFile(
@@ -394,7 +394,6 @@ test('an armed emergency plan runs from the owner action, never from publication
     await f.lifecycle.createPending({ scope: f.scope, keyId: 1, firstDay: f.plan.firstDay - 1, lastDay: 0x7fffffff });
     await f.lifecycle.activate(f.scope, 1);
     f.setPublicValue((await f.lifecycle.desiredPublicConfig(f.scope)).value);
-    // The emergency only tightens the published config, so the store's Functions don't matter.
     f.store.transform = 'missing';
     const config: SigningOwnerConfiguration = {
       ...f.config,
@@ -403,19 +402,15 @@ test('an armed emergency plan runs from the owner action, never from publication
     const action = createSigningOwnerAction(config, f.ports);
     const settledAction = async (candidate: typeof action) => settled({ ...f, action: candidate });
     assert.equal((await action.status(f.actor)).state, 'READY');
-    // Publication preparation reports status only; it never starts an emergency.
     assert.equal((await action.prepare(f.actor, 'synthetic-token')).state, 'READY');
     assert.equal(f.scope.authorizationEpoch, 0);
     assert.equal((await action.start(f.actor, 'synthetic-token')).state, 'PENDING');
-    // After the bump the binding still holds: the epoch is the one this plan produced.
     assert.equal((await settledAction(action)).state, 'PROVISIONED');
     assert.equal(f.scope.authorizationEpoch, 1);
     assert.equal(JSON.parse(f.publicValue() ?? '{}').keys[0].revoked, true);
-    // A rotation plan bound to the old epoch is refused; the next rotation carries the bumped one.
     await assert.rejects(
       createSigningOwnerAction({ ...f.config, directory: join(f.directory, 'rotation') }, f.ports).status(f.actor),
     );
-    // Another emergency plan bound to the old epoch cannot reuse this plan's bump.
     const other = createSigningOwnerAction(
       { ...config, directory: join(f.directory, 'other'), plan: { ...config.plan, revokeKeyIds: [] } },
       f.ports,

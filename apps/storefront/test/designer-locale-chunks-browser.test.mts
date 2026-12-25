@@ -11,10 +11,8 @@ import config from '../vite.config.ts';
 import { blueShirtConfig } from './buyer-configs.mts';
 import { serverPort } from './support.mts';
 
-/** Every Designer chunk is slow to arrive, as on a slow mobile connection. */
 const CHUNK_DELAY_MS = 400;
 const EAGER = new Set(['insignia-storefront.js', 'insignia-element.js']);
-/** Only the product's configuration answers: enough for the Designer to open. */
 const answerConfig = (page: Page) =>
   page.route('**/apps/insignia/**', (route) =>
     new URL(route.request().url()).pathname.endsWith('/config')
@@ -43,7 +41,6 @@ test('a buyer fetches only their own Designer language, with the open path, and 
     ['de', 'es', 'fr', 'it', 'nl'],
     'English is bundled; each other language is a chunk',
   );
-  // A language's copy is in its own chunk and nowhere else, so another buyer never downloads it.
   for (const language of ['nl', 'de']) {
     const copy = createCustomerTranslator(language).t('customer:recovery.unresolvedWriteHelp');
     const holders: string[] = [];
@@ -110,7 +107,6 @@ test('a buyer fetches only their own Designer language, with the open path, and 
       `${language}: only the buyer's language is fetched`,
     );
     if (language !== 'en') {
-      // The language is fetched with the open path, not after it: it starts before the first chunk arrives.
       const firstFinish = Math.min(
         ...[...finished]
           .filter(([file]) => file.startsWith('insignia-') && (started.get(file) ?? 0) >= clicked)
@@ -121,7 +117,6 @@ test('a buyer fetches only their own Designer language, with the open path, and 
     await page.close();
   }
 
-  // A language chunk that never arrives does not hold the Designer: after the wait limit it opens in English.
   const page = await browser.newPage();
   await answerConfig(page);
   await page.route('**/cart.js', (route) => route.fulfill({ json: { items: [], attributes: {}, currency: 'USD' } }));
@@ -139,7 +134,6 @@ test('a buyer fetches only their own Designer language, with the open path, and 
     await page.evaluate(() => document.querySelector('iframe')?.contentDocument?.documentElement.lang),
     'en',
   );
-  // The host and the frame each wait at most 3 s; the font wait overlaps the frame's.
   assert.ok(Date.now() - clicked < 10_000, `opened after ${Date.now() - clicked} ms`);
   await page.close();
 });

@@ -10,7 +10,6 @@ const failure = refused({ status: 503 });
 const expired = refused({ status: 401 });
 const limited = (retryAfter?: number) => refused({ status: 429, code: 'RATE_LIMITED', retryAfter });
 
-/** What happens at a moment, in seconds: a draft changes, the oldest unanswered save is answered, or all is cancelled. */
 type Step = [
   at: number,
   event: { change: string } | { saved: true } | { refused: Error } | { cancel: true } | { close: true },
@@ -20,7 +19,6 @@ const saved = { saved: true } as const;
 const cancel = { cancel: true } as const;
 const close = { close: true } as const;
 
-/** The saves as `<second>:<draft>`, with `!` when the save was aborted. */
 const transitions: [name: string, steps: Step[], saves: string[]][] = [
   [
     'waits two seconds after the last change',

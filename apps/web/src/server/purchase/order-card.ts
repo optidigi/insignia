@@ -13,7 +13,6 @@ import {
   variantsToMake,
 } from '../../../../../frontend/admin/src/shared/purchase-remaining.ts';
 
-/** The rest is one click away, in Insignia. */
 const SHOWN_DESIGNS = 3;
 
 export function unrecordedOrderCard(customized: boolean, locale: string | null): OrderCard {
@@ -21,7 +20,6 @@ export function unrecordedOrderCard(customized: boolean, locale: string | null):
   return { message: t(customized ? 'orders:orderCard.notReady' : 'orders:orderCard.notCustomized'), designs: [] };
 }
 
-/** The garment photo of the first variant to make, on the first side that has one. */
 function garmentPhoto(group: PurchaseGroup): string | undefined {
   const variantId = variantsToMake(group.variants)[0]?.variantId;
   for (const view of (group.geometry as GeometryV1 | null)?.views ?? []) {
@@ -48,7 +46,6 @@ export async function orderCard(
       ),
       designs: [],
     };
-  // Its quantities can be wrong, for example after an edit that Insignia can't match to the design.
   if (needsReview(purchase))
     return {
       purchaseId,

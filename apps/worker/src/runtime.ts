@@ -17,8 +17,7 @@ import {
 export { REFRESH_QUEUE, WEBHOOK_QUEUE } from './queue-contract.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** Queue boundary carries untrusted payloads; the runtime validates them before use.
- * SDK-only metadata stays in pg-boss rather than becoming an application contract. */
+/** Queue payloads are untrusted; the runtime validates them. */
 export type QueueJob = Pick<JobWithMetadata<unknown>, 'id' | 'name' | 'data' | 'state'>;
 export type QueueAttempt = QueueJob & Pick<JobWithMetadata<unknown>, 'signal' | 'retryCount' | 'retryLimit'>;
 export interface QueueAdapter extends Pick<PgBoss, 'stop' | 'send' | 'offWork' | 'schemaVersion'> {
@@ -40,8 +39,9 @@ export interface JobContext {
 }
 
 export interface WorkerHandlers {
-  /** Qualified business effects and completion must commit together. Deferred
-   * transport settlement leaves the durable inbox unresolved, never processed. */
+  /**
+   * Business effects and completion must commit together. `deferred` leaves the inbox unresolved.
+   */
   processInbox(inboxId: string, context: JobContext): Promise<undefined | 'deferred' | 'expired' | 'exhausted'>;
   /** Must durably mark terminal reauthorization before returning reauth_required. */
   refreshCredential(
@@ -53,17 +53,13 @@ export interface WorkerHandlers {
 
 export interface PgBossRuntimeOptions {
   connectionString?: string;
-  /** Owner-specific queue pool budget; omitted producers retain pg-boss defaults. */
   max?: number;
-  /** Queue pool limits. The web bounds its handoff with them; the worker leaves them out, because pg-boss
-   * maintenance on that pool has no known upper bound. */
+  /** The worker leaves these out: pg-boss maintenance on that pool has no known upper bound. */
   timeouts?: { connectionTimeoutMillis: number; statement_timeout: number; query_timeout: number };
   schema?: string;
-  /** Test seam. Production constructs its own pg-boss instance. */
   boss?: QueueAdapter;
   webhookHandoff: Pick<DurableCore['webhooks'], 'withQueueHandoff'>;
   observability?: Observability;
-  /** Validated by the server composition from the credential wrapping-key ring. */
   credentialKeysReady?: boolean;
 }
 
@@ -76,9 +72,7 @@ export interface PgBossRuntime {
   stop(): Promise<void>;
   schemaVersion(): ReturnType<QueueAdapter['schemaVersion']>;
   checkDurableReady(): Promise<boolean>;
-  /** Called on each pg-boss `error` after which the queue counts as faulted. */
   onFault(listener: () => void): void;
-  /** Probes a faulted queue and clears the fault if the probe passes with no newer fault meanwhile. */
   recoverFromFault(): Promise<boolean>;
   readonly durableReady: boolean;
   readonly observability: Observability;
@@ -109,7 +103,6 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
     : new PgBoss({
         connectionString: options.connectionString,
         ...(options.max === undefined ? {} : { max: options.max }),
-        // pg-boss passes every connection option on to its pg.Pool.
         ...options.timeouts,
         schema,
         migrate: false,
@@ -132,14 +125,13 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
   let workersStarted = false;
   let stopped = false;
   let faulted = false;
-  // Bumped on each fault so a probe that started before a newer fault cannot clear it.
+  // So a probe that started before a newer fault cannot clear it.
   let faultGeneration = 0;
   const faultListeners: (() => void)[] = [];
   if (nativeBoss)
     nativeBoss.on('error', () => {
       faulted = true;
       faultGeneration++;
-      // A fault while starting fails the start; one after it is supervised (see startWorkerProcess).
       observability.logger.error(workersStarted ? 'worker_queue_fault' : 'worker_start_failed', {
         errorClass: 'QueueRuntimeError',
       });
@@ -155,7 +147,7 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
     if ((await boss.schemaVersion()) !== QUEUE_SCHEMA_VERSION) throw new Error('pg-boss schema version differs');
     for (const name of [WEBHOOK_QUEUE, REFRESH_QUEUE]) assertQueueContract(name, await boss.getQueue(name));
     if (nativeBoss) {
-      // Read-only privilege/clock probes also detect revoked grants after startup.
+      // Also detects grants revoked after startup.
       const worker = options.credentialKeysReady === true;
       const { rows } = await nativeBoss.getDb().executeSql(`SELECT ${schema}.job_now(),
         has_table_privilege(current_user, '${schema}.job', 'INSERT') AND has_table_privilege(current_user, '${schema}.job', 'UPDATE') AND
@@ -215,7 +207,7 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
         );
         if (sent === inboxId) return 'enqueued';
         if (sent !== null) throw new Error('Queue returned mismatched inbox job ID');
-        // A null ACK is not absence: resolve the pinned exact singleton.
+        // A null ACK is not absence: look up the singleton.
         existing = await boss.findJobs(WEBHOOK_QUEUE, { id: inboxId });
       }
       if (existing.length === 0) return 'missing';
@@ -229,7 +221,7 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
       }
       if (!['created', 'retry', 'active', 'completed'].includes(job.state))
         throw new Error('Queue job is not eligible for acknowledged handoff');
-      // pg-boss owns automatic retryCount/retryLimit. Never reset failed jobs.
+      // pg-boss owns retries. Never reset failed jobs.
       return 'already_enqueued';
     }
     if (!options.webhookHandoff) throw new Error('Durable webhook queue handoff is unavailable');
@@ -239,8 +231,7 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
       throw new Error(`Webhook queue handoff ${status}; work remains unresolved`);
     }
     if (status === 'enqueued') observability.logger.info('webhook_enqueued', { inboxId });
-    // The job failed, but its order receipt outlasts it: the purchase recovery pass makes the remaining
-    // attempts, or the attempt in flight ends the receipt (#903, #910).
+    // The order receipt outlasts the failed job: purchase recovery makes the remaining attempts.
     else if (jobFailed) observability.logger.info('webhook_receipt_handed_over', { inboxId });
     return { inboxId, status };
   }
@@ -256,7 +247,7 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
       assertJobPayload(job.data, ['inboxId']);
       if (job.id !== inboxId || job.name !== WEBHOOK_QUEUE || job.data.inboxId !== inboxId)
         throw new Error('Queue cleanup identity mismatch');
-      // Pinned CommandResponse is not a deletion proof; verify exact absence.
+      // CommandResponse is not a deletion proof; verify absence.
       await boss.deleteJob(WEBHOOK_QUEUE, inboxId);
     }
     return (await boss.findJobs(WEBHOOK_QUEUE, { id: inboxId })).length === 0;
@@ -312,9 +303,8 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
         } catch (error) {
           const final = job.retryCount >= job.retryLimit;
           if (final && error instanceof PurchaseReceiptFailure && !error.final) {
-            // #794: the failure is recorded on the receipt, which still has attempts left. The purchase
-            // recovery pass makes them, so the job completes, as a deferred attempt does. (A failed job would
-            // not drop the receipt either: a duplicate delivery's handoff leaves it to the recovery pass, #903.)
+            // The receipt still has attempts left, so the job completes; purchase recovery makes
+            // them.
             observability.metrics.inbox('deferred');
             observability.logger.warn('webhook_process_failed', {
               inboxId: job.id,
@@ -326,11 +316,8 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
           }
           observability.metrics.inbox('failure');
           observability.metrics.queue(final ? 'failure' : 'retry');
-          // An attempt with retries left is expected to fail now and then: e.g. Shopify changes an order
-          // while it is read (`order_read.order_changed`, #794), and a later attempt (a queue retry or the
-          // purchase recovery pass) reads it afresh. Only the last queue attempt logs an error, and not when it
-          // hands an order receipt with attempts left to the recovery pass (above). A receipt's own last
-          // attempt is an error on any queue attempt: nothing retries the receipt after it (#903).
+          // Earlier attempts are expected to fail now and then; only a last one that hands nothing
+          // over is an error.
           const exhausted = error instanceof PurchaseReceiptFailure && error.final;
           observability.logger[final || exhausted ? 'error' : 'warn']('webhook_process_failed', {
             inboxId: job.id,
@@ -338,8 +325,7 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
             errorClass: 'ProcessingError',
             ...describeWorkerFailure(error),
           });
-          // pg-boss persists serialized thrown errors in job.output on retries
-          // and terminal failures. Keep that copy free of arbitrary payloads.
+          // pg-boss persists thrown errors in job.output, so keep arbitrary payloads out.
           throw new Error('Webhook processing failed');
         }
       },

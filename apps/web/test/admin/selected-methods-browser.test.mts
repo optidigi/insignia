@@ -29,7 +29,6 @@ test('selected Method cancel restores the saved name and reload keeps stored leg
     .nth(1)
     .evaluate((button: HTMLButtonElement) => button.click());
   const modal = f.page.locator('#method-draft-save-bar-discard');
-  // The discard confirmation names Method changes, not product changes.
   await modal.getByText('Your unsaved method changes will be lost.', { exact: true }).waitFor();
   assert.equal(await modal.getByText(/product/i).count(), 0);
   await modal.getByRole('button', { name: 'Discard', exact: true }).click();
@@ -80,7 +79,6 @@ test('selected Method delete confirmation cancels without a mutation and explici
     return f.page.locator('s-modal').filter({ hasText: 'Delete Printing?' });
   }
   let modal = await requestDeletion();
-  // Deleting a library method removes it from every product; configured drafts keep a copy for keep/remove review.
   await modal.getByText('This method will no longer be available on any product.', { exact: false }).waitFor();
   await modal.getByText('require keep/remove review before publication', { exact: false }).waitFor();
   await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -106,12 +104,12 @@ test('a Method dialog stays operable while its deletion is pending, and Cancel n
   const modal = f.page.locator('s-modal').filter({ hasText: 'Delete Printing?' });
   await modal.getByRole('button', { name: 'Delete method', exact: true }).click();
   await f.writeStarted;
-  // The page behind the dialog is inert while the write is pending; the dialog itself must not be.
   assert.equal(
     await f.page.locator('s-button[icon="duplicate"]').evaluate((button) => button.closest('[inert]') !== null),
     true,
   );
-  // Playwright refuses to click inside an inert subtree, so this click proves the dialog sits outside it.
+  // Playwright refuses to click inside an inert subtree, so this click proves the dialog sits
+  // outside it.
   await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
   await modal.waitFor({ state: 'hidden' });
   f.release();
@@ -334,7 +332,6 @@ test('closing a Method dialog retires its Shopify backdrop so a real click reach
   await deletion.waitFor({ state: 'detached' });
   await f.page.locator('[data-shopify-host-modal-scrim]').waitFor({ state: 'detached' });
 
-  // A real pointer click: a leftover backdrop would intercept it.
   const response = f.page.waitForResponse(
     (response) =>
       response.request().method() === 'PUT' && new URL(response.url()).pathname.startsWith('/api/admin/methods'),
@@ -343,7 +340,6 @@ test('closing a Method dialog retires its Shopify backdrop so a real click reach
   assert.equal((await response).status(), 200);
   await f.page.getByText('Method saved.', { exact: true }).waitFor();
   assert.equal(f.records()[0]?.configuration.name, 'Screen printing');
-  // Stored legacy assignment values round-trip unchanged.
   assert.deepEqual(f.records()[0]?.configuration.productIds, ['111']);
 });
 
@@ -440,7 +436,6 @@ test('an edited method price says how many products it changes at once, and noth
     await answer;
     for (const line of lines) await field.getByText(line).waitFor();
     assert.equal(await shown.count(), lines.length);
-    // The saved price again changes nothing.
     await price.fill(saved);
     await f.page.waitForFunction(() => !document.querySelector('.method-price-field s-paragraph'));
     if (livePrices.changed !== 40) continue;

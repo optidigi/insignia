@@ -53,7 +53,6 @@ for (const engine of [chromium, firefox]) {
       await page.locator('#outside').evaluate((element) => getComputedStyle(element).color),
       'rgb(200, 0, 0)',
     );
-    // Real srcdoc host Escape uses the same reducer decision as the visible X.
     await frame.getByRole('button', { name: 'Close customizer', exact: true }).click();
     await frame.getByRole('heading', { name: 'Close without adding to cart?', exact: true }).waitFor();
     await frame.getByRole('button', { name: 'Keep customizing', exact: true }).click();
@@ -62,7 +61,6 @@ for (const engine of [chromium, firefox]) {
       .locator('input[type=file]')
       .setInputFiles({ name: 'replacement.png', mimeType: 'image/png', buffer: Buffer.from('fixture') });
     await frame.getByText('Uploading artwork…', { exact: true }).waitFor();
-    // The outer modal cancel event used to bypass the selected workflow.
     await page.locator('dialog').dispatchEvent('cancel');
     await frame.getByRole('heading', { name: 'Cancel this upload?', exact: true }).waitFor();
     assert.equal(await page.evaluate(() => Reflect.get(window, 'uploadSignal')?.aborted), false);
@@ -87,8 +85,6 @@ for (const engine of [chromium, firefox]) {
       .locator('input[type=file]')
       .setInputFiles({ name: 'cancel-on-close.png', mimeType: 'image/png', buffer: Buffer.from('fixture') });
     await frame.getByText('Uploading artwork…', { exact: true }).waitFor();
-    // A host close request follows the Escape rule: the open upload dialog's decision comes first,
-    // and cancelling the upload closes only that dialog.
     await page.locator('dialog').dispatchEvent('cancel');
     await frame.getByRole('heading', { name: 'Cancel this upload?', exact: true }).waitFor();
     await frame.getByRole('button', { name: 'Cancel upload', exact: true }).click();
@@ -121,7 +117,8 @@ for (const engine of [chromium, firefox]) {
     await quantity.fill('0');
     await frame.getByRole('button', { name: 'Review', exact: true }).last().click();
     await frame.locator('.validation-return').waitFor();
-    // The refused review moves focus to its summary in the next frame; text typed before that lands there.
+    // The refused review moves focus to its summary in the next frame; text typed before that lands
+    // there.
     await frame.locator('.validation-summary:focus').waitFor();
     const footerLayout = await frame.locator('.panel-footer').evaluate((element) => {
       const link = element.querySelector('.validation-return')!.getBoundingClientRect();
@@ -162,7 +159,6 @@ for (const engine of [chromium, firefox]) {
     await page.evaluate(() => Reflect.get(window, 'releaseQuote')(true));
     await frame.locator('.cart-submit-error').waitFor();
     assert.equal(await frame.locator('.footer-price strong').innerText(), 'Unavailable');
-    // The amount's one word also marks a sold-out size, so the message says what happened.
     assert.equal(
       await frame.locator('.cart-submit-error').innerText(),
       "We couldn't load the price. Your customization is still here. Try again.",
@@ -422,7 +418,6 @@ frame.frame.id='protocol-frame';frame.frame.srcdoc='<!doctype html><body>Protoco
   );
   await page.evaluate(() => Reflect.set(window, 'protocolRepairMode', 'retired'));
   await commit('repair-retired', 'valid', 2);
-  // Same-source message ordering provides a barrier after the deferred send.
   await child.evaluate(
     () =>
       new Promise<void>((resolve) => {

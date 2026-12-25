@@ -47,8 +47,8 @@ import type { BuyerServices } from './service.ts';
 const logger = createObservability().logger;
 
 /**
- * Shopify's app proxy replaces every app 5xx with a bare 500 (no body or headers), so conditions a
- * buyer can act on, and transient ones a retry clears, must be 4xx. Only unexpected failures are 503.
+ * Shopify's app proxy replaces every app 5xx with a bare 500, so conditions a buyer can act on or
+ * retry must be 4xx.
  */
 const REJECTIONS: Record<
   BuyerRejectionCode,
@@ -94,20 +94,18 @@ const REJECTIONS: Record<
     errorClass: 'CapacityExceeded',
     message: `Your cart has reached the customization limit of ${BUYER_CART_CAPACITY.variants} customized cart lines and ${BUYER_CART_CAPACITY.quantity.toLocaleString('en-US')} customized items. Remove items from your cart or lower quantities to continue.`,
   },
-  /** Only an exhausted lifetime session quota (reason SESSION_QUOTA): no Retry-After, nothing helps until it expires. */
   RATE_LIMITED: {
     status: 429,
     errorClass: 'SessionQuotaExhausted',
     message: 'This customization session has reached its limit. Come back later to continue.',
   },
 };
-/** CAPACITY_EXCEEDED for over 200 cart lines in total: 32 / 10,000 is not what the buyer exceeded. */
 const CART_LINES_MESSAGE =
   'Your cart has too many items to customize this design. Remove items from your cart to continue.';
 const FAILED = 'Customization request could not be completed.';
 /**
- * A provider read failure, and whether a later retry can complete it. Each error type owns that
- * knowledge: only throttling, Shopify 5xx and network/abort are transient, never 401/403 or a scope.
+ * Only throttling, Shopify 5xx and network or abort errors are transient, never 401/403 or a
+ * scope.
  */
 function providerReadTransient(error: unknown): boolean | undefined {
   return error instanceof ShopifyAdminUnavailableError ||
@@ -120,7 +118,6 @@ function providerReadTransient(error: unknown): boolean | undefined {
     ? error.transient
     : undefined;
 }
-/** Which provider read failed and its fixed kind, for diagnostics only; never in the response. */
 function providerKind(error: unknown): BuyerFailureDiagnostic['providerKind'] {
   if (error instanceof VariantAvailabilityError) return `variant_availability.${error.kind}`;
   if (error instanceof ContextualPricingError) return `contextual_pricing.${error.kind}`;
@@ -135,13 +132,9 @@ function classifyFailure(error: unknown): {
   status: number;
   code: string;
   message: string;
-  /** Seconds until a retry can succeed: 409 BUSY, and 429 SESSION_RATE_LIMITED from the visitor window. */
   retryAfter?: string;
-  /** Only BUSY: the identical request may be repeated after `retryAfter`. */
   retryable?: true;
-  /** A rejection's public reason, such as a cart set owned by an earlier session (#340). */
   details?: { reason: BuyerRejectionReason };
-  /** Absent for request/state errors that were never logged. */
   errorClass?: BuyerFailureDiagnostic['errorClass'];
 } {
   if (error instanceof HttpError) return { status: error.status, code: error.code, message: FAILED };
@@ -164,7 +157,7 @@ function classifyFailure(error: unknown): {
     return { ...REJECTIONS.PRODUCT_UNAVAILABLE, code: 'PRODUCT_UNAVAILABLE' };
   const databaseCode = error && typeof error === 'object' && 'code' in error ? error.code : null;
   const provider = providerReadTransient(error);
-  // Nothing was signed or stored; the same request (acceptance: the same idempotency key) can retry.
+  // Nothing was signed or stored, so the same request (same idempotency key) can retry.
   const busy: BuyerFailureDiagnostic['errorClass'] | undefined =
     databaseCode === '55P03'
       ? 'DatabaseLockTimeout'
@@ -218,7 +211,6 @@ class HttpError extends Error {
     this.code = code;
   }
 }
-/** An over-capacity cart is buyer-actionable (422) when nothing else is wrong with the request. */
 function invalidDesired(issues: Parameters<typeof buyerCartCapacityViolation>[0]): Error {
   const violation = buyerCartCapacityViolation(issues);
   return violation
@@ -234,7 +226,6 @@ export function handleBuyerRequest(...args: Parameters<typeof handleRequest>): P
   return (args[0].method === 'POST' &&
     (args[2] === 'quote-proposals' ||
       (collection === 'quote-proposals' && id && action === 'accept') ||
-      // #962: renewal re-checks Market availability too, so its outcome is logged like acceptance's.
       (collection === 'quotes' && id && action === 'renew'))) ||
     (args[0].method === 'GET' && args[2] === 'config')
     ? proposalDiagnostics(() => handleRequest(...args))
@@ -245,7 +236,6 @@ async function handleRequest(
   request: Request,
   services: BuyerServices | undefined,
   route: string,
-  /** Buyer-actionable 4xx log at info and BUSY at warn (concurrency pressure stays visible); 503s at error. */
   diagnostic: (value: BuyerFailureDiagnostic, level: 'info' | 'warn' | 'error') => void = (value, level) =>
     level === 'error' ? logger.error('buyer_request_failed', value) : logger[level]('buyer_request_rejected', value),
   timingDiagnostic: (value: BuyerTimingDiagnostic) => void = (value) =>
@@ -272,7 +262,6 @@ async function handleRequest(
         request.signal.aborted ? 'cancelled' : outcome,
       );
       if (timing) {
-        // Diagnostic identity only; no command or buyer capability crosses here.
         const cache = cacheStatus();
         response.headers.set('X-Insignia-Request-Id', requestId);
         response.headers.set(
@@ -281,9 +270,7 @@ async function handleRequest(
         );
         timingDiagnostic(timing);
       }
-    } catch {
-      /* Diagnostics cannot change settlement. */
-    }
+    } catch {}
   };
   const dispatch = async () => {
     if (!services) throw new HttpError(503, 'UNAVAILABLE');
@@ -371,16 +358,15 @@ async function handleRequest(
     throw new HttpError(404, 'NOT_FOUND');
   };
   const reject = (error: unknown) => {
-    // The buyer has gone and the request ended with its own abort reason (a batched eligibility request that had
-    // answered nothing): nothing failed and no one reads the response, so it is cancelled and not logged.
+    // The buyer has gone and no one reads the response: cancelled, not logged.
     const cancelled = request.signal.aborted && error !== undefined && error === request.signal.reason;
     outcome = cancelled ? 'cancelled' : 'failure';
     const failure: ReturnType<typeof classifyFailure> = cancelled
       ? { status: 499, code: 'CANCELLED', message: FAILED }
       : classifyFailure(error);
     if (failure.errorClass) {
-      // Whitelisted classes/stages only: no exception message/stack, body, URL,
-      // capability or signed carriers enter diagnostics or the public response.
+      // No exception message or stack, body, URL, capability or signed carrier enters diagnostics
+      // or the response.
       try {
         const collection = route.split('/')[0] ?? 'request';
         const buyerStage = [
@@ -414,9 +400,7 @@ async function handleRequest(
           },
           failure.status >= 500 ? 'error' : failure.retryable ? 'warn' : 'info',
         );
-      } catch {
-        /* Diagnostics cannot change settlement. */
-      }
+      } catch {}
     }
     const response = respond(
       {

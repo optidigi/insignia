@@ -6,7 +6,6 @@ import { createMerchantCatalog } from '../../src/server/admin/merchant-catalog.t
 type Body = { query: string; variables: { ids: string[] } };
 const actor = { shop: 'example.myshopify.com', tenantShopId: 'tenant', installationGeneration: '1' } as AdminActor;
 
-/** `count` setups, newest first as numbers count..1; Shopify titles them "Shirt <number>" and lacks `deleted`. */
 function setup(t: TestContext, count: number, deleted: string[] = []) {
   const reads: Body[] = [];
   const pages: { shopId: string; state: string | undefined }[] = [];

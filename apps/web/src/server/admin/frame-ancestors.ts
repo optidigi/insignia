@@ -1,10 +1,8 @@
 import { SHOP_DOMAIN } from '@insignia/application';
 
 /**
- * The embedded admin `frame-ancestors` directive for one request, as Shopify requires:
- * the requesting shop's own domain plus unified admin. A missing, repeated or non-canonical `shop`
- * (including any value that could inject another source or directive) yields unified
- * admin only; the parameter is a framing hint, never an authentication input.
+ * Shopify requires the shop's own domain plus unified admin. A non-canonical `shop` could inject a
+ * source, so it yields unified admin only.
  */
 export function adminFrameAncestors(url: URL): string {
   const [shop, ...ambiguous] = url.searchParams.getAll('shop');

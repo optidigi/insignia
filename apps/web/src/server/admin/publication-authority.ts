@@ -9,14 +9,11 @@ import type { AdminActor } from './contracts.js';
 import type { StaffSessions } from './staff-session.ts';
 
 /**
- * A publication step (preparation, or one publication or activation advance) starts only while the last look at the
- * store stays valid for this much longer, so it cannot lapse between the step's check and its last write. The largest
- * advance is 13 serial Admin calls, 4.6 s at production's measured 350 ms a call; the publication-latency test bounds
- * it at 15 calls (5.25 s).
+ * A step starts only while the last store look stays valid this long. The largest advance is 13
+ * serial Admin calls, 4.6 s at 350 ms a call.
  */
 export const PUBLICATION_STEP_RELEASE_LEAD_MS = 7_000;
 
-/** The store doesn't match the release, or couldn't be read, so this publication step didn't start. */
 export class StoreNotVerifiedError extends Error {
   constructor() {
     super('Publication verification unavailable');
@@ -24,7 +21,6 @@ export class StoreNotVerifiedError extends Error {
   }
 }
 
-/** The store's own Admin API with this staff member's online grant. */
 export function staffTransport(
   { active, grant, call }: Pick<StaffSessions, 'active' | 'grant' | 'call'>,
   actor: AdminActor,
@@ -54,7 +50,6 @@ export function staffTransport(
   };
 }
 
-/** Looks at the store's app, scopes and Functions as this staff member. */
 export function createStoreObserver(input: {
   appId: string | undefined;
   appClientId: string;
@@ -75,7 +70,6 @@ export function createStoreObserver(input: {
   };
 }
 
-/** Whether a publish may write for an actor right now: one look at the store serves every step it stays fresh for. */
 export function createPublicationAuthority({
   sessions: { active, grant },
   observe,
@@ -103,7 +97,6 @@ export function createPublicationAuthority({
     }
   };
   return {
-    /** For the actor's next step, looking at the store again when the last look does not last long enough. */
     async verify(actor: AdminActor): Promise<boolean> {
       await active(actor);
       grant(actor);
@@ -114,7 +107,6 @@ export function createPublicationAuthority({
       if (release) observed.set(actor, release);
       return matches(actor, PUBLICATION_STEP_RELEASE_LEAD_MS);
     },
-    /** The write gate: what this actor last verified still holds at this instant. */
     mayWrite: (actor: AdminActor) => actor.expiresAtMs > Date.now() && matches(actor),
     observed: (actor: AdminActor) => observed.get(actor) ?? null,
   };

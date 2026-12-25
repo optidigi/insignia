@@ -9,16 +9,16 @@ import { inspectionRuntimeMounts } from './runtime-mounts.js';
 
 const directory = dirname(fileURLToPath(import.meta.url));
 /**
- * Per-job cgroup memory, tuned from valid files at the size and pixel limits (spec §12.2). The worst measured
- * valid input, a 16-bit RGBA interlaced PNG, peaks at about 635 MiB.
+ * The worst measured valid input, a 16-bit RGBA interlaced PNG, peaks at about 635 MiB (spec
+ * §12.2).
  */
 export const ARTWORK_JOB_MEMORY_MAX_MIB = 1024;
-/** Linux-only: no unisolated fallback. Each job gets a cgroup and fresh network/mount/PID namespaces. */
+/** Linux-only, no unisolated fallback: each job gets a cgroup and fresh namespaces. */
 export async function runArtworkSandbox(
   entry: 'child.js' | 'isolation-probe.js',
   input: Uint8Array,
   signal?: AbortSignal,
-  /** Tests only: a smaller memory budget. It can never raise the production one. */
+  /** Tests only; can never raise the production budget. */
   limits: { memoryMaxMiB?: number } = {},
 ): Promise<Buffer> {
   if (signal?.aborted) throw new ArtworkInspectionError('ABORTED', 'Artwork inspection aborted');
@@ -70,11 +70,11 @@ export async function runArtworkSandbox(
     '--setenv',
     'UV_THREADPOOL_SIZE',
     '1',
-    // librsvg filters (e.g. feGaussianBlur) use a rayon pool sized to host CPUs, which would exceed TasksMax.
+    // librsvg filters use a rayon pool sized to host CPUs, which would exceed TasksMax.
     '--setenv',
     'RAYON_NUM_THREADS',
     '1',
-    // SVG text uses only the bundled read-only fonts under /runtime/artwork/fonts; the host has none in here.
+    // The host has no fonts in here: SVG text uses only the bundled ones.
     '--setenv',
     'FONTCONFIG_FILE',
     '/runtime/artwork/fonts/fonts.conf',
@@ -141,7 +141,7 @@ export async function runArtworkSandbox(
         stop(new ArtworkInspectionError(started ? 'REJECTED' : 'UNAVAILABLE', 'Artwork output limit'));
       else chunks.push(chunk);
     });
-    // Never echo host diagnostics or untrusted input into application logs.
+    // Never echo host diagnostics or untrusted input into logs.
     child.stderr.on('data', (chunk: Buffer) => {
       if (diagnostics.length < 1024) diagnostics += chunk.toString();
       if (diagnostics.includes('INSIGNIA_INSPECTION_STARTED\n')) started = true;
@@ -176,11 +176,8 @@ export async function runArtworkSandbox(
             ],
             { env, timeout: 1000 },
           );
-          // Result=oom-kill comes from the unit's memory.events, so it also counts a host-wide or ancestor-slice OOM.
-          // Valid images inside the pixel limits fit this budget with margin, so it is almost always this file at
-          // this budget (host memory pressure is rare on the inspector host): tell the buyer to make it smaller,
-          // not that it is broken. A systemd-oomd kill is counted separately and is host pressure, so it is
-          // retryable; an unset counter reads 2^64-1 (20 digits) and is ignored.
+          // Also counts a host-wide OOM, but valid images fit the budget, so the file is almost
+          // always the cause. A systemd-oomd kill is host pressure and retryable.
           if (/^Result=oom-kill$/m.test(stdout))
             failure = /^ManagedOOMKills=[1-9]\d{0,18}$/m.test(stdout)
               ? new ArtworkInspectionError('UNAVAILABLE', 'Artwork inspection host memory pressure')
@@ -194,7 +191,6 @@ export async function runArtworkSandbox(
           }
         }
       } catch {
-        /* Unresolved host failures remain infrastructure failures. */
       } finally {
         try {
           await promisify(execFile)('/usr/bin/systemctl', ['--user', 'reset-failed', `${unit}.service`], {

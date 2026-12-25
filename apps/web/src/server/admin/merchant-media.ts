@@ -68,7 +68,7 @@ export function createMerchantMediaService(input: {
     installationGeneration: actor.installationGeneration,
     kind: 'merchant' as const,
   });
-  /** The photos of `ids` that are still there, by id. A setup keeps those of the shop's earlier installations. */
+  /** A setup keeps the photos of the shop's earlier installations. */
   async function owned(
     actor: AdminActor,
     productId: string,
@@ -198,7 +198,6 @@ export function createMerchantMediaService(input: {
         throw error;
       }
     },
-    /** Answers without the photos that are gone, so the editor can open the rest of the setup. */
     async read(actor: AdminActor, productId: string, ids: readonly string[]) {
       await authorize(actor, productId);
       if (ids.length > 100 || new Set(ids).size !== ids.length || ids.some((id) => !imageId.test(id)))

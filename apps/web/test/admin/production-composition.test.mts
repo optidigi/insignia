@@ -142,9 +142,7 @@ test('the production composition publishes only for a store that has the release
     await pool.query(`GRANT USAGE ON SCHEMA public TO ${role}`);
     await pool.query(`GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO ${role}`);
     await pool.query(`GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role}`);
-    // Migration 58 grants the signing scope function to the deployed web role.
     await pool.query(`GRANT EXECUTE ON FUNCTION signing_key_scope(text, bigint, boolean) TO ${role}`);
-    // Match the reviewed lifecycle grants for the managed installation bootstrap.
     await pool.query(`REVOKE ALL ON public.shop_privacy_proof_key,public.shop_privacy_replays,
           public.shop_privacy_identity,public.shop_privacy_finalization FROM ${role}`);
     await pool.query(`GRANT EXECUTE ON FUNCTION public.find_erased_shop(text,text),
@@ -152,7 +150,6 @@ test('the production composition publishes only for a store that has the release
           public.reattach_erased_shop(text,bigint,text,text,timestamptz) TO ${role}`);
     runtimePool = new Pool({ connectionString: fixtureDatabase, options: `-c role=${role}` });
     ownerDirectory = await mkdtemp(join(tmpdir(), 'm5-signing-composition-'));
-    // Provisioning goes through a real signer process boundary on a private socket.
     signerStore = createSignerKeyStore(new Pool({ connectionString: fixtureDatabase, max: 2 }));
     const signerServer = createSignerServer({
       store: signerStore.store,
@@ -179,7 +176,6 @@ test('the production composition publishes only for a store that has the release
       sdkExchanges++;
       assert.equal(String(url), `https://${shop}/admin/oauth/access_token`);
       assert.equal(JSON.parse(String(init?.body)).client_id, client);
-      // Like Shopify (#480): each online exchange issues a new token and revokes the session's previous one.
       return Response.json({
         access_token: `synthetic-online-grant-${sdkExchanges}`,
         scope: 'read_products,write_products,read_cart_transforms,read_validations',
@@ -250,7 +246,6 @@ test('the production composition publishes only for a store that has the release
       }
       assert.equal(address, `https://${shop}/admin/api/2026-10/graphql.json`);
       if (down) return new Response('unavailable', { status: 503 });
-      // A publish that provisions signing must adopt the signing exchange's grant, not reuse its revoked one.
       if (
         new Headers(required(init).headers).get('x-shopify-access-token') !== `synthetic-online-grant-${sdkExchanges}`
       )
@@ -286,7 +281,6 @@ test('the production composition publishes only for a store that has the release
             },
           },
         });
-      // #713: draft save and create read only the product identity and shop currency.
       if (query.includes('M5001ProductIdentity'))
         return Response.json({ data: { product: { id: productId }, shop: { currencyCode: 'USD' } } });
       if (query.includes('M5001Product'))
@@ -420,9 +414,7 @@ test('the production composition publishes only for a store that has the release
         return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
       });
     }
-    // This suite exercises store and signing composition, reusing explicitly captured synthetic preview facts.
     await prepareCapturedPreviews(saved.draftVersion, 'composition-publish');
-    // Recurring-only entitlement rejects an unexpected provider usage item.
     unexpectedUsageItem = true;
     const meteredRead = await services.configs.read(actor, productId);
     assert.equal(meteredRead.config.publishEligibility.allowed, false, 'an added meter denies Lean publication');
@@ -500,7 +492,6 @@ test('the production composition publishes only for a store that has the release
     assert.equal(fieldWrites, 4);
     assert.ok(partnerReads >= 7);
 
-    // Without the owner's signing plan a later publish uses the key it finds, and one look at the store.
     signingConfiguration = undefined;
     services = compose();
     assert.equal(services.signingOwner, undefined);

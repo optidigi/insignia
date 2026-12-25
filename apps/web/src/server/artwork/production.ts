@@ -9,7 +9,6 @@ import { createArtworkGuestAuthority } from './guest.js';
 import type { ArtworkHttpServices } from './http.js';
 import { ensureArtworkInspectionReady } from './readiness.ts';
 
-/** Existing adapters and current authentication remain the production authorities. */
 export async function createProductionArtworkServices(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<ArtworkHttpServices> {
@@ -54,7 +53,6 @@ export async function createProductionArtworkServices(
     authenticate: async (request, options) => (await adminServices()?.authenticate(request, options)) ?? null,
     verifyGuest: guest?.verify,
     issueGuest: guest?.issue,
-    // Merchant failures share the admin logger (admin_request_failed); guest failures are buyer failures.
     recordAdminFailure: (failure) => adminServices()?.recordAdminFailure?.(failure),
     recordBuyerFailure: (failure) => logger.error('buyer_request_failed', failure),
     async ensureInspectionReady() {

@@ -15,9 +15,9 @@ export type CustomerArtworkEmailMessage = {
   artworkUrl: string;
   expiresAt: string;
 };
-/** Cloudflare REST API: https://developers.cloudflare.com/email-service/api/send-emails/rest-api/
- * X-Insignia-Notification is trace metadata, not a promise of provider-side idempotency.
- * Durable one-use claim/uncertain handling belongs to CustomerArtworkNotificationDelivery.
+/**
+ * https://developers.cloudflare.com/email-service/api/send-emails/rest-api/
+ * `X-Insignia-Notification` is trace metadata, not provider-side idempotency.
  */
 export function createCloudflareCustomerArtworkSender(input: {
   profile: CustomerArtworkEmailProfile;

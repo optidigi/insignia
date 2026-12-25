@@ -8,7 +8,6 @@ import { test } from 'node:test';
 import { type Drawn, exportActions, fixture, sheetPages } from './support/purchase-page.mts';
 import { purchaseId as id, purchaseView as view } from './support/purchase-route.mts';
 
-/** The table and every box end here; what stands in them ends 12 pixels earlier. */
 const RIGHT = 1176;
 const ASSET = '0829a06c-e8c5-40aa-9167-4fb47e443231';
 const PIXEL = Buffer.from(
@@ -18,7 +17,6 @@ const PIXEL = Buffer.from(
 type Print = { name?: string; missing?: boolean; unmeasured?: boolean; y?: number; pixels?: number };
 type Product = {
   title: string;
-  /** A name and a quantity; without a name the product has no variants. */
   variants: [name: string | null, quantity: number][];
   sides: [name: string, prints: Print[]][];
 };
@@ -97,13 +95,11 @@ function order(products: Product[], change: Partial<PurchaseView> = {}): Purchas
   };
 }
 const mug: Product = { title: 'Mug', variants: [['White', 2]], sides: [['Front', [{}]]] };
-/** Opens the order page once; `print` then gives the pages of the sheet of any order. */
 async function printer(t: TestContext) {
   const { page, base } = await fixture(t);
   const asked: string[] = [];
   const shown = order([mug]);
   let current = shown;
-  // As the server: the order note only for who asks for it. The order page itself doesn't, and keeps one order.
   await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => {
     const { search } = new URL(route.request().url());
     asked.push(search);
@@ -156,13 +152,10 @@ async function printer(t: TestContext) {
 const texts = (drawn: Drawn[]) => drawn.filter(({ kind }) => kind === 'text');
 const words = (drawn: Drawn[]) => texts(drawn).map(({ text }) => text);
 const find = (drawn: Drawn[], text: string) => required(texts(drawn).find((item) => item.text === text));
-/** The number of a print beside its artwork, not the one on the photo. */
 const listed = (drawn: Drawn[]) => words(texts(drawn).filter(({ text, x }) => /^P\d+$/.test(text) && x > 540));
-/** The grey boxes that hold the artwork. */
 const thumbs = (drawn: Drawn[]) =>
   drawn.filter(({ kind, width, height }) => kind === 'box' && width === 124 && height === 94);
 const photos = (drawn: Drawn[]) => drawn.filter(({ kind, width, x }) => kind === 'picture' && width === 340 && x < 300);
-/** Nothing off the page, and no text over another text. */
 function inside(drawn: Drawn[], name: string) {
   const shown = texts(drawn).filter(({ text }) => !/^P\d+$/.test(text));
   for (const { text, x, y, width } of shown)
@@ -177,7 +170,6 @@ function inside(drawn: Drawn[], name: string) {
         `${name}: "${a.text}" lies over "${b.text}"`,
       );
 }
-/** The box with the order note: its title, its lines and its edges. */
 function note(drawn: Drawn[], title = 'Order note') {
   const head = find(drawn, title);
   const box = required(
@@ -216,7 +208,6 @@ test('a sheet gives every product its own page: variants, quantities, total, the
   assert.equal(pages.length, 3, 'the list of 21 variants, the two sides of the shirt, the bag');
   const [list, sides, bag] = pages as [Drawn[], Drawn[], Drawn[]];
 
-  // The list: a row per variant, and every quantity and the total end on the edge under "Quantity".
   const hold = 'Hold: artwork needed';
   assert.deepEqual(words(list).slice(0, 6), ['#1048', 'Oct 12, 2026', hold, '1. Shirt', 'Variant', 'Quantity']);
   const quantities = [...sizes.map(([name]) => name), 'Total'].map((name) => {
@@ -233,7 +224,6 @@ test('a sheet gives every product its own page: variants, quantities, total, the
     assert.ok(Math.abs(edge(quantity) - (RIGHT - 12)) <= 3, `${quantity.text} ends at ${edge(quantity)}`);
   assert.equal(thumbs(list).length, 0, 'a side that doesn’t fit starts on the next page');
 
-  // Its sides: the total again, and nothing of a side stands above its title, also not a number at the photo's top.
   assert.deepEqual(words(sides).slice(3, 6), ['1. Shirt (continued)', 'Total', '5,269']);
   for (const [title, next] of [
     ['Front', 'Back'],
@@ -259,11 +249,9 @@ test('a sheet gives every product its own page: variants, quantities, total, the
     '8.6 × 8.6 cm',
   ]);
 
-  // A product without variants has no list, only its total.
   assert.deepEqual(words(bag).slice(3, 7), ['2. Bag', 'Total', '25', 'Front']);
   assert.equal(words(bag).includes('Variant'), false);
   assert.match(words(bag).join(' '), /Artwork size: {2}Not measured\. Check the size\./);
-  // The hold of the missing artwork is on top of every page, and beside the print itself.
   for (const drawn of pages) assert.ok(words(drawn).includes(hold));
   assert.equal(words(bag).filter((text) => text === hold).length, 2);
   assert.ok(words(bag).includes('Missing'));
@@ -280,7 +268,6 @@ test('what is refunded or removed gets no page and no photo, and no total counts
     ],
     sides: [['Front', [{ name: 'Chest' }]]],
   };
-  /** The black shirt has its own photo; `counts` are per product and variant. */
   const refunded = (counts: number[][], change: Partial<PurchaseView> = {}, edited = false) => {
     const purchase = order([shirt, mug], change);
     for (const [product, group] of purchase.groups.entries()) {
@@ -310,7 +297,6 @@ test('what is refunded or removed gets no page and no photo, and no total counts
     ['2. Mug', '2', 'P1', 1],
   ]);
 
-  // The black shirt went off: only the white one is shown, and the list still says what happened.
   const color = await print(refunded([[0, 0, 1], [0]]));
   assert.deepEqual(seen(color), [
     ['1. Shirt', '3', 'White', 1],
@@ -322,14 +308,11 @@ test('what is refunded or removed gets no page and no photo, and no total counts
   const size = await print(refunded([[0, 1, 1], [0]]));
   assert.deepEqual(seen(size)[0], ['1. Shirt', '2', 'White / S', 1]);
 
-  // A whole design: the other one keeps its number.
   assert.deepEqual(seen(await print(refunded([[2, 1, 1], [0]]))), [['2. Mug', '2', 'P1', 1]]);
 
-  // Removed by an edit in Shopify, which leaves its own counts.
   const edited = await print(refunded([[0, 0, 1], [2]], { orderEditedAt: '2026-10-13T12:00:00.000Z' }, true));
   assert.deepEqual(seen(edited), [['1. Shirt', '3', 'White', 1]]);
 
-  // Nothing left at all: every design stays, held and marked.
   const nothing = await print(refunded([[2, 1, 1], [2]], { financialStatus: 'REFUNDED' }));
   assert.deepEqual(
     seen(nothing).map(([title, total]) => [title, total]),
@@ -366,7 +349,6 @@ test('a side stays on one page; only more prints than a page holds show it again
     assert.ok(words(drawn).includes(index ? 'Front (continued)' : 'Front'));
   }
 
-  // Four prints fit on a page, but not under this list: the whole side moves.
   const long = {
     ...bag(4),
     variants: Array.from({ length: 16 }, (_, index): [string, number] => [`Size ${index}`, 1]),
@@ -378,7 +360,6 @@ test('a side stays on one page; only more prints than a page holds show it again
 
 test('names above a photo and a sheet without a photo go on over the next page', { timeout: 90000 }, async (t) => {
   const { print } = await printer(t);
-  // The most variants of one design, each with a very long name.
   const variants = Array.from({ length: 32 }, (_, index): [string, number] => [
     `${'Organic cotton with a brushed inside '.repeat(5)}/ ${index < 28 ? 'Navy' : 'White'} ${index + 1}`,
     1,
@@ -400,7 +381,6 @@ test('names above a photo and a sheet without a photo go on over the next page',
     ],
   });
   const names = sheet.flatMap((drawn) => {
-    // Without the page number.
     const own = texts(drawn).filter(({ y }) => y < 1650);
     const start = own.findIndex(({ text }) => text.startsWith('Front'));
     return start < 0 ? [] : words(own.slice(start)).filter((text) => !text.startsWith('Front'));
@@ -410,7 +390,6 @@ test('names above a photo and a sheet without a photo go on over the next page',
   assert.deepEqual(sheet.flatMap(listed), ['P1', 'P1']);
   assert.ok(sheet.every((drawn) => words(drawn).includes('Total') || words(drawn).includes('Variant')));
 
-  // Without a photo, the heading, the reason and the first print stay together above the bottom margin.
   const sizes = (count: number) => Array.from({ length: count }, (_, index): [string, number] => [`Size ${index}`, 1]);
   for (const count of [25, 26, 27, 28]) {
     const plain = order([{ title: 'Shirt', variants: sizes(count), sides: [['Front', [{}]]] }]);
@@ -440,7 +419,6 @@ test('long names stay on the page and apart', { timeout: 60000 }, async (t) => {
       { orderName: `#${'W'.repeat(60)}` },
     ),
   );
-  // `print` checked that nothing is off the page or over other text; all of it must be there too.
   const all = pages.flatMap(words).join('').replace(/\s/g, '');
   for (const text of [
     `${word}${word}${word}/${'W'.repeat(70)}`,
@@ -456,7 +434,6 @@ test('long names stay on the page and apart', { timeout: 60000 }, async (t) => {
 test('a too small image is named under its size, without a hold', { timeout: 60000 }, async (t) => {
   const { print } = await printer(t);
   const note = 'Low resolution';
-  // The image prints 8.55 cm wide: 243 pixels are 72 per inch, 337 are 100.
   const prints = [{ pixels: 242 }, { pixels: 243 }, { pixels: 40, unmeasured: true }, {}];
   const [drawn] = await print(order([{ ...mug, sides: [['Front', prints]] }]));
   const all = words(required(drawn));
@@ -500,7 +477,6 @@ test('the order note stands once, in its box, as the customer typed it', { timeo
   const html = '<b>Bold</b> <img src=x onerror=alert(1)> &amp;';
   assert.deepEqual(words((await noted(html)).lines), [html]);
 
-  // 300 characters, an emoji of several code points counts as one and is never halved.
   const family = '👨‍👩‍👧‍👦';
   const typical = `${'word '.repeat(59)}${family.repeat(5)}`;
   const exact = await noted(typical);

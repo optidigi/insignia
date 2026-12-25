@@ -1,7 +1,3 @@
-// #656 slice O3: the work before the durable publish command. Reads with no effect (the Partner
-// subscription read, and each preview image's read and inspection) run alongside the fresh staff
-// exchange; every effect still waits for that exchange and the eligibility decision, and every gate
-// answers as before.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -36,7 +32,6 @@ const freshAt = (f: Fixture) => {
   assert.ok(at !== undefined, 'the fresh exchange ran');
   return at;
 };
-/** No preview row, claim or object, no preparation, no durable command or publication. */
 async function assertNoEffect(core: DurableCore, f: Fixture) {
   assert.deepEqual(f.effects, []);
   assert.equal(f.preparations(), 0);
@@ -44,7 +39,6 @@ async function assertNoEffect(core: DurableCore, f: Fixture) {
   assert.equal((await core.configs.getConfig(f.shopId, f.configId))?.effectiveRevisionId ?? null, null);
   assert.equal(writesSoFar(f), 0);
 }
-/** The answer came after every read it started had settled: none starts later. */
 async function assertSettled(f: Fixture) {
   const started = f.events.length;
   await new Promise((resolve) => setTimeout(resolve, 3 * latencyMs));
@@ -56,7 +50,8 @@ test(
   options,
   async (t) =>
     withCore(async (core) => {
-      // Longer than staging's, so a slow database read on a busy runner cannot change the order checked below.
+      // Longer than staging's, so a slow database read on a busy runner cannot change the order
+      // checked below.
       const m = { ...STAGING_PRE_COMMAND, authenticationRounds: 10, subscriptionRounds: 10, inspectionRounds: 8 };
       const f = await fixture(core, m);
       const response = await f.publish('m5-656-o3-pre-command');
@@ -65,23 +60,19 @@ test(
       const [timing] = f.timings;
       const command = timing?.spans.find((span) => span.stage === 'command');
       assert.ok(command);
-      // Before O3 each ran after the last: the exchange, the subscription read (the currency read beside it),
-      // then capture's product read, image read, inspection and its two stored objects.
       const serial = m.authenticationRounds + m.subscriptionRounds + 2 + m.inspectionRounds + 2;
-      // Now the reads overlap the exchange; the currency read and the stored objects remain after it.
       const overlapped = Math.max(m.authenticationRounds, m.subscriptionRounds, 2 + m.inspectionRounds) + 1 + 2;
       t.diagnostic(
         `pre-command ${command.offsetMs} ms at ${latencyMs} ms a round: ${overlapped} serial rounds, ${serial} if none overlapped`,
       );
-      // The order proves the overlap, not the time above: a busy runner stretches that past any useful limit.
-      // Every read ahead started before the exchange ended; nothing with an effect did.
+      // The order proves the overlap, not the time above: a busy runner stretches that past any
+      // useful limit.
       const confirmed = freshAt(f);
       for (const label of READS_AHEAD) {
         const started = f.events.find((event) => event.label === label)?.at;
         assert.ok(started !== undefined, label);
         assert.ok(started < confirmed, `${label} ${started} ${confirmed}`);
       }
-      // Nor did the exchange wait for them: it started before either read's last round.
       const exchange = f.events.find((event) => event.label === 'fresh exchange')?.at;
       assert.ok(exchange !== undefined);
       for (const label of ['subscription read', 'inspection']) {
@@ -93,7 +84,6 @@ test(
         f.effects.every((entry) => entry.at >= confirmed),
         JSON.stringify(f.effects),
       );
-      // Capture used what was read ahead, and nothing was asked twice.
       assert.equal(f.calls.get('fresh exchange'), m.authenticationRounds);
       assert.equal(f.calls.get('subscription read'), m.subscriptionRounds);
       assert.equal(f.calls.get('preview product read'), 1);
@@ -115,9 +105,7 @@ test(
         ['unavailable', 503, { error: 'Authentication unavailable' }],
       ] as const;
       for (const [answer, status, body] of cases) {
-        // Also when what was read ahead would refuse or fail: the exchange answers first.
         for (const failing of [false, true]) {
-          // A quick exchange: reads ahead are still running when it answers, and the answer waits for them.
           const f = await fixture(core, {
             authenticationRounds: 1,
             fresh: () => answer,
@@ -151,11 +139,9 @@ test(
         message: 'Synthetic subscription lapsed',
       });
       await assertNoEffect(core, f);
-      // The previews were only read ahead, never captured.
       assert.equal(f.calls.get('preview product read'), 1);
       await assertSettled(f);
 
-      // An ineligible publish whose preview would also fail is still refused for eligibility.
       const both = await fixture(core, { inspectedWidth: () => 801 });
       both.setDenials(1);
       const refused = await both.publish('m5-656-o3-ineligible-preview');
@@ -199,7 +185,6 @@ test(
       assert.equal(response.status, 503);
       assert.deepEqual(await response.json(), { error: 'Admin service unavailable' });
       assert.equal(f.timings.at(-1)?.outcome, 'failure');
-      // Capture read and inspected again itself, and stopped before storing anything.
       assert.equal(f.calls.get('inspection'), 2 * STAGING_PRE_COMMAND.inspectionRounds);
       await assertNoEffect(core, f);
       await assertSettled(f);
@@ -234,7 +219,6 @@ test(
           readAhead: ahead,
         });
         assert.equal(outcome.kind, 'accepted', JSON.stringify(outcome));
-        // The decision read the subscription again, and capture read its image itself.
         assert.ok((f.calls.get('subscription read') ?? 0) > reads, other);
         assert.equal(f.calls.get('preview product read'), previews + 1, other);
       }
@@ -248,7 +232,6 @@ test('#656 O3: a staff member without edit permission reads nothing ahead', opti
       for (const label of READS_AHEAD) assert.equal(f.events.filter((event) => event.label === label).length, 0, label);
       assert.equal(f.previewRowReads(), 0);
     };
-    // The read-ahead itself starts nothing for such an actor.
     const ahead = f.configs.readAhead({ ...f.actor(), canEdit: false }, f.productGid, {
       configId: f.configId,
       draftVersion: '1',
@@ -258,7 +241,6 @@ test('#656 O3: a staff member without edit permission reads nothing ahead', opti
     assert.equal(await ahead.eligibility, null);
     assert.equal(await ahead.previews, null);
     noEdit();
-    // The route refuses such a staff member before its exchange.
     f.session({ canEdit: false });
     const response = await f.publish('m5-656-o3-route-no-edit');
     assert.equal(response.status, 403);
@@ -288,7 +270,6 @@ test(
   options,
   async () =>
     withCore(async (core) => {
-      // The image read is still running at the denial: it is aborted and nothing is inspected.
       const reading = await fixture(core, { imageReadRounds: 8 });
       reading.setDenials(1);
       const denied = await reading.publish('m5-656-o3-ineligible-abort');
@@ -298,8 +279,6 @@ test(
       await assertNoEffect(core, reading);
       await assertSettled(reading);
 
-      // An inspection already sent is never cut short (the host keeps its decoder until it settles): the
-      // answer waits for it, so it does not outlive the request.
       const inspecting = await fixture(core, { inspectionRounds: 10 });
       inspecting.setDenials(1);
       const refused = await inspecting.publish('m5-656-o3-ineligible-inspecting');
@@ -322,7 +301,6 @@ test('#656 O3: a replay of a finished publish reads no preview and no subscripti
     const replay = await f.publish(key);
     assert.equal(replay.status, 202, await replay.clone().text());
     assert.equal((await replay.json()).state, 'ACTIVE');
-    // The recorded command captures nothing: the read-ahead did not even look up its preview rows.
     assert.equal(f.previewRowReads(), rowReads);
     assert.equal(f.calls.get('product image read'), imageReads);
     await assertSettled(f);
@@ -335,14 +313,11 @@ test(
   options,
   async (t) =>
     withCore(async (core) => {
-      // A saved draft carries editor labels; the immutable revision the post-command decision checks does not,
-      // so the two decisions are for different drafts. Before O4 the second one missed the reuse and read again.
       const f = await firstPublication(core, { preCommand: STAGING_PRE_COMMAND, labels: true });
       const response = await f.publish('m5-656-o4-one-partner-read');
       assert.equal(response.status, 202, await response.clone().text());
       assert.equal((await response.json()).state, 'ACTIVE');
       await assertSettled(f);
-      // The post-command decision made no Partner read of its own.
       assert.equal(f.calls.get('subscription read'), STAGING_PRE_COMMAND.subscriptionRounds);
       const decisions = f.timings[0]?.spans.filter((span) => span.stage === 'eligibility') ?? [];
       t.diagnostic(`eligibility spans ${JSON.stringify(decisions.map((span) => span.durationMs))}`);
@@ -352,7 +327,6 @@ test(
 
 test('#656 O4: a denied post-command decision on the read ahead is refused, not reused', options, async () =>
   withCore(async (core) => {
-    // The read ahead allows the editable draft, then a decision on the immutable revision denies it.
     let decisions = 0;
     const f = await firstPublication(core, { preCommand: STAGING_PRE_COMMAND, labels: true });
     f.decide((draft) => {
@@ -372,8 +346,6 @@ test(
   options,
   async (t) =>
     withCore(async (core) => {
-      // Free also depends on the merchant's current product choice, so its pre-command decision is not kept for the
-      // command: the post-command decision makes its own Partner read (spec §7.1).
       let decisions = 0;
       const f = await firstPublication(core, { preCommand: STAGING_PRE_COMMAND, labels: true });
       f.decide(() => {
@@ -384,14 +356,10 @@ test(
       assert.equal(response.status, 202, await response.clone().text());
       assert.equal((await response.json()).state, 'ACTIVE');
       await assertSettled(f);
-      // The pre-command decision on the read ahead, the post-command decision, and one before each later
-      // publication step (a decision for a plan with a number is never reused within the request either).
       assert.ok(decisions >= 2, `${decisions}`);
-      // Each decision made its own Partner read: none decided on the read ahead after the command.
       assert.equal(f.calls.get('subscription read'), decisions * STAGING_PRE_COMMAND.subscriptionRounds);
       const spans = f.timings[0]?.spans.filter((span) => span.stage === 'eligibility') ?? [];
       t.diagnostic(`eligibility spans ${JSON.stringify(spans.map((span) => span.durationMs))}`);
-      // The post-command decision waited for its own Partner read.
       assert.ok(
         (spans[1]?.durationMs ?? 0) >= STAGING_PRE_COMMAND.subscriptionRounds * latencyMs * 0.9,
         JSON.stringify(spans),
@@ -404,7 +372,6 @@ test('#656 O3: a resend whose previews were stored before the command reads none
     let resend = true;
     const f = await firstPublication(core, {
       preCommand: STAGING_PRE_COMMAND,
-      // The first request stores its previews, then answers resend before the command.
       preparePublication: async () => {
         if (!resend) return { ready: true, reason: null };
         resend = false;
@@ -431,16 +398,14 @@ for (const labels of [false, true])
     options,
     async (t) =>
       withCore(async (core) => {
-        // The clock ends at the real time: stored rows compare their own timestamps with the database's.
+        // The clock ends at the real time: stored rows compare their timestamps with the
+        // database's.
         const base = Date.now() - 35_000;
         t.mock.timers.enable({ apis: ['Date'], now: base });
         try {
           const f = await firstPublication(core, {
             preCommand: STAGING_PRE_COMMAND,
-            // Without labels the post-command decision is for the same draft, so the decision itself is reused. With
-            // them (#656 O4) the immutable revision is another draft: only the read is reused, as old as its start.
             labels,
-            // 35 s after the read ahead started, 15 s after its decision.
             preparePublication: async () => {
               t.mock.timers.setTime(base + 35_000);
               return { ready: true, reason: null };
@@ -463,7 +428,6 @@ for (const labels of [false, true])
             readAhead: ahead,
           });
           assert.equal(outcome.kind, 'accepted', JSON.stringify(outcome));
-          // The pre-command decision used the read ahead; the post-command one is over 30 s past it, so it read again.
           assert.equal((f.calls.get('subscription read') ?? 0) - reads, STAGING_PRE_COMMAND.subscriptionRounds);
         } finally {
           t.mock.timers.reset();

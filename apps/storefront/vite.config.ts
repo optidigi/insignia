@@ -3,19 +3,9 @@ import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { defaultClientConditions, defineConfig } from 'vite';
 
-// Theme schema JavaScript is classic. Resolve modules beside this asset on the
-// theme CDN, never relative to the storefront page's locale/product URL.
-// The manual block's Customise button is server-rendered (#653): it is inert until insignia-element.js upgrades its
-// <insignia-buyer> (one deferred script plus one ~11 KB import). If that entry cannot load, the button would stay
-// dead, so each such button gets the element's existing "Customization unavailable" alert beside it.
-// The entry is imported at once only where the page needs Insignia now: a Customise button (manual block), a known
-// required product, a product form or a quick-add surface that automatic placement may replace (Horizon's
-// quick-add-component and sticky-add-to-cart; Dawn's quick-add-modal, which fetches its form only when its
-// modal-opener is used), a cart the embed's Liquid did not mark clean, the merchant's own draft preview, or
-// the Theme Editor. Generic dialogs are not a reason: a theme's cart drawer is one on every page, and a form already
-// inside one is found as a form. Anywhere else (a home page without product cards, a content page, a cart without
-// designed lines) it waits for `load` and then an idle moment, at most 2 s more and 5 s after this script runs, so its
-// requests stay out of the page's loading. Placement and cart repair then run as before.
+// Theme schema JavaScript is classic: resolve modules beside this asset on the theme CDN. Load
+// Insignia at once only where the page needs it, else after `load` when idle. A Customise button
+// stays dead without the entry, hence the alert.
 const needsInsigniaNow = [
   `window.Shopify?.designMode`,
   `location.hash==='#insignia-preview'`,
@@ -28,16 +18,13 @@ const fontsourceCss = createRequire(resolve(import.meta.dirname, '../../frontend
   '@fontsource-variable/inter/index.css',
 );
 const fontsource = /\/@fontsource-variable\/inter\/index\.css$/;
-/** Inter subset faces per font stylesheet; frame-host.ts and frame.tsx load these by name. */
 const fontStylesheets = {
   'insignia-designer-font-latin.css': ['latin'],
   'insignia-designer-font-other.css': ['latin-ext', 'greek', 'greek-ext', 'cyrillic', 'cyrillic-ext', 'vietnamese'],
 };
 
-/** Customer languages built as chunks of their own; English is part of the localization chunk. */
 const customerChunkLanguages = ['de', 'es', 'fr', 'it', 'nl'];
 
-/** Modules the element imports to open the Designer, besides the frame entry. */
 const openPathModules = [
   '/src/designer/modal.ts',
   '/src/buyer.ts',
@@ -46,14 +33,11 @@ const openPathModules = [
 ];
 
 export default defineConfig({
-  // The localization package's storefront entry: one chunk per customer language, fetched only for its buyers.
   resolve: { conditions: ['insignia-lazy-customer-locales', ...defaultClientConditions] },
   plugins: [
     {
-      // The Designer's Inter faces (≈290 KB as base64) must not block its main stylesheet, and Shopify's CLI only
-      // deploys .jpg .jpeg .json .js .css .png .svg .wasm theme assets: no .woff2. The main stylesheet gets no
-      // @font-face; two font stylesheets carry the faces base64 (#653). Latin (every Designer UI language) loads
-      // with the Designer; Latin Extended, Greek, Cyrillic and Vietnamese load without blocking after it opens.
+      // Shopify's CLI deploys no .woff2, and base64 faces must not block the main stylesheet, so
+      // two font stylesheets carry them. Latin loads with the Designer, the rest after.
       name: 'insignia-designer-fonts',
       enforce: 'pre',
       load(id) {
@@ -84,9 +68,7 @@ export default defineConfig({
       },
     },
     {
-      // The Designer's open path is a chain of dynamic imports (element → modal/buyer/controller → their static
-      // imports, then the frame entry in its iframe). Write the whole chunk set into the element so intent or a
-      // click can fetch it in parallel (#653). Taken from this build's graph, never maintained by hand.
+      // Lets intent or a click fetch the Designer's dynamic-import chain in parallel.
       name: 'insignia-open-path-chunks',
       generateBundle(_options, bundle) {
         const chunks = new Map(
@@ -116,8 +98,6 @@ export default defineConfig({
             throw new Error(`Open path module not built: ${path}`);
         const eager = closure(['insignia-element.js']);
         const files = [...closure(roots)].filter((fileName) => !eager.has(fileName)).sort();
-        // Each customer language but English is a chunk of its own (the `insignia-lazy-customer-locales` entry of
-        // the localization package): the element preloads the buyer's one with the open path.
         const locales = Object.fromEntries(
           [...chunks.values()].flatMap((chunk) => {
             const language = chunk.moduleIds
@@ -129,7 +109,8 @@ export default defineConfig({
         if (Object.keys(locales).sort().join() !== customerChunkLanguages.join())
           throw new Error(`Customer language chunks changed: ${Object.keys(locales)}`);
         const element = chunks.get('insignia-element.js');
-        // A build given this config object also loads this file, so the hook can run twice on one bundle.
+        // A build given this config object also loads this file, so the hook can run twice on one
+        // bundle.
         for (const [placeholder, value] of [
           ['__INSIGNIA_OPEN_PATH_CHUNKS__', files],
           ['__INSIGNIA_LOCALE_CHUNKS__', locales],

@@ -153,7 +153,6 @@ test('#1332: choosing products needs a fresh owner session, a valid list and the
   result = 'denied';
   assert.equal((await choose(choice)).status, 403);
 
-  // Other staff: a stable reason that the page can name, for the list and the choice.
   owner = false;
   asked.length = 0;
   for (const refused of [await list('places=3'), await choose(choice)]) {

@@ -1,4 +1,4 @@
-/** Deployment qualification helper. This never processes uploaded artwork. */
+/** Deployment qualification only; never processes uploaded artwork. */
 import { existsSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 

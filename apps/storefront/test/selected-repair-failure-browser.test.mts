@@ -3,12 +3,7 @@ import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { designerProduct, designerScripts, openShop } from './designer-support.mts';
 
-/**
- * #371: a failed repair action crosses the real frame bridge as one validated failure and gets its own copy. Retry
- * takes the confirmation's place only where repeating it can help: a held cart lock.
- */
 test('repair-view failures name a held cart lock, offering Retry only for it', async (t) => {
-  // `failures` lists, per action, the errors its next calls throw; an exhausted list succeeds.
   const html = (locale: string) => `<!doctype html><html><body><script type="module">
  import {createDesignerFrame} from '/host.js';
  window.calls=[];window.failures={};
@@ -37,7 +32,6 @@ test('repair-view failures name a held cart lock, offering Retry only for it', a
   };
   const button = (name: string) => frame.getByRole('button', { name, exact: true });
 
-  // Another tab holds the cart lock: the busy copy, and Retry confirms the same reviewed removal again.
   await open({ confirm: [{ code: 'CART_BUSY' }] });
   await button('Review removing all customized items').click();
   await button('Confirm cart update').click();
@@ -54,13 +48,11 @@ test('repair-view failures name a held cart lock, offering Retry only for it', a
   assert.deepEqual(await calls(), ['remove-all', 'confirm', 'confirm'], 'Retry repeats only the confirmation');
   await alert.waitFor({ state: 'detached' });
 
-  // Any other failure keeps the generic copy; the server's message never reaches the buyer.
   await open({ 'remove-all': [{ status: 400, code: 'SOMETHING_ELSE' }] });
   await button('Review removing all customized items').click();
   await alert.waitFor();
   assert.equal(await alert.innerText(), 'Your cart could not be updated. Your customization is still here. Try again.');
 
-  // Formal German copy.
   await open({ confirm: [{ code: 'CART_BUSY' }] }, 'de');
   await button('Entfernung aller personalisierten Artikel prüfen').click();
   await button('Warenkorbänderung bestätigen').click();

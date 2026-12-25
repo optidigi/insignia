@@ -1,11 +1,9 @@
 import type { AdminActor } from './contracts.js';
 import type { SigningEmergencyPlan } from './signing-emergency.ts';
 
-/** Emergency plan file (#375): revocations, optional epoch bump; the epoch comes from the binding. */
 type SigningEmergencyPlanFile = Omit<SigningEmergencyPlan, 'authorizationEpoch'>;
 export interface SigningOwnerConfiguration {
   directory: string;
-  /** A rotation plan, or an emergency plan (revoke / epoch bump / publish-only). */
   plan: { keyId: number; firstDay: number; lastDay: number } | SigningEmergencyPlanFile;
   binding: {
     shop: string;
@@ -153,9 +151,10 @@ async function persist(directory: string, name: string, value: unknown) {
   }
 }
 
-/** Config and ports are private startup capabilities, never HTTP/environment JSON.
- * Durable exclusive reservation precedes original identity and signing operations.
- * Tokens remain only in the original request/SDK invocation's memory. */
+/**
+ * Config and ports are private startup capabilities, never HTTP or environment JSON. Tokens stay
+ * in the original request's memory.
+ */
 export function createSigningOwnerAction(
   config: SigningOwnerConfiguration,
   ports: Omit<SigningProvisionPorts, 'journal'>,
@@ -211,8 +210,8 @@ export function createSigningOwnerAction(
       installationGeneration: binding.installationGeneration,
     });
     assert.ok(scope);
-    // After an emergency plan's own bump the stored epoch is the binding's + 1; the run checks that
-    // the bump is this plan's (its idempotent epoch command), so another bump still stops it.
+    // After an emergency plan's own bump the stored epoch is the binding's + 1; another bump still
+    // stops the run.
     const epoch =
       emergency?.bumpEpoch && scope.authorizationEpoch === binding.authorizationEpoch + 1
         ? binding.authorizationEpoch + 1
@@ -311,8 +310,8 @@ export function createSigningOwnerAction(
         },
       },
     };
-    // The durable run remains occupied after disconnect, restart, failure or expiry.
-    // No recovered status can dispatch another attempt.
+    // The durable run stays occupied after disconnect, restart, failure or expiry: no second
+    // attempt.
     execution = (
       emergency
         ? applySigningEmergency(emergency, idToken, {

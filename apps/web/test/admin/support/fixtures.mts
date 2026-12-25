@@ -34,7 +34,6 @@ export function adminServices(overrides: AdminOverrides = {}): AdminServices {
     catalog: {
       list: unexpected,
       get: unexpected,
-      // Save and create read the product's identity with the shop currency (#713); by default it follows `get`.
       identity: async (actor, productId) => {
         const found = await services.catalog.get(actor, productId);
         return { product: found ? { id: found.id } : null, shopCurrency: 'USD' };
@@ -110,14 +109,9 @@ export function revisionRecord(
     ...overrides,
   };
 }
-// Deliberately invalid opaque handle, confined to mocked repositories for service ordering tests.
-// Actual PostgreSQL cases use core.transactions.run; this token must never enter a real adapter.
+// Opaque handle for mocked repositories only; it must never reach a real adapter.
 export const fixtureTransaction = Object.freeze({}) as import('@insignia/database').DurableTransaction;
 type MerchantConfigInput = Parameters<typeof createMerchantConfigService>[0];
-/** Production always provides `catalog.identity` and `readEligibility`. A fixture that models only a full
- * product read and one eligibility decision gets both derived from those, so the service runs its
- * production path: identity is the product read then the currency read, and the split eligibility read
- * decides with the fixture's `eligibility` when the read asks for it. */
 function productionReads(
   input: Omit<MerchantConfigInput, 'catalog' | 'readEligibility'> & {
     catalog: Omit<MerchantConfigInput['catalog'], 'identity'> &
@@ -142,7 +136,6 @@ function productionReads(
       input.readEligibility ?? (async (actor) => (draft, productId) => input.eligibility(actor, draft, productId)),
   };
 }
-/** `createMerchantConfigService` for a fixture without `catalog.identity` or `readEligibility`: see `productionReads`. */
 export function createProductionConfigService(input: Parameters<typeof productionReads>[0]) {
   return createMerchantConfigService(productionReads(input));
 }

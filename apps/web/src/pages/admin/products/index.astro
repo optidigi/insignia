@@ -4,7 +4,7 @@ import AdminLayout from '../../../layouts/AdminLayout.astro';
 import { monthlyBillingEnabled } from '../../../server/admin/monthly-billing';
 import { adminPageHeaders } from '../../../server/admin/page-headers';
 
-// Preview in store reads a set-up's uploaded photos from storage, as the editor does.
+// Preview in store reads a set-up's uploaded photos from storage.
 const apiKey = adminPageHeaders(Astro.url, Astro.response.headers, 'storage');
 if (!apiKey) return Astro.rewrite('/admin/unavailable');
 ---

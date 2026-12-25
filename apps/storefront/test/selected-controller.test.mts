@@ -6,10 +6,6 @@ import { shirtConfig } from './buyer-configs.mts';
 import { bundleDesignerModule, openShop } from './designer-support.mts';
 import { v3Carrier } from './support.mts';
 
-/**
- * Opens the design of the cart's one customized line. `answer` replies to the config and cart-state reads. The opening
- * fails: its error goes to the page, which shows it (element.tsx), and nothing of a Designer is left.
- */
 async function failedOpening(
   t: Parameters<typeof openShop>[0],
   answer: (path: string, url: URL) => { status?: number; json: unknown } | undefined,

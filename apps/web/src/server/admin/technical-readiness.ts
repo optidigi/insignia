@@ -5,7 +5,6 @@ import type { AdminServices } from './contracts.js';
 import { type createStoreObserver, staffTransport } from './publication-authority.ts';
 import type { StaffSessions } from './staff-session.ts';
 
-/** Read-only technical observations of one store for its staff; they authorize nothing. */
 export function createTechnicalReadiness({
   core,
   appId,

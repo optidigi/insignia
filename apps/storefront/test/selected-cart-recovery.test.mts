@@ -10,21 +10,13 @@ import { createLiveDesignerPorts, designerAlias } from './live-ports.mts';
 import { type AjaxBody, type AjaxItem, fetchBody, lineCarriers, requestUrl, v3Carrier } from './support.mts';
 
 type Hooks = {
-  /** Runs when the server accepts; may change the cart (another tab), throw (a timed-out accept) or answer itself. */
   onAccept?(call: number, items: AjaxItem[]): Response | undefined | void;
-  /** Runs before Shopify processes an Ajax write; may throw (interrupted) or answer itself (a refusal). */
   onAjaxWrite?(path: string, items: AjaxItem[], body: AjaxBody): Response | undefined | void;
-  /** Accepted lines in place of the single default one. */
   buckets?(set: number): { variantId: string; quantity: number; properties: Record<string, string> }[];
-  /** Lines already in the buyer's cart. */
   initial?: AjaxItem[];
-  /** The hash of the reviewed terms, by proposal (one hash for all by default). */
   hash?(proposal: number): string;
-  /** Answers the cart-state read itself (an outage). */
   onCartState?(): Response | undefined;
-  /** Buys for a company whose cart also holds a cap that it can't have customized. */
   company?: 'volume-price' | 'outside-catalog';
-  /** Tab storage written by an earlier page of this tab. */
   storage?: Record<string, string>;
 };
 const cap: DesiredGroup = {
@@ -89,7 +81,6 @@ function fixture(hooks: Hooks = {}) {
       if (path.endsWith('/cart-state')) {
         const answer = hooks.onCartState?.();
         if (answer) return answer;
-        // Like the server: one acceptance per cart, so lines of two signed sets need review.
         const lines: { properties: Record<string, string> }[] = JSON.parse(String(init.body)).lines;
         if (new Set(lines.map((line) => line.properties._insignia_line_v3?.slice(0, 236))).size > 1)
           return Response.json({ code: 'REVIEW_REQUIRED', message: 'Review the customized cart' }, { status: 409 });
@@ -136,7 +127,6 @@ function fixture(hooks: Hooks = {}) {
           setId: '44444444-4444-4444-8444-444444444444',
           validThroughDay: 30000,
           applicationId: '22222222-2222-4222-8222-222222222222',
-          // Each proposal is signed as its own set.
           buckets: hooks.buckets?.(proposed.indexOf(proposalId) + 2) ?? [
             {
               variantId: '101',
@@ -248,7 +238,6 @@ test('after an accept timeout a cart change is still caught and the next Add run
   });
   await app.live.ports.review!.prepare(app.request);
   await assert.rejects(withWindow(() => app.live.ports.cart.commit(app.request)));
-  // The buyer changes the cart in the theme drawer before retrying.
   app.items.push(ordinaryItem('7:theme-drawer'));
   await assert.rejects(
     withWindow(() => app.live.ports.cart.commit(app.request)),
@@ -273,7 +262,6 @@ test('an unknown cart outcome offers repair in the Designer even with no customi
   await assert.rejects(withWindow(() => app.live.ports.cart.commit(app.request)));
   assert.equal(app.unresolved.length, 1, 'repair (remove all) is offered although no customized line is visible');
   interrupt = false;
-  // The buyer confirms the repair; the tab is no longer blocked.
   await app.live.prepareRemoval();
   await withWindow(() => app.live.confirmRemoval());
   await assert.rejects(
@@ -289,7 +277,6 @@ test('a tab holding four tombstones or a legacy one can Add again after the buye
   const digest = (value: string) => createHash('sha256').update(value).digest('hex');
   for (const tombstones of [[5, 6, 7, 8].map((set) => digest(v3Carrier('101', set).slice(0, 236))), [digest('')]]) {
     const first = tombstones[0] ?? '';
-    // The per-tab journal as a tab wrote it before tombstones carried a date.
     const app = fixture({
       storage: {
         'insignia-cart-unresolved-v2': '1',
@@ -403,7 +390,6 @@ test("a stock refusal shows Shopify's explanation, and the next Add asks for a n
     (error: { cartRejected?: boolean; stock?: boolean; detail?: string }) =>
       error.cartRejected === true && error.stock === true && error.detail === 'Only 0 left in stock.',
   );
-  // Pressed again with the same prices: the same answer, not "We updated your review".
   await assert.rejects(
     withWindow(() => app.live.ports.cart.commit(app.request)),
     (error: { cartRejected?: boolean; stock?: boolean; reviewRequired?: boolean }) =>
@@ -439,7 +425,6 @@ test('after a stock refusal, new prices are shown before anything is added', asy
 });
 
 test('after a partially refused add the cart holds one set again, so the next Add works (B1)', async () => {
-  // Shopify adds the retained 101 line of the new set, then refuses the new 102 line.
   let refuse = true;
   const retained = (set: number) =>
     lineCarriers(
@@ -527,7 +512,6 @@ test('a cart lock held by another tab is CART_BUSY, and the retry applies the sa
   const holding = new Promise<void>((resolve) => {
     held = resolve;
   });
-  // Another tab (or the repair view) is applying the customized cart.
   const lock = navigator.locks.request(
     'insignia-customized-cart-v2',
     () =>
@@ -552,7 +536,6 @@ test('a cart lock held by another tab is CART_BUSY, and the retry applies the sa
 
 test('a plain 409 REVIEW_REQUIRED at acceptance re-reviews; the next Add accepts the fresh proposal, never the same one (#337)', async () => {
   const app = fixture({
-    // The merchant republished between review and Add: a definite no-commit, without a committed decline.
     onAccept: (call) =>
       call === 1
         ? Response.json({ code: 'REVIEW_REQUIRED', message: 'Review required', requestId: 'r' }, { status: 409 })
@@ -592,7 +575,6 @@ test('a cart changed by the tab that held the lock is re-reviewed after CART_BUS
     withWindow(() => app.live.ports.cart.commit(app.request)),
     { code: 'CART_BUSY' },
   );
-  // The other tab changes the cart before it releases the lock.
   app.items.push(ordinaryItem('7:other-tab'));
   release();
   await lock;

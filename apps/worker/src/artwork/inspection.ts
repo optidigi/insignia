@@ -21,7 +21,7 @@ export async function inspectArtwork(
   if (bytes.byteLength === 0 || bytes.byteLength > MAX_BYTES)
     throw new ArtworkInspectionError('REJECTED', 'Artwork size limit');
   try {
-    // Capture once: caller mutation cannot alter either the bytes inspected or the returned identity.
+    // Copy once, so caller mutation cannot change the inspected bytes or their identity.
     const original = Buffer.from(bytes);
     const result = JSON.parse((await runArtworkSandbox('child.js', original, options.signal)).toString()) as Omit<
       ArtworkInspection,

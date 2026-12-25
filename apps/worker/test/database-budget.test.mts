@@ -98,8 +98,6 @@ test('worker core and pinned queue complete overlapping demand within a four-ses
       rawBody: Buffer.from(JSON.stringify({ id: Number(shop.shopify_shop_id), myshopify_domain: shop.shop_domain })),
     });
     await worker.queue.start();
-    // Owner holds a gate. Three independent core reads overlap queue demand;
-    // bounded pools must queue excess work instead of opening a fifth session.
     await owner.query('SELECT pg_advisory_lock(7142981)');
     for (let i = 0; i < 3; i++) {
       const read = worker.pool.query('SELECT pg_advisory_xact_lock_shared(7142981)');
@@ -134,7 +132,6 @@ test('worker core and pinned queue complete overlapping demand within a four-ses
         return undefined;
       },
     });
-    // Real handoff holds its own core transaction while calling the separate queue pool.
     const overlap = await Promise.all([
       worker.queue.ensureWebhookEnqueued(receipt.id),
       worker.core.tenants.getActiveProviderScope({ shopId, installationGeneration: '1' }),

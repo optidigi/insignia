@@ -65,7 +65,6 @@ test('production quote composition rejects unsupported prices and signs complete
   let subscriptionReads = 0;
   let artworkReads = 0;
   let signatures = 0;
-  // Shopify's contextual price per buyer country.
   let prices: Record<string, { amount: string; currencyCode: string }> = {
     US: { amount: '0.00', currencyCode: 'USD' },
   };
@@ -209,7 +208,6 @@ test('production quote composition rejects unsupported prices and signs complete
         },
       },
     },
-    // This isolated composition fixture explicitly supplies synthetic readiness.
     readiness: { assertReady: async () => {} },
     maxLineFlags: 1,
   };
@@ -225,7 +223,6 @@ test('production quote composition rejects unsupported prices and signs complete
   };
   await assert.rejects(acceptQuote(request, ports), /Lean prices require/);
   assert.equal(signatures, 0);
-  // The only supported issuance shape is one nonnegative final unit surcharge.
   config.pricingRules = [
     {
       id: 'decoration-unit',
@@ -255,7 +252,6 @@ test('production quote composition rejects unsupported prices and signs complete
   );
   assert.equal(result.quote.acceptedDate, '2026-11-01');
   assert.equal(result.quote.validThroughDay - result.quote.acceptedDay, 2);
-  // Cart-line v3: one signed prefix shared by every line carrier; quantity and totals are not signed.
   const raw = Buffer.from(publicKey.export({ format: 'der', type: 'spki' })).subarray(-32);
   const verified = verifyLineSetV3(
     result.authorization.members.map((item) => item.carrier),
@@ -270,7 +266,6 @@ test('production quote composition rejects unsupported prices and signs complete
   assert.equal(verified.header.count, 1);
   assert.equal(verified.header.validThroughDay, result.quote.validThroughDay);
   assert.deepEqual(verified.records, [{ index: 0, variantId, unitMinor: '1', baseMinor: '0' }]);
-  // v3 signs a unit price valid at any quantity: quantity-dependent economics never reach the signer.
   const linear = result.quote.economics;
   const nonLinear = [
     { ...linear, groups: linear.groups.map((g) => ({ ...g, setupMinor: '1' })) },
@@ -282,7 +277,6 @@ test('production quote composition rejects unsupported prices and signs complete
       () => ports.authorization.admit({ economics: economics as never, capacity: request.capacity }),
       /linear/,
     );
-  // #335: over-capacity candidates are buyer-actionable; an empty candidate is a defect, not a cart limit.
   assert.throws(
     () =>
       ports.authorization.admit({ economics: linear as never, capacity: { ordinaryLineCount: 200, inputBytes: 100 } }),
@@ -299,10 +293,7 @@ test('production quote composition rejects unsupported prices and signs complete
   );
   assert.equal(signatures, 1);
   assert.deepEqual(await acceptQuote(request, ports), result);
-  // One fresh provider pass before the signing fence, plus the stored artwork re-check at signing (#390);
-  // completed replay reads nothing.
   assert.deepEqual([contextReads, catalogReads, subscriptionReads, artworkReads, signatures], [1, 1, 1, 2, 1]);
-  // #1305: while Shopify gives no answer, an answer of up to 24 hours old still accepts; an older one is retryable.
   const agedBy = (ms: number) =>
     createQuoteAuthorityPorts({
       ...composition,
@@ -320,9 +311,6 @@ test('production quote composition rejects unsupported prices and signs complete
   saved = accepted;
   signatures = 1;
 
-  // The country and Market are the request's claim. Both are signed with the price read for that country, so a claim
-  // that is not the live cart's only passes where every garment costs that same price (`countries` in
-  // cart-line-v3.json).
   prices = { US: { amount: '20.00', currencyCode: 'USD' }, CA: { amount: '5.00', currencyCode: 'USD' } };
   for (const [country, marketId, unitMinor, baseMinor] of [
     ['CA', '43', '501', '500'],
@@ -339,7 +327,6 @@ test('production quote composition rejects unsupported prices and signs complete
     assert.equal(header.flags, 1);
     assert.deepEqual(records, [{ index: 0, variantId, unitMinor, baseMinor }]);
   }
-  // A company's own price is signed for its location, and only once the active Functions read such a set.
   prices['gid://shopify/CompanyLocation/5210341642'] = { amount: '15.00', currencyCode: 'USD' };
   const company = { ...request, companyLocationId: '5210341642' };
   signatures = 0;
@@ -357,7 +344,6 @@ test('production quote composition rejects unsupported prices and signs complete
   assert.deepEqual([signed.header.flags, signed.header.country, signed.header.marketId], [3, 'US', '5210341642']);
   assert.deepEqual(signed.records, [{ index: 0, variantId, unitMinor: '1501', baseMinor: '1500' }]);
   assert.equal(bought.quote.marketId, '42');
-  // A price in another currency than the store's is never signed while Shopify shows no rate for it.
   signatures = 0;
   saved = null;
   prices = { CA: { amount: '5.00', currencyCode: 'CAD' } };

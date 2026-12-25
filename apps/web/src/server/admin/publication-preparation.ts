@@ -9,10 +9,6 @@ import type { StoreFunctionSetup } from './store-function-setup.ts';
 
 type PreparePublication = NonNullable<Parameters<typeof createMerchantConfigService>[0]['preparePublication']>;
 
-/**
- * Makes a store ready for a publish: its checkout Functions, then a verified release, then its signing key.
- * Existing ready installations still use the ordinary M4 admission gates.
- */
 export function createPublicationPreparation({
   storeFunctions,
   authority,
@@ -24,20 +20,16 @@ export function createPublicationPreparation({
   authority: Pick<PublicationAuthority, 'verify'>;
   sessions: Pick<StaffSessions, 'active' | 'grant' | 'sessionToken' | 'timeZone'>;
   signing: {
-    /** A private startup allocation allows initial setup of one store; no browser plan or status GET can
-     * select or dispatch it. */
     owner: { tenantShopId: string; action: SigningOwnerAction } | null;
-    /** Every other store gets its first, non-expiring key on its first publish. */
     automatic: ReturnType<typeof createAutomaticSigningProvision> | null;
   };
-  /** Names the step that refused a publish, never a value. */
   onStopped(stage: string): void;
 }): PreparePublication {
   return async (actor) => {
-    // A store's first publish deploys its checkout Functions, which verification then observes.
     const functions = await publicationStage('functions-setup', () => storeFunctions.check(actor, 'publish'));
     if (functions.status === 'preparing') {
-      // Fail open until ready (spec §6.2): nothing is published or signed until both Functions block.
+      // Fail open until ready (spec §6.2): nothing is published or signed until both Functions
+      // block.
       onStopped('FUNCTIONS_PREPARING');
       return {
         ready: false,
@@ -47,7 +39,6 @@ export function createPublicationPreparation({
       };
     }
     if (functions.status === 'interrupted') {
-      // Every step re-reads the store, so publishing again continues where this one stopped.
       onStopped('FUNCTIONS_INTERRUPTED');
       return {
         ready: false,
@@ -63,7 +54,6 @@ export function createPublicationPreparation({
       onStopped('RELEASE_VERIFICATION');
       return { ready: false, reason: 'Publication verification is unavailable. Contact support.' };
     }
-    // The owner's armed plan applies to its own store; every other store uses automatic provisioning.
     const owner = signing.owner?.tenantShopId === actor.tenantShopId ? signing.owner.action : null;
     const { automatic } = signing;
     if (!owner && !automatic) return { ready: true, reason: null };
@@ -79,7 +69,7 @@ export function createPublicationPreparation({
           ? ({ kind: 'automatic', automatic, token, timezone } as const)
           : null;
     if (!provision) throw new Error('Publication authorization unavailable');
-    // Provisioning re-uses the session token, which a publish may outlive (owner decision, 25 Nov 2026).
+    // Provisioning re-uses the session token, which a publish may outlive.
     const result = await publicationStage('signing', () => prepareSigningForPublication(actor, provision));
     await sessions.active(actor);
     return result;

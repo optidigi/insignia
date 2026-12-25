@@ -1,4 +1,3 @@
-/** Public UI capability flag. Every purchase and configuration command has its own server authority. */
 export function monthlyBillingEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   const raw = env.INSIGNIA_M5_ENTITLEMENT_POLICY_JSON;
   if (!raw) return false;

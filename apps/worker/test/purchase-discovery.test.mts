@@ -157,7 +157,6 @@ type Page = { orderId: string; updatedAt: string }[];
 const SINCE = '2026-10-12T00:00:00.000Z';
 const order = (id: string, updatedAt = SINCE) => ({ orderId: `gid://shopify/Order/${id}`, updatedAt });
 
-/** One shop's discovery with a page the test controls and a reader that fails as `failures` says. */
 function stallFixture(failures: Map<string, () => Error>, page: Page = [order('1001'), order('1002')]) {
   const claim = {
     shopId: 'shop',
@@ -216,7 +215,6 @@ for (const kind of ['invalid_provider_shape', 'incomplete_order', 'order_unavail
       fails('1001', () => new ShopifyOrderReadError(kind)),
     );
     for (let pass = 0; pass < 5 && !outcomes.includes('complete'); pass++) await runner.discoverChanges();
-    // A single failure may be transient, so the window is retried before the order is given up.
     assert.deepEqual(outcomes, ['failed', 'failed', 'complete']);
     assert.deepEqual(skips, [[{ orderId: 'gid://shopify/Order/1001', updatedAt: SINCE, failureKind: kind }]]);
     assert.deepEqual(reconciled, ['gid://shopify/Order/1002']);
@@ -231,7 +229,6 @@ for (const kind of ['invalid_provider_shape', 'incomplete_order', 'order_unavail
   });
 
 test('a customized order in a currency without a known exponent is skipped as a stored exception', async () => {
-  // The real reader rejects the currency before it reads the order's Insignia line markers.
   const reader = (orderId: string) =>
     readShopifyOrder(
       { shopId: 'shop', installationGeneration: '1', orderId },
@@ -338,14 +335,12 @@ test('only consecutive deterministic failures of one order version count toward 
   );
   await runner.discoverChanges();
   await runner.discoverChanges();
-  // A transient failure in between starts the count again.
   next = 'throttled';
   await runner.discoverChanges();
   next = 'shape';
   await runner.discoverChanges();
   await runner.discoverChanges();
   assert.deepEqual(outcomes, Array(5).fill('failed'));
-  // A new version of the order (Shopify updated it) is counted on its own.
   state.page = [order('1001', '2026-10-12T06:00:00.000Z'), order('1002')];
   await runner.discoverChanges();
   await runner.discoverChanges();
@@ -378,7 +373,6 @@ test('a skip is stored only with a completed window; a later failing order on th
   assert.deepEqual(skips, []);
   assert.equal(errors.filter((x) => x.errorClass === 'PURCHASE_DISCOVERY_ORDER_SKIPPED').length, 0);
   failures.delete('gid://shopify/Order/1003');
-  // The skip already earned is not counted again from the start.
   await runner.discoverChanges();
   assert.deepEqual(outcomes, [...Array(4).fill('failed'), 'complete']);
   assert.deepEqual(skips, [
@@ -429,7 +423,6 @@ test('a skipped order is read again and resolved once its read succeeds', async 
   assert.equal(await runner.retryDiscoverySkips(), 1);
   assert.equal(claimed, 5);
   assert.deepEqual(reconciled, ['gid://shopify/Order/1001']);
-  // The order that still fails stays an unresolved exception, reported once with its failure kind.
   assert.deepEqual(resolved, [due[0]]);
   assert.equal(errors.length, 1);
   const [reported] = errors;
@@ -451,7 +444,6 @@ test('a reinstalled generation without checkout Functions reconciles earlier-gen
     await core.transactions.run((tx) =>
       core.tenants.createShop(tx, { shopId, shopDomain: `${shopId}.myshopify.com`, shopifyShopId: '9182736451' }),
     );
-    // Generation 1 took orders, was uninstalled (Shopify removed its Functions) and the store reinstalled.
     assert.equal(await core.transactions.run((tx) => core.tenants.startInstallation(tx, shopId)), '2');
     await pool.query(
       `INSERT INTO shop_credentials(shop_id,installation_generation,state,access_expires_at,refresh_expires_at,scopes,wrapping_key_id,access_envelope,refresh_envelope)
@@ -496,7 +488,6 @@ test('a reinstalled generation without checkout Functions reconciles earlier-gen
         },
       },
     });
-    // Other shops in a shared database may be claimed first; this shop's window completes within a few passes.
     const cursor = async () =>
       (
         await pool.query<{ window_until: Date | null; last_error_class: string | null; completed: boolean }>(
@@ -519,17 +510,14 @@ test("a reinstalled generation records an earlier generation's customized order 
   const db = createDatabase(new Pool({ connectionString: process.env.DATABASE_URL }));
   const core = createDurableCore(pool);
   try {
-    // Generation 1 signed an offer and sold it; the customized order has no provider context.
     const fixture = await purchaseFixture(db);
     await pool.query("UPDATE installation_generations SET activated_at='2026-09-01T00:00:00Z' WHERE shop_id=$1", [
       fixture.shopId,
     ]);
-    // Its retention metadata, with the production detail long erased.
     await pool.query(
       "INSERT INTO purchase_offer_payloads(shop_id,installation_generation,quote_id,collected_at,expires_at,payload,erased_at) VALUES($1,1,$2,'2026-09-29T11:00:00Z','2026-10-06T11:00:00Z',NULL,'2026-10-06T11:00:00Z')",
       [fixture.shopId, fixture.quote.quoteId],
     );
-    // #818: generation 1's checkout enforcement admitted and bound this order before the reinstall.
     const bound = 'gid://shopify/Order/730001';
     const customizedOrder = (target: { shopId: string; installationGeneration: string; orderId: string }) =>
       orderFixture({
@@ -616,7 +604,6 @@ test("a reinstalled generation records an earlier generation's customized order 
           };
         },
         async read(target) {
-          // Shopify updated the bound order after the reinstall, so generation 2 records a new observation.
           if (target.orderId === bound) return { ...customizedOrder(target), updatedAt: '2026-10-02T00:00:00.000Z' };
           const plain = target.orderId !== customized;
           return orderFixture({
@@ -665,7 +652,6 @@ test("a reinstalled generation records an earlier generation's customized order 
         { orderId: 'gid://shopify/Order/720002', exception: null, bindings: 0 },
       ],
     );
-    // Generation 2 does not admit it again, and keeps generation 1's binding without flagging it for review.
     const kept = await core.purchases.get({ ...scope1, installationGeneration: '2' }, purchaseId);
     assert.ok(kept && 'bindings' in kept);
     assert.equal(kept.bindings.length, 1);
@@ -685,7 +671,6 @@ test("first discovery does not record a customized order created before the shop
   const core = createDurableCore(pool);
   const shopId = randomUUID();
   try {
-    // Another environment's quote marked the development store's test orders; this database never held it.
     const elsewhere = await purchaseFixture(db);
     await core.transactions.run((tx) =>
       core.tenants.createShop(tx, { shopId, shopDomain: `${shopId}.myshopify.com`, shopifyShopId: '9182736452' }),
@@ -764,7 +749,6 @@ test("first discovery does not record a customized order created before the shop
       ).rows[0];
     for (let attempt = 0; attempt < 20 && !(await cursor())?.completed; attempt++) await runner.discoverChanges(20);
     assert.deepEqual(await cursor(), { window_until: null, last_error_class: null, completed: true });
-    // Both orders reach the store with the unknown-quote exception; only the later one is recorded.
     assert.deepEqual(recorded, [
       { orderId: preInstall, exception: 'AUTHORIZATION_HISTORY_UNAVAILABLE' },
       { orderId: afterInstall, exception: 'AUTHORIZATION_HISTORY_UNAVAILABLE' },

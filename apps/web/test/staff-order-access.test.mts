@@ -15,7 +15,6 @@ import { handlePurchaseRequest } from '../src/server/purchase/http.ts';
 import { adminServices } from './admin/support/fixtures.mts';
 import { artworkAdmission, artworkFixture, artworkStatus, purchaseHttpFixture } from './http-fixtures.mts';
 
-/** #1287: the whole table "Who can do what", through the real authenticator and every route group. */
 const PEOPLE = {
   owner: { accountOwner: true, userScopes: ['write_products', 'read_orders'] },
   full: { accountOwner: false, userScopes: ['write_products', 'read_orders'] },
@@ -38,7 +37,6 @@ const productId = 'gid://shopify/Product/7';
 const url = 'https://private.example/logo.png';
 const expiresAt = '2099-01-01T00:00:00Z';
 
-/** One web process: staff members share its caches. Shopify's answer for each can change. */
 function shopify(appScopes = APP_SCOPES, grantedScopes = APP_SCOPES) {
   const scopes = new Map<string, string[]>(people.map((person) => [person, PEOPLE[person].userScopes]));
   const authenticate = createAdminAuthenticator<OnlineAdminGrant>(
@@ -105,7 +103,6 @@ function purchases(authenticate: Authenticate) {
     exponent: 2,
     originalTotalMinor: '100',
     firstPaidAt: null,
-    // Says who the order was read for.
     financialStatus: actor.staffId,
     cancelledAt: null,
     exceptions: [],
@@ -178,7 +175,6 @@ function uploadLink(authenticate: Authenticate) {
 }
 const attachment = { expectedVersion: 0, groupIndex: 0, placementId: 'front', assetId: other };
 
-/** Everyone in `allowed` gets the answer, everyone else a 403. */
 async function only(allowed: Person[], name: string, status: number, call: (person: Person) => Promise<Response>) {
   for (const person of people)
     assert.equal((await call(person)).status, allowed.includes(person) ? status : 403, `${name}: ${person}`);
@@ -237,7 +233,6 @@ test('privacy requests and the Free product stay with the owner', async () => {
 const product = { id: productId, title: 'Shirt', status: 'ACTIVE' as const, imageUrl: null, variants: [] };
 test('order access alone opens no product, method, billing or settings route', async () => {
   const { authenticate } = shopify();
-  // Whoever gets past the permission check reaches a service, which stops there on purpose.
   const reached: string[] = [];
   const stop = async (actor: AdminActor): Promise<never> => {
     reached.push(actor.staffId);

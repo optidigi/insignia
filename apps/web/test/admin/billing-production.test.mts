@@ -191,7 +191,6 @@ test('#1332: billing says which products the plans keep for sale, from stored fa
             name: 'Insignia Three',
             monthlyAmount: '9.99',
           },
-          // Zero, but without a number: no limit.
           { ...base, planHandle: 'open', policyId: 'open', name: 'Insignia Open', monthlyAmount: '0.00' },
         ],
       },
@@ -228,7 +227,6 @@ test('#1332: billing says which products the plans keep for sale, from stored fa
   });
   assert.equal(now.timeZone, 'Europe/Amsterdam');
   assert.deepEqual(BillingViewSchema.parse(now), now);
-  // A smaller plan starts when the trial or the billing period ends, monthly or yearly.
   stored = { ...stored, chosen: true };
   const owner = { ...actor, canEdit: true, isAccountOwner: true };
   const coming = await view('insignia-pro', 'three', {}, owner);
@@ -242,12 +240,10 @@ test('#1332: billing says which products the plans keep for sale, from stored fa
     pendingUpdate: { billingPeriod: 'ANNUAL', itemHandles: ['three'] },
   });
   assert.equal(yearly.includedProducts?.next?.startsAt, cycle.endTime);
-  // From one limit to a smaller one: both.
   const smaller = await view('three', 'insignia-free');
   assert.deepEqual([smaller.includedProducts?.current?.places, smaller.includedProducts?.next?.places], [3, 1]);
   stored = { productIds: ['1'], freedIds: ['945'], chosen: true };
   assert.equal((await view('three', null)).includedProducts?.current?.deleted, true);
-  // Only a plan in force may store the automatic choice.
   assert.deepEqual(asked, [
     [3, true],
     [3, false],
@@ -256,13 +252,10 @@ test('#1332: billing says which products the plans keep for sale, from stored fa
     [1, false],
     [3, true],
   ]);
-  // While a smaller plan is in force or coming, a choice stays; also when the coming plan is unknown.
   await view('open', 'unknown');
   assert.equal(ended, 0);
-  // No limit now or next: nothing is read and nothing is said.
   const open = await view('open', 'insignia-pro');
   assert.deepEqual(['includedProducts' in open, open.timeZone], [false, 'Europe/Amsterdam']);
-  // No plan: only how many products can't be bought. No answer from Shopify is never "no plan".
   const none = await view('three', 'three', { active: false, items: [], trialEndsAt: null, currentBillingCycle: null });
   assert.equal(none.status, 'inactive');
   assert.deepEqual(none.includedProducts, {
@@ -562,7 +555,6 @@ test('only a plan that grants artwork after checkout reports it; without monthly
   assert.equal(await on('insignia-standard'), false);
   assert.equal(await on('insignia-pro'), true);
   assert.equal('logoLater' in (await reader(snapshot())(actor)), false);
-  // An unknown plan never claims the setting needs Pro: the field is left out.
   const pro = { items: [{ ...snapshot().items[0]!, handle: 'insignia-pro' }] };
   for (const unknown of [
     await view(async () => snapshot({ ...pro, observedAt: '2026-10-17T09:00:00Z' })),

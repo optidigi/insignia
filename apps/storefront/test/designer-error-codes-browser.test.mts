@@ -3,17 +3,9 @@ import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { designerProduct, designerScripts, openShop, placedLogo } from './designer-support.mts';
 
-/** The raw English server message; the Designer must never show it (#337). */
 const SERVER_MESSAGE = 'Raw server message that must stay hidden';
 
-/**
- * #337: buyer-actionable server codes (spec §8.3) cross the real iframe bridge as one validated code and
- * get their own localized copy. Retry stays only where repeating can succeed; otherwise the primary action
- * is the one that helps (replace the artwork, edit the design, close), and it never re-sends the request.
- */
 test('every buyer error code crosses the frame bridge with its own copy and only a helpful action', async (t) => {
-  // `path=prepare`: the review (price) request fails. `path=commit`: the review succeeds and Add to cart fails.
-  // `path=upload`: the artwork upload fails.
   const html = (query: URLSearchParams) => {
     const failure = JSON.stringify({
       status: Number(query.get('status') ?? 0) || undefined,
@@ -56,14 +48,12 @@ test('every buyer error code crosses the frame bridge with its own copy and only
     assert.doesNotMatch(message, /Raw server message/, 'the English server message never reaches the buyer');
     return { message, action: await primary.innerText() };
   };
-  /** The primary action repeats the request: exactly one more call reaches the port. */
   const assertRetries = async (path: 'prepare' | 'commit') => {
     const before = await counters();
     await primary.click();
     const key = path === 'prepare' ? 'preparations' : 'commits';
     await page.waitForFunction(([name, count]) => Reflect.get(window, name) === count, [key, before[key] + 1] as const);
   };
-  /** The primary action helps instead of re-sending; nothing more reaches the port. */
   const assertNoResend = async (after: () => Promise<void>) => {
     const before = await counters();
     await primary.click();
@@ -71,7 +61,6 @@ test('every buyer error code crosses the frame bridge with its own copy and only
     assert.deepEqual(await counters(), before, 'a non-retryable failure is never re-sent');
   };
   const backToDesign = () => frame.locator('.app[data-step="0"]').waitFor();
-  // The only uploaded artwork is the expired one: Replace artwork opens its placement's artwork dialog.
   const replaceChestArtwork = async () => {
     await frame.locator('.app[data-step="0"]').waitFor();
     await frame.getByText('Artwork for Chest', { exact: true }).waitFor();
@@ -79,12 +68,10 @@ test('every buyer error code crosses the frame bridge with its own copy and only
   const closeRequested = () =>
     frame.locator('.close-dialog-actions').getByRole('button', { name: 'Close', exact: true }).waitFor();
 
-  // Transient: Retry (review) or Add to cart (commit) repeats the request.
   assert.deepEqual(await fail('prepare', { status: 409, code: 'BUSY', retryAfter: 2 }), {
     message: 'The store is busy right now. Your customization is still here. Try again in a few seconds.',
     action: 'Try again',
   });
-  // Retry waits for Retry-After before it can repeat the request.
   assert.equal(await primary.isDisabled(), true, 'Retry is held until the stated wait passes');
   await assertRetries('prepare');
   assert.deepEqual(await fail('prepare', { status: 503, code: 'UNAVAILABLE' }), {
@@ -100,7 +87,6 @@ test('every buyer error code crosses the frame bridge with its own copy and only
   const held = await counters();
   await primary.click({ force: true });
   assert.deepEqual(await counters(), held, 'a held Retry sends nothing');
-  // The buyer config throttle sends no Retry-After.
   assert.deepEqual(await fail('prepare', { status: 429, code: 'RATE_LIMITED' }), {
     message: 'Too many requests right now. Wait a moment, then try again.',
     action: 'Try again',
@@ -111,7 +97,6 @@ test('every buyer error code crosses the frame bridge with its own copy and only
     action: 'Try again',
   });
   await assertRetries('prepare');
-  // At Add to cart a 409 REVIEW_REQUIRED is a definite no-commit: Retry reviews again, never resends the add.
   assert.deepEqual(await fail('commit', { status: 409, code: 'REVIEW_REQUIRED' }), {
     message:
       'This product changed since you opened it, for example its price or stock. Check your choices and try again.',
@@ -129,14 +114,12 @@ test('every buyer error code crosses the frame bridge with its own copy and only
   });
   assert.equal(await primary.isDisabled(), true, 'Add to cart is held until the stated wait passes');
   await assertRetries('commit');
-  // Another tab or the repair view holds this browser's cart lock.
   assert.deepEqual(await fail('commit', { code: 'CART_BUSY' }), {
     message: 'Your cart is being updated in another tab or window. Wait until it finishes, then try again.',
     action: 'Add to cart',
   });
   await assertRetries('commit');
 
-  // Fixable in the design: the primary action goes back to the Design step.
   for (const path of ['prepare', 'commit'] as const) {
     assert.deepEqual(
       await fail(path, { status: 409, code: 'ARTWORK_EXPIRED' }),
@@ -154,7 +137,6 @@ test('every buyer error code crosses the frame bridge with its own copy and only
   });
   await assertNoResend(backToDesign);
 
-  // Nothing the buyer does here helps: Close (the usual close flow, which keeps the design).
   const closing: [Record<string, string | number>, string][] = [
     [
       { status: 410, code: 'PRODUCT_UNAVAILABLE' },
@@ -169,7 +151,6 @@ test('every buyer error code crosses the frame bridge with its own copy and only
       'Choose your country or region in the store, then open customization again.',
     ],
     [{ status: 403, code: 'ENTITLEMENT_DENIED' }, "This store can't accept customizations right now."],
-    // #362 follow-up: the session limit at review, before any upload ("Provide artwork later").
     [
       { status: 429, code: 'SESSION_RATE_LIMITED', retryAfter: 1500 },
       'Too many new customization sessions from your network. Try again in 25 minutes.',
@@ -179,15 +160,12 @@ test('every buyer error code crosses the frame bridge with its own copy and only
     assert.deepEqual(await fail('prepare', failure), { message, action: 'Close' }, String(failure.code));
     await assertNoResend(closeRequested);
   }
-  // #362 follow-up: the session limit at Add to cart names the limit and its wait, not the generic failure.
   assert.deepEqual(await fail('commit', { status: 429, code: 'SESSION_RATE_LIMITED', retryAfter: 30 }), {
     message: 'Too many new customization sessions from your network. Try again in 1 minute.',
     action: 'Close',
   });
   await assertNoResend(closeRequested);
 
-  // #371: an exhausted lifetime quota of the buyer session. No retry helps until the session expires, so the
-  // copy names the session limit and Close is the only action, at review and at Add to cart.
   for (const path of ['prepare', 'commit'] as const) {
     assert.deepEqual(
       await fail(path, { status: 429, code: 'RATE_LIMITED', reason: 'SESSION_QUOTA' }),
@@ -213,7 +191,6 @@ test('every buyer error code crosses the frame bridge with its own copy and only
     action: 'Schließen',
   });
 
-  // Only whitelisted codes cross the frame, and a wait is bounded to the one-hour window.
   assert.deepEqual(await fail('commit', { status: 409, code: 'SOMETHING_ELSE' }), {
     message: 'Your cart could not be updated. Your customization is still here. Try again.',
     action: 'Add to cart',
@@ -223,7 +200,6 @@ test('every buyer error code crosses the frame bridge with its own copy and only
     action: 'Close',
   });
 
-  // The owner's upload quota names its wait; neither a retry nor another file helps until then.
   const failUpload = async (failure: Record<string, string | number>) => {
     const query = new URLSearchParams({
       path: 'upload',
@@ -247,7 +223,6 @@ test('every buyer error code crosses the frame bridge with its own copy and only
     message: 'Upload limit reached. Try again in 3 minutes.',
     actions: ['Close'],
   });
-  // The quota counts a day: a wait of hours isn't an hour.
   assert.deepEqual(await failUpload({ status: 429, code: 'RATE_LIMITED', retryAfter: 80000 }), {
     message: 'Upload limit reached. Try again in 24 hours.',
     actions: ['Close'],
@@ -257,7 +232,6 @@ test('every buyer error code crosses the frame bridge with its own copy and only
     actions: ['Close'],
   });
 
-  // German uses the formal "Sie".
   assert.deepEqual(await fail('prepare', { status: 410, code: 'PRODUCT_UNAVAILABLE' }, 'de'), {
     message: 'Dieses Produkt kann nicht mehr personalisiert werden. Wir haben Ihren Warenkorb nicht geändert.',
     action: 'Schließen',

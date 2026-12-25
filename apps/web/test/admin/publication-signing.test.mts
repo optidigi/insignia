@@ -15,7 +15,6 @@ const actor = (tokenLeftMs: number): AdminActor => ({
   installationGeneration: '1',
   staffId: '123',
   sessionId: 'session-123',
-  // The publish's own deadline is far off; only the session token is short.
   expiresAtMs: now + 55_000,
   sessionTokenExpiresAtMs: now + tokenLeftMs,
   canRead: true,
@@ -32,7 +31,6 @@ test('owner decision 25 Nov 2026: a store that still needs its key is resent whe
   const h = automaticSigning([]);
   assert.deepEqual(await prepareSigningForPublication(actor(SHORT), automatic(h.signing), now), NEW_SESSION);
   assert.deepEqual(h.identityCalls, [], 'the short token was never used');
-  // With the token's margin the same store provisions with that token, as before.
   const usable = automaticSigning([]);
   assert.deepEqual(await prepareSigningForPublication(actor(USABLE), automatic(usable.signing), now), UNAVAILABLE);
   assert.deepEqual(usable.identityCalls, ['verify'], 'provisioning started with the usable token');
@@ -89,7 +87,6 @@ test('owner decision 25 Nov 2026: an owner plan is resent only while a usable to
     assert.deepEqual(await prepareSigningForPublication(actor(SHORT), h.signing, now), outcome, state);
     assert.deepEqual(h.calls, ['status'], `${state}: the short token was never used`);
   }
-  // A usable token prepares (and may provision) as before.
   const usable = owner('PROVISIONED');
   assert.deepEqual(await prepareSigningForPublication(actor(USABLE), usable.signing, now), {
     ready: true,

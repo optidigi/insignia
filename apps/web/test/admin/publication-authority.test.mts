@@ -12,7 +12,6 @@ import { adminActor } from './support/fixtures.mts';
 
 const START = Date.parse('2026-12-25T12:00:00Z');
 const { appId, appClientId } = PRODUCTION.app;
-/** The authority over the real store query; only Shopify's answer is a double. */
 function authority(t: import('node:test').TestContext) {
   t.mock.timers.enable({ apis: ['Date'], now: START });
   const actor: AdminActor = adminActor({
@@ -48,7 +47,6 @@ function authority(t: import('node:test').TestContext) {
 }
 
 test('one look at the store serves every publication step it outlasts, and no write after 30 seconds', async (t) => {
-  // The largest step makes 15 Shopify calls of 350 ms.
   assert.ok(PUBLICATION_STEP_RELEASE_LEAD_MS >= 15 * 350);
   const a = authority(t);
   assert.equal(a.mayWrite(a.actor), false, 'nothing was verified yet');

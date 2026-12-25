@@ -224,7 +224,6 @@ test('handled artwork-link outcomes are not recorded as unexpected failures', as
   services.authenticate = async () => (await authenticate()) as Awaited<ReturnType<typeof linkActor>>;
   const statusFor = async (body?: unknown, id = purchaseId) =>
     (await handleMerchantArtworkLinkRequest(linkRequest(body), services, id)).status;
-  // Authentication outcomes are observed by admin_authentication, not as unexpected failures.
   for (const stage of ['ONLINE_EXCHANGE_REFRESH_REQUIRED', 'ONLINE_EXCHANGE_FAILED'] as const) {
     authenticate = async () => {
       throw new AdminOnlineIdentityError(stage);
@@ -335,7 +334,6 @@ test('handled customer-artwork outcomes are not recorded as unexpected failures'
   );
   assert.equal(await status({ action: 'view' }, ''), 401);
   assert.equal(await status({ action: 'view', shopId: 'another-shop' }), 422);
-  // An unknown capability and a refused attachment are the link's own handled outcome.
   assert.equal(await status({ action: 'view' }, 'b'.repeat(64)), 409);
   assert.equal(
     await status({
@@ -348,7 +346,6 @@ test('handled customer-artwork outcomes are not recorded as unexpected failures'
     }),
     409,
   );
-  // Processing not composed is a handled 503.
   assert.equal(await status({ action: 'status', assetId: purchaseId }), 503);
   let thrown: unknown;
   const fail = async () => {

@@ -23,7 +23,6 @@ const order = orderFixture({
   observedAt: now.toISOString(),
   checkoutOrigin: { creatorAppId: 'gid://shopify/App/77', sourceName: 'web', checkoutTokenDigest: 'a'.repeat(64) },
 });
-/** The worker's own admission against what Shopify answers for the store. */
 async function admit(t: test.TestContext, change: (typeof STORE_MISMATCHES)[number][1] = () => {}) {
   const { data } = storeBody({
     shopifyShopId: 'gid://shopify/Shop/101',

@@ -10,16 +10,12 @@ import {
 } from '@insignia/shopify';
 
 export type AutomaticFunctionResult =
-  /** Both deployments block: the store can publish. `PROMOTED`: this call turned blocking on. */
   | { state: 'PRESENT' | 'PROMOTED' }
-  /** Deployments exist without blocking (fail open until ready, spec §6.2); blocking can be turned on at `readyAt`. */
+  /** Fail open until ready (spec §6.2). */
   | { state: 'CREATED' | 'WAITING'; readyAt: string }
   | { state: 'STOPPED' | 'OWNER_ACTION_REQUIRED' | 'UNREAD' }
-  /** Draft mode only: the store already has deployments; anything further is left to the next publish.
-   * `readyAt`: while non-blocking deployments are younger than the wait, when a publish can turn blocking on. */
   | { state: 'DEFERRED'; readyAt?: string };
 
-/** One run's in-memory journal; the store's own Function deployments are the durable truth. */
 function memoryJournal(): FunctionSetupJournal {
   const reserved = new Set<string>();
   return {
@@ -34,27 +30,17 @@ function memoryJournal(): FunctionSetupJournal {
 }
 
 /**
- * Deploys the app's cart transform and validation on a store that has neither, without blockOnFailure:
- * Shopify may not run a new store's Functions for a while, and a blocking deployment it cannot run fails
- * every cart (spec §6.2). A half-finished creation (one non-blocking deployment of ours, the other
- * missing) is completed the same way. The first Home or editor view (`mode: 'draft'`, like a draft write) starts that wait
- * early, with the first publish as the fallback. Only a publish, once the wait has passed, turns blocking
- * on. Anything else partial, foreign, duplicated or drifted is left for the owner. The Function IDs are
- * the ones the store itself lists for this app; writes use the reviewed handles only.
+ * Deploys without blockOnFailure: Shopify may not run a new store's Functions for a while, and a
+ * blocking one it can't run fails every cart. Only a publish after the wait turns blocking on.
  */
 export async function ensureStoreFunctions(input: {
   tenant: PublicationTenant;
   expected: ExpectedFunctionOwnership;
   transport: PublicationAdminTransport;
   clock: () => Date;
-  /** Rechecks the installation and staff grant; returns how long both stay current (at most 30 s). */
   verifyAuthority: () => Promise<Date>;
-  /** `draft`: create only (a first Home or editor view, or a staff draft write); `publish` (default): create, or turn blocking on. */
   mode?: 'draft' | 'publish';
-  /** Called once, only when a creation write is needed, before it: confirms the staff member with a fresh
-   * online exchange (a draft write's own authority may be reused). False or a throw creates nothing. */
   confirmCreation?: () => Promise<boolean>;
-  /** Called once, only when creation is about to write (after any confirmation): the wait starts about now. */
   onCreating?: () => void;
 }): Promise<AutomaticFunctionResult> {
   let owned: Awaited<ReturnType<ReturnType<typeof createFunctionOwnershipReconciler>['readDeployments']>>;
@@ -76,7 +62,6 @@ export async function ensureStoreFunctions(input: {
     half(owned.validation, owned.transform);
   if (!create) {
     if (input.mode === 'draft') {
-      // The wait the next publish would find, from the deployments just read (spec §6.2); no further read.
       const pending = [owned.deployments?.transform, owned.deployments?.validation].flatMap((item) =>
         item && !item.blockOnFailure ? [Date.parse(item.createdAt) + FUNCTION_BLOCKING_WAIT_MS] : [],
       );
@@ -85,7 +70,6 @@ export async function ensureStoreFunctions(input: {
         ? { state: 'DEFERRED', readyAt: new Date(readyAt).toISOString() }
         : { state: 'DEFERRED' };
     }
-    // Deployed without blocking, or a promotion that stopped part-way: re-read and continue from the store.
     const promoted = await promoteOwnedFunctionBlocking({
       tenant: input.tenant,
       expected: input.expected,
@@ -106,8 +90,8 @@ export async function ensureStoreFunctions(input: {
   }
   const transform = owned.functionIds.transform;
   const validation = owned.functionIds.validation;
-  // Another app's cart transform or validation is never ours to work around, and creation would refuse it on
-  // every attempt: decided here, before any confirmation or write, and left to the owner.
+  // Another app's cart transform or validation is left to the owner, decided before any
+  // confirmation or write.
   if (
     !transform ||
     !validation ||
@@ -119,9 +103,7 @@ export async function ensureStoreFunctions(input: {
   if (input.confirmCreation && !(await input.confirmCreation().catch(() => false))) return { state: 'UNREAD' };
   try {
     input.onCreating?.();
-  } catch {
-    /* Announcing never changes creation. */
-  }
+  } catch {}
   const result = await provisionOwnedFunctions({
     tenant: input.tenant,
     expected: input.expected,

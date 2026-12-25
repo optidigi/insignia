@@ -2,7 +2,7 @@ import { handlePurchaseRequest, type PurchaseHttpServices } from './http.ts';
 
 /** Shopify runs the card's code on this origin; no other route answers another origin. */
 const CARD_ORIGIN = 'https://extensions.shopifycdn.com';
-/** The card on Shopify's order page. A preflight carries no token, so it is answered before anything is read. */
+/** A preflight carries no token, so it is answered before anything is read. */
 export async function handleOrderCardRequest(
   request: Request,
   services: () => Promise<PurchaseHttpServices | undefined>,

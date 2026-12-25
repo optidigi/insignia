@@ -21,7 +21,6 @@ const config = {
   })),
 };
 
-/** The Designer opened in one customer language, as the storefront frame does. */
 async function openDesigner(
   t: TestContext,
   engine: BrowserType,
@@ -41,7 +40,6 @@ async function openDesigner(
   return frame;
 }
 
-// The accessible name a screen reader or speech input user gets for each control, per customer language.
 const languages = [
   { locale: 'en', overflow: '+1, All 6 options', artwork: 'Choose artwork', action: 'Choose' },
   { locale: 'nl', overflow: '+1, Alle opties (6)', artwork: 'Ontwerp kiezen', action: 'Kiezen' },
@@ -55,10 +53,8 @@ for (const engine of [chromium, firefox])
   for (const language of languages)
     test(`${engine.name()} ${language.locale}: the colour overflow and empty artwork controls have one clean name containing their visible text`, async (t) => {
       const frame = await openDesigner(t, engine, language.locale);
-      // Visible "+1" (#414): the name starts with it.
       assert.equal((await frame.locator('.more-colors').textContent())?.trim(), '+1');
       await frame.getByRole('button', { name: language.overflow, exact: true }).waitFor({ timeout: 2000 });
-      // Empty placement artwork (#415): heading and trailing action are both visible; the name says the action once.
       await frame.locator('.empty-state button').click();
       await frame.locator('.artwork-dialog .icon-button').click();
       const artwork = frame.locator('.artwork-choice');
@@ -75,8 +71,6 @@ for (const engine of [chromium, firefox])
       await frame.getByRole('button', { name: language.artwork, exact: true }).waitFor({ timeout: 2000 });
     });
 
-// Merchant wording can rename the heading and the action separately; a heading without the action word must keep the
-// visible action in the name, so speech input still matches it (label in name, #415 review).
 for (const engine of [chromium, firefox])
   test(`${engine.name()}: merchant wording without the action word in the heading keeps the action in the name`, async (t) => {
     const frame = await openDesigner(t, engine, 'en', {
@@ -97,8 +91,6 @@ for (const engine of [chromium, firefox])
     await frame.getByRole('button', { name: 'Your logo Upload', exact: true }).waitFor({ timeout: 2000 });
   });
 
-// Shopify gives a product without variants one technical variant, `Title: Default Title` (#1167). Both published
-// setups: the selected one, and the older one whose rows are built from the variants.
 const rect = { centerX: 0.5, centerY: 0.5, width: 0.3, height: 0.3 };
 const published: BuyerConfig = {
   version: 'm7-config-v1',
@@ -176,7 +168,6 @@ const selected = {
 } as BuyerConfig;
 const setups = { selected, older: published };
 let publishedModule: Promise<typeof import('../src/designer/published.ts')> | undefined;
-/** The Designer's real mapping of a published setup. */
 const mapped = async (source: BuyerConfig) => {
   publishedModule ??= (async () => {
     const compiled = await build({
@@ -214,7 +205,6 @@ test('a saved draft or cart line of a product without variants reopens and saves
     },
     variants: [{ variantId: '222', quantity: 3 }],
   };
-  // The quantity keys written out: they are derived from the option and must not move.
   const code = (text: string) => [...text].map((char) => char.charCodeAt(0).toString(16).padStart(4, '0')).join('');
   const option = code('[["Title","Default Title"]]');
   const point = [...'variant:222'].map((char) => char.charCodeAt(0).toString(16).padStart(6, '0')).join('');
@@ -272,7 +262,8 @@ for (const [locale, names] of Object.entries(quantityNames))
       await input.fill('2.5');
       await frame.locator('.panel-footer .primary-button').click();
       await clean(1);
-      // The summary takes focus a frame after the refused click; text typed before that would be lost.
+      // The summary takes focus a frame after the refused click; text typed before that would be
+      // lost.
       await frame.locator('.validation-summary:focus').waitFor();
       await input.fill('3');
       await frame.locator('.panel-footer .primary-button').click();
@@ -281,7 +272,6 @@ for (const [locale, names] of Object.entries(quantityNames))
       assert.equal(await frame.locator('.review-size-list').count(), 0);
     });
 
-// An older setup shows each variant as a row of its own, so its only column has no name in Shopify.
 for (const [locale, word] of Object.entries({
   en: 'Selection',
   nl: 'Selectie',

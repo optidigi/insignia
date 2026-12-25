@@ -4,8 +4,6 @@ import { chromium, firefox } from 'playwright';
 import { blueShirtConfig } from './buyer-configs.mts';
 import { createStorefrontTestServer, previewPhoto, selectedFrameAssets, serverPort } from './support.mts';
 
-// Covers launching the engine and Vite's on-demand first compile on a loaded runner;
-// each wait inside still fails on its own condition.
 const BROWSER_TEST_TIMEOUT_MS = 60_000;
 
 function deferred() {
@@ -19,7 +17,6 @@ function deferred() {
 }
 
 const config = { ...blueShirtConfig, title: 'Prepared shirt', shopCurrency: 'USD' };
-/** Opening (not preparation) warms the buyer session once per tab. */
 const sessionGrant = () => ({
   json: {
     capability: 'abc.def',
@@ -202,7 +199,6 @@ for (const engine of [chromium, firefox])
     await page.evaluate(async () => {
       history.replaceState(null, '', '/nl/cart');
       await customElements.whenDefined('insignia-buyer');
-      // A visible product control on the cart page, e.g. an auto-placed recommendation quick-add.
       document.body.innerHTML =
         '<insignia-cart-repair cart-root="/nl/"></insignia-cart-repair><insignia-buyer product-id="111" cart-root="/nl/" data-insignia-auto></insignia-buyer>';
     });
@@ -374,7 +370,6 @@ for (const engine of [chromium, firefox])
       request.url().startsWith('https://preview.example/'),
     );
     await page.evaluate(async () => {
-      // Registered before the host's own listener, so it sees the frame's report in the same dispatch.
       window.addEventListener('message', (event) => {
         if (event.data?.type === 'insignia:designer:preview-failed')
           (window as { previewFailureReported?: boolean } & Window).previewFailureReported = true;
@@ -386,9 +381,8 @@ for (const engine of [chromium, firefox])
     });
     await page.locator('insignia-buyer button').hover();
     await failed;
-    // The host has handled the frame's failure report once this resolves; a refresh would read the
-    // configuration again within the quiet window. Counting only those reads, not page-wide
-    // `networkidle`, keeps unrelated traffic from failing the test (Firefox CI, #921).
+    // Count only these reads, not page-wide `networkidle`, so unrelated traffic can't fail the
+    // test.
     await page.waitForFunction(
       () => (window as { previewFailureReported?: boolean } & Window).previewFailureReported === true,
     );
@@ -454,8 +448,8 @@ for (const engine of [chromium, firefox])
         document.querySelector<HTMLIFrameElement>('dialog[aria-label="First shirt"] > iframe')?.style.visibility ===
         'visible',
     );
-    // Wait for this owner's completed preparation, not the page-wide network-idle
-    // lifecycle: Firefox can lose that idle timer while replacing a srcdoc frame.
+    // Not the page-wide network-idle lifecycle: Firefox can lose that timer while replacing a
+    // srcdoc frame.
     await page.waitForFunction(() => {
       const buyer = document.querySelector('insignia-buyer[product-id="111"]');
       const preparation = buyer && Reflect.get(buyer, 'preparation');
@@ -562,7 +556,6 @@ for (const engine of [chromium, firefox]) {
       await customElements.whenDefined('insignia-buyer');
       document.body.innerHTML = '<insignia-buyer product-id="111" country="US"></insignia-buyer>';
     });
-    // Observe completion without changing the opening's result or scheduling.
     await page.evaluate(() => {
       const definition = customElements.get('insignia-buyer');
       if (!definition) throw new Error('Missing buyer element');
@@ -586,15 +579,12 @@ for (const engine of [chromium, firefox]) {
     assert.equal(await trigger.getAttribute('aria-busy'), null);
     assert.equal(await trigger.evaluate((button) => document.activeElement === button), true);
     assert.equal(await page.evaluate(() => document.documentElement.style.overflow), '');
-    // Both the cancelled read and the new opening finish after the hold releases.
-    // Only the new generation may adopt a frame or retain the scroll lock.
     await trigger.click();
     await page.locator('dialog:modal').waitFor();
     assert.equal(await page.locator('dialog:modal').count(), 1);
     await page.locator('dialog:modal').evaluate((dialog) => {
       dialog.id = 'same-startup-shell';
     });
-    // Deliver the cancelled read only after the replacement owns the shell.
     await page.evaluate(() => window.coldCancellation.release());
     await page.waitForFunction(() => window.coldCancellation.completed >= 1);
     assert.equal(await trigger.getAttribute('aria-busy'), 'true');

@@ -17,10 +17,8 @@ import {
 } from './support.mts';
 
 /**
- * A first Add to cart that Shopify refuses as sold out, followed by its HTML bot check on the next cart reads
- * (observed natively on 24 November 2026). Within the read retries the buyer is told about stock and can add again.
- * A refused add can still land in part ("Only 50 items were added"), so with a cart that stays unreadable the
- * outcome is unknown. Shopify did answer, so nothing is in flight: the buyer goes on with the cart as it is.
+ * Observed natively: the bot check follows a sold-out refusal. Shopify did answer, so nothing is
+ * in flight.
  */
 const config: BuyerConfig = {
   ...blueShirtConfig,
@@ -37,7 +35,6 @@ const config: BuyerConfig = {
     },
   ],
 };
-/** Shopify's own explanation of the refusal, which the Designer shows in place of its generic stock wording. */
 const soldOutCopy = "The product 'Synthetic shirt - S' is already sold out.";
 const reviewCopy = 'Your customization needs review';
 const botCheck = '<!doctype html><title>Verifying your connection…</title><p>Verifying your connection…</p>';
@@ -46,17 +43,13 @@ type Scenario = {
   page: Page;
   ui: FrameLocator;
   addCalls: () => number;
-  /** Makes the variant available again and the cart readable. */
   restock: () => void;
-  /** Makes the cart readable while the variant stays sold out. */
   unblock: () => void;
   cartItems: () => AjaxItem[];
-  /** The pieces per design of the last offer that was asked for. */
   asked: () => number[];
   mount: () => Promise<void>;
 };
 
-/** `landed`: units Shopify adds before refusing the rest, as it does for a quantity above the stock. */
 async function withRefusedAdd(
   botChecks: number,
   run: (scenario: Scenario) => Promise<void>,
@@ -64,7 +57,7 @@ async function withRefusedAdd(
     landed = 0,
     availabilityHint = false,
     listed,
-  }: { landed?: number; availabilityHint?: boolean /** The theme's `variant-ids`. */; listed?: string } = {},
+  }: { landed?: number; availabilityHint?: boolean; listed?: string } = {},
 ) {
   const server = await createServer({
     plugins: [selectedFrameAssets()],
@@ -227,7 +220,6 @@ async function withRefusedAdd(
         });
       }
       if (path.endsWith('/accept')) {
-        // Each acceptance signs a fresh set, as the server does.
         const carrier = required(
           lineCarriers([{ variantId: '222', unitMinor: '1000' }], { set: proposals }).carriers[0],
         );
@@ -310,7 +302,6 @@ async function assertStockRefusal(page: Page, ui: FrameLocator) {
     'nothing to remove is offered',
   );
   assert.equal(new URL(page.url()).pathname, '/');
-  // The prices are still those the buyer saw.
   assert.ok(await ui.getByText('€61.00', { exact: true }).filter({ visible: true }).count());
   assert.equal(await ui.getByText('Unavailable', { exact: true }).filter({ visible: true }).count(), 0);
 }
@@ -322,7 +313,8 @@ test('a Shopify product-page stock hint appears before artwork and leaves unobse
       const warning = ui.getByRole('status').getByText('Unavailable for this selection');
       await warning.waitFor({ timeout: 4000 });
       await page.keyboard.press('Escape');
-      // Close steps back from the Designer's history entry; an address written during that step would go with it.
+      // Close steps back from the history entry; an address written during that step would go with
+      // it.
       await page.waitForFunction(() => !document.querySelector('dialog:modal') && !history.state?.insigniaDesigner);
       await page.evaluate(() => history.replaceState(null, '', '/'));
       await page.locator('insignia-buyer').getByRole('button', { name: 'Customize this product' }).click();
@@ -378,7 +370,6 @@ test('a sold-out add followed by two bot-checked cart reads is a stock refusal; 
       'null',
       'no write is left pending in this tab',
     );
-    // The accepted set is dropped, not the prices the buyer saw: Add asks Shopify again and gets the same answer.
     await addToCart(ui).focus();
     await page.keyboard.press('Enter');
     for (const end = Date.now() + 10_000; addCalls() < 2 && Date.now() < end; ) await page.waitForTimeout(50);
@@ -390,7 +381,6 @@ test('a sold-out add followed by two bot-checked cart reads is a stock refusal; 
     await page.keyboard.press('Enter');
     await page.waitForURL('**/cart', { timeout: 15_000 });
     assert.equal(addCalls(), 3, 'one press adds it once there is stock');
-    // Back from the cart returns to the product page itself; the Designer left no step of its own.
     await page.goBack();
     assert.equal(new URL(page.url()).pathname, '/');
     assert.equal(await page.evaluate(() => !!history.state?.insigniaDesigner), false);
@@ -419,10 +409,8 @@ test('a sold-out add whose cart stays bot-checked has an unknown outcome; Retry 
     await assertUnknownOutcome(page, ui);
     assert.equal(addCalls(), 1);
     restock();
-    // The cart reads back empty: Retry clears the panel and the next Add adds again.
     await ui.getByRole('button', { name: 'Retry', exact: true }).click();
     await ui.getByText(reviewCopy).filter({ visible: true }).first().waitFor({ state: 'detached' });
-    // The unresolved accepted set was dropped: the first Add prepares a fresh review, the next one adds it.
     await addToCart(ui).click();
     await ui.getByText('€61.00', { exact: true }).filter({ visible: true }).first().waitFor();
     assert.equal(addCalls(), 1);
@@ -469,7 +457,6 @@ test('after a refused add that landed in part, Retry goes on with the cart as it
       assert.deepEqual(cartItems(), [landed], 'Retry writes nothing');
       await addToCart(ui).click();
       await ui.getByText('We updated your review.', { exact: false }).filter({ visible: true }).first().waitFor();
-      // The landed piece counts as an item of the cart, so the new review shows it beside the design.
       assert.deepEqual(asked(), [1, 2]);
       await addToCart(ui).click();
       await page.waitForURL('**/cart', { timeout: 15_000 });
@@ -494,7 +481,6 @@ test('a refused add that landed in part while the cart is bot-checked can be rem
       await assertUnknownOutcome(page, ui);
       assert.equal(cartItems()[0]?.quantity, 1, 'one signed unit sits in the cart');
       assert.equal(await ui.getByText('Only 1 items were added').count(), 0);
-      // Once the cart can be read, the repair review finds the landed line and removes it.
       unblock();
       await ui.getByRole('button', { name: 'Review removing all customized items', exact: true }).click();
       await ui.getByRole('button', { name: 'Confirm cart update', exact: true }).click();

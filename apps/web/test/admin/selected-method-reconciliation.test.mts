@@ -192,7 +192,6 @@ test('a global Method save updates durable inherited drafts once, ignores legacy
     assert.deepEqual(await core.configs.getRevision(tenant, revisionId), frozen);
     await methods.saveConfiguration(actor, change, '1', 'inherit-update');
     assert.equal((await core.configs.getConfig(tenant, configId))?.draftVersion, '2');
-    // Legacy assignment values are stored but never limit availability or ask for a review.
     const unassigned = { ...change, productIds: [] };
     assert.equal((await methods.saveConfiguration(actor, unassigned, '2', 'inherit-unassign')).kind, 'saved');
     const tagged = { ...change, assignment: 'tags' as const, productIds: [], tags: ['hoodie'] };
@@ -207,7 +206,6 @@ test('a global Method save updates durable inherited drafts once, ignores legacy
         .filter((problem) => problem.includes('method')),
       [],
     );
-    // A stored legacy unassigned review does not block publication and resolves on the next library change.
     assert.ok(updated.selectedSetup);
     const legacy = selectedProductDraft(
       {

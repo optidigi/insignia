@@ -1,16 +1,9 @@
 import type { ArtworkInspection } from '@insignia/application';
 
 /**
- * #656 O3: one web instance's way into its private inspection host. That host admits one decoder at a time
- * and answers 503 to a second caller (apps/worker/src/artwork/inspection-transport.ts), so an inspection a
- * publish only reads ahead must never take the decoder from one a request needs:
- * - `inspectAhead` starts only while no other inspection of this instance runs or waits, and answers null
- *   (a miss, never queued) otherwise;
- * - every other inspection (`inspect`) first waits for a read-ahead inspection already running.
- * So, within this web instance, a read-ahead never makes the host refuse another inspection with 503, unless
- * the host is still decoding after the client's 13 s deadline: the gate is then free while the host is busy.
- * A read-ahead inspection, once sent, is never cut short: the host keeps its decoder until the decoder
- * settles, so a cancelled request would leave the host busy after this gate had let the next one through.
+ * The inspection host admits one decoder and answers 503 to a second caller. So a read-ahead never
+ * queues, others wait for it, and once sent it is never cut short: cancelling would leave the host
+ * busy.
  */
 export function createInspectionGate(inspect: (bytes: Uint8Array) => Promise<ArtworkInspection>) {
   let running = 0;

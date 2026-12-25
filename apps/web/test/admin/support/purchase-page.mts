@@ -4,7 +4,6 @@ import type { TestContext } from 'node:test';
 import { chromium, type Page } from 'playwright';
 import { serveShopifyScripts, startAdminServer } from './purchase-route.mts';
 
-/** `env` adds server settings, such as a monthly billing policy. */
 export async function fixture(t: TestContext, env: Record<string, string> = {}) {
   const { base, stop } = await startAdminServer(env);
   const browser = await chromium.launch();
@@ -52,7 +51,6 @@ export function exportActions(page: Page) {
   return page.locator('s-button').filter({ hasText: /^(Production sheet|Download artwork)$/ });
 }
 
-/** What a production sheet drew: a text by its left edge and baseline, a box or picture by its left top corner. */
 export type Drawn = {
   kind: 'text' | 'box' | 'picture';
   text: string;
@@ -65,7 +63,7 @@ export type Drawn = {
   color: string;
   rtl: boolean;
 };
-/** A sheet is a picture, so its content is observed where it is drawn. Gives the pages since the last call. */
+/** A sheet is a picture, so its content is observed where it is drawn. */
 export async function sheetPages(page: Page) {
   await page.addInitScript(() => {
     const canvases = new Map<HTMLCanvasElement, Drawn[]>();

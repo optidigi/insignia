@@ -1,5 +1,3 @@
-/** Preloaded into the built web server by publication-drain.test.mts: Shopify's Admin hosts answer from the test's own
- * server, and the drain limit can be shortened, so the cut-off needs no half-minute wait. */
 const shopify = process.env.SYNTHETIC_SHOPIFY_URL;
 const realFetch = globalThis.fetch;
 globalThis.fetch = (input, init) => {

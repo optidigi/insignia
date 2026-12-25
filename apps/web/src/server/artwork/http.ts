@@ -19,14 +19,11 @@ export interface ArtworkHttpServices {
   appOrigin: string;
   artwork: ReturnType<typeof createArtworkService>;
   authenticate(request: Request, options?: { fresh?: boolean }): Promise<AdminActor | null>;
-  /** Verifies App Proxy, current installation and server-issued resource/session capability. */
   verifyGuest?(request: Request): Promise<ArtworkScope | null>;
   issueGuest?(request: Request): Promise<{ token: string; expiresAt: string } | null>;
   /** No upload admission without a qualified, available isolated worker. */
   ensureInspectionReady?(): Promise<void>;
-  /** Merchant unexpected-failure (503) observation: route template, method and reduced error only. */
   recordAdminFailure?(failure: AdminFailureDiagnostic): void;
-  /** Guest unexpected-failure (503) observation: the buyer failure vocabulary and a correlation id only. */
   recordBuyerFailure?(failure: BuyerFailureDiagnostic): void;
 }
 const ASSET = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -65,7 +62,6 @@ function noteResult(note: ArtworkNote, value: unknown) {
   return value;
 }
 
-/** Guest begin/complete/status each log one timing line; merchant routes are unchanged. */
 export async function handleArtworkRequest(
   request: Request,
   services: ArtworkHttpServices | undefined,
@@ -96,9 +92,7 @@ export async function handleArtworkRequest(
         ...(httpStatus < 400 && note.state ? { state: note.state } : {}),
         ...(httpStatus < 400 ? {} : { failure: note.failure ?? 'UNAVAILABLE' }),
       });
-    } catch {
-      /* Diagnostics never change the buyer response. */
-    }
+    } catch {}
   }
 }
 
@@ -107,7 +101,6 @@ async function respondArtwork(
   services: ArtworkHttpServices | undefined,
   route: ArtworkRoute,
   note: ArtworkNote,
-  /** Shared with the guest timing line so an unexpected failure can be matched to it. */
   correlationId: string,
 ): Promise<Response> {
   if (!services) return adminJson(503, { error: 'Artwork unavailable' });
@@ -121,7 +114,6 @@ async function respondArtwork(
     if (route.audience === 'merchant') {
       if (!/^Bearer [^\s]{1,8192}$/.test(request.headers.get('Authorization') ?? ''))
         return adminJson(401, { error: 'Authentication required' });
-      // Artwork writes, previews and downloads are staff-sensitive: fresh online exchange.
       const actor = await services.authenticate(request, route.kind === 'status' ? undefined : { fresh: true });
       if (!validActor(actor, Date.now())) return adminJson(401, { error: 'Authentication required' });
       if (actor.canReadArtwork !== true || (write && actor.canUploadArtwork !== true))
@@ -173,7 +165,7 @@ async function respondArtwork(
       return adminJson(404, { error: 'Artwork not found' });
     }
     if (route.kind === 'complete') {
-      // Completion has no client-provided state, tenant, object key or inspection authority.
+      // Completion takes no client-provided state, tenant, object key or inspection authority.
       if (route.audience === 'merchant' && !(await artworkEmptyBody(request)))
         return adminJson(422, { error: 'Completion body must be empty' });
       return adminJson(202, noteResult(note, await services.artwork.complete(scope, route.assetId)));
@@ -213,8 +205,7 @@ async function respondArtwork(
   }
 }
 
-/** Only an unexpected exception is recorded; ArtworkError outcomes, including UNAVAILABLE, are handled.
- * Recording never changes the response and never carries the message or request data. */
+/** Never records the message or request data. */
 function recordUnexpected(
   request: Request,
   services: ArtworkHttpServices,
@@ -229,8 +220,6 @@ function recordUnexpected(
   recordBuyerUnexpected(services.recordBuyerFailure, 'artwork', error, correlationId);
 }
 
-/** A buyer-side unexpected failure carries the closed buyer vocabulary and a correlation id only.
- * A throwing recorder is swallowed: the buyer still receives the same 503. */
 export function recordBuyerUnexpected(
   record: ((failure: BuyerFailureDiagnostic) => void) | undefined,
   buyerStage: BuyerFailureDiagnostic['buyerStage'],
@@ -239,7 +228,5 @@ export function recordBuyerUnexpected(
 ): void {
   try {
     record?.({ buyerStage, correlationId, errorClass: error instanceof TypeError ? 'TypeError' : 'UnexpectedFailure' });
-  } catch {
-    // Observation is best effort.
-  }
+  } catch {}
 }

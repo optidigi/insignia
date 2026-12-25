@@ -6,10 +6,6 @@ import { type PublicationAuthority, StoreNotVerifiedError, staffTransport } from
 import { publicationCall, publicationStage } from './publication-timing.js';
 import type { StaffSessions } from './staff-session.ts';
 
-/**
- * Each actor's publication coordinator: it writes to the store with that actor's online grant, and only while
- * the publication authority holds. Every advance first has the store verified for that actor.
- */
 export function createPublicationActivation({
   core,
   appId,
@@ -28,8 +24,6 @@ export function createPublicationActivation({
     if (!appId || !/^[1-9][0-9]*$/.test(appId) || !actor.canEdit)
       throw new Error('Publication configuration unavailable');
     const { execute } = staffTransport(sessions, actor);
-    // #656 O4: each Shopify request of the field reads and writes is counted in the publish request's call
-    // summary; a write's own readback inside `set` is a field read.
     const adapter = createPublicationAdminAdapter({
       transport: {
         execute: (request, beforeSend) =>
@@ -58,7 +52,6 @@ export function createPublicationActivation({
       maxObservationAgeMs: 30_000,
       beforeWrite: mayWrite,
     });
-    // Before the coordinator takes its locks.
     const verified = async () => {
       if (!(await publicationStage('release-check', () => authority.verify(actor)))) throw new StoreNotVerifiedError();
     };

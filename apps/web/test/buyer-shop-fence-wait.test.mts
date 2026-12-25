@@ -5,11 +5,8 @@ import { Client } from 'pg';
 import { fixture } from './support/buyer-fixture.mts';
 
 /**
- * Every buyer session write locks the shop and installation rows first: session issuance, draft saves,
- * proposals, the acceptance and renewal steps (command reservation, quote link, cart application) and
- * cart-application confirmation. A key rotation, epoch bump, uninstall or another acceptance's signing
- * fence holds those rows exclusively; spec §8.4 bounds the wait at lock_timeout 2 s and answers 409
- * BUSY (§8.3), writing nothing (owner decision 2, 24 November 2026).
+ * These writes lock the shop and installation rows first; the signing fence holds them
+ * exclusively, so they answer 409 BUSY after lock_timeout 2 s (spec §8.4).
  */
 const connectionString = process.env.DATABASE_URL;
 
@@ -36,7 +33,6 @@ async function failure(response: Response) {
   };
 }
 
-/** Holds the shop fence on its own connection and answers what a request does while it is held. */
 async function fence(t: TestContext, f: Awaited<ReturnType<typeof fixture>>) {
   // Its own connection: the fixture's pool would wait for a borrowed client while closing.
   const holder = new Client({ connectionString });
@@ -45,16 +41,11 @@ async function fence(t: TestContext, f: Awaited<ReturnType<typeof fixture>>) {
     await holder.query('ROLLBACK').catch(() => {});
     await holder.end();
   });
-  // The fence every signing-key writer, epoch bump and uninstall takes (FOR UPDATE OF s, i).
   const hold = async () => {
     await holder.query('BEGIN');
     await holder.query('SELECT * FROM signing_key_scope($1, 1::bigint, true)', [f.shopId]);
   };
   const release = () => holder.query('ROLLBACK');
-  /**
-   * The request's answer, or 'still waiting' when the 2 s bound did not end the lock wait. `holdFirst`
-   * false: the request itself takes the fence at a later step.
-   */
   return async (route: string, body: unknown, method = 'POST', holdFirst = true) => {
     if (holdFirst) await hold();
     const started = Date.now();
@@ -70,13 +61,11 @@ async function fence(t: TestContext, f: Awaited<ReturnType<typeof fixture>>) {
     clearTimeout(timer);
     await release();
     await pending;
-    // The race above already ends at 5 s, well before the 10 s statement timeout.
     if (outcome !== 'still waiting') assert.ok(elapsed >= 1900, `waited the lock_timeout (${elapsed} ms)`);
     return outcome;
   };
 }
 
-/** Holds the fence just before the named buyer store step runs, once. */
 async function fenceBefore(
   t: TestContext,
   f: Awaited<ReturnType<typeof fixture>>,
@@ -114,7 +103,6 @@ test('an acceptance or renewal that arrives while the shop fence is held is boun
   assert.deepEqual(await whileHeld(route, accept), busy);
   assert.equal(f.signings(), 0);
   assert.deepEqual(await counts(f), { commands: 0, quotes: 0, sets: 0, renewals: 0 });
-  // The storefront retries the identical acceptance; it signs exactly once.
   const accepted = await f.http(route, accept);
   assert.equal(accepted.status, 200, await accepted.clone().text());
   const original = await accepted.json();
@@ -139,8 +127,6 @@ test('an acceptance or renewal that arrives while the shop fence is held is boun
   assert.deepEqual(await counts(f), { commands: 2, quotes: 1, sets: 2, renewals: 1 });
 });
 
-// After signing, the acceptance links its quote and fills the cart application. A fence taken in
-// between answers BUSY there too; the automatic retry of the same key replays the signed set.
 for (const step of ['linkQuote', 'finishApplication'] as const)
   test(`an acceptance whose ${step} meets a held shop fence is 409 BUSY and replays the signed set`, {
     skip: !connectionString,
@@ -166,7 +152,6 @@ for (const step of ['linkQuote', 'finishApplication'] as const)
     await pending;
     assert.deepEqual(outcome, busy);
     assert.ok(elapsed >= 1900, `waited the lock_timeout (${elapsed} ms)`);
-    // Signed once; the refused step wrote nothing, so the command has no application yet.
     assert.equal(f.signings(), 1);
     assert.deepEqual(await counts(f), { commands: 1, quotes: 1, sets: 1, renewals: 0 });
     const { rows } = await f.pool.query('SELECT count(*)::int n FROM cart_applications WHERE shop_id=$1', [f.shopId]);
@@ -199,14 +184,12 @@ test('a session, draft save, proposal or cart confirmation while the shop fence 
   const before = await sessionRows(f);
   assert.deepEqual(before, { sessions: 1, drafts: 0, proposals: 0, applied: 0 });
 
-  // Session issuance locks the rows exclusively; the storefront creates the session again.
   assert.deepEqual(await whileHeld('sessions', {}), busy);
   assert.deepEqual(await sessionRows(f), before);
   const issued = await f.http('sessions', {});
   assert.equal(issued.status, 200, await issued.clone().text());
   assert.deepEqual(await sessionRows(f), { ...before, sessions: 2 });
 
-  // Draft saves are CAS-versioned: the refused first save leaves version 0, so the same save succeeds once.
   const id = randomUUID();
   const save = { capability: f.session.capability, expectedVersion: 0, group: f.group };
   assert.deepEqual(await whileHeld(`designs/${id}`, save, 'PUT'), busy);
@@ -217,7 +200,6 @@ test('a session, draft save, proposal or cart confirmation while the shop fence 
   assert.deepEqual([stale.status, (await stale.json()).code], [409, 'CONFLICT'], 'version 0 is taken exactly once');
   assert.deepEqual(await sessionRows(f), { ...before, sessions: 2, drafts: 1 });
 
-  // A proposal stores nothing while refused; the identical request then stores one.
   assert.deepEqual(await whileHeld('quote-proposals', f.body), busy);
   assert.deepEqual(await sessionRows(f), { ...before, sessions: 2, drafts: 1 });
   const proposed = await f.http('quote-proposals', f.body);
@@ -225,7 +207,6 @@ test('a session, draft save, proposal or cart confirmation while the shop fence 
   const proposal = await proposed.json();
   assert.deepEqual(await sessionRows(f), { ...before, sessions: 2, drafts: 1, proposals: 1 });
 
-  // The cart application stays pending while its confirmation is refused, then is confirmed once.
   const accepted = await (
     await f.http(`quote-proposals/${proposal.proposalId}/accept`, {
       capability: f.session.capability,

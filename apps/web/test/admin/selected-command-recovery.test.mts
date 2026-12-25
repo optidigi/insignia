@@ -72,7 +72,6 @@ test('authenticated operation reconciliation fences a late create and preserves 
         operationKey: refusedKey,
         authority,
       }),
-      // #713: refused before any effect, as lost edit permission (EDIT_PERMISSION_REQUIRED), not a changed authority.
       SelectedEditPermissionError,
     );
     assert.equal(
@@ -257,7 +256,10 @@ test('publication reconciliation distinguishes immutable original intents from a
   }
 });
 
-/** Observe a real PostgreSQL row-lock wait before queuing the other operation; no timing guess orders the race. */
+/**
+ * Observe a real PostgreSQL row-lock wait before queuing the other operation; no timing guess
+ * orders the race.
+ */
 async function waitingOnTenant(pool: Pool, applicationName: string) {
   const until = Date.now() + 5000;
   while (Date.now() < until) {

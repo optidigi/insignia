@@ -7,11 +7,9 @@ import { loadSigningWrapKeys } from './signer/ring.js';
 import { createSignerServer, type SignerAuditEntry } from './signer/server.js';
 
 /**
- * Separate signer process, under its own uid. It alone holds the signing wrapping keys (a read-only owner-only file) and a
- * database role that can read private envelopes. It serves the web runtime on a Unix socket in an
- * owner-only directory; it has no TCP listener and no proxy route.
- *   node dist/signer-main.js           serve
- *   node dist/signer-main.js --rewrap  re-seal every pending/active envelope under the current KEK, then exit
+ * Separate process under its own uid: it alone holds the signing wrapping keys and reads private
+ * envelopes. No TCP listener. `--rewrap` re-seals every envelope under the current KEK, then
+ * exits.
  */
 const line = (value: Record<string, unknown>) => process.stdout.write(`${JSON.stringify(value)}\n`);
 
@@ -59,8 +57,8 @@ async function main() {
     }
     return;
   }
-  // The signer runs under its own uid; the web runtime shares only its group, which may traverse the
-  // directory (0710) and connect to the socket (0660). Nobody else has access.
+  // The web runtime shares only the group: traverse the directory (0710) and connect to the socket
+  // (0660).
   const directory = await lstat(SIGNER_SOCKET_DIRECTORY);
   if (
     !directory.isDirectory() ||

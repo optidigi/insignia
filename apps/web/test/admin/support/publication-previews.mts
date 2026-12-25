@@ -5,7 +5,6 @@ import type { DurableCore } from '@insignia/database';
 import type { AdminActor } from '../../../src/server/admin/contracts.js';
 import { readGeometry } from './merchant-draft.mts';
 
-/** Explicit synthetic image/inspection/storage ports, with real scoped PG capture lifecycle and revision bindings. */
 export async function captureSyntheticPublicationPreviews(
   core: DurableCore,
   actor: Pick<AdminActor, 'tenantShopId' | 'installationGeneration'>,
@@ -29,7 +28,6 @@ export async function captureSyntheticPublicationPreviews(
   };
   const bindings: { imageRevisionId: string; assetId: string }[] = [];
   for (const image of images.values()) {
-    // The inspector is a declared boundary double; these tests exercise durable capture/publication, not decoding.
     const bytes = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
     const objects = new Map<string, Uint8Array>();
     const capture = createMerchantPreviewCapture({

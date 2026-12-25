@@ -15,8 +15,6 @@ import {
   unexpected,
 } from './support/fixtures.mts';
 
-// Explicit durable/provider boundary doubles: these tests prove service ordering
-// and captured-draft fencing. PostgreSQL lock/binding authority remains in CI.
 const actor = adminActor({
   tenantShopId: 'shop-1',
   shop: 'synthetic.myshopify.com',

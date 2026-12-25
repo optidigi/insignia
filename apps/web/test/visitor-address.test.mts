@@ -10,7 +10,6 @@ const request = (chain?: string, extra: Record<string, string> = {}) =>
 
 test('the limit uses only the last entry of the Cloudflare client chain', () => {
   assert.equal(visitorAddress(request('198.51.100.7')), '198.51.100.7');
-  // A client-supplied X-Forwarded-For only adds entries before Shopify's own hop.
   assert.equal(visitorAddress(request('203.0.113.9, 10.0.0.1, 198.51.100.7')), '198.51.100.7');
   assert.equal(
     visitorAddress(request(undefined, { 'x-forwarded-for': '203.0.113.9', 'cf-connecting-ip': '203.0.113.10' })),

@@ -10,8 +10,7 @@ declare global {
   }
 }
 
-// Only the host promise/callback timing is synthetic: the selected editor and
-// s-modal implementation are the actual built entry and pinned Polaris bytes.
+// Only the host promise timing is synthetic: the editor, s-modal and pinned Polaris are real.
 for (const mode of ['Cancel', 'host-dismiss'] as const) {
   test(`QA009 opening ${mode} retires a late host show without writes`, { timeout: 20000 }, async (t) => {
     const f = await fixture(t, { shopifyModal: true });
@@ -77,7 +76,6 @@ for (const mode of ['Cancel', 'host-dismiss'] as const) {
     await f.page.waitForFunction(() => document.activeElement === document.querySelector('[data-outline-add-view]'));
     assert.equal(f.mutations.length, 0);
 
-    // A stale host callback must not close a new picker session.
     await trigger.click();
     await f.page.waitForFunction(() => window.qa009Pending.length === 1);
     await f.page.evaluate(() => window.qa009Pending.shift()?.());

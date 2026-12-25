@@ -16,10 +16,7 @@ type Preparation = Awaited<
   ReturnType<NonNullable<NonNullable<Parameters<typeof firstPublication>[1]>['preparePublication']>>
 >;
 
-/**
- * What one Publish request does, step by step: its answer, every SQL statement, provider call and preparation in
- * order, then its timing spans, each under its parent. A change here is a change in cost or behaviour.
- */
+/** A change in this trace is a change in cost or behaviour. */
 const database = process.env.DATABASE_URL;
 
 type Timing = Awaited<ReturnType<typeof firstPublication>>['timings'][number];
@@ -55,18 +52,15 @@ async function publication() {
     prepareWith: (next: () => Promise<Preparation>) => {
       prepare = next;
     },
-    /** Changes the stored draft without its version, as no merchant request can. */
     draft: (change: string) =>
       editor.query(`UPDATE product_configs SET draft_value = ${change} WHERE config_id = $1`, [f.configId]),
     bumpDraft: () =>
       editor.query('UPDATE product_configs SET draft_version = draft_version + 1 WHERE config_id = $1', [f.configId]),
-    /** One publish by a direct call: its answer or failure (ids left out), then what it did. */
     async call(publish: () => Promise<unknown>) {
       trace.length = 0;
       const answer = JSON.stringify(await publish().catch((error: Error) => ({ failed: error.message })));
       return [answer.replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, '<id>'), ...trace.slice()];
     },
-    /** One publish request: its status and answer, what it did, and its timing spans. */
     async step(key: string) {
       let status = 0;
       const [answer, ...done] = await this.call(async () => {
@@ -76,7 +70,6 @@ async function publication() {
       });
       return [`${status} ${answer}`, ...done, `spans ${spans(f.timings.at(-1))}`];
     },
-    /** The running request's session gets too short for another step. */
     endSession: () => {
       f.actor().expiresAtMs = Date.now() + PUBLICATION_STEP_MARGIN_MS - 1_000;
     },
@@ -187,7 +180,6 @@ test('an uninterrupted first publication takes these steps, without a measured s
 });
 
 const image = { id: 'product_42', url: 'https://cdn.shopify.com/front.jpg', width: 800, height: 900, alt: '' };
-/** What the editor saves for a product with one measured view. */
 const shirt = (id: string) => ({
   id,
   title: 'Synthetic admin shirt',
@@ -241,7 +233,6 @@ test('sizes last only as long as the measurement they came from', { skip: !datab
       required(await f.core.tenants.getActiveAuthorizationScope({ shopId: f.shopId, installationGeneration: '1' })),
     );
     let draftVersion = '1';
-    /** One save as the editor sends it: the stored draft with the new setup in it. Answers the sizes now stored. */
     const save = async (change: (view: SelectedProductSetup['product']['views'][number]) => void) => {
       const { draftValue } = required(await f.core.configs.getConfig(f.shopId, f.configId));
       const selectedSetup = SelectedProductSetupSchema.parse({
@@ -271,13 +262,11 @@ test('sizes last only as long as the measurement they came from', { skip: !datab
     };
     const measured = { width: 40, height: 45 };
     assert.deepEqual(await save(() => {}), measured);
-    // Shopify gave the same photo, with its pixel size, another address.
     const moved = await save((view) => {
       view.imageUrl = 'https://cdn.shopify.com/front-2.jpg';
     });
     assert.equal(moved, null);
     assert.deepEqual(await save(() => {}), measured);
-    // Clearing the measurement, or choosing the same photo again.
     const clear = (view: { calibration?: unknown }) => {
       delete view.calibration;
     };

@@ -78,8 +78,8 @@ export function adminJson(status: number, value: unknown): Response {
 }
 
 /**
- * Shopify answered with throttling or an outage; nothing about the request was wrong. Partner
- * subscription errors state transience for the buyer API (spec §8.3) only: admin routes keep their 503.
+ * Partner subscription errors state transience for the buyer API (spec §8.3) only: admin routes
+ * keep their 503.
  */
 export function shopifyBusy(error: unknown): boolean {
   return (
@@ -106,9 +106,10 @@ function authenticationBusy(error: unknown): boolean {
     (error instanceof Error && (error as { authentication?: unknown }).authentication === true && shopifyBusy(error))
   );
 }
-/** BUSY only when nothing can have happened: authentication (before any effect) or a read.
- * A failed mutation may already have had an effect and keeps its ambiguous 503. This is a promise to the admin pages:
- * they send a request answered BUSY again by themselves and forget its idempotency key (admin-request.ts). */
+/**
+ * BUSY only when nothing can have happened: admin pages resend a BUSY request by themselves and
+ * forget its idempotency key.
+ */
 export function busyWithoutEffect(request: Request, error: unknown): boolean {
   return authenticationBusy(error) || (request.method === 'GET' && shopifyBusy(error));
 }
@@ -129,16 +130,14 @@ export function validActor(actor: AdminActor | null, now: number): actor is Admi
 export type OriginDenialRecorder = (denial: OriginDenialDiagnostic) => void;
 const OBSERVED_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
 
-/** Describes a refused request by method, URL path and Origin host only: never its query, headers, cookies or body. */
+/** Method, URL path and Origin host only: never query, headers, cookies or body. */
 export function originDenial(request: Request): OriginDenialDiagnostic | null {
   if (!OBSERVED_METHODS.has(request.method)) return null;
   let path: string | undefined;
   try {
     const pathname = new URL(request.url).pathname;
     if (/^\/[A-Za-z0-9._~/-]{0,255}$/.test(pathname)) path = pathname;
-  } catch {
-    // Path omitted.
-  }
+  } catch {}
   const origin = request.headers.get('Origin');
   let originHost = 'none';
   if (origin !== null) {
@@ -152,14 +151,11 @@ export function originDenial(request: Request): OriginDenialDiagnostic | null {
   return { httpMethod: request.method as OriginDenialDiagnostic['httpMethod'], ...(path ? { path } : {}), originHost };
 }
 
-/** Logs a 403 Origin denied at warn. Best effort: a failing recorder never changes the response. */
 export function recordOriginDenial(request: Request, record: OriginDenialRecorder = logOriginDenial): void {
   try {
     const denial = originDenial(request);
     if (denial) record(denial);
-  } catch {
-    // Observation is best effort.
-  }
+  } catch {}
 }
 
 export function mutationOrigin(
@@ -215,19 +211,20 @@ async function bodyObject(request: Request): Promise<Record<string, unknown> | n
   }
 }
 
-/** #713: an editor opts in to the create answer's draft, version and installation with this header. An editor
- * loaded before it parses the id-only answer strictly, so without the header create and its replays answer as
- * they always did. */
+/**
+ * An editor loaded before this header parses the id-only create answer strictly, so only opted-in
+ * requests get more.
+ */
 const CREATE_RESULT_HEADER = 'X-Insignia-Create-Result';
 const CREATE_RESULT_VERSION = 'version';
-/** #656: an editor opts in to the saved view in the save answer with this header, so Publish (and a plain save) needs
- * no editor read after the save. Without it, a save and its replays answer with the version alone, as before. */
+/** Opt-in: without it a save and its replays answer with the version alone. */
 const SAVE_RESULT_HEADER = 'X-Insignia-Save-Result';
 const SAVE_RESULT_VIEW = 'view';
 
-/** #656: the editor view after a committed save, read as GET reads it, from a product read started alongside the
- * save. The save has committed whatever happens here: a view that cannot be read, or that names another product,
- * is left out, and the editor reads it itself. */
+/**
+ * The save has committed whatever happens here: an unreadable view is left out, and the editor
+ * reads it itself.
+ */
 async function viewAfterSave(
   services: AdminServices,
   actor: AdminActor,
@@ -286,7 +283,6 @@ async function authenticateAdmin(
   return actor;
 }
 
-/** The online exchange needs a newer App Bridge session token: 401 with Shopify's retry signal. */
 export function sessionRefreshRequired(error: unknown): boolean {
   return error instanceof AdminOnlineIdentityError && error.stage === 'ONLINE_EXCHANGE_REFRESH_REQUIRED';
 }
@@ -296,8 +292,10 @@ export function sessionRefreshResponse(): Response {
   return response;
 }
 
-/** Shopify refused a read after authentication with 401: usually another request's online
- * exchange for the same staff session revoked the grant this request authenticated with (#480). */
+/**
+ * Usually another request's online exchange for the same staff session revoked this request's
+ * grant.
+ */
 export function onlineGrantRejected(error: unknown): boolean {
   return (
     (error instanceof CatalogReadError && error.kind === 'http_error' && error.status === 401) ||
@@ -306,12 +304,7 @@ export function onlineGrantRejected(error: unknown): boolean {
   );
 }
 
-/** Runs an authenticated Shopify read. If Shopify refuses the request's online grant, the request
- * re-authenticates as editor recovery (`recoverFrom`): Shopify and the app recheck the same staff
- * session and installation, taking the newer grant another request exchanged, or one shared
- * exchange. Then only the read is repeated, once, for the same staff, session and installation.
- * A changed identity or lost read permission throws AdminRecoveryAuthorityError; a session token
- * too old to exchange throws ONLINE_EXCHANGE_REFRESH_REQUIRED (401, the client retries). */
+/** Only the read is repeated, once, and only for the same staff, session and installation. */
 export async function readWithCurrentGrant<T>(
   request: Request,
   services: Pick<AdminServices, 'authenticate'>,
@@ -342,12 +335,9 @@ export async function readWithCurrentGrant<T>(
 }
 
 async function readProductConfig(services: AdminServices, actor: AdminActor, productId: string): Promise<Response> {
-  // #713: the view is built from this request's product read, which the service overlaps with its own reads
-  // and reads no second time. A missing product still answers 404, and the service discards those reads.
   let view: Awaited<ReturnType<AdminServices['configs']['read']>>;
   const product = configStage('product-read', () => services.catalog.get(actor, productId));
-  // The service awaits this promise itself; observing it here keeps a wrapper that drops it from leaving an
-  // unhandled rejection. The promise handed on still rejects normally.
+  // Observing it here avoids an unhandled rejection if a wrapper drops the promise.
   product.catch(() => undefined);
   try {
     view = await services.configs.read(actor, productId, product);
@@ -359,7 +349,6 @@ async function readProductConfig(services: AdminServices, actor: AdminActor, pro
   return adminJson(200, view);
 }
 
-/** A 422 from the configuration route: observable by reason code only, never by request content. */
 function configRejected(
   services: AdminServices,
   action: ConfigRejectionAction,
@@ -383,9 +372,6 @@ const FAILURE_ROUTES = {
 const FAILURE_METHODS: readonly string[] = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
 
 const TENANT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** Unexpected failures are recorded by route template, reduced error, bounded provider cause, internal
- * tenant id and the request's correlation id (shared with its authentication lines); recording never
- * changes the response. `httpStatus` marks a diagnosable 4xx answer, which is logged at warn. */
 export function recordAdminFailure(
   services: Pick<AdminServices, 'recordAdminFailure'>,
   request: Request,
@@ -405,12 +391,9 @@ export function recordAdminFailure(
       ...(tenant && TENANT_ID.test(tenant) ? { shopId: tenant } : {}),
       ...(context.httpStatus === undefined ? {} : { httpStatus: context.httpStatus }),
     });
-  } catch {
-    // Observation is best effort; the caller still receives the same 503.
-  }
+  } catch {}
 }
 
-/** The timing outcome of a configuration request, from its response status alone. */
 function configTimingOutcome(settled: { value: Response } | { error: unknown }): ConfigTimingDiagnostic['outcome'] {
   if ('error' in settled) return 'failure';
   const status = settled.value.status;
@@ -421,18 +404,15 @@ function configTimingOutcome(settled: { value: Response } | { error: unknown }):
   return status >= 500 ? 'failure' : 'refused';
 }
 
-/** Authenticated API boundary. A bare document route contains no private data. */
 export async function handleAdminRequest(
   request: Request,
   services: AdminServices | undefined,
   route: AdminRoute,
 ): Promise<Response> {
   if (!services) return adminJson(503, { error: 'Admin service unavailable' });
-  // A publish's steps may run until PUBLICATION_REQUEST_DEADLINE_MS after this moment (owner, 25 Nov 2026).
   const acceptedAtMs = Date.now();
   if (route.kind !== 'config' || !services.recordConfigTiming)
     return handleAuthenticatedAdminRequest(request, services, route, acceptedAtMs);
-  // #713: one timing line per editor read, draft save or draft create; other commands are not reported here.
   let operation: ConfigTimingDiagnostic['operation'] | null = request.method === 'GET' ? 'read' : null;
   return timeConfigRequest(
     requestCorrelationId(request),
@@ -466,13 +446,8 @@ async function handleAuthenticatedAdminRequest(
         ? 'product-config'
         : 'product-config-command'
       : FAILURE_ROUTES[route.kind];
-  // Signing (owner key setup and status) is staff-sensitive: it always uses a fresh online exchange.
-  // Viewing billing is not: it reads the subscription with the app's Partner credential and needs
-  // only read permission, like the catalog. Billing management happens in Shopify's own billing
-  // page, and choosing the plan's products re-authenticates fresh below. A fresh exchange here also
-  // revoked the online token every concurrent read of the same screen was using (#480, #482).
-  // Decision (Dec 2026, owner-delegated, #781): this narrows #451, which listed the billing route
-  // as staff-sensitive; the billing view takes the reused grant within the 5-minute reuse cap.
+  // Viewing billing reads with the Partner credential, so it takes the reused grant: a fresh
+  // exchange would revoke the token the screen's concurrent reads use.
   const authenticated = await configStage('authentication', () =>
     authenticateAdmin(request, services, failureRoute, route.kind === 'signing' ? { fresh: true } : undefined),
   );
@@ -704,9 +679,7 @@ async function handleAuthenticatedAdminRequest(
       typeof body.draftVersion === 'string' &&
       VERSION.test(body.draftVersion) &&
       Object.keys(body).length === 2;
-    // A pure read before any effect of the command, so only it is repeated after a revoked grant. Draft save, create
-    // and remove need only the product's identity and the shop currency: one light read, handed to the command so it
-    // reads neither again (#713). Every other command keeps the full product read.
+    // A pure read before any effect, so only it is repeated after a revoked grant.
     let identity: CatalogProductIdentity | undefined;
     let source: CatalogProduct | undefined;
     if (creating || saving || removing) {
@@ -788,19 +761,16 @@ async function handleAuthenticatedAdminRequest(
       const draftVersion = body.draftVersion;
       const takeOff = body.action === 'take-off';
       const publish = async (): Promise<Response | CommandOutcome> => {
-        // Publishing is staff-sensitive: confirm the same staff with a fresh online exchange. A request
-        // that starts with a valid session token may then finish its steps on that online grant after
-        // the token expires, until PUBLICATION_REQUEST_DEADLINE_MS after it was accepted (owner, 25 Nov 2026).
+        // Publishing is staff-sensitive: fresh online exchange. Its steps may then outlive the
+        // session token until PUBLICATION_REQUEST_DEADLINE_MS.
         const authenticating = publicationStage('authentication', () =>
           authenticateAdmin(request, services, failureRoute, {
             fresh: true,
             authorityUntilMs: acceptedAtMs + PUBLICATION_REQUEST_DEADLINE_MS,
           }),
         );
-        // #656 O3: the publish reads that have no effect run alongside that exchange instead of after it (the
-        // route actor may edit: checked above). Publish decides with them only once the exchange has confirmed
-        // the staff member. A refused request stops them and answers once they settle, so none outlives it.
-        // A take-off reads neither the plan nor preview images.
+        // Publish decides with these only after the exchange confirms the staff member. A refused
+        // request stops them, so none outlives it.
         const readAhead = takeOff
           ? undefined
           : services.configs.readAhead?.(actor, route.productId, { configId, draftVersion, idempotencyKey: key });
@@ -827,7 +797,6 @@ async function handleAuthenticatedAdminRequest(
           draftVersion,
           idempotencyKey: key,
           ...(takeOff ? { takeOff } : {}),
-          // Publish reuses the route's own product read instead of reading it again (#656).
           ...(source ? { product: source } : {}),
           ...(readAhead ? { readAhead } : {}),
           ...(request.headers.has('X-Insignia-Setup-Authority')
@@ -855,7 +824,7 @@ async function handleAuthenticatedAdminRequest(
                     },
           services.recordPublicationTiming,
         );
-      // #1161: a stopping web finishes the publishes it runs and starts no other.
+      // A stopping web finishes the publishes it runs and starts no other.
       const result = await runPublication<Response | CommandOutcome>(timed, resendOutcome);
       if (result instanceof Response) return result;
       return outcome(
@@ -886,7 +855,6 @@ async function handleAuthenticatedAdminRequest(
       !Array.isArray(body.draft) &&
       Object.keys(body).length === 4
     ) {
-      // #656: the view's product read runs alongside the save; the rest of the view is read once it has committed.
       const product =
         request.headers.get(SAVE_RESULT_HEADER) === SAVE_RESULT_VIEW
           ? configStage('product-read', () => services.catalog.get(actor, route.productId))

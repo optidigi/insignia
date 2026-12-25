@@ -7,7 +7,7 @@ const probe = Buffer.from(
 );
 type Service = Pick<ReturnType<typeof createArtworkService>, 'process'>;
 type RunnerError = 'ARTWORK_RUNNER_UNAVAILABLE' | 'ARTWORK_RUNNER_ABORTED' | 'ARTWORK_RUNNER_DEADLINE';
-/** Explicit host composition only. Durable asset rows, rather than this timer, own pending work and leases. */
+/** Durable asset rows, not this timer, own pending work and leases. */
 export function createArtworkRunner(input: {
   store: Pick<ArtworkStore, 'selectPending'>;
   service: Service;
@@ -115,8 +115,7 @@ export function createArtworkRunner(input: {
             completed++;
           } catch {
             if (signal.aborted) throw new Error('Artwork runner aborted');
-            // The service persisted this asset's retry. Continue unrelated rows;
-            // do not turn an individual missing object into a global queue fence.
+            // This asset's retry is persisted, so continue with unrelated rows.
             assetFailed = true;
           }
           if (signal.aborted) throw new Error('Artwork runner aborted');

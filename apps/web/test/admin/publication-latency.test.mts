@@ -42,7 +42,6 @@ test('#436: a first publication spends its provider calls on sequencing, not rep
     const elapsed = Math.round(performance.now() - started);
     assert.equal(response.status, 202);
     assert.equal((await response.json()).state, 'ACTIVE');
-    // One timing line per publish request, through the production log whitelist.
     assert.equal(timings.length, 1);
     const [timing] = timings;
     assert.ok(timing);
@@ -72,8 +71,6 @@ test('#436: a first publication spends its provider calls on sequencing, not rep
       [...byStage.keys()],
       [
         'authentication',
-        // This model reads nothing ahead, so `eligibility` makes the Partner read itself. With the read-ahead
-        // (#656 O3), `partner-read` is its own span: publication-latency-precommand.test.mts.
         'product-read',
         'eligibility',
         'shop-currency',
@@ -86,7 +83,6 @@ test('#436: a first publication spends its provider calls on sequencing, not rep
         'activation-advance',
       ],
     );
-    // Every Shopify call of the advances, by kind, within the log whitelist: as many as the provider doubles saw.
     const calledKinds = Object.fromEntries((timing.calls ?? []).map((entry) => [entry.kind, entry]));
     assert.deepEqual(Object.keys(calledKinds), ['field-read', 'field-write']);
     assert.equal(calledKinds['field-read']?.count, calls.get('metafield read'));
@@ -109,22 +105,16 @@ test('#436: a first publication spends its provider calls on sequencing, not rep
     t.diagnostic(
       `at production's ~${PRODUCTION_ROUND_MS} ms a round: ${rounds * PRODUCTION_ROUND_MS} ms of provider wait`,
     );
-    // #468: the step margin must cover the largest single step (one publication or activation advance).
     const largest = steps.reduce((max, entry) => (entry.rounds > max.rounds ? entry : max));
     t.diagnostic(`steps ${JSON.stringify(steps.map((entry) => `${entry.kind[0]}${entry.rounds}r/${entry.ms}ms`))}`);
     t.diagnostic(`largest step: ${largest.kind} ${largest.rounds} serial provider rounds, ${largest.ms} ms`);
     assert.ok(largest.rounds <= LARGEST_STEP_ROUNDS, JSON.stringify(largest));
-    // Sequencing work stays: four field writes, each read back.
     assert.equal(calls.get('metafield write'), 4);
-    // Repeated gates within one request do not: an allowed subscription check and the shop
-    // currency are reused, not read again before every publication step. #656 O4: the post-command decision,
-    // for the immutable revision (no editor labels), decides on the pre-command decision's Partner read.
     assert.equal(calls.get('subscription read'), 1, JSON.stringify(budget));
     assert.equal(calls.get('shop currency read'), 1);
     assert.ok(rounds <= FIRST_PUBLICATION_ROUNDS, `${rounds} rounds ${JSON.stringify(budget)}`);
     assert.equal(calls.get('product read'), 1, 'publish reuses the route product read');
 
-    // A denial is never reused: the next request reads the subscription again and proceeds.
     const read = () => calls.get('subscription read') ?? 0;
     setDenials(1);
     let before = read();
@@ -139,15 +129,12 @@ test('#436: a first publication spends its provider calls on sequencing, not rep
   }
 });
 
-/** A request stopped before any step: only the route's own product check ran; no publication read, capture or write. */
 const ROUTE_READS_ONLY = { 'product read': 1 };
 
-/** #468: the staff session ends while a step runs; the server answers `resend` at the next stop point. */
 async function interruptedPublication(core: DurableCore, key: string) {
   const f = await firstPublication(core);
   let writes = 0;
   f.afterWrite(() => {
-    // The request's session token runs out right after the second acknowledged provider write.
     if (++writes === 2) f.actor().expiresAtMs = Date.now() + 50;
   });
   const response = await f.publish(key);
@@ -158,7 +145,6 @@ async function interruptedPublication(core: DurableCore, key: string) {
   assert.equal(body.minimumValidityMs, PUBLICATION_RESEND_VALIDITY_MS);
   assert.match(body.revisionId, /^[a-f0-9-]{36}$/);
   assert.equal(f.timings.at(-1)?.outcome, 'resend');
-  // Its progress is persisted: the publication operation stays open, not failed.
   const progress = await core.configs.getCurrentPublication(f.shopId, f.configId);
   assert.equal(progress?.operationId, body.revisionId);
   assert.notEqual(progress?.phase, 'active');
@@ -178,7 +164,6 @@ async function resumesOnce(
   assert.equal(body.kind, 'accepted', JSON.stringify(body));
   assert.equal(body.state, 'ACTIVE');
   assert.equal(body.revisionId, revisionId);
-  // The writes of one uninterrupted publication, each exactly once: none repeated or replayed.
   assert.equal(f.calls.get('metafield write'), 4);
   const config = await core.configs.getConfig(f.shopId, f.configId);
   assert.equal(config?.effectiveOperationId, revisionId);
@@ -191,7 +176,6 @@ test('#468: a session that ends between publication steps is resent with the nex
   const core = createDurableCore(new Pool({ connectionString: database }));
   try {
     const f = await interruptedPublication(core, 'm5-468-continue');
-    // Same staff member, new session token: the same idempotent request resumes from the persisted step.
     f.session({ sessionId: 'synthetic-session-2', expiresAtMs: Date.now() + 60000 });
     await resumesOnce(core, f, 'm5-468-continue', f.revisionId);
   } finally {
@@ -206,8 +190,6 @@ test('#468: another staff member with edit permission can resend and finish the 
   const core = createDurableCore(new Pool({ connectionString: database }));
   try {
     const f = await interruptedPublication(core, 'm5-468-other-staff');
-    // Custody is keyed by shop and product, so another staff member in the same browser profile
-    // resends it; the route's fresh online exchange proves their own authority.
     f.session({ staffId: 'synthetic-other-staff', sessionId: 'synthetic-session-3', expiresAtMs: Date.now() + 60000 });
     await resumesOnce(core, f, 'm5-468-other-staff', f.revisionId);
   } finally {
@@ -259,7 +241,6 @@ test('#468: a session that ends inside a step: the provider write is refused bef
     const f = await firstPublication(core);
     let armed = true;
     f.beforeCall((label) => {
-      // The step started with enough session; it runs out during the read that precedes the first field write.
       if (armed && label === 'metafield read') {
         armed = false;
         f.actor().expiresAtMs = Date.now() + 50;
@@ -287,7 +268,6 @@ test('#468: preparation cut short by the ending session is resent, not denied; a
     const f = await firstPublication(core, {
       async preparePublication(actor) {
         if (!cutShort) return { ready: true, reason: null };
-        // The look at the store is bounded by the session deadline: it reaches it and reports not ready.
         cutShort = false;
         actor.expiresAtMs = Date.now() + 20;
         await new Promise((resolve) => setTimeout(resolve, 40));
@@ -322,7 +302,6 @@ test('owner decision 25 Nov 2026: a publish whose session token expires mid-way 
 }, async (t) => {
   const core = createDurableCore(new Pool({ connectionString: database }));
   try {
-    // Before the decision a token with 3 s left could not start a step: the request answered `resend`.
     const legacy = await firstPublication(core);
     legacy.tokens({ legacy: true });
     const refused = await (await legacy.publish('m5-deadline-legacy', bearer(Date.now() + 3_000))).json();
@@ -341,7 +320,6 @@ test('owner decision 25 Nov 2026: a publish whose session token expires mid-way 
     assert.deepEqual([body.kind, body.state], ['accepted', 'ACTIVE']);
     assert.ok(finished > tokenExpiresAtMs, 'the token expired while the publish ran');
     assert.ok(finished - started < PUBLICATION_REQUEST_DEADLINE_MS);
-    // One request, no resend: every write once.
     assert.equal(f.timings.length, 1);
     assert.equal(f.timings[0]?.outcome, 'accepted');
     assert.equal(f.calls.get('metafield write'), 4);
@@ -358,8 +336,6 @@ test('owner decision 25 Nov 2026: no step starts within the step margin of 60 s 
   try {
     const f = await firstPublication(core);
     f.tokens();
-    // The server's clock jumps 46 s ahead right after the second acknowledged write: 14 s remain of
-    // the request's 60 s, less than the step margin, so the next step must not start.
     const realNow = Date.now.bind(Date);
     let offset = 0;
     t.mock.method(Date, 'now', () => realNow() + offset);
@@ -367,7 +343,6 @@ test('owner decision 25 Nov 2026: no step starts within the step margin of 60 s 
     f.afterWrite(() => {
       if (++writes === 2) offset = PUBLICATION_REQUEST_DEADLINE_MS - PUBLICATION_STEP_MARGIN_MS + 1_000;
     });
-    // The token itself has plenty of life left (it is not what stops the publish).
     const response = await f.publish('m5-deadline-cap', bearer(realNow() + 10 * 60_000));
     f.afterWrite(() => {});
     const body = await response.json();
@@ -376,7 +351,6 @@ test('owner decision 25 Nov 2026: no step starts within the step margin of 60 s 
     assert.equal(body.minimumValidityMs, PUBLICATION_RESEND_VALIDITY_MS);
     assert.match(body.revisionId, /^[a-f0-9-]{36}$/);
     assert.equal(writesSoFar(f), 2, 'it stopped at the step boundary after the write in flight');
-    // The resend authenticates with a new valid token and finishes from the persisted step, each write once.
     const resumed = await (await f.publish('m5-deadline-cap', bearer(Date.now() + 60_000))).json();
     assert.deepEqual([resumed.kind, resumed.state, resumed.revisionId], ['accepted', 'ACTIVE', body.revisionId]);
     assert.equal(f.calls.get('metafield write'), 4);
@@ -406,19 +380,16 @@ test('owner decision 25 Nov 2026: an online staff grant that becomes invalid mid
 }, async () => {
   const core = createDurableCore(new Pool({ connectionString: database }));
   try {
-    // Revoked in Shopify after the first acknowledged write: the remaining writes fail closed.
     const revoked = await firstPublication(core);
     revoked.tokens();
     revoked.afterWrite(() => revoked.revokeGrant());
     const response = await revoked.publish('m5-deadline-revoked', bearer(Date.now() + 3_000));
     const body = await response.json();
     assert.equal(writesSoFar(revoked), 1, 'no write after the grant was revoked');
-    // The publish stays unfinished, for a tab with a valid grant to continue.
     assert.equal(response.status, 503, JSON.stringify(body));
     const progress = await core.configs.getCurrentPublication(revoked.shopId, revoked.configId);
     assert.deepEqual([progress?.status, progress?.requestKey], ['requested', 'm5-deadline-revoked']);
 
-    // A grant that expires soon bounds the publish too: no step starts near its end; the request is resent.
     const expiring = await firstPublication(core);
     expiring.tokens({ grantMs: 30_000 + PUBLICATION_STEP_MARGIN_MS - 1_000 });
     const stopped = await (await expiring.publish('m5-deadline-grant', bearer(Date.now() + 60_000))).json();
@@ -446,7 +417,6 @@ test('owner decision 25 Nov 2026: a store that still needs its signing key is re
         });
       return { ...fake, preparePublication };
     };
-    // The token has 10 s left: enough to authenticate, too short to provision a key with.
     const needsKey = signingFor([]);
     const f = await firstPublication(core, { preparePublication: needsKey.preparePublication });
     f.tokens();
@@ -461,7 +431,6 @@ test('owner decision 25 Nov 2026: a store that still needs its signing key is re
     assert.deepEqual(needsKey.identityCalls, [], 'the short token was never used to provision');
     assert.equal(f.timings.at(-1)?.outcome, 'resend');
 
-    // A store that already has its key publishes on the same short token, in one request.
     const hasKey = signingFor([activeSigningKey]);
     const g = await firstPublication(core, { preparePublication: hasKey.preparePublication });
     g.tokens();
@@ -474,8 +443,10 @@ test('owner decision 25 Nov 2026: a store that still needs its signing key is re
   }
 });
 
-/** App Bridge as measured on production (PR #665): `idToken()` returns a 60 s token unchanged until it
- * expires; the next is issued about 1 s later. `firstExpiresAtMs` is the expiry of the token at the click. */
+/**
+ * App Bridge as measured on production: `idToken()` returns a 60 s token unchanged until it
+ * expires; the next comes about 1 s later.
+ */
 function appBridge(firstExpiresAtMs: number) {
   const tokenAt = (at: number) => {
     let expiresAtMs = firstExpiresAtMs;
@@ -486,7 +457,6 @@ function appBridge(firstExpiresAtMs: number) {
     return expiresAtMs;
   };
   return {
-    /** readFreshBridgeToken: poll until a token with at least `validityMs` left is available. */
     async token(validityMs: number) {
       for (;;) {
         const at = Date.now();
@@ -497,8 +467,6 @@ function appBridge(firstExpiresAtMs: number) {
     },
   };
 }
-/** The editor's sendUntilAccepted: send with the ordinary 2 s token floor, then resend (at most three
- * times) with the validity a `resend` names. Times are wall clock, including the token waits. */
 async function editorPublish(
   f: Awaited<ReturnType<typeof firstPublication>>,
   bridge: ReturnType<typeof appBridge>,
@@ -529,7 +497,6 @@ test('owner decision 25 Nov 2026: with App Bridge tokens, a first publish and a 
     for (const legacy of [true, false]) {
       const f = await firstPublication(core);
       f.tokens({ legacy });
-      // The click comes with 30 s left on the current token; the republish follows at once.
       const bridge = appBridge(Date.now() + 30_000);
       const label = legacy ? 'before' : 'after';
       results[`${label} first`] = await editorPublish(f, bridge, `m5-deadline-${label}-first`);
