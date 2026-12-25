@@ -115,6 +115,8 @@ With either receipt on a `RESTORATION_CLAIMED` hold, an operator can also put th
 
 The worker acts only when `INSIGNIA_PUBLICATION_ABANDONMENT` is `flag` (flags) or `restore` (flags and restores); see the [runbook](../../deployment/m5-runtime/README.md#worker-switches-and-triage).
 
+The product's state before the hold is read only when the hold starts, not ahead alongside the login. Reading it ahead ([#932](https://github.com/optidigi/insignia/pull/932), not merged) saved about 0.15 to 0.35 seconds, but made the moment in which someone's own change to the product causes a false `OPERATOR_HOLD` 5 to 10 times longer.
+
 ## How a product leaves OPERATOR_HOLD
 
 | Situation | Way out | Result |

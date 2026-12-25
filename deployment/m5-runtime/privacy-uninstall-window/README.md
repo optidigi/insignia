@@ -1,10 +1,10 @@
 # Migration 88: shop erasure uninstall window
 
-`20261218000100_shop_redact_uninstall_window.sql` lets automatic erasure accept a `shop/redact` collected up to 5 minutes before the exact private uninstall proof ([rule and evidence](../../../docs/architecture/shop-erasure-reinstalled-shops.md#uninstall-window-migration-88), [owner decision](../../../docs/history/shop-erasure-operator-decision-2026-12.md)). It replaces two functions and adds one. It writes no rows and changes no grants.
+`20261218000100_shop_redact_uninstall_window.sql` lets automatic erasure accept a `shop/redact` collected up to 5 minutes before the exact private uninstall proof ([rule and evidence](../../../docs/architecture/shop-erasure-reinstalled-shops.md#uninstall-window-migration-88)). It replaces two functions and adds one. It writes no rows and changes no grants.
 
 **The commit itself starts erasure.** The worker runs recovery every 30 seconds. Its first pass after the commit decides every case the rule selects and writes a fence, and the fence deletes rows in that same transaction. Pause first. The file is therefore marked `-- insignia:manual-apply`: the automatic staging deploy refuses it, and `migrate` needs `--allow-manual`.
 
-**Done on both environments on 19 December 2026:** [staging](../../../docs/history/delivery-2026-12-19.md#migration-88-on-staging), [production and its erasure](../../../docs/history/delivery-2026-12-19.md#migration-88-and-the-erasure-on-production). The steps stay for a database that still needs 88, and for the pause and resume. Permission is in the [operating model](../../../docs/delivery/operating-model.md#effective-resource-scope).
+**Done on both environments on 19 December 2026.** The steps stay for a database that still needs 88, and for the pause and resume. Permission is in the [operating model](../../../docs/delivery/operating-model.md#effective-resource-scope).
 
 The commands use `migrate` from the [guarded schema owner section](../README.md#apply-a-migration-through-the-guarded-schema-owner), with `IMG` set to the merged commit's operations image and `DB=insignia-prod-db-1`, from a checkout of that commit. Use `314856f0` or later; the pause in older commits refuses:
 
@@ -134,7 +134,7 @@ It runs the migration's down block and returns the ledger to `87 | 2026121500030
 
 ## Staging
 
-Done on 19 December 2026 ([record](../../../docs/history/delivery-2026-12-19.md#migration-88-on-staging)). These steps stay for a staging database that still needs 88.
+Done on 19 December 2026. These steps stay for a staging database that still needs 88.
 
 The staging worker erases what the rule selects there, so the [standing permission](../../../docs/delivery/operating-model.md#effective-resource-scope) to finish marked migrations on staging does not cover this one: decide it on the step 1 output.
 

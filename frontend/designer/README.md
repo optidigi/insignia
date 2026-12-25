@@ -71,4 +71,4 @@ The [frontend README](../README.md#checks) runs the full UI gate. Focused packag
 
 ## History
 
-The October 2026 prototype log (control polish, flow, verification runs, theme audit, the removed product-return experiment) is in the [Designer prototype history](../../docs/history/designer-prototype-2026-10.md). Dated reviews: [dark mode](../../docs/history/designer-dark-mode-review-2026-10-20.md) and [reference notes](../../docs/history/designer-reference-notes-2026-10-20.md). [Scenarios](SCENARIOS.md), [scenario coverage](SCENARIO-COVERAGE.md) and the [UI data audit](UI-DATA-AUDIT.md) describe the preview fixtures.
+[Scenarios](SCENARIOS.md), [scenario coverage](SCENARIO-COVERAGE.md) and the [UI data audit](UI-DATA-AUDIT.md) describe the preview fixtures.

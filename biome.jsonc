@@ -18,7 +18,6 @@
       // Artwork inputs that must stay exactly as uploaded, broken ones included.
       "!apps/worker/test/fixtures/artwork",
       // Records of what was observed or shown to Shopify.
-      "!docs/delivery/evidence",
       "!apps/site/public/review-*"
     ]
   },

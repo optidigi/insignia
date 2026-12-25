@@ -1,6 +1,6 @@
 # Production and staging runbook
 
-[Optidigi/infra](https://github.com/Optidigi/infra/tree/main/apps/insignia) owns the live Compose file, image pins, settings and secrets for both environments. This runbook owns Insignia's own procedures on top of it. [Delivery state](../../docs/delivery/state.md#deployed-identities) records what runs now, and the [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) says who may do what. Steps for migrations that are already applied are in the [history](../../docs/history/runbook-through-2026-12-19.md).
+[Optidigi/infra](https://github.com/Optidigi/infra/tree/main/apps/insignia) owns the live Compose file, image pins, settings and secrets for both environments. This runbook owns Insignia's own procedures on top of it. [Delivery state](../../docs/delivery/state.md#deployed-identities) records what runs now, and the [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) says who may do what.
 
 | You need to | Go to |
 | --- | --- |
@@ -59,7 +59,7 @@
 
 Roll back by [releasing an older commit](#release-channels). A database restore or a down migration is never an automatic rollback. Never restore an old image or database snapshot over newer purchases, accepted quotes, attachments or financial facts; once an image has written a new format, recover with an image that understands it or fix forward.
 
-- **Queue schema.** Web and worker accept exactly one: 49 with pg-boss 12.42.1, 48 with 12.40.0 to 12.41.0, 43 before that. Change the schema with the images: [49 and 48](#roll-back-from-queue-49-to-48); the [43 and 48 record](../../docs/history/pg-boss-48.md#recovery-decisions) applies only to a backup from before 26 November.
+- **Queue schema.** Web and worker accept exactly one: 49 with pg-boss 12.42.1, 48 with 12.40.0 to 12.41.0, 43 before that. Change the schema with the images: [49 and 48](#roll-back-from-queue-49-to-48).
 - **Web** images up to `bf512171` are not rollback targets (#374): they cannot start a session for a visitor with a trusted address on schema 61 and later.
 - **Worker:** do not roll it back alone to an image from before #371 while sessions above the old quotas exist.
 - **Sets with header flags 1 or 3**, for [signed base prices](../../docs/architecture/CART-LINE-V3.md#other-countries-at-the-same-garment-price) and [company prices](../../docs/architecture/CART-LINE-V3.md#company-prices): a web, worker or signer image from before a value can't read such a set, so an older worker can't verify an order that used one, and Functions from before it refuse it at checkout. The release profile's `maxLineFlags` allows them ([order](../release-verifier/README.md#adding-a-release-profile)): staging signs up to 3, production 1 since 23 December 2026. Once one exists, prefer fixing forward. To go back anyway, first select a profile with a lower `maxLineFlags` and wait until the last set has expired (three days), so that no cart holds one. That doesn't cover orders: a payment, refund or edit weeks later (a company with payment terms pays that late) makes the older worker read the order again and record a verification exception (`INVALID_ORDER_CARRIERS`). So roll the worker back only when no order used such a set, or fix forward. Count the sets per value (read-only); no row for a value means no order can have one:
@@ -84,7 +84,7 @@ Old images keep working on newer application schemas except as listed. Migrate d
 | --- | --- | --- |
 | 65 abandoned publication holds | Set `INSIGNIA_PUBLICATION_ABANDONMENT=off` first; that stops every worker effect. Web can go back only while no `ABANDON_*` row exists. After the first one, fix forward. | Refuses once abandonment evidence exists. |
 | 66 operator command key | None. | Drops the unique index, and with it the single-use rule for command keys. |
-| 67 artwork cleanup backoff | An inspector package from before this migration refuses to start while the six column grants exist. [Revoke them or migrate down](../../docs/history/runbook-through-2026-12-19.md#migration-67) first. | Drops the bookkeeping columns and their grants. |
+| 67 artwork cleanup backoff | An inspector package from before this migration refuses to start while the six column grants exist. Migrate down first, or as the schema owner run `REVOKE UPDATE(cleanup_attempts, cleanup_failure, cleanup_review_at, quarantine_cleanup_attempts, quarantine_cleanup_failure, quarantine_cleanup_review_at) ON public.artwork_assets FROM insignia_artwork_inspect;`. | Drops the bookkeeping columns and their grants. |
 | 68 settled receipts | None. | Restores the old body: every fact counts again. |
 | 69 receipt backoff | Old worker ignores the column. | Drops the column and its grant. |
 | 70 customer email setting | An older web ignores the setting and would email for stores that turned it off. Check `SELECT count(*) FROM merchant_preferences WHERE NOT customer_artwork_email` first. | Rewrites `SUPPRESSED` to `CANCELLED` and loses the stores' choices. |
@@ -126,7 +126,7 @@ Old images keep working on newer application schemas except as listed. Migrate d
 
 **Theme or other app-version change.** Release the server images first under the current profile. Then:
 
-1. Create the candidate once, inactive (`shopify app deploy --config <toml> --no-build --no-release`), from the frozen package of the current profile. Replace only the changed files: theme assets come from the CI build of the source (artifact `m1-001-foundation-<sha>`; for a `main` commit it is kept by that commit's merge-group CI run, which the push run reuses), byte-identical to a local build. Functions keep their frozen package bytes unless the owner authorizes a Function change.
+1. Create the candidate once, inactive (`shopify app deploy --config <toml> --no-build --no-release`), from the frozen package of the current profile. Shopify CLI refuses a version message over 200 characters. Replace only the changed files: theme assets come from the CI build of the source (artifact `m1-001-foundation-<sha>`; for a `main` commit it is kept by that commit's merge-group CI run, which the push run reuses), byte-identical to a local build. Functions keep their frozen package bytes unless the owner authorizes a Function change.
 
    **Production has its own Function UIDs.** The `uid` in `extensions/insignia-cart-*/shopify.extension.toml` is the staging app's. In a production package, replace it with production's: transform `c56038d4-146a-405e-b47d-a055249eeeb3`, validation `552059da-2dc1-47f8-8fc0-14a5ccb6f665`. The theme's `uid` is the same for both apps. With another `uid`, Shopify creates a new Function registration, and releasing that version removes the one that every store's cart transform and validation belong to. Compare each `uid` with the live version's identifier before you create the candidate. `1308184510465` was made with the staging UIDs on 23 December 2026; the readback of step 2 caught it, and it must never be released.
 
@@ -193,7 +193,7 @@ H() { ssh -t prod "sudo /srv/stacks/bin/insignia-publication-hold prod $(printf 
 
 **Exposure.** Like the worker, the command can decrypt and refresh any installed shop's offline token; it uses only the scoped shop's. While it runs, its database URL, the wrapping key and the app secret are visible to root and `docker inspect`. Run it only from the owner's login and do not leave it waiting.
 
-**Identity.** The login `insignia_publication_hold` has only what [publication-hold-command-grants.sql](publication-hold-command-grants.sql) grants, and the command refuses a superuser or a runtime role. To install it on a new database, follow [the install steps](../../docs/history/runbook-through-2026-12-19.md#publication-hold-command), which also apply [publication-operator-role.sql](../../scripts/database/publication-operator-role.sql).
+**Identity.** The login `insignia_publication_hold` has only what [publication-hold-command-grants.sql](publication-hold-command-grants.sql) grants, and the command refuses a superuser or a runtime role. To install it on a new database, as the schema owner: apply [publication-operator-role.sql](../../scripts/database/publication-operator-role.sql); run `CREATE ROLE insignia_publication_hold LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 2;` and set the password with `\password`; then apply the grants file with `psql -v ON_ERROR_STOP=1 -v command_role=insignia_publication_hold`. Store the URL (`postgresql://insignia_publication_hold:<password>@database:5432/insignia`) in infra as `secrets/insignia/prod.files/publication-hold-database-url.sops`.
 
 ## Worker switches and triage
 
@@ -598,7 +598,7 @@ When every check passes, it prints the `apps/insignia/prod.env` pins the release
      --ledger ~/prod-ledger.txt --queue-version ~/prod-queue-version.txt
    ```
 3. Apply any missing application migrations [through the guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner) in the order printed. Each migration's [notes](#notes-for-a-new-migration) say whether it goes before or after the images. If the queue version differs, hold promotion and follow the [queue upgrade or rollback](#upgrade-the-queue-schema-from-48-to-49). Refresh both readbacks before rerunning the check.
-4. Release the commit: `gh workflow run release.yml -f commit=<commit>`. It moves `:stable` for all six images, and within minutes the infra tracker writes the app and site pins to infra and production restarts on them ([example](../../docs/history/delivery-2026-12-20.md#rollout-of-the-sixth-release)). Don't edit the pins by hand. Edit infra `prod.env` by hand only to change the release profile ([Activate a production Shopify version](#activate-a-production-shopify-version)).
+4. Release the commit: `gh workflow run release.yml -f commit=<commit>`. It moves `:stable` for all six images, and within minutes the infra tracker writes the app and site pins to infra and production restarts on them. Don't edit the pins by hand. Edit infra `prod.env` by hand only to change the release profile ([Activate a production Shopify version](#activate-a-production-shopify-version)).
 5. Verify production after the release: compare the pins the tracker wrote with the printed ones, then read back the running image IDs, the Shopify Active version and the verifier record against the checked commit, and record them in [Deployed identities](../../docs/delivery/state.md#deployed-identities). A new production Shopify version has its [own steps](#activate-a-production-shopify-version).
 
 #### Promote check for a rollback
@@ -613,7 +613,7 @@ The digests to release are then in the check's own `images` and `verifier manife
 
 ### Activate a production Shopify version
 
-The [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) says who may activate a production Shopify version. The verifier compares each store's Functions with the runtime profile. After releasing an approved candidate in Shopify, switch the profile in one infra commit. Production Staging 21b is Active. A Shopify rollback restores Staging 15 (v15) with its own profile. [Delivery state](../../docs/delivery/state.md#deployed-identities) · [v15 activation](../../docs/history/delivery-2026-12-21.md#v15-activation) · [Staging 21b activation](../../docs/history/delivery-2026-12-23.md#production-release-and-staging-21b-activation)
+The [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) says who may activate a production Shopify version. The verifier compares each store's Functions with the runtime profile. After releasing an approved candidate in Shopify, switch the profile in one infra commit. Production Staging 21b is Active. A Shopify rollback restores Staging 15 (v15) with its own profile. [Delivery state](../../docs/delivery/state.md#deployed-identities)
 
 |  | Staging 15 (rollback target) | Staging 21b (Active) |
 | --- | --- | --- |
@@ -628,7 +628,7 @@ The [operating model](../../docs/delivery/operating-model.md#effective-resource-
 
 Never release `1248762724353` or the [NEVER_RELEASE versions](../../docs/delivery/operating-model.md#effective-resource-scope).
 
-Use the candidate and currently Active identities for each new activation, and update this table. [Earlier activations](../../docs/history/runbook-through-2026-12-19.md#activation-identities-as-of-19-december).
+Use the candidate and currently Active identities for each new activation, and update this table.
 
 **Before activating:**
 1. Release the images that carry the binding to `:stable` under the current profile ([Promote to production](#promote-to-production)), and read production back.
@@ -654,7 +654,7 @@ Infra also has `INSIGNIA_SHOPIFY_RELEASE_HOLD=1` in `prod.env`, which pauses buy
 - Missing `INSIGNIA_RELEASE_PROFILE` in web: it starts without a word and `/live` stays 200, but every admin and buyer route that needs its services answers 503 until web restarts with a valid value. Staff order and artwork routes answer 401 instead, because they cannot sign anyone in. No log line names the cause. A worker with purchases enabled exits at start instead. An empty or unknown value stops both at start.
 
 **Verify:**
-- Web, worker and verifier (its command) run the candidate profile.
+- Web, worker and verifier (its command) run the candidate profile. The switch is done only when `/var/lib/infra/last-sync.json` on the host shows the infra commit with an empty `failed`; the containers can be healthy before that.
 - A fresh release record names the released version and its Function modules.
 - The storefront serves the candidate's theme asset version and every served asset hash matches the candidate package.
 - On the production development fixtures an NL/EUR test order may be paid with the test payment method ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)); its order webhooks must be processed and the purchase recorded.
@@ -668,6 +668,17 @@ Infra also has `INSIGNIA_SHOPIFY_RELEASE_HOLD=1` in `prod.env`, which pauses buy
 - **From Staging 21b to Staging 15**, that means: revert [infra #99](https://github.com/Optidigi/infra/pull/99) and keep the current image pins, then run `shopify app release --config shopify.app.prod.toml --version prod-staging15-6528984c-20261221 --allow-updates`. The activation decision covers this rollback.
 - **What shoppers lose on Staging 15.** Its theme can't decode cart lines signed with flags 1 and marks them for review. Its Functions refuse them at checkout until the customer renews them. In currencies other than USD and EUR its theme shows Designer's generic error screen, and checkout refuses customized items. So count the sets first ([rollback limits](#rollback-limits)) and prefer fixing forward.
 - **Server.** Images older than the binding of the running profile cannot start with it. The server goes back to the commit named in [Deployed identities](../../docs/delivery/state.md#deployed-identities), which runs the same profile. The oldest commit it can go back to is `c9e8f718`, which knows v15 and migrations 94 to 97 but not Staging 21b: first put the profile and Shopify back on Staging 15. Don't use `f6eea226` or older: it knows only 93 migrations, refuses stores that installed without `read_markets` and can't read sets with header flags 1.
+
+  | Image | `c83c37b91dda1e73e61504714cf9dd8b56e15a9a` (current rollback) | `c9e8f7183345c69ea938c7c0d767a825443048a2` (only after Staging 15 is back) |
+  | --- | --- | --- |
+  | Web | `sha256:163c0aa7256c660d9055757dafc9ff996cdd67822a2e2171ebf71e5857a50482` | `sha256:f962425e15adda88982a1d1b24b18d0374fd3f022017192e68be8a056a30d671` |
+  | Worker and signer | `sha256:e593ea4371a425706b186e0c88e105e6cd562e275244b8f1483cf8afa279d222` | `sha256:2d06ee97da3abc2ebd7266cbe631a4b563411bfb73d1c6822aa128e7d34cf31a` |
+  | Verifier | `sha256:31ad59a91d3fd0abab1544b47ef8f04ee873621d2220ff7e41b221eaf0353bc1` | `sha256:a72b745d75806ddffe29ad7548e6bad17baf4b2107f86f53026a3fc2f1f01b53` |
+  | Verifier code manifest | `27d2d72f740cce5921f391a0877850867d493fbe0715cee74d6b38ae924f06f9` | `541de5f9b31a7273fd2f0d28dd4d22e12f3b0e7546d5710ffffe184f333b844b` |
+  | Monitor | `sha256:61e5fd79cc434db17d7338356964935cc98fcf814e61169d9d76376426b42618` | `sha256:34ed32cc5b1ef1af55e8c8aaf28920419bf1e227f28ce6729842d87c0c7e6699` |
+  | Host inspector | `sha256:af01c45059f8e3a3e9e5d880ab731ee9d99ed6c593379f57e2f54c69d92dfa60` | `sha256:e8ac7e57e9523bee20733cdc3b5ef588b279ab0ff533a184e0b3f184aceebde0` |
+  | Site | `sha256:8a5f4ece2465c232e7296411890fb9aa7beefe9a5be08cc8ce102f6768fbe967` | `sha256:5c6641327ec7eecd738732b7c1f1753bf86894c811f884474a16defc49bb0b23` |
+
 - If the step-2 Shopify readback fails, don't merge the infra PR; roll back.
 - Read the rollback back: the previous version is the sole Active version, the version count is unchanged, and web, worker and verifier run the restored profile. Verify a fresh release record for that version and its Function modules, and service health.
 
@@ -729,9 +740,9 @@ psql_owner() { ssh -o BatchMode=yes prod "docker exec -i -e PGOPTIONS='-c lock_t
 
 ### Notes for a new migration
 
-Most migrations need none. One that needs steps beyond the commands above gets a short subsection here, named after it: before or after the images, the separate grants file, any `transaction:false` procedure, and the readback. Give a longer procedure its own file and link it here. Add its row to the [rollback limits](#rollback-limits) in the same PR. Once it is applied on staging and production, move the steps to the history and keep the row.
+Most migrations need none. One that needs steps beyond the commands above gets a short subsection here, named after it: before or after the images, the separate grants file, any `transaction:false` procedure, and the readback. Give a longer procedure its own file and link it here. Add its row to the [rollback limits](#rollback-limits) in the same PR. Once it is applied on staging and production, delete the steps and keep the row.
 
-A migration with its own runbook: [88, the shop erasure window](privacy-uninstall-window/README.md). [89, the operator hold view](../../docs/history/delivery-2026-12-20.md#migration-89-on-staging-and-production), [90, the deleted product resolution](../../docs/history/delivery-2026-12-20.md#migration-90-on-staging-and-production), and [94 to 97](../../docs/history/delivery-2026-12-23.md#migrations-94-to-97), are applied on both; those records have the steps for a database that still needs them. Values for a database that still needs an [earlier one](../../docs/history/runbook-through-2026-12-19.md#applied-migrations) are in the history. The [Staging 5 renewal grant](../../docs/history/runbook-through-2026-12-19.md#quote-renewal-grant-on-staging-5) is applied; a fresh installation gets it from [web role provisioning](../m8-journey/web-runtime-grants.sql).
+A migration with its own runbook: [88, the shop erasure window](privacy-uninstall-window/README.md). For a restored database that still needs an older one, the steps are in Git: [up to 88](https://github.com/optidigi/insignia/blob/f8774cc21d32612428b13fc852f8a921ba3bef0e/docs/history/runbook-through-2026-12-19.md#applied-migrations), [89 and 90](https://github.com/optidigi/insignia/blob/f8774cc21d32612428b13fc852f8a921ba3bef0e/docs/history/delivery-2026-12-20.md#migration-89-on-staging-and-production), [94 to 97](https://github.com/optidigi/insignia/blob/f8774cc21d32612428b13fc852f8a921ba3bef0e/docs/history/delivery-2026-12-23.md#migrations-94-to-97).
 
 ## Upgrade the queue schema from 48 to 49
 
@@ -886,7 +897,7 @@ Follow [database-restore](database-restore/README.md). It stops the app, builds 
 
 **The copies that exist.** Every production deploy first dumps the database to `/srv/data/insignia/prod/_snapshots/db-<UTC time>.dump`. Only root can read that folder, infra keeps the newest three, and they are on the same volume as the database. A dump holds the database only, not the artwork objects. `AUTO_RESTORE_DB_SNAPSHOT=0` in infra's `prod.env` stops a failed deploy from restoring one by itself: that would skip every step above. The deploy tries the last good images, and if those fail too it stops and keeps the dump for you.
 
-**Never** put a copy in service without repeating the erasures since. A copy from before 14:36 UTC on 19 December 2026 contains the shop erased that day; the last known one was [deleted on 20 December](../../docs/history/delivery-2026-12-20.md#production-snapshots-after-the-erasure).
+**Never** put a copy in service without repeating the erasures since. A copy from before 14:36 UTC on 19 December 2026 contains the shop erased that day; the last known one was deleted on 20 December.
 
 To look inside a backup archive without any effect on production, restore it into an isolated database with the [backup runbook](../backup/README.md#isolated-restore-and-mandatory-hold).
 
@@ -904,6 +915,6 @@ Nothing in the current server reads an EUR record: USD and EUR stores sell in ev
 
 `INSIGNIA_EUR_NL_QUALIFICATION` was removed from infra on 23 December 2026 ([infra #100](https://github.com/Optidigi/infra/pull/100)): neither the running server images nor the rollback images read it.
 
-Authorization sets signed in the Staging 5 EUR window stay guarded: after their cutoff, accept and renew return `422 UNSUPPORTED_MARKET` without carriers, while carts already handed off and their purchase history keep their existing rules ([how it worked](../../docs/history/runbook-through-2026-12-19.md#provisional-eur-window-on-staging-5)).
+Authorization sets signed in the Staging 5 EUR window stay guarded: after their cutoff, accept and renew return `422 UNSUPPORTED_MARKET` without carriers, while carts already handed off and their purchase history keep their existing rules.
 
 The protected VAT installation (`stitchs-vat-verification-20261004`) stays `UNRESOLVED_NO_RETRY` and is never an EUR test resource.

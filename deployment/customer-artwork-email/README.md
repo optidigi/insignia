@@ -1,6 +1,6 @@
 # Customer artwork notification sender
 
-**Live behaviour.** Production web runs in customer mode with `"tenantScopes": "all-active-installations"`, so a buyer who pays without their artwork gets an upload link from `noreply@insigniacustomizer.com` in any active store, unless the store turns it off. It has been on since 16 November 2026 ([release record](../../docs/history/delivery-2026-11-12-to-2026-12-09.md#launch-items-16-november-2026-evening)) and was read back as `customer` on [20 December](../../docs/history/delivery-2026-12-20.md#reviewer-rehearsal-on-production-v12). Who may change the sender or token is in the [operating model](../../docs/delivery/operating-model.md#effective-resource-scope).
+**Live behaviour.** Production web runs in customer mode with `"tenantScopes": "all-active-installations"`, so a buyer who pays without their artwork gets an upload link from `noreply@insigniacustomizer.com` in any active store, unless the store turns it off. It has been on since 16 November 2026 and was read back as `customer` on 20 December. Who may change the sender or token is in the [operating model](../../docs/delivery/operating-model.md#effective-resource-scope).
 
 The customer email flow is distinct from the operator-alert binding. Verified full-payment insertion plans one durable notification only when retained artwork remains missing. A merchant-shared link can work before payment. No sender automatically drains historical records during development qualification.
 
@@ -20,8 +20,6 @@ Keep the reusable API credential outside the checkout in an owner-readable regul
   "mode": "development"
 }
 ```
-
-Earlier transport and recipient tests are in the [rewrite-dev history](../../docs/history/rewrite-dev-through-2026-11-15.md#customer-artwork-email-tests-5-november-2026).
 
 A store can turn automatic customer email off in Settings; its waiting notices then settle `SUPPRESSED` without a send ([customer artwork](../../docs/architecture/customer-artwork-integration.md)). The sender configuration is unaffected.
 

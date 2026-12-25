@@ -34,7 +34,7 @@ delivery retry and backup retention windows.
 Qualify with a genuine Shopify callback, verified deletion of database data and
 private objects, and an isolated restore of a pre-erasure backup. Preserve any
 new installation's data and show a repeated cleanup is safe. The disposable shop uninstalled on 17 November was
-[erased on 23 November](../history/delivery-2026-11-12-to-2026-12-09.md#historical-submission-and-release-records),
+erased on 23 November,
 before the 17 December deadline. The recorded post-erasure restore preserved
 the proof and absence of erased records. The record does not demonstrate
 case-specific replay of committed exclusions into a pre-erasure backup.

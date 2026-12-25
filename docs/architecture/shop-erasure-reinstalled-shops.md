@@ -1,7 +1,6 @@
 # Design: shop erasure for reinstalled shops
 
-Status: implemented. The owner approved D1 (§7) on 8 December 2026
-([record](../history/delivery-2026-11-12-to-2026-12-09.md#review-and-stability-notes)), and design A
+Status: implemented. The owner approved D1 (§7) on 8 December 2026, and design A
 runs on staging and production as migration 78. The [uninstall window](#uninstall-window-migration-88)
 of migration 88 runs on both since 19 December 2026. From migration 92 a customer data request
 counts as open in the rules below only until it is processed, and from migration 93 only while its
@@ -287,7 +286,7 @@ Changes:
 
 ### Uninstall window (migration 88)
 
-Owner decision of 18 December 2026 ([record](../history/shop-erasure-operator-decision-2026-12.md)). Shopify
+Owner decision of 18 December 2026. Shopify
 sends one uninstall to two addresses, and `shop/redact` can arrive between them (#1032). Condition 3
 is therefore also met when both of these hold. The other conditions are unchanged.
 
