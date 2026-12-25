@@ -77,7 +77,7 @@ stalled AS (
  WHERE state='UNCERTAIN' OR (state='DISPATCHING' AND claimed_at<at-$1*interval '1 second')
  OR (state IN ('PENDING','NO_EFFECT') AND created_at<at-$1*interval '1 second')
  UNION ALL SELECT (public.uninstall_privacy_status()->>'unrecoveredBlockedReceiptCount')::bigint
- UNION ALL SELECT count(kind) FROM public.m5_operator_holds
+ UNION ALL SELECT count(updated_at) FROM public.unfinished_publications,clock WHERE updated_at<at-interval '10 minutes'
 ), overdue AS (
  SELECT count(state) AS n FROM public.inbox_messages,clock WHERE erasure_state<>'erased' AND purge_after<=at
  UNION ALL SELECT count(state) FROM public.outbox_events,clock WHERE erasure_state<>'erased' AND purge_after<=at
