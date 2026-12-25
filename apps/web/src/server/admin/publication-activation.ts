@@ -3,7 +3,7 @@ import type { DurableCore } from '@insignia/database';
 import { createPublicationAdminAdapter } from '@insignia/shopify';
 import type { AdminActor } from './contracts.js';
 import { type PublicationAuthority, StoreNotVerifiedError, staffTransport } from './publication-authority.ts';
-import { publicationCall, publicationStage } from './publication-timing.js';
+import { publicationCall, publicationStage } from './publication-timing.ts';
 import type { StaffSessions } from './staff-session.ts';
 
 /**
