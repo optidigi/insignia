@@ -17,7 +17,7 @@ Staging follows `:main` and production `:stable`, as the other images. The runni
 
 - **Access.** It has its own database login and storage credential, both for inspection only. No Shopify, signing or queue credential may reach it: the unit clears those variables, and the ones that could load other code or a proxy. The storage profile is a regular 0600 file outside the package.
 - **Limits of the service:** 768 MiB without swap, one CPU, 64 tasks.
-- **Limits of each file:** 1,024 MiB without swap, 16 tasks, 15 seconds of CPU time and 20 seconds in total ([why](../../docs/architecture/implementation-plan.md#122-verification-policy)). These jobs run beside the service, not inside its limits. At most two run at once, so count on about 2 GiB more per environment. There is no way to run a job without the sandbox.
+- **Limits of each file:** 1,024 MiB without swap, 16 tasks, 15 seconds of CPU time and 20 seconds in total ([why](../../docs/specification.md#122-verification-policy)). These jobs run beside the service, not inside its limits. At most two run at once, so count on about 2 GiB more per environment. There is no way to run a job without the sandbox.
 - **Fonts.** SVG text uses only the fonts in the package ([sources](../../apps/worker/fonts/SOURCES)), never the host's.
 - **Stopping** has no time limit: it waits for the work that is running. Before you replace a version, check that the old process and its socket are gone.
 - **A crash** restarts it after 10 seconds, at most 10 times in 10 minutes. The unit first removes the old readiness socket. A normal stop doesn't restart.

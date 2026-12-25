@@ -12,7 +12,7 @@ Only a product whose published setup requires customization, never a draft.
 - **Elsewhere** the page asks our server: `GET /apps/{prefix}/v1/eligibility?productIds={id},{id},…`, at most 50 per request. The answer is `{ products: [{ productId, configured }] }`. A product that is left out could not be read and counts as a failure for itself only. A `404` means an unsigned request, an unknown or inactive shop or a malformed list. The page then asks once more per product with `productId`, the only form that old servers know.
 - **A failure** is tried again when a section loads or the connection returns. It never removes a known button.
 
-The button is a convenience. The [server and Shopify's checkout](../../docs/architecture/implementation-plan.md#5-signed-cart-authorization-protocol) decide what can be bought.
+The button is a convenience. The [server and Shopify's checkout](../../docs/specification.md#5-signed-cart-authorization-protocol) decide what can be bought.
 
 ## Placing the button
 

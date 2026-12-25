@@ -44,7 +44,7 @@
 
 [Delivery state](../../docs/delivery/state.md#deployed-identities) owns the live Shopify version, release profile, image digests and schema versions. Settings that matter here:
 
-- **`INSIGNIA_STORE_SETUP_ENABLED=1`** in web: web sets up a new store's Functions and its first signing key by itself ([spec §6.2](../../docs/architecture/implementation-plan.md#62-function-installation-and-projections)). Any other value, or none, stops that.
+- **`INSIGNIA_STORE_SETUP_ENABLED=1`** in web: web sets up a new store's Functions and its first signing key by itself ([spec §6.2](../../docs/specification.md#62-function-installation-and-projections)). Any other value, or none, stops that.
 - **`INSIGNIA_WORKER_HEALTH_HOST`** accepts only `127.0.0.1` (default) and `0.0.0.0`. The worker serves `/live`, `/ready` and `/metrics` on port 4301. Infra sets `0.0.0.0` and publishes it on the host's loopback only (production `127.0.0.1:9464`, staging `9465`) for the [heartbeat](../alerts/README.md#vps-producer-and-aggregate-sources). Never publish it on a public interface.
 - **Plans.** Infra's Compose file carries the deployed mapping, now [monthly-plan-entitlement-policy-candidate.json](../m8-journey/monthly-plan-entitlement-policy-candidate.json). [`entitlement-policy.json`](entitlement-policy.json) is the older Standard-only policy. Changes follow the [monthly plan rollout](../m8-journey/monthly-plan-rollout.md).
 
@@ -143,9 +143,9 @@ Delete this section when both environments are done.
 
 ### Adding a release profile
 
-[`runtime-release-profile.ts`](../../packages/shopify/src/runtime-release-profile.ts) lists the running and the rollback release of each environment, with what the [store check](../../docs/architecture/implementation-plan.md#store-check) expects of a store. There is no default. For a new version, in one PR:
+[`runtime-release-profile.ts`](../../packages/shopify/src/runtime-release-profile.ts) lists the running and the rollback release of each environment, with what the [store check](../../docs/specification.md#store-check) expects of a store. There is no default. For a new version, in one PR:
 
-- Add an entry, as the first of its app: `name` (production: the version tag; staging: `staging-` plus the version tag), `activeVersionRef` (the version's ID), `functions` (the Function build it runs), `app`, `admitsPurchases` (whether the worker may admit purchases made under it) and `maxLineFlags` (the highest header `flags` its Functions accept: 1 for [signed base prices](../../docs/architecture/CART-LINE-V3.md#other-countries-at-the-same-garment-price), 3 also for [company prices](../../docs/architecture/CART-LINE-V3.md#company-prices)). For production not 3 before the [condition for company drafts](../../docs/architecture/implementation-plan.md#company-buyers-shopify-b2b) is met.
+- Add an entry, as the first of its app: `name` (production: the version tag; staging: `staging-` plus the version tag), `activeVersionRef` (the version's ID), `functions` (the Function build it runs), `app`, `admitsPurchases` (whether the worker may admit purchases made under it) and `maxLineFlags` (the highest header `flags` its Functions accept: 1 for [signed base prices](../../docs/architecture/CART-LINE-V3.md#other-countries-at-the-same-garment-price), 3 also for [company prices](../../docs/architecture/CART-LINE-V3.md#company-prices)). For production not 3 before the [condition for company drafts](../../docs/specification.md#company-buyers-shopify-b2b) is met.
 - Add `<version tag>-release-binding.json` here, with the readback of the inactive version. `scripts/release/profiles.test.mts` fails unless every entry has its binding file and the two agree.
 - Only for a new Function build: add its constant in the same file (source commit, API version, input-query hashes) and the header flags it reads in `profiles.test.mts`. `CURRENT_FUNCTION_BUILD` in [`profiles.mts`](../../scripts/release/profiles.mts) always describes the current source.
 - Only for other scopes: change `REQUIRED_SCOPES` in the same file. All profiles share it, so a scope that a running version doesn't request yet stops signing for its stores.
@@ -155,7 +155,7 @@ A binding's `moduleHash` is the SHA-256 of the canonical JSON (keys sorted at ev
 
 ### Signing pause
 
-Creating the candidate changes nothing at runtime. In step 5 signing, publishing and purchase admission stop only when the two versions differ in the Functions' API version or a required scope ([store check](../../docs/architecture/implementation-plan.md#store-check)). Then they wait until the app version and the running profile agree, about a minute in either order. Prices that are already signed keep working and the worker retries waiting orders.
+Creating the candidate changes nothing at runtime. In step 5 signing, publishing and purchase admission stop only when the two versions differ in the Functions' API version or a required scope ([store check](../../docs/specification.md#store-check)). Then they wait until the app version and the running profile agree, about a minute in either order. Prices that are already signed keep working and the worker retries waiting orders.
 
 ## Unfinished publishes
 
@@ -256,7 +256,7 @@ After a change in infra, check that a storefront app-proxy request succeeds and 
 
 ## Signing wrapping-key (KEK) custody
 
-Signing keys don't expire ([spec §5.5](../../docs/architecture/implementation-plan.md#55-keyconfiguration-rollout)). Each private half is stored encrypted under one wrapping key (KEK), and only while its signing key is pending or active. Retiring, revoking or destroying a key erases it for good.
+Signing keys don't expire ([spec §5.5](../../docs/specification.md#55-keyconfiguration-rollout)). Each private half is stored encrypted under one wrapping key (KEK), and only while its signing key is pending or active. Retiring, revoking or destroying a key erases it for good.
 
 **The signer** (service `signer`, container `insignia-<env>-signer-1`) is the only process that has the KEK. It runs the worker image with `node /srv/insignia/worker/dist/signer-main.js`, as `10101:1000`, on the `private` network.
 - Web asks it for signatures over `/run/insignia/signer/signer.sock` (host: `/srv/data/insignia/<env>/runtime-state/signer-socket`, mode 0710), which web mounts read-only.
@@ -352,7 +352,7 @@ The first value is the binding, ready to paste; the second lists the keys. Leave
    - `keyId`: a number from 1 to 65535 that this installation generation has never used.
    - `firstDay` is today, in days since 1 January 1970 in the shop's time zone: `echo $(( $(date -ud "$(TZ=<shop time zone> date +%F)" +%s) / 86400 ))`. `lastDay` 2147483647 means no expiry.
    - At most four keys fit, the new one included. Every key that is not yet `destroyed` counts. With four others the run stops before any write; wait until the worker has destroyed one whose window has closed.
-2. Open the app's `/admin/signing` page in that shop's Shopify Admin, as staff who can edit, and start the action. The [store check](../../docs/architecture/implementation-plan.md#store-check) must pass. The run creates the pending key, shortens the outgoing key to today + 3, publishes and reads back the configuration, and activates the new key.
+2. Open the app's `/admin/signing` page in that shop's Shopify Admin, as staff who can edit, and start the action. The [store check](../../docs/specification.md#store-check) must pass. The run creates the pending key, shortens the outgoing key to today + 3, publishes and reads back the configuration, and activates the new key.
 3. Disarm. The worker destroys the outgoing key once its window has closed.
 
 **Don't rotate a shop's key twice within three days.** The Functions would then verify with three keys, which puts the heaviest cart over Shopify's instruction limit, and checkout refuses it.

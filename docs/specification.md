@@ -1,6 +1,6 @@
 # Insignia specification
 
-What Insignia must do, and why. Engineering procedure and permissions are in the [operating model](../delivery/operating-model.md), current work and open follow-ups in [current state](../delivery/state.md), and the exact bytes of a signed cart line in the [cart-line v3 contract](CART-LINE-V3.md).
+What Insignia must do, and why. Engineering procedure and permissions are in the [operating model](delivery/operating-model.md), current work and open follow-ups in [current state](delivery/state.md), and the exact bytes of a signed cart line in the [cart-line v3 contract](architecture/CART-LINE-V3.md).
 
 ## 0. Scope
 
@@ -59,7 +59,7 @@ Signing in to the admin isn't permission for every action. A valid App Proxy sig
 
 ## 2. Repository rules
 
-[README](../../README.md) and the [frontend ownership map](../../frontend/README.md) show where the code is.
+[README](../README.md) and the [frontend ownership map](../frontend/README.md) show where the code is.
 
 - Packages export explicitly. Zod 4 validates at the boundaries; it is no reason to pass database rows around.
 - `packages/database/migrations`, run by dbmate, is the only source of the application's schema. pg-boss manages its own.
@@ -74,7 +74,7 @@ Signing in to the admin isn't permission for every action. A valid App Proxy sig
 
 **ProductConfigDraft.** Editable JSON with a schema version, an optimistic `draft_version`, and who edited it when. Stable IDs identify views, placements, methods and steps; an array index never does.
 
-**ProductConfigRevision.** An immutable publication with a content hash: prices, geometry, photos, allowed combinations, the required or optional policy and the logo-later permission. It freezes the complete final price table of method × placement × size. Changing a method in the catalog never changes an existing revision; [a new method price](publication-flow.md#a-new-method-price) makes a new one.
+**ProductConfigRevision.** An immutable publication with a content hash: prices, geometry, photos, allowed combinations, the required or optional policy and the logo-later permission. It freezes the complete final price table of method × placement × size. Changing a method in the catalog never changes an existing revision; [a new method price](architecture/publication-flow.md#a-new-method-price) makes a new one.
 
 **DecorationMethod.** A merchant's label, optional storefront labels and limits on artwork. A placement has one method; several placements in one order may use different ones when the revision allows it.
 
@@ -135,7 +135,7 @@ Amounts and quantities that identify nobody are kept apart from the design and t
 
 An order's design is `PENDING_ARTWORK` until every placement has usable artwork, then `READY`. `ARTWORK_LOCKED` exists only on old orders: they refuse new artwork, nothing locks an order anymore, and there is no unlock.
 
-Customers can add missing artwork, and change what they sent until the store has taken it, through a [private link](customer-artwork-integration.md). Later replacements are the merchant's. A replacement never overwrites: earlier originals stay visible until they are deleted ([§10.4](#104-retention-and-erasure)).
+Customers can add missing artwork, and change what they sent until the store has taken it, through a [private link](architecture/customer-artwork-integration.md). Later replacements are the merchant's. A replacement never overwrites: earlier originals stay visible until they are deleted ([§10.4](#104-retention-and-erasure)).
 
 ## 4. Pricing engine
 
@@ -174,7 +174,7 @@ There is no other source, no stored rate and no rate for the merchant to enter.
 
 ### 5.1 Signing
 
-[Cart-line v3](CART-LINE-V3.md) is the only format. It is signed, not encrypted, so a cart line never holds artwork, personal data or price rules.
+[Cart-line v3](architecture/CART-LINE-V3.md) is the only format. It is signed, not encrypted, so a cart line never holds artwork, personal data or price rules.
 
 One Ed25519 signature covers a header that commits to all lines of the set. Every customized cart line carries the header, its own record and the proof that it belongs to the set, so each Function can check every line by itself. Keys belong to one installation. Insignia uses Node's and a maintained Rust implementation of Ed25519, never its own arithmetic.
 
@@ -186,9 +186,9 @@ One Ed25519 signature covers a header that commits to all lines of the set. Ever
 
 ### 5.2 Adopted v3 wire contract
 
-[CART-LINE-V3.md](CART-LINE-V3.md) alone defines the bytes, lengths and encoding. TypeScript and Rust test against the same vectors. Anything unknown, padded or not canonical is refused, and a changed format needs its own version.
+[CART-LINE-V3.md](architecture/CART-LINE-V3.md) alone defines the bytes, lengths and encoding. TypeScript and Rust test against the same vectors. Anything unknown, padded or not canonical is refused, and a changed format needs its own version.
 
-A signed line can also carry a [readable label](CART-LINE-V3.md#readable-label), such as "Customized: Front, Left chest". It is unsigned, only informs, and never overrides the signed facts. Links to artwork never go into cart properties.
+A signed line can also carry a [readable label](architecture/CART-LINE-V3.md#readable-label), such as "Customized: Front, Left chest". It is unsigned, only informs, and never overrides the signed facts. Links to artwork never go into cart properties.
 
 ### 5.3 Per-line verification
 
@@ -197,20 +197,20 @@ Both Functions check every customized line:
 1. **Which rule applies.** The product's own policy fields and the reserved markers say whether a line is ordinary or customized. If the fields say that the product's customization is off (complete, from one publish of the current installation, `optional`), a customized line is refused with a message that names the product, after every other reason to refuse. Its ordinary lines pass.
 2. **The header:** key, signature, installation, epoch, last valid day and currency. The country binds as [§5.4](#54-expiry-replay-and-renewal) says.
 3. **One set per cart.** Every customized line carries the same header.
-4. **The line:** exact encoding, an index within the set and proof of membership. An index repeats only when checkout [split one line](CART-LINE-V3.md#split-lines).
+4. **The line:** exact encoding, an index within the set and proof of membership. An index repeats only when checkout [split one line](architecture/CART-LINE-V3.md#split-lines).
 5. **The variant** must be the signed one, without a selling plan.
 6. **Bounds:** at most 32 customized lines, 10,000 customized units and 200 cart lines, with checked arithmetic.
 7. **The price.** Validation also compares the price that actually resulted, before discounts, with the signed price.
 
 Quantity isn't signed: any part of the set, at any quantity within the bounds, is valid at the signed unit prices. A buyer who removes the marker from an optional product simply buys it plain. A required product can't be bought without a signature.
 
-A required product that was added plain, by a theme's quick add for example, has its own message: remove it and customize it on its product page. The message [names up to three products](CART-LINE-V3.md#product-names-in-the-checkout-message) and counts the others. A product whose status is uncertain, and every other refused line, gets the general message to review the customized items in the cart.
+A required product that was added plain, by a theme's quick add for example, has its own message: remove it and customize it on its product page. The message [names up to three products](architecture/CART-LINE-V3.md#product-names-in-the-checkout-message) and counts the others. A product whose status is uncertain, and every other refused line, gets the general message to review the customized items in the cart.
 
 #### Company buyers (Shopify B2B)
 
 A customer who buys for a company pays the company's own garment price from Shopify plus the normal decoration price. The merchant sets nothing extra.
 
-- **The Functions decide.** A set is signed for one company location, or for buyers without one, and is refused for anyone else ([company prices](CART-LINE-V3.md#company-prices)).
+- **The Functions decide.** A set is signed for one company location, or for buyers without one, and is refused for anyone else ([company prices](architecture/CART-LINE-V3.md#company-prices)).
 - **The server** asks Shopify for the price at the location the storefront names. That name proves nothing, so the storefront also sends the garment prices the page showed, and the server quotes only when they equal Shopify's exactly. Otherwise it refuses without saying why. A right guess is confirmed, so a session gets at most 20 refusals ([limits](#82-state-model)).
 - **The storefront** gets `company-location` from the theme's Liquid, never who the customer or company is. The prices come from Shopify's `/products/<handle>.js` in the company's own session. The configuration names the handle only when the page asks for it (`company=1`) and the release profile's `maxLineFlags` is 3.
 - **Refused:** a product with volume prices or a quantity rule for that company, a product outside its catalog, and every product while the handle is missing. Customize then explains it in its own sentence, before any session; Settings doesn't offer that sentence for editing. The first publish review names this limit; below `maxLineFlags` 3 it says that companies can't buy the product yet. When such a product is already in the cart, the Designer names it as the item to remove, because the whole cart is signed together.
@@ -237,7 +237,7 @@ Within those days a set can be used again, for several orders. Nothing marks it 
 
 **Renewal.** An expired set can be signed again without a review only when nothing the buyer accepted has changed (prices, production, currency, company), the artwork is still usable, the plan still allows quotes and both Functions are healthy. The new set has its own ID; the accepted quote stays as it was. Any other change needs a review. The storefront never renews a set that hasn't expired, and a renewal waits for the buyer's click.
 
-**Another country or Market.** Checkout accepts a set in every country where Shopify's price for each customized garment is the signed one, to the last smallest unit; the Market isn't compared. [Other countries at the same garment price](CART-LINE-V3.md#other-countries-at-the-same-garment-price) owns this rule and its one accepted gap. Elsewhere checkout refuses and the cart asks for a review. An expired set may be renewed for the new country if the currency and everything else are unchanged and the items are available there. The new header then records the new country, and the order is matched against that.
+**Another country or Market.** Checkout accepts a set in every country where Shopify's price for each customized garment is the signed one, to the last smallest unit; the Market isn't compared. [Other countries at the same garment price](architecture/CART-LINE-V3.md#other-countries-at-the-same-garment-price) owns this rule and its one accepted gap. Elsewhere checkout refuses and the cart asks for a review. An expired set may be renewed for the new country if the currency and everything else are unchanged and the items are available there. The new header then records the new country, and the order is matched against that.
 
 **The cart notice** names the country or currency when the cart's currency isn't the signed one, because checkout then refuses at any price. Otherwise it looks at the price in the cart: when that isn't the signed one and the buyer is in another country, it names the country as the likely cause. A set whose days are over in every time zone gets the notice too.
 
@@ -257,7 +257,7 @@ Publishing, renewal, billing and plan changes never raise the epoch, because old
 
 Windows only ever get shorter. Activation caps a retiring key at UTC day + 4 as a backstop, and revoking caps it at UTC day + 3.
 
-**The private half exists only while a key signs.** When a key retires or is revoked, its private half is erased in the same transaction, and the database refuses to bring it back. The public key stays until its window closes, so carts keep working; after that the worker marks the key destroyed. Custody of the wrapping keys is in the [runtime README](../../deployment/m5-runtime/README.md).
+**The private half exists only while a key signs.** When a key retires or is revoked, its private half is erased in the same transaction, and the database refuses to bring it back. The public key stays until its window closes, so carts keep working; after that the worker marks the key destroyed. Custody of the wrapping keys is in the [runtime README](../deployment/m5-runtime/README.md).
 
 **Interrupted runs.** PostgreSQL and Shopify can't change in one transaction, so there are no quotes while they disagree. A stopped rotation or emergency run continues when the same plan is run again, and never raises the epoch twice. Both accept only a published configuration that the database has since made stricter. An emergency run needs no private key, never creates or activates a key, and stops if it would publish a pending key that it doesn't revoke. A Shopify write is never assumed to be visible to every Function at once.
 
@@ -267,7 +267,7 @@ An uninstall destroys the generation's keys and removes the Functions. The shop'
 
 - **The configuration.** A new generation that has no key, or only its first pending one, may replace the configuration of another generation by compare-and-set. A configuration that claims the current generation while it has no keys stops provisioning.
 - **Accepted window.** The new Functions are deployed before that replacement. Until it succeeds they still accept carts signed by the old generation, within those carts' three days. The order of such a cart is never matched to its design, because the old installation was inactive when it was placed.
-- **Product fields.** The first publish of the new generation may replace fields that belong to a proven earlier, ended installation of the same shop, or that Shopify's Duplicate copied, and what the latest publish left when it ended halfway. Other or half-written fields are refused with `PUBLICATION_ANCHOR_CONFLICT` before anything is written, and need support. The worker removes leftover and copied fields, so that the product is an ordinary one until it is published. [After a reinstall](publication-flow.md#after-a-reinstall) and [a duplicated product](publication-flow.md#a-duplicated-product) own the exact rules.
+- **Product fields.** The first publish of the new generation may replace fields that belong to a proven earlier, ended installation of the same shop, or that Shopify's Duplicate copied, and what the latest publish left when it ended halfway. Other or half-written fields are refused with `PUBLICATION_ANCHOR_CONFLICT` before anything is written, and need support. The worker removes leftover and copied fields, so that the product is an ordinary one until it is published. [After a reinstall](architecture/publication-flow.md#after-a-reinstall) and [a duplicated product](architecture/publication-flow.md#a-duplicated-product) own the exact rules.
 - **Orders.** An order that the earlier installation matched keeps its match, and its design stays readable ([§10.4](#104-retention-and-erasure)). An order that wasn't read before the uninstall, normally a matter of seconds, is recorded without a match (`CHECKOUT_ENFORCEMENT_UNVERIFIED`), because nothing can prove afterwards which Functions checked it.
 
 **Orders without a match** show "Needs review" and "Artwork unavailable", never "Artwork needed". The order page and the artwork download say that Insignia couldn't match the order to its design and that the merchant should check it in Shopify. One refusal can still turn around: the live check of the Functions can fail once, and the order is read again within minutes. So an order of the current installation refused for `CHECKOUT_ENFORCEMENT_UNVERIFIED` shows "Still being checked" for 30 minutes after it was first recorded, and the artwork filter lists it only under All. The orders list and Home use one rule for this. While the first read of a new installation's orders can't be finished yet (at most ten minutes), both say that recent orders are still being looked for.
@@ -350,9 +350,9 @@ Every store has one Insignia Cart Transform and one independent validation, both
 
 **The fields in Shopify** hold only what the Functions need: installation generation, public keys, epoch, and the policy `required` or `optional`. No private keys, artwork, rules or quotes. Both Functions must be able to read the configuration's version. Ending or lowering a plan never clears a required policy or a key to make checkout easier.
 
-**One route for every plan.** The Cart Transform expands a line to one child: the same real variant, quantity one per parent, with the authorized fixed unit price. There is no separate Plus route and no fee product. The child carries the 23-character `_insignia_ref_v3` (set and line index), and the line's [readable label](CART-LINE-V3.md#readable-label) when it has a usable one. Reading an order takes the full carrier from the parent and requires the reference to match.
+**One route for every plan.** The Cart Transform expands a line to one child: the same real variant, quantity one per parent, with the authorized fixed unit price. There is no separate Plus route and no fee product. The child carries the 23-character `_insignia_ref_v3` (set and line index), and the line's [readable label](architecture/CART-LINE-V3.md#readable-label) when it has a usable one. Reading an order takes the full carrier from the parent and requires the reference to match.
 
-**Publishing.** [Publication flow](publication-flow.md) owns the steps, what each stop leaves behind and what ends a publish. The rules it carries out:
+**Publishing.** [Publication flow](architecture/publication-flow.md) owns the steps, what each stop leaves behind and what ends a publish. The rules it carries out:
 - **It never reads or changes the product's status or sales channels.**
 - **Refusing is safer than selling half-written rules.** From `pending` to `ready` nobody can buy the product, and a publish that stops in between leaves it so until someone continues it. Accepted.
 - **A shopper already in checkout** can still buy by the previous rules for the few seconds that Shopify needs to apply new fields. Accepted.
@@ -379,12 +379,12 @@ The app TOMLs own the webhook list: orders created, paid and updated, refunds cr
 
 **Receiving.** The signature over the raw body is checked first, against the current and the previous app secret. The receipt is stored before Insignia answers, and each delivery counts once. The signature covers the body only, so headers such as topic, time and delivery ID prove nothing: an old body never gets authority over a newer installation.
 
-**Uninstall** is proven by a private webhook address that belongs to one installation generation. A general `app/uninstalled` alone never ends an installation. See [lifecycle operations](../../deployment/lifecycle/README.md) and [shop erasure](shop-erasure-reinstalled-shops.md).
+**Uninstall** is proven by a private webhook address that belongs to one installation generation. A general `app/uninstalled` alone never ends an installation. See [lifecycle operations](../deployment/lifecycle/README.md) and [shop erasure](architecture/shop-erasure-reinstalled-shops.md).
 
 **An event is a reason to read the order,** never the truth itself, so late or repeated events can't undo newer facts. A read takes every page of lines and refunds.
 
 **Recording orders:**
-- An order is recorded at creation, matched to its signed set by the signature, the line's membership and the real product, variant and price. If Shopify gives no country, that is recorded as unknown beside the signed country. Another country or Market is fine; the currency must match. For a [set without base prices](CART-LINE-V3.md#sets-without-base-prices) all three must match.
+- An order is recorded at creation, matched to its signed set by the signature, the line's membership and the real product, variant and price. If Shopify gives no country, that is recorded as unknown beside the signed country. Another country or Market is fine; the currency must match. For a [set without base prices](architecture/CART-LINE-V3.md#sets-without-base-prices) all three must match.
 - A new installation looks back 60 days. An order from before the shop's first installation is not recorded unless it matches an offer in the database. An unmatched order from between two installations is recorded for review.
 - The order lines are the truth for quantities. Purchase pages, sheets and artwork use only designs that have an ordered line.
 
@@ -414,7 +414,7 @@ Insignia sells three monthly plans through Shopify App Pricing. There are no usa
 
 Downloading original artwork and a production sheet per order are on every plan. There is no trial, because Free is the way to try the app.
 
-Shopify's managed pricing holds the prices and listing texts. The repository holds which plan has which features ([entitlement policy](../../deployment/m8-journey/monthly-plan-entitlement-policy-candidate.json)) and the shown names and prices ([Billing reader](../../apps/web/src/server/admin/billing.ts)), so a new price must change in both places ([rollout](../../deployment/m8-journey/monthly-plan-rollout.md)). The merchant changes plan on Shopify's own page, opened from Settings → Billing. The current subscription counts until Shopify says that the change is effective; coming back from that page proves nothing. An older contract, such as a yearly one, keeps its terms.
+Shopify's managed pricing holds the prices and listing texts. The repository holds which plan has which features ([entitlement policy](../deployment/m8-journey/monthly-plan-entitlement-policy-candidate.json)) and the shown names and prices ([Billing reader](../apps/web/src/server/admin/billing.ts)), so a new price must change in both places ([rollout](../deployment/m8-journey/monthly-plan-rollout.md)). The merchant changes plan on Shopify's own page, opened from Settings → Billing. The current subscription counts until Shopify says that the change is effective; coming back from that page proves nothing. An older contract, such as a yearly one, keeps its terms.
 
 The server enforces the plan at publishing, new quotes, acceptance and renewal. Copying a setup and batch exports are conveniences that only the admin's screens limit. Signed carts, orders and stored artwork keep working after a plan change.
 
@@ -464,7 +464,7 @@ No usage billing exists. The empty tables `m9_order_usage` and `m9_usage_deliver
 
 ### 6.9 A trial that ended but is still reported
 
-Shopify's Partner API can return an ended trial beside the current billing cycle, although its documentation excludes that. Insignia accepts this shape only when `trialEnd ≤ cycleStart ≤ observedAt ≤ now < cycleEnd`. Overlapping or future trials, expired cycles, unknown plans, extra items and other billing periods stay refused. Billing shows a trial only while it runs. The [recorded answer](../../packages/shopify/fixtures/partner-subscription/expired-trial-current-cycle.json) is a test fixture.
+Shopify's Partner API can return an ended trial beside the current billing cycle, although its documentation excludes that. Insignia accepts this shape only when `trialEnd ≤ cycleStart ≤ observedAt ≤ now < cycleEnd`. Overlapping or future trials, expired cycles, unknown plans, extra items and other billing periods stay refused. Billing shows a trial only while it runs. The [recorded answer](../packages/shopify/fixtures/partner-subscription/expired-trial-current-cycle.json) is a test fixture.
 
 ### 6.10 Shopify API versions
 
@@ -487,7 +487,7 @@ Astro owns routing, authorization and rendering: every page is a file, and there
 
 **Resend.** When too little time is left, the publish stops between two stored steps and answers `202 {kind:'resend', minimumValidityMs}`, with the `revisionId` once the publish is recorded. The editor sends the same request again, with the same key and a new token, at most three times, and then offers Retry. A resend checks the person's rights again and never repeats a write whose result is unknown.
 
-**Continuing a stopped publish.** [Publication flow](publication-flow.md#when-a-publish-stops) says when a publish counts as stopped and what continuing does. In the editor:
+**Continuing a stopped publish.** [Publication flow](architecture/publication-flow.md#when-a-publish-stops) says when a publish counts as stopped and what continuing does. In the editor:
 - **Continue publication** is always a click, because it can put a product live. Staff who can only read see that it stopped.
 - It sends the original request. A newer draft isn't published and unsaved edits stay.
 - A refusal is shown with its reason beside the offer, because most can pass. Only one that needs a reload or support replaces the offer.
@@ -521,7 +521,7 @@ Astro owns routing, authorization and rendering: every page is a file, and there
 
 ### 7.3 Admin behavior that spans screens
 
-The [frontend ownership map](../../frontend/README.md) shows which component belongs to which screen.
+The [frontend ownership map](../frontend/README.md) shows which component belongs to which screen.
 
 **Home** shows the setup guide and order statistics of 30 days. It has one red message when shoppers can't customize: a product is live, the installation's first one went live more than a day ago, and Shopify surely reports both the app embed and the manual block off in the published theme. An unclear answer never shows it, and without a plan only the plan message shows.
 
@@ -537,7 +537,7 @@ The [frontend ownership map](../../frontend/README.md) shows which component bel
 
 ## 8. Storefront
 
-The [Designer README](../../frontend/designer/README.md) owns the parts, the ports, the frame and how the screen adapts. The [theme extension's README](../../extensions/insignia-theme/README.md) owns the blocks and their settings.
+The [Designer README](../frontend/designer/README.md) owns the parts, the ports, the frame and how the screen adapts. The [theme extension's README](../extensions/insignia-theme/README.md) owns the blocks and their settings.
 
 ### 8.1 Bootstrap and visual reference
 
@@ -779,7 +779,7 @@ Acceptance checks the quote's hash and end, the live publication, the plan, the 
 
 <a id="store-check"></a>
 
-**Store check.** Signing, publishing and purchase admission each read the store's own Admin API and compare the answer with the selected release profile ([`runtime-release-profile.ts`](../../packages/shopify/src/runtime-release-profile.ts)). One request returns everything. All of this must hold, in an answer at most 30 seconds old at the moment of signing, writing or admitting:
+**Store check.** Signing, publishing and purchase admission each read the store's own Admin API and compare the answer with the selected release profile ([`runtime-release-profile.ts`](../packages/shopify/src/runtime-release-profile.ts)). One request returns everything. All of this must hold, in an answer at most 30 seconds old at the moment of signing, writing or admitting:
 
 - **Installation:** the profile's app (ID and client ID), and the installation this shop is stored with.
 - **Scopes:** every scope in `REQUIRED_SCOPES`. Extra ones don't matter.
@@ -843,7 +843,7 @@ PostgreSQL is the record of everything Insignia decides. Code uses Kysely with e
 
 ### 10.1 Logical schema
 
-[`packages/database/migrations`](../../packages/database/migrations) owns the tables and [its README](../../packages/database/README.md) the way to change them. Whatever their shape:
+[`packages/database/migrations`](../packages/database/migrations) owns the tables and [its README](../packages/database/README.md) the way to change them. Whatever their shape:
 
 - **Tenants.** Every tenant table has `shop_id`, and foreign keys prevent links across shops. There is no schema or database per merchant.
 - **Installations.** A shop has one identity and a generation per installation, of which at most one is active.
@@ -888,7 +888,7 @@ The database itself enforces what must be unique: a product's configuration, a r
 
 **A customer's erasure request** finds data through the order. Until there is an order nothing links a design to a customer, so it goes at its own deadline. Insignia doesn't ask for an extra email address just to be able to delete.
 
-**After an uninstall** no request of the shop is served and no file link is made; a link from just before works for at most five minutes. Designs, artwork and photos of orders are kept for a merchant who reinstalls, until Shopify's `shop/redact` arrives, the shop has been uninstalled for 72 hours, or their own deadline, whichever is first. A design that was added to a cart counts as one of an order. Other shoppers' uploads, drafts, sessions, quotes and upload links go at once. A product's setup stays until the shop is erased, and its uploaded photos no longer than 30 days. [Shop erasure](shop-erasure-reinstalled-shops.md) owns the exact rules, and what erases which installation.
+**After an uninstall** no request of the shop is served and no file link is made; a link from just before works for at most five minutes. Designs, artwork and photos of orders are kept for a merchant who reinstalls, until Shopify's `shop/redact` arrives, the shop has been uninstalled for 72 hours, or their own deadline, whichever is first. A design that was added to a cart counts as one of an order. Other shoppers' uploads, drafts, sessions, quotes and upload links go at once. A product's setup stays until the shop is erased, and its uploaded photos no longer than 30 days. [Shop erasure](architecture/shop-erasure-reinstalled-shops.md) owns the exact rules, and what erases which installation.
 
 **Erasure can be repeated** in the database and in R2 without harm. Sessions of an ended installation can't be used from that moment and are deleted in small steps. A restored backup stays closed until every erasure and deadline since then was applied again.
 
@@ -898,9 +898,9 @@ The database itself enforces what must be unique: a product's configuration, a r
 
 Three things do the background work:
 
-- **Two queues,** for Shopify webhooks and offline-token refreshes; [`queue-contract.ts`](../../apps/worker/src/queue-contract.ts) holds their policy.
-- **The reconciliation loop** ([`reconciliation.ts`](../../apps/worker/src/reconciliation.ts)), every 30 seconds: maintenance, order recovery and discovery, and the check for deleted products, each as its own pass.
-- **The artwork inspector** on the host ([`artwork-main.ts`](../../apps/worker/src/artwork-main.ts)), apart from the rest so that uploads never delay orders.
+- **Two queues,** for Shopify webhooks and offline-token refreshes; [`queue-contract.ts`](../apps/worker/src/queue-contract.ts) holds their policy.
+- **The reconciliation loop** ([`reconciliation.ts`](../apps/worker/src/reconciliation.ts)), every 30 seconds: maintenance, order recovery and discovery, and the check for deleted products, each as its own pass.
+- **The artwork inspector** on the host ([`artwork-main.ts`](../apps/worker/src/artwork-main.ts)), apart from the rest so that uploads never delay orders.
 
 Web itself reconciles the subscription, the Functions and the installation when a request needs them.
 
@@ -990,13 +990,13 @@ Without a published Function configuration, a cart with a customized line or a r
 
 Logs are structured events with request IDs, internal shop IDs and broad error classes. They never contain credentials, signatures, webhook bodies, artwork, buyer names or email addresses, or signed links. What a user typed is never an event name or a metric label, and metrics have no label per order, cart or quote.
 
-[`packages/observability/src/index.ts`](../../packages/observability/src/index.ts) owns the metrics and log events. Request times are in the lines `buyer_request_timing` and `publication_request_timing`. Quote results, refused sets, the state of the Functions, inspections, the oldest unprocessed webhook and the backlog of deletions must stay visible in a metric, a log line or a stored state. The Functions can't call Insignia; Shopify keeps their logs.
+[`packages/observability/src/index.ts`](../packages/observability/src/index.ts) owns the metrics and log events. Request times are in the lines `buyer_request_timing` and `publication_request_timing`. Quote results, refused sets, the state of the Functions, inspections, the oldest unprocessed webhook and the backlog of deletions must stay visible in a metric, a log line or a stored state. The Functions can't call Insignia; Shopify keeps their logs.
 
-Health checks separate a running process, the database, a recent worker pass and the integrations. A healthy server doesn't mean that one merchant's Functions or plan are fine. Alerts are described in [deployment/alerts](../../deployment/alerts/README.md).
+Health checks separate a running process, the database, a recent worker pass and the integrations. A healthy server doesn't mean that one merchant's Functions or plan are fine. Alerts are described in [deployment/alerts](../deployment/alerts/README.md).
 
 ## 14. What must be proven
 
-[Checks and workflow](../delivery/operating-model.md) are in the operating model. For this product:
+[Checks and workflow](delivery/operating-model.md) are in the operating model. For this product:
 
 - **Prices** are tested against results worked out independently, such as the €290 example in [§4](#4-pricing-engine), with zero, missing and converted prices.
 - **The cart-line format** is tested with the same vectors in TypeScript and Rust, valid and forged.
@@ -1014,7 +1014,7 @@ Health checks separate a running process, the database, a recent worker pass and
 - A copied setup keeps this: what followed the method follows it in the copy. Copies from before that was stored count as own prices.
 - Every method is available on every product. A method added in the editor is a library method.
 - Deleting a method keeps configured copies in drafts; the merchant chooses to keep or remove them before the next publish.
-- **A new method price goes live at once** in every live product that follows it ([publication flow](publication-flow.md#a-new-method-price)). Every other change goes live by publishing.
+- **A new method price goes live at once** in every live product that follows it ([publication flow](architecture/publication-flow.md#a-new-method-price)). Every other change goes live by publishing.
 - Merchants and buyers see descriptions. Names and descriptions per storefront language fall back to the default text.
 
 ### Photos, sizes and positions
@@ -1040,9 +1040,9 @@ Health checks separate a running process, the database, a recent worker pass and
 - `XXX` and `USDC` in Shopify's list aren't currencies that Insignia can sign.
 - Leaving with unsaved edits, or while a setup is being copied, asks first. Browser Back leaves the page and doesn't close a window first, because Shopify's admin gives the app no extra history step.
 
-**Take off customization** publishes the live version again as `optional`. Customers then buy the product plain, checkout refuses customized items that are still in carts, and the setup is kept. The confirmation says so. Orders don't change, and it needs no plan ([publication flow](publication-flow.md#taking-customization-off)).
+**Take off customization** publishes the live version again as `optional`. Customers then buy the product plain, checkout refuses customized items that are still in carts, and the setup is kept. The confirmation says so. Orders don't change, and it needs no plan ([publication flow](architecture/publication-flow.md#taking-customization-off)).
 
-**Remove setup** empties the draft and takes the product off the list; orders keep their design, sheet and downloads. A live product is first taken off, in the same confirmation. It is refused while a publish has work, or when the draft changed since the merchant saw it ([publication flow](publication-flow.md#removing-a-live-products-setup)).
+**Remove setup** empties the draft and takes the product off the list; orders keep their design, sheet and downloads. A live product is first taken off, in the same confirmation. It is refused while a publish has work, or when the draft changed since the merchant saw it ([publication flow](architecture/publication-flow.md#removing-a-live-products-setup)).
 
 ### Preview in store
 
@@ -1067,7 +1067,7 @@ Health checks separate a running process, the database, a recent worker pass and
 - A download from an open page that names a changed file is refused and shows the new file. Both stay in the history.
 - The link gives no right over quantities, options or prices. The merchant can share it before payment.
 - The automatic email goes out once, only after full payment and while artwork is missing. Settings can turn it off for the store; notices that were waiting then are never sent.
-- [Artwork that a customer adds after ordering](customer-artwork-integration.md) owns the details.
+- [Artwork that a customer adds after ordering](architecture/customer-artwork-integration.md) owns the details.
 
 ### Kept from older setups
 
@@ -1090,4 +1090,4 @@ Production choices such as thread colour stay in setups that have them, in the s
 - Code for old records stays only while it is needed: for kept orders, offers that are still valid, or open recovery. New writes use the current version. Snapshots and stored prices are records, never recalculated.
 - Support for checking a new cart-line version is live before anything is signed with it, and stays until its last offer has ended. A rollback must still read offers that the newer version made.
 - Migrations only add; an applied one never changes. Removing data needs its own approval. Rules for tenants, amounts and erasure stay in the database.
-- Production runs web, worker and signer from versioned images, behind Traefik and Cloudflare. The artwork inspector is the only service on the host itself, from a verified package. Nothing that runs depends on a development checkout. The [runtime README](../../deployment/m5-runtime/README.md) has the runbooks.
+- Production runs web, worker and signer from versioned images, behind Traefik and Cloudflare. The artwork inspector is the only service on the host itself, from a verified package. Nothing that runs depends on a development checkout. The [runtime README](../deployment/m5-runtime/README.md) has the runbooks.
