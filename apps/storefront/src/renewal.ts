@@ -140,8 +140,14 @@ export async function removeGoneItems(input: StandingInput): Promise<boolean> {
   window.dispatchEvent(new CustomEvent('insignia-cart-updated'));
   return true;
 }
-export async function renewCartPrices(input: RenewalInput): Promise<boolean> {
+export async function renewCartPrices(
+  input: RenewalInput,
+  /** Without a click: the expired set by its signed prefix, and what is asked right before the cart is written. */
+  own?: { set: string; mayWrite(): boolean },
+): Promise<boolean> {
   const { api, cart, baseline, state } = await readRenewal(input);
+  // Another tab renewed or changed this cart meanwhile: the page only has to show it.
+  if (own && !baseline.customized.some(({ properties }) => String(properties[LINE]).startsWith(own.set))) return true;
   if (state?.renewable !== true || !state.quoteId || !state.groups) return false;
   const renewed = await api.private<AcceptedCart>(`quotes/${state.quoteId}/renew`, {
     country: input.country,
@@ -184,9 +190,15 @@ export async function renewCartPrices(input: RenewalInput): Promise<boolean> {
     ...bucket,
     properties: withLabel(bucket.properties, baseline.shown.get(line.key)?.label),
   }));
+  if (own && !own.mayWrite()) return false;
   const applied = await cart.apply(labelled, { expectedFingerprint: baseline.fingerprint });
   // late_effects_possible only repeats that an earlier unknown write was retired by explicit repair.
-  if (applied.status !== 'applied' || !applied.cart) return false;
+  if (applied.status !== 'applied' || !applied.cart) {
+    // Unless the cart was busy or just changed, the button would end the same way.
+    if (own && applied.status === 'review_required' && applied.reason !== 'busy' && applied.reason !== 'cart_changed')
+      throw new Error('Cart not renewed');
+    return false;
+  }
   await api
     .confirmCartApplication(renewed.applicationId, {
       fingerprint: await advisoryFingerprint(applied.cart.fingerprint),
@@ -195,6 +207,95 @@ export async function renewCartPrices(input: RenewalInput): Promise<boolean> {
     .catch(() => {});
   window.dispatchEvent(new CustomEvent('insignia-cart-updated'));
   return true;
+}
+/** What the notice's button does. */
+export const settleCart = (input: StandingInput, gone?: number) => (gone ? removeGoneItems : renewCartPrices)(input);
+/** After this long without a result the cart page says what is going on. */
+const SLOW_MS = 2_000;
+/** The longest a renewal may take before it writes to the cart. */
+const LIMIT_MS = 15_000;
+const TRIED = 'insignia-cart-renewed-v1';
+/** A set is renewed without a click once per tab, and never two sets within a minute, so a page can't keep reloading. */
+function tried(storage: RenewalInput['storage'], set: string, mark = false): boolean {
+  try {
+    const { sets, at } = JSON.parse(storage.getItem(TRIED) ?? '{"sets":[],"at":0}');
+    if (sets.includes(set) || Math.abs(Date.now() - at) < 60_000) return true;
+    if (mark) storage.setItem(TRIED, JSON.stringify({ sets: [...sets.slice(-9), set], at: Date.now() }));
+    return false;
+  } catch {
+    return true;
+  }
+}
+/** The server's own no. Anything else, such as no answer, may go well with the button. */
+function isRefusal(error: { status?: unknown; code?: unknown } | undefined) {
+  const status = Number(error?.status);
+  return status >= 400 && status < 500 && status !== 408 && status !== 429 && error?.code !== 'BUSY';
+}
+/**
+ * Renews the prices of a cart the buyer just opened, without a click, and loads the page again. Otherwise it answers
+ * whether the server or the cart refused, which needs the buyer's review; after anything else the buyer can use the
+ * button.
+ *
+ * Theme controls name a cart line by its place or key, and leaving halfway would keep both sets in the cart. So before
+ * the first write any click or change by the buyer, or leaving the page, stops the renewal; from then on the page takes
+ * no clicks until it loads again or the renewal has ended.
+ */
+export async function renewOnOpen(input: StandingInput, lines: CartJsLine[], slow: () => void): Promise<boolean> {
+  const set = lines.map((line) => input.signedLine(line)?.prefix).find(Boolean);
+  const { storage } = input;
+  const inUse = [...document.querySelectorAll<HTMLElement & { inUse?: boolean }>('insignia-buyer')].some(
+    (buyer) => buyer.inUse,
+  );
+  // The theme may still be sending what the buyer changed a moment ago.
+  if (!set || inUse || navigator.userActivation?.isActive || tried(storage, set)) return false;
+  // A prerendered page or a background tab waits until the buyer sees it.
+  while (document.visibilityState === 'hidden')
+    await new Promise((resolve) => document.addEventListener('visibilitychange', resolve, { once: true }));
+  if (tried(storage, set, true)) return false;
+  const stop = new AbortController();
+  let writing = false;
+  const touched = (event: Event) => {
+    if (!event.isTrusted) return;
+    if (!writing) return stop.abort();
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  const left = () => stop.abort();
+  const events = ['click', 'submit', 'input', 'change'];
+  for (const name of events) window.addEventListener(name, touched, true);
+  window.addEventListener('beforeunload', left);
+  const waiting = setTimeout(slow, SLOW_MS);
+  const limit = setTimeout(left, LIMIT_MS);
+  const renew = () =>
+    renewCartPrices(input, {
+      set,
+      mayWrite: () => {
+        writing = !stop.signal.aborted;
+        return writing;
+      },
+    });
+  let refused = false;
+  const renewed = await Promise.race([
+    // One tab at a time: the next one finds the cart renewed.
+    navigator.locks ? navigator.locks.request('insignia-cart-renewal', { signal: stop.signal }, renew) : renew(),
+    new Promise<false>((resolve) => stop.signal.addEventListener('abort', () => writing || resolve(false))),
+  ]).catch((error) => {
+    refused = writing || isRefusal(error);
+    return false;
+  });
+  clearTimeout(waiting);
+  clearTimeout(limit);
+  if (renewed) {
+    // The cart changed: the page takes no clicks, and nothing else happens here, until it is loaded again.
+    writing = true;
+    location.reload();
+    return new Promise(() => {});
+  }
+  for (const name of events) window.removeEventListener(name, touched, true);
+  window.removeEventListener('beforeunload', left);
+  // Checkout may be loading, or the theme changing the cart: no message flashes up meanwhile.
+  if (stop.signal.aborted) await new Promise((resolve) => setTimeout(resolve, SLOW_MS));
+  return refused;
 }
 /**
  * Harmless cleanup of a leftover historical v2 cart-level quote attribute once no designed line remains.

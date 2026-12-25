@@ -80,7 +80,8 @@ function preloadOpenPath(locale: string) {
 
 /**
  * Nothing of the Designer loads with the page: presentation is prepared on buyer intent (pointer enter, focus,
- * first pointer/touch press on the trigger) and a cold click opens without it. Cart custody remains click-only.
+ * first pointer/touch press on the trigger) and a cold click opens without it. Preparing never touches the cart: only a
+ * click does, and an expired set on the cart page that is renewed at the same prices (renewOnOpen).
  */
 export class InsigniaBuyer extends HTMLElement {
   private static preparationOwner?: InsigniaBuyer;
@@ -753,6 +754,8 @@ export class InsigniaCartRepair extends HTMLElement {
   private renewFailed = false;
   /** The stored session's cart-state called the cart's set renewable at the last load. */
   private renewableNow = false;
+  /** The cart page as it opened may renew expired prices by itself: its lines don't ask for a review until then. */
+  private quiet = true;
   /** This element has read the cart: the page's `cart-clean` hint describes an older cart from then on. */
   private hasRead = false;
   private readonly refresh = () => this.load();
@@ -810,7 +813,7 @@ export class InsigniaCartRepair extends HTMLElement {
   }
   private load(restored = false) {
     // Renewal's own verified cart writes pass through transient states; it reloads when settled.
-    if (this.renewing) return;
+    if (this.renewing || !this.isConnected) return;
     this.hasRead = true;
     this.abort?.abort();
     const controller = new AbortController();
@@ -838,8 +841,6 @@ export class InsigniaCartRepair extends HTMLElement {
           this.rows = await this.loadRows();
           if (controller.signal.aborted || this.abort !== controller) return;
         }
-        this.markLines();
-        this.cartFocus?.changed(this.lines.length);
         const context = {
           currency: typeof cart.currency === 'string' ? cart.currency : undefined,
           country: this.getAttribute('country') ?? undefined,
@@ -847,6 +848,9 @@ export class InsigniaCartRepair extends HTMLElement {
           companyLocationId: this.getAttribute('company-location') ?? undefined,
         };
         let reason = cartReviewReason(customized, context);
+        this.quiet &&= reason === 'expired' && this.onCartPage();
+        this.markLines();
+        this.cartFocus?.changed(this.lines.length);
         // A restored page can have an old country and Designer, which only loading it again corrects. An open Designer or
         // a running renewal keeps the page.
         if (
@@ -876,11 +880,19 @@ export class InsigniaCartRepair extends HTMLElement {
                   .then(({ cartStandingOnce }) => cartStandingOnce(input, this.lines, restored))
                   .catch(() => undefined)
               : undefined;
-          const renewable = reason === 'expired' && !this.renewFailed && !!standing?.renewable;
           if (controller.signal.aborted || this.abort !== controller) return;
-          this.renewableNow = renewable;
+          this.renewableNow = !!standing?.renewable;
+          if (this.quiet && this.renewableNow) {
+            this.renewing = true;
+            this.renewFailed = await import('./renewal')
+              .then(({ renewOnOpen }) => renewOnOpen(input, this.lines, () => this.render({ productId, reason })))
+              .catch(() => false);
+            this.renewing = this.quiet = false;
+            return this.load();
+          }
+          this.quiet = false;
           // Its last day may not be over yet: without a renewal the notice names what else can be the cause.
-          if (reason === 'expired' && !renewable && !this.renewFailed)
+          if (reason === 'expired' && !this.renewableNow && !this.renewFailed)
             reason = cartReviewReason(customized, context, 0) ?? reason;
           const gone = standing?.gone;
           if (gone) reason ??= 'changed';
@@ -918,7 +930,7 @@ export class InsigniaCartRepair extends HTMLElement {
       .catch(() => {
         // Rows drawn since then have no link: the button is the way in.
         if (controller.signal.aborted || this.abort !== controller) return;
-        this.linked = false;
+        this.linked = this.quiet = false;
         this.showEntry();
       });
   }
@@ -935,7 +947,7 @@ export class InsigniaCartRepair extends HTMLElement {
             gone: this.getAttribute('line-gone-label') ?? 'Can’t be ordered anymore',
             edit: this.getAttribute('line-edit-label') ?? 'Edit customization',
           },
-          needsReview: customizedLineNeedsReview,
+          needsReview: (line) => !this.quiet && customizedLineNeedsReview(line),
           isGone: (key) => this.goneKeys.includes(key),
           isShown,
           prepare: () => {
@@ -1060,15 +1072,11 @@ export class InsigniaCartRepair extends HTMLElement {
     this.renewing = true;
     this.render(entry);
     const input = this.standingInput(entry.productId);
-    let settled = false;
-    try {
-      const { removeGoneItems, renewCartPrices } = await import('./renewal');
-      settled = await (entry.gone ? removeGoneItems : renewCartPrices)(input);
-    } catch {
-      /* Nothing more is known: the notice says so. */
-    } finally {
-      this.renewing = false;
-    }
+    const settled = await import('./renewal')
+      .then(({ settleCart }) => settleCart(input, entry.gone))
+      // Nothing more is known: the notice says so.
+      .catch(() => false);
+    this.renewing = false;
     if (!this.isConnected) return;
     if (settled) {
       // Like the Designer, show Shopify's own cart as it is now.
@@ -1184,7 +1192,6 @@ export class InsigniaCartRepair extends HTMLElement {
           : gone
             ? (this.getAttribute('remove-label-many') ?? 'Remove them')
             : (this.getAttribute('renew-label') ?? 'Renew prices');
-      // Cart custody stays click-only: both start from this buyer gesture.
       action.onclick = () => void this.settle(entry);
       action.hidden = !offered;
       action.disabled = this.renewing;

@@ -1822,6 +1822,273 @@ test('an expired offer renews in one click at the edited cart quantity and other
   }
 });
 
+/** A shop whose cart holds one expired customized item (split by a discount when asked) next to an ordinary one. */
+async function expiredCart(t: TestContext, { split = false, session = true, active = false } = {}) {
+  const html = await renderTheme(t, null);
+  const first = await browserFixture(t);
+  const origin = new URL(first.url()).origin;
+  const context = await required(first.context().browser()).newContext();
+  const page = await context.newPage();
+  const old = v3Line({ validThroughDay: utcDay() - 3, signsBase: true });
+  const custom = (key: string, quantity: number) => ({
+    key,
+    product_id: 111,
+    variant_id: 101,
+    quantity,
+    original_price: 995,
+    properties: { _insignia_line_v3: old } as Record<string, string>,
+  });
+  const shop = {
+    items: [
+      { ...custom('ordinary', 1), product_id: 9, variant_id: 9, properties: {} },
+      ...(split ? [custom('custom', 1), custom('custom-free', 2)] : [custom('custom', 3)]),
+    ],
+    renewals: 0,
+    writes: 0,
+    loads: 0,
+    /** Answers the renewal instead of the shop, or holds it up. */
+    renew: undefined as (() => Promise<{ status: number; json: unknown } | 'offline' | undefined>) | undefined,
+    add: undefined as (() => Promise<number | undefined>) | undefined,
+  };
+  const quoteId = '11111111-1111-4111-8111-111111111111';
+  const applicationId = '22222222-2222-4222-8222-222222222222';
+  const group = {
+    productId: '111',
+    configRevisionId: 'revision',
+    revisionContentHash: 'a'.repeat(64),
+    design: {
+      placements: [
+        { placementId: 'front', methodId: 'print', stepId: 'small', artwork: { kind: 'deferred', intentId: 'i' } },
+      ],
+      options: [],
+    },
+    variants: [{ variantId: '101', quantity: 3 }],
+  };
+  const cart = () => ({ currency: 'USD', items: shop.items, attributes: {} });
+  const shell = await (await fetch(origin)).text();
+  for (const path of ['cart', 'products/shirt'])
+    await context.route(`${origin}/${path}`, (route) => {
+      shop.loads++;
+      const rows = shop.items
+        .map(
+          ({ key, variant_id }) =>
+            `<div class="cart-item"><a href="/products/shirt?variant=${variant_id}">${key}</a></div>`,
+        )
+        .join('');
+      return route.fulfill({
+        contentType: 'text/html',
+        body: shell.replace(
+          '</main>',
+          `</main><cart-items>${rows}</cart-items><div><button type="button" name="checkout">Check out</button></div>${html}`,
+        ),
+      });
+    });
+  await context.route('**/cart.js', (route) => route.fulfill({ json: cart() }));
+  await context.route('**/cart/update.js', (route) => {
+    shop.writes++;
+    const { updates } = route.request().postDataJSON() as { updates?: Record<string, number> };
+    shop.items = shop.items.filter((item) => updates?.[item.key] !== 0);
+    return route.fulfill({ json: cart() });
+  });
+  await context.route('**/cart/add.js', async (route) => {
+    shop.writes++;
+    const status = await shop.add?.();
+    if (status) return route.fulfill({ status, json: { status, message: 'Cart Error', description: 'No' } });
+    const { items } = route.request().postDataJSON() as {
+      items: { id: string; quantity: number; properties: Record<string, string> }[];
+    };
+    for (const { id, quantity, properties } of items)
+      shop.items.push({ ...custom('renewed', quantity), variant_id: Number(id), original_price: 1745, properties });
+    return route.fulfill({ json: { items } });
+  });
+  await context.route(/\/apps\/insignia\/v1\/cart-state(\?|$)/, (route) => {
+    const expired = shop.items.some(({ properties }) => properties._insignia_line_v3 === old);
+    return route.fulfill({ json: { groups: [group], quoteId, repairRequired: expired, renewable: expired } });
+  });
+  await context.route(`**/apps/insignia/v1/quotes/${quoteId}/renew`, async (route) => {
+    shop.renewals++;
+    const answer = await shop.renew?.();
+    if (answer === 'offline') return route.abort();
+    if (answer) return route.fulfill(answer);
+    return route.fulfill({
+      json: {
+        quoteId,
+        setId: '33333333-3333-4333-8333-333333333333',
+        validThroughDay: utcDay() + 2,
+        applicationId,
+        buckets: [
+          {
+            variantId: '101',
+            quantity: 3,
+            properties: { _insignia_line_v3: v3Line({ set: 2, validThroughDay: utcDay() + 2, signsBase: true }) },
+          },
+        ],
+        desired: [group],
+      },
+    });
+  });
+  await context.route('**/apps/insignia/v1/cart-applications/*/confirm', (route) =>
+    route.fulfill({ json: { id: applicationId, status: 'APPLIED' } }),
+  );
+  await context.addInitScript(
+    ({ stored, isActive }) => {
+      // Playwright's own reads of the page count as a buyer's action.
+      Object.defineProperty(navigator, 'userActivation', { value: { isActive } });
+      if (stored)
+        localStorage.setItem(
+          'insignia-buyer-session:/apps/insignia',
+          JSON.stringify({
+            capability: 'abc.def',
+            sessionId: 's',
+            expiresAt: new Date(Date.now() + 3600000).toISOString(),
+          }),
+        );
+      // Anything that asks for a review, however short, in this tab.
+      new MutationObserver(() => {
+        const row = [...document.querySelectorAll('.insignia-cart-line-marker')].find((marker) =>
+          /needs review/.test(marker.textContent ?? ''),
+        );
+        const text =
+          document.querySelector('.insignia-cart-review[data-needs-review]')?.textContent ?? row?.textContent;
+        if (text) sessionStorage.setItem('seen', text);
+      }).observe(document, { childList: true, subtree: true, characterData: true, attributes: true });
+    },
+    { stored: session, isActive: active },
+  );
+  const seen = (tab = page) => tab.evaluate(() => sessionStorage.getItem('seen'));
+  const keys = () => shop.items.map(({ key, quantity }) => [key, quantity]);
+  return {
+    page,
+    context,
+    origin,
+    shop,
+    seen,
+    keys,
+    renew: page.getByRole('button', { name: 'Renew prices', exact: true }),
+  };
+}
+/** Page loads take longer than `expectEventually` waits. */
+async function until(check: () => boolean) {
+  for (let i = 0; i < 500 && !check(); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(check());
+}
+const untouched = [
+  ['ordinary', 1],
+  ['custom', 3],
+];
+const renewedCart = [
+  ['ordinary', 1],
+  ['renewed', 3],
+];
+
+test('opening the cart renews expired prices without a click or a message', async (t) => {
+  for (const split of [false, true]) {
+    const { page, origin, shop, seen, keys } = await expiredCart(t, { split });
+    await page.goto(`${origin}/cart`);
+    await until(() => shop.loads === 2);
+    await page.locator('.insignia-cart-line-marker').waitFor();
+    assert.deepEqual(keys(), renewedCart);
+    assert.equal(await seen(), null, 'nothing asked for a review');
+    await page.reload();
+    await page.locator('.insignia-cart-line-marker').waitFor();
+    await page.waitForTimeout(300);
+    assert.deepEqual([shop.renewals, shop.loads], [1, 3], 'a renewed cart stays as it is');
+  }
+});
+
+for (const [name, answer, message] of [
+  [
+    'a changed price',
+    { status: 409, json: { code: 'REVIEW_REQUIRED', message: 'Review', requestId: 'r' } },
+    'Prices could not be renewed.',
+  ],
+  ['no answer', 'offline', 'Customization prices expired.'],
+  ['a failing cart', undefined, 'Prices could not be renewed.'],
+] as const)
+  test(`a renewal without a click that meets ${name} shows the notice, and is not tried again`, async (t) => {
+    const { page, origin, shop, keys, renew } = await expiredCart(t);
+    shop.renew = async () => answer;
+    if (!answer) shop.add = async () => 503;
+    await page.goto(`${origin}/cart`);
+    await page.getByText(message).waitFor();
+    assert.equal(await renew.isVisible(), name === 'no answer');
+    assert.deepEqual(keys(), untouched);
+    // The next time this tab opens the cart, the buyer decides.
+    await page.reload();
+    await renew.waitFor();
+    await page.waitForTimeout(300);
+    assert.deepEqual([shop.renewals, shop.loads], [1, 2]);
+    shop.renew = shop.add = undefined;
+    await renew.click();
+    // A cart write without an answer may still land: only the Designer settles that, as after a click.
+    if (name === 'a failing cart') return page.getByText('Prices could not be renewed.').waitFor();
+    await until(() => shop.loads === 3);
+    assert.deepEqual(keys(), renewedCart);
+  });
+
+test('two tabs that open the same expired cart renew it once', async (t) => {
+  const { page, context, origin, shop, seen, keys } = await expiredCart(t);
+  // Both tabs have read the expired cart before the first one writes.
+  shop.renew = () => new Promise((resolve) => setTimeout(() => resolve(undefined), 1000));
+  const other = await context.newPage();
+  await Promise.all([page.goto(`${origin}/cart`), other.goto(`${origin}/cart`)]);
+  await until(() => shop.loads === 4);
+  await Promise.all([page, other].map((tab) => tab.locator('.insignia-cart-line-marker').waitFor()));
+  assert.equal(shop.renewals, 1);
+  assert.deepEqual(keys(), renewedCart);
+  assert.deepEqual([await seen(), await seen(other)], [null, null]);
+});
+
+test('prices renew without a click only on the cart page and only for the browser that made the design', async (t) => {
+  const product = await expiredCart(t);
+  await product.page.goto(`${product.origin}/products/shirt`);
+  await product.renew.waitFor();
+  await product.page.waitForTimeout(300);
+  assert.equal(product.shop.renewals, 0);
+  assert.deepEqual(product.keys(), untouched);
+  // The theme may still be sending what the buyer changed just now.
+  const busy = await expiredCart(t, { active: true });
+  await busy.page.goto(`${busy.origin}/cart`);
+  await busy.renew.waitFor();
+  assert.equal(busy.shop.renewals, 0);
+  const stranger = await expiredCart(t, { session: false });
+  await stranger.page.goto(`${stranger.origin}/cart`);
+  await stranger.page.locator('.insignia-cart-review').waitFor();
+  await stranger.page.waitForTimeout(300);
+  assert.equal(stranger.shop.renewals, 0);
+  assert.deepEqual(stranger.keys(), untouched);
+});
+
+test('a slow renewal says so, a click before it writes stops it and a click while it writes waits', async (t) => {
+  const { page, origin, shop, keys, renew } = await expiredCart(t);
+  let answer = () => {};
+  shop.renew = () => new Promise((resolve) => (answer = () => resolve(undefined)));
+  await page.goto(`${origin}/cart`);
+  await renew.waitFor();
+  assert.equal(await renew.isDisabled(), true);
+  await page.evaluate(() =>
+    document.querySelector('[name=checkout]')?.addEventListener('click', () => sessionStorage.setItem('checkout', '1')),
+  );
+  await page.getByRole('button', { name: 'Check out' }).click();
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('checkout')), '1', 'checkout is never held up');
+  answer();
+  await page.locator('.insignia-cart-review button:enabled', { hasText: 'Renew prices' }).waitFor();
+  assert.equal(shop.writes, 0);
+  assert.deepEqual(keys(), untouched);
+
+  const writing = await expiredCart(t);
+  let write = () => {};
+  writing.shop.add = () => new Promise((resolve) => (write = () => resolve(undefined)));
+  await writing.page.goto(`${writing.origin}/cart`);
+  await until(() => writing.shop.writes === 1);
+  await writing.page.locator('cart-items a').first().click({ noWaitAfter: true });
+  await writing.page.waitForTimeout(200);
+  assert.equal(new URL(writing.page.url()).pathname, '/cart');
+  write();
+  await until(() => writing.shop.loads === 2);
+  assert.deepEqual(writing.keys(), renewedCart);
+});
+
 test('without a renewal, the notice on the last day and after it says what is true', async (t) => {
   const html = await renderTheme(t, null);
   const page = await browserFixture(t);
