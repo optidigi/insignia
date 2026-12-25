@@ -1149,6 +1149,11 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
       expect((await target.query('SELECT shopify_shop_id FROM shops WHERE shop_id=$1', [shopId])).rows).toEqual([
         { shopify_shop_id: null },
       ]);
+      // Export refuses a source whose successor fence no decision backs.
+      await source.query(
+        'ALTER TABLE shop_privacy_successor_decisions DISABLE TRIGGER USER; DELETE FROM shop_privacy_successor_decisions',
+      );
+      await expect(exportErasureExclusions(source)).rejects.toThrow('foreign erasure fence');
     } finally {
       await db?.destroy();
       await source?.end();
