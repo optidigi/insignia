@@ -312,5 +312,12 @@
       "copied": "Lien de dépôt copié. Partagez-le en privé avec le client.",
       "failed": "Impossible de copier le lien. Vérifiez l’accès au presse-papiers et réessayez, ou déposez les fichiers ici."
     }
+  },
+  "orderCard": {
+    "notCustomized": "Cette commande ne contient aucun article personnalisé.",
+    "notReady": "Cette commande n’est pas encore prête. Réessayez dans une minute.",
+    "moreDesigns_one": "{{formattedCount}} autre personnalisation dans Insignia",
+    "moreDesigns_many": "{{formattedCount}} autres personnalisations dans Insignia",
+    "moreDesigns_other": "{{formattedCount}} autres personnalisations dans Insignia"
   }
 }

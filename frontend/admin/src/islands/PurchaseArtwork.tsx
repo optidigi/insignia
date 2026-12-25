@@ -25,7 +25,7 @@ import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson, isShopifyBusy } from '../shared/admin-request';
 import { artworkDownloadPath, artworkPlace } from '../shared/artwork-file-name.ts';
-import { artworkStatus, needsReview } from '../shared/artwork-status';
+import { artworkStatus, missingDesigns, needsReview } from '../shared/artwork-status';
 import { ordersReturnPath } from '../shared/orders-return-path';
 import { startOriginalArtworkDownload } from '../shared/original-artwork-download';
 import { lowResolutionPixels, productionSheetIdentity } from '../shared/production-sheet';
@@ -695,10 +695,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
   const artworkUnavailable = shownArtworkStatus === 'unavailable';
   const beingMatched = shownArtworkStatus === 'checking';
   // Design detail that only expired while this page was open keeps its designs, each marked expired.
-  const designErased =
-    !!purchase?.lines.length &&
-    artworkUnavailable &&
-    (purchase.groups.length === 0 || purchase.artworkState === 'ERASED');
+  const noDesigns = purchase && missingDesigns(purchase, Math.max(now, Date.now()));
   const shopifyOrderId = purchase?.orderId.match(/^gid:\/\/shopify\/Order\/([1-9][0-9]*)$/)?.[1];
   /** Lets a chosen file be attached after artwork was added to another placement meanwhile. */
   function latestVersion(group: PurchaseGroup, placement: PurchaseGroup['placements'][number]) {
@@ -850,27 +847,9 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                   disabled={busy}
                   deny={deny}
                 />
-                {(purchase.lines.length === 0 || purchase.groups.length === 0) && !designErased ? (
+                {noDesigns ? (
                   <s-section>
-                    <s-paragraph>
-                      {t(
-                        beingMatched
-                          ? 'orders:purchaseArtwork.verification.beingMatched'
-                          : 'orders:purchaseArtwork.verification.customizationUnavailable',
-                      )}
-                    </s-paragraph>
-                  </s-section>
-                ) : designErased ? (
-                  <s-section>
-                    <s-paragraph>
-                      {t(
-                        purchase.erasedByUninstall
-                          ? 'orders:purchaseArtwork.verification.erasedByUninstall'
-                          : purchase.recordedWithoutDesign
-                            ? 'orders:purchaseArtwork.verification.recordedWithoutDesign'
-                            : 'orders:purchaseArtwork.verification.erasedUnavailable',
-                      )}
-                    </s-paragraph>
+                    <s-paragraph>{t(`orders:purchaseArtwork.verification.${noDesigns}`)}</s-paragraph>
                   </s-section>
                 ) : (
                   <>

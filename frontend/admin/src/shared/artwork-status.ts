@@ -51,6 +51,22 @@ export function artworkStatus(purchase: PurchaseView, now = Date.now()): Artwork
     : 'needed';
 }
 
+/** Why there are no designs to show, as the name of the text that says it; null when there are. */
+export function missingDesigns(purchase: PurchaseView, now = Date.now()) {
+  if (
+    purchase.lines.length > 0 &&
+    artworkStatus(purchase, now) === 'unavailable' &&
+    (purchase.groups.length === 0 || purchase.artworkState === 'ERASED')
+  )
+    return purchase.erasedByUninstall
+      ? 'erasedByUninstall'
+      : purchase.recordedWithoutDesign
+        ? 'recordedWithoutDesign'
+        : 'erasedUnavailable';
+  if (purchase.lines.length > 0 && purchase.groups.length > 0) return null;
+  return purchase.beingMatched ? 'beingMatched' : 'customizationUnavailable';
+}
+
 /** Something in the order needs the merchant's check. Not while the next read can still match it to its design. */
 export function needsReview(purchase: Pick<PurchaseView, 'exceptions' | 'beingMatched'>): boolean {
   return purchase.exceptions.length > 0 && !purchase.beingMatched;

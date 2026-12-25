@@ -1922,6 +1922,9 @@ export interface AdminMessageTable {
   'orders:items.variantBreakdown': { count: number; formattedItemCount: string; formattedVariantCount: string };
   'orders:items.variantUnavailable': object;
   'orders:order.reference': { orderNumber: string };
+  'orders:orderCard.moreDesigns': { count: number; formattedCount: string };
+  'orders:orderCard.notCustomized': object;
+  'orders:orderCard.notReady': object;
   'orders:pageTitle': object;
   'orders:payment.authorized': object;
   'orders:payment.expired': object;

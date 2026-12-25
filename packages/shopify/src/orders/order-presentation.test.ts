@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { graphqlRequest, required } from '../../test/fixture-assertions.js';
-import { readOrderPresentation } from './order-presentation.js';
+import { readOrderCustomized, readOrderPresentation } from './order-presentation.js';
 
 const target = {
   orderId: 'gid://shopify/Order/1',
@@ -129,6 +129,8 @@ test('presentation transport uses pinned read-only query and rejects revoked aut
     status: 401,
     message: 'Order presentation read failed',
   });
+  await transport.read({ id: target.orderId }, 'query Other { shop { id } }');
+  expect(graphqlRequest(String(request?.body)).query).toBe('query Other { shop { id } }');
 });
 
 test('the order note is read only when asked for, keeps its line breaks and never costs the rest of the order', async () => {
@@ -164,4 +166,37 @@ test('the order note is read only when asked for, keeps its line breaks and neve
   expect(sent.splice(0)).toEqual(Array(8).fill(true));
   expect(await read({ data: { order } }, false)).not.toHaveProperty('note');
   expect(sent).toEqual([false]);
+});
+
+test('knows an order with a customized line, also inside a bundle, from one without, and one Shopify doesn’t return', async () => {
+  const id = 'gid://shopify/Order/1';
+  const line = (own: string[], group: string[] | null = null) => ({
+    customAttributes: own.map((key) => ({ key })),
+    lineItemGroup: group && { customAttributes: group.map((key) => ({ key })) },
+  });
+  const queries: (string | undefined)[] = [];
+  const read = (nodes: unknown[], hasNextPage = false) =>
+    readOrderCustomized(
+      {
+        read: async (_, query) => {
+          queries.push(query);
+          return { order: { id, lineItems: { nodes, pageInfo: { hasNextPage } } } };
+        },
+      },
+      id,
+    );
+  expect(await read([line(['Engraving']), line(['_insignia_ref_v3'])])).toBe(true);
+  expect(await read([line([], ['_insignia_ref_v3'])])).toBe(true);
+  expect(await read([line(['Engraving']), line([], ['Gift'])])).toBe(false);
+  expect(await read([line(['_insignia_ref_v3'])], true)).toBe(true);
+  // More lines than one read gives: "none" would be a guess.
+  await expect(read([line(['Engraving'])], true)).rejects.toThrow('Order lines incomplete');
+  expect(queries[0]).not.toMatch(/mutation|customer|email|shippingAddress|note|product/);
+  expect(await readOrderCustomized({ read: async () => ({ order: null }) }, id)).toBeNull();
+  await expect(
+    readOrderCustomized(
+      { read: async () => ({ order: { id: 'gid://shopify/Order/9', lineItems: { nodes: [] } } }) },
+      id,
+    ),
+  ).rejects.toThrow('Invalid order identity');
 });

@@ -36,6 +36,7 @@ for (const path of [
   'crates/cart-validation/src',
   'extensions/insignia-cart-transform/shopify.extension.toml',
   'extensions/insignia-cart-validation/shopify.extension.toml',
+  'extensions/insignia-order-card',
 ])
   scan(path);
 for (const path of [

@@ -112,6 +112,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     expect(next[0]?.purchaseId).toBe(first.purchaseId);
     const other = await createTestShop(db);
     expect(await repo.get({ ...input.order, shopId: other.shopId }, first.purchaseId)).toBeNull();
+    const merchant = { ...input.order, kind: 'merchant' as const };
+    expect((await repo.getByOrder(merchant, input.order.orderId))?.purchaseId).toBe(first.purchaseId);
+    expect(await repo.getByOrder({ ...merchant, shopId: other.shopId }, input.order.orderId)).toBeNull();
     await sql`UPDATE installation_generations SET deactivated_at=clock_timestamp() WHERE shop_id=${input.order.shopId}`.execute(
       db,
     );

@@ -1,0 +1,12 @@
+api_version = "2026-10"
+
+[[extensions]]
+type = "ui_extension"
+name = "Insignia"
+handle = "insignia-order-card"
+uid = "f0efa7b3-2e0a-ad85-ad6b-b16835310400b8656a7f"
+description = "Shows what to make for a customized order."
+
+  [[extensions.targeting]]
+  target = "admin.order-details.block.render"
+  module = "./src/card.tsx"

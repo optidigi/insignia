@@ -885,6 +885,15 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       );
     },
     get: (scope: Scope, id: string) => get(scope, id),
+    /** The recorded purchase of a Shopify order in this shop, or null. */
+    async getByOrder(scope: PurchaseScope, orderId: string): Promise<PurchaseRecord | null> {
+      const found = await sql<{
+        id: string;
+      }>`SELECT purchase_id::text AS id FROM purchase_orders WHERE shop_id=${scope.shopId} AND order_id=${orderId}`.execute(
+        db,
+      );
+      return found.rows[0] ? get(scope, found.rows[0].id) : null;
+    },
     async rememberOrderNames(scope: PurchaseScope, names: Record<string, string | null>) {
       await db.transaction().execute(async (tx) => {
         await active(tx, scope, true);

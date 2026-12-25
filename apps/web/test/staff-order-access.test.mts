@@ -121,6 +121,7 @@ function purchases(authenticate: Authenticate) {
     authenticate,
     list: async (actor) => ({ version: 'm8-purchase-list-v1', items: [view(actor)], nextCursor: null }),
     get: async (actor, purchaseId) => view(actor, purchaseId),
+    orderCard: async () => ({ designs: [] }),
     statistics: async () => ({
       version: 'purchase-statistics-v1',
       timeZone: 'UTC',
@@ -191,6 +192,7 @@ test('order access opens every order, artwork and sheet read; product access as 
     '?q=1001',
     id,
     'statistics',
+    'order-card/1',
     `${id}/artwork/${other}/preview`,
     `${id}/artwork/${other}/download`,
     `${id}/artwork/${other}/download?metadata=1`,
@@ -304,7 +306,7 @@ test('order access alone opens no product, method, billing or settings route', a
 test('without read_orders on the app or the installation nobody opens orders, the owner included', async () => {
   for (const { authenticate } of [shopify(['write_products']), shopify(APP_SCOPES, ['write_products'])]) {
     const orders = purchases(authenticate);
-    for (const route of ['', id, 'statistics', `${id}/artwork/${other}/download`, 'privacy'])
+    for (const route of ['', id, 'statistics', 'order-card/1', `${id}/artwork/${other}/download`, 'privacy'])
       await only([], route, 200, (person) => orders(person, route));
     await only([], 'attach', 200, (person) => orders(person, `${id}/artwork`, attachment));
     await only([], 'preview', 200, (person) => artwork(authenticate)(person, 'preview'));
@@ -346,6 +348,7 @@ test('order access taken away in Shopify stops artwork at once and other order r
   for (const [name, call] of [
     ['order preview', ({ orders }) => orders('full', `${id}/artwork/${other}/preview`)],
     ['order download', ({ orders }) => orders('full', `${id}/artwork/${other}/download`)],
+    ['order card', ({ orders }) => orders('full', 'order-card/1')],
     ['attach', ({ orders }) => orders('full', `${id}/artwork`, attachment)],
     ['uploaded preview', ({ authenticate }) => artwork(authenticate)('full', 'preview')],
     ['uploaded download', ({ authenticate }) => artwork(authenticate)('full', 'download')],

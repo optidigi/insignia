@@ -58,6 +58,11 @@ export async function createProductionPurchaseServices(
       },
       orderSummaries: async (actor, orderIds) => (await adminServices()?.orderSummaries?.(actor, orderIds)) ?? {},
       orderPresentation: async (actor, target) => (await adminServices()?.orderPresentation?.(actor, target)) ?? null,
+      orderCustomized: async (actor, orderId) => {
+        const read = adminServices()?.orderCustomized;
+        if (!read) throw new Error('UNAVAILABLE');
+        return read(actor, orderId);
+      },
       storage,
       previewImages:
         env.INSIGNIA_M8_MERCHANT_PREVIEWS_ENABLED === '1' && storage

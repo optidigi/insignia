@@ -10,7 +10,8 @@
       "!**/*.md",
       // Rust Functions and their Shopify extension files. The released module and input query hashes pin their bytes.
       "!crates",
-      "!extensions",
+      "!extensions/insignia-cart-*",
+      "!extensions/insignia-theme",
       // Golden vectors and provider captures: hashed or compared byte for byte.
       "!packages/cart-authorization/fixtures/*.json",
       "!packages/shopify/fixtures",
