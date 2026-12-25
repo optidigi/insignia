@@ -121,7 +121,7 @@ Then run the last two lines again until they print `same`. Any other difference:
 
 ## 5. Carry forward
 
-[carry-forward.sql](carry-forward.sql) copies from the present database into the copy what the outside world already relies on. Where both have a row, the present one wins; a row that only the copy has stays, except for a shop that was erased and installed again, and for a publication that was taken back since. It is one transaction, writes only to the copy, checks every foreign key and prints counts only.
+[carry-forward.sql](carry-forward.sql) copies from the present database into the copy what the outside world already relies on. Where both have a row, the present one wins; a row that only the copy has stays, except for a shop that was erased and installed again. It is one transaction, writes only to the copy, checks every foreign key and prints counts only.
 
 | Group | What | Why |
 | --- | --- | --- |
@@ -140,10 +140,10 @@ sed 's/^COMMIT;$/ROLLBACK;/' "$SQL/carry-forward.sql" | docker exec -i "$DB" psq
 
 **Read the report before you continue.** It has one line for each table that differs: rows in the copy, in the present database, only in the present one, only in the copy, and after the carry. This is where the damage shows:
 
-- **`only in copy`** in a carried table: these rows were deleted since the copy, and the copy brings them back. That is the repair if the damage was a deletion. A few are normal where the app itself deletes: expired receipts, and what an erasure removed (step 6 removes it again). Deleted publication pointers (`m5_current_publication_pointer`) do not come back, because the app deletes them itself when a publication is taken back. If the damage deleted publications, use `skip=config`.
+- **`only in copy`** in a carried table: these rows were deleted since the copy, and the copy brings them back. That is the repair if the damage was a deletion. A few are normal where the app itself deletes: expired receipts, and what an erasure removed (step 6 removes it again).
 - **`only in saved`** should fit what happened since the copy.
 - **`not carried`** tables stay as they are in the copy: step 6 repeats the erasure records, and the rest is what [gets lost](#what-is-lost-for-good).
-- **Wrong values instead of missing rows**: the report cannot show them, and the carry copies them too. If the damage is in `config` or `orders`, skip that group: `skip=config`, `skip=orders` or `skip=config,orders`. Skipped setups go back to the copy, and every product published since must be published again, some of them [by the operator](../README.md#release-a-held-product). Skipped orders are read again from Shopify ([step 10](#10-after)).
+- **Wrong values instead of missing rows**: the report cannot show them, and the carry copies them too. If the damage is in `config` or `orders`, skip that group: `skip=config`, `skip=orders` or `skip=config,orders`. Skipped setups go back to the copy, and every product published since must be published again. Skipped orders are read again from Shopify ([step 10](#10-after)).
 - **Wrong values in another group**: stop and ask the owner. Repairing those rows in the present database is then the better way.
 
 Then run it for real, with the same `skip`:
@@ -240,7 +240,7 @@ If the old database itself was dropped: `createdb` and `pg_restore` as in step 4
 
 - **Orders.** The copy's reading position is older, so the worker reads every order since then from Shopify again, page by page every 30 seconds, and adds what is missing. It can look back 60 days. After `skip=orders`, compare: `sql -d <database> -c "SELECT count(*) FROM purchase_orders"` on `insignia` must reach the count in `$SAVED`, and tell the merchants in this list that artwork they added by hand must be added again: `sql -d "$SAVED" -c "SELECT DISTINCT shop_id FROM purchase_artwork_events WHERE kind='ATTACH' AND occurred_at > '<time of the copy>'"`.
 - **Customer artwork links.** Merchants who were waiting for a customer's artwork have to send a new link.
-- **Held products.** A product that does not publish shows `OPERATOR_HOLD` or `PUBLICATION_ANCHOR_CONFLICT`: [release it](../README.md#release-a-held-product).
+- **Unfinished publishes.** A publish that ran at the time of the copy can be [continued](../README.md#unfinished-publishes). One that is refused with `PUBLICATION_ANCHOR_CONFLICT` needs its product's fields corrected.
 - **Artwork.** The worker deletes expired and erased files from the bucket. `sql -d insignia -c "SELECT count(*) FROM artwork_assets WHERE state='DELETING'"` reaches 0 within a day.
 - **Delete the old data within 7 days.** Erasure requests that come in now do not reach it, so this is a privacy deadline, not housekeeping. Record the date in [delivery state](../../../docs/delivery/state.md). As root: `docker exec "$DB" dropdb -U insignia "$SAVED"`, then `rm -rf "$W"` and `/home/serveradmin/tmp/database-restore`.
 
@@ -279,7 +279,6 @@ A copy that was five migrations behind (84, queue 48) passed the same steps. The
 - A shop that was erased and installed again after the copy kept its old setups and methods. They now go.
 - Reading orders again from Shopify does not bring back a design whose quote has expired. Orders are now carried.
 - A webhook that expired after the copy stopped the expiry replay, or the import of the erasures. Only what fits the copy's own receipt is now carried, and step 7 expires the rest again.
-- A publication that was taken back after the copy came back with it, and step 8 refused the copy. It now stays away.
 - A shop that was uninstalled, erased, or installed again around the time of the copy stopped the carry or left its erasure open, because some of its webhook and artwork rows do not name the shop. They now follow the shop.
 - The inspector deletes files as soon as it starts, so the last moment to go back without loss is before that.
 
