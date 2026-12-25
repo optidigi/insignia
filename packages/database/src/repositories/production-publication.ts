@@ -68,8 +68,6 @@ type Stored = {
 export type PublicationAdvanceResult =
   /** Send again: a step was written, or its write did not land or could not be confirmed. */
   | { kind: 'PENDING'; phase: ProgressPhase }
-  /** Nothing is written yet: it could not go live now. */
-  | { kind: 'WAITING_RELEASE' }
   | { kind: 'ACTIVE'; phase: 'active' }
   | { kind: 'REMOTE_READY_ACTIVATION_PENDING'; phase: 'activation-pending' }
   /** A field holds a value Insignia didn't write. Nothing was written over it, and this publish has ended. */
@@ -181,8 +179,6 @@ export class PgProductionPublication {
     private readonly database: Kysely<Database>,
     private readonly remote: ProductionPublicationRemote,
     private readonly appId: string,
-    /** Whether a publish of this installation could go live now. If not, it writes nothing. */
-    private readonly admit: (scope: { shopId: string; installationGeneration: string }) => Promise<boolean>,
   ) {
     if (!/^[1-9][0-9]*$/.test(appId)) throw new Error('Invalid trusted app identity');
   }
@@ -607,11 +603,7 @@ export class PgProductionPublication {
         appId: this.appId,
       };
       const productId = expected.productId;
-      const [remote, admitted] = await Promise.all([
-        this.observe(tenant, productId),
-        progress.phase === 'prepared' ? this.admit(tenant) : true,
-      ]);
-      if (!admitted) return { kind: 'WAITING_RELEASE' };
+      const remote = await this.observe(tenant, productId);
       const byField = {
         public_config: remote.publicConfig,
         registration: remote.registration,

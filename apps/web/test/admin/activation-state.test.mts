@@ -15,7 +15,7 @@ test('the admin state follows the phase, and the status only for a publish that 
     ['pending-written', 'REMOTE_PENDING'],
     ['policy-written', 'REMOTE_PENDING'],
     ['ready-written', 'REMOTE_PENDING'],
-    ['activation-pending', 'ACTIVATION_WAITING_RELEASE'],
+    ['activation-pending', 'REMOTE_PENDING'],
   ] as const) {
     assert.equal(state(phase, 'requested'), expected);
     assert.equal(state(phase, 'failed'), 'FAILED', phase);

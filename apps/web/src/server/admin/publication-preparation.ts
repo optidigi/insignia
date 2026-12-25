@@ -11,7 +11,7 @@ type PreparePublication = NonNullable<Parameters<typeof createMerchantConfigServ
 
 /**
  * Makes a store ready for a publish: its checkout Functions, then a verified release, then its signing key.
- * Existing ready installations still use the ordinary M4 admission gates. A publish that has `started` has its key.
+ * Existing ready installations still use the ordinary M4 admission gates.
  */
 export function createPublicationPreparation({
   storeFunctions,
@@ -33,11 +33,9 @@ export function createPublicationPreparation({
   /** Names the step that refused a publish, never a value. */
   onStopped(stage: string): void;
 }): PreparePublication {
-  return async (actor, started) => {
+  return async (actor) => {
     // A store's first publish deploys its checkout Functions, which verification then observes.
-    const functions = await publicationStage('functions-setup', () =>
-      storeFunctions.check(actor, started ? 'repair' : 'publish'),
-    );
+    const functions = await publicationStage('functions-setup', () => storeFunctions.check(actor, 'publish'));
     if (functions.status === 'preparing') {
       // Fail open until ready (spec §6.2): nothing is published or signed until both Functions block.
       onStopped('FUNCTIONS_PREPARING');
@@ -59,17 +57,12 @@ export function createPublicationPreparation({
     }
     if (functions.status !== 'ready') {
       onStopped('FUNCTIONS_SETUP');
-      return {
-        ready: false,
-        code: 'STORE_FUNCTIONS_UNAVAILABLE' as const,
-        reason: "Insignia's checkout Functions need attention in Shopify.",
-      };
+      return { ready: false, reason: 'Publication setup is unavailable. Contact support.' };
     }
     if (!(await publicationStage('release-verification', () => authority.verify(actor)))) {
       onStopped('RELEASE_VERIFICATION');
       return { ready: false, reason: 'Publication verification is unavailable. Contact support.' };
     }
-    if (started) return { ready: true, reason: null };
     // The owner's armed plan applies to its own store; every other store uses automatic provisioning.
     const owner = signing.owner?.tenantShopId === actor.tenantShopId ? signing.owner.action : null;
     const { automatic } = signing;

@@ -458,15 +458,9 @@ test('a reinstalled generation without checkout Functions reconciles earlier-gen
        VALUES($1,2,'active',clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 day','read_orders','synthetic','{}','{}')`,
       [shopId],
     );
-    let collections = 0;
     const runner = createPurchaseRunner({
       core,
-      checkout: { admit: async () => null },
-      // No Functions on the store until its first publish: every release collection fails.
-      prepareRelease: async () => {
-        collections++;
-        throw new Error('PURCHASE_RELEASE_UNAVAILABLE');
-      },
+      checkout: { admit: () => Promise.reject(new Error('This order needs no look at the store')) },
       orders: {
         async changes(target) {
           return {
@@ -512,7 +506,6 @@ test('a reinstalled generation without checkout Functions reconciles earlier-gen
         )
       ).rows[0];
     for (let attempt = 0; attempt < 20 && !(await cursor())?.completed; attempt++) await runner.discoverChanges(20);
-    assert.equal(collections, 0, 'Ordinary orders need no release evidence');
     assert.deepEqual(await cursor(), { window_until: null, last_error_class: null, completed: true });
   } finally {
     await core.close();
@@ -598,7 +591,6 @@ test("a reinstalled generation records an earlier generation's customized order 
         return core.purchases.reconcile(observation);
       },
     });
-    let collections = 0;
     let admissions = 0;
     const runner = createPurchaseRunner({
       core: Object.assign(Object.create(core), { purchases }),
@@ -607,11 +599,6 @@ test("a reinstalled generation records an earlier generation's customized order 
           admissions++;
           return { creatorAppId: 'gid://shopify/App/77', enforcementObservedAt: order.observedAt };
         },
-      },
-      // No Functions on the store until its first publish: every release collection fails.
-      prepareRelease: async () => {
-        collections++;
-        throw new Error('PURCHASE_RELEASE_UNAVAILABLE');
       },
       orders: {
         async changes(target) {
@@ -670,7 +657,6 @@ test("a reinstalled generation records an earlier generation's customized order 
       ).rows[0];
     for (let attempt = 0; attempt < 20 && !(await cursor())?.completed; attempt++) await runner.discoverChanges(20);
     assert.deepEqual(await cursor(), { window_until: null, last_error_class: null, completed: true });
-    assert.equal(collections, 0, 'No admission is attempted, so no release evidence is needed');
     assert.equal(admissions, 0, "Generation 2's checkout enforcement never admits generation 1's order");
     assert.deepEqual(
       recorded.filter((entry) => entry.orderId.startsWith('gid://shopify/Order/72000')),
@@ -726,10 +712,7 @@ test("first discovery does not record a customized order created before the shop
     });
     const runner = createPurchaseRunner({
       core: Object.assign(Object.create(core), { purchases }),
-      checkout: { admit: async () => null },
-      prepareRelease: async () => {
-        throw new Error('PURCHASE_RELEASE_UNAVAILABLE');
-      },
+      checkout: { admit: () => Promise.reject(new Error('This order needs no look at the store')) },
       orders: {
         async changes(target) {
           return {

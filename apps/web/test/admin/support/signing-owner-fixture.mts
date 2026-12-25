@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as app from '@insignia/application';
 import { createPublicationAdminAdapter, type PublicationAdminTransport } from '@insignia/shopify';
-import { PRODUCTION, PRODUCTION_FUNCTIONS } from '../../../../../scripts/release/profile-fixture.mts';
+import { PRODUCTION } from '../../../../../scripts/release/profile-fixture.mts';
 import { reserveSigningProvisionRun, type SigningProvisionPorts } from '../../../src/server/admin/signing-provision.ts';
 import { fixtureCore } from './durable-core.mts';
 import { array, record as object, required, text, unexpected } from './fixtures.mts';
@@ -18,6 +18,7 @@ export const acceptedRuntimeIdentity = {
 
 const _require = createRequire(new URL('../../../package.json', import.meta.url));
 const clockStart = Date.parse('2026-10-11T12:00:00.000Z');
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 export async function fixture({ initial = clockStart, shop = 'insignia-rewrite-dev.myshopify.com' } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'insignia-signing-control-'));
   const scope = {
@@ -31,7 +32,7 @@ export async function fixture({ initial = clockStart, shop = 'insignia-rewrite-d
   const rows: app.DurableSigningKey[] = [];
   const epochCommands = new Map<string, { requestDigest: string; epoch: number }>();
   // In-memory stand-in with the durable store's rules (packages/database signing-keys repository).
-  const store: app.SigningKeyStore = {
+  const keyStore: app.SigningKeyStore = {
     async revoke(input, keyId) {
       if (input.authorizationEpoch !== scope.authorizationEpoch)
         throw new Error('Inactive or stale signing installation');
@@ -112,62 +113,16 @@ export async function fixture({ initial = clockStart, shop = 'insignia-rewrite-d
       };
     },
   };
-  const observed = {
+  const store: Mutable<app.StoreRelease> = {
     shopId: scope.shopId,
     installationGeneration: '1',
-    appClientId: PRODUCTION.app.appClientId,
     observedAt: new Date(initial).toISOString(),
-    transform: {
-      functionId: 'synthetic-transform',
-      handle: 'insignia-experimental-v2-transform',
-      apiType: 'cart_transform',
-      apiVersion: PRODUCTION_FUNCTIONS.apiVersion,
-      inputQuerySha256: PRODUCTION_FUNCTIONS.transform.inputQuerySha256,
-    },
-    validation: {
-      functionId: 'synthetic-validation',
-      handle: 'insignia-experimental-v2-validation',
-      apiType: 'cart_checkout_validation',
-      apiVersion: PRODUCTION_FUNCTIONS.apiVersion,
-      inputQuerySha256: PRODUCTION_FUNCTIONS.validation.inputQuerySha256,
-    },
-  } satisfies app.FunctionObjectObservation;
-  const expected = {
-    schemaVersion: 1,
-    shopId: scope.shopId,
-    installationGeneration: '1',
-    appClientId: observed.appClientId,
-    appVersionRef: PRODUCTION.activeVersionRef,
-    devPreviewRef: null,
-    sourceCommit: PRODUCTION.functionsSourceCommit,
-    transform: {
-      ...observed.transform,
-      wasmSha256: PRODUCTION_FUNCTIONS.transform.wasmSha256,
-    },
-    validation: {
-      ...observed.validation,
-      wasmSha256: PRODUCTION_FUNCTIONS.validation.wasmSha256,
-    },
-  } satisfies app.ExpectedFunctionBuild;
-  const record = {
-    activeVersionEvidenceSha256: 'a'.repeat(64),
-    evidenceDigest: 'b'.repeat(64),
-    record: {
-      version: 'm5-trusted-release-v1' as const,
-      recordId: 'synthetic-record',
-      activeAppVersionRef: expected.appVersionRef,
-      attestation: {
-        ...expected,
-        evidenceKind: 'RELEASE_BOUND' as const,
-        observedAt: observed.observedAt,
-        expiresAt: new Date(initial + 30000).toISOString(),
-      },
-    },
-    expectedBuild: expected,
+    transform: 'present',
+    validation: 'present',
+    installation: { id: 'gid://shopify/AppInstallation/321', missingScopes: [] },
   };
-  let releaseRead: SigningProvisionPorts['core']['trustedReleaseRecords']['read'] = async () => record;
   const core = fixtureCore({
-    signingKeys: store,
+    signingKeys: keyStore,
     tenants: {
       async getManagedInstallationState() {
         return {
@@ -182,9 +137,6 @@ export async function fixture({ initial = clockStart, shop = 'insignia-rewrite-d
       async getActiveAuthorizationScope() {
         return { ...scope, shopDomain: shop, shopifyShopId: '123' };
       },
-    },
-    trustedReleaseRecords: {
-      read: (request) => releaseRead(request),
     },
   });
   const requests: string[] = [];
@@ -230,7 +182,7 @@ export async function fixture({ initial = clockStart, shop = 'insignia-rewrite-d
   const signer: SigningProvisionPorts['signer'] = {
     async provision(request) {
       provisioned.push(structuredClone(request));
-      const created = await new app.SigningKeyLifecycle(store, signerRing).createPending({
+      const created = await new app.SigningKeyLifecycle(keyStore, signerRing).createPending({
         scope: request.scope,
         keyId: request.keyId,
         firstDay: request.firstDay,
@@ -250,7 +202,7 @@ export async function fixture({ initial = clockStart, shop = 'insignia-rewrite-d
     lastDay: app.localDay(new Date(initial), 'Asia/Tokyo').ordinal + 2,
   };
   const journal = await reserveSigningProvisionRun(join(directory, 'run'), plan);
-  const lifecycle = new app.SigningKeyLifecycle(store, signerRing);
+  const lifecycle = new app.SigningKeyLifecycle(keyStore, signerRing);
   const ports: SigningProvisionPorts = {
     app,
     core,
@@ -260,13 +212,7 @@ export async function fixture({ initial = clockStart, shop = 'insignia-rewrite-d
     signer,
     bindProvider: () => ({
       admin: createPublicationAdminAdapter({ transport }),
-      observeFunctions: async () => ({
-        transform: 'present',
-        validation: 'present',
-        runtimeIdentity: 'unverifiable',
-        readiness: 'unknown',
-        observation: observed,
-      }),
+      observeStore: async () => store,
     }),
     journal,
     now: () => new Date(current),
@@ -274,19 +220,15 @@ export async function fixture({ initial = clockStart, shop = 'insignia-rewrite-d
   return {
     plan,
     provisioned,
-    setReleaseReader: (read: typeof releaseRead) => {
-      releaseRead = read;
-    },
     ports,
     rows,
     scope,
     requests,
     transport,
     identity,
-    record,
     directory,
     lifecycle,
-    observed,
+    store,
     clock: (value: number) => {
       current = value;
     },

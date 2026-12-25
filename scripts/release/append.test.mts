@@ -58,7 +58,7 @@ test('a fresh store observation qualifies; it is unchanged and expires 30 s afte
   // The record label is the profile's version; no app-wide version is observed.
   assert.equal(result.expected.appVersionRef, PRODUCTION.activeVersionRef);
   assert.equal(result.record.activeAppVersionRef, PRODUCTION.activeVersionRef);
-  assert.equal(result.expected.sourceCommit, PRODUCTION.functionsSourceCommit);
+  assert.equal(result.expected.sourceCommit, PRODUCTION.functions.sourceCommit);
   assert.equal(result.expected.schemaVersion, 1);
   assert.equal(result.observations.observedAt, at(3000));
   assert.equal(result.observations.expiresAt, at(-27000));

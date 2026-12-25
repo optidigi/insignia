@@ -65,7 +65,6 @@
         "DRAFT": "Solo bozza",
         "PUBLISH_REQUESTED": "Pubblicazione delle modifiche in corso",
         "REMOTE_PENDING": "Aggiornamento delle impostazioni del prodotto in Shopify",
-        "ACTIVATION_WAITING_RELEASE": "Pubblicazione sospesa durante la verifica della configurazione dell’app",
         "ACTIVE": "Attiva",
         "CONFLICT": "Prodotto modificato in Shopify; controlla prima di pubblicare",
         "FAILED": "Pubblicazione non riuscita; le impostazioni pubblicate in precedenza sono invariate"
@@ -78,14 +77,7 @@
       "effectiveRevision": "Revisione effettiva: {{revision}}",
       "reasonUnavailable": "L’assistenza può consultare il motivo relativo alla pubblicazione.",
       "yes": "Sì",
-      "no": "No",
-      "functionReadiness": "Stato delle funzioni: {{readiness}}",
-      "readiness": {
-        "RELEASE_BOUND": "Release collegata",
-        "RELEASE_BOUND_REQUIRED": "Collegamento alla release richiesto",
-        "ACTIVATION_PENDING": "Attivazione in attesa",
-        "unknown": "Non disponibile"
-      }
+      "no": "No"
     },
     "productStatus": {
       "label": "Stato del prodotto: {{status}}",
@@ -1126,13 +1118,12 @@
       "giftCard": "Shopify non permette di personalizzare i buoni regalo, quindi questo prodotto non può essere configurato né pubblicato.",
       "planFeatureRequired": "Il tuo piano Insignia non include tutto ciò che usa questa configurazione. Controlla il piano in Fatturazione, poi pubblica di nuovo.",
       "logoLaterPlanRequired": "Gli ordini senza grafica richiedono Insignia Pro. Disattiva «Consenti ordini senza grafica» per questo prodotto o passa a Insignia Pro in Fatturazione, poi pubblica di nuovo.",
-      "publicationUnavailable": "Al momento non è possibile pubblicare per questo negozio, quindi non è stato pubblicato nulla. Riprova tra qualche minuto. Se il problema continua, contatta l’assistenza.",
-      "storePreparing": "Il tuo negozio è ancora in preparazione per la personalizzazione, quindi non è stato pubblicato nulla. Ci vogliono fino a 30 minuti. Poi riprova.",
-      "storePreparingAt_one": "Il tuo negozio è ancora in preparazione per la personalizzazione, quindi non è stato pubblicato nulla. Potrai riprovare dall'{{time}}.",
-      "storePreparingAt_many": "Il tuo negozio è ancora in preparazione per la personalizzazione, quindi non è stato pubblicato nulla. Potrai riprovare dalle {{time}}.",
-      "storePreparingAt_other": "Il tuo negozio è ancora in preparazione per la personalizzazione, quindi non è stato pubblicato nulla. Potrai riprovare dalle {{time}}.",
-      "storeSetupInterrupted": "La preparazione del tuo negozio per la personalizzazione è stata interrotta, quindi non è stato pubblicato nulla. Riprova per continuare.",
-      "storeFunctionsUnavailable": "Insignia non può proteggere il check-out del tuo negozio, quindi non è stato pubblicato nulla. In Shopify, vai su Impostazioni > Check-out e controlla che la regola di check-out “Insignia” sia attiva. Poi riprova. Se non basta, contatta l’assistenza all’indirizzo {{email}}.",
+      "publicationUnavailable": "Al momento non è possibile pubblicare per questo negozio. Riprova tra qualche minuto. Se il problema continua, controlla in Shopify, in Impostazioni > Check-out, che la regola di check-out “Insignia” sia attiva, oppure contatta l’assistenza.",
+      "storePreparing": "Il tuo negozio è ancora in preparazione per la personalizzazione, quindi non è stato pubblicato nulla. Ci vogliono fino a 30 minuti. Poi pubblica di nuovo.",
+      "storePreparingAt_one": "Il tuo negozio è ancora in preparazione per la personalizzazione, quindi non è stato pubblicato nulla. Potrai pubblicare di nuovo dall'{{time}}.",
+      "storePreparingAt_many": "Il tuo negozio è ancora in preparazione per la personalizzazione, quindi non è stato pubblicato nulla. Potrai pubblicare di nuovo dalle {{time}}.",
+      "storePreparingAt_other": "Il tuo negozio è ancora in preparazione per la personalizzazione, quindi non è stato pubblicato nulla. Potrai pubblicare di nuovo dalle {{time}}.",
+      "storeSetupInterrupted": "La preparazione del tuo negozio per la personalizzazione è stata interrotta, quindi non è stato pubblicato nulla. Pubblica di nuovo per continuare.",
       "installationChanged": "Insignia è stato reinstallato dopo l’avvio di questa pubblicazione, quindi non è stato pubblicato nulla. Ricarica la pagina, poi pubblica di nuovo.",
       "shopCurrencyChanged": "La valuta del negozio è cambiata dopo la creazione di questa bozza. Ricarica la pagina per controllare i prezzi nella nuova valuta. Ricaricando si perdono le modifiche non salvate.",
       "methodLinksChanged": "Le tecniche collegate a questo prodotto sono cambiate dopo la creazione di questa bozza. Ricarica la pagina per controllarle. Ricaricando si perdono le modifiche non salvate.",

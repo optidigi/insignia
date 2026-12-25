@@ -25,6 +25,7 @@ import type { ConfigRejectionCode, PublicationProblem, PublishEligibilityCode } 
 import { projectPublicationState } from './admin/activation-state.ts';
 import { configStage } from './admin/config-timing.ts';
 import type { AdminActor as Actor, CatalogProduct } from './admin/contracts.js';
+import { StoreNotVerifiedError } from './admin/publication-authority.ts';
 import { PLACES_TAKEN_REASON } from './admin/publication-features.ts';
 import { publicationStage } from './admin/publication-timing.ts';
 import {
@@ -134,7 +135,10 @@ function settle<T>(read: Promise<T>): () => Promise<T> {
     return result.value;
   };
 }
-type Publication = Pick<ReturnType<DurableCore['productionPublications']['create']>, 'prepare' | 'advance'>;
+type Publication = Pick<
+  ReturnType<DurableCore['productionActivations']['create']>['publications'],
+  'prepare' | 'advance'
+>;
 /** Within one publish request, an allowed subscription check for the same draft is reused for this
  * long instead of being read again before every publication step (#436). */
 const PUBLICATION_ELIGIBILITY_REUSE_MS = 30_000;
@@ -475,17 +479,13 @@ export function createMerchantConfigService(input: {
   prepareDraft?(actor: Actor): Promise<void> | void;
   /** Until when a new store is preparing (spec §6.2), from checks already made; no I/O. Null when not known. */
   storePreparingUntil?(actor: Actor): string | null;
-  /** `started`: the release or the store's Functions stopped a recorded publish; only those are made ready again. */
-  preparePublication?(
-    actor: Actor,
-    started?: boolean,
-  ): Promise<{
+  preparePublication?(actor: Actor): Promise<{
     ready: boolean;
     reason: string | null;
     resend?: true;
     /** A new store's Functions do not block yet (spec §6.2): nothing was published, publish again after `readyAt`.
      * `STORE_SETUP_INTERRUPTED`: setting them up stopped part-way; publishing again resumes from the store. */
-    code?: 'STORE_PREPARING' | 'STORE_SETUP_INTERRUPTED' | 'STORE_FUNCTIONS_UNAVAILABLE';
+    code?: 'STORE_PREPARING' | 'STORE_SETUP_INTERRUPTED';
     readyAt?: string;
   }>;
   /** Capture outside command/tenant locks, then bind only to this exact draft.
@@ -851,12 +851,11 @@ export function createMerchantConfigService(input: {
     }
     return eligible;
   }
-  /** Prepares the store for a new command (Functions, release evidence, signing key), or again for one that has
-   * `started`; null once it is ready. */
+  /** Prepares the store for a new command, or again for one that has `started`; null once it is ready. */
   async function prepareStore(actor: Actor, started = false): Promise<Outcome | null> {
     const prepare = input.preparePublication;
     if (!prepare) return null;
-    const preparation = await publicationStage('preparation', () => prepare(actor, started));
+    const preparation = await publicationStage('preparation', () => prepare(actor));
     if (preparation.ready) return null;
     if (preparation.resend) return resendOutcome();
     // Release collection is bounded by the session: one cut short by it is resent, not denied.
@@ -1218,8 +1217,7 @@ export function createMerchantConfigService(input: {
     });
   }
   /** Advances a prepared publication and its activation, one persisted step at a time, until it is active, waits for
-   * something this request cannot do, stops making progress or the session cannot cover the next step. A step that the
-   * release or the store's Functions stop is tried again once, after the preparation a new publish gets. */
+   * something this request cannot do, stops making progress or the session cannot cover the next step. */
   async function advancePublish(
     actor: Actor,
     {
@@ -1239,15 +1237,6 @@ export function createMerchantConfigService(input: {
     let state = projectPublicationState({ phase: prepared.phase, live: false });
     let last = '';
     let unchanged = 0;
-    let preparedAgain = false;
-    const refusedByStore = async (): Promise<Outcome | null> => {
-      const refused = await prepareStore(actor, true);
-      if (refused || !preparedAgain) {
-        preparedAgain = true;
-        return refused;
-      }
-      return { kind: 'invalid', code: 'PUBLICATION_UNAVAILABLE', message: 'Publication verification unavailable' };
-    };
     for (let attempt = 0; attempt < 16; attempt++) {
       if (activation) await current(actor);
       // The stop points: between persisted steps, before each step that can write.
@@ -1256,11 +1245,6 @@ export function createMerchantConfigService(input: {
       const advanced = await publicationStage('publication-advance', () =>
         publication.advance(actor.tenantShopId, configId, operationId),
       );
-      if (advanced.kind === 'WAITING_RELEASE') {
-        const refused = await refusedByStore();
-        if (refused) return refused;
-        continue;
-      }
       state = advanced.kind === 'FAILED' ? 'FAILED' : projectPublicationState({ phase: advanced.phase, live: false });
       let step = `${advanced.phase}:${advanced.kind}`;
       if (activation && advanced.kind === 'REMOTE_READY_ACTIVATION_PENDING') {
@@ -1269,11 +1253,6 @@ export function createMerchantConfigService(input: {
         const activated = await publicationStage('activation-advance', () =>
           activation.advance({ shopId: actor.tenantShopId, configId, operationId }),
         );
-        if (activated.kind === 'WAITING_RELEASE') {
-          const refused = await refusedByStore();
-          if (refused) return refused;
-          continue;
-        }
         if (activated.kind === 'ACTIVE') state = 'ACTIVE';
         if (activated.kind !== 'PENDING') break;
         step = `${step}:${activated.kind}`;
@@ -1707,11 +1686,10 @@ export function createMerchantConfigService(input: {
           };
         throw error;
       }
-      const outcome = await advancePublish(actor, {
-        configId: data.configId,
-        revisionId,
-        publication,
-        prepared,
+      const advance = () => advancePublish(actor, { configId: data.configId, revisionId, publication, prepared });
+      const outcome = await advance().catch(async (error: unknown) => {
+        if (!(error instanceof StoreNotVerifiedError)) throw error;
+        return (await prepareStore(actor, true)) ?? advance();
       });
       // A method price saved meanwhile goes live now; when this fails, the worker does it within a minute.
       if (outcome.kind === 'accepted' && outcome.state === 'ACTIVE')
@@ -1738,6 +1716,9 @@ export function createMerchantConfigService(input: {
             message: 'Insignia is still preparing this product. Publish again shortly.',
           };
         const resend = resendWhenSessionEnds(actor);
+        // The publish stays as it is, to continue once the store matches.
+        if (!resend && error instanceof StoreNotVerifiedError)
+          return { kind: 'invalid', code: 'PUBLICATION_UNAVAILABLE', message: `${error.message}. Contact support.` };
         if (!resend) throw error;
         const receipt = await core.commands.lookup(publishCommand(actor, productId, data)).catch(() => null);
         const committed =

@@ -1,9 +1,4 @@
-import type {
-  AcceptedQuote,
-  ExpectedFunctionBuild,
-  FunctionArtifactAttestation,
-  QuoteRequest,
-} from '@insignia/application';
+import type { AcceptedQuote, QuoteRequest } from '@insignia/application';
 import { type PublishedConfig, priceProposal } from '@insignia/domain';
 
 type Input = Omit<ProductionBuyerInputs, 'core' | 'clock' | 'readVariantAvailability'> & {
@@ -17,6 +12,7 @@ import { createHash, createHmac, createPrivateKey, randomUUID, sign } from 'node
 import { test } from 'node:test';
 import { buildPublicConfig, materialHash, publicKeyFingerprint, publicKeyFromSeed } from '@insignia/application';
 import { decodeLineCarrierV3, issueLineSetV3 } from '@insignia/cart-authorization';
+import { STORE_INSTALLATION_ID, storeBody } from '../../../packages/shopify/test/store-body.ts';
 import { PRODUCTION } from '../../../scripts/release/profile-fixture.mts';
 import { handleBuyerRequest } from '../src/server/buyer/http.ts';
 import { createProductionBuyerServices, type ProductionBuyerInputs } from '../src/server/buyer/production.ts';
@@ -128,14 +124,12 @@ function fixture(authority?: {
     readSubscription: async () => {
       throw new Error('provider unavailable');
     },
-    artifactPorts: { expectedBuild: { read: async () => null }, trustedEvidence: { read: async () => null } },
-    expectedFunctions: { appKey: 'synthetic-app-key' },
     readVariantAvailability: async () => {
       throw new Error('inventory unavailable');
     },
     clock: () => new Date(clock),
     maxObservationAgeMs: 30000,
-    maxLineFlags: 1,
+    releaseProfile: { functions: PRODUCTION.functions, maxLineFlags: 1 },
   };
   return {
     input,
@@ -153,8 +147,8 @@ test('production factory requires server-owned resource, commercial and readines
   const { input } = fixture();
   // @ts-expect-error Deliberately omit the required server credential authority.
   assert.throws(() => createProductionBuyerServices({ ...input, credentials: undefined }), /configuration/i);
-  // @ts-expect-error Deliberately omit independent release evidence.
-  assert.throws(() => createProductionBuyerServices({ ...input, artifactPorts: undefined }), /configuration/i);
+  // @ts-expect-error Deliberately omit what the running release expects of a store.
+  assert.throws(() => createProductionBuyerServices({ ...input, releaseProfile: undefined }), /configuration/i);
   // @ts-expect-error A boolean cannot supply independent inventory authority.
   assert.throws(() => createProductionBuyerServices({ ...input, readVariantAvailability: true }), /configuration/i);
 });
@@ -202,7 +196,7 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
     const marketId = eur ? '77' : '42';
     // Infra may still set the retired EUR value for a rollback; nothing reads it.
     const appId = required(input.env.INSIGNIA_SHOPIFY_APP_ID);
-    const appKey = input.expectedFunctions.appKey;
+    const appKey = 'synthetic-app-key';
     const publicKey = publicKeyFromSeed(signerSeed);
     const key: Awaited<ReturnType<MutableCore['signingKeys']['list']>>[number] = {
       ...keyScope,
@@ -244,7 +238,7 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       activeAcquisitions = 0,
       facts = 0,
       subscriptionReads = 0,
-      artifactCollectionStarted = false,
+      readinessReads = 0,
       refreshReadsInsideLock = 0,
       proposal: Awaited<ReturnType<MutableCore['buyers']['getProposal']>> = null;
     const originalCredential = input.credentials.acquire;
@@ -275,6 +269,7 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       installationGeneration,
       shopifyShopId,
       shopDomain: 'buyer.myshopify.com',
+      externalInstallationId: STORE_INSTALLATION_ID,
     });
     input.core.artwork.readUsability = async (_scope, ids) => {
       assert.deepEqual(ids, []);
@@ -324,63 +319,12 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
         ],
       };
     };
-    const build: Extract<ExpectedFunctionBuild, { schemaVersion: 2 }> = {
-      schemaVersion: 2,
-      shopId,
-      installationGeneration,
-      appClientId: appKey,
-      sourceCommit: PRODUCTION.functionsSourceCommit,
-      appVersionRef: PRODUCTION.activeVersionRef,
-      devPreviewRef: null,
-      transform: {
-        functionId: 'transform',
-        handle: 'insignia-experimental-v2-transform',
-        apiType: 'cart_transform',
-        apiVersion: '2026-07',
-        inputQuerySha256: 'a'.repeat(64),
-        wasmSha256: 'c'.repeat(64),
-      },
-      validation: {
-        functionId: 'validation',
-        handle: 'insignia-experimental-v2-validation',
-        apiType: 'cart_checkout_validation',
-        apiVersion: '2026-07',
-        inputQuerySha256: 'b'.repeat(64),
-        wasmSha256: 'd'.repeat(64),
-      },
-      targetModules: {
-        transform: { moduleId: 'module-t', target: 'cart.transform.run', export: 'cart_transform_run' },
-        validation: {
-          moduleId: 'module-v',
-          target: 'cart.validations.generate.run',
-          export: 'cart_validations_generate_run',
-        },
-      },
-    };
-    const attestation: FunctionArtifactAttestation = {
-      ...build,
-      appVersionRef: PRODUCTION.activeVersionRef,
-      devPreviewRef: null,
-      evidenceKind: 'RELEASE_BOUND',
-      observedAt: now.toISOString(),
-      targetObservedAt: now.toISOString(),
-      expiresAt: new Date(+now + 30000).toISOString(),
-    };
-    input.artifactPorts = {
-      expectedBuild: {
-        read: async () => {
-          assert.equal(insideLock, false);
-          artifactCollectionStarted = true;
-          return build;
-        },
-      },
-      trustedEvidence: {
-        read: async () => {
-          assert.equal(insideLock, false);
-          return attestation;
-        },
-      },
-    };
+    const store = storeBody({
+      shopifyShopId: shopGid,
+      appId,
+      appKey,
+      apiVersion: PRODUCTION.functions.apiVersion,
+    });
     const originalAvailability = input.readVariantAvailability;
     input.readVariantAvailability = async (target) => {
       inventoryDispatches++;
@@ -420,7 +364,7 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       if (query.includes('InsigniaShopContext'))
         data = { shop: { id: shopGid, currencyCode: currency, ianaTimezone: 'UTC' } };
       else if (query.includes('InsigniaReadPublicConfig')) {
-        assert.equal(artifactCollectionStarted, true, 'release observation must not wait for public-config HTTP');
+        readinessReads++;
         data = {
           shop: {
             id: shopGid,
@@ -435,28 +379,8 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
           },
         };
       } else if (query.includes('InsigniaOwnedFunctions')) {
-        const functions = [build.transform, build.validation].map(
-          ({ functionId: id, inputQuerySha256: _q, wasmSha256: _w, ...value }) => ({
-            ...value,
-            id,
-            appKey,
-            inputQuery: null,
-          }),
-        );
-        data = {
-          shop: { id: shopGid },
-          shopifyFunctions: { nodes: functions, pageInfo: { hasNextPage: false } },
-          cartTransforms: {
-            nodes: [{ id: 'transform-deployment', functionId: 'transform', blockOnFailure: true }],
-            pageInfo: { hasNextPage: false },
-          },
-          validations: {
-            nodes: [
-              { id: 'validation-deployment', enabled: true, blockOnFailure: true, shopifyFunction: functions[1] },
-            ],
-            pageInfo: { hasNextPage: false },
-          },
-        };
+        readinessReads++;
+        data = store.data;
       } else if (query.includes('InsigniaAvailabilityProduct')) {
         assert.doesNotMatch(query, /title|media|options|collections|variantsCount/);
         assert.match(query, /variants\(first: 250\)/);
@@ -707,6 +631,7 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
           ],
         );
         assert.equal(facts, 1);
+        assert.equal(readinessReads, 2, 'one read of the public config and one of the store, whatever the cart');
         for (const final of [false, true]) {
           assert.deepEqual(
             inventoryTargets.filter((value) => value.final === final),
@@ -1336,6 +1261,7 @@ test('production buyer checks the price currency, not the Market, before Lean pr
       ...scope,
       shopifyShopId: '9',
       shopDomain: 'buyer.myshopify.com',
+      externalInstallationId: STORE_INSTALLATION_ID,
     });
     input.core.acceptedQuotes.getEffective = async () => ({ config, configId: 'config', operationId: 'publication' });
     input.core.acceptedQuotes.findCompleted = async () => null;
@@ -1688,7 +1614,8 @@ test('production config reads real country-contextual base amounts and selected 
         // The handle says that a company can buy at its own prices, so only checkouts that read them send it, and only to
         // a page that asks: older pages refuse a config with an unknown field.
         assert.equal('handle' in result, false);
-        const services = (maxLineFlags: 1 | 3) => createProductionBuyerServices({ ...input, maxLineFlags });
+        const services = (maxLineFlags: 1 | 3) =>
+          createProductionBuyerServices({ ...input, releaseProfile: { ...input.releaseProfile, maxLineFlags } });
         assert.equal('handle' in (await services(1).config(configRequest({ company: '1' }))), false);
         assert.equal('handle' in (await services(3).config(configRequest())), false);
         assert.equal((await services(3).config(configRequest({ company: '1' }))).handle, 'owned');
@@ -1871,29 +1798,17 @@ test('the expensive store read runs once a minute per country, whatever Market I
   assert.equal(storeReads.length, 5);
 });
 
-test('selection configuration does not wait for signing or release authority; purchase readiness remains separate', async () => {
+test('selection configuration looks at no signing key, public config or Function', async () => {
   const { input } = catalogFixture();
-  let releaseReads = 0;
-  input.core.signingKeys.list = async () => [];
-  input.artifactPorts = {
-    ...input.artifactPorts,
-    expectedBuild: {
-      read: async () => {
-        releaseReads++;
-        throw Error('release unavailable');
-      },
-    },
-    trustedEvidence: {
-      read: async () => {
-        releaseReads++;
-        throw Error('release unavailable');
-      },
-    },
+  input.core.signingKeys.list = async () => assert.fail('no signing key is read');
+  const catalogFetch = required(input.fetchImpl);
+  input.fetchImpl = async (url, options) => {
+    assert.doesNotMatch(String(options?.body), /InsigniaReadPublicConfig|InsigniaOwnedFunctions/);
+    return catalogFetch(url, options);
   };
   const config = await createProductionBuyerServices(input).config(new Request(signed()));
   assert.equal(config.productId, '111');
   assert.equal(config.variants[0]?.id, '222');
-  assert.equal(releaseReads, 0);
 });
 
 test('catalog swatches survive production buyer config parsing without changing variant identity or inventory', async () => {
@@ -2313,6 +2228,7 @@ test('an unsupported currency keeps its explanation when the Market denies a mix
     installationGeneration: '1',
     shopifyShopId: '9',
     shopDomain: 'buyer.myshopify.com',
+    externalInstallationId: STORE_INSTALLATION_ID,
   });
   const stockOnly = required(input.fetchImpl);
   input.fetchImpl = async (url, init) => {
@@ -2394,6 +2310,7 @@ test('#1332: the Designer and the price check ask for the same included products
     installationGeneration: '1',
     shopifyShopId: '9',
     shopDomain: 'buyer.myshopify.com',
+    externalInstallationId: STORE_INSTALLATION_ID,
   });
   let productIds: string[] = [];
   const asked: unknown[] = [];

@@ -6,6 +6,7 @@ const input = { shopId: 'tenant-1', installationGeneration: '7' };
 const scope = {
   ...input,
   shopDomain: 'fixture.myshopify.com',
+  externalInstallationId: null,
   shopifyShopId: '456',
 };
 const unexpected = async (): Promise<never> => {

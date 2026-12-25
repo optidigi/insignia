@@ -65,7 +65,7 @@ function deps(overrides: Parameters<typeof adminServices>[0] = {}) {
         },
         publish: async (actor, id, input) => {
           calls.push(['publish', actor.shopId, id, input]);
-          return { kind: 'accepted', state: 'ACTIVATION_WAITING_RELEASE' };
+          return { kind: 'accepted', state: 'REMOTE_PENDING' };
         },
       },
       ...overrides,
@@ -344,7 +344,7 @@ test('publish returns activation-pending truthfully and requires current edit gr
     { kind: 'config', productId },
   );
   assert.equal(response.status, 202);
-  assert.equal((await response.json()).state, 'ACTIVATION_WAITING_RELEASE');
+  assert.equal((await response.json()).state, 'REMOTE_PENDING');
 });
 
 test('a product missing from the verified shop cannot be changed', async () => {

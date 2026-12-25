@@ -227,6 +227,7 @@ test('binds provider read only after M3 verifies exact active tenant, provider S
     getActiveProviderScope: async () => ({
       shopId: 'tenant-shop-1',
       shopDomain: 'fixture.myshopify.com',
+      externalInstallationId: null,
       shopifyShopId: '456',
       installationGeneration: '7',
     }),

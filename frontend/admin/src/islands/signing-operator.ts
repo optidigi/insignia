@@ -1,6 +1,5 @@
 const messages = {
   READY: 'Ready for signing setup.',
-  WAITING_FOR_VERIFICATION: 'Waiting for verification. Refresh status to check again.',
   PENDING: 'Signing setup is pending. Refresh status to check progress.',
   PROVISIONED: 'Signing configuration provisioned. This does not establish quote or purchase readiness.',
   STOPPED: 'Signing setup stopped. Operator review is required.',
@@ -45,7 +44,7 @@ export function createSigningOperator(
     )
       throw new Error('Invalid status');
     state = v.state as State;
-    if (state !== 'READY' && state !== 'WAITING_FOR_VERIFICATION') lock();
+    if (state !== 'READY') lock();
   }
   async function refresh() {
     if (busy) return;

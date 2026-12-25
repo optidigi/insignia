@@ -10,12 +10,7 @@ import { placementDraftEqual } from '../placement/placement-draft.mts';
 
 import { authenticatedJson, isShopifyBusy, sendKeyed } from '../shared/admin-request.ts';
 import type { ConfigView, PublicationState } from '../shared/admin-view.ts';
-import {
-  configRejectionFrom,
-  EDIT_PERMISSION_REQUIRED,
-  isStoppedByStore,
-  isStoreRefusal,
-} from '../shared/config-rejection.ts';
+import { configRejectionFrom, EDIT_PERMISSION_REQUIRED } from '../shared/config-rejection.ts';
 import { productNumber } from '../shared/product-number.ts';
 import {
   isMerchantPublicationContinuing,
@@ -852,7 +847,7 @@ export function createSelectedProductClient(input: {
           };
           try {
             const recorded = await resolveOperation(asMarker(original));
-            if (!recorded || original.stage !== 'publish' || isStoppedByStore(error)) releaseOriginal();
+            if (!recorded || original.stage !== 'publish') releaseOriginal();
           } catch {
             // A rejected duplicate cannot prove a concurrent original did not commit. Keep custody until the barrier settles.
             const rejection = configRejectionFrom(error);
@@ -866,7 +861,9 @@ export function createSelectedProductClient(input: {
               rejection &&
               (original.stage !== 'publish' ||
                 (!original.acceptedRevisionId &&
-                  (isStoreRefusal(error) ||
+                  (rejection.code === 'PUBLICATION_UNAVAILABLE' ||
+                    rejection.code === 'STORE_PREPARING' ||
+                    rejection.code === 'STORE_SETUP_INTERRUPTED' ||
                     rejection.code === 'FREE_PRODUCT_TAKEN' ||
                     rejection.code === 'PLAN_FEATURE_REQUIRED' ||
                     rejection.code === 'LOGO_LATER_PLAN_REQUIRED') &&

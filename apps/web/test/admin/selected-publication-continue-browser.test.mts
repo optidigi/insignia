@@ -17,10 +17,10 @@ const refusedPlan = {
   status: 422,
   json: { kind: 'invalid', code: 'PLAN_FEATURE_REQUIRED', message: 'Plan unavailable' },
 };
-const storeText = /make sure the “Insignia” checkout rule is on/;
+const storeText = /Publishing isn’t available for this store right now/;
 const refusedStore = {
   status: 422,
-  json: { kind: 'invalid', code: 'STORE_FUNCTIONS_UNAVAILABLE', message: 'Functions unavailable' },
+  json: { kind: 'invalid', code: 'PUBLICATION_UNAVAILABLE', message: 'Store not verified' },
 };
 async function publishSetup(page: Page) {
   await editName(page, 'Published name');
@@ -166,17 +166,15 @@ for (const refuseFirst of [true, false])
     const { page } = await tab();
     await publishSetup(page);
     const modal = page.locator('s-modal').filter({ hasText: 'Publish setup' });
-    if (refuseFirst) {
-      // The reason comes at once; the way to continue once the server counts it as stopped.
-      await page.getByText(storeText).waitFor();
-      await modal.waitFor({ state: 'hidden' });
-    } else await modal.getByText(progress, { exact: true }).waitFor();
+    await (refuseFirst
+      ? page.getByText(/could not be confirmed/).first()
+      : modal.getByText(progress, { exact: true })
+    ).waitFor();
     assert.equal(await continueButton(page).count(), 0);
     server.quiet = true;
     const banner = page.locator('s-banner').filter({ hasText: stopped });
     await banner.waitFor();
     await modal.waitFor({ state: 'hidden' });
-    assert.equal(await page.getByText(storeText).count(), refuseFirst ? 1 : 0);
     assert.equal(await page.getByText(/could not be confirmed/).count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Retry', exact: true }).count(), 0);
     assert.equal(await storedIntent(page), null);
@@ -344,7 +342,7 @@ test('#1161: the refusal goes away once another tab runs the publish again', { t
 test('#1161: a refusal that comes while the merchant types elsewhere leaves focus there, and stays', {
   timeout: 60_000,
 }, async (t) => {
-  const { server, tab } = sharedServer(t, { state: 'ACTIVATION_WAITING_RELEASE', quiet: true });
+  const { server, tab } = sharedServer(t, { state: 'REMOTE_PENDING', quiet: true });
   const { page } = await tab();
   const first = server.answer;
   await continueButton(page).click();
@@ -353,7 +351,7 @@ test('#1161: a refusal that comes while the merchant types elsewhere leaves focu
   server.answer.resolve(refusedPlan);
   first.resolve({
     status: 202,
-    json: { kind: 'accepted', state: 'ACTIVATION_WAITING_RELEASE', revisionId: 'revision-selected-111' },
+    json: { kind: 'accepted', state: 'REMOTE_PENDING', revisionId: 'revision-selected-111' },
   });
   await placementName(page).fill('');
   await page.keyboard.type('Typed');

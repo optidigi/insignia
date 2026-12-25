@@ -1,6 +1,6 @@
 import type { DurableCore } from '@insignia/database';
 
-type Remote = Parameters<DurableCore['productionPublications']['create']>[0]['remote'];
+type Remote = Parameters<DurableCore['productionActivations']['create']>[0]['remote'];
 type Observed = NonNullable<Awaited<ReturnType<Remote['read']>>>;
 
 import assert from 'node:assert/strict';
@@ -97,8 +97,7 @@ async function run(mode: string) {
   };
   const activation = createSyntheticActivation({ core, appId, remote, shopId });
   const free = mode === 'free-stale' || mode === 'free-rechosen';
-  const publication =
-    mode === 'pending' || free ? core.productionPublications.create({ appId, remote }) : activation.publications;
+  const publication = activation.publications;
   const service = createProductionConfigService({
     core,
     catalog: {
@@ -314,19 +313,9 @@ async function run(mode: string) {
       assert.equal(required(await staleSetup()).shopify_deleted_at, null);
       return;
     }
-    if (mode === 'pending' || mode === 'free-stale') {
-      // Without a release nothing is written. The request stays, for when there is one.
-      assert.equal(published.kind === 'invalid' && published.code, 'PUBLICATION_UNAVAILABLE');
-      assert.equal(published.kind === 'invalid' && published.noEffect, undefined);
-      assert.equal(preparations, 3, 'The stopped step is tried once more, then refused');
-      assert.equal(captures, 1);
-      assert.equal(remoteWrites, 0);
-      assert.equal(required((await service.read(actor, productId)).config).publication.state, 'PUBLISH_REQUESTED');
-    } else {
-      assert.equal(published.kind, 'accepted');
-      assert.equal(preparations, 1);
-      assert.equal(captures, 1);
-    }
+    assert.equal(published.kind, 'accepted');
+    assert.equal(preparations, 1);
+    assert.equal(captures, 1);
     if (mode === 'free-stale') {
       // The publish replaced the deleted Free product with this one ...
       assert.deepEqual((await core.includedProducts.read({ shopId, installationGeneration: '1' }, 1)).productIds, [
@@ -340,19 +329,19 @@ async function run(mode: string) {
         [required(staleBefore).draft_version, required(staleBefore).updated_at],
       );
       assert.equal(await core.configs.isShopifyDeleted(shopId, '999'), true);
+      return;
     }
-    if (published.kind !== 'accepted') return;
     assert.ok(await core.configs.getRevisionGeometry(shopId, published.revisionId));
     if (mode === 'ready') {
       let phase: string | undefined;
       for (let attempt = 0; attempt < 6; attempt++) {
         const progress = await publication.advance(shopId, created.configId, published.revisionId);
-        phase = 'phase' in progress ? progress.phase : undefined;
+        phase = progress.phase;
         if (phase === 'activation-pending') break;
       }
       assert.equal(phase, 'activation-pending');
       const view = await service.read(actor, productId);
-      assert.equal(required(view.config).publication.state, 'ACTIVATION_WAITING_RELEASE');
+      assert.equal(required(view.config).publication.state, 'REMOTE_PENDING');
       assert.equal(required(view.config).publication.functionReadiness, 'RELEASE_BOUND_REQUIRED');
       assert.equal(required(view.config).publication.activeRevisionId, null);
     } else if (mode === 'conflict') {
@@ -382,7 +371,7 @@ test('actual M4 prepare/advance over immutable M5 revision reports ready, confli
   skip: !database,
   timeout: 30000,
 }, async () => {
-  for (const mode of ['ready', 'conflict', 'unanswered', 'pending']) await run(mode);
+  for (const mode of ['ready', 'conflict', 'unanswered']) await run(mode);
 });
 
 test('publication waits for internal signing preparation before durable intent or provider writes', {

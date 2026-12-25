@@ -136,10 +136,10 @@ test('the owner action provisions through the signer port and never holds a wrap
   }
 });
 
-test('drifted native Function observation stays stopped and a fresh browser click cannot restart it', async () => {
+test('a store with another Function build stays stopped and a fresh browser click cannot restart it', async () => {
   const f = await bound();
   try {
-    f.observed.transform.inputQuerySha256 = 'a'.repeat(64);
+    f.store.transform = 'drift';
     await f.action.start(f.actor, 'synthetic-token');
     assert.equal((await settled(f)).state, 'STOPPED');
     assert.equal(f.rows.length, 0);
@@ -152,7 +152,7 @@ test('drifted native Function observation stays stopped and a fresh browser clic
 test('a partial or hostile result cannot become a qualified owner status', async () => {
   const f = await bound();
   try {
-    f.observed.transform.inputQuerySha256 = 'a'.repeat(64);
+    f.store.transform = 'drift';
     await f.action.start(f.actor, 'synthetic-token');
     await settled(f);
     await writeFile(
@@ -174,18 +174,6 @@ test('a partial or hostile result cannot become a qualified owner status', async
   }
 });
 
-test('missing or expired trusted release keeps setup waiting without consuming its attempt', async () => {
-  const f = await bound();
-  try {
-    f.record.record.attestation.expiresAt = f.ports.now().toISOString();
-    assert.equal((await f.action.status(f.actor)).state, 'WAITING_FOR_VERIFICATION');
-    assert.equal((await f.action.start(f.actor, 'synthetic-token')).state, 'WAITING_FOR_VERIFICATION');
-    assert.equal(f.rows.length, 0);
-    await assert.rejects(readFile(join(f.config.directory, '000-reservation.json')), { code: 'ENOENT' });
-  } finally {
-    await f.close();
-  }
-});
 test('an ambiguous public-config write remains uncertain without another mutation or activation', async () => {
   const f = await bound();
   try {
@@ -383,39 +371,15 @@ test('concurrent authenticated publication preparation shares one settled signin
   }
 });
 
-test('signing consumes only its selected trusted version and preserves exact dated owner binding', async () => {
-  const version = PRODUCTION.activeVersionRef;
-  const anotherVersion = '1000000000001';
+test('a signing run is bound to its release: another release neither accepts nor changes its binding', async () => {
   const f = await bound();
   try {
-    const historical = f.record;
-    // Only the version differs, so only the version check can refuse this record.
-    const otherVersion = {
-      ...historical,
-      expectedBuild: { ...historical.expectedBuild, appVersionRef: anotherVersion },
-    };
-    const reads: Parameters<typeof f.ports.core.trustedReleaseRecords.read>[0][] = [];
-    f.setReleaseReader(async (request) => {
-      reads.push(request);
-      return otherVersion;
-    });
-    const action = createSigningOwnerAction(f.config, f.ports);
-    assert.equal((await action.status(f.actor)).state, 'WAITING_FOR_VERIFICATION');
-    assert.equal(required(reads.at(-1)).expectedActiveAppVersionRef, version);
-    assert.equal(f.rows.length, 0);
-    assert.equal(f.requests.length, 0);
-    f.setReleaseReader(async (request) => {
-      reads.push(request);
-      return historical;
-    });
-    assert.equal((await action.prepare(f.actor, 'synthetic-token')).state, 'PROVISIONED');
-    assert.ok(reads.every((request) => request.expectedActiveAppVersionRef === version));
+    assert.equal((await f.action.prepare(f.actor, 'synthetic-token')).state, 'PROVISIONED');
     const path = join(f.config.directory, 'owner-binding.json');
     const written = await readFile(path, 'utf8');
-    assert.equal(JSON.parse(written).activeAppVersionRef, version);
+    assert.equal(JSON.parse(written).activeAppVersionRef, PRODUCTION.activeVersionRef);
     assert.equal((await createSigningOwnerAction(f.config, f.ports).status(f.actor)).state, 'PROVISIONED');
-    // A binding written under another release is neither accepted nor changed.
-    const earlier = written.replace(version, anotherVersion);
+    const earlier = written.replace(PRODUCTION.activeVersionRef, '1000000000001');
     await writeFile(path, earlier);
     assert.equal((await createSigningOwnerAction(f.config, f.ports).status(f.actor)).state, 'UNCERTAIN');
     assert.equal(await readFile(path, 'utf8'), earlier);
@@ -424,14 +388,14 @@ test('signing consumes only its selected trusted version and preserves exact dat
   }
 });
 
-test('an armed emergency plan runs from the owner action, never from publication preparation, without release verification', async () => {
+test('an armed emergency plan runs from the owner action, never from publication preparation, without looking at the store', async () => {
   const f = await bound();
   try {
     await f.lifecycle.createPending({ scope: f.scope, keyId: 1, firstDay: f.plan.firstDay - 1, lastDay: 0x7fffffff });
     await f.lifecycle.activate(f.scope, 1);
     f.setPublicValue((await f.lifecycle.desiredPublicConfig(f.scope)).value);
-    // No trusted release record: the emergency only tightens the published config.
-    f.setReleaseReader(async () => null);
+    // The emergency only tightens the published config, so the store's Functions don't matter.
+    f.store.transform = 'missing';
     const config: SigningOwnerConfiguration = {
       ...f.config,
       plan: { revokeKeyIds: [1], bumpEpoch: true, allowNoActiveKey: true, reason: 'suspected leak' },

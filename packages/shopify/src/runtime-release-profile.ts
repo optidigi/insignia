@@ -1,6 +1,6 @@
-/** The only list of release profiles. Web and worker read it from this package; the release verifier and the release
- * scripts read this source file (scripts/release/profiles.mts), so it stays free of imports. Selecting a profile never
- * grants release authority: every consumer still reads and checks trusted release evidence itself. */
+/** The only list of release profiles, and what each expects of a store. Web and worker read it from this package; the
+ * release scripts read this source file (scripts/release/profiles.mts), so it stays free of imports. Selecting a profile
+ * grants nothing: web and worker compare it with what Shopify shows for the store (`assertStoreRelease`). */
 
 /** The Shopify app a release profile's versions belong to. A profile binds versions of exactly
  * one app; staging (the "Insignia Staging" app) gets its own profiles, never prod's. */
@@ -26,13 +26,45 @@ export const SHOPIFY_APPS = Object.freeze({
     appOrigin: 'https://app-staging.insigniacustomizer.com',
   }),
 } satisfies Record<string, ShopifyAppIdentity>);
+/** The scopes a store must have granted. A write scope includes its read. */
+export const REQUIRED_SCOPES: readonly string[] = Object.freeze([
+  'write_products',
+  'write_cart_transforms',
+  'write_validations',
+  'read_orders',
+  'write_app_proxy',
+]);
+/** What Shopify can show of a Function build. It never shows the Wasm. */
+export interface FunctionBuild {
+  readonly sourceCommit: string;
+  /** Its extensions' `api_version`. Every build names it, so a new build cannot silently inherit an older version. */
+  readonly apiVersion: '2026-07' | '2026-10';
+  readonly transform: { readonly inputQuerySha256: string };
+  readonly validation: { readonly inputQuerySha256: string };
+}
+/** Reads header flags 3: a set signed at a company's own garment prices, for its Shopify location only (#1228,
+ * docs/architecture/CART-LINE-V3.md). Merged as 34019d1b (#1259); Staging 19 is the first release that ships it. */
+const COMPANY_PRICE_BUILD: FunctionBuild = Object.freeze({
+  sourceCommit: '34019d1b5a61d9e2c9344bba45c21f5510c5d131',
+  apiVersion: '2026-10',
+  transform: { inputQuerySha256: 'b2839750c8c3c5eb324abe77b89a276aea0f96d852e09d2b8e6be5d79f1e3520' },
+  validation: { inputQuerySha256: 'a2adb4d16d6be035cec3bf3f3891274660210e3492093af13bff3ae3dd91f208' },
+});
+/** Validation refuses customized items of a product whose customization was taken off (#1387). Merged as 3c41ce41 (#1390);
+ * Staging 23 is the first release that ships it. */
+const REMOVED_PRODUCT_BUILD: FunctionBuild = Object.freeze({
+  sourceCommit: '3c41ce4142d5ffd24acaaedb76a3ee6395d66e4d',
+  apiVersion: '2026-10',
+  transform: { inputQuerySha256: 'b2839750c8c3c5eb324abe77b89a276aea0f96d852e09d2b8e6be5d79f1e3520' },
+  validation: { inputQuerySha256: '4b2b302de40ce9f5168eeed3dec4eff75f485148124925f38d51f62750c77ed5' },
+});
 interface ReleaseProfileEntry {
-  /** The value of `INSIGNIA_RELEASE_PROFILE` and of the verifier command. */
+  /** The value of `INSIGNIA_RELEASE_PROFILE`. */
   readonly name: string;
   /** The Shopify app version the profile was made for. */
   readonly activeVersionRef: string;
-  /** Source of the Function build that version runs; its hashes and modules are in scripts/release/profiles.mts. */
-  readonly functionsSourceCommit: string;
+  /** The Function build that version runs. */
+  readonly functions: FunctionBuild;
   readonly app: ShopifyAppIdentity;
   /** Whether the worker may admit purchases made under this release. Required, so every new profile decides it. */
   readonly admitsPurchases: boolean;
@@ -47,7 +79,7 @@ const entries = [
   {
     name: 'prod-staging21b-6dab481b-20261223',
     activeVersionRef: '1308188803073',
-    functionsSourceCommit: '34019d1b5a61d9e2c9344bba45c21f5510c5d131',
+    functions: COMPANY_PRICE_BUILD,
     app: SHOPIFY_APPS.production,
     admitsPurchases: true,
     maxLineFlags: 1,
@@ -55,7 +87,7 @@ const entries = [
   {
     name: 'staging-insignia-staging-27-0cafc81e',
     activeVersionRef: '1311515344897',
-    functionsSourceCommit: '3c41ce4142d5ffd24acaaedb76a3ee6395d66e4d',
+    functions: REMOVED_PRODUCT_BUILD,
     app: SHOPIFY_APPS.staging,
     admitsPurchases: true,
     maxLineFlags: 3,
@@ -64,7 +96,7 @@ const entries = [
   {
     name: 'staging-insignia-staging-26-c57a0572',
     activeVersionRef: '1311376736257',
-    functionsSourceCommit: '3c41ce4142d5ffd24acaaedb76a3ee6395d66e4d',
+    functions: REMOVED_PRODUCT_BUILD,
     app: SHOPIFY_APPS.staging,
     admitsPurchases: true,
     maxLineFlags: 3,

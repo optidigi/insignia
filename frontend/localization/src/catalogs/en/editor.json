@@ -64,7 +64,6 @@
         "DRAFT": "Draft only",
         "PUBLISH_REQUESTED": "Publishing changes",
         "REMOTE_PENDING": "Updating product settings in Shopify",
-        "ACTIVATION_WAITING_RELEASE": "Publishing paused while app setup is verified",
         "ACTIVE": "Active",
         "CONFLICT": "Product changed in Shopify; review before publishing",
         "FAILED": "Publishing failed; the previous published settings are unchanged"
@@ -77,14 +76,7 @@
       "effectiveRevision": "Effective revision: {{revision}}",
       "reasonUnavailable": "A publication reason is available for support review.",
       "yes": "Yes",
-      "no": "No",
-      "functionReadiness": "Function readiness: {{readiness}}",
-      "readiness": {
-        "RELEASE_BOUND": "Release connected",
-        "RELEASE_BOUND_REQUIRED": "Release connection required",
-        "ACTIVATION_PENDING": "Activation pending",
-        "unknown": "Not available"
-      }
+      "no": "No"
     },
     "productStatus": {
       "label": "Product status: {{status}}",
@@ -1085,12 +1077,11 @@
       "giftCard": "Shopify doesn’t support customizing gift cards, so this product can’t be set up or published.",
       "planFeatureRequired": "Your Insignia plan doesn’t include everything this setup uses. Review your plan in Billing, then publish again.",
       "logoLaterPlanRequired": "Orders without artwork need Insignia Pro. Turn off ‘Allow orders without artwork’ for this product, or upgrade in Billing, then publish again.",
-      "publicationUnavailable": "Publishing isn’t available for this store right now, so nothing was published. Try again in a few minutes. If it keeps happening, contact support.",
-      "storePreparing": "Your store is still being set up for product customization, so nothing was published. This takes up to 30 minutes. Then try again.",
-      "storePreparingAt_one": "Your store is still being set up for product customization, so nothing was published. You can try again from {{time}}.",
-      "storePreparingAt_other": "Your store is still being set up for product customization, so nothing was published. You can try again from {{time}}.",
-      "storeSetupInterrupted": "Setting up your store for product customization was interrupted, so nothing was published. Try again to continue.",
-      "storeFunctionsUnavailable": "Insignia can’t protect your store’s checkout, so nothing was published. In Shopify, go to Settings > Checkout and make sure the “Insignia” checkout rule is on. Then try again. If that doesn’t help, contact support at {{email}}.",
+      "publicationUnavailable": "Publishing isn’t available for this store right now. Try again in a few minutes. If it keeps happening, check in Shopify under Settings > Checkout that the “Insignia” checkout rule is on, or contact support.",
+      "storePreparing": "Your store is still being set up for product customization, so nothing was published. This takes up to 30 minutes. Then publish again.",
+      "storePreparingAt_one": "Your store is still being set up for product customization, so nothing was published. You can publish again from {{time}}.",
+      "storePreparingAt_other": "Your store is still being set up for product customization, so nothing was published. You can publish again from {{time}}.",
+      "storeSetupInterrupted": "Setting up your store for product customization was interrupted, so nothing was published. Publish again to continue.",
       "installationChanged": "Insignia was reinstalled after this publish started, so nothing was published. Reload this page, then publish again.",
       "shopCurrencyChanged": "The shop currency changed after this draft was made. Reload to review your prices in the new currency. Reloading discards the changes you have not saved.",
       "methodLinksChanged": "The methods linked to this product changed after this draft was made. Reload to review them. Reloading discards the changes you have not saved.",

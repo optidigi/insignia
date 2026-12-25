@@ -1,13 +1,11 @@
 import { type MerchantDraft, MerchantDraftSchema } from '@insignia/contracts';
 import type { DurableCore } from '@insignia/database';
 
-type Remote = Parameters<DurableCore['productionPublications']['create']>[0]['remote'];
+type Remote = Parameters<DurableCore['productionActivations']['create']>[0]['remote'];
 
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import type { ExpectedFunctionBuild, FunctionArtifactIdentity } from '@insignia/application';
 import { newOutboxEvent, SigningKeyLifecycle } from '@insignia/application';
 import { createDurableCore, sha256CanonicalJson } from '@insignia/database';
 import { createFunctionOwnershipReconciler } from '@insignia/shopify';
@@ -16,15 +14,15 @@ import { ensureStoreFunctions } from '../../src/server/admin/function-automatic.
 import { handleAdminRequest } from '../../src/server/admin/http.ts';
 import { createPublicationActivation } from '../../src/server/admin/publication-activation.ts';
 import { createPublicationPreparation } from '../../src/server/admin/publication-preparation.ts';
-import { createServerActivationReadiness } from '../../src/server/admin/release-evidence.ts';
 import { storeFunctionsStatus } from '../../src/server/admin/store-functions.ts';
 import { adminServices, createProductionConfigService, required } from './support/fixtures.mts';
 import { expected as expectedFunctions, tenant as functionTenant, store } from './support/function-store.mts';
 import { captureSyntheticPublicationPreviews } from './support/publication-previews.mts';
+import { SYNTHETIC_INSTALLATION_ID, syntheticStoreRelease } from './support/synthetic-activation.mts';
 
 const database = process.env.DATABASE_URL;
-for (const ending of ['release-blocked', 'interrupted', 'continued-in-two-tabs', 'taken-off', 'functions-changed'])
-  test(`real admin HTTP publish commits PG v3 activation and immutable evidence: ${ending}`, {
+for (const ending of ['store-unverified', 'interrupted', 'continued-in-two-tabs', 'taken-off', 'functions-changed'])
+  test(`real admin HTTP publish makes a product live: ${ending}`, {
     skip: !database,
   }, async () => {
     const pool = new Pool({ connectionString: database });
@@ -32,10 +30,8 @@ for (const ending of ['release-blocked', 'interrupted', 'continued-in-two-tabs',
     try {
       let shopId = randomUUID(),
         configId = randomUUID(),
-        revisionId = null,
-        operationId = null;
-      const clientId = 'a'.repeat(32),
-        appId = '99999001',
+        revisionId = null;
+      const appId = '99999001',
         productId = '42';
       const providerShop = String(BigInt(`0x${shopId.replaceAll('-', '').slice(0, 15)}`));
       const now = () => new Date('2026-10-01T12:00:00.000Z');
@@ -44,6 +40,7 @@ for (const ending of ['release-blocked', 'interrupted', 'continued-in-two-tabs',
           shopId,
           shopDomain: `s${shopId.replaceAll('-', '')}.myshopify.com`,
           shopifyShopId: providerShop,
+          externalInstallationId: SYNTHETIC_INSTALLATION_ID,
         });
         await core.configs.createConfig(tx, {
           shopId,
@@ -100,16 +97,11 @@ for (const ending of ['release-blocked', 'interrupted', 'continued-in-two-tabs',
       let writes = 0;
       // The server stops right after this write: Shopify has it, and nothing is recorded about it.
       let stopAtWrite = 0;
-      // The release record is gone once the first field is written, so the publish waits at its last step.
-      let loseRelease = ending === 'continued-in-two-tabs';
+      // The look at the store is gone once the first field is written, so the publish waits at its last step.
+      let loseStore = ending === 'continued-in-two-tabs';
       // The merchant changes the store's checkout Functions during a publish, at this write or at the next read.
       const otherApp = { transform: true, validation: true, otherAppTransform: false };
       const functions = store(otherApp);
-      const functionsNow = () =>
-        createFunctionOwnershipReconciler({
-          transport: functions.transport,
-          clock: () => new Date(functions.clock.now),
-        }).readDeployments(functionTenant, expectedFunctions);
       let changeAt: number | 'read' | null = null;
       const changeFunctions = () => {
         changeAt = null;
@@ -133,72 +125,23 @@ for (const ending of ['release-blocked', 'interrupted', 'continued-in-two-tabs',
             compareDigest: createHash('sha256').update(target.value).digest('hex'),
           };
           cells.set(target.field, observed);
-          if (loseRelease) releaseReady = false;
+          if (loseStore) storeReady = false;
           if (++writes === changeAt) changeFunctions();
           if (writes === stopAtWrite) throw new Error('Synthetic server stop');
           return { observed };
         },
       };
-      const object = (kind: 'transform' | 'validation'): FunctionArtifactIdentity => ({
-        functionId: `gid://shopify/ShopifyFunction/${kind === 'transform' ? '1' : '2'}`,
-        handle: `synthetic-${kind}`,
-        apiType: kind === 'transform' ? 'cart_transform' : 'cart_checkout_validation',
-        apiVersion: '2026-07',
-        inputQuerySha256: 'b'.repeat(64),
-        wasmSha256: 'c'.repeat(64),
-      });
-      const artifactScope = { shopId, installationGeneration: '1', appClientId: clientId };
-      const build: ExpectedFunctionBuild = {
-        ...artifactScope,
-        schemaVersion: 1,
-        sourceCommit: 'd'.repeat(40),
-        appVersionRef: 'synthetic-release',
-        devPreviewRef: null,
-        transform: object('transform'),
-        validation: object('validation'),
-      };
-      const strip = ({ wasmSha256, ...rest }: FunctionArtifactIdentity) => rest;
-      const observation = {
-        ...artifactScope,
-        observedAt: now().toISOString(),
-        transform: strip(build.transform),
-        validation: strip(build.validation),
-      };
-      let releaseReady = true;
+      let storeReady = true;
       let eligible = true;
       let shopCurrency = 'USD';
       let isGiftCard: true | undefined;
-      const readiness = createServerActivationReadiness(
-        {
-          expectedBuild: { read: async () => build },
-          observeFunctions: async () => {
-            const { transform, validation } = await functionsNow();
-            return { transform, validation, observation };
-          },
-          currentDay: () => 20727,
-        },
-        {
-          read: async () =>
-            releaseReady
-              ? {
-                  version: 'm5-trusted-release-v1',
-                  recordId: 'synthetic-release-1',
-                  activeAppVersionRef: 'synthetic-release',
-                  attestation: {
-                    ...build,
-                    evidenceKind: 'RELEASE_BOUND',
-                    observedAt: now().toISOString(),
-                    expiresAt: '2026-10-02T00:00:00Z',
-                  },
-                }
-              : null,
-        },
-      );
       const activation = core.productionActivations.create({
         appId,
-        appClientId: clientId,
         remote,
-        readiness,
+        readiness: {
+          storeRelease: () => (storeReady ? syntheticStoreRelease(shopId, now()) : null),
+          currentDay: () => 20727,
+        },
         now,
         maxObservationAgeMs: 1000,
       });
@@ -230,22 +173,25 @@ for (const ending of ['release-blocked', 'interrupted', 'continued-in-two-tabs',
       };
       const authority = {
         verify: async () => {
-          const { transform, validation } = await functionsNow();
+          const { transform, validation } = await createFunctionOwnershipReconciler({
+            transport: functions.transport,
+            clock: () => new Date(functions.clock.now),
+          }).readDeployments(functionTenant, expectedFunctions);
           return transform === 'present' && validation === 'present';
         },
         mayWrite: () => true,
+        observed: () => null,
       };
       const sessions = { active: async () => {}, grant: () => ({}), sessionToken: () => null, timeZone: () => 'UTC' };
-      const gated = createPublicationActivation({
+      const checked = createPublicationActivation({
         core: { ...core, productionActivations: { create: () => activation } },
-        app: { appId, appClientId: clientId },
+        appId,
         sessions,
         authority,
-        readiness,
       } as unknown as Parameters<typeof createPublicationActivation>[0]);
       const preparePublication = createPublicationPreparation({
         storeFunctions: {
-          check: async (_actor, mode) =>
+          check: async () =>
             storeFunctionsStatus(
               await ensureStoreFunctions({
                 tenant: functionTenant,
@@ -253,7 +199,6 @@ for (const ending of ['release-blocked', 'interrupted', 'continued-in-two-tabs',
                 transport: functions.transport,
                 clock: () => new Date(functions.clock.now),
                 verifyAuthority: async () => new Date(functions.clock.now + 25_000),
-                mode: mode === 'draft' ? 'draft' : 'publish',
               }),
             ),
         },
@@ -266,8 +211,8 @@ for (const ending of ['release-blocked', 'interrupted', 'continued-in-two-tabs',
         core,
         catalog,
         eligibility: async () => ({ allowed: eligible, reason: eligible ? null : 'Synthetic feature revoked' }),
-        publication: (actor) => gated(actor).publications,
-        activation: gated,
+        publication: (actor) => checked(actor).publications,
+        activation: checked,
         preparePublication,
         capturePublicationPreviews: (actor, input) => captureSyntheticPublicationPreviews(core, actor, input),
       });
@@ -278,13 +223,6 @@ for (const ending of ['release-blocked', 'interrupted', 'continued-in-two-tabs',
         configs,
       });
       let draftVersion = '1';
-      const evidenceOf = async (operation: string) =>
-        (
-          await pool.query('SELECT evidence FROM m5_activation_evidence WHERE shop_id=$1 AND operation_id=$2', [
-            shopId,
-            operation,
-          ])
-        ).rows[0]?.evidence;
       const quietNow = () =>
         pool.query(`BEGIN; SET LOCAL session_replication_role='replica';
           UPDATE m5_current_publication_pointer SET updated_at=updated_at-interval '20 seconds' WHERE shop_id='${shopId}';
@@ -341,12 +279,7 @@ for (const ending of ['release-blocked', 'interrupted', 'continued-in-two-tabs',
           const { code, noEffect, readyAt } = await response.json();
           return { status: response.status, code, noEffect, readyAt };
         };
-        const unavailable = {
-          status: 422,
-          code: 'STORE_FUNCTIONS_UNAVAILABLE',
-          noEffect: undefined,
-          readyAt: undefined,
-        };
+        const unavailable = { status: 422, code: 'PUBLICATION_UNAVAILABLE', noEffect: undefined, readyAt: undefined };
         for (const [action, expected] of [
           ['publish', 4],
           ['take-off', 3],
@@ -385,8 +318,7 @@ for (const ending of ['release-blocked', 'interrupted', 'continued-in-two-tabs',
         otherApp.otherAppTransform = false;
         functions.state.transform = functions.state.validation = null;
         const readyAt = new Date(functions.clock.now + 30 * 60_000).toISOString();
-        const preparing = { status: 422, code: 'STORE_PREPARING', noEffect: undefined, readyAt };
-        assert.deepEqual(await refusal(await publish(key)), preparing);
+        assert.deepEqual(await refusal(await publish(key)), { ...unavailable, code: 'STORE_PREPARING', readyAt });
         functions.clock.now += 31 * 60_000;
         assert.equal((await (await publish(key)).json()).state, 'ACTIVE');
         return;
@@ -395,10 +327,9 @@ for (const ending of ['release-blocked', 'interrupted', 'continued-in-two-tabs',
       if (ending === 'continued-in-two-tabs') {
         // #1161: the publish stopped, and its tab is gone. Every other tab reads the same request from the server.
         const view = async () => required((await configs.read(actor, `gid://shopify/Product/${productId}`)).config);
-        assert.equal(response.status, 422);
-        assert.equal((await response.json()).code, 'PUBLICATION_UNAVAILABLE');
-        loseRelease = false;
-        releaseReady = true;
+        assert.equal((await response.json()).state, 'REMOTE_PENDING');
+        loseStore = false;
+        storeReady = true;
         const { draft, publication: stopped } = await view();
         const requestKey = required(stopped.requestKey);
         assert.equal(requestKey, 'm5-018-first-publication');
@@ -442,14 +373,9 @@ for (const ending of ['release-blocked', 'interrupted', 'continued-in-two-tabs',
       assert.equal(response.status, 202);
       const result = await response.json();
       assert.equal(result.state, 'ACTIVE');
-      operationId = revisionId = result.revisionId;
+      revisionId = result.revisionId;
       assert.equal(required(await core.configs.getConfig(shopId, configId)).effectiveRevisionId, revisionId);
-      const evidence = required(await evidenceOf(operationId));
-      assert.equal(evidence.version, 'm5-activation-evidence-v3');
-      assert.equal(evidence.decisionVersion, 3);
       assert.equal(writes, 4);
-      if (process.env.M5_ACTIVATION_EXAMPLE_PATH)
-        await writeFile(process.env.M5_ACTIVATION_EXAMPLE_PATH, `${JSON.stringify(evidence, null, 2)}\n`);
       assert.equal((await (await publish('m5-018-first-publication')).json()).revisionId, revisionId);
       assert.equal(writes, 4);
       assert.equal(
@@ -522,12 +448,11 @@ for (const ending of ['release-blocked', 'interrupted', 'continued-in-two-tabs',
         assert.equal((await giftCard.json()).code, 'GIFT_CARD_UNSUPPORTED');
 
         // It stops before the end.
-        loseRelease = true;
-        const stopped = await publish('take-off-1', 'take-off');
+        loseStore = true;
+        const stopped = await (await publish('take-off-1', 'take-off')).json();
         isGiftCard = undefined;
-        assert.equal((await stopped.json()).code, 'PUBLICATION_UNAVAILABLE');
+        assert.equal(stopped.state, 'REMOTE_PENDING');
         const during = (await view()).publication;
-        assert.equal(during.state, 'ACTIVATION_WAITING_RELEASE');
         assert.equal(during.takingOff, true);
         assert.equal(during.activeRevisionId, revisionId);
         assert.equal(during.requestKey, 'take-off-1');
@@ -535,13 +460,13 @@ for (const ending of ['release-blocked', 'interrupted', 'continued-in-two-tabs',
         assert.equal((await publish('publish-meanwhile')).status, 409);
 
         // Any tab continues it as it continues a publish: with the same key.
-        loseRelease = false;
-        releaseReady = true;
+        loseStore = false;
+        storeReady = true;
         const finished = await publish('take-off-1');
         assert.equal(finished.status, 202);
         const done = await finished.json();
         assert.equal(done.state, 'ACTIVE');
-        assert.equal(done.revisionId, during.revisionId);
+        assert.equal(done.revisionId, stopped.revisionId);
         assert.equal(policy(), 'optional');
         const off = await view();
         assert.equal(off.publication.state, 'DRAFT');
@@ -689,27 +614,27 @@ for (const ending of ['release-blocked', 'interrupted', 'continued-in-two-tabs',
       await save('required');
       const same = await (await publish('m5-018-same-mode')).json();
       assert.equal(same.state, 'ACTIVE');
-      assert.ok(await evidenceOf(same.revisionId));
+      assert.equal(required(await core.configs.getConfig(shopId, configId)).effectiveRevisionId, same.revisionId);
       const historicalOptional = await save('optional');
       await historicalOptionalIntent(historicalOptional, 'm5-018-mode-change');
       const changed = await (await publish('m5-018-mode-change')).json();
       assert.equal(changed.state, 'ACTIVE');
-      assert.ok(await evidenceOf(changed.revisionId));
+      assert.equal(required(await core.configs.getConfig(shopId, configId)).effectiveRevisionId, changed.revisionId);
       assert.deepEqual(await core.configs.getValidatedPublishedRevision(shopId, revisionId), original);
       await save('required');
-      loseRelease = true;
-      assert.equal((await publish('m5-018-release-blocked')).status, 422);
+      loseStore = true;
+      const waiting = await (await publish('m5-018-store-unverified')).json();
+      assert.equal(waiting.state, 'REMOTE_PENDING');
       assert.equal(required(await core.configs.getConfig(shopId, configId)).effectiveRevisionId, changed.revisionId);
       const pendingView = await configs.read(actor, `gid://shopify/Product/${productId}`);
-      const waiting = required(pendingView.config).publication;
-      assert.equal(waiting.state, 'ACTIVATION_WAITING_RELEASE');
+      assert.equal(required(pendingView.config).publication.revisionId, waiting.revisionId);
       // The historical optional version is live, but customization is not.
       assert.equal(required(pendingView.config).publication.activeRevisionId, null);
       // The plan ends meanwhile. What was started can be finished; a new publish is refused.
       eligible = false;
-      loseRelease = false;
-      releaseReady = true;
-      assert.equal((await (await publish('m5-018-release-blocked')).json()).state, 'ACTIVE');
+      loseStore = false;
+      storeReady = true;
+      assert.equal((await (await publish('m5-018-store-unverified')).json()).state, 'ACTIVE');
       assert.equal(required(await core.configs.getConfig(shopId, configId)).effectiveRevisionId, waiting.revisionId);
       assert.equal((await publish('m5-018-plan-ended')).status, 422);
     } finally {

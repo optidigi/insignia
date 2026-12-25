@@ -14,7 +14,6 @@ export const PUBLICATION_TIMING_STAGES = [
   'preparation',
   'functions-setup',
   'release-verification',
-  'release-collect',
   'signing',
   'command',
   'publication-prepare',

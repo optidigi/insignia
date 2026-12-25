@@ -19,8 +19,6 @@ import {
   latencyMs,
   PRODUCTION_ROUND_MS,
   type Preparation,
-  releaseModel,
-  VIRTUAL_CALL_MS,
   writesSoFar,
 } from './support/publication-latency.mts';
 
@@ -81,6 +79,7 @@ test('#436: a first publication spends its provider calls on sequencing, not rep
         'shop-currency',
         'preview-capture',
         'preview-verify',
+        'preparation',
         'command',
         'publication-prepare',
         'publication-advance',
@@ -288,7 +287,7 @@ test('#468: preparation cut short by the ending session is resent, not denied; a
     const f = await firstPublication(core, {
       async preparePublication(actor) {
         if (!cutShort) return { ready: true, reason: null };
-        // Release collection is bounded by the session deadline: it reaches it and reports not ready.
+        // The look at the store is bounded by the session deadline: it reaches it and reports not ready.
         cutShort = false;
         actor.expiresAtMs = Date.now() + 20;
         await new Promise((resolve) => setTimeout(resolve, 40));
@@ -528,20 +527,13 @@ test('owner decision 25 Nov 2026: with App Bridge tokens, a first publish and a 
   try {
     const results: Record<string, Awaited<ReturnType<typeof editorPublish>>> = {};
     for (const legacy of [true, false]) {
-      // At production call latency the release model runs in real time, with its ~5 s collections; at a
-      // faster latency its virtual clock would not match the session tokens' wall clock, so it is left out.
-      const release = latencyMs === VIRTUAL_CALL_MS ? releaseModel({ background: true, recordAgeMs: null }) : undefined;
-      try {
-        const f = await firstPublication(core, release ? { release } : {});
-        f.tokens({ legacy });
-        // The click comes with 30 s left on the current token; the republish follows at once.
-        const bridge = appBridge(Date.now() + 30_000);
-        const label = legacy ? 'before' : 'after';
-        results[`${label} first`] = await editorPublish(f, bridge, `m5-deadline-${label}-first`);
-        results[`${label} republish`] = await editorPublish(f, bridge, `m5-deadline-${label}-again`);
-      } finally {
-        release?.close();
-      }
+      const f = await firstPublication(core);
+      f.tokens({ legacy });
+      // The click comes with 30 s left on the current token; the republish follows at once.
+      const bridge = appBridge(Date.now() + 30_000);
+      const label = legacy ? 'before' : 'after';
+      results[`${label} first`] = await editorPublish(f, bridge, `m5-deadline-${label}-first`);
+      results[`${label} republish`] = await editorPublish(f, bridge, `m5-deadline-${label}-again`);
     }
     for (const [label, result] of Object.entries(results)) t.diagnostic(`${label} ${JSON.stringify(result)}`);
     for (const label of ['after first', 'after republish']) {
@@ -552,5 +544,3 @@ test('owner decision 25 Nov 2026: with App Bridge tokens, a first publish and a 
     await core.close();
   }
 });
-
-/** One publish request with the release model; times are virtual (production call latency). */

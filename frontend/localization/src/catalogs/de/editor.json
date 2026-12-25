@@ -64,7 +64,6 @@
         "DRAFT": "Nur Entwurf",
         "PUBLISH_REQUESTED": "Änderungen werden veröffentlicht",
         "REMOTE_PENDING": "Produkteinstellungen werden in Shopify aktualisiert",
-        "ACTIVATION_WAITING_RELEASE": "Veröffentlichung pausiert, bis die App-Einrichtung geprüft wurde",
         "ACTIVE": "Aktiv",
         "CONFLICT": "Produkt in Shopify geändert; vor der Veröffentlichung prüfen",
         "FAILED": "Veröffentlichung fehlgeschlagen; die zuvor veröffentlichten Einstellungen sind unverändert"
@@ -77,14 +76,7 @@
       "effectiveRevision": "Aktive Revision: {{revision}}",
       "reasonUnavailable": "Ein Veröffentlichungsgrund steht dem Support zur Prüfung zur Verfügung.",
       "yes": "Ja",
-      "no": "Nein",
-      "functionReadiness": "Funktionsbereitschaft: {{readiness}}",
-      "readiness": {
-        "RELEASE_BOUND": "Mit Release verbunden",
-        "RELEASE_BOUND_REQUIRED": "Release-Verbindung erforderlich",
-        "ACTIVATION_PENDING": "Aktivierung ausstehend",
-        "unknown": "Nicht verfügbar"
-      }
+      "no": "Nein"
     },
     "productStatus": {
       "label": "Produktstatus: {{status}}",
@@ -1085,12 +1077,11 @@
       "giftCard": "Shopify unterstützt keine Personalisierung von Geschenkgutscheinen. Dieses Produkt kann daher nicht eingerichtet oder veröffentlicht werden.",
       "planFeatureRequired": "Ihr Insignia-Tarif umfasst nicht alles, was diese Konfiguration verwendet. Prüfen Sie Ihren Tarif unter Abrechnung und veröffentlichen Sie dann erneut.",
       "logoLaterPlanRequired": "Bestellungen ohne Motiv erfordern Insignia Pro. Deaktivieren Sie „Bestellungen ohne Motiv erlauben“ für dieses Produkt oder wechseln Sie unter Abrechnung zu Insignia Pro und veröffentlichen Sie dann erneut.",
-      "publicationUnavailable": "Veröffentlichen ist für diesen Shop gerade nicht möglich, daher wurde nichts veröffentlicht. Versuchen Sie es in einigen Minuten erneut. Wenn das Problem bleibt, wenden Sie sich an den Support.",
-      "storePreparing": "Ihr Shop wird noch für Produktanpassungen eingerichtet, daher wurde nichts veröffentlicht. Das dauert bis zu 30 Minuten. Versuchen Sie es danach erneut.",
-      "storePreparingAt_one": "Ihr Shop wird noch für Produktanpassungen eingerichtet, daher wurde nichts veröffentlicht. Sie können es ab {{time}} erneut versuchen.",
-      "storePreparingAt_other": "Ihr Shop wird noch für Produktanpassungen eingerichtet, daher wurde nichts veröffentlicht. Sie können es ab {{time}} erneut versuchen.",
-      "storeSetupInterrupted": "Die Einrichtung Ihres Shops für Produktanpassungen wurde unterbrochen, daher wurde nichts veröffentlicht. Versuchen Sie es erneut, um fortzufahren.",
-      "storeFunctionsUnavailable": "Insignia kann den Checkout Ihres Shops nicht absichern, daher wurde nichts veröffentlicht. Öffnen Sie in Shopify „Einstellungen > Checkout“ und prüfen Sie, ob die Checkout-Regel „Insignia“ eingeschaltet ist. Versuchen Sie es dann erneut. Wenn das nicht hilft, wenden Sie sich an den Support unter {{email}}.",
+      "publicationUnavailable": "Veröffentlichen ist für diesen Shop gerade nicht möglich. Versuchen Sie es in einigen Minuten erneut. Wenn das Problem bleibt, prüfen Sie in Shopify unter „Einstellungen > Checkout“, ob die Checkout-Regel „Insignia“ eingeschaltet ist, oder wenden Sie sich an den Support.",
+      "storePreparing": "Ihr Shop wird noch für Produktanpassungen eingerichtet, daher wurde nichts veröffentlicht. Das dauert bis zu 30 Minuten. Veröffentlichen Sie danach erneut.",
+      "storePreparingAt_one": "Ihr Shop wird noch für Produktanpassungen eingerichtet, daher wurde nichts veröffentlicht. Sie können ab {{time}} erneut veröffentlichen.",
+      "storePreparingAt_other": "Ihr Shop wird noch für Produktanpassungen eingerichtet, daher wurde nichts veröffentlicht. Sie können ab {{time}} erneut veröffentlichen.",
+      "storeSetupInterrupted": "Die Einrichtung Ihres Shops für Produktanpassungen wurde unterbrochen, daher wurde nichts veröffentlicht. Veröffentlichen Sie erneut, um fortzufahren.",
       "installationChanged": "Insignia wurde neu installiert, nachdem diese Veröffentlichung begonnen hatte, daher wurde nichts veröffentlicht. Laden Sie die Seite neu und veröffentlichen Sie dann erneut.",
       "shopCurrencyChanged": "Die Shopwährung hat sich geändert, nachdem dieser Entwurf erstellt wurde. Laden Sie die Seite neu, um Ihre Preise in der neuen Währung zu prüfen. Beim Neuladen gehen die nicht gespeicherten Änderungen verloren.",
       "methodLinksChanged": "Die mit diesem Produkt verknüpften Veredelungsverfahren haben sich geändert, nachdem dieser Entwurf erstellt wurde. Laden Sie die Seite neu, um sie zu prüfen. Beim Neuladen gehen die nicht gespeicherten Änderungen verloren.",

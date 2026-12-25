@@ -162,7 +162,7 @@ test('a new store getting ready reads as an expected wait with a time and next s
   const preparing = { code: 'STORE_PREPARING', reason: 'The server reason', path: null } as const;
   assert.equal(
     configRejectionText(preparing, createAdminTranslator('en').t),
-    'Your store is still being set up for product customization, so nothing was published. This takes up to 30 minutes. Then try again.',
+    'Your store is still being set up for product customization, so nothing was published. This takes up to 30 minutes. Then publish again.',
   );
   for (const language of languages) {
     const { t } = createAdminTranslator(language);
@@ -179,7 +179,7 @@ test('a new store getting ready reads as an expected wait with a time and next s
     );
   assert.equal(
     configRejectionText(at, createAdminTranslator('en').t, 'en-US'),
-    `Your store is still being set up for product customization, so nothing was published. You can try again from ${time('en-US')}.`,
+    `Your store is still being set up for product customization, so nothing was published. You can publish again from ${time('en-US')}.`,
   );
   for (const language of languages) {
     const text = configRejectionText(at, createAdminTranslator(language).t, language);
@@ -221,7 +221,7 @@ test('an interrupted store setup asks the merchant to publish again, not to cont
   const interrupted = { code: 'STORE_SETUP_INTERRUPTED', reason: 'The server reason', path: null } as const;
   assert.equal(
     configRejectionText(interrupted, createAdminTranslator('en').t),
-    'Setting up your store for product customization was interrupted, so nothing was published. Try again to continue.',
+    'Setting up your store for product customization was interrupted, so nothing was published. Publish again to continue.',
   );
   for (const language of languages) {
     const { t } = createAdminTranslator(language);

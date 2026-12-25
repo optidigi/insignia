@@ -165,7 +165,6 @@ export interface ProductEditorAdapter {
   publicationWait?: string;
   /** Finds out about that wait before a first publish; `publicationWait` then says it. Absent once nothing can wait. */
   checkPublicationWait?(): Promise<void>;
-  /** The last publish ended or stopped, and this tab has nothing left to send for it. */
   publicationFailed?: boolean;
   /** A publish request ended without an answer and is being followed until it settles. */
   publicationProgressing?: boolean;

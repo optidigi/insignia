@@ -19,7 +19,7 @@ export interface SigningOwnerConfiguration {
 }
 export interface SigningOwnerStatus {
   version: 'm5-signing-owner-action-v1';
-  state: 'READY' | 'WAITING_FOR_VERIFICATION' | 'PENDING' | 'PROVISIONED' | 'STOPPED' | 'UNCERTAIN';
+  state: 'READY' | 'PENDING' | 'PROVISIONED' | 'STOPPED' | 'UNCERTAIN';
   actionAvailable: boolean;
   retryAuthorized: false;
   quoteIssuanceAuthorized: false;
@@ -161,7 +161,7 @@ export function createSigningOwnerAction(
   ports: Omit<SigningProvisionPorts, 'journal'>,
 ): SigningOwnerAction {
   const releaseProfile = resolveRuntimeReleaseProfile(ports.releaseProfile);
-  const runtimeIdentity = qualifySigningRuntimeIdentity(ports.runtimeIdentity, ports.releaseProfile);
+  qualifySigningRuntimeIdentity(ports.runtimeIdentity, ports.releaseProfile);
   assert.deepEqual(Object.keys(config).sort(), ['binding', 'directory', 'plan']);
   assert.deepEqual(Object.keys(config.binding).sort(), [...bindingFields].sort());
   const binding = Object.freeze({ ...config.binding });
@@ -241,29 +241,6 @@ export function createSigningOwnerAction(
       );
     } catch (error) {
       if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
-        // An emergency only tightens the published config: it needs no Function release observation.
-        if (emergency) return reply('READY');
-        const time = now();
-        const trusted = await ports.core.trustedReleaseRecords.read({
-          scope: {
-            shopId: binding.tenantShopId,
-            installationGeneration: binding.installationGeneration,
-            appClientId: runtimeIdentity.appClientId,
-          },
-          expectedActiveAppVersionRef: releaseProfile.activeVersionRef,
-          now: time,
-        });
-        const attestation = trusted?.record?.attestation;
-        if (
-          trusted?.expectedBuild?.appVersionRef !== releaseProfile.activeVersionRef ||
-          trusted.expectedBuild?.sourceCommit !== releaseProfile.functionsSourceCommit ||
-          !(
-            Date.parse(attestation?.observedAt ?? '') <= time.getTime() &&
-            Date.parse(attestation?.expiresAt ?? '') > time.getTime()
-          )
-        )
-          return reply('WAITING_FOR_VERIFICATION');
-        await current();
         return reply('READY');
       }
       return reply('UNCERTAIN');

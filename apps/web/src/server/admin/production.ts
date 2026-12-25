@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import type { ActivationReadinessPort } from '@insignia/application';
 import { MerchantDraftSchema } from '@insignia/contracts';
 import { createDurableCore, reportPoolClientErrors, sha256CanonicalJson } from '@insignia/database';
 import { createObservability, databasePoolErrorReporter } from '@insignia/observability';
@@ -29,9 +28,8 @@ import { createMethodLibrary } from './methods.js';
 import { createOrderPresentation } from './order-presentation.ts';
 import { createMerchantPreferences } from './preferences.js';
 import { createPublicationActivation } from './publication-activation.ts';
-import { createPublicationAuthority } from './publication-authority.ts';
+import { createPublicationAuthority, createStoreObserver } from './publication-authority.ts';
 import { createPublicationPreparation } from './publication-preparation.ts';
-import type { ReleaseVerificationCollector } from './release-evidence.js';
 import { createAutomaticSigningProvision } from './signing-automatic.js';
 import { createSigningOwnerAction, type SigningOwnerConfiguration } from './signing-owner-action.js';
 import { createSigningPorts } from './signing-ports.ts';
@@ -51,10 +49,9 @@ export function createProductionAdminServices(
   databasePool?: Pool,
   // Inject only provider/entitlement time; identity and online grants keep real time.
   entitlementClock: () => Date = () => new Date(),
-  // Server-owned capability only; never constructed from HTTP or environment JSON.
-  activationReadiness?: Omit<ActivationReadinessPort, 'observeProjection'>,
+  // Tests only: what Shopify shows of the store.
+  observeStore?: ReturnType<typeof createStoreObserver>,
   signingOwnerConfiguration?: SigningOwnerConfiguration,
-  releaseCollector?: ReleaseVerificationCollector,
   // The separate signer process; defaults to its fixed private socket.
   signerClient: Pick<SignerClient, 'provision'> = createSignerClient(),
 ): AdminServices {
@@ -69,8 +66,6 @@ export function createProductionAdminServices(
   const storeSetup = env.INSIGNIA_STORE_SETUP_ENABLED === '1';
   const shopify = createAdminOnlineIdentity({ apiKey, apiSecret, hostName: new URL(appOrigin).host, fetchImpl: fetch });
   const offlineBootstrap = env.INSIGNIA_M7_BUYER_ENABLED === '1';
-  // Owner decision 3: on unless explicitly switched off; each step still checks its own record.
-  const publishReleaseRefresh = env.INSIGNIA_PUBLICATION_RELEASE_REFRESH !== '0';
   const credentialKeys = offlineBootstrap ? loadCredentialKeys(env) : undefined;
   const logger = createObservability().logger;
   // An injected pool belongs to its caller, which handles its errors.
@@ -109,18 +104,14 @@ export function createProductionAdminServices(
       : null;
   const sessions = createStaffSessions({ core, shopify, enrollUninstall, offlineBootstrap, logger });
   const { active, grant } = sessions;
-  const authority = createPublicationAuthority({
-    core,
-    sessions,
-    releaseProfile,
-    appClientId: apiKey,
-    collector: releaseCollector,
-    refreshDuringPublish: publishReleaseRefresh,
-  });
+  const { functions } = releaseProfile;
+  const observe = observeStore ?? createStoreObserver({ appId, appClientId: apiKey, functions, sessions });
+  const authority = createPublicationAuthority({ sessions, observe });
   const storeFunctions = createStoreFunctionSetup({
-    app: storeSetup && releaseCollector && appId ? { id: appId, clientId: apiKey } : null,
+    app: storeSetup && appId ? { id: appId, clientId: apiKey } : null,
     sessions,
-    storedRelease: authority.stored,
+    functions,
+    authority,
     logger,
   });
   const catalog = createMerchantCatalog(sessions, core.configs);
@@ -174,11 +165,9 @@ export function createProductionAdminServices(
       : undefined;
   const activation = createPublicationActivation({
     core,
-    app: { appId, appClientId: apiKey },
-    releaseProfile,
+    appId,
     sessions,
     authority,
-    readiness: activationReadiness,
   });
   // Enable only after native schema, scoped role, inspector and cleanup composition qualify.
   const publicationPreviews =
@@ -311,9 +300,9 @@ export function createProductionAdminServices(
     authenticate: sessions.authenticate,
     inspectReadiness: createTechnicalReadiness({
       core,
-      app: { appId, appClientId: apiKey },
+      appId,
       sessions,
-      storedRelease: authority.stored,
+      observe,
       commercialConfigured: partner !== null && policy !== null && appGid !== null,
     }),
     async shopTimeZone(actor) {
@@ -325,11 +314,7 @@ export function createProductionAdminServices(
     },
     ...createOrderPresentation(sessions),
     catalog: { list: catalog.list, get: catalog.get, identity: catalog.identity },
-    configs: {
-      ...service,
-      publish: (actor, productId, data) =>
-        authority.whilePublishing(actor, () => service.publish(actor, productId, data)),
-    },
+    configs: service,
     methods: createMethodLibrary(core, {
       currency: async (actor) => {
         await active(actor);

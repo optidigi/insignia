@@ -44,8 +44,6 @@ export const CONFIG_REJECTION_CODES = [
   'STORE_PREPARING',
   // Setting up a new store's checkout Functions stopped part-way; nothing was published, publishing again resumes it.
   'STORE_SETUP_INTERRUPTED',
-  // The store's checkout Functions aren't as Insignia needs them, and only the merchant can change that in Shopify.
-  'STORE_FUNCTIONS_UNAVAILABLE',
   'PUBLICATION_ANCHOR_CONFLICT',
   'INSTALLATION_CHANGED',
 ] as const;

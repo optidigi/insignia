@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { PublicationAdminTransport } from '@insignia/shopify';
+import { PRODUCTION } from '../../../../scripts/release/profile-fixture.mts';
 import type { AdminActor } from '../../src/server/admin/contracts.ts';
 import type { AutomaticFunctionResult } from '../../src/server/admin/function-automatic.ts';
 import { createStoreFunctionSetup } from '../../src/server/admin/store-function-setup.ts';
@@ -190,7 +191,7 @@ test('Home and the editor learn until when a new store is preparing from the che
   }
   preparation.record('shop:1', { state: 'CREATED', readyAt: '2026-12-13T17:14:27.000Z' });
   preparation.clear('shop:1');
-  assert.equal(preparation.readyAt('shop:1'), null, 'A fresh release record means the Functions block');
+  assert.equal(preparation.readyAt('shop:1'), null, 'A publish that found the store ready means the Functions block');
 });
 
 test('creation starting records a provisional ready time, never earlier than the real one, until it reads back', () => {
@@ -265,7 +266,6 @@ test('after a failed check, early checks wait a minute before the next one; a pu
   const shopify = t.mock.method(globalThis, 'fetch', async () => {
     throw new Error('Shopify is unavailable');
   });
-  let release: never | null = null;
   const setup = createStoreFunctionSetup({
     app: { id: tenant.appId, clientId: expected.appKey },
     sessions: {
@@ -275,10 +275,11 @@ test('after a failed check, early checks wait a minute before the next one; a pu
       authenticateFresh: async () => null,
       correlationId: () => undefined,
     } as unknown as Parameters<typeof createStoreFunctionSetup>[0]['sessions'],
-    storedRelease: async () => release,
+    functions: PRODUCTION.functions,
+    authority: { verify: async () => false },
     logger: { info() {}, warn() {} } as unknown as Parameters<typeof createStoreFunctionSetup>[0]['logger'],
   });
-  const asksShopify = async (mode: 'draft' | 'publish' | 'repair', who = actor) => {
+  const asksShopify = async (mode: 'draft' | 'publish', who = actor) => {
     const before = shopify.mock.callCount();
     await setup.check({ ...who, expiresAtMs: Date.now() + 60_000 }, mode);
     return shopify.mock.callCount() > before;
@@ -291,8 +292,4 @@ test('after a failed check, early checks wait a minute before the next one; a pu
   assert.equal(await asksShopify('draft'), false);
   t.mock.timers.tick(1_000);
   assert.equal(await asksShopify('draft'), true);
-  // A fresh release record answers for the Functions, except once they stopped a publish.
-  release = {} as never;
-  assert.equal(await asksShopify('publish'), false);
-  assert.equal(await asksShopify('repair'), true);
 });

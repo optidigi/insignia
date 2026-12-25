@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { materialHash } from '@insignia/application';
 import { decodePrefixV3 } from '@insignia/cart-authorization';
-import { Kysely, sql } from 'kysely';
+import { type Kysely, sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Database } from '../src/client/database.js';
 import { PgAcceptedQuoteRepository } from '../src/repositories/accepted-quote.js';

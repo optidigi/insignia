@@ -84,6 +84,7 @@ test('production quote composition rejects unsupported prices and signs complete
         installationGeneration: '1',
         shopifyShopId: '7',
         shopDomain: 'synthetic.myshopify.com',
+        externalInstallationId: null,
       }),
     },
     acceptedQuotes: {

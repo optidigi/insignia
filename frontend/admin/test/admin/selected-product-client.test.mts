@@ -533,13 +533,7 @@ test('a publication validation rejection is durably fenced before local custody 
 // The plan refusals (Free's taken product slot, a missing plan feature, orders without artwork) are too: the
 // merchant chooses this product for Free, changes the setup or upgrades.
 const planRefusals = ['FREE_PRODUCT_TAKEN', 'PLAN_FEATURE_REQUIRED', 'LOGO_LATER_PLAN_REQUIRED'];
-for (const code of [
-  'PUBLICATION_UNAVAILABLE',
-  'STORE_PREPARING',
-  'STORE_SETUP_INTERRUPTED',
-  'STORE_FUNCTIONS_UNAVAILABLE',
-  ...planRefusals,
-])
+for (const code of ['PUBLICATION_UNAVAILABLE', 'STORE_PREPARING', 'STORE_SETUP_INTERRUPTED', ...planRefusals])
   test(`a definite first publish refusal (${code}) stays actionable when reconciliation is unavailable`, async () => {
     const f = fixture();
     let saved = false;
@@ -983,30 +977,6 @@ test('the tab that published hands its request over once the server shows it as 
     } else client.adoptObservation(await client.peek());
     assert.equal(client.hasPending(), false);
   }
-});
-
-test('a recorded publish that the store stops leaves its request to the server', async () => {
-  const f = fixture();
-  let saved = false;
-  const client = createSelectedProductClient({
-    productId: product.id,
-    storage: f.storage,
-    newKey: () => key,
-    request: async (path, init) => {
-      if (path.endsWith('preferences')) return preferences;
-      if (init?.method === 'PUT') {
-        saved = true;
-        return { kind: 'saved', draftVersion: '2' };
-      }
-      if (init && JSON.parse(String(init.body)).action === 'reconcile')
-        return { kind: 'resolved', publicationRecorded: true };
-      if (init) throw Object.assign(new Error('Refused'), { status: 422, code: 'STORE_FUNCTIONS_UNAVAILABLE' });
-      return configView(saved ? '2' : '1');
-    },
-  });
-  await client.load();
-  await assert.rejects(client.publish(setup), /Refused/);
-  assert.equal(client.hasPending(), false);
 });
 
 /** #468: a publish whose staff session ended between steps; the server answers `resend` `stops` times. */
@@ -2385,7 +2355,7 @@ test('#1161: any tab continues a stopped publish with its original key and draft
 });
 
 test('#1161: a continued publish the server leaves in progress is sent again while it still shows it', async () => {
-  const waiting = { kind: 'accepted', state: 'ACTIVATION_WAITING_RELEASE', revisionId: 'stopped-revision' };
+  const waiting = { kind: 'accepted', state: 'REMOTE_PENDING', revisionId: 'stopped-revision' };
   const f = stoppedElsewhere();
   await f.client.load();
   const before = f.client.view();

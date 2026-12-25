@@ -80,9 +80,7 @@ describe('published Function config comparison', () => {
         observed: { value: buildPublicConfig({ scope, keys: [key2, key3] }).value, observedAt: now } as never,
         now,
         maxObservationAgeMs: 30_000,
-        functions: { transform: 'present', validation: 'present' },
         effectiveRevision: true,
-        artifact: { appClientId: 'app', expectedBuild: null, attestation: null },
       } as never),
     ).toThrow(PublicConfigDriftError);
   });

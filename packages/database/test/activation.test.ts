@@ -1,6 +1,6 @@
 import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import type { ActivationReadinessPort, ExpectedFunctionBuild } from '@insignia/application';
+import type { ActivationReadinessPort } from '@insignia/application';
 import { type Kysely, sql } from 'kysely';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -13,13 +13,13 @@ import type { ProductionPublicationRemote } from '../src/repositories/production
 import { createPublicationRepository } from '../src/repositories/publication.js';
 import { openTestDatabase } from './support/postgres.js';
 
-// No persisted production release record: these are injected synthetic premises only.
 const now = new Date('2026-10-01T12:00:00.000Z');
 const fieldKeys = {
   public_config: 'insignia_public_config_v2',
   registration: 'insignia_registration_v2',
   policy: 'insignia_policy_v2',
 };
+const installationId = 'gid://shopify/AppInstallation/9';
 type Mode = 'required' | 'optional';
 type Identity = { shopId: string; configId: string; operationId: string };
 
@@ -63,7 +63,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 production activation', 
     const providerShop = BigInt(`0x${shopId.replaceAll('-', '').slice(0, 12)}`).toString();
     const configId = randomUUID();
     await core.transactions.run(async (tx) => {
-      await core.tenants.createShop(tx, { shopId, shopDomain: `${shopId}.test.example`, shopifyShopId: providerShop });
+      await core.tenants.createShop(tx, {
+        shopId,
+        shopDomain: `${shopId}.test.example`,
+        shopifyShopId: providerShop,
+        externalInstallationId: installationId,
+      });
       await core.configs.createConfig(tx, {
         shopId,
         configId,
@@ -118,48 +123,23 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 production activation', 
         return { observed };
       },
     };
-    let releaseMissing = false;
+    const missingScopes: string[] = [];
     let expired = false;
-    const readiness = (): Omit<ActivationReadinessPort, 'observeProjection'> => {
-      const artifactScope = { shopId, installationGeneration: generation, appClientId: 'a'.repeat(32) };
-      const object = { apiVersion: '2026-07', inputQuerySha256: 'a'.repeat(64) };
-      const transform = { ...object, functionId: 't', handle: 't', apiType: 'cart_transform' as const };
-      const validation = { ...object, functionId: 'v', handle: 'v', apiType: 'cart_checkout_validation' as const };
-      const build: ExpectedFunctionBuild = {
-        ...artifactScope,
-        schemaVersion: 1,
-        sourceCommit: 'c'.repeat(40),
-        appVersionRef: 'synthetic-release',
-        devPreviewRef: null,
-        transform: { ...transform, wasmSha256: 'b'.repeat(64) },
-        validation: { ...validation, wasmSha256: 'b'.repeat(64) },
-      };
-      return {
-        expectedBuild: { read: async () => build },
-        trustedEvidence: {
-          read: async () =>
-            releaseMissing
-              ? null
-              : {
-                  ...build,
-                  evidenceKind: 'RELEASE_BOUND',
-                  observedAt: now.toISOString(),
-                  expiresAt: '2026-10-02T12:00:00.000Z',
-                },
-        },
-        observeFunctions: async () => ({
-          transform: 'present',
-          validation: 'present',
-          observation: { ...artifactScope, observedAt: now.toISOString(), transform, validation },
-        }),
-        currentDay: () => 20727,
-      };
-    };
+    const readiness = (): Omit<ActivationReadinessPort, 'observeProjection'> => ({
+      storeRelease: () => ({
+        shopId,
+        installationGeneration: generation,
+        observedAt: now.toISOString(),
+        transform: 'present',
+        validation: 'present',
+        installation: { id: installationId, missingScopes },
+      }),
+      currentDay: () => 20727,
+    });
     /** Another staff tab, or the server after a restart: nothing but the database and Shopify is shared. */
     const tab = () =>
       core.productionActivations.create({
         appId: '101',
-        appClientId: 'a'.repeat(32),
         remote,
         readiness: readiness(),
         now: () => now,
@@ -235,15 +215,13 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 production activation', 
         return identity;
       },
       reinstall: async () => {
-        generation = await core.transactions.run((tx) => core.tenants.startInstallation(tx, shopId));
+        generation = await core.transactions.run((tx) => core.tenants.startInstallation(tx, shopId, installationId));
         await addKey();
       },
       set crash(value: typeof crash) {
         crash = value;
       },
-      set releaseMissing(value: boolean) {
-        releaseMissing = value;
-      },
+      missingScopes,
       set expired(value: boolean) {
         expired = value;
       },
@@ -256,15 +234,14 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 production activation', 
 
   const record = async (id: Identity) =>
     (
-      await sql<{ status: string; phase: string; live: boolean; evidence: string }>`SELECT o.status, p.phase,
+      await sql<{ status: string; phase: string; live: boolean }>`SELECT o.status, p.phase,
         c.effective_operation_id IS NOT DISTINCT FROM o.operation_id
-          AND publication_is_live(c.shop_id, c.config_id, o.operation_sequence, c.publication_sequence) AS live,
-        (SELECT count(*)::text FROM m5_activation_evidence e WHERE e.operation_id=o.operation_id) AS evidence
+          AND publication_is_live(c.shop_id, c.config_id, o.operation_sequence, c.publication_sequence) AS live
         FROM publication_operations o JOIN m4_publication_progress p USING (shop_id, config_id, operation_id)
         JOIN product_configs c USING (shop_id, config_id)
         WHERE o.shop_id=${id.shopId} AND o.operation_id=${id.operationId}`.execute(database)
     ).rows[0];
-  const live = { status: 'activated', phase: 'active', live: true, evidence: '1' };
+  const live = { status: 'activated', phase: 'active', live: true };
   const four = ['public_config', 'registration:pending', 'policy', 'registration:ready'];
 
   it.each([1, 2, 3, 4].flatMap((write) => (['before', 'after'] as const).map((when) => ({ write, when }))))(
@@ -274,7 +251,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 production activation', 
       const identity = await f.prepare('required');
       f.crash = crash;
       await expect(f.run(identity)).rejects.toThrow('process ended');
-      expect(await record(identity)).toMatchObject({ status: 'requested', live: false, evidence: '0' });
+      expect(await record(identity)).toMatchObject({ status: 'requested', live: false });
       expect(await f.run(identity)).toBe('ACTIVE');
       expect(f.writes).toEqual(four);
       expect(await record(identity)).toEqual(live);
@@ -341,20 +318,13 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 production activation', 
     }
   });
 
-  it('without a release record it writes nothing, and a started publish waits at its last step', async () => {
+  it('a store that lost a scope does not go live, and the publish is finished once it has it again', async () => {
     const f = await fixture();
     const identity = await f.prepare('required');
-    f.releaseMissing = true;
-    expect(await f.run(identity)).toBe('WAITING_RELEASE');
-    expect(f.writes).toEqual([]);
-    expect(await record(identity)).toEqual({ status: 'requested', phase: 'prepared', live: false, evidence: '0' });
-    f.releaseMissing = false;
-    await f.run(identity, 1);
-    f.releaseMissing = true;
-    expect(await f.run(identity)).toBe('WAITING_RELEASE');
-    expect(f.writes).toEqual(four);
-    expect(await record(identity)).toMatchObject({ phase: 'activation-pending', live: false, evidence: '0' });
-    f.releaseMissing = false;
+    f.missingScopes.push('write_products');
+    await expect(f.run(identity)).rejects.toThrow('Store does not match this release: scopes');
+    expect(await record(identity)).toMatchObject({ phase: 'activation-pending', live: false });
+    f.missingScopes.length = 0;
     expect(await f.run(identity)).toBe('ACTIVE');
     expect(f.writes).toEqual(four);
   });
@@ -370,7 +340,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 production activation', 
     expect(await f.run(identity)).toBe('CONFLICT');
     expect(f.cells.get('policy')?.value).toBe('changed');
     expect(f.writes).toEqual(four);
-    expect(await record(identity)).toEqual({ status: 'failed', phase: 'conflict', live: false, evidence: '0' });
+    expect(await record(identity)).toEqual({ status: 'failed', phase: 'conflict', live: false });
   });
 
   const change = {
@@ -407,7 +377,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 production activation', 
       await change[kind](f);
       expect((await f.tab().advance(identity)).kind).toBe('PENDING');
       expect(await f.run(identity)).toBe('FAILED');
-      expect(await record(identity)).toMatchObject({ live: false, evidence: '0' });
+      expect(await record(identity)).toMatchObject({ live: false });
       expect(f.writes).toHaveLength(4);
     },
   );
@@ -441,7 +411,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 production activation', 
     }
     expect((await activating).kind).toBe('ACTIVE');
     await changing;
-    expect(await record(identity)).toMatchObject({ status: 'activated', evidence: '1' });
+    expect(await record(identity)).toMatchObject({ status: 'activated' });
   });
 
   it('a failure or an expired request at the last step leaves nothing live, and the next tab finishes it', async () => {
@@ -464,24 +434,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 production activation', 
       await sql`DROP TRIGGER m5_test_activation_fail ON publication_operations`.execute(database);
       await sql`DROP FUNCTION m5_test_activation_fail()`.execute(database);
     }
-    expect(await record(identity)).toMatchObject({ status: 'observed', live: false, evidence: '0' });
+    expect(await record(identity)).toMatchObject({ status: 'observed', live: false });
     expect(await f.run(identity)).toBe('ACTIVE');
-  });
-
-  it('SQL refuses an active publish without its evidence, and any change to evidence', async () => {
-    const f = await fixture();
-    const identity = await f.prepare('required');
-    await f.toLastStep(identity);
-    await expect(
-      sql`UPDATE m4_publication_progress SET phase='active', activation_evidence='none', version=version+1
-        WHERE shop_id=${f.shopId}`.execute(database),
-    ).rejects.toThrow('activation evidence binding missing');
-    await f.run(identity);
-    for (const statement of [
-      sql`UPDATE m5_activation_evidence SET evidence='{}'::jsonb WHERE shop_id=${f.shopId}`,
-      sql`DELETE FROM m5_activation_evidence WHERE shop_id=${f.shopId}`,
-    ])
-      await expect(statement.execute(database)).rejects.toThrow('activation evidence is immutable');
   });
 
   it('every writer of publication progress and operation rows holds the shop lock', async () => {
@@ -556,23 +510,23 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 production activation', 
     }
   });
 
-  it('migrating down gives the previous image its records back, and up again keeps every publish', async () => {
+  it('migrating down lets the previous image finish and read every publish, and up again keeps them', async () => {
     const f = await fixture();
     const finished = await f.publish('required');
     const stopped = await f.prepare('optional');
     await f.run(stopped, 2);
-    const file = await readFile(new URL('../migrations/20261225000300_drop_publish_hold.sql', import.meta.url), 'utf8');
+    const file = await readFile(
+      new URL('../migrations/20261225000400_publish_without_activation_evidence.sql', import.meta.url),
+      'utf8',
+    );
     const [up, down] = file.split('-- migrate:down') as [string, string];
     const rollback = new Error('rollback');
     await expect(
       database.transaction().execute(async (tx) => {
         await sql.raw(down).execute(tx);
-        const states = await sql`SELECT s.operation_id, s.kind, s.hold, s.evidence_digest=p.activation_evidence AS bound
-          FROM m5_activation_state s JOIN m4_publication_progress p USING (shop_id, config_id, operation_id)
-          WHERE s.shop_id=${f.shopId}`.execute(tx);
-        expect(states.rows).toEqual([
-          { operation_id: finished.operationId, kind: 'RESTORED', hold: null, bound: true },
-        ]);
+        const progress = await sql`SELECT operation_id, activation_evidence FROM m4_publication_progress
+          WHERE shop_id=${f.shopId} AND phase='active'`.execute(tx);
+        expect(progress.rows).toEqual([{ operation_id: finished.operationId, activation_evidence: 'none' }]);
         await sql.raw(up).execute(tx);
         throw rollback;
       }),

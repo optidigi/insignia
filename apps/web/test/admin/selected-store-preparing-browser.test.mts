@@ -131,7 +131,7 @@ test('when that check fails the publish can still be confirmed, and its refusal 
   await modal.waitFor({ state: 'hidden' });
   const refusal = f.page.locator('[data-refusal-notice]');
   await refusal.waitFor();
-  assert.ok((await refusal.innerText()).includes(`You can try again from ${time(readyAt)}.`));
+  assert.ok((await refusal.innerText()).includes(`You can publish again from ${time(readyAt)}.`));
 });
 
 test('the editor shows no setup notice once the wait has passed or when the store is ready', {
@@ -268,7 +268,7 @@ test('a publish that stops after its save because the store is still set up show
   await modal.waitFor({ state: 'hidden' });
   await f.page
     .locator('[data-refusal-notice]')
-    .getByText(/You can try again from /)
+    .getByText(/You can publish again from /)
     .waitFor();
   assert.deepEqual(
     f.mutations.map(({ body }) => JSON.parse(body).action),
@@ -328,7 +328,7 @@ test('a publish refused while the store is set up brings its one explanation int
   await f.open();
   await editName(f.page, 'Refused while preparing');
   await f.page.locator('[data-shopify-host-save-bar]').waitFor({ state: 'attached' });
-  const text = `Your store is still being set up for product customization, so nothing was published. You can try again from ${time(readyAt)}.`;
+  const text = `Your store is still being set up for product customization, so nothing was published. You can publish again from ${time(readyAt)}.`;
   for (const attempt of [1, 2]) {
     // The merchant goes back to editing before trying again, so the second refusal has to move focus itself.
     await f.page.getByRole('textbox', { name: /^Placement name/ }).focus();

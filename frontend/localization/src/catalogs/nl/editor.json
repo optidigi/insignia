@@ -414,12 +414,11 @@
       "giftCard": "Shopify ondersteunt geen personalisatie van cadeaubonnen, dus je kunt dit product niet instellen of publiceren.",
       "planFeatureRequired": "Je Insignia-abonnement bevat niet alles wat deze configuratie gebruikt. Controleer je abonnement bij Facturering en publiceer daarna opnieuw.",
       "logoLaterPlanRequired": "Bestellen zonder ontwerp vereist Insignia Pro. Zet ‘Bestellen zonder ontwerp toestaan’ uit voor dit product of stap bij Facturering over op Insignia Pro en publiceer daarna opnieuw.",
-      "publicationUnavailable": "Publiceren is op dit moment niet mogelijk voor deze winkel, dus er is niets gepubliceerd. Probeer het over een paar minuten opnieuw. Blijft dit gebeuren, neem dan contact op met support.",
-      "storePreparing": "Je winkel wordt nog klaargemaakt voor personalisatie, dus er is niets gepubliceerd. Dit duurt tot 30 minuten. Probeer het daarna opnieuw.",
-      "storePreparingAt_one": "Je winkel wordt nog klaargemaakt voor personalisatie, dus er is niets gepubliceerd. Je kunt het vanaf {{time}} opnieuw proberen.",
-      "storePreparingAt_other": "Je winkel wordt nog klaargemaakt voor personalisatie, dus er is niets gepubliceerd. Je kunt het vanaf {{time}} opnieuw proberen.",
-      "storeSetupInterrupted": "Het klaarmaken van je winkel voor personalisatie is onderbroken, dus er is niets gepubliceerd. Probeer het opnieuw om verder te gaan.",
-      "storeFunctionsUnavailable": "Insignia kan de checkout van je winkel niet beschermen, dus er is niets gepubliceerd. Ga in Shopify naar Instellingen > Checkout en controleer of de checkoutregel ‘Insignia’ aanstaat. Probeer het daarna opnieuw. Helpt dat niet, neem dan contact op met support via {{email}}.",
+      "publicationUnavailable": "Publiceren is op dit moment niet mogelijk voor deze winkel. Probeer het over een paar minuten opnieuw. Blijft dit gebeuren, controleer dan in Shopify bij Instellingen > Checkout of de checkoutregel ‘Insignia’ aanstaat, of neem contact op met support.",
+      "storePreparing": "Je winkel wordt nog klaargemaakt voor personalisatie, dus er is niets gepubliceerd. Dit duurt tot 30 minuten. Publiceer daarna opnieuw.",
+      "storePreparingAt_one": "Je winkel wordt nog klaargemaakt voor personalisatie, dus er is niets gepubliceerd. Je kunt vanaf {{time}} opnieuw publiceren.",
+      "storePreparingAt_other": "Je winkel wordt nog klaargemaakt voor personalisatie, dus er is niets gepubliceerd. Je kunt vanaf {{time}} opnieuw publiceren.",
+      "storeSetupInterrupted": "Het klaarmaken van je winkel voor personalisatie is onderbroken, dus er is niets gepubliceerd. Publiceer opnieuw om verder te gaan.",
       "installationChanged": "Insignia is opnieuw geïnstalleerd nadat deze publicatie was gestart, dus er is niets gepubliceerd. Laad de pagina opnieuw en publiceer daarna opnieuw.",
       "shopCurrencyChanged": "De winkelvaluta is gewijzigd nadat dit concept is gemaakt. Laad de pagina opnieuw om je prijzen in de nieuwe valuta te controleren. Opnieuw laden verwerpt de wijzigingen die je nog niet hebt opgeslagen.",
       "methodLinksChanged": "De methoden die aan dit product zijn gekoppeld, zijn gewijzigd nadat dit concept is gemaakt. Laad de pagina opnieuw om ze te controleren. Opnieuw laden verwerpt de wijzigingen die je nog niet hebt opgeslagen.",
@@ -1001,7 +1000,6 @@
         "DRAFT": "Alleen concept",
         "PUBLISH_REQUESTED": "Wijzigingen worden gepubliceerd",
         "REMOTE_PENDING": "Productinstellingen in Shopify worden bijgewerkt",
-        "ACTIVATION_WAITING_RELEASE": "Publiceren gepauzeerd terwijl de appinstallatie wordt gecontroleerd",
         "ACTIVE": "Actief",
         "CONFLICT": "Product gewijzigd in Shopify; controleer dit voordat je publiceert",
         "FAILED": "Publiceren mislukt; eerder gepubliceerde instellingen zijn ongewijzigd"
@@ -1014,14 +1012,7 @@
       "effectiveRevision": "Actieve revisie: {{revision}}",
       "reasonUnavailable": "Er is een reden voor de publicatie beschikbaar voor beoordeling door ondersteuning.",
       "yes": "Ja",
-      "no": "Nee",
-      "functionReadiness": "Gereedheid van de Shopify-functie: {{readiness}}",
-      "readiness": {
-        "RELEASE_BOUND": "Release gekoppeld",
-        "RELEASE_BOUND_REQUIRED": "Releasekoppeling vereist",
-        "ACTIVATION_PENDING": "Activering in behandeling",
-        "unknown": "Niet beschikbaar"
-      }
+      "no": "Nee"
     },
     "productStatus": {
       "label": "Productstatus: {{status}}",

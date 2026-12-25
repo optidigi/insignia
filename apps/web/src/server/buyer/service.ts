@@ -66,8 +66,6 @@ class BuyerPrecommitReviewError extends BuyerRejectedError {
 type GuestAuthority = ReturnType<typeof createArtworkGuestAuthority>;
 /** Proposal lifetime; acceptance after it requires a new proposal. */
 const PROPOSAL_TTL_MS = 300000;
-/** Buyers count as active (release evidence kept warm) for five minutes after a proposal (owner, 11 Nov 2026). */
-const RELEASE_ACTIVITY_MS = 300_000;
 /** A renewal names no company: its location comes from the accepted quote. */
 type BuyerProposal = BuyerDesired & Pick<BuyerProposalRequest, 'company'>;
 type Bucket = { variantId: string; quantity: number; properties: Record<string, string> };
@@ -211,8 +209,6 @@ export function createBuyerServices(input: {
     context?: { country: string; marketBudget?: MarketRequestBudget },
   ): Promise<{ variants: readonly { id: string; available: boolean }[] }>;
   previewImages?: FrozenPreviewReader;
-  /** Background release-evidence refresh hint; never awaited and never issuance authority. */
-  releaseRefresh?(scope: { shopId: string; installationGeneration: string }, activeUntil: Date): void;
   /** Keyed hash of the trusted visitor address, or null when none is available (fail open). */
   visitorKey?(request: Request): Uint8Array | null;
   /** Some products of a batched eligibility request could not be read; data-free (no shop or product ids). */
@@ -882,14 +878,8 @@ export function createBuyerServices(input: {
       const id = randomUUID(),
         ports = checkedPorts(scope, body.groups, body.country),
         request = requestFor(scope, body, id);
-      // Buyer activity keeps release evidence warm for a later acceptance, off this request's path.
-      try {
-        input.releaseRefresh?.(scope, new Date(+clock() + RELEASE_ACTIVITY_MS));
-      } catch {
-        /* A refresh hint cannot change the proposal. */
-      }
-      // A proposal is display-only: no release or Function verification (owner decision 10 Nov 2026).
-      // Acceptance verifies both before signing.
+      // A proposal is display-only: no Function verification (owner decision 10 Nov 2026). Acceptance verifies
+      // the store's app and Functions before signing.
       // Request-shape and capacity bounds reject before any provider read, including stock.
       quoteRequestDigest(request, ports);
       await proposalStage('positions', () => validatePositions(scope, body.groups));

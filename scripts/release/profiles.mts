@@ -6,7 +6,11 @@
 import assert from 'node:assert/strict';
 import type { AcceptedShopifyApiVersion } from '../../packages/application/src/shopify/api-version.ts';
 // The source file, not the built package: this also runs where the workspace is not built (check:rust).
-import { RUNTIME_RELEASE_PROFILES, SHOPIFY_APPS } from '../../packages/shopify/src/runtime-release-profile.ts';
+import {
+  type FunctionBuild,
+  RUNTIME_RELEASE_PROFILES,
+  SHOPIFY_APPS,
+} from '../../packages/shopify/src/runtime-release-profile.ts';
 
 /** Required scopes of every kept release. Scopes a store may still lack are the collector's OPTIONAL_GRANTS. */
 const grants = [
@@ -56,50 +60,26 @@ export const CURRENT_FUNCTION_BUILD = {
     wasmSha256: 'c389d755c9206d3e36e04af370140ad5739174a2fb79159aa2bb8c0d949fc934',
   },
 };
-/** Validation refuses customized items of a product whose customization was taken off (#1387). Merged as 3c41ce41 (#1390);
- * Staging 23 is the first release that ships it. */
-const REMOVED_PRODUCT_BUILD = {
-  sourceCommit: '3c41ce4142d5ffd24acaaedb76a3ee6395d66e4d',
-  apiVersion: '2026-10' as const,
-  transform: {
-    inputQuerySha256: 'b2839750c8c3c5eb324abe77b89a276aea0f96d852e09d2b8e6be5d79f1e3520',
-    wasmSha256: 'eeae0ad1ca4929b8a19ce651f5799c1f330ce1bbd4992f6b7843a9edd9fe8b44',
-  },
-  validation: {
-    inputQuerySha256: '4b2b302de40ce9f5168eeed3dec4eff75f485148124925f38d51f62750c77ed5',
-    wasmSha256: '4d04e8e565df16365c66cf564834be2c72207768705720c03017ee90d8f85497',
-  },
-};
-/** Reads header flags 3: a set signed at a company's own garment prices, for its Shopify location only (#1228,
- * docs/architecture/CART-LINE-V3.md). Both input queries ask for that location. Merged as 34019d1b (#1259); Staging 19 is
- * the first release that ships it. */
-const COMPANY_PRICE_BUILD = {
-  sourceCommit: '34019d1b5a61d9e2c9344bba45c21f5510c5d131',
-  apiVersion: '2026-10' as const,
-  transform: {
-    inputQuerySha256: 'b2839750c8c3c5eb324abe77b89a276aea0f96d852e09d2b8e6be5d79f1e3520',
-    wasmSha256: '537854cac5f933e52ac5eeda66c2913eec387305083dcc4e9114f412d1642bec',
-  },
-  validation: {
-    inputQuerySha256: 'a2adb4d16d6be035cec3bf3f3891274660210e3492093af13bff3ae3dd91f208',
-    wasmSha256: '89df9ffa827a79a183ec8ac43921a6638e0bbe4c489eaef336b8bc14e595ab5b',
-  },
-};
-/** Every reviewed Function build the profiles run. Shopify gives each app its own modules for the same Wasm. */
-const functionBuilds = [
+/** What only the verifier compares, beside packages/shopify/src/runtime-release-profile.ts. Shopify gives each app its own
+ * modules for the same Wasm. */
+const moduleBindings = [
   {
     app: SHOPIFY_APPS.production,
-    functions: {
-      ...COMPANY_PRICE_BUILD,
-      targetModules: targetModules('3426878e-4140-4574-9160-f5867b03b89e', '6a5496fb-0fbc-4372-8a97-84cd6dcdd0c9'),
+    sourceCommit: '34019d1b5a61d9e2c9344bba45c21f5510c5d131',
+    wasm: {
+      transform: '537854cac5f933e52ac5eeda66c2913eec387305083dcc4e9114f412d1642bec',
+      validation: '89df9ffa827a79a183ec8ac43921a6638e0bbe4c489eaef336b8bc14e595ab5b',
     },
+    targetModules: targetModules('3426878e-4140-4574-9160-f5867b03b89e', '6a5496fb-0fbc-4372-8a97-84cd6dcdd0c9'),
   },
   {
     app: SHOPIFY_APPS.staging,
-    functions: {
-      ...REMOVED_PRODUCT_BUILD,
-      targetModules: targetModules('ebf7d20b-a1a5-488f-9e80-9bbe85f6a87f', '776e9be4-a128-444c-b8bd-a1f2c45858a6'),
+    sourceCommit: '3c41ce4142d5ffd24acaaedb76a3ee6395d66e4d',
+    wasm: {
+      transform: 'eeae0ad1ca4929b8a19ce651f5799c1f330ce1bbd4992f6b7843a9edd9fe8b44',
+      validation: '4d04e8e565df16365c66cf564834be2c72207768705720c03017ee90d8f85497',
     },
+    targetModules: targetModules('ebf7d20b-a1a5-488f-9e80-9bbe85f6a87f', '776e9be4-a128-444c-b8bd-a1f2c45858a6'),
   },
 ];
 function freeze<T>(value: T): T {
@@ -110,18 +90,28 @@ function freeze<T>(value: T): T {
   return value;
 }
 const profiles = new Map<unknown, ReleaseProfile>(
-  RUNTIME_RELEASE_PROFILES.map(({ name, activeVersionRef, functionsSourceCommit, app }) => {
-    const build = functionBuilds.find(
-      (candidate) => candidate.app === app && candidate.functions.sourceCommit === functionsSourceCommit,
+  RUNTIME_RELEASE_PROFILES.map(({ name, activeVersionRef, functions, app }) => {
+    const bound = moduleBindings.find(
+      (candidate) => candidate.app === app && candidate.sourceCommit === functions.sourceCommit,
     );
-    assert.ok(build, 'reviewed_function_build_required');
-    return [name, freeze({ versionId: activeVersionRef, grants, functions: build.functions, app })];
+    assert.ok(bound, 'reviewed_function_build_required');
+    const build = {
+      ...functions,
+      transform: { ...functions.transform, wasmSha256: bound.wasm.transform },
+      validation: { ...functions.validation, wasmSha256: bound.wasm.validation },
+      targetModules: bound.targetModules,
+    };
+    return [name, freeze({ versionId: activeVersionRef, grants, functions: build, app })];
   }),
 );
 export interface ReleaseProfile {
   readonly versionId: string;
   readonly grants: readonly string[];
-  readonly functions: (typeof functionBuilds)[number]['functions'];
+  readonly functions: Omit<FunctionBuild, 'transform' | 'validation'> & {
+    readonly transform: FunctionBuild['transform'] & { readonly wasmSha256: string };
+    readonly validation: FunctionBuild['validation'] & { readonly wasmSha256: string };
+    readonly targetModules: ReturnType<typeof targetModules>;
+  };
   readonly app: (typeof RUNTIME_RELEASE_PROFILES)[number]['app'];
 }
 /** There is no default: a missing name is refused like an unknown one. */

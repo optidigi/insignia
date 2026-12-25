@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PRODUCTION, STAGING } from '../../../scripts/release/profile-fixture.mts';
+import { STORE_INSTALLATION_ID, STORE_MISMATCHES, storeBody } from '../../../packages/shopify/test/store-body.ts';
+import { PRODUCTION } from '../../../scripts/release/profile-fixture.mts';
 import { createProductionPurchaseAdmission } from '../dist/purchase-admission.js';
 import { durableCoreFixture } from './support/durable-core-fixture.mts';
 import { orderFixture } from './support/order-fixture.mts';
 
-function required<T>(value: T | undefined): T {
-  assert(value !== undefined);
-  return value;
-}
 const now = new Date('2026-10-13T12:00:00.000Z');
+const shopDomain = 'synthetic.myshopify.com';
 const qualification = {
   origin: {
     creatorAppId: 'gid://shopify/App/77',
@@ -17,153 +15,84 @@ const qualification = {
   },
   appId: '123',
   appClientId: 'synthetic-client',
-  activeVersionRef: PRODUCTION.activeVersionRef,
 };
-test('qualified server composition uses the existing scoped release reader and refuses missing authority', async () => {
-  const reads: Parameters<ReturnType<typeof durableCoreFixture>['trustedReleaseRecords']['read']>[0][] = [];
-  const credentials = {
-    acquire: async () => {
-      throw new Error('No provider request before release authority');
-    },
-  };
-  const core = durableCoreFixture({
-    tenants: {
-      getActiveProviderScope: async () => ({
-        shopId: 'synthetic',
-        installationGeneration: '1',
-        shopDomain: 'synthetic.myshopify.com',
-        shopifyShopId: '101',
+const order = orderFixture({
+  shopId: 'synthetic',
+  installationGeneration: '1',
+  createdAt: '2026-10-13T11:30:00Z',
+  observedAt: now.toISOString(),
+  checkoutOrigin: { creatorAppId: 'gid://shopify/App/77', sourceName: 'web', checkoutTokenDigest: 'a'.repeat(64) },
+});
+/** The worker's own admission against what Shopify answers for the store. */
+async function admit(t: test.TestContext, change: (typeof STORE_MISMATCHES)[number][1] = () => {}) {
+  const { data } = storeBody({
+    shopifyShopId: 'gid://shopify/Shop/101',
+    appId: qualification.appId,
+    appKey: qualification.appClientId,
+    apiVersion: PRODUCTION.functions.apiVersion,
+  });
+  change(data);
+  const requests = t.mock.method(globalThis, 'fetch', async () => Response.json({ data }));
+  const port = createProductionPurchaseAdmission({
+    core: durableCoreFixture({
+      tenants: {
+        getActiveProviderScope: async () => ({
+          shopId: 'synthetic',
+          installationGeneration: '1',
+          shopDomain,
+          shopifyShopId: '101',
+          externalInstallationId: STORE_INSTALLATION_ID,
+        }),
+      },
+    }),
+    credentials: {
+      acquire: async () => ({
+        kind: 'usable',
+        shopDomain,
+        accessToken: 'synthetic',
+        accessExpiresAt: new Date(+now + 60_000),
       }),
     },
-    trustedReleaseRecords: {
-      read: async (input) => {
-        reads.push(input);
-        return null;
-      },
-    },
-  });
-  const port = createProductionPurchaseAdmission({
-    core,
-    credentials,
     qualification,
-    releaseProfile: PRODUCTION.name,
+    releaseProfile: PRODUCTION,
     clock: () => now,
   });
-  assert.ok(port);
-  assert.equal(
-    await port.admit({
-      order: orderFixture({
-        shopId: 'synthetic',
-        installationGeneration: '1',
-        createdAt: '2026-10-13T11:30:00Z',
-        observedAt: now.toISOString(),
-        checkoutOrigin: {
-          creatorAppId: 'gid://shopify/App/77',
-          sourceName: 'web',
-          checkoutTokenDigest: 'a'.repeat(64),
-        },
-      }),
-    }),
-    null,
-  );
-  assert.deepEqual(reads, [
-    {
-      scope: { shopId: 'synthetic', installationGeneration: '1', appClientId: 'synthetic-client' },
-      expectedActiveAppVersionRef: PRODUCTION.activeVersionRef,
-      now,
-    },
-  ]);
+  assert(port);
+  try {
+    return await port.admit({ order });
+  } finally {
+    assert.equal(requests.mock.callCount(), 1);
+    requests.mock.restore();
+  }
+}
+test('an order of a store that shows the running release is admitted on one request', async (t) => {
+  assert.deepEqual(await admit(t), {
+    creatorAppId: qualification.origin.creatorAppId,
+    enforcementObservedAt: now.toISOString(),
+  });
 });
+for (const [name, change, reason] of STORE_MISMATCHES)
+  test(`an order is not admitted while the store shows ${name}`, async (t) => {
+    await assert.rejects(admit(t, change), (error: Error) => {
+      assert.equal(error.name, 'CheckoutUnverifiedError');
+      assert.equal((error.cause as { reason?: string }).reason, reason);
+      return true;
+    });
+  });
 test('missing native qualification leaves admission absent without touching any capability', () => {
   const core = new Proxy(durableCoreFixture({}), {
     get() {
       throw new Error('Unqualified capability access');
     },
   });
-  assert.equal(
-    createProductionPurchaseAdmission({
-      core,
-      credentials: {
-        async acquire() {
-          throw new Error('Unqualified credential access');
-        },
-      },
-      qualification: null,
-      releaseProfile: PRODUCTION.name,
-    }),
-    undefined,
-  );
-  assert.equal(
-    createProductionPurchaseAdmission({
-      core,
-      credentials: {
-        async acquire() {
-          throw new Error('Unqualified credential access');
-        },
-      },
-      releaseProfile: PRODUCTION.name,
-    }),
-    undefined,
-  );
-});
-
-test('M8 admission release target must match native qualification and still independently read evidence', async () => {
-  const reads: Parameters<ReturnType<typeof durableCoreFixture>['trustedReleaseRecords']['read']>[0][] = [];
-  const core = durableCoreFixture({
-    tenants: {
-      getActiveProviderScope: async () => ({
-        shopId: 'synthetic',
-        installationGeneration: '1',
-        shopDomain: 'synthetic.myshopify.com',
-        shopifyShopId: '101',
-      }),
-    },
-    trustedReleaseRecords: {
-      read: async (request) => {
-        reads.push(request);
-        return null;
-      },
-    },
-  });
   const credentials = {
-    acquire: async () => {
-      throw new Error('No provider authority');
+    async acquire() {
+      throw new Error('Unqualified credential access');
     },
   };
-  assert.equal(
-    createProductionPurchaseAdmission({
-      core,
-      credentials,
-      qualification,
-      releaseProfile: STAGING.name,
-      clock: () => now,
-    }),
-    undefined,
-  );
-  const port = createProductionPurchaseAdmission({
-    core,
-    credentials,
-    qualification: { ...qualification, activeVersionRef: STAGING.activeVersionRef },
-    releaseProfile: STAGING.name,
-    clock: () => now,
-  });
-  assert.ok(port);
-  assert.equal(
-    await port.admit({
-      order: orderFixture({
-        shopId: 'synthetic',
-        installationGeneration: '1',
-        createdAt: '2026-10-13T11:30:00Z',
-        observedAt: now.toISOString(),
-        checkoutOrigin: {
-          creatorAppId: 'gid://shopify/App/77',
-          sourceName: 'web',
-          checkoutTokenDigest: 'a'.repeat(64),
-        },
-      }),
-    }),
-    null,
-  );
-  assert.equal(reads.length, 1);
-  assert.equal(required(reads[0]).expectedActiveAppVersionRef, STAGING.activeVersionRef);
+  for (const absent of [{ qualification: null }, {}])
+    assert.equal(
+      createProductionPurchaseAdmission({ core, credentials, ...absent, releaseProfile: PRODUCTION }),
+      undefined,
+    );
 });

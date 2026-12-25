@@ -34,10 +34,10 @@ stateDiagram-v2
 
 One record follows a publish: `m4_publication_progress.phase`. Web drives it inside the merchant's request ([`merchant-config.ts`](../../apps/web/src/server/merchant-config.ts) `advancePublish`); no worker takes part.
 
-1. **Before it starts.** Web checks the plan, the shop's currency, the previews and the store's Functions and signing key, and records the new version with the request's key. These are asked once: a publish that has started can always be finished, also when the plan ended meanwhile.
+1. **Before it starts.** Web checks the plan, the shop's currency, the previews, the [store](implementation-plan.md#store-check) and its signing key, and records the new version with the request's key. These are asked once: a publish that has started can always be finished, also when the plan ended meanwhile.
 2. **`prepare`** reads the fields and accepts only values Insignia knows: those of the live publish, of the latest publish when that ended halfway, of an earlier installation, or of a [duplicate](#a-duplicated-product). Anything else is refused with `PUBLICATION_ANCHOR_CONFLICT`.
-3. **Four writes, one per step** ([`production-publication.ts`](../../packages/database/src/repositories/production-publication.ts)). Each step locks the shop, checks that the keys, the installation and the newest publish are still the same, reads the fields, writes one by compare-and-set, and moves the phase only after an exact read-back. The first step also asks whether the release verifier and the Functions allow the publish to go live. If not, nothing is written.
-4. **Going live** ([`activation.ts`](../../packages/application/src/publication/activation.ts)) reads the release record and all fields once more. In one transaction it then stores the evidence, the phase `active` and the version buyers get. SQL triggers refuse a phase that skips a step or an `active` without its evidence.
+3. **Four writes, one per step** ([`production-publication.ts`](../../packages/database/src/repositories/production-publication.ts)). Each step locks the shop, checks that the keys, the installation and the newest publish are still the same, reads the fields, writes one by compare-and-set, and moves the phase only after an exact read-back. No step starts without a fresh store check.
+4. **Going live** ([`activation.ts`](../../packages/application/src/publication/activation.ts)) reads all fields once more and checks the store. In one transaction it then stores the phase `active` and the version buyers get. A SQL trigger refuses a phase that skips a step.
 
 ## When a publish stops
 
@@ -52,7 +52,7 @@ The server gives every tab the key of the current request. When nothing was reco
 | At `pending-written` or `policy-written` | **Can't be bought** | Continue, or repeat it when it had ended |
 | At `ready-written` or `activation-pending` | Follows the new rules, but the new version isn't live. After a first publish it can't be bought yet: customizing opens when it is live, and plain is refused | Continue |
 | A write gets an error or no answer | As above | The next step reads what arrived. After three tries without progress the request ends and the merchant can continue |
-| No release record, or the store's Functions don't block | Before the first write: as it was. Later: as above | The same request sets the Functions up again, as a new publish does, and goes on. If that doesn't help, it is refused with the reason (`STORE_PREPARING`, `STORE_SETUP_INTERRUPTED`, `STORE_FUNCTIONS_UNAVAILABLE` or `PUBLICATION_UNAVAILABLE`) and the merchant can continue |
+| The store's app, scopes or Functions don't match the release, or can't be read | Before the first write: as it was. Later: as above | The same request sets the Functions up again, as a new publish does, and goes on. If that doesn't help, it is refused with the reason and the merchant can continue |
 
 Two things end a publish instead. It then says so, and the merchant publishes again:
 

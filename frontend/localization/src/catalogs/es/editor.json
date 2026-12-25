@@ -304,7 +304,6 @@
         "DRAFT": "Solo borrador",
         "PUBLISH_REQUESTED": "Publicando cambios",
         "REMOTE_PENDING": "Actualizando los ajustes del producto en Shopify",
-        "ACTIVATION_WAITING_RELEASE": "Publicación en pausa mientras se verifica la configuración de la aplicación",
         "ACTIVE": "Activo",
         "CONFLICT": "El producto cambió en Shopify; revísalo antes de publicar",
         "FAILED": "Error al publicar; los ajustes publicados anteriores no han cambiado"
@@ -317,14 +316,7 @@
       "effectiveRevision": "Revisión activa: {{revision}}",
       "reasonUnavailable": "Hay un motivo de publicación disponible para que lo revise el equipo de soporte.",
       "yes": "Sí",
-      "no": "No",
-      "functionReadiness": "Preparación de la función: {{readiness}}",
-      "readiness": {
-        "RELEASE_BOUND": "Versión conectada",
-        "RELEASE_BOUND_REQUIRED": "Se requiere conectar la versión",
-        "ACTIVATION_PENDING": "Activación pendiente",
-        "unknown": "No disponible"
-      }
+      "no": "No"
     },
     "productStatus": {
       "label": "Estado del producto: {{status}}",
@@ -1222,13 +1214,12 @@
       "giftCard": "Shopify no permite personalizar tarjetas de regalo, así que este producto no se puede configurar ni publicar.",
       "planFeatureRequired": "Tu plan de Insignia no incluye todo lo que usa esta configuración. Revisa tu plan en Facturación y vuelve a publicar.",
       "logoLaterPlanRequired": "Los pedidos sin diseño requieren Insignia Pro. Desactiva «Permitir pedidos sin diseño» para este producto o cámbiate a Insignia Pro en Facturación y vuelve a publicar.",
-      "publicationUnavailable": "Ahora mismo no se puede publicar en esta tienda, así que no se ha publicado nada. Vuelve a intentarlo en unos minutos. Si sigue ocurriendo, contacta con soporte.",
-      "storePreparing": "Tu tienda aún se está preparando para la personalización, así que no se ha publicado nada. Esto tarda hasta 30 minutos. Después, vuelve a intentarlo.",
-      "storePreparingAt_one": "Tu tienda aún se está preparando para la personalización, así que no se ha publicado nada. Podrás volver a intentarlo a partir de la {{time}}.",
-      "storePreparingAt_many": "Tu tienda aún se está preparando para la personalización, así que no se ha publicado nada. Podrás volver a intentarlo a partir de las {{time}}.",
-      "storePreparingAt_other": "Tu tienda aún se está preparando para la personalización, así que no se ha publicado nada. Podrás volver a intentarlo a partir de las {{time}}.",
-      "storeSetupInterrupted": "La preparación de tu tienda para la personalización se ha interrumpido, así que no se ha publicado nada. Vuelve a intentarlo para continuar.",
-      "storeFunctionsUnavailable": "Insignia no puede proteger el pago de tu tienda, así que no se ha publicado nada. En Shopify, ve a Configuración > Pantalla de pago y comprueba que la regla de pago «Insignia» esté activada. Después, vuelve a intentarlo. Si no se soluciona, contacta con soporte en {{email}}.",
+      "publicationUnavailable": "Ahora mismo no se puede publicar en esta tienda. Vuelve a intentarlo en unos minutos. Si sigue ocurriendo, comprueba en Shopify, en Configuración > Pantalla de pago, que la regla de pago «Insignia» esté activada, o contacta con soporte.",
+      "storePreparing": "Tu tienda aún se está preparando para la personalización, así que no se ha publicado nada. Esto tarda hasta 30 minutos. Después, vuelve a publicar.",
+      "storePreparingAt_one": "Tu tienda aún se está preparando para la personalización, así que no se ha publicado nada. Podrás volver a publicar a partir de la {{time}}.",
+      "storePreparingAt_many": "Tu tienda aún se está preparando para la personalización, así que no se ha publicado nada. Podrás volver a publicar a partir de las {{time}}.",
+      "storePreparingAt_other": "Tu tienda aún se está preparando para la personalización, así que no se ha publicado nada. Podrás volver a publicar a partir de las {{time}}.",
+      "storeSetupInterrupted": "La preparación de tu tienda para la personalización se ha interrumpido, así que no se ha publicado nada. Vuelve a publicar para continuar.",
       "installationChanged": "Insignia se reinstaló después de iniciar esta publicación, así que no se ha publicado nada. Recarga la página y vuelve a publicar.",
       "shopCurrencyChanged": "La moneda de la tienda cambió después de crear este borrador. Recarga la página para revisar tus precios en la nueva moneda. Al recargar se descartan los cambios que no hayas guardado.",
       "methodLinksChanged": "Las técnicas vinculadas a este producto cambiaron después de crear este borrador. Recarga la página para revisarlas. Al recargar se descartan los cambios que no hayas guardado.",

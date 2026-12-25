@@ -1,21 +1,21 @@
 import {
-  assertProductionFunctionArtifactReady,
-  type ExpectedFunctionBuild,
-  type FunctionArtifactScope,
-  isAcceptedShopifyApiVersion,
+  assertFreshObservation,
+  assertStoreRelease,
+  CheckoutUnverifiedError,
   isStaffDraftOrder,
   type ProviderTenantScopePort,
-  parseExpectedFunctionBuild,
+  STORE_RELEASE_MAX_AGE_MS,
   type SupportedCheckoutPurchasePort,
 } from '@insignia/application';
 import type { AdminCredentialSource } from '../contextual-pricing.js';
-import { createFunctionOwnershipReconciler, expectedFunctionOwnership } from '../function-ownership.js';
+import { createFunctionOwnershipReconciler, expectedReleaseFunctions } from '../function-ownership.js';
 import { createPublicationAdminHttpTransport } from '../publication-admin.js';
+import type { FunctionBuild } from '../runtime-release-profile.js';
 
 /** Trusted native qualification, never derived from a source label or browser input. It names the
  * checkout channel and the first supported order time. Orders staff made from a draft are admitted
  * beside that channel, under the same checks. It applies to every store, whose own active
- * installation, release evidence and Function ownership are checked per order below. */
+ * installation, scopes and Functions are checked per order below. */
 export type QualifiedCheckoutOrigin = Readonly<{
   creatorAppId: string;
   supportedFrom: string;
@@ -26,13 +26,8 @@ export type CheckoutAdmissionConfig = {
   origin: QualifiedCheckoutOrigin | null;
   tenants: ProviderTenantScopePort;
   credentials: AdminCredentialSource;
-  release: {
-    /** Reuse the independently authenticated, SELECT-only trusted release reader. */
-    read(input: { scope: FunctionArtifactScope; now: Date }): Promise<{
-      expectedBuild: ExpectedFunctionBuild;
-      attestation: unknown;
-    } | null>;
-  };
+  /** The running release's Function build. */
+  functions: FunctionBuild;
   fetchImpl?: typeof fetch;
   clock?: () => Date;
 };
@@ -46,48 +41,31 @@ export function createShopifyCheckoutPurchaseAdmission(config: CheckoutAdmission
   const clock = config.clock ?? (() => new Date());
   return {
     async admit({ order }) {
+      const creatorAppId = order.checkoutOrigin?.creatorAppId;
+      const observed = Date.parse(order.observedAt),
+        created = Date.parse(order.createdAt);
+      if (
+        !origin ||
+        !/^gid:\/\/shopify\/App\/[1-9][0-9]{0,19}$/.test(origin.creatorAppId) ||
+        !creatorAppId ||
+        !(
+          (creatorAppId === origin.creatorAppId && order.checkoutOrigin?.sourceName === 'web') ||
+          isStaffDraftOrder(order)
+        ) ||
+        !/^[a-f0-9]{64}$/.test(order.checkoutOrigin?.checkoutTokenDigest ?? '') ||
+        !Number.isFinite(created) ||
+        !Number.isFinite(observed) ||
+        created > observed ||
+        !Number.isFinite(Date.parse(origin.supportedFrom)) ||
+        created < Date.parse(origin.supportedFrom)
+      )
+        return null;
       try {
-        const creatorAppId = order.checkoutOrigin?.creatorAppId;
-        const observed = Date.parse(order.observedAt),
-          created = Date.parse(order.createdAt);
-        if (
-          !origin ||
-          !/^gid:\/\/shopify\/App\/[1-9][0-9]{0,19}$/.test(origin.creatorAppId) ||
-          !creatorAppId ||
-          !(
-            (creatorAppId === origin.creatorAppId && order.checkoutOrigin?.sourceName === 'web') ||
-            isStaffDraftOrder(order)
-          ) ||
-          !/^[a-f0-9]{64}$/.test(order.checkoutOrigin?.checkoutTokenDigest ?? '') ||
-          !Number.isFinite(created) ||
-          !Number.isFinite(observed) ||
-          created > observed ||
-          !Number.isFinite(Date.parse(origin.supportedFrom)) ||
-          created < Date.parse(origin.supportedFrom)
-        )
-          return null;
-        const started = clock();
-        if (!Number.isFinite(+started) || observed > +started || +started - observed > 30_000) return null;
+        assertFreshObservation(observed, clock(), STORE_RELEASE_MAX_AGE_MS);
         const target = { shopId: order.shopId, installationGeneration: order.installationGeneration };
         const resolved = await config.tenants.getActiveProviderScope(target);
-        const active = resolved ? { ...resolved } : null;
-        if (
-          !active ||
-          active.shopId !== target.shopId ||
-          active.installationGeneration !== target.installationGeneration ||
-          !/^[1-9][0-9]{0,19}$/.test(active.shopifyShopId)
-        )
-          return null;
-        const scope = { ...target, appClientId };
-        const release = await config.release.read({ scope, now: started });
-        if (!release) return null;
-        const expected = parseExpectedFunctionBuild(release.expectedBuild);
-        // The release build names each Function's version; ownership then requires Shopify to report exactly it.
-        if (
-          !isAcceptedShopifyApiVersion(expected.transform.apiVersion) ||
-          !isAcceptedShopifyApiVersion(expected.validation.apiVersion)
-        )
-          return null;
+        if (!resolved) throw new Error('Checkout admission installation unavailable');
+        const active = { ...resolved };
         const functions = createFunctionOwnershipReconciler({
           transport: createPublicationAdminHttpTransport({
             credentials: {
@@ -108,38 +86,26 @@ export function createShopifyCheckoutPurchaseAdmission(config: CheckoutAdmission
           }),
           clock,
         });
-        const owned = await functions.read(
-          {
-            ...target,
-            appId,
-            shopifyShopId: `gid://shopify/Shop/${active.shopifyShopId}`,
-          },
-          expectedFunctionOwnership(appClientId, expected),
+        const store = await functions.readRelease(
+          { ...target, appId, shopifyShopId: `gid://shopify/Shop/${active.shopifyShopId}` },
+          expectedReleaseFunctions(appClientId, config.functions),
         );
-        if (owned.transform !== 'present' || owned.validation !== 'present') return null;
         const current = await config.tenants.getActiveProviderScope(target);
         if (
           !current ||
           current.shopId !== active.shopId ||
           current.installationGeneration !== active.installationGeneration ||
           current.shopifyShopId !== active.shopifyShopId ||
-          current.shopDomain !== active.shopDomain
+          current.shopDomain !== active.shopDomain ||
+          current.externalInstallationId !== active.externalInstallationId
         )
-          return null;
+          throw new Error('Checkout admission installation changed');
         const finished = clock();
-        if (!Number.isFinite(+finished) || +finished < +started || +finished - observed > 30_000) return null;
-        assertProductionFunctionArtifactReady({
-          scope,
-          expectedBuild: expected,
-          attestation: release.attestation,
-          observation: owned.observation,
-          now: finished,
-          maxObservationAgeMs: 30_000,
-        });
+        assertFreshObservation(observed, finished, STORE_RELEASE_MAX_AGE_MS);
+        assertStoreRelease(store, active, finished);
         return { creatorAppId, enforcementObservedAt: finished.toISOString() };
-      } catch {
-        // A failed read never authorizes purchase, changes resources or exposes provider/credential details.
-        return null;
+      } catch (error) {
+        throw new CheckoutUnverifiedError({ cause: error });
       }
     },
   };

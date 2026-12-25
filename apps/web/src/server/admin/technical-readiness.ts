@@ -1,73 +1,36 @@
 import { localDay } from '@insignia/application';
 import type { DurableCore } from '@insignia/database';
-import {
-  createFunctionOwnershipReconciler,
-  createPublicationAdminAdapter,
-  createPublicationAdminHttpTransport,
-  expectedFunctionOwnership,
-} from '@insignia/shopify';
+import { createPublicationAdminAdapter } from '@insignia/shopify';
 import type { AdminServices } from './contracts.js';
-import type { PublicationAuthority } from './publication-authority.ts';
+import { type createStoreObserver, staffTransport } from './publication-authority.ts';
 import type { StaffSessions } from './staff-session.ts';
-import { LEGACY_TRANSFORM_QUERY_SHA256, LEGACY_VALIDATION_QUERY_SHA256 } from './store-function-setup.ts';
 
 /** Read-only technical observations of one store for its staff; they authorize nothing. */
 export function createTechnicalReadiness({
   core,
-  app: { appId, appClientId },
-  sessions: { active, grant, timeZone },
-  storedRelease,
+  appId,
+  sessions,
+  observe,
   commercialConfigured,
 }: {
   core: DurableCore;
-  app: { appId: string | undefined; appClientId: string };
-  sessions: Pick<StaffSessions, 'active' | 'grant' | 'timeZone'>;
-  storedRelease: PublicationAuthority['stored'];
+  appId: string | undefined;
+  sessions: Pick<StaffSessions, 'active' | 'grant' | 'call' | 'timeZone'>;
+  observe: ReturnType<typeof createStoreObserver>;
   commercialConfigured: boolean;
 }): NonNullable<AdminServices['inspectReadiness']> {
+  const { active, grant, timeZone } = sessions;
   return async (actor) => {
     await active(actor);
-    const online = grant(actor);
+    grant(actor);
     if (!appId || !/^[1-9][0-9]*$/.test(appId)) throw new Error('Readiness configuration unavailable');
     const scope = {
       shopId: actor.tenantShopId,
       installationGeneration: actor.installationGeneration,
-      appClientId,
     };
     const tenant = { ...scope, appId, shopifyShopId: actor.shopId };
-    const transport = createPublicationAdminHttpTransport({
-      credentials: {
-        acquire: async (input) => {
-          if (input.shopId !== scope.shopId || input.installationGeneration !== scope.installationGeneration)
-            return { kind: 'inactive' as const };
-          await active(actor);
-          return {
-            kind: 'usable' as const,
-            shopDomain: actor.shop,
-            accessToken: online.accessToken,
-            accessExpiresAt: new Date(online.expiresAtMs),
-          };
-        },
-      },
-    });
-    const evidence = await storedRelease(actor);
-    // Diagnostic only; not an Active-version/Wasm attestation or release
-    // authority. With trusted evidence, its release record supplies the query
-    // fingerprints (live Admin returns `inputQuery: null`, so they are then
-    // not compared; the record itself is the gate). Without it, a legacy
-    // observation applies: a null query reports missing/unknown, and the
-    // reviewed fingerprints of this source matter only if Admin returns one.
-    const functions = await createFunctionOwnershipReconciler({ transport }).read(
-      tenant,
-      evidence
-        ? expectedFunctionOwnership(appClientId, evidence.expectedBuild)
-        : {
-            appKey: appClientId,
-            transformInputQuerySha256: LEGACY_TRANSFORM_QUERY_SHA256,
-            validationInputQuerySha256: LEGACY_VALIDATION_QUERY_SHA256,
-          },
-    );
-    const publicConfig = await createPublicationAdminAdapter({ transport }).read({
+    const store = await observe(actor);
+    const publicConfig = await createPublicationAdminAdapter({ transport: staffTransport(sessions, actor) }).read({
       ...tenant,
       field: 'public_config',
     });
@@ -90,14 +53,7 @@ export function createTechnicalReadiness({
       canEdit: actor.canEdit,
       ianaTimezone,
       merchantDay,
-      functions,
-      trustedRelease: evidence
-        ? {
-            recordId: evidence.record.recordId,
-            activeAppVersionRef: evidence.record.activeAppVersionRef,
-            expectedBuild: evidence.expectedBuild,
-          }
-        : null,
+      store,
       signingKeyPresent: keys.some(
         (key) =>
           ['pending', 'active'].includes(key.state) &&

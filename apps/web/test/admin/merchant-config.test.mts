@@ -569,7 +569,7 @@ test('durable editor CAS, exact-key replay, independent products, immutable geom
     });
     assert.equal(published.kind, 'accepted');
     assert.equal(published.revisionId, intent.revisionId);
-    assert.equal(published.state, 'ACTIVATION_WAITING_RELEASE');
+    assert.equal(published.state, 'REMOTE_PENDING');
     const geometry = await core.configs.getRevisionGeometry(shopId, published.revisionId);
     const presentation = await core.configs.getRevisionPresentation(shopId, published.revisionId);
     assert.equal(required(presentation).version, 'm5-presentation-v1');
