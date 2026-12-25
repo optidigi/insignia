@@ -26,7 +26,8 @@ const FUNCTION_BLOCKING_LOG: Partial<Record<AutomaticFunctionResult['state'], Fu
 export const LEGACY_TRANSFORM_QUERY_SHA256 = 'ea82c73f6d7471e7f509774786e06ce5eda11b6448ea3a8d6fdf77070e6e9471';
 export const LEGACY_VALIDATION_QUERY_SHA256 = 'ea207f0d01972648defc43053150516e455a46653f1f5df005c9821f6baf7c74';
 
-type FunctionSetupMode = 'draft' | 'publish';
+/** `repair`: a publish that already started was stopped by these Functions, so a fresh release record proves nothing. */
+type FunctionSetupMode = 'draft' | 'publish' | 'repair';
 /** After a check that stopped or could not read the store, only a publish checks it again within this time: Home and
  * the editor ask on every view, and each attempt may write to Shopify. */
 const EARLY_CHECK_PAUSE_MS = 60_000;
@@ -76,7 +77,7 @@ export function createStoreFunctionSetup({
       return { status: 'ready' };
     await sessions.active(actor);
     sessions.grant(actor);
-    if (await storedRelease(actor)) {
+    if (mode !== 'repair' && (await storedRelease(actor))) {
       draftFunctionsStarted.add(key);
       storePreparation.clear(key);
       return { status: 'ready' };
@@ -85,7 +86,7 @@ export function createStoreFunctionSetup({
       const result = await trackStorePreparation(storePreparation, key, (onCreating) =>
         runStoreFunctions({
           actor,
-          mode,
+          mode: mode === 'draft' ? 'draft' : 'publish',
           tenant: {
             shopId: actor.tenantShopId,
             installationGeneration: actor.installationGeneration,

@@ -314,9 +314,19 @@ async function run(mode: string) {
       assert.equal(required(await staleSetup()).shopify_deleted_at, null);
       return;
     }
-    assert.equal(published.kind, 'accepted');
-    assert.equal(preparations, 1);
-    assert.equal(captures, 1);
+    if (mode === 'pending' || mode === 'free-stale') {
+      // Without a release nothing is written. The request stays, for when there is one.
+      assert.equal(published.kind === 'invalid' && published.code, 'PUBLICATION_UNAVAILABLE');
+      assert.equal(published.kind === 'invalid' && published.noEffect, undefined);
+      assert.equal(preparations, 3, 'The stopped step is tried once more, then refused');
+      assert.equal(captures, 1);
+      assert.equal(remoteWrites, 0);
+      assert.equal(required((await service.read(actor, productId)).config).publication.state, 'PUBLISH_REQUESTED');
+    } else {
+      assert.equal(published.kind, 'accepted');
+      assert.equal(preparations, 1);
+      assert.equal(captures, 1);
+    }
     if (mode === 'free-stale') {
       // The publish replaced the deleted Free product with this one ...
       assert.deepEqual((await core.includedProducts.read({ shopId, installationGeneration: '1' }, 1)).productIds, [
@@ -330,14 +340,14 @@ async function run(mode: string) {
         [required(staleBefore).draft_version, required(staleBefore).updated_at],
       );
       assert.equal(await core.configs.isShopifyDeleted(shopId, '999'), true);
-      return;
     }
+    if (published.kind !== 'accepted') return;
     assert.ok(await core.configs.getRevisionGeometry(shopId, published.revisionId));
     if (mode === 'ready') {
       let phase: string | undefined;
       for (let attempt = 0; attempt < 6; attempt++) {
         const progress = await publication.advance(shopId, created.configId, published.revisionId);
-        phase = progress.phase;
+        phase = 'phase' in progress ? progress.phase : undefined;
         if (phase === 'activation-pending') break;
       }
       assert.equal(phase, 'activation-pending');
@@ -348,9 +358,6 @@ async function run(mode: string) {
     } else if (mode === 'conflict') {
       assert.equal((await publication.advance(shopId, created.configId, published.revisionId)).kind, 'CONFLICT');
       assert.equal(required((await service.read(actor, productId)).config).publication.state, 'CONFLICT');
-    } else if (mode === 'pending') {
-      assert.equal(required((await service.read(actor, productId)).config).publication.state, 'PUBLISH_REQUESTED');
-      assert.equal(remoteWrites, 0, 'Without a release check nothing is written');
     } else {
       await publication.advance(shopId, created.configId, published.revisionId);
       await publication.advance(shopId, created.configId, published.revisionId);

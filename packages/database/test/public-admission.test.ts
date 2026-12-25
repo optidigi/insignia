@@ -118,10 +118,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 public publication admis
       const publication = core.productionPublications.create(input);
       await publication.prepare({ shopId, configId, revisionId, operationId, mode: 'required' });
       for (let attempt = 0; attempt < 2; attempt++) {
-        expect(await publication.advance(shopId, configId, operationId)).toEqual({
-          kind: 'WAITING_RELEASE',
-          phase: 'prepared',
-        });
+        expect(await publication.advance(shopId, configId, operationId)).toEqual({ kind: 'WAITING_RELEASE' });
       }
       expect(admissionCalls).toBe(0);
       expect(remoteWrites).toBe(0);

@@ -390,10 +390,11 @@ test('the admin composition does the same work, in the same order, with the same
     }
     f.release.observedAt = null;
     f.release.collects = false;
-    done['advance without a release'] = await f.step(() =>
-      assert.rejects(f.ports().publication(other).advance(identity.shopId, identity.configId, identity.operationId), {
-        message: 'Publication verification unavailable',
-      }),
+    done['advance without a release'] = await f.step(async () =>
+      assert.deepEqual(
+        await f.ports().publication(other).advance(identity.shopId, identity.configId, identity.operationId),
+        { kind: 'WAITING_RELEASE' },
+      ),
     );
     assert.equal(mayWrite(), false, 'a failed verification forgets the earlier one');
 

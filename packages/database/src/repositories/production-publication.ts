@@ -69,7 +69,7 @@ export type PublicationAdvanceResult =
   /** Send again: a step was written, or its write did not land or could not be confirmed. */
   | { kind: 'PENDING'; phase: ProgressPhase }
   /** Nothing is written yet: it could not go live now. */
-  | { kind: 'WAITING_RELEASE'; phase: 'prepared' }
+  | { kind: 'WAITING_RELEASE' }
   | { kind: 'ACTIVE'; phase: 'active' }
   | { kind: 'REMOTE_READY_ACTIVATION_PENDING'; phase: 'activation-pending' }
   /** A field holds a value Insignia didn't write. Nothing was written over it, and this publish has ended. */
@@ -611,7 +611,7 @@ export class PgProductionPublication {
         this.observe(tenant, productId),
         progress.phase === 'prepared' ? this.admit(tenant) : true,
       ]);
-      if (!admitted) return { kind: 'WAITING_RELEASE', phase: 'prepared' };
+      if (!admitted) return { kind: 'WAITING_RELEASE' };
       const byField = {
         public_config: remote.publicConfig,
         registration: remote.registration,

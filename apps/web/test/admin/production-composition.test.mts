@@ -900,7 +900,11 @@ for (const releaseMode of [
         assert.equal(adminMutations, 0);
         return;
       }
-      assert.equal(required(publishResponse).status, 202, await required(publishResponse).clone().text());
+      assert.equal(
+        required(publishResponse).status,
+        successful ? 202 : 422,
+        await required(publishResponse).clone().text(),
+      );
       const published = await required(publishResponse).json();
       if (successful) {
         assert.equal(published.state, 'ACTIVE');
@@ -1004,10 +1008,10 @@ for (const releaseMode of [
         return;
       }
 
-      assert.equal(published.kind, 'accepted');
+      assert.equal(published.code, 'PUBLICATION_UNAVAILABLE');
+      assert.equal(published.noEffect, undefined);
       // Without a trusted release nothing is written, so the product stays as it is.
       const waiting = signing ? 'ACTIVATION_WAITING_RELEASE' : 'PUBLISH_REQUESTED';
-      assert.equal(published.state, waiting);
       assert.equal((await services.configs.read(actor, productId)).config.publication.state, waiting);
       const pending = await core.configs.getConfig(tenantId, created.configId);
       assert.equal(required(pending).effectiveRevisionId, null);
@@ -1022,7 +1026,7 @@ for (const releaseMode of [
         const keys = await pool.query('SELECT state FROM signing_keys WHERE shop_id=$1', [tenantId]);
         assert.deepEqual(keys.rows, [{ state: 'active' }]);
         assert.equal((await services.signingOwner.status(actor)).state, 'PROVISIONED');
-        assert.equal(functionReads, 4);
+        assert.equal(functionReads, 5, 'the stopped step is tried once more');
       }
       assert.equal(
         functionReads > 0,

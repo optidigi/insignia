@@ -9,8 +9,8 @@ import {
 } from '@insignia/shopify';
 import type { AdminActor } from './contracts.js';
 import type { PublicationAuthority } from './publication-authority.ts';
-import { publicationCall, publicationStage } from './publication-timing.js';
-import { createBoundProductionActivationReadiness } from './release-evidence.js';
+import { publicationCall, publicationStage } from './publication-timing.ts';
+import { createBoundProductionActivationReadiness } from './release-evidence.ts';
 import type { StaffSessions } from './staff-session.ts';
 
 /**
@@ -111,14 +111,14 @@ export function createPublicationActivation({
       publications: {
         ...coordinator.publications,
         async advance(shopId: string, configId: string, operationId: string) {
-          if (!(await verified())) throw new Error('Publication verification unavailable');
+          if (!(await verified())) return { kind: 'WAITING_RELEASE' as const };
           return coordinator.publications.advance(shopId, configId, operationId);
         },
       },
       async advance(identity: Parameters<typeof coordinator.advance>[0]) {
         // Independent collection completes before PgActivationStore takes locks.
         // The coordinator still consumes passive evidence and checks each write.
-        if (!(await verified())) throw new Error('Publication verification unavailable');
+        if (!(await verified())) return { kind: 'WAITING_RELEASE' as const };
         return coordinator.advance(identity);
       },
     };
