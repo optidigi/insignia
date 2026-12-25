@@ -1118,7 +1118,7 @@
       "giftCard": "Shopify non permette di personalizzare i buoni regalo, quindi questo prodotto non può essere configurato né pubblicato.",
       "planFeatureRequired": "Il tuo piano Insignia non include tutto ciò che usa questa configurazione. Controlla il piano in Fatturazione, poi pubblica di nuovo.",
       "logoLaterPlanRequired": "Gli ordini senza grafica richiedono Insignia Pro. Disattiva «Consenti ordini senza grafica» per questo prodotto o passa a Insignia Pro in Fatturazione, poi pubblica di nuovo.",
-      "publicationUnavailable": "Al momento non è possibile pubblicare per questo negozio, quindi non è stato pubblicato nulla. Riprova tra qualche minuto. Se il problema continua, contatta l’assistenza.",
+      "publicationUnavailable": "Al momento non è possibile pubblicare per questo negozio. Riprova tra qualche minuto. Se il problema continua, controlla in Shopify, in Impostazioni > Check-out, che la regola di check-out “Insignia” sia attiva, oppure contatta l’assistenza.",
       "storePreparing": "Il tuo negozio è ancora in preparazione per la personalizzazione, quindi non è stato pubblicato nulla. Ci vogliono fino a 30 minuti. Poi pubblica di nuovo.",
       "storePreparingAt_one": "Il tuo negozio è ancora in preparazione per la personalizzazione, quindi non è stato pubblicato nulla. Potrai pubblicare di nuovo dall'{{time}}.",
       "storePreparingAt_many": "Il tuo negozio è ancora in preparazione per la personalizzazione, quindi non è stato pubblicato nulla. Potrai pubblicare di nuovo dalle {{time}}.",

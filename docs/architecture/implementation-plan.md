@@ -499,10 +499,11 @@ A step starts only with at least 15 seconds left (`PUBLICATION_STEP_MARGIN_MS`).
 
 **Continuing a stopped publish.** Any staff member who can edit can continue it from any tab.
 - The editor learns the publish's request key, the draft version it was sent for, and whether it is quiet: nothing recorded for 20 seconds.
-- Until it is quiet, other tabs show its progress. Then they offer **Continue publication**; staff who can only read see that it stopped. The tab that sent it keeps its own Retry. A publish that ended isn't continued: the editor says so, and the merchant publishes again.
+- Until it is quiet, other tabs show its progress and the tab that sent it can retry. Then every tab offers **Continue publication**; staff who can only read see that it stopped. A publish that ended isn't continued: the editor says so, and the merchant publishes again.
 - It is always a click, because it can put a product live.
 - It sends the original request. A newer draft isn't published and unsaved edits stay.
 - A refusal is shown with its reason beside the offer, because most can pass. Only one that needs a reload or support replaces the offer.
+- When the [store check](#store-check) stops a step, the request first makes the store ready again as a new publish does. What it can't repair is refused with the reason.
 - Two tabs that continue together send each write once.
 
 **Reading ahead.** While the online exchange runs, a publish already starts reads that change nothing: the subscription, and the first photos for the preview. They are used only when the exchange confirms the same person with edit rights, and only for the same shop, installation, product and draft version. A subscription read is used for at most 30 seconds. The order of effects and refusals doesn't change because of them, but a refusal can wait up to about 13 seconds for a read that can't be cut short. A read-ahead never makes another photo inspection fail as busy.
@@ -511,7 +512,7 @@ A step starts only with at least 15 seconds left (`PUBLICATION_STEP_MARGIN_MS`).
 
 **Timing log.** A publish logs count, total and longest time per kind of Shopify call, and nothing else about the calls.
 
-**One look at the store per publish.** Before its first write a publish makes the [store check](#store-check) with the staff member's own grant. That look serves every step that starts while it stays valid for another 7 seconds (`PUBLICATION_STEP_RELEASE_LEAD_MS`), more than the largest step takes: 15 Admin calls at production's measured 350 ms, the bound the latency test enforces. A later step looks again first. Without a good look the step doesn't start, nothing is written and the merchant gets `PUBLICATION_UNAVAILABLE`; the publish can be continued once the store matches. Every write also checks that the look is at most 30 seconds old.
+**One look at the store per publish.** Before its first write a publish makes the [store check](#store-check) with the staff member's own grant. That look serves every step that starts while it stays valid for another 7 seconds (`PUBLICATION_STEP_RELEASE_LEAD_MS`), more than the largest step takes: 15 Admin calls at production's measured 350 ms, the bound the latency test enforces. A later step looks again first. Without a good look the step doesn't start and nothing is written. The request then prepares the store once more and tries again; if that doesn't help, the merchant gets the reason and can continue the publish later. Every write also checks that the look is at most 30 seconds old.
 
 ### 7.2 Screens and use cases
 

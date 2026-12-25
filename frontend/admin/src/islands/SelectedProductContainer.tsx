@@ -832,7 +832,8 @@ function SelectedProductContainer({
           hasPublished: !!view.config?.publication.activeRevisionId,
           publicationFailed:
             !!view.config &&
-            isMerchantPublicationSettledFailure(view.config.publication.state) &&
+            (isMerchantPublicationSettledFailure(view.config.publication.state) ||
+              isMerchantPublicationStopped(view.config.publication)) &&
             !client.current?.hasPending(),
           publicationProgressing,
           ...(askTakeOff ? { takeOff: askTakeOff } : {}),

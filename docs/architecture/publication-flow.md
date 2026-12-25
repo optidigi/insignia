@@ -43,7 +43,7 @@ One record follows a publish: `m4_publication_progress.phase`. Web drives it ins
 
 Every step reads before it writes, so repeating one is safe: a write that already arrived is recognized and not sent again. Two tabs at once take turns under the shop's lock.
 
-The server gives every tab the key of the current request. When nothing was recorded for 20 seconds, the editor says that the publish stopped and offers **Continue publication** to anyone who may edit. That sends the same request again and goes on from the last step.
+The server gives every tab the key of the current request. When nothing was recorded for 20 seconds, the editor says that the publish stopped and offers **Continue publication** to anyone who may edit. That sends the same request again and goes on from the last step. The tab that published offers the same.
 
 | It stops | Product meanwhile | What follows |
 | --- | --- | --- |
@@ -52,7 +52,7 @@ The server gives every tab the key of the current request. When nothing was reco
 | At `pending-written` or `policy-written` | **Can't be bought** | Continue, or repeat it when it had ended |
 | At `ready-written` or `activation-pending` | Follows the new rules, but the new version isn't live. After a first publish it can't be bought yet: customizing opens when it is live, and plain is refused | Continue |
 | A write gets an error or no answer | As above | The next step reads what arrived. After three tries without progress the request ends and the merchant can continue |
-| The store's app, scopes or Functions don't match the release, or can't be read | Before the first write: as it was. Later: as above | Continue once they match |
+| The store's app, scopes or Functions don't match the release, or can't be read | Before the first write: as it was. Later: as above | The same request sets the Functions up again, as a new publish does, and goes on. If that doesn't help, it is refused with the reason and the merchant can continue |
 
 Two things end a publish instead. It then says so, and the merchant publishes again:
 

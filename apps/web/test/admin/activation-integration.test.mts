@@ -8,14 +8,20 @@ import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { newOutboxEvent, SigningKeyLifecycle } from '@insignia/application';
 import { createDurableCore, sha256CanonicalJson } from '@insignia/database';
+import { createFunctionOwnershipReconciler } from '@insignia/shopify';
 import { Pool } from 'pg';
+import { ensureStoreFunctions } from '../../src/server/admin/function-automatic.ts';
 import { handleAdminRequest } from '../../src/server/admin/http.ts';
+import { createPublicationActivation } from '../../src/server/admin/publication-activation.ts';
+import { createPublicationPreparation } from '../../src/server/admin/publication-preparation.ts';
+import { storeFunctionsStatus } from '../../src/server/admin/store-functions.ts';
 import { adminServices, createProductionConfigService, required } from './support/fixtures.mts';
+import { expected as expectedFunctions, tenant as functionTenant, store } from './support/function-store.mts';
 import { captureSyntheticPublicationPreviews } from './support/publication-previews.mts';
 import { SYNTHETIC_INSTALLATION_ID, syntheticStoreRelease } from './support/synthetic-activation.mts';
 
 const database = process.env.DATABASE_URL;
-for (const ending of ['store-unverified', 'interrupted', 'continued-in-two-tabs', 'taken-off'])
+for (const ending of ['store-unverified', 'interrupted', 'continued-in-two-tabs', 'taken-off', 'functions-changed'])
   test(`real admin HTTP publish makes a product live: ${ending}`, {
     skip: !database,
   }, async () => {
@@ -90,8 +96,17 @@ for (const ending of ['store-unverified', 'interrupted', 'continued-in-two-tabs'
       let writes = 0;
       let stopAtWrite = 0;
       let loseStore = ending === 'continued-in-two-tabs';
+      const otherApp = { transform: true, validation: true, otherAppTransform: false };
+      const functions = store(otherApp);
+      let changeAt: number | 'read' | null = null;
+      const changeFunctions = () => {
+        changeAt = null;
+        functions.state.validation = { ...required(functions.state.validation), blockOnFailure: false };
+        otherApp.otherAppTransform = true;
+      };
       const remote: Remote = {
         read: async (target) => {
+          if (changeAt === 'read') changeFunctions();
           if (remoteDown) throw new Error('Synthetic outage');
           return cells.get(target.field) ?? null;
         },
@@ -107,7 +122,8 @@ for (const ending of ['store-unverified', 'interrupted', 'continued-in-two-tabs'
           };
           cells.set(target.field, observed);
           if (loseStore) storeReady = false;
-          if (++writes === stopAtWrite) throw new Error('Synthetic server stop');
+          if (++writes === changeAt) changeFunctions();
+          if (writes === stopAtWrite) throw new Error('Synthetic server stop');
           return { observed };
         },
       };
@@ -151,12 +167,49 @@ for (const ending of ['store-unverified', 'interrupted', 'continued-in-two-tabs'
             : null,
         shopCurrency: async () => shopCurrency,
       };
+      const authority = {
+        verify: async () => {
+          const { transform, validation } = await createFunctionOwnershipReconciler({
+            transport: functions.transport,
+            clock: () => new Date(functions.clock.now),
+          }).readDeployments(functionTenant, expectedFunctions);
+          return transform === 'present' && validation === 'present';
+        },
+        mayWrite: () => true,
+        observed: () => null,
+      };
+      const sessions = { active: async () => {}, grant: () => ({}), sessionToken: () => null, timeZone: () => 'UTC' };
+      const checked = createPublicationActivation({
+        core: { ...core, productionActivations: { create: () => activation } },
+        appId,
+        sessions,
+        authority,
+      } as unknown as Parameters<typeof createPublicationActivation>[0]);
+      const preparePublication = createPublicationPreparation({
+        storeFunctions: {
+          check: async () =>
+            storeFunctionsStatus(
+              await ensureStoreFunctions({
+                tenant: functionTenant,
+                expected: expectedFunctions,
+                transport: functions.transport,
+                clock: () => new Date(functions.clock.now),
+                verifyAuthority: async () => new Date(functions.clock.now + 25_000),
+              }),
+            ),
+        },
+        authority,
+        sessions: sessions as unknown as Parameters<typeof createPublicationPreparation>[0]['sessions'],
+        signing: { owner: null, automatic: null },
+        onStopped: () => {},
+      });
       const configs = createProductionConfigService({
         core,
         catalog,
         eligibility: async () => ({ allowed: eligible, reason: eligible ? null : 'Synthetic feature revoked' }),
-        publication: () => activation.publications,
-        activation: () => activation,
+        publication: (actor) => checked(actor).publications,
+        activation: checked,
+        preparePublication,
         capturePublicationPreviews: (actor, input) => captureSyntheticPublicationPreviews(core, actor, input),
       });
       const services = adminServices({
@@ -213,6 +266,53 @@ for (const ending of ['store-unverified', 'interrupted', 'continued-in-two-tabs'
           assert.equal((await view()).publication.state, action === 'publish' ? 'ACTIVE' : 'DRAFT');
           assert.equal(String(cells.get('policy').value).split(':')[2], action === 'publish' ? 'required' : 'optional');
         }
+        return;
+      }
+      if (ending === 'functions-changed') {
+        const refusal = async (response: Response) => {
+          const { code, noEffect, readyAt } = await response.json();
+          return { status: response.status, code, noEffect, readyAt };
+        };
+        const unavailable = { status: 422, code: 'PUBLICATION_UNAVAILABLE', noEffect: undefined, readyAt: undefined };
+        for (const [action, expected] of [
+          ['publish', 4],
+          ['take-off', 3],
+        ] as const) {
+          const key = `functions-${action}`;
+          const before = writes;
+          for (const [at, written] of [
+            ['read', 0],
+            ...Array.from({ length: expected }, (_, index) => [before + index + 1, index + 1] as const),
+            ['read', expected],
+          ] as const) {
+            changeAt = at;
+            assert.deepEqual(await refusal(await publish(key, action)), unavailable, `${action} ${at}`);
+            assert.equal(writes, before + written);
+            // Another app's cart transform is the owner's to remove: nothing repairs it, and nothing is written.
+            const repairs = functions.writes.length;
+            assert.deepEqual(await refusal(await publish(key, action)), unavailable);
+            assert.deepEqual([writes, functions.writes.length], [before + written, repairs]);
+            // Only the changed rule is left, which the next Continue repairs.
+            otherApp.otherAppTransform = false;
+          }
+          assert.equal(
+            required(await core.configs.getCurrentPublication(shopId, configId)).phase,
+            'activation-pending',
+          );
+          const repairs = functions.writes.length;
+          assert.equal((await (await publish(key, action)).json()).state, 'ACTIVE');
+          assert.deepEqual(functions.writes.slice(repairs), ['function_validation_block']);
+          assert.equal(writes, before + expected, 'no field is written twice');
+        }
+        changeAt = writes + 1;
+        const key = 'functions-removed';
+        assert.equal((await publish(key)).status, 422);
+        otherApp.otherAppTransform = false;
+        functions.state.transform = functions.state.validation = null;
+        const readyAt = new Date(functions.clock.now + 30 * 60_000).toISOString();
+        assert.deepEqual(await refusal(await publish(key)), { ...unavailable, code: 'STORE_PREPARING', readyAt });
+        functions.clock.now += 31 * 60_000;
+        assert.equal((await (await publish(key)).json()).state, 'ACTIVE');
         return;
       }
       const response = await publish('m5-018-first-publication');

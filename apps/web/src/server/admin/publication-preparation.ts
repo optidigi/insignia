@@ -1,7 +1,7 @@
 import type { createMerchantConfigService } from '../merchant-config.js';
 import type { PublicationAuthority } from './publication-authority.ts';
 import { prepareSigningForPublication } from './publication-signing.ts';
-import { publicationStage } from './publication-timing.js';
+import { publicationStage } from './publication-timing.ts';
 import type { createAutomaticSigningProvision } from './signing-automatic.js';
 import type { SigningOwnerAction } from './signing-owner-action.js';
 import type { StaffSessions } from './staff-session.ts';

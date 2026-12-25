@@ -753,7 +753,7 @@ export function createMerchantConfigService(input: {
     }
     return eligible;
   }
-  async function prepareStore(actor: Actor): Promise<Outcome | null> {
+  async function prepareStore(actor: Actor, started = false): Promise<Outcome | null> {
     const prepare = input.preparePublication;
     if (!prepare) return null;
     const preparation = await publicationStage('preparation', () => prepare(actor));
@@ -764,7 +764,7 @@ export function createMerchantConfigService(input: {
         kind: 'invalid',
         code: preparation.code ?? 'PUBLICATION_UNAVAILABLE',
         ...(preparation.code === 'STORE_PREPARING' && preparation.readyAt ? { readyAt: preparation.readyAt } : {}),
-        noEffect: true,
+        ...(started ? {} : { noEffect: true }),
         message: preparation.reason ?? 'Publication preparation unavailable',
       }
     );
@@ -1551,11 +1551,10 @@ export function createMerchantConfigService(input: {
           };
         throw error;
       }
-      const outcome = await advancePublish(actor, {
-        configId: data.configId,
-        revisionId,
-        publication,
-        prepared,
+      const advance = () => advancePublish(actor, { configId: data.configId, revisionId, publication, prepared });
+      const outcome = await advance().catch(async (error: unknown) => {
+        if (!(error instanceof StoreNotVerifiedError)) throw error;
+        return (await prepareStore(actor, true)) ?? advance();
       });
       // When this fails, the worker does it within a minute.
       if (outcome.kind === 'accepted' && outcome.state === 'ACTIVE')
