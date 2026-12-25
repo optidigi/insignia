@@ -13,6 +13,7 @@ const contextAttributes = [
   'trigger-label',
   'unavailable-label',
   'line-label',
+  'line-more',
   'company-location',
 ];
 type HiddenControl = { display: string; priority: string };

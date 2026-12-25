@@ -290,6 +290,10 @@
     },
     "payment": {
       "heading": "Betaalgegevens",
+      "subtotal": "Subtotaal",
+      "discount": "Korting",
+      "shipping": "Verzending",
+      "taxes": "Belastingen",
       "originalTotal": "Oorspronkelijk totaalbedrag van de bestelling",
       "firstFullyPaid": "Datum eerste volledige betaling",
       "notRecorded": "Niet geregistreerd",

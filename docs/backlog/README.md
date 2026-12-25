@@ -11,37 +11,6 @@ Renovate opens dependency PRs daily (lock file maintenance weekly) under the [sh
 - A security update for the Function build or pg-boss opens at once, without that approval. A person still merges it. pg-boss first needs its [queue schema step](../../deployment/m5-runtime/README.md#upgrade-the-queue-schema-from-48-to-49).
 - Merged updates reach staging by themselves. Production gets them with the next [release by hand](../../deployment/m5-runtime/README.md#promote-to-production).
 
-## Small points from the test rounds
-
-Found on 22 and 23 December.
-
-**Product setup**
-
-- Sizes are in centimetres only; merchants in the United States expect inches.
-- With two colours that each have their own print area, dragging artwork follows only the active colour's area.
-- The publish dialog doesn't say that carts keep their old price for up to three days.
-- With two editors open, the message that the plan now includes a product stays in one tab after the other tab changes the choice. Publishing checks it again.
-
-**Orders**
-
-- The order page shows line totals and "Original order total", but not the discount or shipping between them.
-- A cut checkout label ends in "+2", which nobody explains.
-- Staff who change a price in a draft order can get the checkout message meant for shoppers.
-- One cart property over 4,096 characters makes [order reading](../../packages/shopify/src/orders/read-order.ts) fail for that order. Only a shopper who tampers with the cart can cause it.
-
-**Storefront**
-
-- Volume prices for companies are refused.
-- The merchant's own text for an unsupported country isn't used when the refusal comes before the configuration is read.
-- When several designs open again together, a product that can't be customized right now doesn't get its own message.
-- Two designs on the same placement read the same in the cart and checkout. The cart image shows the product without the artwork.
-- **Buy again** on a past order adds the plain product.
-- **Preview in store** shows no prices and starts on the first colour, not the one chosen on the page. After the store password it lands on the home page.
-
-## Restore exclusions and a returned shop
-
-Found on 21 December in the review of [#1216](https://github.com/optidigi/insignia/pull/1216); it has not happened. When `shop/redact` and `customers/redact` name the same stored order and the shop is installed again before the finalizer finishes, one order link stays without its fence. The [exclusions export](../../scripts/privacy/restore-exclusions.md) then refuses with `unbound order exclusion`, for all shops, while that shop stays installed. Let the tool accept such a link when the shop's own fence covers the order.
-
 ## Server refactor input (Insignia)
 
 The owner plans a server-wide refactor of app and database naming after the App Store review. Fold these leftovers into it; each needs a restart.
@@ -82,6 +51,5 @@ IDs are from the 26 November audit. Five were decided as "keep as is": release e
 | INS-19 | **Measured, deferred.** In a local six-image presign fixture, [loading the profile](../../packages/storage/src/profile.ts) per image took 4.165 ms median per request versus 1.813 ms with per-request reuse. The probe used synthetic credentials, no R2 requests and no Orders SQL. On AY, read-only preview queries for 11 USD groups and 5 distinct revisions took 3.28 ms median versus 1.57 ms when deduplicated. The EUR fixture had 5 groups and 5 distinct revisions, with about 1.6 ms either way. Keep the existing reads for this pass. |
 | INS-20 | **Measured, deferred.** The [theme observer](../../apps/storefront/src/theme-integration.ts) ran 80 scans for 80 isolated class changes in a local Chromium fixture with 30 unrelated forms. Mutation-to-microtask time was 0.5 ms p95. Check live theme churn before narrowing a path that maintains purchase-control replacement and style. |
 | INS-21 | **Retain pending measurement.** [Designer startup](../../apps/storefront/src/designer/frame.tsx) bounds the Latin font wait and loads other faces after open. Measure cold start, fallback and layout shift before changing typography behavior. |
-| INS-25 | **Deferred cleanup.** The startup stub is gone ([#719](https://github.com/Optidigi/insignia/issues/719)). Account for historical obligations before retiring the separate durable usage machinery. |
 | INS-27 | **Measure.** [Rust decoder](../../crates/cart-authorization/src/line_v3.rs) checks canonical base64 beyond decoding. Require differential rejection tests and Wasm instruction evidence before simplifying. |
 | INS-34 | **Deferred cleanup.** [Verifier receipts](../../scripts/release/collector.mts) mark the deployed digest and SDK HTTP attempts unasserted. Clarify legacy OAuth counts without rewriting historical receipts. |

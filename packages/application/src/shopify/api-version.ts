@@ -5,9 +5,7 @@
  * - Data stored or observed at an earlier supported version stays valid: snapshots, order reads, webhook
  *   deliveries and Function identities are checked against {@link ACCEPTED_SHOPIFY_API_VERSIONS}, never
  *   against one literal. A Function's version is compared with the release build that names it.
- * - The Partner API (`PARTNER_API_VERSION`) and the app events endpoint (`SHOPIFY_USAGE_EVENT_URL`) stay on
- *   2026-07 until they are requalified; their stored identifiers (for example `partner-2026-07:` cycle IDs)
- *   are records and never renamed.
+ * - The Partner API (`PARTNER_API_VERSION`) stays on 2026-07 until it is requalified.
  */
 export const SHOPIFY_ADMIN_API_VERSION = '2026-10' as const;
 /** Versions whose stored or observed Admin data and Function identities this server accepts. */

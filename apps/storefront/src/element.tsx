@@ -375,6 +375,7 @@ export class InsigniaBuyer extends HTMLElement {
       storeName:
         this.getAttribute('store-name') ?? source.title ?? source.selectedSetup?.product.title ?? 'Customization',
       lineLabel: this.getAttribute('line-label') || undefined,
+      lineMore: this.getAttribute('line-more') || undefined,
       storage: sessionStorage,
       repair: this.hasAttribute('repair'),
       line: this.line,
@@ -983,7 +984,15 @@ export class InsigniaCartRepair extends HTMLElement {
   /** A Designer for the cart's own items. */
   private createBuyer(productId: string) {
     const buyer = document.createElement('insignia-buyer') as InsigniaBuyer;
-    for (const attribute of ['proxy-base', 'cart-root', 'country', 'market-id', 'company-location', 'line-label']) {
+    for (const attribute of [
+      'proxy-base',
+      'cart-root',
+      'country',
+      'market-id',
+      'company-location',
+      'line-label',
+      'line-more',
+    ]) {
       const value = this.getAttribute(attribute);
       if (value) buyer.setAttribute(attribute, value);
     }

@@ -297,6 +297,10 @@
     },
     "payment": {
       "heading": "Informazioni sul pagamento",
+      "subtotal": "Subtotale",
+      "discount": "Sconto",
+      "shipping": "Spedizione",
+      "taxes": "Imposte",
       "originalTotal": "Totale originale dell'ordine",
       "firstFullyPaid": "Data del primo pagamento completo",
       "notRecorded": "Non registrato",

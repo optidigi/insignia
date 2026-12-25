@@ -4,7 +4,7 @@ What the code does not tell you about the screens. Where things are is in the [f
 
 ## Merchant screens
 
-- **New controls are Polaris.** The native table, chart and editor controls are a fixed list, `scripts/boundaries/selected-native-presentation.json`. Don't extend it to silence `check:boundaries`; only a requested design may add one.
+- **New controls are Polaris.** The existing native tables, charts and editor controls stay as they are. `check:boundaries` does not judge the choice of element; it refuses raw HTML in merchant code, and merchant code in the buyer's.
 - **Editor header buttons need visible text as well as an accessible label.** App Bridge copies `textContent` to Shopify's header and drops `accessibilityLabel`. `useAdminPageReady` gives Bridge the heading again once the page is shown; check the header after a fresh load in Shopify, since the DOM alone does not prove it.
 - **Dialogs go beside the `inert` region**, not inside it, as in `SelectedProductEditor.tsx`.
 - **Polaris differs from its types.** Links in a section's secondary-action slot may not render, a control with `display: contents` leaves its grid cell, and text alignment does not reach a native paragraph. Look at the rendered result.

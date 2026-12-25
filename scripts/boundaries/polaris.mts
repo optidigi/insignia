@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, extname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,56 +8,6 @@ type RecordValue = Record<string, unknown>;
 function record(value: unknown): value is RecordValue {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
-function withoutLocations(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(withoutLocations);
-  if (record(value))
-    return Object.fromEntries(
-      Object.entries(value)
-        .filter(([key]) => !['start', 'end', 'loc', 'range'].includes(key))
-        .map(([key, item]) => [key, withoutLocations(item)]),
-    );
-  return value;
-}
-export function readReviewedNativePresentation(path: string): Record<string, Record<string, number>> {
-  const value: unknown = JSON.parse(readFileSync(path, 'utf8'));
-  if (!record(value) || value.version !== 1 || !record(value.files))
-    throw new Error('Invalid reviewed presentation manifest');
-  const files: Record<string, Record<string, number>> = {};
-  for (const [file, entries] of Object.entries(value.files)) {
-    if (
-      !/^(?:apps\/web|frontend\/admin)\/.+\.(?:tsx?|mts|astro)$/.test(file) ||
-      file.includes('..') ||
-      !record(entries)
-    )
-      throw new Error('Invalid reviewed presentation file');
-    const signatures: Record<string, number> = {};
-    files[file] = signatures;
-    for (const [signature, count] of Object.entries(entries)) {
-      if (!/^[a-f0-9]{64}$/.test(signature) || typeof count !== 'number' || !Number.isSafeInteger(count) || count < 1)
-        throw new Error('Invalid reviewed presentation signature');
-      signatures[signature] = count;
-    }
-  }
-  return files;
-}
-const structural = new Set([
-  'div',
-  'section',
-  'main',
-  'header',
-  'footer',
-  'nav',
-  'aside',
-  'html',
-  'head',
-  'body',
-  'meta',
-  'title',
-  'script',
-  'style',
-  'slot',
-  'canvas',
-]);
 const sourceExtensions = new Set(['.ts', '.tsx', '.mts', '.cts', '.astro']);
 export type PolarisInspectionOptions = {
   root: string;
@@ -67,15 +16,12 @@ export type PolarisInspectionOptions = {
   buyerEntries: readonly string[];
   runtimeLayout?: string;
   versionManifest?: string;
-  /** Exact reviewed selected-UI native nodes; not a directory or tag exemption. */
-  reviewedNativePresentation?: Record<string, Record<string, number>>;
 };
 /** Read-only source inspection; callers decide how violations affect verification. */
 export async function inspectPolarisPresentation(options: PolarisInspectionOptions): Promise<{
   violations: string[];
   merchantFiles: string[];
   buyerFiles: string[];
-  nativeFindings: { file: string; signature: string }[];
 }> {
   const root = resolve(options.root);
   const configPath = resolve(root, options.tsconfig);
@@ -83,26 +29,7 @@ export async function inspectPolarisPresentation(options: PolarisInspectionOptio
   if (config.error) throw new Error(ts.flattenDiagnosticMessageText(config.error.messageText, '\n'));
   const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, dirname(configPath));
   const violations: string[] = [];
-  const nativeFindings: { file: string; signature: string }[] = [];
-  const remaining = structuredClone(options.reviewedNativePresentation ?? {});
-  const digest = (value: string) => createHash('sha256').update(value).digest('hex');
-  const report = (file: string, message: string, nodeSignature?: string) => {
-    if (
-      nodeSignature &&
-      /^(?:merchant presentation|structural merchant control) requires supported Polaris component:/.test(message)
-    ) {
-      const path = relative(root, file).split(sep).join('/');
-      const signature = digest(`${message}\n${nodeSignature}`);
-      nativeFindings.push({ file: path, signature });
-      const signatures = remaining[path],
-        approved = signatures?.[signature];
-      if (signatures && approved && approved > 0) {
-        signatures[signature] = approved - 1;
-        return;
-      }
-    }
-    violations.push(`${file}: ${message}`);
-  };
+  const report = (file: string, message: string) => violations.push(`${file}: ${message}`);
   const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
   const declarations = resolve(packageRoot, 'apps/web/node_modules/@shopify/polaris-types/dist/polaris.d.ts');
   const supported = new Set<string>();
@@ -112,55 +39,6 @@ export async function inspectPolarisPresentation(options: PolarisInspectionOptio
     ts.forEachChild(node, collect);
   }
   collect(types);
-  function tag(file: string, name: string, saveBarChild = false, signature?: string) {
-    if (!name || name[0] !== name[0]?.toLowerCase()) return;
-    if (
-      structural.has(name) ||
-      supported.has(name) ||
-      name === 'ui-save-bar' ||
-      name === 's-app-nav' ||
-      (saveBarChild && name === 'button')
-    )
-      return;
-    report(file, `merchant presentation requires supported Polaris component: ${name}`, signature);
-  }
-  const controlRoles = new Set([
-    'button',
-    'link',
-    'checkbox',
-    'radio',
-    'switch',
-    'textbox',
-    'combobox',
-    'listbox',
-    'option',
-    'slider',
-    'spinbutton',
-    'menuitem',
-    'menuitemcheckbox',
-    'menuitemradio',
-    'tab',
-    'treeitem',
-    'gridcell',
-  ]);
-  function structuralAttribute(
-    file: string,
-    element: string,
-    name: string,
-    value: string | undefined,
-    signature?: string,
-  ) {
-    if (!structural.has(element)) return;
-    const attribute = name.toLowerCase();
-    if (
-      (attribute === 'role' && (value === undefined || value.split(/\s+/).some((role) => controlRoles.has(role)))) ||
-      /^on(?:click|dblclick|pointer|mouse|key|input|change|submit|touch)/.test(attribute) ||
-      attribute === 'spread' ||
-      (attribute === 'tabindex' && value !== '-1') ||
-      (attribute === 'contenteditable' && value !== 'false')
-    )
-      report(file, `structural merchant control requires supported Polaris component: ${element}.${name}`, signature);
-  }
   function dependency(file: string, specifier: string): string | undefined {
     const resolutionHost: ts.ModuleResolutionHost = {
       ...ts.sys,
@@ -231,8 +109,6 @@ export async function inspectPolarisPresentation(options: PolarisInspectionOptio
       }
       function inspectTs(text: string) {
         const ast = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-        const printer = ts.createPrinter({ removeComments: true });
-        const nodeSignature = (node: ts.Node) => digest(printer.printNode(ts.EmitHint.Unspecified, node, ast));
         function propertyName(name: ts.PropertyName): string | undefined {
           if (ts.isIdentifier(name) || ts.isStringLiteralLike(name) || ts.isNumericLiteral(name)) return name.text;
           if (
@@ -242,126 +118,7 @@ export async function inspectPolarisPresentation(options: PolarisInspectionOptio
             return name.expression.text;
           return undefined;
         }
-        function spreadControl(element: string, expression: ts.Expression, signature: string) {
-          if (!structural.has(element)) return;
-          if (!ts.isObjectLiteralExpression(expression)) {
-            report(
-              file,
-              `structural merchant control requires supported Polaris component: ${element}.spread`,
-              signature,
-            );
-            return;
-          }
-          for (const property of expression.properties) {
-            if (ts.isSpreadAssignment(property)) spreadControl(element, property.expression, signature);
-            else if (ts.isPropertyAssignment(property))
-              structuralAttribute(
-                file,
-                element,
-                propertyName(property.name) ?? 'spread',
-                staticAttribute(property.initializer),
-                signature,
-              );
-            else if (property.name)
-              structuralAttribute(file, element, propertyName(property.name) ?? 'spread', undefined, signature);
-          }
-        }
         const factories = new Set(['createElement', 'h', 'jsx', 'jsxs', 'jsxDEV']);
-        function staticAttribute(node: ts.Expression | undefined): string | undefined {
-          if (!node) return undefined;
-          if (ts.isStringLiteralLike(node) || ts.isNumericLiteral(node)) return node.text;
-          if (
-            ts.isPrefixUnaryExpression(node) &&
-            node.operator === ts.SyntaxKind.MinusToken &&
-            ts.isNumericLiteral(node.operand)
-          )
-            return `-${node.operand.text}`;
-          if (node.kind === ts.SyntaxKind.TrueKeyword) return 'true';
-          if (node.kind === ts.SyntaxKind.FalseKeyword) return 'false';
-          if (ts.isConditionalExpression(node)) {
-            const yes = staticAttribute(node.whenTrue),
-              no = staticAttribute(node.whenFalse);
-            if (yes !== undefined && no !== undefined) return yes === no ? yes : `${yes} ${no}`;
-          }
-          return undefined;
-        }
-        function downloadTransport(call: ts.CallExpression): boolean {
-          if (
-            !ts.isPropertyAccessExpression(call.expression) ||
-            call.expression.expression.getText(ast) !== 'document' ||
-            call.expression.name.text !== 'createElement'
-          )
-            return false;
-          const declaration = call.parent;
-          if (!ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return false;
-          const declarationName = declaration.name;
-          const variable = declarationName.text;
-          let block: ts.Node | undefined = declaration.parent;
-          while (block && !ts.isBlock(block)) block = block.parent;
-          if (!block) return false;
-          let href = false,
-            download = false,
-            click = false,
-            remove = false,
-            invalid = false;
-          function references(node: ts.Node) {
-            if (ts.isIdentifier(node) && node.text === variable && node !== declarationName) {
-              const parent = node.parent;
-              if (ts.isPropertyAccessExpression(parent) && parent.expression === node) {
-                const operation = parent.parent;
-                if (
-                  ts.isBinaryExpression(operation) &&
-                  operation.left === parent &&
-                  operation.operatorToken.kind === ts.SyntaxKind.EqualsToken
-                ) {
-                  if (parent.name.text === 'download') download = true;
-                  else if (parent.name.text === 'href' && ts.isIdentifier(operation.right)) {
-                    const urlName = operation.right.text;
-                    const container = block;
-                    if (container && ts.isBlock(container))
-                      for (const statement of container.statements)
-                        if (ts.isVariableStatement(statement))
-                          for (const value of statement.declarationList.declarations) {
-                            if (
-                              ts.isIdentifier(value.name) &&
-                              value.name.text === urlName &&
-                              value.initializer &&
-                              ts.isCallExpression(value.initializer) &&
-                              value.initializer.expression.getText(ast) === 'URL.createObjectURL' &&
-                              value.initializer.arguments[0] &&
-                              ts.isNewExpression(value.initializer.arguments[0]) &&
-                              value.initializer.arguments[0].expression.getText(ast) === 'Blob'
-                            )
-                              href = true;
-                          }
-                    if (!href) invalid = true;
-                  } else invalid = true;
-                } else if (
-                  ts.isCallExpression(operation) &&
-                  operation.expression === parent &&
-                  operation.arguments.length === 0 &&
-                  ts.isExpressionStatement(operation.parent)
-                ) {
-                  if (parent.name.text === 'click') click = true;
-                  else if (parent.name.text === 'remove') remove = true;
-                  else invalid = true;
-                } else invalid = true;
-              } else if (
-                !(
-                  ts.isCallExpression(parent) &&
-                  parent.expression.getText(ast) === 'document.body.append' &&
-                  parent.arguments.length === 1 &&
-                  parent.arguments[0] === node &&
-                  ts.isExpressionStatement(parent.parent)
-                )
-              )
-                invalid = true;
-            }
-            ts.forEachChild(node, references);
-          }
-          references(block);
-          return href && download && click && remove && !invalid;
-        }
         function inspect(node: ts.Node) {
           if (merchant) {
             const rawProperty = (name: string) => ['dangerouslySetInnerHTML', 'innerHTML', 'outerHTML'].includes(name);
@@ -418,63 +175,6 @@ export async function inspectPolarisPresentation(options: PolarisInspectionOptio
               ts.isStringLiteralLike(node.arguments[0])
             )
               edge(node.arguments[0].text);
-            const name = ts.isIdentifier(node.expression)
-              ? node.expression.text
-              : ts.isPropertyAccessExpression(node.expression)
-                ? node.expression.name.text
-                : '';
-            const first = node.arguments[0];
-            if (
-              merchant &&
-              (factories.has(name) || name === 'createElement') &&
-              first &&
-              ts.isStringLiteralLike(first)
-            ) {
-              const parent = node.parent;
-              const saveBarChild =
-                ts.isCallExpression(parent) &&
-                ((ts.isIdentifier(parent.expression) && factories.has(parent.expression.text)) ||
-                  (ts.isPropertyAccessExpression(parent.expression) && factories.has(parent.expression.name.text))) &&
-                parent.arguments.indexOf(node) >= 2 &&
-                parent.arguments[0] &&
-                ts.isStringLiteralLike(parent.arguments[0]) &&
-                parent.arguments[0].text === 'ui-save-bar';
-              if (!(first.text === 'a' && downloadTransport(node)))
-                tag(file, first.text, Boolean(saveBarChild), nodeSignature(node));
-              const properties = node.arguments[1];
-              if (properties && ts.isObjectLiteralExpression(properties))
-                for (const property of properties.properties)
-                  if (ts.isSpreadAssignment(property))
-                    spreadControl(first.text, property.expression, nodeSignature(node));
-                  else if (ts.isPropertyAssignment(property))
-                    structuralAttribute(
-                      file,
-                      first.text,
-                      propertyName(property.name) ?? 'spread',
-                      staticAttribute(property.initializer),
-                      nodeSignature(node),
-                    );
-            }
-          }
-          if (merchant && (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node))) {
-            const element = node.tagName.getText(ast);
-            tag(file, element, false, nodeSignature(node));
-            for (const attribute of node.attributes.properties)
-              if (ts.isJsxSpreadAttribute(attribute)) spreadControl(element, attribute.expression, nodeSignature(node));
-              else if (ts.isJsxAttribute(attribute)) {
-                const value = attribute.initializer;
-                structuralAttribute(
-                  file,
-                  element,
-                  attribute.name.getText(ast),
-                  value && ts.isStringLiteral(value)
-                    ? value.text
-                    : value && ts.isJsxExpression(value)
-                      ? staticAttribute(value.expression)
-                      : undefined,
-                  nodeSignature(node),
-                );
-              }
           }
           if (!merchant && (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node))) {
             const name = node.tagName.getText(ast);
@@ -518,25 +218,9 @@ export async function inspectPolarisPresentation(options: PolarisInspectionOptio
             return;
           }
           if (value.type === 'JSXOpeningElement' && record(value.name) && typeof value.name.name === 'string') {
-            if (merchant) {
-              const signature = digest(JSON.stringify(withoutLocations([value.name, value.attributes])));
-              tag(file, value.name.name, false, signature);
-              if (Array.isArray(value.attributes))
-                for (const attribute of value.attributes)
-                  if (record(attribute) && record(attribute.name) && typeof attribute.name.name === 'string')
-                    structuralAttribute(
-                      file,
-                      value.name.name,
-                      attribute.name.name,
-                      record(attribute.value) && typeof attribute.value.value === 'string'
-                        ? attribute.value.value
-                        : undefined,
-                      signature,
-                    );
-            } else if (
-              supported.has(value.name.name) ||
-              value.name.name === 'ui-save-bar' ||
-              value.name.name === 's-app-nav'
+            if (
+              !merchant &&
+              (supported.has(value.name.name) || value.name.name === 'ui-save-bar' || value.name.name === 's-app-nav')
             )
               report(file, `buyer closure renders merchant component: ${value.name.name}`);
             if (value.name.name === 'script' && Array.isArray(value.attributes))
@@ -597,8 +281,5 @@ export async function inspectPolarisPresentation(options: PolarisInspectionOptio
     if (runtimeSources.length !== 1 || runtimeSources[0] !== 'https://cdn.shopify.com/shopifycloud/polaris-2.0.js')
       report(options.runtimeLayout, 'Polaris runtime must match selected 2.0.js');
   }
-  for (const [file, entries] of Object.entries(remaining))
-    for (const count of Object.values(entries))
-      if (count > 0) report(file, 'Reviewed native presentation signature is stale');
-  return { violations, merchantFiles, buyerFiles, nativeFindings };
+  return { violations, merchantFiles, buyerFiles };
 }

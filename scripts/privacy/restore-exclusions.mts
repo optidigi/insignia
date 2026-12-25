@@ -497,8 +497,9 @@ export async function exportErasureExclusions(pool: Pick<Pool, 'connect'>) {
       client,
       `SELECT shop_id,generation::text,authorization_generation::text,external_installation_id,deactivated_at FROM public.installation_generations WHERE shop_id IN (${coveredShops}) ORDER BY shop_id,generation`,
     );
-    const envelope = { format: FORMAT, sha256: hash(data), data };
+    const envelope: unknown = { format: FORMAT, sha256: hash(data), data };
     validate(envelope);
+    await assertShopFencesCover(client, envelope.data);
     await client.query('COMMIT');
     return envelope;
   } catch (error) {
@@ -507,6 +508,31 @@ export async function exportErasureExclusions(pool: Pick<Pool, 'connect'>) {
   } finally {
     client.release();
   }
+}
+/** Customer erasures without their own order fence: an earlier shop erasure had already fenced the order. */
+function shopFencedLinks(data: ExclusionData) {
+  const receipts = new Map(data.receipts.map((row) => [row.inbox_id, row]));
+  const fenced = new Set(data.orderFences.map((row) => `${row.shop_id}|${row.order_id}`));
+  return data.links.flatMap((link) => {
+    const receipt = receipts.get(link.inbox_id);
+    return receipt?.operation === 'ERASURE_STAGED' && !fenced.has(`${receipt.shop_id}|${link.order_id}`)
+      ? [{ receipt, order_id: link.order_id }]
+      : [];
+  });
+}
+/** Such an order may be stored only for an installation that the shop erasure covers. */
+async function assertShopFencesCover(client: PoolClient, data: ExclusionData) {
+  const uncovered = await client.query(
+    `SELECT 1 FROM jsonb_to_recordset($1::jsonb) AS l(shop_id text,order_id text)
+     JOIN public.purchase_orders p USING(shop_id,order_id)
+     WHERE NOT EXISTS (SELECT 1 FROM jsonb_to_recordset($2::jsonb) AS f(shop_id text,installation_generation bigint)
+       WHERE f.shop_id=p.shop_id AND f.installation_generation=p.installation_generation) LIMIT 1`,
+    [
+      JSON.stringify(shopFencedLinks(data).map(({ receipt, order_id }) => ({ shop_id: receipt.shop_id, order_id }))),
+      JSON.stringify(data.shopFences),
+    ],
+  );
+  if (uncovered.rowCount) fail('unbound order exclusion');
 }
 function validate(envelope: unknown): asserts envelope is ExclusionEnvelope {
   if (
@@ -596,12 +622,17 @@ function validate(envelope: unknown): asserts envelope is ExclusionEnvelope {
     if (
       !receipt ||
       !/^gid:\/\/shopify\/Order\/[1-9][0-9]{0,19}$/.test(link.order_id) ||
-      (receipt.operation !== 'DATA_REQUEST_PENDING_EXPORT' &&
-        !data.orderFences.some((row) => row.shop_id === receipt.shop_id && row.order_id === link.order_id)) ||
-      receipt.operation === 'SHOP_ERASURE_BLOCKED'
+      !['DATA_REQUEST_PENDING_EXPORT', 'ERASURE_STAGED'].includes(receipt.operation)
     )
       fail('unbound order exclusion');
   }
+  for (const { receipt } of shopFencedLinks(data))
+    if (
+      !data.shopFences.some(
+        (fence) => fence.shop_id === receipt.shop_id && Date.parse(fence.created_at) <= Date.parse(receipt.staged_at),
+      )
+    )
+      fail('unbound order exclusion');
   for (const inbox of data.inboxes) {
     if (
       inbox.source !== 'shopify' ||
@@ -885,6 +916,7 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
       );
       if (hash(generations) !== hash(expected)) fail('installation identity drift');
     }
+    await assertShopFencesCover(client, data);
     if (
       (
         await client.query(

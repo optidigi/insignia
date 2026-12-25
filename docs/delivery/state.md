@@ -168,6 +168,8 @@ Long-lived staging development stores: `insignia-staging-us-review` and `insigni
 - While a first publish or **Take off customization** runs, the product page can answer 404 for some seconds, at most about 15 in the tests.
 - When Shopify's prices show two rates for one currency, for example during a rate change, shoppers in that currency are asked to try again for up to a minute. The answer is shared for 60 seconds to spare the store's API budget.
 - A garment with a price of zero can't confirm an exchange rate, so its rate is accepted unchecked. Refusing it would stop stores that sell a free garment with paid decoration.
+- A product with volume prices for a company can't be customized for that company.
+- **Buy again** on a past order adds the plain product, without its customization.
 
 **Limits.**
 - The signer's 120 signatures per minute per shop (burst 60) is the next per-shop throughput cap.

@@ -22,10 +22,6 @@ insignia_refresh_claim_contention_total 1
 # TYPE insignia_inbox_ingress_resolution_total counter
 insignia_inbox_ingress_resolution_total{outcome="failed"} 1
 
-# HELP insignia_usage_qualification_pass_total Completed usage qualification passes, not billed usage
-# TYPE insignia_usage_qualification_pass_total counter
-insignia_usage_qualification_pass_total{outcome="success"} 1
-
 # HELP insignia_publication_abandonment_total Abandoned publication hold outcomes
 # TYPE insignia_publication_abandonment_total counter
 insignia_publication_abandonment_total{outcome="flagged"} 1
