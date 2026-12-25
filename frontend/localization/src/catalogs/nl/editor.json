@@ -1000,7 +1000,6 @@
         "DRAFT": "Alleen concept",
         "PUBLISH_REQUESTED": "Wijzigingen worden gepubliceerd",
         "REMOTE_PENDING": "Productinstellingen in Shopify worden bijgewerkt",
-        "ACTIVATION_WAITING_RELEASE": "Publiceren gepauzeerd terwijl de appinstallatie wordt gecontroleerd",
         "ACTIVE": "Actief",
         "CONFLICT": "Product gewijzigd in Shopify; controleer dit voordat je publiceert",
         "FAILED": "Publiceren mislukt; eerder gepubliceerde instellingen zijn ongewijzigd"
@@ -1013,14 +1012,7 @@
       "effectiveRevision": "Actieve revisie: {{revision}}",
       "reasonUnavailable": "Er is een reden voor de publicatie beschikbaar voor beoordeling door ondersteuning.",
       "yes": "Ja",
-      "no": "Nee",
-      "functionReadiness": "Gereedheid van de Shopify-functie: {{readiness}}",
-      "readiness": {
-        "RELEASE_BOUND": "Release gekoppeld",
-        "RELEASE_BOUND_REQUIRED": "Releasekoppeling vereist",
-        "ACTIVATION_PENDING": "Activering in behandeling",
-        "unknown": "Niet beschikbaar"
-      }
+      "no": "Nee"
     },
     "productStatus": {
       "label": "Productstatus: {{status}}",

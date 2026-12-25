@@ -14,6 +14,5 @@ export function projectPublicationState(input: {
   if (phase === 'active') return 'ACTIVE';
   if (phase === 'conflict') return 'CONFLICT';
   if (publicationEnded({ phase, status, unpreparedLapsed })) return 'FAILED';
-  if (phase === 'activation-pending') return 'ACTIVATION_WAITING_RELEASE';
   return phase === 'prepared' || phase === 'intent' ? 'PUBLISH_REQUESTED' : 'REMOTE_PENDING';
 }

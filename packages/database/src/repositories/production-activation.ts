@@ -14,7 +14,6 @@ import {
  * not reenter core.credentials.acquire (which needs the same shop lock). */
 export type ProductionActivationOptions = {
   appId: string;
-  appClientId: string;
   remote: ProductionPublicationRemote;
   readiness: Omit<ActivationReadinessPort, 'observeProjection'>;
   now?: () => Date;
@@ -25,7 +24,7 @@ export type ProductionActivationOptions = {
 /** Scoped server-only factory. Raw executor, store sessions and commit never escape. */
 export function createProductionActivation(database: Kysely<Database>, options: ProductionActivationOptions) {
   if (!/^[1-9][0-9]*$/.test(options.appId)) throw new Error('Invalid trusted app identity');
-  const store = new PgActivationStore(database, options.appClientId, options.beforeWrite);
+  const store = new PgActivationStore(database, options.beforeWrite);
   const now = options.now ?? (() => new Date());
   const coordinator = createPublicationActivation({
     store,
@@ -61,13 +60,7 @@ export function createProductionActivation(database: Kysely<Database>, options: 
       },
     },
   });
-  const publications = new PgProductionPublication(
-    database,
-    options.remote,
-    options.appId,
-    ({ shopId, installationGeneration }) =>
-      coordinator.released({ shopId, installationGeneration, appClientId: options.appClientId }),
-  );
+  const publications = new PgProductionPublication(database, options.remote, options.appId);
   return {
     publications: {
       prepare: publications.prepare.bind(publications),

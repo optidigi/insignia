@@ -1,9 +1,27 @@
 import assert from 'node:assert/strict';
 import { request as httpRequest } from 'node:http';
-import type { ReleaseVerificationCollector } from './release-evidence.js';
+import type { FunctionArtifactScope } from '@insignia/application';
 import { runtimeReleaseAppForVersion } from './runtime-release-profile.js';
 
 export type ReleaseVerificationRequest = Parameters<ReleaseVerificationCollector['collect']>[0];
+export type ReleaseVerificationBinding = FunctionArtifactScope & {
+  authorizationGeneration: string;
+  authorizationEpoch: number;
+  externalInstallationId: string;
+};
+export interface ReleaseVerificationCollector {
+  collect(request: {
+    requestId: string;
+    binding: ReleaseVerificationBinding;
+    expectedActiveAppVersionRef: string;
+    deadlineMs: number;
+  }): Promise<{
+    requestId: string;
+    recordId: string | null;
+    state: 'COMPLETE' | 'WAITING' | 'STOPPED' | 'UNCERTAIN';
+  }>;
+}
+
 export const RELEASE_VERIFICATION_SOCKET = '/run/insignia/release-verification/collector.sock';
 /**
  * Background refresh asks for a new trusted release record once the stored one would lapse within

@@ -2,7 +2,6 @@ import { createAdminReadCredentialSource } from '@insignia/application';
 import { currencyExponent } from '@insignia/cart-authorization';
 import {
   assertSelectedRuntimeAppIdentity,
-  createReleaseVerificationClient,
   createShopifyOfflineRefreshTransport,
   readShopifyOrder,
   readShopifyOrderChanges,
@@ -23,7 +22,6 @@ import { createWorkerLeftoverProductFields } from './leftover-product-fields.js'
 import { createWorkerResources, exitAfterFailedStart, startWorkerProcess } from './process.js';
 import { createWorkerProductPresence } from './product-presence.js';
 import { createProductionPurchaseAdmission, resolveNativePurchaseQualification } from './purchase-admission.js';
-import { createPurchaseReleasePreparation } from './purchase-release.js';
 import { createPurchaseRunner } from './purchase-runner.js';
 import { createWorkerReconciliation } from './reconciliation.js';
 import { createSchemaLedgerCheck } from './schema-ledger.js';
@@ -78,18 +76,9 @@ if (process.argv.includes('--diagnostic')) {
         core,
         credentials: offlineCredentials,
         qualification,
-        releaseProfile: releaseProfile.name,
+        releaseProfile,
       })
     : undefined;
-  const prepareRelease =
-    checkout && releaseProfile
-      ? createPurchaseReleasePreparation({
-          core,
-          collector: createReleaseVerificationClient(undefined, releaseProfile.activeVersionRef),
-          qualification,
-          releaseProfile: releaseProfile.name,
-        })
-      : undefined;
   const reportFailure = createWorkerFailureReporter({ core, logger: queue.observability.logger });
   // #945: on unless INSIGNIA_PRODUCT_PRESENCE_SWEEP=off; an unknown value is a startup error. One ordinary
   // read-only presence query per shop with the shop's offline token (spec §6.5.1).
@@ -113,7 +102,6 @@ if (process.argv.includes('--diagnostic')) {
       ? createPurchaseRunner({
           core,
           checkout,
-          prepareRelease,
           orders: {
             read: (target) =>
               withCredentialCause(offlineCredentials, (credentials) =>

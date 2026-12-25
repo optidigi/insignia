@@ -5,7 +5,7 @@ import {
   createFunctionOwnershipReconciler,
   createPublicationAdminAdapter,
   createPublicationAdminHttpTransport,
-  expectedFunctionOwnership,
+  expectedReleaseFunctions,
   type OnlineStaffGrant,
   type resolveRuntimeReleaseProfile,
 } from '@insignia/shopify';
@@ -64,7 +64,8 @@ export function createSigningPorts({
       const functions = createFunctionOwnershipReconciler({ transport });
       return {
         admin: createPublicationAdminAdapter({ transport }),
-        observeFunctions: (input, expected) => functions.read(input, expectedFunctionOwnership(appClientId, expected)),
+        observeStore: (input) =>
+          functions.readRelease(input, expectedReleaseFunctions(appClientId, releaseProfile.functions)),
       };
     },
   };

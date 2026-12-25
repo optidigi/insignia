@@ -65,7 +65,6 @@
         "DRAFT": "Solo bozza",
         "PUBLISH_REQUESTED": "Pubblicazione delle modifiche in corso",
         "REMOTE_PENDING": "Aggiornamento delle impostazioni del prodotto in Shopify",
-        "ACTIVATION_WAITING_RELEASE": "Pubblicazione sospesa durante la verifica della configurazione dell’app",
         "ACTIVE": "Attiva",
         "CONFLICT": "Prodotto modificato in Shopify; controlla prima di pubblicare",
         "FAILED": "Pubblicazione non riuscita; le impostazioni pubblicate in precedenza sono invariate"
@@ -78,14 +77,7 @@
       "effectiveRevision": "Revisione effettiva: {{revision}}",
       "reasonUnavailable": "L’assistenza può consultare il motivo relativo alla pubblicazione.",
       "yes": "Sì",
-      "no": "No",
-      "functionReadiness": "Stato delle funzioni: {{readiness}}",
-      "readiness": {
-        "RELEASE_BOUND": "Release collegata",
-        "RELEASE_BOUND_REQUIRED": "Collegamento alla release richiesto",
-        "ACTIVATION_PENDING": "Attivazione in attesa",
-        "unknown": "Non disponibile"
-      }
+      "no": "No"
     },
     "productStatus": {
       "label": "Stato del prodotto: {{status}}",

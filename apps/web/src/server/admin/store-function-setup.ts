@@ -1,5 +1,5 @@
 import type { FunctionBlockingStage, Observability } from '@insignia/observability';
-import { createPublicationAdminHttpTransport } from '@insignia/shopify';
+import { createPublicationAdminHttpTransport, expectedReleaseFunctions, type FunctionBuild } from '@insignia/shopify';
 import type { AdminActor } from './contracts.js';
 import type { AutomaticFunctionResult } from './function-automatic.js';
 import type { PublicationAuthority } from './publication-authority.ts';
@@ -22,10 +22,6 @@ const FUNCTION_BLOCKING_LOG: Partial<Record<AutomaticFunctionResult['state'], Fu
   OWNER_ACTION_REQUIRED: 'OWNER_ACTION_REQUIRED',
 };
 
-/** The reviewed input-query fingerprints of this source's Functions, used where no release record applies. */
-export const LEGACY_TRANSFORM_QUERY_SHA256 = 'ea82c73f6d7471e7f509774786e06ce5eda11b6448ea3a8d6fdf77070e6e9471';
-export const LEGACY_VALIDATION_QUERY_SHA256 = 'ea207f0d01972648defc43053150516e455a46653f1f5df005c9821f6baf7c74';
-
 type FunctionSetupMode = 'draft' | 'publish';
 /** After a check that stopped or could not read the store, only a publish checks it again within this time: Home and
  * the editor ask on every view, and each attempt may write to Shopify. */
@@ -36,13 +32,16 @@ const storeKey = (actor: AdminActor) => `${actor.tenantShopId}:${actor.installat
 export function createStoreFunctionSetup({
   app,
   sessions,
-  storedRelease,
+  functions,
+  authority,
   logger,
 }: {
   /** The app whose Functions to deploy; null leaves every store to owner setup. */
   app: { id: string; clientId: string } | null;
   sessions: Pick<StaffSessions, 'active' | 'grant' | 'call' | 'authenticateFresh' | 'correlationId'>;
-  storedRelease: PublicationAuthority['stored'];
+  /** The running release's Function build. */
+  functions: FunctionBuild;
+  authority: Pick<PublicationAuthority, 'verify'>;
   logger: Observability['logger'];
 }) {
   const functionSetups = new Map<string, { mode: FunctionSetupMode; result: Promise<StoreFunctions> }>();
@@ -76,7 +75,7 @@ export function createStoreFunctionSetup({
       return { status: 'ready' };
     await sessions.active(actor);
     sessions.grant(actor);
-    if (await storedRelease(actor)) {
+    if (mode === 'publish' && (await authority.verify(actor))) {
       draftFunctionsStarted.add(key);
       storePreparation.clear(key);
       return { status: 'ready' };
@@ -92,13 +91,7 @@ export function createStoreFunctionSetup({
             appId: app.id,
             shopifyShopId: actor.shopId,
           },
-          // Live Admin does not return input queries (observation v2); the release record stays the gate.
-          expected: {
-            appKey: app.clientId,
-            observationVersion: 2,
-            transformInputQuerySha256: LEGACY_TRANSFORM_QUERY_SHA256,
-            validationInputQuerySha256: LEGACY_VALIDATION_QUERY_SHA256,
-          },
+          expected: expectedReleaseFunctions(app.clientId, functions),
           active: sessions.active,
           grant: sessions.grant,
           transportFor: (credentials) => {
@@ -133,8 +126,8 @@ export function createStoreFunctionSetup({
   return {
     /** `ready` when the store's cart transform and validation block, deploying both without blocking if it has
      * neither and turning blocking on once the new-store wait has passed (spec §6.2); `preparing` until then,
-     * with the time a publish can turn blocking on. A fresh release record already attests them, so it costs
-     * no provider read then. */
+     * with the time a publish can turn blocking on. In a store that is ready, a publish's one look at the store
+     * answers this and every later step. */
     check,
     /** Until when a new store is preparing, from the checks above; null when not known. */
     preparingUntil: (actor: AdminActor) => storePreparation.readyAt(storeKey(actor)),

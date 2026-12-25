@@ -7,6 +7,8 @@ import {
   CatalogContextUnavailable,
   EntitlementObservationUnavailableError,
   ShopDayChangedError,
+  StaleStoreObservationError,
+  StoreReleaseError,
 } from '@insignia/application';
 import {
   BUYER_CART_CAPACITY,
@@ -129,12 +131,6 @@ function providerKind(error: unknown): BuyerFailureDiagnostic['providerKind'] {
   if (error instanceof ShopifyAdminUnavailableError) return `shopify_admin.${error.reason ?? 'unavailable'}`;
   return undefined;
 }
-/** Release evidence failures by their fixed message; each keeps its own diagnostic class (#345). */
-const RELEASE_FAILURES: Readonly<Record<string, BuyerFailureDiagnostic['errorClass']>> = {
-  'Function artifact evidence invalid or mismatched': 'ReleaseEvidenceMismatch',
-  'Function artifact expected build unavailable': 'ReleaseEvidenceMissing',
-  'Trusted release source unavailable': 'ReleaseSourceUnavailable',
-};
 function classifyFailure(error: unknown): {
   status: number;
   code: string;
@@ -176,8 +172,8 @@ function classifyFailure(error: unknown): {
         ? 'ShopDayChanged'
         : provider
           ? 'ProviderReadUnavailable'
-          : error instanceof Error && error.name === 'ReleaseEvidenceExpiredError'
-            ? 'ReleaseEvidenceExpired'
+          : error instanceof StaleStoreObservationError
+            ? 'StoreObservationExpired'
             : undefined;
   if (busy)
     return {
@@ -201,8 +197,8 @@ function classifyFailure(error: unknown): {
             ? 'TypeError'
             : provider === false
               ? 'ProviderReadUnavailable'
-              : error instanceof Error && Object.hasOwn(RELEASE_FAILURES, error.message)
-                ? RELEASE_FAILURES[error.message]
+              : error instanceof StoreReleaseError
+                ? 'StoreReleaseMismatch'
                 : error instanceof EntitlementObservationUnavailableError
                   ? 'EntitlementObservationUnavailable'
                   : error instanceof Error && error.name === 'SignerUnavailableError'

@@ -268,10 +268,10 @@ export function createPublicationRepository(transaction: Transaction<Database>) 
       const locked = await lockedOperation(shopId, configId, operationId);
       if (!isCurrent(locked) || !locked.operation || !locked.config) return 'stale';
       // M4's exact remote readback is only an activation candidate. The M3 journal
-      // must not turn it into an effective quote revision before a separate,
-      // durable activation decision has recorded its evidence.
-      const m4 = await sql<{ phase: string; activation_evidence: string | null }>`
-        SELECT phase, activation_evidence FROM m4_publication_progress
+      // must not turn it into an effective quote revision before the separate
+      // activation decision.
+      const m4 = await sql<{ phase: string }>`
+        SELECT phase FROM m4_publication_progress
         WHERE shop_id=${shopId} AND config_id=${configId} AND operation_id=${operationId}
         FOR UPDATE`.execute(transaction);
       // Historical M3 journal fixtures have no M4 progress row. The M4 projection
@@ -285,7 +285,7 @@ export function createPublicationRepository(transaction: Transaction<Database>) 
         locked.operation.expected_projection.version === 'm4-publication-v1'
       )
         return 'stale';
-      if (m4.rows[0] && (m4.rows[0].phase !== 'active' || !m4.rows[0].activation_evidence)) return 'stale';
+      if (m4.rows[0] && m4.rows[0].phase !== 'active') return 'stale';
       if (locked.operation.status === 'activated') {
         return locked.config.effective_operation_id === operationId ? 'activated' : 'stale';
       }

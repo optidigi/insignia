@@ -3,6 +3,8 @@ export type ActiveProviderShopScope = {
   shopId: string;
   shopDomain: string;
   shopifyShopId: string;
+  /** The Shopify installation ID; null when it was never observed. */
+  externalInstallationId: string | null;
   installationGeneration: string;
 };
 

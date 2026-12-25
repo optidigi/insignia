@@ -5,7 +5,6 @@ import { CREDENTIAL_MARGIN_MS, SHOP_DOMAIN } from '@insignia/application';
 import type { DurableCore } from '@insignia/database';
 import type {
   createAdminOnlineIdentity,
-  createFunctionOwnershipReconciler,
   createPublicationAdminAdapter,
   OnlineStaffGrant,
   PublicationTenant,
@@ -59,7 +58,7 @@ export type SigningRunJournal<O extends string, R> = {
 export type SigningProvisionJournal = SigningRunJournal<Operation, SigningProvisionResult>;
 export interface SigningProvisionPorts {
   app: typeof SigningApplication;
-  core: Pick<DurableCore, 'tenants' | 'signingKeys' | 'trustedReleaseRecords'>;
+  core: Pick<DurableCore, 'tenants' | 'signingKeys'>;
   identity: Pick<ReturnType<typeof createAdminOnlineIdentity>, 'verify' | 'exchangeOnline' | 'readInstallation'>;
   runtimeIdentity: SigningRuntimeIdentity;
   releaseProfile: RuntimeReleaseProfileName;
@@ -77,10 +76,7 @@ export interface SigningProvisionPorts {
     tenant: PublicationTenant,
   ): {
     admin: ReturnType<typeof createPublicationAdminAdapter>;
-    observeFunctions(
-      tenant: PublicationTenant,
-      expected: SigningApplication.ExpectedFunctionBuild,
-    ): ReturnType<ReturnType<typeof createFunctionOwnershipReconciler>['read']>;
+    observeStore(tenant: PublicationTenant): Promise<SigningApplication.StoreRelease>;
   };
 }
 
@@ -253,8 +249,7 @@ export async function provisionSigningKey(
   idToken: string,
   ports: SigningProvisionPorts,
 ): Promise<SigningProvisionResult> {
-  const releaseProfile = resolveRuntimeReleaseProfile(ports.releaseProfile);
-  const app = releaseProfile.app;
+  const app = signingApp(ports.releaseProfile);
   const flags = {
     pendingCreateAttempted: false,
     pendingCreateAcknowledged: false,
@@ -351,7 +346,7 @@ export async function provisionSigningKey(
     }
     dayCoverage();
     await currentScope();
-    const { admin, observeFunctions } = ports.bindProvider(grant, currentScope, tenant);
+    const { admin, observeStore } = ports.bindProvider(grant, currentScope, tenant);
     const lifecycle = new ports.app.SigningKeyLifecycle(ports.core.signingKeys);
     const rows = await ports.core.signingKeys.list(scope);
     // A stopped run of this same plan left its pending key (#334): resume with it, never a new seed.
@@ -400,52 +395,25 @@ export async function provisionSigningKey(
     // No key at all: nothing may be published yet, except an earlier installation's config (above).
     // A config claiming this installation's own generation, or none, stops.
     else assert.equal(prior, null);
-    let ready:
-      | {
-          artifactScope: SigningApplication.FunctionArtifactScope;
-          trusted: NonNullable<Awaited<ReturnType<SigningProvisionPorts['core']['trustedReleaseRecords']['read']>>>;
-          observed: Awaited<ReturnType<ReturnType<SigningProvisionPorts['bindProvider']>['observeFunctions']>>;
-        }
-      | undefined;
-    function assertCachedReadiness() {
-      assert.ok(ready);
-      ports.app.assertProductionFunctionArtifactReady({
-        scope: ready.artifactScope,
-        expectedBuild: ready.trusted.expectedBuild,
-        attestation: ready.trusted.record.attestation,
-        observation: ready.observed.observation,
-        now: ports.now(),
-        maxObservationAgeMs: 30000,
-      });
+    let store: SigningApplication.StoreRelease | undefined;
+    function assertStoreReady() {
+      assert.ok(store);
+      ports.app.assertStoreRelease(store, { ...scope, externalInstallationId: provider.installationId }, ports.now());
     }
     async function readiness(name: Operation) {
       enter('RELEASE_READINESS');
       await currentScope();
       dayCoverage();
-      const artifactScope = {
-        shopId: scope.shopId,
-        installationGeneration: scope.installationGeneration,
-        appClientId: app.appClientId,
-      };
-      const trusted = await ports.core.trustedReleaseRecords.read({
-        scope: artifactScope,
-        expectedActiveAppVersionRef: releaseProfile.activeVersionRef,
-        now: ports.now(),
-      });
-      assert.ok(trusted);
-      assert.equal(trusted.expectedBuild.appVersionRef, releaseProfile.activeVersionRef);
-      assert.equal(trusted.expectedBuild.sourceCommit, releaseProfile.functionsSourceCommit);
-      const observed = await operation(name, () => observeFunctions(tenant, trusted.expectedBuild));
+      store = await operation(name, () => observeStore(tenant));
       await currentScope();
       dayCoverage();
-      ready = { artifactScope, trusted, observed };
-      assertCachedReadiness();
+      assertStoreReady();
     }
     const beforeWrite = () => {
       try {
         live();
         dayCoverage();
-        assertCachedReadiness();
+        assertStoreReady();
         return true;
       } catch {
         return false;
@@ -458,7 +426,7 @@ export async function provisionSigningKey(
       await operation('CREATE_PENDING', async () => {
         await currentScope();
         dayCoverage();
-        assertCachedReadiness();
+        assertStoreReady();
         flags.pendingCreateAttempted = true;
         uncertain = 'CREATE_PENDING';
         if (!beforeWrite()) throw new Error('Signing write authority expired');
@@ -485,7 +453,7 @@ export async function provisionSigningKey(
         await operation('SCHEDULE_RETIREMENT', async () => {
           await currentScope();
           dayCoverage();
-          assertCachedReadiness();
+          assertStoreReady();
           await lifecycle.scheduleRetirement(scope, retiring.id, retireThrough, beforeWrite);
         });
       const scheduled = (await ports.core.signingKeys.list(scope)).find((row) => row.id === retiring.id);
@@ -494,9 +462,9 @@ export async function provisionSigningKey(
     const desired = await lifecycle.desiredPublicConfig(scope);
     await currentScope();
     dayCoverage();
-    assertCachedReadiness();
+    assertStoreReady();
     const publication = await operation('PUBLISH_CONFIG', async () => {
-      assertCachedReadiness();
+      assertStoreReady();
       flags.publicConfigWriteAttempted = true;
       uncertain = 'PUBLISH_CONFIG';
       try {
@@ -505,7 +473,7 @@ export async function provisionSigningKey(
           () => {
             try {
               dayCoverage();
-              assertCachedReadiness();
+              assertStoreReady();
               return true;
             } catch {
               return false;
@@ -536,9 +504,9 @@ export async function provisionSigningKey(
     assert.equal(observed?.value, desired.value);
     await currentScope();
     dayCoverage();
-    assertCachedReadiness();
+    assertStoreReady();
     await operation('ACTIVATE_KEY', async () => {
-      assertCachedReadiness();
+      assertStoreReady();
       flags.activationAttempted = true;
       uncertain = 'ACTIVATE_KEY';
       await lifecycle.activate(scope, plan.keyId, beforeWrite);

@@ -141,8 +141,8 @@ test('no profile signs header flags that its Function build refuses', () => {
     aa356e16: 3,
     '3c41ce41': 3,
   };
-  for (const { name, functionsSourceCommit, maxLineFlags } of RUNTIME_RELEASE_PROFILES) {
-    const highest = reads[functionsSourceCommit.slice(0, 8)];
+  for (const { name, functions, maxLineFlags } of RUNTIME_RELEASE_PROFILES) {
+    const highest = reads[functions.sourceCommit.slice(0, 8)];
     assert.ok(highest !== undefined, `${name}: add what its Function build reads`);
     assert.ok(maxLineFlags <= highest, name);
   }
@@ -242,7 +242,7 @@ for (const runtime of RUNTIME_RELEASE_PROFILES) {
     assert.deepEqual(Object.keys(profile).sort(), ['app', 'functions', 'grants', 'versionId']);
     assert.equal(profile.versionId, versionId);
     assert.equal(profile.app, app);
-    assert.equal(profile.functions.sourceCommit, runtime.functionsSourceCommit);
+    assert.equal(profile.functions.sourceCommit, runtime.functions.sourceCommit);
     const { transform, validation } = profile.functions.targetModules;
     assert.notEqual(transform.moduleId, validation.moduleId);
     assert.deepEqual([transform.target, transform.export], ['cart.transform.run', 'cart_transform_run']);

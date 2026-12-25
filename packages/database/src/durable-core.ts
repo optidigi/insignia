@@ -1,5 +1,6 @@
 import type {
   AcceptedQuoteResult,
+  ActiveProviderShopScope,
   ArtworkStore,
   CommandRepository,
   EffectiveQuoteRevision,
@@ -210,12 +211,6 @@ export interface DurableCore {
   readonly renewalQuotes: QuoteRenewalStore;
   readonly trustedReleaseRecords: ReturnType<typeof createTrustedReleaseReader>;
   readonly signingKeys: SigningKeyStore;
-  readonly productionPublications: {
-    create(input: {
-      appId: string;
-      remote: ProductionPublicationRemote;
-    }): Pick<PgProductionPublication, 'prepare' | 'advance'>;
-  };
   readonly productionActivations: {
     create(options: ProductionActivationOptions): ReturnType<typeof createProductionActivation>;
   };
@@ -356,12 +351,10 @@ export interface DurableCore {
       transaction: DurableTransaction,
       input: { shopId: string; installationGeneration: string },
     ): Promise<ActiveAuthorizationScope | null>;
-    getActiveProviderScope(input: { shopId: string; installationGeneration: string }): Promise<{
+    getActiveProviderScope(input: {
       shopId: string;
-      shopDomain: string;
-      shopifyShopId: string;
       installationGeneration: string;
-    } | null>;
+    }): Promise<ActiveProviderShopScope | null>;
     createShop(
       transaction: DurableTransaction,
       input: { shopId: string; shopDomain: string; shopifyShopId?: string; externalInstallationId?: string },
@@ -529,16 +522,6 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
     renewalQuotes: new PgQuoteRenewalRepository(database),
     trustedReleaseRecords: createTrustedReleaseReader(database),
     signingKeys,
-    productionPublications: {
-      create: ({ appId, remote }) => {
-        // Only productionActivations can check the release, so this one never writes.
-        const publication = new PgProductionPublication(database, remote, appId, async () => false);
-        return {
-          prepare: publication.prepare.bind(publication),
-          advance: publication.advance.bind(publication),
-        };
-      },
-    },
     productionActivations: { create: (options) => createProductionActivation(database, options) },
     acceptedQuotes: {
       getEffective: (shopId, productId) => acceptedQuotes.getEffective(shopId, productId),

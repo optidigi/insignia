@@ -3,7 +3,6 @@ import type { ConfigView, PublicationState } from '../shared/admin-view.ts';
 const publicationInProgress = new Set<PublicationState>([
   'PUBLISH_REQUESTED',
   'REMOTE_PENDING',
-  'ACTIVATION_WAITING_RELEASE',
 ]);
 
 export const isMerchantPublicationContinuing = (state: PublicationState) => publicationInProgress.has(state);

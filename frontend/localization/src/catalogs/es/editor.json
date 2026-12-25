@@ -304,7 +304,6 @@
         "DRAFT": "Solo borrador",
         "PUBLISH_REQUESTED": "Publicando cambios",
         "REMOTE_PENDING": "Actualizando los ajustes del producto en Shopify",
-        "ACTIVATION_WAITING_RELEASE": "Publicación en pausa mientras se verifica la configuración de la aplicación",
         "ACTIVE": "Activo",
         "CONFLICT": "El producto cambió en Shopify; revísalo antes de publicar",
         "FAILED": "Error al publicar; los ajustes publicados anteriores no han cambiado"
@@ -317,14 +316,7 @@
       "effectiveRevision": "Revisión activa: {{revision}}",
       "reasonUnavailable": "Hay un motivo de publicación disponible para que lo revise el equipo de soporte.",
       "yes": "Sí",
-      "no": "No",
-      "functionReadiness": "Preparación de la función: {{readiness}}",
-      "readiness": {
-        "RELEASE_BOUND": "Versión conectada",
-        "RELEASE_BOUND_REQUIRED": "Se requiere conectar la versión",
-        "ACTIVATION_PENDING": "Activación pendiente",
-        "unknown": "No disponible"
-      }
+      "no": "No"
     },
     "productStatus": {
       "label": "Estado del producto: {{status}}",

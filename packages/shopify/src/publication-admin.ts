@@ -50,6 +50,7 @@ export class PublicationAdminError extends Error {
 
 export const FUNCTION_OWNERSHIP_QUERY = `query InsigniaOwnedFunctions {
   shop { id }
+  currentAppInstallation { id app { id apiKey } accessScopes { handle } }
   shopifyFunctions(first: 25) {
     nodes { id handle appKey apiVersion apiType inputQuery }
     pageInfo { hasNextPage }

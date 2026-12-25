@@ -76,7 +76,6 @@ export const AdminPublicationStateSchema = z.enum([
   'DRAFT',
   'PUBLISH_REQUESTED',
   'REMOTE_PENDING',
-  'ACTIVATION_WAITING_RELEASE',
   'ACTIVE',
   'CONFLICT',
   'FAILED',
