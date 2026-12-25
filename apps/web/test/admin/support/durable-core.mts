@@ -187,7 +187,6 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       create: unexpected,
       ...overrides.productionActivations,
     },
-    publicationAbandonment: { create: unexpected },
     productPresence: { processDeleteInbox: unexpected, selectDue: unexpected, apply: unexpected },
     livePrices: {
       use: unexpected,
@@ -209,7 +208,6 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       fencedUntil: async () => null,
       ...overrides.leftoverProductFields,
     },
-    publicationHoldOperator: { create: unexpected },
     acceptedQuotes: {
       resolveBuyerAcceptance: unexpected,
       findCompleted: unexpected,
@@ -256,10 +254,6 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       getRevisionPresentation: unexpected,
       getRevisionSourceScope: unexpected,
       getCurrentPublication: unexpected,
-      getAvailabilityRecovery: unexpected,
-      // #466: no abandoned hold unless a test supplies one.
-      getPublicationAbandonment: async () => null,
-      getAvailabilityRecoveryInTransaction: unexpected,
       getCurrentPublicationInTransaction: unexpected,
       setCurrentPublicationPointer: unexpected,
       // #945: no product is marked deleted in Shopify unless a test says so.

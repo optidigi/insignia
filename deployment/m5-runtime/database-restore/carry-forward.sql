@@ -57,7 +57,7 @@ CREATE TEMP TABLE live_shop ON COMMIT DROP AS
 CREATE TEMP TABLE returned_shop ON COMMIT DROP AS
   SELECT DISTINCT f.shop_id FROM carry.shop_privacy_fences f JOIN live_shop USING (shop_id);
 
--- replace: the saved row wins; a row that only the copy has stays, except a publication pointer. add: only rows the copy does not have.
+-- replace: the saved row wins; a row that only the copy has stays. add: only rows the copy does not have.
 -- A table that is not listed stays as it is in the copy.
 CREATE TEMP TABLE carried (position serial, grp text, tbl text, mode text) ON COMMIT DROP;
 INSERT INTO carried (grp, tbl, mode) VALUES
@@ -71,9 +71,7 @@ INSERT INTO carried (grp, tbl, mode) VALUES
   ('config', 'config_revision_geometry', 'replace'), ('config', 'config_revision_presentation', 'replace'),
   ('config', 'config_revision_preview_assets', 'replace'), ('config', 'publication_operations', 'replace'),
   ('config', 'm4_publication_progress', 'replace'), ('config', 'm5_activation_evidence', 'replace'),
-  ('config', 'm5_activation_state', 'replace'), ('config', 'm5_availability_resolutions', 'replace'),
-  ('config', 'm5_current_publication_pointer', 'replace'), ('config', 'm5_publication_abandonment_audit', 'replace'),
-  ('config', 'm5_restoration_no_dispatch_consumptions', 'replace'), ('config', 'method_catalog', 'replace'),
+  ('config', 'm5_current_publication_pointer', 'replace'), ('config', 'method_catalog', 'replace'),
   ('config', 'merchant_preferences', 'replace'),
   ('quotes', 'accepted_quotes', 'add'), ('quotes', 'quote_authorization_sets', 'add'),
   ('quotes', 'quote_authorization_renewals', 'add'),
@@ -164,10 +162,6 @@ DO $$ DECLARE t record; names text; scope text; BEGIN
       WHERE shop_id IN (SELECT shop_id FROM erased_shop) AND %3$s ON CONFLICT DO NOTHING', t.tbl, names, t.wanted);
   END LOOP;
 END $$;
--- A publication that was taken back since must not return.
-DELETE FROM public.m5_current_publication_pointer c WHERE EXISTS (SELECT 1 FROM carried WHERE grp = 'config')
-  AND shop_id IN (SELECT shop_id FROM live_shop) AND NOT EXISTS (SELECT 1 FROM carry.m5_current_publication_pointer s
-    WHERE s.shop_id = c.shop_id AND s.config_id = c.config_id);
 UPDATE public.shops c SET current_generation = s.current_generation
   FROM carry.shops s JOIN erased_shop USING (shop_id) WHERE c.shop_id = s.shop_id AND c.current_generation < s.current_generation;
 -- Without the orders, nothing in the copy refers to artwork uploaded since, so a later customer erasure could not

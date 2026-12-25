@@ -6,7 +6,7 @@
 | --- | --- |
 | Release to production, or roll a release back | [Promote to production](#promote-to-production) · [Release channels](#release-channels) · [Rollback limits](#rollback-limits) |
 | Switch or roll back a Shopify version | [Activate a production Shopify version](#activate-a-production-shopify-version) |
-| Free a product stuck in `OPERATOR_HOLD` | [Release a held product](#release-a-held-product) |
+| Find a publish that did not finish | [Unfinished publishes](#unfinished-publishes) |
 | Respond to a suspected signing-key leak | [Emergency run](#emergency-run) |
 | Resume a stopped key rotation, rotate a key, or replace the wrapping key | [Signing keys](#signing-wrapping-key-kek-custody) |
 | Understand a log line or a worker switch | [Worker switches and triage](#worker-switches-and-triage) |
@@ -21,7 +21,7 @@
 - **Configuration.** `/srv/stacks` on the host is a read-only checkout of infra; local edits are thrown away. The app is `/srv/stacks/apps/insignia/compose.yaml` with `prod.env` and `staging.env` beside it. `infra-sync` runs every minute and calls `bin/deploy` for what changed.
 - **Projects.** `insignia-prod` runs `db`, `signer`, `web`, `worker`, `verifier`, `heartbeat` and `snapshot`. `insignia-staging` runs the same without `heartbeat` and `snapshot`. Containers are named `insignia-<env>-<service>-1`.
 - **Data.** `/srv/data/insignia/<env>` with `postgres/`, `runtime-state/`, `monitor/` and `artwork-inspector/`. Production's is the LUKS2 volume `/dev/mapper/insignia`. Every bind uses `create_host_path: false`, so an unmounted volume stops container creation instead of creating empty folders.
-- **Secrets.** `/srv/secrets/insignia/<env>`: `app.env`, and `files/` for the R2 and email profiles, verifier startup file, monitor database file, relay secret, signing wrapping key and publication-hold database URL. Infra keeps them encrypted under `secrets/insignia/`. Do not create substitute credentials.
+- **Secrets.** `/srv/secrets/insignia/<env>`: `app.env`, and `files/` for the R2 and email profiles, verifier startup file, monitor database file, relay secret and signing wrapping key. Infra keeps them encrypted under `secrets/insignia/`. Do not create substitute credentials.
 - **Database.** Database and owner role `insignia`. Production keeps the address `10.0.7.250` for the host inspector and the alias `insignia-rewrite-m5-019-database` for the verifier. For example: `docker exec -it insignia-prod-db-1 psql -U insignia -d insignia`.
 - **Artwork inspector.** Infra's `bin/insignia-inspector <env>` installs the CI-built package from GHCR as the user unit `insignia-<env>-inspector.service` ([inspector README](../artwork-inspector/README.md)).
 - **Compose by hand.** Deploys go through infra. When a step here needs Compose itself, run it as root exactly as `bin/deploy` does:
@@ -82,8 +82,6 @@ Old images keep working on newer application schemas except as listed. Migrate d
 
 | Migration | Before or after rolling images back | Migrating down |
 | --- | --- | --- |
-| 65 abandoned publication holds | Set `INSIGNIA_PUBLICATION_ABANDONMENT=off` first; that stops every worker effect. Web can go back only while no `ABANDON_*` row exists. After the first one, fix forward. | Refuses once abandonment evidence exists. |
-| 66 operator command key | None. | Drops the unique index, and with it the single-use rule for command keys. |
 | 67 artwork cleanup backoff | An inspector package from before this migration refuses to start while the six column grants exist. Migrate down first, or as the schema owner run `REVOKE UPDATE(cleanup_attempts, cleanup_failure, cleanup_review_at, quarantine_cleanup_attempts, quarantine_cleanup_failure, quarantine_cleanup_review_at) ON public.artwork_assets FROM insignia_artwork_inspect;`. | Drops the bookkeeping columns and their grants. |
 | 68 settled receipts | None. | Restores the old body: every fact counts again. |
 | 69 receipt backoff | Old worker ignores the column. | Drops the column and its grant. |
@@ -97,8 +95,6 @@ Old images keep working on newer application schemas except as listed. Migrate d
 | 86 list indexes | None. | Safe at any time. |
 | 87 storefront token | Old images ignore the columns. Their uninstall leaves the sealed token; the next reinstall or the shop erasure removes it. | Drops the stored tokens. Returning new images list Shopify's, reuse the newest and delete the rest. |
 | 88 shop erasure window | Follow its [own runbook](privacy-uninstall-window/README.md): the worker's first pass after the commit starts irreversible erasures unless recovery is paused first. | Same runbook. |
-| 89 operator hold view | Put the old `snapshot` image back before migrating down. The new one reads the view, and without it reports `processing` and `deletion` as unknown. | Drops the view and the monitor's grant on it. |
-| 90 deleted product resolution | None: old images never write the new outcome. | Refuses once a `PRODUCT_DELETED_OBSERVED` resolution exists. |
 | 91 split purchase lines | None: old images never write a split signed line. A worker from before it reads an already recorded split purchase but records a verification exception (`INVALID_AUTHORIZATION_SIGNATURE` or `INCOMPLETE_AUTHORIZATION_SET`) on its next read of that order, so roll back only with no such purchase or fix forward. Count them with `SELECT count(*) FROM (SELECT 1 FROM purchase_lines GROUP BY purchase_id,set_id,line_index HAVING count(*)>1) s`. | Refuses once a split purchase line exists. |
 | 92 data request erasure hold | None for running images. The worker's next pass erases shops that only a staged data request held, so before applying count them: `SELECT count(*) FROM customer_privacy_receipts WHERE operation='DATA_REQUEST_PENDING_EXPORT'` was 0 on both environments on 21 December 2026. Once such a shop is erased, an older operations image refuses the restore exclusions export (`incomplete order exclusions`): run the export from this release or later. | What was erased stays erased. A shop with a staged data request is held again, without end. |
 | 93 shop erasure and late deliveries | None for running images. The worker's next passes erase uninstalled shops that only an expired delivery or a customer erasure with order IDs held. Before applying, count the unfinished erasures with `SELECT count(*) FROM shop_privacy_finalization_targets LEFT JOIN shop_privacy_finalization USING(shop_id,installation_generation) WHERE drained_at IS NULL`, the expired deliveries with `SELECT count(*) FROM inbox_messages WHERE source='shopify' AND state<>'processed' AND erasure_state='erased'` and the customer erasures with `SELECT count(*) FROM customer_privacy_receipts WHERE operation='ERASURE_STAGED'`. All were 0 on both environments on 21 December 2026. An expired one can also have kept a blocked `shop/redact` from its recovery. Once such a shop is erased, an older operations image refuses the restore exclusions export (`incomplete order exclusions`): run the export from this release or later. | What was erased stays erased. Such deliveries hold a shop again, without end. |
@@ -114,6 +110,7 @@ Old images keep working on newer application schemas except as listed. Migrate d
 | 103 designs in a cart for 90 days | None: old images follow each record's own deadline. An older web can show a design that was deleted before its order arrived with the general text. An older web also stops a shop's uploads at 50 GiB of kept artwork instead of 200. | New designs get 72 hours again. Deadlines that were already extended stay. |
 | 104 larger artwork | Apply before the images: a web with it can't start any upload without it. After a file over 5 MiB is stored, an older inspector refuses such a file that still waits, an older web can't download it for staff, and an older backup package fails the whole backup. | Refuses while a file over 5 MiB or an upload link of over 5 minutes is on record. |
 | 105 provisional signing sets removed | Apply after the images: a web from before it reads the dropped columns and fails every acceptance, renewal and cart read without them. Staging applies it before the new images start, so those fail there until the deploy ends. | Migrate down before an older web returns, for the same reason. The columns come back empty, so every set counts as ordinary. |
+| 106 no publish hold | Images from before it can't publish, list products or run the `snapshot` queries on this schema: put them back and migrate down right after. A publish that is unfinished then goes on in the old image. | Puts the hold tables back, with every finished publish as they recorded it. The migration leaves the two unused roles, because roles belong to the whole server; once no older image is needed, on each database: `DROP OWNED BY insignia_publication_hold, insignia_publication_operator`, then `DROP ROLE` both. |
 
 ## Production artifact custody
 
@@ -148,67 +145,30 @@ Old images keep working on newer application schemas except as listed. Migrate d
 
 **Native staging.** Staging must retain the prior qualified theme manifest's UID/name. The repository's `extensions/insignia-theme/shopify.extension.toml` is explicitly local-preview configuration, not the native registration manifest. Copy reviewed blocks/snippets/locales and exact CI assets into fresh staging while preserving that native manifest, original Function targets and `.shopify/project.json`; omit cached deploy bundles. Compare every module identity and non-theme configuration before release, not only file hashes.
 
-## Release a held product
+## Unfinished publishes
 
-A held product (`OPERATOR_HOLD`) is one that automatic recovery leaves alone (#466 part A). This command handles one shop and config per run, over SSH on the host, within the production scope in the [operating model](../../docs/delivery/operating-model.md#effective-resource-scope). There is no admin UI. It is infra's [`/srv/stacks/bin/insignia-publication-hold`](https://github.com/Optidigi/infra/blob/main/bin/insignia-publication-hold), which runs `dist/publication-hold-main.js` in a one-off container of the deployed worker. [Publication flow](../../docs/architecture/publication-flow.md#how-a-product-leaves-operator_hold) explains how a product gets here and which way out applies.
-
-### Find the held product behind an alert
-
-The alert mail names only the component `processing` and a count. That count adds up held products and other [stalled work](../alerts/README.md#vps-producer-and-aggregate-sources). List the held products, as the schema owner on the database:
+The monitor counts every publish or take-off that is not live 10 minutes after its last step as [stalled work](../alerts/README.md#vps-producer-and-aggregate-sources). The mail names only the component `processing` and a count. List them, as the schema owner on the database:
 
 ```sql
-SELECT shop_id, config_id, operation_id, updated_at FROM public.m5_operator_holds ORDER BY updated_at;
+SELECT shop_id, config_id, operation_id, o.status, p.phase, u.updated_at
+FROM unfinished_publications u JOIN publication_operations o USING (shop_id, config_id, operation_id)
+JOIN m4_publication_progress p USING (shop_id, config_id, operation_id) ORDER BY u.updated_at;
 ```
 
-Each row counts once and gives the `--shop`, `--config` and `--operation` for the command below. No rows, or fewer than the mail's count, means that other work is stalled as well. While `processing` is already in trouble, a new hold sends no separate mail: it only raises the count in the next six-hour reminder. The reverse holds too: while a hold is open, other stalled work such as order webhooks sends no mail of its own, so release holds promptly. A row leaves the count when `restore` or `resolve` ends the hold. If the app was uninstalled, that needs a reinstall first, or the shop's erasure removes the row. If the merchant deleted the product in Shopify, `resolve` ends the hold.
+- **`requested`, `acknowledged` or `observed`:** the merchant can press **Continue publication** on the product at any time. In `activation-pending` it waits for a fresh release record: check the [verifier](../release-verifier/README.md).
+- **`failed`:** the merchant publishes again. `publication-field-conflict` means that something else changed the product's Insignia fields. If the next publish is refused with `PUBLICATION_ANCHOR_CONFLICT`, support has to correct the fields first ([publication flow](../../docs/architecture/publication-flow.md#when-a-publish-stops)).
 
-### Run the command
-
-Set this up in your own Bash (it quotes the arguments for the remote shell):
-
-```bash
-H() { ssh -t prod "sudo /srv/stacks/bin/insignia-publication-hold prod $(printf '%q ' "$@")"; }
-```
-
-1. **Inspect** (read only): `H inspect --shop <shopId> --config <configId>`. For each unresolved hold it prints the operation, `activation.kind`/`version`, `hold.heldSince`, the `before`/`held` states, the committed phase and status, the installation, and the live Shopify state: the product (`state`, `equalsHeld`, `equalsBefore`; or `deleted` when Shopify answers that the shop has no such product) and `registration`, `policy` and `public_config` (present, `matchesPrior`; `public_config` is shop-wide and for information only). Then `safeToRestore` and `reasons`. "Safe" means all of: `OPERATOR_HOLD` with Insignia's owned held receipt and no restoration yet; committed phase `prepared` of the current `requested` operation; the store was not reinstalled since the hold; the live product equals the held snapshot exactly; live `registration` and `policy` equal their pre-publish values. Only then it prints `inspectDigest`, bound to the activation version, the hold, the installation, the live product and fields, and the inspection time.
-2. **Restore**, within 10 minutes of that inspection:
-   `H restore --shop <shopId> --config <configId> --operation <operationId> --inspect-digest <inspectDigest> --command-key <key> --confirm`.
-   Choose a new key per command, for example `owner-20261114-qa-cover-b`; a key is single-use per shop. It re-reads the product and fields first; any difference refuses with nothing claimed. Then it makes one status-only write to Shopify. `outcome: restored` ends with `ABANDON_RESTORED`; the merchant sees "your product is back as it was" and can publish again. If the command dies, the worker applies its stale rule after 2 minutes (back to `OPERATOR_HOLD`, `claim_unsettled`, never a write), so the merchant is never left on "restoring".
-3. **Resolve**, when Shopify already shows the original (`before`) state or no longer has the product:
-   `H resolve --shop <shopId> --config <configId> --operation <operationId> --command-key <key> --confirm`.
-   It never writes to Shopify. It records the resolution, whose `outcome` says which of the two it saw (`ORIGINAL_STATE_OBSERVED` or `PRODUCT_DELETED_OBSERVED`). A live publish stays live (`RESTORED`); any other request fails as `availability-resolved` (`RESOLVED`). A phase `conflict` stays as it is. If field writes had started, the next publish can still be refused with `PUBLICATION_ANCHOR_CONFLICT` ([why](../../docs/architecture/publication-flow.md#how-a-product-leaves-operator_hold)).
-
-**After `resolve` on a first publish**, the merchant can use **Remove setup**, and the product leaves Insignia's list. If field writes had started, leftover Insignia fields in Shopify can still stop shoppers from buying it plain. The remedy is to set the product up and publish it again. If that is refused with `PUBLICATION_ANCHOR_CONFLICT`, support has to correct the fields first.
-
-**When restore refuses or stops** (exit 1; `outcome` and `reasons` in the line):
-- Check `hold.version` in the `inspect` output first. No environment had a v1 or v2 hold on 19 December 2026. No command can clear one, and `equalsBefore` is never true for it: stop and report it.
-- `product_changed`, `registration_changed`, `policy_changed`, `fields_written` (a later-phase hold), `installation_changed` (reinstalled store), `restoration_started`, `hold_not_owned`, `superseded`: restore the product by hand in Shopify admin to its `before` state (the status inspect shows), confirm with `inspect` that `equalsBefore` is true, then run `resolve`.
-- `product_deleted`: there is nothing to restore. Run `resolve`. If it refuses, Shopify did not give it a definite answer: nothing was recorded, so retry later with the same key.
-- `inspection_stale`, `inspection_mismatch`, `claim_refused`: something moved since the inspection; inspect again and decide again.
-- `hold_version_unsupported` (from `resolve`): the stored hold is v1 or v2; see above.
-- `credential_unavailable`, `observation_unavailable`, `fields_unavailable`: Shopify or the offline token could not be read; nothing was claimed. Retry later.
-- `outcome: skipped`, `claim_in_flight`: an earlier run of this same command claimed and did not finish. `inspect` shows that claim's `commandKey` and `resumeInspectDigest`. Re-run the command with them after 2 minutes, or let the worker apply the stale rule. It either continues or hands the product back to `OPERATOR_HOLD` (`claim_unsettled`) because a crash may have dispatched; it never writes twice.
-- `outcome: flagged` (`restore_conflict`, `restore_ambiguous`, `claim_unsettled`, `claim_fenced`): back at `OPERATOR_HOLD` with a receipt. Check the product in Shopify admin, restore it by hand if needed, then `resolve` with a new key.
-
-**When the wrapper refuses** (exit 2, `by: wrapper`), one of these is wrong: it must run as root; the database URL file must be a regular 0600 file owned as infra renders it (uid 1000, from `secrets/insignia/prod.files/owners`) and name `insignia_publication_hold`; `app.env` must be a root-owned 0600 file; `compose.yaml` and `prod.env` must be root-owned files only root can write; the audit log must be a private 0600 file. Fix it in infra.
-
-**Audit.** Every run, `inspect` and refusals included, prints one JSON line (`event: publication_hold_command`, never a token or provider body) and appends it to `/srv/data/insignia/prod/runtime-state/publication-hold-audit.jsonl` (0600). `restore` is also in `m5_publication_abandonment_audit` and `resolve` in `m5_availability_resolutions`.
-
-**Exposure.** Like the worker, the command can decrypt and refresh any installed shop's offline token; it uses only the scoped shop's. While it runs, its database URL, the wrapping key and the app secret are visible to root and `docker inspect`. Run it only from the owner's login and do not leave it waiting.
-
-**Identity.** The login `insignia_publication_hold` has only what [publication-hold-command-grants.sql](publication-hold-command-grants.sql) grants, and the command refuses a superuser or a runtime role. To install it on a new database, as the schema owner: apply [publication-operator-role.sql](../../scripts/database/publication-operator-role.sql); run `CREATE ROLE insignia_publication_hold LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 2;` and set the password with `\password`; then apply the grants file with `psql -v ON_ERROR_STOP=1 -v command_role=insignia_publication_hold`. Store the URL (`postgresql://insignia_publication_hold:<password>@database:5432/insignia`) in infra as `secrets/insignia/prod.files/publication-hold-database-url.sops`.
+A row leaves the count once the product's publish or take-off is live. While `processing` is already in trouble, a new one sends no separate mail: it raises the count in the next six-hour reminder.
 
 ## Worker switches and triage
 
 Run the queries as the schema owner, for example `docker exec -it insignia-prod-db-1 psql -U insignia -d insignia`. None of them selects a token. Change a switch in infra's `apps/insignia/compose.yaml`; it needs a worker restart.
 
-**Abandoned publications (`INSIGNIA_PUBLICATION_ABANDONMENT`).** `off` is the code default, `flag` only flags, and `restore` also restores; production and staging run `restore`. Values outside these bounds are startup errors: `INSIGNIA_PUBLICATION_ABANDON_AFTER_MS` 300000–86400000 (default 600000), `INSIGNIA_PUBLICATION_RELEASE_WAIT_FLAG_MS` 300000–604800000 (default 86400000), `ABANDON_CLAIM_STALE_MS` 30000–3600000 (default 120000). `INSIGNIA_PUBLICATION_RELEASE_WAIT_FLAG_MS` bounds two waits that the merchant's own request can still finish: a held product waiting for a Function release (`release_wait_after_writes`), and a live publication whose product is still draft because its restore was never sent (`restoration_stopped`). Both active modes also flag every unfinished hold from before a reinstall, at once (`installation_changed`). For the last two, put the product back by hand and run `resolve`. With `off`, a `RESTORATION_CLAIMED` whose one no-dispatch retry is used up stays `ACTIVATED_RESTORATION_PENDING`. Log event `publication_abandonment` (info for restored/finalized, warn otherwise), counter `insignia_publication_abandonment_total{outcome}`, gauge `insignia_publication_holds_flagged`. On production the monitor [mails about flagged products](#find-the-held-product-behind-an-alert); on staging, check them by hand. A flagged product needs the [hold command](#release-a-held-product).
-
 **Product presence (`INSIGNIA_PRODUCT_PRESENCE_SWEEP`, on by default, `off` disables).** Each pass reads at most 5 shops, up to 100 products per shop. It rests 5 minutes after a pass that was not full or whose selection failed, and an hour on a shop whose read failed (a 401 included; it forces no refresh). `PRODUCT_PRESENCE_UNAVAILABLE` (`queue_job_rejected`) is such a failed read; nothing is written. It logs `product_presence` with a count when it marks setups.
 
 **Leftover product fields (`INSIGNIA_LEFTOVER_PRODUCT_FIELDS`, on by default, `off` disables).** After a reinstall the worker removes the product fields the earlier installation left, and the ones Shopify's Duplicate copied, which keep a product from being bought ([publication flow](../../docs/architecture/publication-flow.md#after-a-reinstall)). It reads all products of a shop once, also for shops and duplicates from before migration 98, and then the last page again every 5 minutes. It starts 10 minutes after the worker, so that an older web, which does not wait for a removal under way, is gone after a deploy. Each pass reads one page of 50 products of at most 5 shops; a shop whose page failed, or with less than half of its Admin API budget left before a removal, rests 5 minutes (the latter as `product_fields.throttled`). `LEFTOVER_PRODUCT_FIELDS_UNAVAILABLE` (`queue_job_rejected`, with `failureKind`) is such a failure, and it is tried again. Log event `leftover_product_fields` has the number of products cleaned. `unrecorded_product_fields` (warn, once per product and worker start) counts products with finished Insignia fields but no recorded publish, left alone because the fields were written more than 10 seconds after the product: check for a restored database, or a duplicate whose fields Shopify dated later than expected. Progress: `SELECT installation_generation,next_at,skipped,rereads,reread_at,watching,fenced_until FROM leftover_product_fields WHERE shop_id='<shopId>'`; `watching` is true once all products were read; `reread_at` is set and `rereads` grows while a product with an open publish or hold is left out.
 
-**Waiting method prices.** A method price saved while a product is being published or taken off goes live when that ends ([publication flow](../../docs/architecture/publication-flow.md#a-new-method-price)). `WAITING_METHOD_PRICES_UNAVAILABLE` (`queue_job_rejected`) means that this failed for a product; every pass tries again. Waiting now: `SELECT shop_id,config_id,waiting_prices FROM product_configs WHERE waiting_prices IS NOT NULL`. A price waits as long as its product's publish or hold stays open.
+**Waiting method prices.** A method price saved while a product is being published or taken off goes live when that ends ([publication flow](../../docs/architecture/publication-flow.md#a-new-method-price)). `WAITING_METHOD_PRICES_UNAVAILABLE` (`queue_job_rejected`) means that this failed for a product; every pass tries again. Waiting now: `SELECT shop_id,config_id,waiting_prices FROM product_configs WHERE waiting_prices IS NOT NULL`. A price waits as long as its product's publish stays open.
 
 **`products/delete` release gate.** Release that subscription only to an environment whose worker includes #974. `apps/worker/test/subscribed-topics.test.mts` fails if an app config subscribes to a topic the worker would defer.
 
@@ -306,7 +266,7 @@ Compose stops the old web container before it starts the new one, so the app is 
 
 When publishes are running, web first lets them finish, for at most 35 seconds, and keeps serving: it stays healthy and Traefik keeps routing to it ([what happens to a publish](../../docs/architecture/publication-flow.md#when-web-stops)). That moves the short downtime; it does not lengthen it. The other replaced containers do not wait for web, from Docker Compose 5.7.0 on (the host has 5.8.1; older versions stop every replaced service before they start any): no service in infra's Compose file depends on another, so the signer and the verifier are back within seconds while web still waits.
 
-Such a stop logs one `web_publications_drained` line, at warn level with `cut_off` when a publish did not finish. Then check that store's product ([held products](#release-a-held-product)).
+Such a stop logs one `web_publications_drained` line, at warn level with `cut_off` when a publish did not finish. The merchant can [continue it](#unfinished-publishes).
 
 ## Cloudflare-only origin
 

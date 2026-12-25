@@ -65,8 +65,6 @@ function service(reads: Reads = {}) {
       getByProduct: async () =>
         configRecord({ shopId: actor.tenantShopId, externalProductId: '111', draftValue: reads.draft ?? draft() }),
       getCurrentPublication: async () => seen(calls, 'db:publication', null),
-      getAvailabilityRecovery: async () => seen(calls, 'db:recovery', null),
-      getPublicationAbandonment: async () => seen(calls, 'db:abandonment', null),
     },
   });
   return {
@@ -220,7 +218,7 @@ test('#713: the product, currency, Partner and database reads all start before a
   });
   const waitFor = async <T,>(name: string, value: T) => {
     started.push(name);
-    if (started.length === 6) {
+    if (started.length === 4) {
       openedBy ??= 'all-started';
       release();
     }
@@ -242,8 +240,6 @@ test('#713: the product, currency, Partner and database reads all start before a
       getByProduct: async () =>
         configRecord({ shopId: actor.tenantShopId, externalProductId: '111', draftValue: draft() }),
       getCurrentPublication: () => waitFor('publication', null),
-      getAvailabilityRecovery: () => waitFor('recovery', null),
-      getPublicationAbandonment: () => waitFor('abandonment', null),
     },
   });
   const configs = createMerchantConfigService({
@@ -262,7 +258,7 @@ test('#713: the product, currency, Partner and database reads all start before a
   clearTimeout(timeout);
   // A sequential read would wait at its first read until the timeout; here every read had started first.
   assert.equal(openedBy, 'all-started');
-  assert.deepEqual([...started].sort(), ['abandonment', 'currency', 'partner', 'product', 'publication', 'recovery']);
+  assert.deepEqual([...started].sort(), ['currency', 'partner', 'product', 'publication']);
   assert.equal(view.product, product);
   assert.deepEqual(view.config?.publishEligibility, { allowed: true, reason: null });
 });
@@ -358,8 +354,6 @@ test('#713: a failed database read it overlapped is discarded for a missing prod
         getCurrentPublication: async () => {
           throw new Error('publication read unavailable');
         },
-        getAvailabilityRecovery: async () => null,
-        getPublicationAbandonment: async () => null,
       },
     });
     return createMerchantConfigService({

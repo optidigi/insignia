@@ -13,6 +13,7 @@ import {
   latencyMs,
   type PreCommandModel,
   STAGING_PRE_COMMAND,
+  writesSoFar,
 } from './support/publication-latency.mts';
 
 const options = { skip: !database, timeout: 120000 };
@@ -41,7 +42,7 @@ async function assertNoEffect(core: DurableCore, f: Fixture) {
   assert.equal(f.preparations(), 0);
   assert.equal(await core.configs.getCurrentPublication(f.shopId, f.configId), null);
   assert.equal((await core.configs.getConfig(f.shopId, f.configId))?.effectiveRevisionId ?? null, null);
-  assert.equal((f.calls.get('product status write') ?? 0) + (f.calls.get('metafield write') ?? 0), 0);
+  assert.equal(writesSoFar(f), 0);
 }
 /** The answer came after every read it started had settled: none starts later. */
 async function assertSettled(f: Fixture) {
@@ -309,52 +310,24 @@ test(
     }),
 );
 
-test(
-  '#656 O3: a replay reads no preview ahead, and its post-command decision reads the subscription afresh',
-  options,
-  async () =>
-    withCore(async (core) => {
-      const f = await fixture(core);
-      const key = 'm5-656-o3-replay';
-      const first = await f.publish(key);
-      assert.equal(first.status, 202, await first.clone().text());
-      const rowReads = f.previewRowReads();
-      const imageReads = f.calls.get('product image read');
-      const mark = f.events.length;
-      const replay = await f.publish(key);
-      assert.equal(replay.status, 202, await replay.clone().text());
-      assert.equal((await replay.json()).state, 'ACTIVE');
-      // The recorded command captures nothing: the read-ahead did not even look up its preview rows.
-      assert.equal(f.previewRowReads(), rowReads);
-      assert.equal(f.calls.get('product image read'), imageReads);
-      // The read ahead of the subscription is not a post-command decision's: that one reads after the exchange.
-      const events = f.events.slice(mark);
-      const confirmed = events.find((event) => event.label === 'fresh authenticated')?.at;
-      assert.ok(confirmed !== undefined);
-      assert.ok(
-        events.some((event) => event.label === 'subscription read' && event.at > confirmed),
-        JSON.stringify(events),
-      );
-    }),
-);
-
-test(
-  '#656 O3: a replay makes exactly one Partner read: the read-ahead reads none for a recorded command',
-  options,
-  async () =>
-    withCore(async (core) => {
-      const f = await fixture(core);
-      const key = 'm5-656-o3-replay-partner';
-      const first = await f.publish(key);
-      assert.equal(first.status, 202, await first.clone().text());
-      const reads = f.calls.get('subscription read') ?? 0;
-      const replay = await f.publish(key);
-      assert.equal(replay.status, 202, await replay.clone().text());
-      assert.equal((await replay.json()).state, 'ACTIVE');
-      await assertSettled(f);
-      // One Partner read is `subscriptionRounds` rounds: the post-command decision's own.
-      assert.equal((f.calls.get('subscription read') ?? 0) - reads, STAGING_PRE_COMMAND.subscriptionRounds);
-    }),
+test('#656 O3: a replay of a finished publish reads no preview and no subscription', options, async () =>
+  withCore(async (core) => {
+    const f = await fixture(core);
+    const key = 'm5-656-o3-replay';
+    const first = await f.publish(key);
+    assert.equal(first.status, 202, await first.clone().text());
+    const rowReads = f.previewRowReads();
+    const imageReads = f.calls.get('product image read');
+    const mark = f.events.length;
+    const replay = await f.publish(key);
+    assert.equal(replay.status, 202, await replay.clone().text());
+    assert.equal((await replay.json()).state, 'ACTIVE');
+    // The recorded command captures nothing: the read-ahead did not even look up its preview rows.
+    assert.equal(f.previewRowReads(), rowReads);
+    assert.equal(f.calls.get('product image read'), imageReads);
+    await assertSettled(f);
+    assert.ok(!f.events.slice(mark).some((event) => event.label === 'subscription read'));
+  }),
 );
 
 test(
@@ -390,7 +363,7 @@ test('#656 O4: a denied post-command decision on the read ahead is refused, not 
     assert.equal(response.status, 422, await response.clone().text());
     assert.equal(decisions, 2);
     assert.equal(f.calls.get('subscription read'), STAGING_PRE_COMMAND.subscriptionRounds);
-    assert.equal((f.calls.get('product status write') ?? 0) + (f.calls.get('metafield write') ?? 0), 0);
+    assert.equal(writesSoFar(f), 0);
   }),
 );
 

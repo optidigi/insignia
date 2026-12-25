@@ -8,7 +8,7 @@ import { draft, editName, fixture, hostSave, selectedConfigView, storedIntent } 
 
 const progress = 'Publishing. This can take a minute or two; this page updates when it finishes.';
 const stopped =
-  'Publishing stopped before it finished. Until it finishes, this product may be unavailable in your store.';
+  'Publishing stopped before it finished. Until it finishes, customers may not be able to buy this product.';
 const placementName = (page: Page) => page.getByRole('textbox', { name: /^Placement name/ });
 const focused = (page: Page, text: string) =>
   page.waitForFunction((value) => document.activeElement?.textContent?.includes(value) ?? false, text);
@@ -19,7 +19,7 @@ const refusedPlan = {
 };
 const continueButton = (page: Page) => page.getByRole('button', { name: 'Continue publication', exact: true });
 
-/** #1161: one server for several tabs of the same product. Its first publish is cut off after the product went offline,
+/** #1161: one server for several tabs of the same product. Its first publish is cut off halfway,
  * as when web restarts; the next one is held until the test releases its answer. */
 function sharedServer(t: TestContext, initial: { state?: PublicationState; quiet?: boolean } = {}) {
   const server = {
@@ -75,7 +75,7 @@ function sharedServer(t: TestContext, initial: { state?: PublicationState; quiet
           key: required(request.headers()['idempotency-key']),
           draftVersion: String(body.draftVersion),
         };
-        server.state = 'HELD_ACTIVATION_PENDING';
+        server.state = 'REMOTE_PENDING';
         return route.abort('connectionreset');
       }
       if (!server.staysQuiet) server.quiet = false;
@@ -146,7 +146,7 @@ test('#1161: another tab continues a stopped publish; its unsaved edits stay and
 });
 
 test('#1161: read-only staff see that a publish stopped, without the action', { timeout: 60_000 }, async (t) => {
-  const { server, tab } = sharedServer(t, { state: 'ACTIVATED_RESTORATION_PENDING', quiet: true });
+  const { server, tab } = sharedServer(t, { state: 'REMOTE_PENDING', quiet: true });
   const { page } = await tab({ readOnly: true });
   await page.locator('s-banner').filter({ hasText: stopped }).waitFor();
   assert.equal(await continueButton(page).count(), 0);
@@ -154,9 +154,8 @@ test('#1161: read-only staff see that a publish stopped, without the action', { 
 });
 
 for (const [state, text] of [
-  ['ABANDONMENT_RESTORING', /Insignia is putting your product back as it was/],
-  ['HOLD_NEEDS_SUPPORT', /Contact support and mention this product/],
-  ['OPERATOR_HOLD', /Publication requires review/],
+  ['FAILED', /Publishing didn’t finish\. Publish again/],
+  ['CONFLICT', /something else changed this product’s Insignia fields in Shopify/],
 ] as const)
   test(`#1161: ${state} keeps its own text and offers no way to continue`, { timeout: 60_000 }, async (t) => {
     const { page } = await sharedServer(t, { state, quiet: true }).tab();
@@ -168,7 +167,7 @@ for (const [state, text] of [
 test('#1161: after a reinstall the refusal says so once, and continuing is no longer offered', {
   timeout: 60_000,
 }, async (t) => {
-  const { server, tab } = sharedServer(t, { state: 'ACTIVATION_WAITING_HOLD', quiet: true });
+  const { server, tab } = sharedServer(t, { state: 'REMOTE_PENDING', quiet: true });
   const { page } = await tab();
   server.answer.resolve({
     status: 422,
@@ -197,7 +196,7 @@ test('#1161: an answer that did not come leaves the publish to continue again', 
 test('#1161: a refusal that can pass keeps Continue next to its reason, and a double click sends one request', {
   timeout: 60_000,
 }, async (t) => {
-  const { server, tab } = sharedServer(t, { state: 'ACTIVATED_RESTORATION_PENDING', quiet: true });
+  const { server, tab } = sharedServer(t, { state: 'REMOTE_PENDING', quiet: true });
   server.staysQuiet = true;
   const { page } = await tab();
   await continueButton(page).evaluate((button: HTMLElement) => {
@@ -228,7 +227,7 @@ test('#1161: a refusal that can pass keeps Continue next to its reason, and a do
 });
 
 test('#1161: the refusal goes away once another tab finished the publish', { timeout: 60_000 }, async (t) => {
-  const { server, tab } = sharedServer(t, { state: 'ACTIVATED_RESTORATION_PENDING', quiet: true });
+  const { server, tab } = sharedServer(t, { state: 'REMOTE_PENDING', quiet: true });
   server.staysQuiet = true;
   const { page } = await tab();
   server.answer.resolve(refusedPlan);
@@ -244,7 +243,7 @@ test('#1161: the refusal goes away once another tab finished the publish', { tim
 test('#1161: while Continue waits for a server that is stopping, the tab keeps showing progress', {
   timeout: 60_000,
 }, async (t) => {
-  const { server, tab } = sharedServer(t, { state: 'ACTIVATED_RESTORATION_PENDING', quiet: true });
+  const { server, tab } = sharedServer(t, { state: 'REMOTE_PENDING', quiet: true });
   server.staysQuiet = true;
   const { page } = await tab();
   const first = server.answer;
@@ -270,7 +269,7 @@ test('#1161: while Continue waits for a server that is stopping, the tab keeps s
 });
 
 test('#1161: the refusal goes away once another tab runs the publish again', { timeout: 60_000 }, async (t) => {
-  const { server, tab } = sharedServer(t, { state: 'ACTIVATED_RESTORATION_PENDING', quiet: true });
+  const { server, tab } = sharedServer(t, { state: 'REMOTE_PENDING', quiet: true });
   server.staysQuiet = true;
   const { page } = await tab();
   server.answer.resolve(refusedPlan);
@@ -316,7 +315,7 @@ test('#1161: a refusal that comes while the merchant types elsewhere leaves focu
 test('#1161: a publish that finishes while the merchant is outside the app takes no focus', {
   timeout: 60_000,
 }, async (t) => {
-  const { server, tab } = sharedServer(t, { state: 'ACTIVATED_RESTORATION_PENDING', quiet: true });
+  const { server, tab } = sharedServer(t, { state: 'REMOTE_PENDING', quiet: true });
   const { page } = await tab();
   await continueButton(page).click();
   await focused(page, progress);
@@ -336,7 +335,7 @@ test('#1161: a publish that finishes while the merchant is outside the app takes
 });
 
 test('#1161: after Continue lost access, Retry offers to continue again', { timeout: 60_000 }, async (t) => {
-  const { server, tab } = sharedServer(t, { state: 'ACTIVATED_RESTORATION_PENDING', quiet: true });
+  const { server, tab } = sharedServer(t, { state: 'REMOTE_PENDING', quiet: true });
   server.staysQuiet = true;
   const { page } = await tab();
   server.answer.resolve({ status: 403, json: { error: 'Forbidden' } });
@@ -347,7 +346,7 @@ test('#1161: after Continue lost access, Retry offers to continue again', { time
 });
 
 test("#1161: a refused Continue leaves the tab's own refused save on screen", { timeout: 60_000 }, async (t) => {
-  const { server, tab } = sharedServer(t, { state: 'ACTIVATED_RESTORATION_PENDING', quiet: true });
+  const { server, tab } = sharedServer(t, { state: 'REMOTE_PENDING', quiet: true });
   server.staysQuiet = true;
   server.refuseSave = true;
   const { page } = await tab();

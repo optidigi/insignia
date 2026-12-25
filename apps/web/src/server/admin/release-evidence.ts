@@ -47,7 +47,7 @@ export function createTrustedMerchantCalendar(
     if (
       candidate.shopId !== bound.shopId ||
       candidate.scope.installationGeneration !== bound.installationGeneration ||
-      candidate.availabilityScope.appClientId !== bound.appClientId
+      candidate.appClientId !== bound.appClientId
     )
       throw new Error('Trusted merchant calendar scope mismatch');
     return localDay(now, ianaTimezone).ordinal;

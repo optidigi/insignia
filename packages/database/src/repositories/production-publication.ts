@@ -21,10 +21,7 @@ type Target = Tenant & { field: Field; productId?: string };
 type Observed = { ownerId: string; namespace: string; key: string; type: string; value: string; compareDigest: string };
 export type ProductionPublicationRemote = {
   read(target: Target): Promise<Observed | null>;
-  set(
-    target: Target & { value: string; compareDigest: string | null },
-    beforeSend?: () => boolean,
-  ): Promise<{ observed: Observed }>;
+  set(target: Target & { value: string; compareDigest: string | null }): Promise<{ observed: Observed }>;
 };
 type Projection = {
   version: 'm4-publication-v1';
@@ -46,9 +43,7 @@ type ProgressPhase =
   | 'ready-written'
   | 'activation-pending'
   | 'conflict'
-  | 'operator-hold'
-  | 'active'
-  | 'abandoned';
+  | 'active';
 type Progress = {
   phase: ProgressPhase;
   version: string;
@@ -56,9 +51,6 @@ type Progress = {
   prior_registration_digest: string | null;
   prior_policy_digest: string | null;
   prior_public_config_digest: string | null;
-  prior_mode: ProductPolicyMode | null;
-  retry_count: number;
-  reconciliation_kind: string | null;
 };
 type Stored = {
   operation: {
@@ -69,19 +61,21 @@ type Stored = {
     installationGeneration: string;
     operationSequence: string;
     expectedProjection: unknown;
+    status: string;
   };
   progress: Progress;
 };
-// Ephemeral, internal authority: the observation must remain fresh through awaited preparation.
-type Admission = { isFresh(): boolean };
 export type PublicationAdvanceResult =
+  /** Send again: a step was written, or its write did not land or could not be confirmed. */
   | { kind: 'PENDING'; phase: ProgressPhase }
+  /** Nothing is written yet: it could not go live now. */
+  | { kind: 'WAITING_RELEASE'; phase: 'prepared' }
   | { kind: 'ACTIVE'; phase: 'active' }
-  | { kind: 'ADMISSION_PENDING'; phase: ProgressPhase }
   | { kind: 'REMOTE_READY_ACTIVATION_PENDING'; phase: 'activation-pending' }
-  | { kind: 'CONFLICT' | 'OPERATOR_HOLD'; phase: ProgressPhase }
-  /** #466: the operation's hold was claimed or restored as abandoned; nothing was read or written. */
-  | { kind: 'ABANDONED'; phase: ProgressPhase };
+  /** A field holds a value Insignia didn't write. Nothing was written over it, and this publish has ended. */
+  | { kind: 'CONFLICT'; phase: 'conflict' }
+  /** The keys, the installation or a newer publish made this one impossible to finish. */
+  | { kind: 'FAILED'; phase: ProgressPhase };
 
 /** The product's Shopify enforcement anchors contradict durable publication state in a way no
  * publication can explain. Publication stops before any write; it needs support, not a retry. */
@@ -157,32 +151,28 @@ function deactivatedLeftover(
   return policyGeneration !== undefined && policyGeneration < registrationGeneration;
 }
 
-/** Only coherent current anchors supply a prior mode and sequence. Verified leftovers still supply
- * their compare-and-set digests and require the first publication's owned hold (spec §5.5). So does the finished
- * pair on a product that was never published: Shopify's Duplicate copied it from another product. */
-function parsePrior(
+/** Whether a product without a live publication has fields its next publish may replace: none, those an earlier
+ * installation left, or the finished pair Shopify's Duplicate copied from another product. */
+function replaceable(
   registration: Observed | null,
   policy: Observed | null,
   generationHex: string,
   earlier: ReadonlyMap<string, bigint>,
   neverPublished: boolean,
-): { mode: ProductPolicyMode; sequence: number } | null {
-  if (!registration && !policy) return null;
+): boolean {
+  if (!registration && !policy) return true;
   const r = parseAnchor(registration?.value, REGISTRATION_ANCHOR);
   const p = parseAnchor(policy?.value, POLICY_ANCHOR);
-  if (r && (!policy || p) && deactivatedLeftover(r, p, earlier)) return null;
-  if (!registration || !policy)
-    throw new PublicationAnchorConflictError('Partial product enforcement anchors require operator hold');
-  if (
-    r?.state !== 'ready' ||
-    !p ||
-    r.generationHex !== generationHex ||
-    p.generationHex !== generationHex ||
-    r.sequence !== p.sequence
-  )
-    throw new PublicationAnchorConflictError('Product enforcement anchors drifted or belong to another installation');
-  if (neverPublished) return null;
-  return { mode: p.state as ProductPolicyMode, sequence: r.sequence };
+  if (!r || (policy && !p)) return false;
+  if (deactivatedLeftover(r, p, earlier)) return true;
+  return (
+    neverPublished &&
+    r.state === 'ready' &&
+    p !== null &&
+    r.generationHex === generationHex &&
+    p.generationHex === generationHex &&
+    r.sequence === p.sequence
+  );
 }
 
 /** One production seam: callers select immutable revision and mode, never remote values. */
@@ -191,17 +181,8 @@ export class PgProductionPublication {
     private readonly database: Kysely<Database>,
     private readonly remote: ProductionPublicationRemote,
     private readonly appId: string,
-    private readonly admission?: {
-      established(input: {
-        shopId: string;
-        configId: string;
-        operationId: string;
-        installationGeneration: string;
-        productId: string;
-        priorMode: ProductPolicyMode | null;
-        nextMode: ProductPolicyMode;
-      }): Promise<Admission | null>;
-    },
+    /** Whether a publish of this installation could go live now. If not, it writes nothing. */
+    private readonly admit: (scope: { shopId: string; installationGeneration: string }) => Promise<boolean>,
   ) {
     if (!/^[1-9][0-9]*$/.test(appId)) throw new Error('Invalid trusted app identity');
   }
@@ -220,21 +201,17 @@ export class PgProductionPublication {
       installation_generation: string;
       operation_sequence: string;
       expected_projection: unknown;
+      status: string;
       phase: ProgressPhase;
       version: string;
       mode: ProductPolicyMode;
       prior_registration_digest: string | null;
       prior_policy_digest: string | null;
       prior_public_config_digest: string | null;
-      prior_mode: ProductPolicyMode | null;
-      retry_count: number;
-      reconciliation_kind: string | null;
     }>`SELECT o.shop_id, o.config_id, o.operation_id, o.revision_id,
-      o.installation_generation::text, o.operation_sequence::text, o.expected_projection,
+      o.installation_generation::text, o.operation_sequence::text, o.expected_projection, o.status,
       p.phase, p.version::text, p.mode, p.prior_registration_digest, p.prior_policy_digest,
-      p.prior_public_config_digest, p.prior_mode, p.retry_count,
-      CASE WHEN p.last_observed->'adminReconciliation'->>'version'='m5-admin-reconciliation-v1'
-        THEN p.last_observed->'adminReconciliation'->>'kind' END AS reconciliation_kind
+      p.prior_public_config_digest
       FROM publication_operations o JOIN m4_publication_progress p USING (shop_id, config_id, operation_id)
       WHERE o.shop_id=${shopId} AND o.config_id=${configId} AND o.operation_id=${operationId}`.execute(database);
     const row = result.rows[0];
@@ -248,6 +225,7 @@ export class PgProductionPublication {
             installationGeneration: row.installation_generation,
             operationSequence: row.operation_sequence,
             expectedProjection: row.expected_projection,
+            status: row.status,
           },
           progress: row,
         }
@@ -323,67 +301,59 @@ export class PgProductionPublication {
       WHERE shop_id=${input.shopId} AND generation < ${first.generation}::bigint AND deactivated_at IS NOT NULL`.execute(
       this.database,
     );
-    const priorAnchors = parsePrior(
-      priorRegistration,
-      priorPolicy,
-      uuidHex(first.authorization_generation),
-      new Map(deactivated.rows.map((row) => [uuidHex(row.authorization_generation), BigInt(row.generation)])),
-      // A publication recorded meanwhile moves the sequence, which the transaction below refuses.
-      first.effective_operation_id === null && !first.recorded,
-    );
-    const priorMode = priorAnchors?.mode ?? null;
-    if ((first.effective_operation_id === null) !== (priorMode === null))
-      throw new PublicationAnchorConflictError(
-        'Remote product management state conflicts with durable effective record',
+    const effective = first.effective_operation_id
+      ? (
+          await sql<{ expected_projection: unknown; status: string }>`SELECT expected_projection, status
+            FROM publication_operations WHERE shop_id=${input.shopId} AND config_id=${input.configId}
+              AND operation_id=${first.effective_operation_id}`.execute(this.database)
+        ).rows[0]
+      : null;
+    if (effective !== null && effective?.status !== 'activated')
+      throw new Error('Durable effective publication is not coherent');
+    const holds = (field: 'registration' | 'policy', observed: Observed | null, value: string) =>
+      exactPublicationField(observed, this.target(tenant, field, productId), value);
+    let own: boolean;
+    if (effective) {
+      const live = publicationProjection(effective.expected_projection);
+      own =
+        live.productId === productId &&
+        live.shopifyShopId === tenant.shopifyShopId &&
+        live.generationHex === uuidHex(first.authorization_generation) &&
+        holds('registration', priorRegistration, live.registrationReady) &&
+        holds('policy', priorPolicy, live.policy);
+    } else
+      own = replaceable(
+        priorRegistration,
+        priorPolicy,
+        uuidHex(first.authorization_generation),
+        new Map(deactivated.rows.map((row) => [uuidHex(row.authorization_generation), BigInt(row.generation)])),
+        // A publication recorded meanwhile moves the sequence, which the transaction below refuses.
+        !first.recorded,
       );
-    if (first.effective_operation_id) {
-      const prior = await sql<{ expected_projection: unknown; operation_sequence: string; status: string }>`
-        SELECT expected_projection, operation_sequence::text, status FROM publication_operations
-        WHERE shop_id=${input.shopId} AND config_id=${input.configId}
-          AND operation_id=${first.effective_operation_id}`.execute(this.database);
-      const effective = prior.rows[0];
-      if (
-        effective?.status !== 'activated' ||
-        BigInt(effective.operation_sequence) > BigInt(first.publication_sequence)
-      )
-        throw new Error('Durable effective publication is not coherent');
-      if (effective.operation_sequence !== first.publication_sequence) {
-        // Retained request sequence is monotonic; a separately audited abandoned
-        // tail need not equal the effective operation. Every intervening request
-        // must be resolved in this installation. This never relaxes the exact
-        // effective remote anchors checked below. Shoppers' offers need more:
-        // publication_is_live accepts abandoned requests only.
-        const closed = await sql<{ count: string; valid: boolean | null }>`SELECT count(*)::text AS count,
-          bool_and(COALESCE(o.status IN ('failed','superseded') AND o.availability_resolved_at IS NOT NULL
-            AND a.kind='RESOLVED' AND a.resolution_digest=r.resolution_digest, false)
-            OR COALESCE(o.status='failed' AND o.availability_resolved_at IS NOT NULL
-            AND a.kind='ABANDON_RESTORED', false)) AS valid
-          FROM publication_operations o
-          LEFT JOIN m5_activation_state a USING(shop_id,config_id,operation_id)
-          LEFT JOIN m5_availability_resolutions r USING(shop_id,config_id,operation_id)
-          WHERE o.shop_id=${input.shopId} AND o.config_id=${input.configId}
+    if (!own) {
+      // The latest publish ended halfway: each field still holds what that publish found, or what it wrote.
+      const ended = (
+        await sql<{
+          expected_projection: unknown;
+          prior_registration_digest: string | null;
+          prior_policy_digest: string | null;
+        }>`SELECT o.expected_projection, p.prior_registration_digest, p.prior_policy_digest
+          FROM publication_operations o JOIN m4_publication_progress p USING (shop_id, config_id, operation_id)
+          WHERE o.shop_id=${input.shopId} AND o.config_id=${input.configId} AND o.status<>'activated'
             AND o.installation_generation=${first.generation}::bigint
-            AND o.operation_sequence>${effective.operation_sequence}::bigint
-            AND o.operation_sequence<=${first.publication_sequence}::bigint`.execute(this.database);
-        const gap = BigInt(first.publication_sequence) - BigInt(effective.operation_sequence);
-        if (closed.rows[0]?.valid !== true || BigInt(closed.rows[0].count) !== gap)
-          throw new Error('Durable effective publication is not coherent');
+            AND o.operation_sequence=${first.publication_sequence}::bigint`.execute(this.database)
+      ).rows[0];
+      if (ended) {
+        const wrote = publicationProjection(ended.expected_projection);
+        own =
+          ((priorRegistration?.compareDigest ?? null) === ended.prior_registration_digest ||
+            holds('registration', priorRegistration, wrote.registrationPending) ||
+            holds('registration', priorRegistration, wrote.registrationReady)) &&
+          ((priorPolicy?.compareDigest ?? null) === ended.prior_policy_digest ||
+            holds('policy', priorPolicy, wrote.policy));
       }
-      const old = publicationProjection(effective.expected_projection);
-      if (
-        old.productId !== productId ||
-        old.shopifyShopId !== tenant.shopifyShopId ||
-        old.generationHex !== uuidHex(first.authorization_generation) ||
-        old.mode !== priorMode ||
-        !exactPublicationField(
-          priorRegistration,
-          this.target(tenant, 'registration', productId),
-          old.registrationReady,
-        ) ||
-        !exactPublicationField(priorPolicy, this.target(tenant, 'policy', productId), old.policy)
-      )
-        throw new PublicationAnchorConflictError('Remote product policy differs from durable effective publication');
     }
+    if (!own) throw new PublicationAnchorConflictError('The product holds publication fields Insignia did not write');
 
     return this.database.transaction().execute(async (tx) => {
       const locked = await sql<{
@@ -432,22 +402,14 @@ export class PgProductionPublication {
       }
       if (row.publication_sequence !== first.publication_sequence)
         throw new Error('Publication installation or revision changed while preparing');
-      const unresolvedHold = await sql<{ operation_id: string }>`SELECT operation_id FROM m5_activation_state
-        WHERE shop_id=${input.shopId} AND config_id=${input.configId} AND hold IS NOT NULL
-          AND kind NOT IN ('RESTORED','RESOLVED','ABANDON_RESTORED')
-        LIMIT 1`.execute(tx);
-      if (unresolvedHold.rows[0]) throw new Error('Availability hold requires recovery before another publication');
       const open = await sql<{ operation_id: string }>`SELECT p.operation_id FROM m4_publication_progress p
         JOIN publication_operations o USING (shop_id, config_id, operation_id)
         WHERE p.shop_id=${input.shopId} AND p.config_id=${input.configId}
           AND o.installation_generation=${row.generation}::bigint
           AND o.status IN ('requested','acknowledged','observed')
-          AND p.phase NOT IN ('active','conflict','operator-hold')
         LIMIT 1`.execute(tx);
       if (open.rows[0]) throw new Error('Another publication is pending');
       const nextSequence = BigInt(row.publication_sequence) + 1n;
-      if (priorAnchors && BigInt(priorAnchors.sequence) >= nextSequence)
-        throw new PublicationAnchorConflictError('Remote publication revision is not older than durable sequence');
       const keys = await sql<{
         key_id: number;
         public_key: Buffer;
@@ -500,10 +462,10 @@ export class PgProductionPublication {
         expectedProjection: expected,
       });
       await sql`INSERT INTO m4_publication_progress (shop_id, config_id, operation_id, mode,
-        prior_registration_digest, prior_policy_digest, prior_public_config_digest, prior_mode)
+        prior_registration_digest, prior_policy_digest, prior_public_config_digest)
         VALUES (${input.shopId}, ${input.configId}, ${input.operationId}, ${input.mode},
           ${priorRegistration?.compareDigest ?? null}, ${priorPolicy?.compareDigest ?? null},
-          ${priorConfig?.compareDigest ?? null}, ${priorMode})`.execute(tx);
+          ${priorConfig?.compareDigest ?? null})`.execute(tx);
       const now = new Date();
       await new PgOutboxRepository(this.database).add(
         tx,
@@ -534,11 +496,10 @@ export class PgProductionPublication {
     input: Stored,
     phase: ProgressPhase,
     observed: unknown,
-    retries = 0,
-    database: Kysely<Database> = this.database,
+    database: Kysely<Database>,
   ): Promise<boolean> {
     const result = await sql`UPDATE m4_publication_progress SET phase=${phase}, version=version+1,
-      last_observed=${JSON.stringify(observed)}::jsonb, last_observed_at=clock_timestamp(), retry_count=${retries}
+      last_observed=${JSON.stringify(observed)}::jsonb, last_observed_at=clock_timestamp()
       WHERE shop_id=${input.operation.shopId} AND config_id=${input.operation.configId}
         AND operation_id=${input.operation.operationId} AND version=${input.progress.version}::bigint`.execute(
       database,
@@ -546,7 +507,7 @@ export class PgProductionPublication {
     return result.numAffectedRows === 1n;
   }
 
-  private async current(input: Stored, database: Kysely<Database> = this.database): Promise<boolean> {
+  private async current(input: Stored, database: Kysely<Database>): Promise<boolean> {
     const result = await sql<{ generation: string; authorization_generation: string; epoch: string; sequence: string }>`
       SELECT s.current_generation::text AS generation, i.authorization_generation::text,
         i.authorization_epoch::text AS epoch, c.publication_sequence::text AS sequence
@@ -622,89 +583,22 @@ export class PgProductionPublication {
       WHERE s.shop_id=${shopId} AND c.config_id=${configId}
       FOR UPDATE OF s, i, c`.execute(tx);
       const stored = await this.load(shopId, configId, operationId, tx);
-      if (!stored) return { kind: 'OPERATOR_HOLD', phase: 'operator-hold' };
-      // #466: before `resolved`, current() and hold(): a drift write would hit the freeze.
-      const activationKind = (
-        await sql<{ kind: string }>`SELECT kind FROM m5_activation_state
-        WHERE shop_id=${shopId} AND config_id=${configId} AND operation_id=${operationId}`.execute(tx)
-      ).rows[0]?.kind;
-      if (
-        stored.progress.phase === 'abandoned' ||
-        activationKind === 'ABANDON_CLAIMED' ||
-        activationKind === 'ABANDON_RESTORED'
-      )
-        return { kind: 'ABANDONED', phase: stored.progress.phase };
-      const resolved = (
-        await sql<{ resolved: boolean }>`SELECT true AS resolved FROM m5_availability_resolutions
-        WHERE shop_id=${shopId} AND config_id=${configId} AND operation_id=${operationId}`.execute(tx)
-      ).rows[0];
-      if (resolved && stored.progress.phase !== 'active') return { kind: 'OPERATOR_HOLD', phase: 'operator-hold' };
-
+      if (!stored) throw new Error('Publication was not prepared');
       const { operation, progress } = stored;
-      const hold = async (observed: unknown): Promise<PublicationAdvanceResult> => {
-        if (!(await this.save(stored, 'operator-hold', observed, 0, tx)))
-          return { kind: 'CONFLICT', phase: progress.phase };
-        return { kind: 'OPERATOR_HOLD', phase: 'operator-hold' };
-      };
-      if (progress.phase === 'conflict') return { kind: 'CONFLICT', phase: progress.phase };
-      if (progress.phase === 'operator-hold') return { kind: 'OPERATOR_HOLD', phase: progress.phase };
-      if (progress.phase === 'active') {
-        if (progress.reconciliation_kind === 'OPERATOR_HOLD') return { kind: 'OPERATOR_HOLD', phase: 'active' };
-        const activated = await sql<{ status: string; effective_operation_id: string | null }>`
-          SELECT o.status, c.effective_operation_id FROM publication_operations o
-          JOIN product_configs c ON c.shop_id=o.shop_id AND c.config_id=o.config_id
-          WHERE o.shop_id=${shopId} AND o.config_id=${configId} AND o.operation_id=${operationId}`.execute(tx);
-        if (activated.rows[0]?.status !== 'activated' || activated.rows[0]?.effective_operation_id !== operationId)
-          return { kind: 'OPERATOR_HOLD', phase: 'active' };
-        const holdActive = async (observed: unknown): Promise<PublicationAdvanceResult> =>
-          (await this.save(
-            stored,
-            'active',
-            {
-              observed,
-              adminReconciliation: { version: 'm5-admin-reconciliation-v1', kind: 'OPERATOR_HOLD' },
-            },
-            0,
-            tx,
-          ))
-            ? { kind: 'OPERATOR_HOLD', phase: 'active' }
-            : { kind: 'CONFLICT', phase: 'active' };
-        if (!(await this.current(stored, tx))) return holdActive({ reason: 'durable-premise-drift' });
-        const expectedActive = publicationProjection(operation.expectedProjection);
-        const observedActive = await this.observe(
-          {
-            shopId,
-            installationGeneration: operation.installationGeneration,
-            shopifyShopId: expectedActive.shopifyShopId,
-            appId: this.appId,
-          },
-          expectedActive.productId,
-        );
-        const tenant = {
-          shopId,
-          installationGeneration: operation.installationGeneration,
-          shopifyShopId: expectedActive.shopifyShopId,
-          appId: this.appId,
-        };
-        return exactPublicationField(
-          observedActive.publicConfig,
-          this.target(tenant, 'public_config', expectedActive.productId),
-          expectedActive.publicConfig,
-        ) &&
-          exactPublicationField(
-            observedActive.registration,
-            this.target(tenant, 'registration', expectedActive.productId),
-            expectedActive.registrationReady,
-          ) &&
-          exactPublicationField(
-            observedActive.policy,
-            this.target(tenant, 'policy', expectedActive.productId),
-            expectedActive.policy,
-          )
-          ? { kind: 'ACTIVE', phase: 'active' }
-          : await holdActive(observedActive);
+      if (progress.phase === 'active') return { kind: 'ACTIVE', phase: 'active' };
+      if (progress.phase === 'conflict') return { kind: 'CONFLICT', phase: 'conflict' };
+      if (['failed', 'superseded'].includes(operation.status)) return { kind: 'FAILED', phase: progress.phase };
+      const journal = createPublicationRepository(tx);
+      if (!(await this.current(stored, tx))) {
+        await journal.fail(shopId, configId, operationId, 'publication-premise-changed');
+        return { kind: 'FAILED', phase: progress.phase };
       }
-      if (!(await this.current(stored, tx))) return hold(null);
+      const conflict = async (observed: unknown): Promise<PublicationAdvanceResult> => {
+        if (!(await this.save(stored, 'conflict', observed, tx)))
+          throw new Error('Publication progress changed under its lock');
+        await journal.fail(shopId, configId, operationId, 'publication-field-conflict');
+        return { kind: 'CONFLICT', phase: 'conflict' };
+      };
       const expected = publicationProjection(operation.expectedProjection);
       const tenant: Tenant = {
         shopId,
@@ -713,23 +607,11 @@ export class PgProductionPublication {
         appId: this.appId,
       };
       const productId = expected.productId;
-      let admission: Admission | null = null;
-      if (progress.prior_mode === null || progress.prior_mode !== progress.mode) {
-        admission = this.admission
-          ? await this.admission.established({
-              shopId,
-              configId,
-              operationId,
-              installationGeneration: operation.installationGeneration,
-              productId: productGid(productId),
-              priorMode: progress.prior_mode,
-              nextMode: progress.mode,
-            })
-          : null;
-        if (!admission?.isFresh()) return { kind: 'ADMISSION_PENDING', phase: progress.phase };
-      }
-      const remote = await this.observe(tenant, productId);
-      if (admission && !admission.isFresh()) return { kind: 'ADMISSION_PENDING', phase: progress.phase };
+      const [remote, admitted] = await Promise.all([
+        this.observe(tenant, productId),
+        progress.phase === 'prepared' ? this.admit(tenant) : true,
+      ]);
+      if (!admitted) return { kind: 'WAITING_RELEASE', phase: 'prepared' };
       const byField = {
         public_config: remote.publicConfig,
         registration: remote.registration,
@@ -779,17 +661,14 @@ export class PgProductionPublication {
           ) ||
           !exactPublicationField(remote.policy, this.target(tenant, 'policy', productId), expected.policy)
         )
-          return hold(remote);
+          return conflict(remote);
         if (progress.phase === 'ready-written') {
-          if (!(await this.current(stored, tx))) return hold(remote);
-          if (admission && !admission.isFresh()) return { kind: 'ADMISSION_PENDING', phase: progress.phase };
-          const journal = createPublicationRepository(tx);
           const acknowledged = await journal.acknowledge(shopId, configId, operationId);
           if (acknowledged !== 'acknowledged') throw new Error('M3 publication acknowledgement stale');
           const observed = await journal.observe({ shopId, configId, operationId, projection: expected });
           if (observed !== 'observed') throw new Error('M3 publication projection mismatch');
-          if (!(await this.save(stored, 'activation-pending', remote, 0, tx)))
-            return { kind: 'CONFLICT', phase: progress.phase };
+          if (!(await this.save(stored, 'activation-pending', remote, tx)))
+            throw new Error('Publication progress changed under its lock');
         }
         return { kind: 'REMOTE_READY_ACTIVATION_PENDING', phase: 'activation-pending' };
       }
@@ -803,7 +682,7 @@ export class PgProductionPublication {
           expected.registrationPending,
         )
       )
-        return hold(remote);
+        return conflict(remote);
       if (
         desired.field === 'registration' &&
         progress.phase === 'policy-written' &&
@@ -819,41 +698,15 @@ export class PgProductionPublication {
               expected.registrationReady,
             )))
       )
-        return hold(remote);
+        return conflict(remote);
       if (!exactPublicationField(actual, target, desired.value)) {
-        if ((actual?.compareDigest ?? null) !== desired.prior) {
-          await this.save(stored, 'conflict', remote, 0, tx);
-          return { kind: 'CONFLICT', phase: 'conflict' };
-        }
-        if (!(await this.current(stored, tx))) return hold(remote);
-        // No await between this check and dispatch: projection and current-state I/O cannot renew authority.
-        if (admission && !admission.isFresh()) return { kind: 'ADMISSION_PENDING', phase: progress.phase };
+        if ((actual?.compareDigest ?? null) !== desired.prior) return conflict(remote);
         try {
-          const written = await this.remote.set(
-            { ...target, value: desired.value, compareDigest: desired.prior },
-            admission ? () => admission.isFresh() : undefined,
-          );
-          if (!exactPublicationField(written.observed, target, desired.value))
-            throw new Error('Exact Admin readback failed');
+          await this.remote.set({ ...target, value: desired.value, compareDigest: desired.prior });
         } catch (error) {
-          const kind = error && typeof error === 'object' && 'kind' in error ? (error as { kind: unknown }).kind : null;
-          if (kind === 'not_dispatched')
-            return { kind: admission ? 'ADMISSION_PENDING' : 'PENDING', phase: progress.phase };
-          if (kind === 'cas_conflict') {
-            await this.save(stored, 'conflict', remote, 0, tx);
-            return { kind: 'CONFLICT', phase: 'conflict' };
-          }
-          if (kind === 'network_or_timeout' || kind === 'ambiguous_write' || kind === 'provider_unavailable') {
-            const retries = progress.retry_count + 1;
-            if (retries >= 3) {
-              await this.save(stored, 'operator-hold', remote, retries, tx);
-              return { kind: 'OPERATOR_HOLD', phase: 'operator-hold' };
-            }
-            await this.save(stored, progress.phase, remote, retries, tx);
-            return { kind: 'PENDING', phase: progress.phase };
-          }
-          await this.save(stored, 'operator-hold', remote, 0, tx);
-          return { kind: 'OPERATOR_HOLD', phase: 'operator-hold' };
+          // The write, or an earlier one whose answer was lost, may have landed: the next step reads before it writes.
+          if (error && typeof error === 'object' && 'kind' in error) return { kind: 'PENDING', phase: progress.phase };
+          throw error;
         }
       }
       const readback = await this.observe(tenant, productId);
@@ -863,8 +716,9 @@ export class PgProductionPublication {
           : desired.field === 'registration'
             ? readback.registration
             : readback.policy;
-      if (!exactPublicationField(done, target, desired.value)) return hold(readback);
-      if (!(await this.save(stored, desired.next, readback, 0, tx))) return { kind: 'CONFLICT', phase: progress.phase };
+      if (!exactPublicationField(done, target, desired.value)) return { kind: 'PENDING', phase: progress.phase };
+      if (!(await this.save(stored, desired.next, readback, tx)))
+        throw new Error('Publication progress changed under its lock');
       return { kind: 'PENDING', phase: desired.next };
     });
   }

@@ -6,7 +6,6 @@ export const DATABASE_POOLS = [
   'worker-core',
   'worker-artwork',
   'worker-signer',
-  'worker-publication-hold',
   'web-runtime',
   'web-admin',
   'web-buyer',

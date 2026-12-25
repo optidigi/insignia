@@ -24,8 +24,9 @@ import {
   configRejectionNeedsReload,
   configRejectionText,
   configRejectionTone,
-  publicationDetailText,
+  publishBlockedText,
 } from '../shared/config-rejection';
+import { SUPPORT_EMAIL } from '../shared/help-links';
 import { leavePage } from '../shared/leave-page.ts';
 import { planUsedText } from '../shared/plan-products.ts';
 import { productNumber } from '../shared/product-number.ts';
@@ -39,7 +40,6 @@ import {
   type ContinuedRefusal,
   continuedRefusalAfter,
   isMerchantPublicationContinuing,
-  isMerchantPublicationOperatorBlocked,
   isMerchantPublicationSettledFailure,
   isMerchantPublicationStopped,
   publicationNotice,
@@ -94,7 +94,7 @@ type Remote =
   | 'conflict'
   /** `continued`: the refusal of a stopped publish this tab sent again (#1161), not of this tab's own edit. */
   | { kind: 'rejected'; rejection: ConfigRejection; continued?: ContinuedRefusal };
-type FinishedKey = 'takeOff.done' | 'takeOff.failed' | 'realPublished' | 'realPublicationFailed';
+type FinishedKey = 'takeOff.done' | 'takeOff.failed' | 'realPublished';
 type Client = ReturnType<typeof createSelectedProductClient>;
 type Media = ReturnType<typeof createSelectedProductMedia>;
 /** A publish request that ended without an answer (client deadline or lost response) may still be
@@ -163,7 +163,7 @@ function SelectedProductContainer({
   const [preparingUntil, setPreparingUntil] = useState<string | null>(null);
   /** The client that is sending it: a reload's new client is free to send. */
   const continueBusy = useRef<Client | null>(null);
-  /** The banner with the publication's own state: progress, stopped, finished or a server-projected notice. */
+  /** The banner with the publication's own state: progress, stopped, finished or ended. */
   const publicationBanner = useRef<HTMLDivElement>(null);
   const [settled, setSettled] = useState<PlacementProduct | undefined>();
   /** The draft the current publish's own save stored, when that publish is then refused. */
@@ -248,7 +248,7 @@ function SelectedProductContainer({
           await observe(fresh);
           if (version !== requestVersion.current || started !== activity.current) return;
           setFollowUntil(0);
-          setRemote(fresh.config?.publication.state === 'FAILED' ? 'failed' : 'idle');
+          setRemote('idle');
           if (fresh.config?.publication.state === 'ACTIVE') setPublishedLater((count) => count + 1);
           return;
         }
@@ -267,7 +267,7 @@ function SelectedProductContainer({
               if (continued) return continued === previous.continued ? previous : { ...previous, continued };
             } else if (newer) return 'idle';
             else if (previous !== 'pending') return previous;
-            return observed?.state === 'FAILED' ? 'failed' : 'idle';
+            return 'idle';
           });
       } catch {
         /* The request boundary removes private state on authorization loss. Transient reads preserve edits. */
@@ -583,7 +583,6 @@ function SelectedProductContainer({
       name: currentProduct.current?.methods.find((method) => method.id === id)?.name ?? id,
     }));
   const publicationProgressing = followUntil > 0 && !!client.current?.hasPendingPublication();
-  const publicationNeedsReview = !!view?.config && isMerchantPublicationOperatorBlocked(view.config.publication.state);
   const rejected = typeof remote === 'object' ? remote.rejection : null;
   // A new store's wait (spec §6.2), said before a publish; a refused publish already says it in its own banner.
   const storePreparing = useStorePreparingUntil(
@@ -598,7 +597,7 @@ function SelectedProductContainer({
   const takingOff = view?.config?.publication.takingOff === true;
   // A current support refusal takes precedence over the older advice to publish again.
   const notice =
-    state && view?.config && !(state === 'ABANDONED_RESTORED' && rejected?.code === 'PUBLICATION_ANCHOR_CONFLICT')
+    view?.config && takeOff !== 'sending' && remote !== 'pending' && rejected?.code !== 'PUBLICATION_ANCHOR_CONFLICT'
       ? publicationNotice(view.config.publication)
       : null;
   /** A publish this tab did not send, or whose key it lost: running somewhere, or stopped until someone continues it.
@@ -623,25 +622,19 @@ function SelectedProductContainer({
   const finished = ((): { tone: 'success' | 'critical'; key: FinishedKey } | null => {
     if (remote !== 'idle' || takeOff === 'sending' || (continued === 'no' && takeOff !== 'sent')) return null;
     if (state === 'DRAFT') return { tone: 'success', key: 'takeOff.done' };
-    if (state !== 'ACTIVE' && state !== 'FAILED') return null;
+    if (state !== 'ACTIVE') return null;
     if (takeOff === 'sent' || takingOff) return { tone: 'critical', key: 'takeOff.failed' };
-    return state === 'ACTIVE'
-      ? { tone: 'success', key: 'realPublished' }
-      : { tone: 'critical', key: 'realPublicationFailed' };
+    return { tone: 'success', key: 'realPublished' };
   })();
-  /** The existing review states stay in the write-state banner; a state with its own notice does not. */
-  const reviewInBanner = publicationNeedsReview && !notice;
   const eligibility = view?.config?.publishEligibility;
   /** Every product the plan includes is in use: the refused publish (422), or the publish the saved view made
    * ineligible (adapter.publish turns that into the same rejection). It has its own banner, with its ways out. */
-  const planFull = !reviewInBanner && rejected?.code === 'FREE_PRODUCT_TAKEN';
-  /** The refusal a banner is explaining: a review state in the write-state banner says something else instead. */
-  const refusalShown = reviewInBanner ? null : rejected;
-  const detail = view?.config ? publicationDetailText(view.config, t) : null;
+  const planFull = rejected?.code === 'FREE_PRODUCT_TAKEN';
+  const detail = eligibility && !eligibility.allowed ? publishBlockedText(eligibility.refusalCode, t) : null;
   const place = usePlanPlace({
     productId,
     activeRevision:
-      view && !(takingOff && state !== 'ABANDONED_RESTORED')
+      view && !(takingOff && state && isMerchantPublicationContinuing(state))
         ? (view.config?.publication.activeRevisionId ?? null)
         : undefined,
     billing,
@@ -682,7 +675,7 @@ function SelectedProductContainer({
     // A refused write changes nothing on the canvas, so show its explanation where the merchant is: bring the banner
     // into view, then move focus to it. Focus is best effort: it waits two frames for an in-page review to close, but a
     // review the Shopify host owns closes outside this frame on its own schedule.
-    if (!refusalShown) return;
+    if (!rejected) return;
     return showAfterDialog(() => {
       // A refused Continue can come minutes after the click, when the merchant is working somewhere else.
       const focused = document.activeElement;
@@ -694,7 +687,7 @@ function SelectedProductContainer({
         return null;
       return refusalNotice.current;
     });
-  }, [refusalShown]);
+  }, [rejected]);
   useEffect(() => {
     // Continue and the banners after it replace each other: focus the one shown now rather than leaving it on the page
     // body. Focus the merchant moved elsewhere meanwhile stays there, also outside this frame (the Shopify admin).
@@ -711,7 +704,7 @@ function SelectedProductContainer({
       const value = await owned.retry();
       await observe(value);
       setFollowUntil(0);
-      setRemote(owned.hasPending() ? 'pending' : value.config?.publication.state === 'FAILED' ? 'failed' : 'idle');
+      setRemote(owned.hasPending() ? 'pending' : 'idle');
       if (
         (publishing || owned.reachedPublication()) &&
         !owned.hasPending() &&
@@ -815,9 +808,7 @@ function SelectedProductContainer({
     remote === 'conflict' ||
     remote === 'failed' ||
     (!!rejected && configRejectionNeedsReload(rejected)) ||
-    (!!view?.config &&
-      (isMerchantPublicationOperatorBlocked(view.config.publication.state) ||
-        isMerchantPublicationContinuing(view.config.publication.state)));
+    (!!view?.config && isMerchantPublicationContinuing(view.config.publication.state));
   const linkedPhotos = useMemo(
     () => linkedPhotosOf(view?.product.variants ?? [], currentProduct.current?.images ?? []),
     [view],
@@ -844,7 +835,6 @@ function SelectedProductContainer({
             isMerchantPublicationSettledFailure(view.config.publication.state) &&
             !client.current?.hasPending(),
           publicationProgressing,
-          publicationNeedsReview,
           ...(askTakeOff ? { takeOff: askTakeOff } : {}),
           removable:
             canEdit.current &&
@@ -1080,9 +1070,8 @@ function SelectedProductContainer({
                 isMerchantPublicationSettledFailure(value.config.publication.state) &&
                 !owned.hasPending()
               ) {
-                // #466: an abandoned request is settled and its product restored; Publish stays allowed.
                 publishSaved.current = confirmed;
-                setRemote(value.config.publication.state === 'FAILED' ? 'failed' : 'idle');
+                setRemote('idle');
                 return { status: 'rejected' };
               }
               if (value.config?.publication.state !== 'ACTIVE' || owned.hasPending()) {
@@ -1103,11 +1092,7 @@ function SelectedProductContainer({
             } catch (error) {
               if (error instanceof SelectedProductPublicationBlocked) {
                 publishSaved.current = await observe(error.view);
-                const state = error.view.config?.publication.state;
-                const rejection =
-                  state && isMerchantPublicationOperatorBlocked(state)
-                    ? null
-                    : blockedPublicationRejection(error.view, Date.now());
+                const rejection = blockedPublicationRejection(error.view, Date.now());
                 if (rejection) {
                   setRemote({ kind: 'rejected', rejection });
                   throw Object.assign(new Error(rejection.reason), { status: 422, code: rejection.code });
@@ -1199,20 +1184,18 @@ function SelectedProductContainer({
   const draftNotice =
     remote === 'unsettled'
       ? 'editor:placementWorkflowPreview.realSaveUnsettled'
-      : view.config && (reviewInBanner || (remote === 'failed' && !view.config.publishEligibility.allowed))
+      : view.config && remote === 'failed' && !view.config.publishEligibility.allowed
         ? 'editor:placementWorkflowPreview.realPublicationBlocked'
-        : view.config?.publication.state === 'FAILED' && !client.current?.hasPending()
-          ? 'editor:placementWorkflowPreview.realPublicationFailed'
-          : publicationProgressing
-            ? 'editor:placementWorkflowPreview.realPublicationProgress'
-            : remote === 'conflict'
-              ? 'editor:placementWorkflowPreview.realDraftConflict'
-              : // #965: the same test as the Retry button below. With nothing pending (a refused or
-                // no-effect write, or a save whose read-back failed) there is no request to retry; the
-                // banner offers the reload instead, and the outcome is not claimed either way.
-                client.current?.hasPending()
-                ? 'editor:placementWorkflowPreview.realSaveFailed'
-                : 'editor:placementWorkflowPreview.realSaveFailedNothingToRetry';
+        : publicationProgressing
+          ? 'editor:placementWorkflowPreview.realPublicationProgress'
+          : remote === 'conflict'
+            ? 'editor:placementWorkflowPreview.realDraftConflict'
+            : // #965: the same test as the Retry button below. With nothing pending (a refused or
+              // no-effect write, or a save whose read-back failed) there is no request to retry; the
+              // banner offers the reload instead, and the outcome is not claimed either way.
+              client.current?.hasPending()
+              ? 'editor:placementWorkflowPreview.realSaveFailed'
+              : 'editor:placementWorkflowPreview.realSaveFailedNothingToRetry';
   /** The text says that the changes on this page are lost, and so does the button; then nothing asks again. */
   const reloadDiscards =
     !!rejected ||
@@ -1258,11 +1241,17 @@ function SelectedProductContainer({
           </s-button>
         </s-banner>
       )}
-      {/* #466: the server-projected publication notice has its own banner; the write-state banner below
-          keeps its own retry, rejection and reload behaviour (one owner per state). */}
+      {/* What the server says about the publication; the write-state banner below keeps its own retry, rejection and
+          reload behaviour. */}
       {(notice || runsElsewhere || stopped || finished) && (
         <div ref={publicationBanner} tabIndex={-1}>
-          {notice && <s-banner tone={notice.tone}>{t(`editor:placementWorkflowPreview.${notice.key}`)}</s-banner>}
+          {notice && (
+            <s-banner tone="warning">
+              {notice === 'publicationFieldsChanged'
+                ? t('editor:placementWorkflowPreview.publicationFieldsChanged', { email: SUPPORT_EMAIL })
+                : t(`editor:placementWorkflowPreview.${notice}`)}
+            </s-banner>
+          )}
           {runsElsewhere && (
             <s-banner tone="info">
               <s-stack gap="small-200">
@@ -1325,7 +1314,7 @@ function SelectedProductContainer({
         <div
           ref={planFull ? refusalNotice : undefined}
           tabIndex={-1}
-          data-refusal-notice={planFull && refusalShown ? '' : undefined}
+          data-refusal-notice={planFull && rejected ? '' : undefined}
         >
           <s-banner
             tone={planFull && rejected ? configRejectionTone(rejected) : 'warning'}
@@ -1369,20 +1358,20 @@ function SelectedProductContainer({
           }}
         />
       )}
-      {(remote !== 'idle' || reviewInBanner) && !planFull && (
-        <div ref={refusalNotice} tabIndex={-1} data-refusal-notice={refusalShown ? '' : undefined}>
+      {remote !== 'idle' && !planFull && (
+        <div ref={refusalNotice} tabIndex={-1} data-refusal-notice={rejected ? '' : undefined}>
           <s-banner
             tone={
-              publicationProgressing && !reviewInBanner
+              publicationProgressing
                 ? 'info'
                 : remote === 'pending' || remote === 'unsettled'
                   ? 'warning'
-                  : rejected && !reviewInBanner
+                  : rejected
                     ? configRejectionTone(rejected)
                     : 'critical'
             }
           >
-            {rejected && !reviewInBanner ? configRejectionText(rejected, t, formatLocale) : t(draftNotice)}
+            {rejected ? configRejectionText(rejected, t, formatLocale) : t(draftNotice)}
             {!rejected && detail && <s-paragraph>{detail}</s-paragraph>}
             {client.current?.hasPending() &&
               remote !== 'unsettled' &&

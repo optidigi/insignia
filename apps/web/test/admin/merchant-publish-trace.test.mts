@@ -156,8 +156,6 @@ test('a first publication, its replays and the next one take these steps', {
     done['session ends after the first write'] = await f.step('first');
     f.renewSession();
     f.afterWrite(() => {});
-    f.setDenials(1);
-    done['plan refused on resume'] = await f.step('first');
     done['another request meanwhile'] = await f.step('second');
     done['resumed to active'] = await f.step('first');
     done['replayed once active'] = await f.step('first');

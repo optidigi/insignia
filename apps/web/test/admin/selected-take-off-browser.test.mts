@@ -21,7 +21,6 @@ async function publishedProduct(
   initial: {
     state?: PublicationState;
     takingOff?: boolean;
-    stillCustomizable?: boolean;
     quiet?: boolean;
     giftCard?: boolean;
   } = {},
@@ -60,7 +59,6 @@ async function publishedProduct(
         sourceDraftVersion: '1',
         quiet: server.quiet,
         ...(server.takingOff ? { takingOff: true } : {}),
-        ...(initial.stillCustomizable ? { stillCustomizable: true } : {}),
       });
       if (initial.giftCard) read.product = { ...read.product, isGiftCard: true };
       return route.fulfill({ json: read });
@@ -201,7 +199,7 @@ test('another tab finishes a stopped take-off with the same request, and never c
   timeout: 60_000,
 }, async (t) => {
   const { server, page } = await publishedProduct(t, {
-    state: 'HELD_ACTIVATION_PENDING',
+    state: 'REMOTE_PENDING',
     takingOff: true,
     quiet: true,
   });
@@ -217,26 +215,16 @@ test('another tab finishes a stopped take-off with the same request, and never c
   assert.equal(await page.getByText('Published', { exact: true }).count(), 0);
 });
 
-test('an undone take-off says so, and read-only staff cannot take customization off', {
+test('a take-off that ended early says so, and read-only staff cannot take customization off', {
   timeout: 60_000,
 }, async (t) => {
-  const undone = await publishedProduct(t, { state: 'ABANDONED_RESTORED', takingOff: true });
-  await undone.page
-    .getByText('Taking customization off didn’t finish, so your product is back as it was. You can try again.', {
-      exact: true,
-    })
-    .waitFor();
+  const ended = await publishedProduct(t, { state: 'FAILED', takingOff: true });
+  await ended.page.getByText(/^Taking customization off didn’t finish\. Take it off again;/).waitFor();
   assert.equal(
-    await item(undone.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.disabled),
+    await item(ended.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.disabled),
     false,
     'It can be tried again',
   );
-  const live = await publishedProduct(t, {
-    state: 'ABANDONED_RESTORED',
-    takingOff: true,
-    stillCustomizable: true,
-  });
-  await live.page.getByText(/back as it was and customers can still customize it\./).waitFor();
   const viewer = await publishedProduct(t, {}, { readOnly: true });
   assert.equal(await item(viewer.page).count(), 0);
 });

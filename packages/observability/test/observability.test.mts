@@ -105,8 +105,6 @@ test('metrics exposition stays byte-compatible with the recorded snapshot', asyn
   metrics.refresh('reauth_required');
   metrics.refreshContention();
   metrics.resolution('failed');
-  metrics.publicationAbandonment('flagged');
-  metrics.publicationHoldsFlagged(4);
   metrics.artworkCleanupReview(2);
   metrics.unresolvedBacklog(3);
   assert.equal(await registry.metrics(), await fixture('exposition-recorded.prom'));
@@ -1143,23 +1141,20 @@ test('publication timing lines whitelist a bounded stage vocabulary and integer 
   assert.equal(line.calls, undefined);
   // #656 O4: the per-kind Shopify call summary, with nothing but its counts and milliseconds.
   output = '';
-  const call = { kind: 'status-write' as const, count: 2, totalMs: 1400, maxMs: 750, failures: 0 };
+  const call = { kind: 'field-write' as const, count: 2, totalMs: 1400, maxMs: 750, failures: 0 };
   logger.info('publication_request_timing', {
     publicationTiming: {
       ...publicationTiming,
-      spans: [...publicationTiming.spans, { ...span, id: 3, parentId: null, stage: 'status-write' as const }],
+      spans: [...publicationTiming.spans, { ...span, id: 3, parentId: null, stage: 'signing' as const }],
       calls: [
-        { kind: 'availability-read' as const, count: 12, totalMs: 2400, maxMs: 260, failures: 1 },
+        { kind: 'field-read' as const, count: 12, totalMs: 2400, maxMs: 260, failures: 1 },
         { ...call, productId: 'SECRET', secret: 'SECRET' } as typeof call,
       ],
     },
   });
   const withCalls = parseRecord(lastLine(output));
-  assert.deepEqual(withCalls.calls, [
-    { kind: 'availability-read', count: 12, totalMs: 2400, maxMs: 260, failures: 1 },
-    call,
-  ]);
-  assert.equal((withCalls.spans as Record<string, unknown>[])[2]?.stage, 'status-write');
+  assert.deepEqual(withCalls.calls, [{ kind: 'field-read', count: 12, totalMs: 2400, maxMs: 260, failures: 1 }, call]);
+  assert.equal((withCalls.spans as Record<string, unknown>[])[2]?.stage, 'signing');
   assert.doesNotMatch(output, /SECRET|secret/);
   output = '';
   logger.info('publication_request_timing', {

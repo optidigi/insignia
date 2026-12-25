@@ -70,7 +70,8 @@ A missing, damaged or future file, and a count older than 2 minutes, is `unknown
 
 **`stalledCount`** adds up:
 
-- at once: webhooks that failed or whose worker disappeared, artwork e-mails with an unknown result, blocked shop erasure requests, and every product held for the operator ([find it](../m5-runtime/README.md#find-the-held-product-behind-an-alert));
+- at once: webhooks that failed or whose worker disappeared, artwork e-mails with an unknown result, and blocked shop erasure requests;
+- after 10 minutes without a new step: every publish or take-off that isn't live ([find it](../m5-runtime/README.md#unfinished-publishes));
 - after `stalledAfterSeconds` (60–86400, default 900): webhooks and artwork e-mails that still wait, artwork that waits for inspection, and merchant photos that were never finished.
 
 `outbox_events` don't count: nothing sends them (`DISPATCHED_OUTBOX_EVENT_TYPES` is empty).

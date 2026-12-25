@@ -367,8 +367,8 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   /** Products whose customization the server may still be taking off after their removal ended. */
   const [unsettled, setUnsettled] = useState<string[]>([]);
   const readsLeft = useRef(0);
-  const isUnsettled = ({ id, status, configurationSummary }: ProductPage['products'][number]) =>
-    unsettled.includes(id) && (configurationSummary?.inEffect === true || status === 'DRAFT');
+  const isUnsettled = ({ id, configurationSummary }: ProductPage['products'][number]) =>
+    unsettled.includes(id) && configurationSummary?.inEffect === true;
   const settling = visible.some(isUnsettled);
   const refreshRows = useRef(async (_signal: AbortSignal) => {});
   refreshRows.current = async (signal) => {

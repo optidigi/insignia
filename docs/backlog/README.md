@@ -19,11 +19,9 @@ The owner plans a server-wide refactor of app and database naming after the App 
 - **Fixed address `10.0.7.250`** (staging `10.250.7.250`). The host artwork inspector reaches the database by IP from `inspection.env`, which infra installs from `secrets/insignia/<env>.files/`. Keep a fixed address or give the inspector another route.
 - **Folder name.** `deployment/m5-runtime` is a historical name for the live runbook and grants.
 
-## Products held for the operator
+## Drop the `read_publications` permission
 
-A gap that the [publication flow](../architecture/publication-flow.md#known-gaps) lists and nobody has hit yet:
-
-- A publish that stopped in `HELD` before its first field write, on a product that was then deleted in Shopify, is skipped by the worker on every pass and never flagged, so `resolve` cannot end it. Let the worker flag it on Shopify's definite answer that the product is gone.
+Only the publish hold used it. Removing it takes the app TOMLs, the release verifier's exact scope list, the admin's permission page and a new app version ([scopes](../architecture/implementation-plan.md#scopes)).
 
 ## Rehearsed live restore
 

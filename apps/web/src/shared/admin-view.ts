@@ -43,24 +43,15 @@ export interface CatalogProduct {
 
 export type PublicationState =
   | 'DRAFT'
+  /** Recorded; nothing is written to Shopify yet. */
   | 'PUBLISH_REQUESTED'
   | 'REMOTE_PENDING'
-  | 'REMOTE_READY_ACTIVATION_PENDING'
   | 'ACTIVATION_WAITING_RELEASE'
-  | 'ACTIVATION_WAITING_HOLD'
-  | 'HELD_ACTIVATION_PENDING'
-  | 'ACTIVATED_RESTORATION_PENDING'
-  | 'RESTORATION_CONFLICT'
   | 'ACTIVE'
+  /** Ended, because a field holds a value Insignia didn't write. Publish again. */
   | 'CONFLICT'
-  | 'OPERATOR_HOLD'
-  | 'FAILED'
-  /** #466: Insignia is putting an abandoned publication's product back as it was. */
-  | 'ABANDONMENT_RESTORING'
-  /** #466: an abandoned publication was undone; the product is back as it was. Publish again. */
-  | 'ABANDONED_RESTORED'
-  /** #466: a publication hold may keep the product unavailable; Insignia support has to check it. */
-  | 'HOLD_NEEDS_SUPPORT';
+  /** Ended without going live, because it never started or can't be finished anymore. Publish again. */
+  | 'FAILED';
 
 export interface ConfigView {
   product: CatalogProduct;
@@ -78,17 +69,14 @@ export interface ConfigView {
       revisionId: string | null;
       sourceDraftVersion: string | null;
       requestKey: string | null;
-      /** #1161: no step of this request was recorded for a minute, so it has almost certainly stopped. */
+      /** #1161: no step of this request was recorded for a while, so it has very likely stopped. */
       quiet?: boolean;
       activeRevisionId?: string | null;
       /** Its publication still applies in the store, so the setup can't be removed; also true while buyers can't order it. */
       inEffect?: boolean;
       /** The latest request takes customization off the product; absent for a publish and once it is off. */
       takingOff?: boolean;
-      /** Only with an undone `takingOff`: shoppers can customize the product again. */
-      stillCustomizable?: boolean;
       reason: string | null;
-      requiresAllChannelHold: boolean | null;
       functionReadiness: string | null;
     };
     publishEligibility: {

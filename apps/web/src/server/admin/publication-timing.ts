@@ -37,9 +37,8 @@ export function publicationStage<T>(stage: PublicationTimingStage, run: () => Pr
 }
 
 /** #656 O4: counts one Shopify call of a publication or activation advance in the request's call summary
- * (count, summed and longest duration, failures per kind: a fixed size, so it never crowds out spans). A
- * status write is also its own `status-write` span, at most three per operation (hold, restore and one
- * compensating re-hold), so its step and order show. Nothing about the call but its kind and time is kept. */
+ * (count, summed and longest duration, failures per kind: a fixed size, so it never crowds out spans).
+ * Nothing about the call but its kind and time is kept. */
 export function publicationCall<T>(kind: PublicationCallKind, run: () => Promise<T>): Promise<T> {
-  return kind === 'status-write' ? timing.stage('status-write', () => timing.call(kind, run)) : timing.call(kind, run);
+  return timing.call(kind, run);
 }

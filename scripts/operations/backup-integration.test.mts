@@ -116,27 +116,15 @@ test('real populated dump restores atomically with erasure/expiry replay, unchan
         'run',
         'test/activation.test.ts',
         '-t',
-        'v3 hold/evidence/restoration audit JSONB roundtrips|SQL serializes settled no-dispatch recovery',
+        'publish, take off and publish again',
       ],
       { cwd: join(root, 'packages/database'), env: { ...env, DATABASE_URL: url } },
     );
     const historicalSQL =
-      "SELECT jsonb_build_object('evidence',(SELECT jsonb_agg(to_jsonb(e) ORDER BY shop_id,config_id,operation_id) FROM m5_activation_evidence e),'states',(SELECT jsonb_agg(to_jsonb(s) ORDER BY shop_id,config_id,operation_id) FROM m5_activation_state s),'retryAudit',(SELECT jsonb_agg(to_jsonb(a) ORDER BY shop_id,config_id,operation_id,receipt_digest) FROM m5_restoration_no_dispatch_consumptions a))::text";
-    const helperSQL =
-      "SELECT jsonb_object_agg(oid::regprocedure::text,md5(prosrc))::text FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname LIKE 'm5_v3_%'";
+      'SELECT jsonb_agg(to_jsonb(e) ORDER BY shop_id,config_id,operation_id)::text FROM m5_activation_evidence e';
     const at = (sql: string) => run([join(tools, 'psql'), '-X', '-Atc', sql]);
-    const historical = at(historicalSQL),
-      helpers = at(helperSQL);
-    assert(array(record(JSON.parse(historical)).evidence).length > 0, 'populated activation evidence required');
-    assert(
-      array(record(JSON.parse(historical)).retryAudit).length > 0,
-      'populated restoration retry evidence required',
-    );
-    // Reproduce the historical namespace defect only in helpers that existed then.
-    // The schema51 copy was introduced with its own pinned namespace.
-    psql(
-      "DO $$ DECLARE f record; BEGIN FOR f IN SELECT oid::regprocedure AS signature FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname LIKE 'm5_v3_%' AND proname<>'m5_v3_hold_before_no_dispatch' LOOP EXECUTE format('ALTER FUNCTION %s RESET search_path',f.signature); END LOOP; END $$",
-    );
+    const historical = at(historicalSQL);
+    assert(array(JSON.parse(historical)).length > 0, 'populated activation evidence required');
     nodeFixture('snapshot-read');
     nodeFixture('seed-objects');
     const exclusions = join(stage, 'exclusions.json'),
@@ -293,31 +281,6 @@ test('real populated dump restores atomically with erasure/expiry replay, unchan
     );
 
     assert.equal(at(historicalSQL), historical);
-    const validation = at(
-      "SET search_path=''; SELECT bool_and(public.m5_v3_held(evidence#>'{hold,held}',evidence#>'{hold,before}')) FROM public.m5_activation_evidence WHERE evidence->'hold'<>'null'; SELECT public.m5_v3_held('{}','{}')",
-    )
-      .trim()
-      .split('\n');
-    assert.deepEqual(validation.slice(-2), ['t', 'f']);
-    assert.equal(
-      Number(
-        at(
-          "SELECT count(*) FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname LIKE 'm5_v3_%' AND proconfig=ARRAY['search_path=pg_catalog, public, pg_temp']",
-        ),
-      ),
-      13,
-    );
-    assert.equal(at(helperSQL), helpers);
-    const malformed = invoke([
-      join(tools, 'psql'),
-      '-X',
-      '-v',
-      'ON_ERROR_STOP=1',
-      '-c',
-      "INSERT INTO public.m5_activation_evidence SELECT (jsonb_populate_record(NULL::public.m5_activation_evidence, to_jsonb(e) || jsonb_build_object('evidence',jsonb_set(e.evidence,'{hold,held,anchorDigest}',to_jsonb(repeat('0',64)))))).* FROM public.m5_activation_evidence e WHERE evidence->'hold'<>'null' LIMIT 1",
-    ]);
-    assert.notEqual(malformed.status, 0);
-    assert.match(malformed.stderr, /m5_017_evidence_v3_hold/);
     for (const name of ['restore-pre.sql', 'restore-data.sql', 'restore-post.sql', 'restore-fix.sql'])
       assert(!existsSync(join(stage, 'restored', name)));
     env.PGDATABASE = 'insignia_recovery_rollback';

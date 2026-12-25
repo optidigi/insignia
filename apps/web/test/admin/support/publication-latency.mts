@@ -8,7 +8,7 @@ import { SigningKeyLifecycle } from '@insignia/application';
 import type { MerchantDraft } from '@insignia/contracts';
 import type { DurableCore } from '@insignia/database';
 import type { PublicationTimingDiagnostic } from '@insignia/observability';
-import { createShopifyAvailabilityHoldV3Port, PublicationAdminError } from '@insignia/shopify';
+import { PublicationAdminError } from '@insignia/shopify';
 import { PRODUCTION } from '../../../../../scripts/release/profile-fixture.mts';
 import { adminAuthorityExpiry } from '../../../src/server/admin/auth.ts';
 import type { AdminActor } from '../../../src/server/admin/contracts.ts';
@@ -37,11 +37,8 @@ export const database = process.env.DATABASE_URL;
 // Every synthetic provider call waits this long, so the request time reflects its serial provider work.
 export const latencyMs = Number(process.env.PUBLICATION_LATENCY_MS ?? 100);
 export const delay = () => new Promise((resolve) => setTimeout(resolve, latencyMs));
-// #468: the largest step, in serial provider rounds; see PUBLICATION_STEP_MARGIN_MS. It was 13 before
-// #656 slice O1 (bounded at 15 then), 8 after O1, and 4 after O2 read each hold check in one document. Since
-// O4 the step that commits the hold intent also acquires the hold: the snapshot's two documents, then the
-// acquisition's pre-write read, DRAFT write and readback, 5.
-export const LARGEST_STEP_ROUNDS = 5;
+// #468: the largest step, in serial provider rounds; see PUBLICATION_STEP_MARGIN_MS: a field's read, write and readback.
+export const LARGEST_STEP_ROUNDS = 3;
 
 /** #468: production's Admin call latency as measured in November 2026, 350 ms a call. The timing tests
  * run at it as the conservative figure; at this rate 69 serial rounds are ~24 s of provider wait. */
@@ -50,13 +47,8 @@ export const VIRTUAL_CALL_MS = 350;
  * server-side, about 155 ms a serial round. Used only for the diagnostic estimate; the timing tests keep
  * VIRTUAL_CALL_MS, and the round count is what the latency test bounds. */
 export const PRODUCTION_ROUND_MS = 155;
-/** #656: the first publication's serial provider rounds. 69 before slice O1 dropped or overlapped
- * redundant reads (every hold-safety read before a write is kept), 54 after it, 33 after O2 read
- * each availability check's product and sales channels in one aliased document, and 32 since O4: the restore
- * follows the activation decision without the publication's separate active check of the three fields (the
- * restore checks them itself). The #436 test publishes a draft with editor labels, as merchants' drafts are;
- * before O4 its post-command decision read the Partner subscription again, one round more (34). */
-export const FIRST_PUBLICATION_ROUNDS = 32;
+/** #656: the first publication's serial provider rounds. */
+export const FIRST_PUBLICATION_ROUNDS = 17;
 /** A trusted release collection (spec: ~4.5–6 s). */
 export const COLLECTION_MS = 5_000;
 /** How much earlier than its delay (real ms) the model's refresh timers fire; see releaseModel. */
@@ -224,8 +216,7 @@ export function releaseModel(config: ReleaseModel) {
 }
 
 /**
- * A first publication (ACTIVE product, so the owned availability hold and restore really
- * dispatch) through the real admin HTTP route, merchant-config loop and PG activation coordinator.
+ * A first publication through the real admin HTTP route, merchant-config loop and PG activation coordinator.
  * Every provider port is a counted double with the same latency, so the provider-call budget is
  * the request's serial wait. `authenticate` answers the current `actor` (one per request session).
  * With `tokens` set it models session tokens instead: a request's bearer names its token's expiry
@@ -274,8 +265,6 @@ export async function firstPublication(
       appId: string;
       clientId: string;
       count: (label: string) => Promise<void>;
-      /** Shopify's product reads and status write. */
-      products: (init?: RequestInit) => Promise<Response>;
     }) => Promise<ReturnType<DurableCore['productionActivations']['create']>>;
   } = {},
 ) {
@@ -398,81 +387,6 @@ export async function firstPublication(
       return { observed };
     }
   }
-  // Four sales channels, as on the development store's published products.
-  const channels = [301, 302, 303, 304];
-  let status = 'ACTIVE';
-  let version = 0;
-  const product = () => ({
-    __typename: 'Product',
-    id: `gid://shopify/Product/${productId}`,
-    status,
-    updatedAt: `2026-10-01T11:00:0${version}.000Z`,
-    publishedAt: null,
-    onlineStoreUrl: null,
-    resourcePublications: {
-      nodes:
-        status === 'ACTIVE'
-          ? channels.map((id) => ({
-              publication: { id: `gid://shopify/Publication/${id}` },
-              isPublished: true,
-              publishDate: '2026-10-01T11:00:00Z',
-            }))
-          : [],
-      pageInfo: { hasNextPage: false, hasPreviousPage: false },
-    },
-  });
-  const availability = createShopifyAvailabilityHoldV3Port({
-    now,
-    beforeWrite: () => authorityFresh(),
-    isCurrent: async (supplied) =>
-      supplied.shopifyShopId === `gid://shopify/Shop/${providerShop}` && supplied.appClientId === clientId,
-    credentials: {
-      acquire: async () => ({
-        kind: 'usable',
-        shopDomain: 'synthetic.myshopify.com',
-        accessToken: 'synthetic-test-only',
-        accessExpiresAt: new Date('2026-10-02T00:00:00Z'),
-      }),
-    },
-    fetchImpl: (url, init) => providerFetch(url, init),
-    timeCall: publicationCall,
-  });
-  async function providerFetch(_url: unknown, init?: RequestInit): Promise<Response> {
-    {
-      const body = JSON.parse(String(init?.body));
-      if (body.query.startsWith('mutation')) {
-        await count('product status write');
-        status = body.variables.product.status;
-        version++;
-        afterWrite?.('product status write');
-        return Response.json({ data: { productUpdate: { product: product(), userErrors: [] } } });
-      }
-      // #656 O2: one aliased document reads the product (`productId`) and its sales channels (a0, a1, ...);
-      // a document without the product reads further channels only.
-      await count(body.variables.productId === undefined ? 'sales channel read' : 'product availability read');
-      const data: Record<string, unknown> = {
-        shop: { id: `gid://shopify/Shop/${providerShop}` },
-        currentAppInstallation: {
-          app: { apiKey: clientId },
-          accessScopes: [{ handle: 'read_products' }, { handle: 'write_products' }, { handle: 'read_publications' }],
-        },
-      };
-      if (body.variables.productId !== undefined) data.node = product();
-      for (const [key, id] of Object.entries(body.variables))
-        if (/^a[0-9]+$/.test(key))
-          data[key] = {
-            __typename: 'Publication',
-            id,
-            autoPublish: true,
-            supportsFuturePublishing: true,
-            includedProducts: {
-              nodes: [{ id: `gid://shopify/Product/${productId}` }],
-              pageInfo: { hasNextPage: false, hasPreviousPage: false },
-            },
-          };
-      return Response.json({ data });
-    }
-  }
   const object = (kind: 'transform' | 'validation'): FunctionArtifactIdentity => ({
     functionId: `gid://shopify/ShopifyFunction/${kind === 'transform' ? '1' : '2'}`,
     handle: `synthetic-${kind}`,
@@ -530,13 +444,11 @@ export async function firstPublication(
     appId,
     clientId,
     count,
-    products: (init) => providerFetch(undefined, init),
   });
   const own = core.productionActivations.create({
     appId,
     appClientId: clientId,
     remote,
-    availability,
     readiness,
     now,
     maxObservationAgeMs: 1000,
@@ -589,7 +501,7 @@ export async function firstPublication(
     get: async (_actor: unknown, gid: string) => {
       await count('product read');
       return gid === `gid://shopify/Product/${productId}`
-        ? { id: gid, title: 'Synthetic admin shirt', status, imageUrl: null, variants: [] }
+        ? { id: gid, title: 'Synthetic admin shirt', status: 'ACTIVE' as const, imageUrl: null, variants: [] }
         : null;
     },
     shopCurrency: async () => {
@@ -793,23 +705,6 @@ export async function firstPublication(
     configId,
     configs,
     productGid: `gid://shopify/Product/${productId}`,
-    /** #466 B: the worker pass with a per-row port on this store's synthetic Shopify. */
-    worker: () =>
-      core.publicationAbandonment.create({
-        appClientId: clientId,
-        mode: 'restore',
-        abandonAfterMs: 0,
-        releaseWaitFlagMs: 0,
-        claimStaleMs: 60_000,
-        acquireToken: async () => ({
-          kind: 'usable',
-          shopDomain: 'synthetic.myshopify.com',
-          accessToken: 'synthetic-offline-token',
-          accessExpiresAt: new Date(Date.now() + 3_600_000),
-        }),
-        availability: ({ credentials, isCurrent }) =>
-          createShopifyAvailabilityHoldV3Port({ now, credentials, isCurrent, fetchImpl: providerFetch }),
-      }),
     calls,
     events,
     effects,
@@ -817,16 +712,6 @@ export async function firstPublication(
     /** Preview row lookups (capture's, and the read-ahead's). */
     previewRowReads: () => previewRowReads,
     rounds: () => rounds,
-    status: () => status,
-    /** A merchant change in Shopify: the product's status, or its removal from one sales channel. */
-    setStatus: (next: string) => {
-      status = next;
-      version++;
-    },
-    unpublish: (channel: number) => {
-      channels.splice(channels.indexOf(channel), 1);
-      version++;
-    },
     removeRegistration: () => cells.delete('registration'),
     actor: () => actor,
     session: (next: Partial<AdminActor>) => {
@@ -862,5 +747,4 @@ export async function firstPublication(
   };
 }
 
-export const writesSoFar = (f: Awaited<ReturnType<typeof firstPublication>>) =>
-  (f.calls.get('product status write') ?? 0) + (f.calls.get('metafield write') ?? 0);
+export const writesSoFar = (f: Awaited<ReturnType<typeof firstPublication>>) => f.calls.get('metafield write') ?? 0;

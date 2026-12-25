@@ -36,7 +36,6 @@ export type PlacementNotice =
         | 'draft-saved'
         | 'publish-succeeded'
         | 'publish-succeeded-not-active'
-        | 'publish-failed'
         | 'changes-discarded'
         | 'position-reverted'
         | 'placement-copied';
@@ -265,8 +264,6 @@ export function placementNoticeText(
           ? 'editor:placementWorkflowPreview.realDraftSaved'
           : 'editor:placementWorkflowPreview.notices.draftSaved',
       );
-    case 'publish-failed':
-      return t('editor:placementWorkflowPreview.realPublicationFailed');
     case 'publish-succeeded':
       return t(
         production

@@ -651,7 +651,6 @@ function selectedConfigView(
             requestKey: state === 'DRAFT' ? null : 'm5pub_cfg-selected-111_2_1',
             activeRevisionId: state === 'ACTIVE' ? 'revision-selected-111' : null,
             reason: null,
-            requiresAllChannelHold: false,
             functionReadiness: 'ready',
           },
           publishEligibility: { allowed: true, reason: null },

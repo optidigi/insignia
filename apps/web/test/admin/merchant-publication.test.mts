@@ -87,7 +87,7 @@ async function run(mode: string) {
     },
     async set(target) {
       remoteWrites++;
-      if (mode === 'hold') throw { kind: 'ambiguous_write' };
+      if (mode === 'unanswered') throw { kind: 'ambiguous_write' };
       const current = fields.get(target.field);
       assert.equal(current?.compareDigest ?? null, target.compareDigest);
       const result = observed(target, target.value);
@@ -95,7 +95,7 @@ async function run(mode: string) {
       return { observed: result };
     },
   };
-  const activation = createSyntheticActivation({ core, appId, remote, shopId, shopifyShopId, productId });
+  const activation = createSyntheticActivation({ core, appId, remote, shopId });
   const free = mode === 'free-stale' || mode === 'free-rechosen';
   const publication =
     mode === 'pending' || free ? core.productionPublications.create({ appId, remote }) : activation.publications;
@@ -121,7 +121,7 @@ async function run(mode: string) {
       draftPreparations++;
       // A failing start never changes the draft write's outcome (spec §6.2).
       if (mode === 'setup-waiting') throw new Error('Synthetic Function setup failure');
-      return mode === 'hold' ? Promise.reject(new Error('Synthetic Function setup failure')) : Promise.resolve();
+      return mode === 'unanswered' ? Promise.reject(new Error('Synthetic Function setup failure')) : Promise.resolve();
     },
     async preparePublication() {
       preparations++;
@@ -333,25 +333,6 @@ async function run(mode: string) {
       return;
     }
     assert.ok(await core.configs.getRevisionGeometry(shopId, published.revisionId));
-    if (mode !== 'pending') {
-      const identity = { shopId, configId: created.configId, operationId: published.revisionId };
-      assert.equal(remoteWrites, 0, 'First publication must wait for its owned hold');
-      assert.equal((await activation.advance(identity)).kind, 'WAITING_HOLD');
-      assert.equal((await activation.advance(identity)).kind, 'HELD');
-      const held = required(await activation.read(identity));
-      const hold = required(held.state.hold);
-      assert.ok(hold.version === 'm5-availability-hold-v3');
-      assert.equal(hold.operationId, published.revisionId);
-      assert.equal(required(hold.held).productId, productId);
-      assert.equal(required(hold.held).state, 'unavailable');
-      const resumed = await service.publish(actor, productId, {
-        configId: created.configId,
-        draftVersion: saved.draftVersion,
-        idempotencyKey: `publish-${mode}`,
-      });
-      assert.equal(resumed.kind, 'accepted');
-      assert.equal(resumed.revisionId, published.revisionId);
-    }
     if (mode === 'ready') {
       let phase: string | undefined;
       for (let attempt = 0; attempt < 6; attempt++) {
@@ -361,19 +342,19 @@ async function run(mode: string) {
       }
       assert.equal(phase, 'activation-pending');
       const view = await service.read(actor, productId);
-      assert.equal(required(view.config).publication.state, 'HELD_ACTIVATION_PENDING');
-      assert.equal(required(view.config).publication.functionReadiness, 'ACTIVATION_PENDING');
+      assert.equal(required(view.config).publication.state, 'ACTIVATION_WAITING_RELEASE');
+      assert.equal(required(view.config).publication.functionReadiness, 'RELEASE_BOUND_REQUIRED');
       assert.equal(required(view.config).publication.activeRevisionId, null);
     } else if (mode === 'conflict') {
       assert.equal((await publication.advance(shopId, created.configId, published.revisionId)).kind, 'CONFLICT');
       assert.equal(required((await service.read(actor, productId)).config).publication.state, 'CONFLICT');
     } else if (mode === 'pending') {
       assert.equal(required((await service.read(actor, productId)).config).publication.state, 'PUBLISH_REQUESTED');
-      assert.equal(remoteWrites, 0, 'Missing admission must block every remote mutation');
+      assert.equal(remoteWrites, 0, 'Without a release check nothing is written');
     } else {
       await publication.advance(shopId, created.configId, published.revisionId);
       await publication.advance(shopId, created.configId, published.revisionId);
-      assert.equal(required((await service.read(actor, productId)).config).publication.state, 'OPERATOR_HOLD');
+      assert.equal(required((await service.read(actor, productId)).config).publication.state, 'PUBLISH_REQUESTED');
     }
     const beforeReplayWrites = remoteWrites;
     eligible = false;
@@ -382,19 +363,19 @@ async function run(mode: string) {
       draftVersion: saved.draftVersion,
       idempotencyKey: `publish-${mode}`,
     });
-    assert.equal(replay.kind, mode === 'pending' ? 'invalid' : 'accepted');
-    assert.equal(remoteWrites, beforeReplayWrites, 'Revoked entitlement replay must not write remotely');
+    assert.equal(replay.kind, 'accepted');
+    if (mode !== 'unanswered') assert.equal(remoteWrites, beforeReplayWrites);
     assert.equal(preparations, 1, 'Immutable-request replay does not repeat preparation');
     assert.equal(captures, 1, 'Immutable-request replay does not recapture images');
   } finally {
     await core.close();
   }
 }
-test('actual M4 prepare/advance over immutable M5 revision reports ready, conflict and hold truthfully', {
+test('actual M4 prepare/advance over immutable M5 revision reports ready, conflict and unanswered writes truthfully', {
   skip: !database,
   timeout: 30000,
 }, async () => {
-  for (const mode of ['ready', 'conflict', 'hold', 'pending']) await run(mode);
+  for (const mode of ['ready', 'conflict', 'unanswered', 'pending']) await run(mode);
 });
 
 test('publication waits for internal signing preparation before durable intent or provider writes', {

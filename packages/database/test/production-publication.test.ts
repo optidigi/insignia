@@ -9,6 +9,7 @@ import { PgProductionPublication, PublicationAnchorConflictError } from '../src/
 import { createPublicationRepository } from '../src/repositories/publication.js';
 import { PgSigningKeyRepository } from '../src/repositories/signing-keys.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
+import { completeWithSyntheticEvidence } from './support/activation-evidence.js';
 import { createTestShop, openTestDatabase } from './support/postgres.js';
 
 type Field = 'public_config' | 'registration' | 'policy';
@@ -66,6 +67,8 @@ function publishedValue(shopId: string, productId: string, revisionId: string) {
     pricingRules: [],
   };
 }
+
+const mayGoLive = async () => true;
 
 describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication journal', () => {
   let database: Kysely<Database>;
@@ -128,15 +131,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     for (let i = 0; i < 5; i++) await publisher.advance(f.shopId, f.configId, operationId);
     await database.transaction().execute(async (tx) => {
       expect(await createPublicationRepository(tx).activate(f.shopId, f.configId, operationId)).toBe('stale');
-      await sql`UPDATE m4_publication_progress SET phase='active', version=version+1,
-        activation_evidence='synthetic-admission-only'
-        WHERE shop_id=${f.shopId} AND config_id=${f.configId} AND operation_id=${operationId}`.execute(tx);
-    });
-    expect(await publisher.advance(f.shopId, f.configId, operationId)).toEqual({
-      kind: 'OPERATOR_HOLD',
-      phase: 'active',
-    });
-    await database.transaction().execute(async (tx) => {
+      await completeWithSyntheticEvidence(tx, { ...f, operationId });
       expect(await createPublicationRepository(tx).activate(f.shopId, f.configId, operationId)).toBe('activated');
     });
     expect(await publisher.advance(f.shopId, f.configId, operationId)).toEqual({ kind: 'ACTIVE', phase: 'active' });
@@ -196,12 +191,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     const f = await fixture();
     const remote = new FakeRemote();
     const operationId = randomUUID();
-    const noAdmission = new PgProductionPublication(database, remote, '101');
-    expect(await noAdmission.prepare({ ...f, operationId, mode: 'required' })).toMatchObject({ phase: 'prepared' });
-    expect(await noAdmission.advance(f.shopId, f.configId, operationId)).toEqual({
-      kind: 'ADMISSION_PENDING',
-      phase: 'prepared',
-    });
+    const publisher = new PgProductionPublication(database, remote, '101', mayGoLive);
+    expect(await publisher.prepare({ ...f, operationId, mode: 'required' })).toMatchObject({ phase: 'prepared' });
     expect(remote.writes).toEqual([]);
     const before = await sql<{ expected_projection: unknown }>`SELECT expected_projection FROM publication_operations
       WHERE shop_id=${f.shopId} AND operation_id=${operationId}`.execute(database);
@@ -210,9 +201,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
       AND business_key=${operationId}`.execute(database);
     expect(outbox.rows).toHaveLength(1);
 
-    const publisher = new PgProductionPublication(database, remote, '101', {
-      established: async () => ({ isFresh: () => true }), // Synthetic admission premise; no production adapter exists.
-    });
     remote.ambiguousOnce = true;
     expect(await publisher.advance(f.shopId, f.configId, operationId)).toEqual({ kind: 'PENDING', phase: 'prepared' });
     expect(remote.writes).toEqual(['public_config']);
@@ -259,12 +247,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     });
   });
 
-  it('holds on stale CAS without replacing a surviving enforcement anchor', async () => {
+  it('ends without a write on a field Insignia did not write, and publishes again once the field is right', async () => {
     const f = await fixture();
     const remote = new FakeRemote();
-    const publisher = new PgProductionPublication(database, remote, '101', {
-      established: async () => ({ isFresh: () => true }),
-    });
+    const publisher = new PgProductionPublication(database, remote, '101', mayGoLive);
     const operationId = randomUUID();
     await publisher.prepare({ ...f, operationId, mode: 'optional' });
     await publisher.advance(f.shopId, f.configId, operationId);
@@ -279,14 +265,19 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     expect(await publisher.advance(f.shopId, f.configId, operationId)).toEqual({ kind: 'CONFLICT', phase: 'conflict' });
     expect(remote.cells.get('registration')?.value).toBe('other');
     expect(remote.writes).toEqual(['public_config']);
+    // Repeating it changes nothing, and a new publish is refused only while the field is still foreign.
+    expect(await publisher.advance(f.shopId, f.configId, operationId)).toEqual({ kind: 'CONFLICT', phase: 'conflict' });
+    const again = { ...f, operationId: randomUUID(), mode: 'optional' as const };
+    await expect(publisher.prepare(again)).rejects.toThrow(PublicationAnchorConflictError);
+    expect(remote.writes).toEqual(['public_config']);
+    remote.cells.delete('registration');
+    expect(await publisher.prepare(again)).toMatchObject({ phase: 'prepared' });
   });
 
   it('does not promote a competing or deleted pending registration to ready', async () => {
     const f = await fixture();
     const remote = new FakeRemote();
-    const publisher = new PgProductionPublication(database, remote, '101', {
-      established: async () => ({ isFresh: () => true }),
-    });
+    const publisher = new PgProductionPublication(database, remote, '101', mayGoLive);
     const operationId = randomUUID();
     await publisher.prepare({ ...f, operationId, mode: 'required' });
     for (let i = 0; i < 3; i++) await publisher.advance(f.shopId, f.configId, operationId);
@@ -295,19 +286,17 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     if (!pending) throw new Error('pending registration missing');
     remote.cells.set('registration', { ...pending, value: 'competing-publication', compareDigest: 'b'.repeat(64) });
     expect(await publisher.advance(f.shopId, f.configId, operationId)).toEqual({
-      kind: 'OPERATOR_HOLD',
-      phase: 'operator-hold',
+      kind: 'CONFLICT',
+      phase: 'conflict',
     });
     expect(remote.cells.get('registration')?.value).toBe('competing-publication');
     expect(remote.writes).toEqual(['public_config', 'registration', 'policy']);
   });
 
-  it('holds when durable key revocation makes the prepared public config stale', async () => {
+  it('ends when a key revocation makes the prepared public config stale, and a new publish may start', async () => {
     const f = await fixture();
     const remote = new FakeRemote();
-    const publisher = new PgProductionPublication(database, remote, '101', {
-      established: async () => ({ isFresh: () => true }),
-    });
+    const publisher = new PgProductionPublication(database, remote, '101', mayGoLive);
     const operationId = randomUUID();
     await publisher.prepare({ ...f, operationId, mode: 'optional' });
     await sql`UPDATE signing_keys SET state='revoked', revoked_at=clock_timestamp(),
@@ -315,13 +304,13 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
       revocation_command_key='emergency-test', revocation_reason='test'
       WHERE shop_id=${f.shopId} AND key_id=7`.execute(database);
     expect(await publisher.advance(f.shopId, f.configId, operationId)).toEqual({
-      kind: 'OPERATOR_HOLD',
-      phase: 'operator-hold',
+      kind: 'FAILED',
+      phase: 'prepared',
     });
     expect(remote.writes).toEqual([]);
-    const held = await sql<{ phase: string }>`SELECT phase FROM m4_publication_progress
-      WHERE shop_id=${f.shopId} AND operation_id=${operationId}`.execute(database);
-    expect(held.rows[0]?.phase).toBe('operator-hold');
+    const ended = await sql<{ status: string; failure_class: string }>`SELECT status, failure_class
+      FROM publication_operations WHERE shop_id=${f.shopId} AND operation_id=${operationId}`.execute(database);
+    expect(ended.rows[0]).toEqual({ status: 'failed', failure_class: 'publication-premise-changed' });
     const replacement = randomUUID();
     expect(await publisher.prepare({ ...f, operationId: replacement, mode: 'optional' })).toMatchObject({
       operationId: replacement,
@@ -331,7 +320,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
 
   it('prepare rolls back the journal and its progress when the outbox write fails', async () => {
     const f = await fixture();
-    const publisher = new PgProductionPublication(database, new FakeRemote(), '101');
+    const publisher = new PgProductionPublication(database, new FakeRemote(), '101', mayGoLive);
     // Another event already holds the business key of the next request, so its outbox write, the last one, fails.
     const collidingOperationId = randomUUID();
     const now = new Date();
@@ -405,7 +394,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
   it('returns one journal when the same publication command races', async () => {
     const f = await fixture();
     const remote = new FakeRemote();
-    const publisher = new PgProductionPublication(database, remote, '101');
+    const publisher = new PgProductionPublication(database, remote, '101', mayGoLive);
     const operationId = randomUUID();
     const commands = await Promise.all([
       publisher.prepare({ ...f, operationId, mode: 'required' }),
@@ -423,7 +412,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
   it('allows a new installation intent without deleting the old prepared journal', async () => {
     const f = await fixture();
     const remote = new FakeRemote();
-    const publisher = new PgProductionPublication(database, remote, '101');
+    const publisher = new PgProductionPublication(database, remote, '101', mayGoLive);
     const oldOperation = randomUUID();
     await publisher.prepare({ ...f, operationId: oldOperation, mode: 'required' });
     // Deactivation destroyed the old generation's private halves; the new one has its own (synthetic) envelope.
@@ -436,11 +425,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     await expect(publisher.prepare({ ...f, operationId: randomUUID(), mode: 'required' })).rejects.toThrow(
       'Another publication is pending',
     );
-    expect(await publisher.advance(f.shopId, f.configId, newOperation)).toEqual({
-      kind: 'ADMISSION_PENDING',
-      phase: 'prepared',
-    });
-    expect(remote.writes).toEqual([]);
     const preserved = await sql<{ generation: string; phase: string; status: string }>`
       SELECT operation.installation_generation::text AS generation, progress.phase, operation.status
       FROM publication_operations operation JOIN m4_publication_progress progress
@@ -452,9 +436,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
   it('publishes after reinstall by replacing the earlier generation product anchors by compare-and-set', async () => {
     const f = await fixture();
     const remote = new FakeRemote();
-    const publisher = new PgProductionPublication(database, remote, '101', {
-      established: async () => ({ isFresh: () => true }),
-    });
+    const publisher = new PgProductionPublication(database, remote, '101', mayGoLive);
     await publishAndActivateWith(publisher, f, 'required');
     const oldHex = f.authorizationGeneration.replaceAll('-', '');
     const old = {
@@ -466,21 +448,17 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     const next = await reinstall(f);
     const newHex = next.authorizationGeneration.replaceAll('-', '');
     const operationId = randomUUID();
-    // Before the fix: 'Product enforcement anchors drifted or belong to another installation'.
     expect(await publisher.prepare({ ...f, operationId, mode: 'required' })).toEqual({
       operationId,
       phase: 'prepared',
     });
     const progress = await sql<{
-      prior_mode: string | null;
       prior_registration_digest: string | null;
       prior_policy_digest: string | null;
       prior_public_config_digest: string | null;
-    }>`SELECT prior_mode, prior_registration_digest, prior_policy_digest, prior_public_config_digest
+    }>`SELECT prior_registration_digest, prior_policy_digest, prior_public_config_digest
       FROM m4_publication_progress WHERE shop_id=${f.shopId} AND operation_id=${operationId}`.execute(database);
-    // The earlier generation's policy is no prior policy of this one: first publication (owned hold).
     expect(progress.rows[0]).toEqual({
-      prior_mode: null,
       prior_registration_digest: old.registration.compareDigest,
       prior_policy_digest: old.policy.compareDigest,
       prior_public_config_digest: old.public_config.compareDigest,
@@ -499,9 +477,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
   it('still stops on product anchors bound to an authorization generation the shop never deactivated', async () => {
     const f = await fixture();
     const remote = new FakeRemote();
-    const publisher = new PgProductionPublication(database, remote, '101', {
-      established: async () => ({ isFresh: () => true }),
-    });
+    const publisher = new PgProductionPublication(database, remote, '101', mayGoLive);
     await publishAndActivateWith(publisher, f, 'required');
     const foreign = randomUUID().replaceAll('-', '');
     for (const field of ['registration', 'policy'] as const) {
@@ -511,7 +487,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     }
     await reinstall(f);
     await expect(publisher.prepare({ ...f, operationId: randomUUID(), mode: 'required' })).rejects.toThrow(
-      'Product enforcement anchors drifted or belong to another installation',
+      PublicationAnchorConflictError,
     );
   });
 
@@ -524,12 +500,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     const operationId = randomUUID();
     await publisher.prepare({ ...f, operationId, mode: 'required' });
     for (let i = 0; i < steps; i++) await publisher.advance(f.shopId, f.configId, operationId);
+    return operationId;
   }
   function setCell(remote: FakeRemote, field: Field, value: string) {
     const anchor = cell(remote, field);
     remote.cells.set(field, { ...anchor, value, compareDigest: createHash('sha256').update(value).digest('hex') });
   }
-  const admitted = () => ({ established: async () => ({ isFresh: () => true }) });
 
   async function leftoverRemote(f: Awaited<ReturnType<typeof fixture>>, registration: string, policy: string | null) {
     const remote = new FakeRemote();
@@ -562,16 +538,13 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
         policy && `${f.earlier[policyGenerationIndex]}:${policy}`,
       );
       const request = { ...f, operationId: randomUUID(), mode: 'required' as const };
-      const publisher = new PgProductionPublication(database, remote, '101');
+      const publisher = new PgProductionPublication(database, remote, '101', mayGoLive);
       const prepared = { operationId: request.operationId, phase: 'prepared' };
       expect(await publisher.prepare(request)).toEqual(prepared);
       expect(await publisher.prepare(request)).toEqual(prepared);
       const advance = (instance: PgProductionPublication) =>
         instance.advance(f.shopId, f.configId, request.operationId);
-      expect(await advance(publisher)).toEqual({ kind: 'ADMISSION_PENDING', phase: 'prepared' });
-      expect(remote.writes).toEqual([]);
-
-      const resumed = new PgProductionPublication(database, remote, '101', admitted());
+      const resumed = new PgProductionPublication(database, remote, '101', mayGoLive);
       expect(await advance(resumed)).toEqual({ kind: 'PENDING', phase: 'shop-config-written' });
       remote.ambiguousOnce = true;
       expect(await advance(resumed)).toEqual({ kind: 'PENDING', phase: 'shop-config-written' });
@@ -593,7 +566,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
       VALUES (${f.shopId}, 2, ${future}::uuid, clock_timestamp())`.execute(database);
     const hex = future.replaceAll('-', '');
     const remote = await leftoverRemote(f, `${hex}:1:ready`, `${hex}:1:required`);
-    const publisher = new PgProductionPublication(database, remote, '101');
+    const publisher = new PgProductionPublication(database, remote, '101', mayGoLive);
     await expect(publisher.prepare({ ...f, operationId: randomUUID(), mode: 'required' })).rejects.toThrow(
       PublicationAnchorConflictError,
     );
@@ -608,15 +581,13 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     const hex = f.authorizationGeneration.replaceAll('-', '');
     const remote = await leftoverRemote(f, `${hex}:8:ready`, `${hex}:8:${copied}`);
     const prior = { registration: cell(remote, 'registration'), policy: cell(remote, 'policy') };
-    const publisher = new PgProductionPublication(database, remote, '101', admitted());
+    const publisher = new PgProductionPublication(database, remote, '101', mayGoLive);
     const operationId = randomUUID();
     await publisher.prepare({ ...f, operationId, mode });
-    // As for any first publication: no earlier mode, so it takes the hold.
     const progress = await sql<Record<string, string | null>>`
-      SELECT prior_mode, prior_registration_digest, prior_policy_digest FROM m4_publication_progress
+      SELECT prior_registration_digest, prior_policy_digest FROM m4_publication_progress
       WHERE shop_id=${f.shopId} AND operation_id=${operationId}`.execute(database);
     expect(progress.rows[0]).toEqual({
-      prior_mode: null,
       prior_registration_digest: prior.registration.compareDigest,
       prior_policy_digest: prior.policy.compareDigest,
     });
@@ -641,7 +612,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
       const hex = f.authorizationGeneration.replaceAll('-', '');
       const remote = await leftoverRemote(f, `${hex}:${registration}`, policy && `${hex}:${policy}`);
       if (!registration) remote.cells.delete('registration');
-      const publisher = new PgProductionPublication(database, remote, '101', admitted());
+      const publisher = new PgProductionPublication(database, remote, '101', mayGoLive);
       await expect(publisher.prepare({ ...f, operationId: randomUUID(), mode: 'required' })).rejects.toThrow(
         PublicationAnchorConflictError,
       );
@@ -649,26 +620,59 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     },
   );
 
-  it('still refuses finished fields that a stopped publication of the product itself may have written', async () => {
+  it.each([
+    ['first publish', 0],
+    ['later publish', 1],
+  ] as const)(
+    'a key change ends a %s halfway, and the next one replaces the fields it wrote',
+    async (_name, completed) => {
+      // After each write: public_config, pending registration, policy, ready registration.
+      for (const steps of [1, 2, 3, 4]) {
+        const f = await fixture();
+        const remote = new FakeRemote();
+        const publisher = new PgProductionPublication(database, remote, '101', mayGoLive);
+        for (let i = 0; i < completed; i++) await publishAndActivateWith(publisher, f, 'optional');
+        const stopped = await publishUntil(publisher, f, steps);
+        await sql`UPDATE installation_generations SET authorization_epoch=authorization_epoch+1
+          WHERE shop_id=${f.shopId}`.execute(database);
+        expect((await publisher.advance(f.shopId, f.configId, stopped)).kind).toBe('FAILED');
+        const writes = remote.writes.length;
+        // Two publishes in a row may end this way.
+        const second = randomUUID();
+        await publisher.prepare({ ...f, operationId: second, mode: 'required' });
+        await sql`UPDATE installation_generations SET authorization_epoch=authorization_epoch+1
+          WHERE shop_id=${f.shopId}`.execute(database);
+        expect((await publisher.advance(f.shopId, f.configId, second)).kind).toBe('FAILED');
+        expect(remote.writes).toHaveLength(writes);
+        await publishAndActivateWith(publisher, f, 'required');
+        const sequence = completed + 3;
+        expect(cell(remote, 'registration').value).toMatch(new RegExp(`:${sequence}:ready$`));
+        expect(cell(remote, 'policy').value).toMatch(new RegExp(`:${sequence}:required$`));
+      }
+    },
+  );
+
+  it('after a publish that ended halfway, a field with a value it did not write still refuses the next one', async () => {
     const f = await fixture();
     const remote = new FakeRemote();
-    const publisher = new PgProductionPublication(database, remote, '101', admitted());
-    await publishUntil(publisher, f, 4);
-    await database.transaction().execute(async (tx) => {
-      await sql`SET LOCAL session_replication_role = replica`.execute(tx);
-      await sql`UPDATE publication_operations SET status='failed', failed_at=clock_timestamp()
-        WHERE shop_id=${f.shopId}`.execute(tx);
-    });
+    const publisher = new PgProductionPublication(database, remote, '101', mayGoLive);
+    const stopped = await publishUntil(publisher, f, 3);
+    await sql`UPDATE installation_generations SET authorization_epoch=authorization_epoch+1
+      WHERE shop_id=${f.shopId}`.execute(database);
+    await publisher.advance(f.shopId, f.configId, stopped);
+    setCell(remote, 'policy', cell(remote, 'policy').value.replace(/required$/, 'optional'));
+    const writes = remote.writes.length;
     await expect(publisher.prepare({ ...f, operationId: randomUUID(), mode: 'required' })).rejects.toThrow(
       PublicationAnchorConflictError,
     );
+    expect(remote.writes).toHaveLength(writes);
   });
 
   it('refuses a concurrent change to an earlier registration digest at compare-and-set', async () => {
     const f = await fixture(1);
     const earlier = f.earlier[0];
     const remote = await leftoverRemote(f, `${earlier}:8:ready`, `${earlier}:8:required`);
-    const publisher = new PgProductionPublication(database, remote, '101', admitted());
+    const publisher = new PgProductionPublication(database, remote, '101', mayGoLive);
     const operationId = randomUUID();
     await publisher.prepare({ ...f, operationId, mode: 'required' });
     await publisher.advance(f.shopId, f.configId, operationId);
@@ -677,6 +681,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     remote.beforeSet = async () => {
       remote.cells.set('registration', changed);
     };
+    expect(await publisher.advance(f.shopId, f.configId, operationId)).toEqual({
+      kind: 'PENDING',
+      phase: 'shop-config-written',
+    });
     expect(await publisher.advance(f.shopId, f.configId, operationId)).toEqual({ kind: 'CONFLICT', phase: 'conflict' });
     expect(cell(remote, 'registration')).toEqual(changed);
     expect(remote.writes).toEqual(['public_config']);
@@ -691,7 +699,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     async (_name, completed, steps, registration, policy) => {
       const f = await fixture();
       const remote = new FakeRemote();
-      const publisher = new PgProductionPublication(database, remote, '101', admitted());
+      const publisher = new PgProductionPublication(database, remote, '101', mayGoLive);
       for (let i = 0; i < completed; i++) await publishAndActivateWith(publisher, f, 'required');
       await publishUntil(publisher, f, steps);
       expect(remote.cells.get('registration')?.value).toMatch(registration);
@@ -699,7 +707,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
       else expect(remote.cells.get('policy')).toBeUndefined();
       const next = await reinstall(f);
       const operationId = randomUUID();
-      // Before: 'Product enforcement anchors drifted …' or 'Partial product enforcement anchors …' (a 503).
       expect(await publisher.prepare({ ...f, operationId, mode: 'required' })).toEqual({
         operationId,
         phase: 'prepared',
@@ -717,7 +724,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
   it('still stops on earlier-generation anchors once the current generation has an effective publication', async () => {
     const f = await fixture();
     const remote = new FakeRemote();
-    const publisher = new PgProductionPublication(database, remote, '101', admitted());
+    const publisher = new PgProductionPublication(database, remote, '101', mayGoLive);
     await publishAndActivateWith(publisher, f, 'required');
     const earlier = { registration: cell(remote, 'registration'), policy: cell(remote, 'policy') };
     await reinstall(f);
@@ -734,7 +741,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     const earlier = f.earlier[0];
     const current = f.authorizationGeneration.replaceAll('-', '');
     const remote = await leftoverRemote(f, `${earlier}:8:ready`, `${earlier}:8:required`);
-    const publisher = new PgProductionPublication(database, remote, '101', admitted());
+    const publisher = new PgProductionPublication(database, remote, '101', mayGoLive);
     await publishAndActivateWith(publisher, f, 'required');
     expect(cell(remote, 'registration').value).toBe(`${current}:1:ready`);
 
@@ -755,7 +762,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
   it('still stops on deactivated-generation anchors no publication can leave', async () => {
     const f = await fixture();
     const remote = new FakeRemote();
-    const publisher = new PgProductionPublication(database, remote, '101', admitted());
+    const publisher = new PgProductionPublication(database, remote, '101', mayGoLive);
     await publishAndActivateWith(publisher, f, 'required');
     const firstPolicy = cell(remote, 'policy');
     await reinstall(f);
@@ -797,7 +804,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     const f = await fixture(1);
     const earlier = f.earlier[0];
     const remote = await leftoverRemote(f, `${earlier}:${registration}`, policy && `${earlier}:${policy}`);
-    const publisher = new PgProductionPublication(database, remote, '101');
+    const publisher = new PgProductionPublication(database, remote, '101', mayGoLive);
     await expect(publisher.prepare({ ...f, operationId: randomUUID(), mode: 'required' })).rejects.toThrow(
       PublicationAnchorConflictError,
     );
@@ -807,7 +814,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
   it('orders prepare after a publish command holding the config lock: a superseded request never prepares', async () => {
     const f = await fixture();
     const remote = new FakeRemote();
-    const publisher = new PgProductionPublication(database, remote, '101');
+    const publisher = new PgProductionPublication(database, remote, '101', mayGoLive);
     const newer = randomUUID();
     await createConfigRepositoryInternal(database).createRevision({
       shopId: f.shopId,
@@ -862,7 +869,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
   it('never prepares a request whose current-publication pointer moved to a newer request', async () => {
     const f = await fixture();
     const remote = new FakeRemote();
-    const publisher = new PgProductionPublication(database, remote, '101');
+    const publisher = new PgProductionPublication(database, remote, '101', mayGoLive);
     const newer = randomUUID();
     await createConfigRepositoryInternal(database).createRevision({
       shopId: f.shopId,
@@ -887,8 +894,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     const f = await fixture();
     const remote = new FakeRemote();
     const operationId = randomUUID();
-    const restart = () =>
-      new PgProductionPublication(database, remote, '101', { established: async () => ({ isFresh: () => true }) });
+    const restart = () => new PgProductionPublication(database, remote, '101', mayGoLive);
     await restart().prepare({ ...f, operationId, mode: 'required' });
     const phases = ['prepared', 'shop-config-written', 'pending-written', 'policy-written'] as const;
     const next = ['shop-config-written', 'pending-written', 'policy-written', 'ready-written'] as const;
@@ -907,9 +913,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
   it('rejects coherent rollback of a prior effective required policy', async () => {
     const f = await fixture();
     const remote = new FakeRemote();
-    const publisher = new PgProductionPublication(database, remote, '101', {
-      established: async () => ({ isFresh: () => true }),
-    });
+    const publisher = new PgProductionPublication(database, remote, '101', mayGoLive);
     const publishAndActivate = (mode: 'required' | 'optional') => publishAndActivateWith(publisher, f, mode);
     await publishAndActivate('optional');
     const registration = remote.cells.get('registration');
@@ -921,16 +925,14 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     remote.cells.set('registration', oldRegistration);
     remote.cells.set('policy', oldPolicy);
     await expect(publisher.prepare({ ...f, operationId: randomUUID(), mode: 'optional' })).rejects.toThrow(
-      /differs from durable effective publication/,
+      PublicationAnchorConflictError,
     );
   });
 
   it('serializes a paused Admin write against emergency key revocation', async () => {
     const f = await fixture();
     const remote = new FakeRemote();
-    const publisher = new PgProductionPublication(database, remote, '101', {
-      established: async () => ({ isFresh: () => true }),
-    });
+    const publisher = new PgProductionPublication(database, remote, '101', mayGoLive);
     const operationId = randomUUID();
     await publisher.prepare({ ...f, operationId, mode: 'optional' });
     let entered: (() => void) | undefined;
@@ -961,8 +963,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     await revoking;
     expect(revoked).toBe(true);
     expect(await publisher.advance(f.shopId, f.configId, operationId)).toEqual({
-      kind: 'OPERATOR_HOLD',
-      phase: 'operator-hold',
+      kind: 'FAILED',
+      phase: 'shop-config-written',
     });
     expect(remote.writes).toEqual(['public_config']);
   });

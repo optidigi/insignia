@@ -70,7 +70,6 @@ function fixture() {
             requestKey: null,
             activeRevisionId: null,
             reason: null,
-            requiresAllChannelHold: null,
             functionReadiness: null,
           },
           publishEligibility: { allowed: true, reason: null },
@@ -126,10 +125,7 @@ test('missing journal custody sends no mutation', async () => {
   assert.equal(f.keys.length, 0);
 });
 
-function configView(
-  version = '1',
-  state: 'DRAFT' | 'ACTIVE' | 'OPERATOR_HOLD' | 'FAILED' | 'ABANDONED_RESTORED' = 'DRAFT',
-) {
+function configView(version = '1', state: 'DRAFT' | 'ACTIVE' | 'CONFLICT' | 'FAILED' = 'DRAFT') {
   return {
     product,
     config: {
@@ -146,7 +142,6 @@ function configView(
         sourceDraftVersion: state === 'ACTIVE' ? '1' : null,
         requestKey: null,
         reason: null,
-        requiresAllChannelHold: false,
         functionReadiness: 'ready',
       },
       publishEligibility: { allowed: true, reason: null },
@@ -228,21 +223,23 @@ test('older ACTIVE cannot acknowledge a newer publication; exact retry settles o
   assert.equal(mutations.length, 3);
   assert.deepEqual(mutations[2], mutations[1]);
 });
-test('operator-held publication cannot dispatch even a preparatory save', async () => {
+test('a publish that found foreign fields does not keep the merchant from publishing again', async () => {
   const f = fixture();
-  let writes = 0;
+  const server = viewSavingServer({ kind: 'accepted', state: 'ACTIVE', revisionId: 'new-revision' });
   const client = createSelectedProductClient({
     productId: product.id,
     storage: f.storage,
+    newKey: () => key,
     request: async (path, init) => {
-      if (init) writes++;
-      return path.endsWith('preferences') ? preferences : configView('1', 'OPERATOR_HOLD');
+      const answer = await server.request(path, init);
+      if (!init && !path.endsWith('preferences') && !server.log.some((entry) => entry.startsWith('POST')))
+        (answer as ReturnType<typeof configView>).config.publication.state = 'CONFLICT';
+      return answer;
     },
   });
   await client.load();
-  await assert.rejects(client.publish(setup), /reconciliation/);
-  assert.equal(writes, 0);
-  assert.equal(client.hasPending(), false);
+  assert.equal(client.view()?.config?.publication.state, 'CONFLICT');
+  assert.equal((await client.publish(setup)).config?.publication.state, 'ACTIVE');
 });
 test('authorization loss during an unknown save scrubs private custody and fences the late completion', async () => {
   const f = fixture();
@@ -892,8 +889,7 @@ test('a 422 for a retried write whose fence cannot be sent keeps the original id
   assert.equal(client.hasPending(), true, 'An earlier attempt of this key may still have committed');
 });
 
-// #466: an abandoned request whose product was restored settles its journal like a failed one.
-for (const outcome of ['ACTIVE', 'FAILED', 'ABANDONED_RESTORED'] as const)
+for (const outcome of ['ACTIVE', 'FAILED', 'CONFLICT'] as const)
   test(`#436: an unanswered publish settles from a later read by its exact request key: ${outcome}`, async () => {
     const f = fixture();
     let saved = false,
@@ -1991,8 +1987,6 @@ test('#656: a saved view that shows another save, or blocked eligibility, stops 
 test('#656: a publish answer other than ACTIVE for this revision reads the product back and never shows it published', async () => {
   for (const answer of [
     { kind: 'accepted' as const, state: 'CONFLICT', revisionId: 'new-revision' },
-    { kind: 'accepted' as const, state: 'OPERATOR_HOLD', revisionId: 'new-revision' },
-    { kind: 'accepted' as const, state: 'RESTORATION_CONFLICT', revisionId: 'new-revision' },
     { kind: 'accepted' as const, state: 'FAILED', revisionId: 'new-revision' },
     // An answer without its revision cannot identify this request: only the read can settle it.
     { kind: 'accepted' as const, state: 'ACTIVE' },
@@ -2013,7 +2007,7 @@ test('#656: a publish answer other than ACTIVE for this revision reads the produ
     assert.equal(view.config?.publication.state, answer.state, 'the server read decides');
     if (answer.state !== 'ACTIVE') {
       assert.notEqual(view.config?.publication.activeRevisionId, 'new-revision');
-      assert.equal(client.hasPending(), answer.state !== 'FAILED', `${answer.state}: custody follows the read`);
+      assert.equal(client.hasPending(), false, `${answer.state}: custody follows the read`);
     }
   }
 });
@@ -2290,7 +2284,7 @@ function stoppedElsewhere(publication: object = {}, canEdit = true) {
       }
       const value = configView('3');
       Object.assign(value.config.publication, {
-        state: 'HELD_ACTIVATION_PENDING',
+        state: 'REMOTE_PENDING',
         revisionId: 'stopped-revision',
         sourceDraftVersion: '2',
         requestKey: 'original:publish',
@@ -2330,8 +2324,8 @@ test('#1161: a continued publish the server leaves in progress is sent again whi
   await f.client.continueStopped();
   assert.equal(f.sent.length, 3, 'until the server answered ACTIVE');
   assert.equal(f.client.view(), before, 'the reads in between replace no draft');
-  // Another tab finished it, or the operator holds it: the read says so and nothing is sent again.
-  for (const state of ['ACTIVE', 'OPERATOR_HOLD'] as const) {
+  // Another tab finished it, or it ended: the read says so and nothing is sent again.
+  for (const state of ['ACTIVE', 'FAILED'] as const) {
     const publication: { state?: string } = {};
     const other = stoppedElsewhere(publication);
     await other.client.load();
@@ -2348,7 +2342,6 @@ test('#1161: after the wait a stopping server asks for, Continue sends nothing f
     [{}, 2],
     [{ requestKey: 'newer:publish' }, 1],
     [{ state: 'ACTIVE' }, 1],
-    [{ state: 'ABANDONMENT_RESTORING' }, 1],
   ] as const) {
     const publication: object = {};
     const f = stoppedElsewhere(publication);
@@ -2362,11 +2355,10 @@ test('#1161: after the wait a stopping server asks for, Continue sends nothing f
   }
 });
 
-test('#1161: a publish that is running, being restored or held, or a read-only tab, sends nothing', async () => {
+test('#1161: a publish that is running or ended, or a read-only tab, sends nothing', async () => {
   for (const [publication, canEdit] of [
     [{ quiet: false }, true],
-    [{ state: 'ABANDONMENT_RESTORING' }, true],
-    [{ state: 'OPERATOR_HOLD' }, true],
+    [{ state: 'CONFLICT' }, true],
     [{}, false],
   ] as const) {
     const f = stoppedElsewhere(publication, canEdit);
@@ -2829,14 +2821,14 @@ test('#1283: edit permission lost on the repeated send keeps the unsettled save'
 });
 
 test('#1331: a lost publish answer still settles after a saved method price gave the product a newer version', async () => {
-  for (const state of ['ACTIVE', 'ABANDONED_RESTORED'] as const) {
+  for (const state of ['ACTIVE', 'FAILED'] as const) {
     const f = fixture();
     let sent = 0;
     const request = async (path: string, init?: RequestInit) => {
       if (path.endsWith('preferences')) return preferences;
       if (!init) {
         const view = configView(sent ? '3' : '1');
-        // The price version keeps the finished request's key; an undone request's key is gone.
+        // The price version keeps the finished request's key; an ended request's key is gone.
         if (sent)
           Object.assign(view.config, {
             publishedSetup: setup,

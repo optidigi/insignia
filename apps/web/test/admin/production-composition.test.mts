@@ -616,7 +616,7 @@ for (const releaseMode of [
           });
         if (query.includes('InsigniaOwnedFunctions')) {
           functionReads++;
-          if (signing && (successful || functionReads <= 2)) {
+          if (signing && (successful || functionReads <= 3)) {
             const functions = [
               {
                 id: 'expected-transform',
@@ -697,27 +697,6 @@ for (const releaseMode of [
                   productFields.get(
                     query.includes('InsigniaReadRegistration') ? 'insignia_registration_v2' : 'insignia_policy_v2',
                   ) ?? null,
-              },
-            },
-          });
-        if (query.includes('InsigniaAvailabilityV3Product'))
-          return Response.json({
-            data: {
-              shop: { id: shopId },
-              currentAppInstallation: {
-                app: { apiKey: client },
-                accessScopes: ['read_products', 'write_products', 'read_publications', 'read_product_listings'].map(
-                  (handle) => ({ handle }),
-                ),
-              },
-              node: {
-                __typename: 'Product',
-                id: productId,
-                status: 'DRAFT',
-                updatedAt: '2026-10-01T00:00:00Z',
-                publishedAt: null,
-                onlineStoreUrl: null,
-                resourcePublications: { nodes: [], pageInfo: { hasNextPage: false, hasPreviousPage: false } },
               },
             },
           });
@@ -937,7 +916,6 @@ for (const releaseMode of [
         assert.equal(required(effective).effectiveRevisionId, published.revisionId);
         const current = await core.configs.getCurrentPublication(tenantId, created.configId);
         assert.equal(required(current).status, 'activated');
-        assert.equal(required(current).activationKind, 'RESTORED');
         const evidence = (
           await pool.query('SELECT evidence FROM m5_activation_evidence WHERE shop_id=$1 AND operation_id=$2', [
             tenantId,
@@ -945,7 +923,6 @@ for (const releaseMode of [
           ])
         ).rows[0].evidence;
         assert.equal(evidence.version, 'm5-activation-evidence-v3');
-        assert.equal(evidence.admissionClass, 'FIRST_PUBLICATION');
         assert.equal(collected, 1);
         assert.equal(
           (await pool.query('SELECT count(*)::integer n FROM signing_keys WHERE shop_id=$1', [tenantId])).rows[0].n,
@@ -1028,25 +1005,24 @@ for (const releaseMode of [
       }
 
       assert.equal(published.kind, 'accepted');
-      assert.equal(published.state, 'ACTIVATION_WAITING_RELEASE');
-      assert.equal(
-        (await services.configs.read(actor, productId)).config.publication.state,
-        'ACTIVATION_WAITING_RELEASE',
-      );
+      // Without a trusted release nothing is written, so the product stays as it is.
+      const waiting = signing ? 'ACTIVATION_WAITING_RELEASE' : 'PUBLISH_REQUESTED';
+      assert.equal(published.state, waiting);
+      assert.equal((await services.configs.read(actor, productId)).config.publication.state, waiting);
       const pending = await core.configs.getConfig(tenantId, created.configId);
       assert.equal(required(pending).effectiveRevisionId, null);
       assert.equal(
-        required(await core.configs.getCurrentPublication(tenantId, created.configId)).activationKind,
-        'WAITING_RELEASE',
+        required(await core.configs.getCurrentPublication(tenantId, created.configId)).phase,
+        signing ? 'activation-pending' : 'prepared',
       );
       assert.ok(partnerReads >= 7 && sdkExchanges === (signing ? 3 : 2));
       assert.equal(collected, releaseMode.startsWith('demand-') ? 1 : 0);
-      assert.equal(adminMutations, signing ? 1 : 0, 'Only the internal signing public-config CAS may be dispatched');
+      assert.equal(adminMutations, signing ? 4 : 0);
       if (signing) {
         const keys = await pool.query('SELECT state FROM signing_keys WHERE shop_id=$1', [tenantId]);
         assert.deepEqual(keys.rows, [{ state: 'active' }]);
         assert.equal((await services.signingOwner.status(actor)).state, 'PROVISIONED');
-        assert.equal(functionReads, 3);
+        assert.equal(functionReads, 4);
       }
       assert.equal(
         functionReads > 0,

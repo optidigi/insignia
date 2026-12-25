@@ -107,7 +107,6 @@ function view(): ConfigView {
         sourceDraftVersion: null,
         requestKey: null,
         reason: null,
-        requiresAllChannelHold: null,
         functionReadiness: null,
       },
       publishEligibility: { allowed: false, reason: 'Incomplete' },

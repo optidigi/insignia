@@ -130,12 +130,9 @@ export function adminAuthorityExpiry(
 
 type Pending<T> = { value?: T; promise: Promise<T> };
 /** The longest an online exchange waits for the publish calls of its staff session, and the longest those calls
- * then wait for its answer. Staging measured an exchange at about 0.4 s and a call at 0.1-0.35 s; the longest turn
- * of a call (a hold's reads and write) is 3 calls, 5 with a re-hold. Together they add at most 4 s per exchange.
- * One activation step can meet two exchanges, at its pre-hold snapshot and at `acquire`. If both are slow, the waits
- * can outlast a release record that had little more than its least 7 s left (PUBLICATION_STEP_RELEASE_LEAD_MS). The
- * status write is then refused after ACQUISITION_PENDING was committed: the product stays ACTIVE, and Retry answers
- * OPERATOR_HOLD. Past either limit nobody waits, and Shopify may refuse the call as it did before turns. */
+ * then wait for its answer. Staging measured an exchange at about 0.4 s and a call at 0.1-0.35 s. Together they add
+ * at most 4 s per exchange. Past either limit nobody waits, and Shopify may refuse the call: a field write is then
+ * sent again, and a refused read ends the request, which the merchant can send again. */
 export const ADMIN_TOKEN_TURN_MS = 2_000;
 type TurnLimitStage = Extract<AdminAuthenticationStage, `${string}_WAIT_LIMIT_REACHED`>;
 /** A verified observation and the identity of its one background refresh (#913). A result carries
@@ -255,9 +252,8 @@ export function createAdminAuthenticationCache<G extends OnlineAdminGrant = Onli
         }
       });
     },
-    /** One Shopify call of a publish with the session's online token, or a few that need the same one. No exchange
-     * of the session replaces that token meanwhile: a refused or half-seen status or field write stops a publish
-     * for good. A call waits for the exchange that has the turn, and goes before the next one queued. `run` takes its
+    /** One Shopify call of a publish with the session's online token. No exchange of the session replaces that token
+     * meanwhile, which would make Shopify refuse the call. A call waits for the exchange that has the turn, and goes before the next one queued. `run` takes its
      * token itself, and starts its own deadlines and last checks, after the wait. It must not make another `call`
      * or exchange for the same session, which would wait for this one.
      * The shop currency read takes a turn wherever it is used, so also when the editor opens.

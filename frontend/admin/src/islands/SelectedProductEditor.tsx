@@ -168,8 +168,6 @@ export interface ProductEditorAdapter {
   publicationFailed?: boolean;
   /** A publish request ended without an answer and is being followed until it settles. */
   publicationProgressing?: boolean;
-  /** The publication stopped in a state only operator review can resolve. */
-  publicationNeedsReview?: boolean;
   /** Asks the merchant to take customization off the published product; absent without edit rights or while there is
    * nothing to take off. */
   takeOff?(): void;
@@ -424,12 +422,9 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       dialog.error === 'pending' &&
       !adapter.pending() &&
       (adapter.publicationFailed || adapter.publication?.published)
-    ) {
+    )
       dispatchDialog({ type: 'dialog-closed', id: dialog.id });
-      if (adapter.publicationFailed) setNotice({ kind: 'message', reason: 'publish-failed' });
-    } else if (dialog.kind === 'publish' && dialog.error === 'pending' && adapter.publicationNeedsReview)
-      dispatchDialog({ type: 'dialog-closed', id: dialog.id });
-  }, [adapter.publication, adapter.publicationNeedsReview]);
+  }, [adapter.publication, adapter.publicationFailed]);
   const hiddenInShopify = adapter.shopifyStatus === 'DRAFT' || adapter.shopifyStatus === 'ARCHIVED';
   const publishSucceeded = {
     kind: 'message',
@@ -1823,7 +1818,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       if (confirmed) adoptSettled(confirmed);
       // With retained custody, the host renders the Retry action for the original request.
       dispatchDialog({ type: 'dialog-closed', id: publishReview.id });
-      setNotice(result.status === 'rejected' ? { kind: 'message', reason: 'publish-failed' } : null);
+      setNotice(null);
       return;
     }
     if (result.status === 'pending') {

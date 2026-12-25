@@ -452,8 +452,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         `CREATE ROLE ${login} LOGIN PASSWORD '${webPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; CREATE ROLE ${queue} NOLOGIN; CREATE ROLE ${extra} NOLOGIN; CREATE ROLE ${enqueue} NOLOGIN; GRANT ${enqueue} TO ${login}`,
       );
       const names = await migrationNames();
-      expect(names).toHaveLength(105);
-      expect(names.slice(-46)).toEqual([
+      expect(names).toHaveLength(106);
+      expect(names.slice(-47)).toEqual([
         '20261112000400_buyer_visitor_issued_optional.sql',
         '20261112000500_buyer_visitor_drop_issued.sql',
         '20261112000600_buyer_session_quota_indexes.sql',
@@ -500,6 +500,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261225000100_cart_design_retention.sql',
         '20261225000200_larger_artwork.sql',
         '20261225000250_remove_provisional_quote_issuance.sql',
+        '20261225000300_drop_publish_hold.sql',
       ]);
       await applyMigrations(owner, names.slice(0, 20));
       await owner.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
@@ -1320,11 +1321,6 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
           'SELECT source_inbox_id FROM shop_privacy_fences',
           'INSERT INTO customer_order_erasure_fences DEFAULT VALUES',
           'DELETE FROM shop_privacy_fences WHERE false',
-          'SELECT * FROM m5_restoration_no_dispatch_consumptions',
-          'INSERT INTO m5_restoration_no_dispatch_consumptions DEFAULT VALUES',
-          'UPDATE m5_restoration_no_dispatch_consumptions SET receipt_digest=receipt_digest WHERE false',
-          'DELETE FROM m5_restoration_no_dispatch_consumptions WHERE false',
-          'TRUNCATE m5_restoration_no_dispatch_consumptions',
           'SELECT * FROM m9_usage_delivery_intents',
           'INSERT INTO m9_usage_delivery_intents DEFAULT VALUES',
           'UPDATE m9_usage_delivery_intents SET idempotency_key=idempotency_key WHERE false',

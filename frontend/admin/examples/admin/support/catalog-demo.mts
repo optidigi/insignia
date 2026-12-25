@@ -140,7 +140,6 @@ function initialView(source: LegacyDemoProduct): ConfiguredView {
         requestKey: null,
         activeRevisionId: null,
         reason: null,
-        requiresAllChannelHold: null,
         functionReadiness: null,
       },
       publishEligibility: { allowed: false, reason: publicationMessage },

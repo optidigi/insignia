@@ -147,7 +147,6 @@ function fixture(loseReply = false, methods: object = library()) {
             requestKey: null,
             activeRevisionId: null,
             reason: null,
-            requiresAllChannelHold: false,
             functionReadiness: null,
           },
           publishEligibility: { allowed: true, reason: null },

@@ -23,13 +23,13 @@ const effectMany =
 const orders = 'Orders you’ve already received keep their design, production sheet and downloads.';
 const carts = 'Customized items in carts can’t be ordered anymore.';
 const live =
-  'This product is live, so customization is taken off first. Customers can then buy it normally, without customization. While Insignia makes the change, nobody can order it for a moment.';
+  'This product is live, so customization is taken off first. Customers can then buy it normally, without customization.';
 const publishing =
   'This product is still being published or was just published, so nothing was changed. Open it to see its status, then try again.';
 const stillLive =
   'Customization couldn’t be taken off. The product is still published and its setup is kept. You can try again.';
 const unfinished =
-  'Taking customization off didn’t finish. The setup is kept, but the product may be unavailable in your store. Open it to see what to do.';
+  'Taking customization off didn’t finish. The setup is kept, but customers may not be able to buy the product. Open it to see what to do.';
 const kept =
   'Customization is off, so customers can buy the product normally. The setup couldn’t be removed and is kept. Try again.';
 const stopped =
@@ -38,7 +38,7 @@ const changed = 'This setup was changed in the meantime, so it wasn’t removed.
 const stay = 'Keep this page open until it’s done. If you stop or leave, the setup is kept.';
 const stayMany = 'Keep this page open until it’s done. If you stop or leave, the remaining setups are kept.';
 const stayLive =
-  'The product being changed may be without customization by then, or stay unavailable in your store until you open it and continue.';
+  'The product being changed may be without customization by then, or customers may not be able to buy it until you open it and continue.';
 const takingOff = 'Taking customization off. This can take a minute or two.';
 const dialog = (page: Page) => page.locator('s-modal[data-method-dialog]');
 const confirm = (page: Page) => dialog(page).locator('s-button[slot="primary-action"]');
@@ -81,7 +81,7 @@ const blank = MerchantDraftSchema.parse({
   selectedSetup: undefined,
 });
 const finish = (item: Item) => Object.assign(item, { state: 'DRAFT', inEffect: false, takingOff: false, quiet: false });
-const open = new Set<PublicationState>(['REMOTE_PENDING', 'HELD_ACTIVATION_PENDING', 'OPERATOR_HOLD']);
+const open = new Set<PublicationState>(['REMOTE_PENDING', 'FAILED']);
 
 /** The Products page over a server that, like the real one, refuses to remove a setup in effect or being published. */
 async function productsPage(
@@ -97,14 +97,13 @@ async function productsPage(
     listReads++;
     return route.fulfill({
       json: {
-        products: Object.entries(items).map(([number, { title, state, inEffect, takingOff, version = '1' }]) => ({
+        products: Object.entries(items).map(([number, { title, inEffect, version = '1' }]) => ({
           ...product,
-          // Shoppers can't order it while the server works on it.
-          status: takingOff && open.has(state) ? 'DRAFT' : 'ACTIVE',
+          status: 'ACTIVE',
           id: `gid://shopify/Product/${number}`,
           title,
           configurationSummary: {
-            state: inEffect && state === 'ACTIVE' ? 'published' : 'draft',
+            state: inEffect ? 'published' : 'draft',
             methods: ['Printing'],
             locations: ['Chest'],
             draftVersion: version,
@@ -245,7 +244,7 @@ test('one confirmation takes a live product’s customization off, waits until t
     // Its answer is lost, and Shopify still works on it: only the later reads show that it finished.
     async takeOff(item) {
       await answered.promise;
-      Object.assign(item, { state: 'HELD_ACTIVATION_PENDING', takingOff: true });
+      Object.assign(item, { state: 'REMOTE_PENDING', takingOff: true });
       return 'lost' as const;
     },
   });
@@ -283,16 +282,15 @@ test('one confirmation takes a live product’s customization off, waits until t
 test('several products go one after another; what fails is named, kept and stays selected', {
   timeout: 60_000,
 }, async (t) => {
-  const undone = Promise.withResolvers<void>();
+  const refused = Promise.withResolvers<void>();
   const f = await productsPage(
     t,
     {
       111: draftItem('Tee'),
       222: liveItem('Hoodie', {
-        // Stopped before any product field was written: the server puts the product back as it was.
-        async takeOff(item) {
-          await undone.promise;
-          Object.assign(item, { state: 'ABANDONED_RESTORED', takingOff: true });
+        // Refused before anything was recorded.
+        async takeOff() {
+          await refused.promise;
           return { status: 503, json: { error: 'Unavailable' } };
         },
       }),
@@ -313,14 +311,14 @@ test('several products go one after another; what fails is named, kept and stays
   assert.equal(await dialog(f.page).getAttribute('heading'), 'Remove the setup of 5 products?');
   assert.deepEqual(await dialog(f.page).locator('s-list-item').allInnerTexts(), ['Tee', 'Hoodie', 'Cap', 'Bag', 'Mug']);
   for (const text of [
-    '3 of these 5 products are live, so their customization is taken off first. Customers can then buy them normally, without customization. While Insignia changes a product, nobody can order it for a moment.',
+    '3 of these 5 products are live, so their customization is taken off first. Customers can then buy them normally, without customization.',
     effectMany,
   ])
     await dialog(f.page).getByText(text, { exact: true }).waitFor();
   await confirm(f.page).click();
   await progress(f.page).getByText(`Removing setup 2 of 5: Hoodie. ${takingOff}`, { exact: true }).waitFor();
   assert.deepEqual(f.sent, ['remove 111', 'take-off 222']);
-  undone.resolve();
+  refused.resolve();
   await cancel(f.page, 'Close').waitFor();
   assert.deepEqual(f.sent, ['remove 111', 'take-off 222', 'take-off 333', 'remove 333', 'remove 555']);
   for (const text of ['3 setups removed.', '2 setups not removed:'])
@@ -358,7 +356,7 @@ test('a take-off that doesn’t finish keeps the setup and says what the product
     [
       {
         takeOff: (item: Item) => {
-          Object.assign(item, { state: 'OPERATOR_HOLD', takingOff: true });
+          Object.assign(item, { state: 'FAILED', takingOff: true });
           return { status: 503, json: { error: 'Unavailable' } };
         },
       },
@@ -382,7 +380,7 @@ test('a take-off that stopped earlier is continued with its own request, then th
   timeout: 60_000,
 }, async (t) => {
   const f = await productsPage(t, {
-    111: liveItem('Tee', { state: 'HELD_ACTIVATION_PENDING', takingOff: true, quiet: true }),
+    111: liveItem('Tee', { state: 'REMOTE_PENDING', takingOff: true, quiet: true }),
   });
   const continued = f.page.waitForRequest((request) => request.postData()?.includes('publish') === true);
   await f.select('Tee');
@@ -452,7 +450,7 @@ test('after stopping, the list shows the real state by itself once the take-off 
   const start = async () => {
     const tee = liveItem('Tee', {
       takeOff(item) {
-        Object.assign(item, { state: 'HELD_ACTIVATION_PENDING', takingOff: true });
+        Object.assign(item, { state: 'REMOTE_PENDING', takingOff: true });
         return undefined;
       },
     });
@@ -465,7 +463,7 @@ test('after stopping, the list shows the real state by itself once the take-off 
     await cancel(f.page, 'Stop').click();
     await notice(f.page, 'warning').waitFor();
     const row = f.page.locator('tbody tr').filter({ hasText: 'Tee' });
-    await row.getByText('Shopify: Draft', { exact: true }).waitFor();
+    await row.getByText('Published', { exact: true }).waitFor();
     /** Lets the time between two reads of the list pass, this many times. */
     const wait = async (times: number) => {
       for (let time = 0; time < times; time++) {
@@ -477,12 +475,12 @@ test('after stopping, the list shows the real state by itself once the take-off 
   };
   const f = await start();
   await f.wait(2);
-  await f.row.getByText('Shopify: Draft', { exact: true }).waitFor();
+  await f.row.getByText('Published', { exact: true }).waitFor();
   await f.checkbox('Tee').uncheck();
   await f.checkbox('Hoodie').check();
   finish(f.tee);
   await f.wait(1);
-  await f.row.getByText('Shopify: Draft', { exact: true }).waitFor({ state: 'detached' });
+  await f.row.getByText('Published', { exact: true }).waitFor({ state: 'detached' });
   assert.equal(await f.checkbox('Hoodie').isChecked(), true, 'the selection stays');
   assert.equal(await notice(f.page, 'warning').count(), 1, 'and so does the explanation');
   const reads = f.listReads();
@@ -527,7 +525,7 @@ test('a take-off whose answer is lost is followed until the server can no longer
     return f;
   };
   const f = await start(late);
-  Object.assign(late, { state: 'HELD_ACTIVATION_PENDING', takingOff: true });
+  Object.assign(late, { state: 'REMOTE_PENDING', takingOff: true });
   await reads(f.page, 1);
   finish(late);
   await notice(f.page, 'success').waitFor();
@@ -545,7 +543,7 @@ test('after the time limit, one more read says how the take-off ended', { timeou
   for (const done of [true, false]) {
     const tee = liveItem('Tee', {
       takeOff(item) {
-        Object.assign(item, { state: 'HELD_ACTIVATION_PENDING', takingOff: true });
+        Object.assign(item, { state: 'REMOTE_PENDING', takingOff: true });
         return 'lost' as const;
       },
     });
@@ -572,7 +570,7 @@ test('a computer that is not online yet when it wakes up after the time limit re
 }, async (t) => {
   const tee = liveItem('Tee', {
     takeOff(item) {
-      Object.assign(item, { state: 'HELD_ACTIVATION_PENDING', takingOff: true });
+      Object.assign(item, { state: 'REMOTE_PENDING', takingOff: true });
       return 'lost' as const;
     },
   });
@@ -740,7 +738,7 @@ test('the dialog fits a phone in every language', { timeout: 60_000 }, async (t)
         111: liveItem('Heavyweight organic cotton hoodie with embroidered sleeves', {
           async takeOff(item) {
             await answer.promise;
-            Object.assign(item, { state: 'OPERATOR_HOLD', takingOff: true });
+            Object.assign(item, { state: 'FAILED', takingOff: true });
             return { status: 503, json: { error: 'Unavailable' } };
           },
         }),
@@ -836,7 +834,7 @@ test('the editor takes a live product’s customization off and removes its setu
           required(view.config).publication,
           off
             ? { state: 'DRAFT', activeRevisionId: null }
-            : { inEffect: true, ...(asked ? { state: 'HELD_ACTIVATION_PENDING', takingOff: true } : {}) },
+            : { inEffect: true, ...(asked ? { state: 'REMOTE_PENDING', takingOff: true } : {}) },
         );
         return route.fulfill({ json: view });
       }

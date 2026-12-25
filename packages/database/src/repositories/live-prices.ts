@@ -27,7 +27,7 @@ type Effect =
   | 'same'
   /** `clean`: the draft then holds nothing the shop doesn't have. */
   | { version: PriceVersion; clean: boolean; sourceDraftVersion: string };
-/** One product, by the versions it has now. `busy`: a publish, take-off or hold is still working on it. */
+/** One product, by the versions it has now. `busy`: a publish or take-off is still working on it. */
 type Product = {
   configId: string;
   draftVersion: string;
@@ -69,9 +69,7 @@ const STATE = sql`LEFT JOIN LATERAL (SELECT o.revision_id, o.operation_sequence 
       FROM m5_current_publication_pointer p
       LEFT JOIN publication_operations n ON n.shop_id=p.shop_id AND n.config_id=p.config_id AND n.operation_id=p.revision_id
       WHERE p.shop_id=c.shop_id AND p.config_id=c.config_id AND p.installation_generation=s.current_generation) q ON true
-    CROSS JOIN LATERAL (SELECT COALESCE(q.runs,false) OR EXISTS (SELECT 1 FROM m5_activation_state a
-      WHERE a.shop_id=c.shop_id AND a.config_id=c.config_id AND a.hold IS NOT NULL
-        AND a.kind NOT IN ('RESTORED','RESOLVED','ABANDON_RESTORED')) AS busy) b`;
+    CROSS JOIN LATERAL (SELECT COALESCE(q.runs,false) AS busy) b`;
 
 async function products(
   db: DatabaseExecutor,

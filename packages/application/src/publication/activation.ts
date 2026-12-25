@@ -10,83 +10,19 @@ import {
 import type { KeyScope } from '../keys/crypto.js';
 import { type PublicConfig, requireIssuanceReady } from '../keys/public-config.js';
 import type { FunctionPresence } from '../keys/readiness.js';
-import {
-  type AvailabilityHoldV3,
-  AvailabilityProviderUnavailableError,
-  type AvailabilityScope,
-  availabilityV3AcknowledgementQualified,
-  availabilityV3HeldSafe,
-  availabilityV3OwnedHeld,
-  availabilityV3Qualified,
-  type ProductAvailabilityHoldV3Port,
-  type ProductAvailabilitySnapshotV3,
-  type StoredAvailabilityHold,
-  sameAvailabilityV3,
-  validAvailabilityV3,
-} from './availability-v3.js';
 import type { ProductPolicyMode } from './projection.js';
 
-export type AdmissionClass = 'FIRST_PUBLICATION' | 'MODE_CHANGE' | 'SAME_MODE';
-export function classifyPublicationAdmission(input: {
-  prior: { mode: ProductPolicyMode; installationGeneration: string } | null;
-  proposed: { mode: ProductPolicyMode; installationGeneration: string };
-  phase: string;
-  skipHold?: boolean;
-}): AdmissionClass {
-  if (
-    ![
-      'prepared',
-      'shop-config-written',
-      'pending-written',
-      'policy-written',
-      'ready-written',
-      'activation-pending',
-      'active',
-    ].includes(input.phase)
-  )
-    throw new Error('Publication is not eligible for admission');
-  for (const revision of [input.prior, input.proposed]) {
-    if (
-      revision &&
-      (!/^[1-9][0-9]*$/.test(revision.installationGeneration) || !['required', 'optional'].includes(revision.mode))
-    )
-      throw new Error('Invalid admission revision');
-  }
-  if (input.skipHold) return 'SAME_MODE';
-  if (!input.prior || input.prior.installationGeneration !== input.proposed.installationGeneration)
-    return 'FIRST_PUBLICATION';
-  return input.prior.mode === input.proposed.mode ? 'SAME_MODE' : 'MODE_CHANGE';
-}
-
 export type ActivationIdentity = Readonly<{ shopId: string; configId: string; operationId: string }>;
-export type ActivationStateKind =
-  | 'WAITING_RELEASE'
-  | 'WAITING_HOLD'
-  | 'HOLD_INTENT'
-  | 'ACQUISITION_PENDING'
-  | 'HELD'
-  | 'RESTORATION_PENDING'
-  | 'RESTORATION_CLAIMED'
-  | 'RESTORED'
-  | 'RESOLVED'
-  | 'OPERATOR_HOLD'
-  | 'ABANDON_CLAIMED'
-  | 'ABANDON_RESTORED';
-export type ActivationState = Readonly<{
-  kind: ActivationStateKind;
-  hold: StoredAvailabilityHold | null;
-  evidenceDigest: string | null;
-}>;
 export type ActivationCandidate = ActivationIdentity &
   Readonly<{
     revisionId: string;
     revisionHash: string;
     operationSequence: string;
     scope: KeyScope;
-    availabilityScope: AvailabilityScope;
+    appClientId: string;
+    shopifyShopId: string;
     productId: string;
     mode: ProductPolicyMode;
-    prior: { mode: ProductPolicyMode; installationGeneration: string } | null;
     phase: string;
     status: string;
     desiredProjection: unknown;
@@ -94,9 +30,6 @@ export type ActivationCandidate = ActivationIdentity &
     observedProjectionDigest: string | null;
     publicConfig: PublicConfig;
     selectedKeyId: number;
-    /** Staging measurement: this publish takes no hold. */
-    skipHold?: boolean;
-    state: ActivationState;
   }>;
 export type ActivationEvidence = ActivationIdentity &
   Readonly<{
@@ -116,9 +49,6 @@ export type ActivationEvidence = ActivationIdentity &
     functionObservationDigest: string;
     functionObservation: FunctionObjectObservation;
     functionPresence: { transform: 'present'; validation: 'present' };
-    admissionClass: AdmissionClass;
-    hold: AvailabilityHoldV3 | null;
-    holdObservation: ProductAvailabilitySnapshotV3 | null;
     createdAt: string;
     projectionObservedAt: string;
   }>;
@@ -141,74 +71,15 @@ export type ActivationReadinessPort = Readonly<{
 /** Internal persistence seam. The database facade exposes only the coordinator, never these sessions. */
 export interface ActivationSession {
   readonly candidate: ActivationCandidate;
-  save(state: ActivationState): Promise<void>;
-  commit(evidence: ActivationEvidence): Promise<string>;
+  commit(evidence: ActivationEvidence): Promise<void>;
 }
 export interface ActivationStore {
   /** Locks shop, installation, config, operation and key scope through the last observation and commit. */
   locked<T>(identity: ActivationIdentity, action: (session: ActivationSession) => Promise<T>): Promise<T>;
 }
-export type ActivationResult = Readonly<{
-  kind:
-    | 'WAITING_RELEASE'
-    | 'WAITING_HOLD'
-    | 'HELD'
-    | 'PUBLICATION_PENDING'
-    | 'ACTIVATED_RESTORATION_PENDING'
-    | 'ACTIVE'
-    | 'OPERATOR_HOLD'
-    /** #466: the operation was abandoned (claimed or restored); nothing was observed or written. */
-    | 'ABANDONED';
-  evidenceDigest: string | null;
-}>;
-/** #656 O4: `acquireAfterHoldIntent` lets an advance that commits the hold intent go on to the acquisition,
- * which it otherwise leaves to the next advance. The acquisition still commits ACQUISITION_PENDING in its own
- * transaction after the intent, and still reads the product before its write. */
-export type ActivationAdvanceOptions = Readonly<{ acquireAfterHoldIntent?: boolean }>;
+/** `PENDING`: the fields are not all written, or something changed since; the next publication step tells which. */
+export type ActivationResult = Readonly<{ kind: 'PENDING' | 'WAITING_RELEASE' | 'ACTIVE' }>;
 export class ActivationFenceError extends Error {}
-/** #466: thrown by the store before any fence or provider IO when the activation is ABANDON_* or
- * the phase is `abandoned`. The coordinator returns ABANDONED and never rewrites the state. */
-export class PublicationAbandoned extends Error {
-  constructor() {
-    super('Publication was abandoned');
-    this.name = 'PublicationAbandoned';
-  }
-}
-
-/** One acknowledgement rule for every restore of an owned v3 hold (after activation and after
- * abandonment): an unavailable original needs no write, otherwise a qualified ACK of that state. */
-export function restorationAcknowledgementQualified(
-  hold: AvailabilityHoldV3,
-  acknowledgement: unknown,
-  productId: string,
-  scope: AvailabilityScope,
-): boolean {
-  if (hold.before.state === 'unavailable' && (acknowledgement === undefined || acknowledgement === null)) return true;
-  return (
-    availabilityV3AcknowledgementQualified(acknowledgement) &&
-    acknowledgement.productId === productId &&
-    acknowledgement.state === hold.before.state &&
-    activationDigest(acknowledgement.scope) === activationDigest(scope)
-  );
-}
-/** A restore outcome that returned the product exactly to its original state. */
-export function restorationSettled(
-  hold: AvailabilityHoldV3,
-  outcome: { kind: string; current: unknown; acknowledgement?: unknown },
-  productId: string,
-  scope: AvailabilityScope,
-): boolean {
-  const current = outcome.current;
-  return (
-    outcome.kind === 'RESTORED' &&
-    validAvailabilityV3(current) &&
-    current.productId === productId &&
-    activationDigest(current.scope) === activationDigest(scope) &&
-    current.state === hold.before.state &&
-    sameAvailabilityV3(current, hold.before) &&
-    restorationAcknowledgementQualified(hold, outcome.acknowledgement, productId, scope)
-  );
-}
 
 /** Stable, JSON-only digest; rejects credentials/classes/accessors instead of serializing them implicitly. */
 export function activationDigest(value: unknown): string {
@@ -256,10 +127,9 @@ function fresh(observedAt: string, now: Date, age: number): void {
     throw new Error('Stale activation observation');
 }
 
-/** Bounded retry entry point. Intent commits precede every availability mutation; recovery always observes first. */
+/** Makes a publication live in one transaction, once its fields are written and read back again. */
 export function createPublicationActivation(input: {
   store: ActivationStore;
-  availability: ProductAvailabilityHoldV3Port;
   readiness: ActivationReadinessPort;
   now?: () => Date;
   maxObservationAgeMs: number;
@@ -267,19 +137,10 @@ export function createPublicationActivation(input: {
   if (!Number.isFinite(input.maxObservationAgeMs) || input.maxObservationAgeMs < 0)
     throw new Error('Invalid freshness budget');
   const now = input.now ?? (() => new Date());
-  const result = (kind: ActivationResult['kind'], candidate: ActivationCandidate): ActivationResult => ({
-    kind,
-    evidenceDigest: candidate.state.evidenceDigest,
-  });
   function writeAuthorized() {
     if (input.readiness.beforeWrite && !input.readiness.beforeWrite()) throw new Error('Activation authority expired');
   }
-  async function release(candidate: ActivationCandidate) {
-    const scope: FunctionArtifactScope = {
-      shopId: candidate.shopId,
-      installationGeneration: candidate.scope.installationGeneration,
-      appClientId: candidate.availabilityScope.appClientId,
-    };
+  async function release(scope: FunctionArtifactScope) {
     const expectedBuild = await input.readiness.expectedBuild.read(scope);
     const attestation = await input.readiness.trustedEvidence.read(scope);
     const functions = await input.readiness.observeFunctions(scope);
@@ -304,7 +165,6 @@ export function createPublicationActivation(input: {
     c: ActivationCandidate,
     artifact: Awaited<ReturnType<typeof release>>,
     remote: { projection: unknown; observedAt: string },
-    hold: ProductAvailabilitySnapshotV3 | null,
   ) {
     writeAuthorized();
     const calendarStartedAt = now();
@@ -329,13 +189,9 @@ export function createPublicationActivation(input: {
     )
       throw new Error('Activation calendar calculation exceeded decision budget');
     requireIssuanceReady({ config: c.publicConfig, keyId: c.selectedKeyId, acceptedDay });
-    // No awaited operation after this complete synchronous revalidation before commit/dispatch.
+    // No awaited operation after this complete synchronous revalidation before the commit.
     assertProductionFunctionArtifactReady({
-      scope: {
-        shopId: c.shopId,
-        installationGeneration: c.scope.installationGeneration,
-        appClientId: c.availabilityScope.appClientId,
-      },
+      scope: functionScope(c),
       expectedBuild: artifact.expectedBuild,
       attestation: artifact.attestation,
       observation: artifact.observation,
@@ -343,430 +199,45 @@ export function createPublicationActivation(input: {
       maxObservationAgeMs: input.maxObservationAgeMs,
     });
     fresh(remote.observedAt, decisionAt, input.maxObservationAgeMs);
-    if (hold) fresh(hold.observedAt, decisionAt, input.maxObservationAgeMs);
     writeAuthorized();
     return decisionAt;
   }
-  /** `reuse`: the port's own read of the hold earlier in this step, with no write since (#656). */
-  async function held(
-    session: ActivationSession,
-    reuse?: ProductAvailabilitySnapshotV3,
-  ): Promise<ProductAvailabilitySnapshotV3 | null> {
-    const c = session.candidate;
-    const hold = c.state.hold;
-    if (!hold) return null;
-    if (hold.version !== 'm5-availability-hold-v3') {
-      await session.save({ ...c.state, kind: 'OPERATOR_HOLD' });
-      return null;
-    }
-    if (
-      (hold.held === null &&
-        (hold.before.state !== 'unavailable' ||
-          hold.acquisitionAcknowledgement !== undefined ||
-          !availabilityV3HeldSafe(hold.before))) ||
-      (hold.held && !availabilityV3OwnedHeld(hold))
-    ) {
-      await session.save({ ...c.state, kind: 'OPERATOR_HOLD' });
-      return null;
-    }
-    const observed = await input.availability.observe(c.availabilityScope, hold, reuse);
-    if (
-      observed.kind !== 'HELD' ||
-      !observed.hold.held ||
-      !sameAvailabilityV3(observed.current, observed.hold.held) ||
-      activationDigest(observed.hold.before) !== activationDigest(hold.before) ||
-      observed.hold.operationId !== c.operationId ||
-      !availabilityV3HeldSafe(observed.current, hold.before) ||
-      observed.current.state !== 'unavailable' ||
-      observed.current.productId !== c.productId ||
-      activationDigest(observed.current.scope) !== activationDigest(c.availabilityScope) ||
-      (hold.held !== null && !sameAvailabilityV3(hold.held, observed.current))
-    ) {
-      await session.save({ ...c.state, kind: 'OPERATOR_HOLD' });
-      return null;
-    }
-    fresh(observed.current.observedAt, now(), input.maxObservationAgeMs);
-    await session.save({ ...c.state, kind: 'HELD', hold: { ...hold, held: hold.held ?? observed.hold.held } });
-    return observed.current;
-  }
-  /** #656: the Function release check and the projection read are independent, so they run together.
-   * Callers act on a release failure first, as when release was read before the projection. */
-  const releaseAndProjection = (c: ActivationCandidate) =>
-    Promise.allSettled([release(c), input.readiness.observeProjection(c)] as const);
-  const coordinator = {
-    async advance(identity: ActivationIdentity, options: ActivationAdvanceOptions = {}): Promise<ActivationResult> {
+  const functionScope = (c: ActivationCandidate): FunctionArtifactScope => ({
+    shopId: c.shopId,
+    installationGeneration: c.scope.installationGeneration,
+    appClientId: c.appClientId,
+  });
+  return {
+    /** Whether a publish started now could go live. Asked before its first write: from there on nobody can buy the
+     * product until it is live. */
+    released: (scope: FunctionArtifactScope): Promise<boolean> =>
+      release(scope).then(
+        () => true,
+        () => false,
+      ),
+    async advance(identity: ActivationIdentity): Promise<ActivationResult> {
       try {
-        // A fresh token exists only for this invocation, after durable acquisition intent commits.
-        let dispatchAcquisition = false;
-        let dispatchRestoration = false;
-        // #656: a restore's release and projection, read once before its claim commits in this advance.
-        let restorationReads: Awaited<ReturnType<typeof releaseAndProjection>> | null = null;
-        let resumeAfterConcurrentActivation = false;
-        let holdIntentCommitted = false;
-        const prepared = await input.store.locked(identity, async (session): Promise<ActivationResult | null> => {
+        return await input.store.locked(identity, async (session): Promise<ActivationResult> => {
           const c = session.candidate;
-          if (c.state.kind === 'OPERATOR_HOLD') return result('OPERATOR_HOLD', c);
-          if (
-            c.state.hold &&
-            c.state.hold.version !== 'm5-availability-hold-v3' &&
-            !['RESTORED', 'RESOLVED', 'ABANDON_RESTORED'].includes(c.state.kind)
-          ) {
-            await session.save({ ...c.state, kind: 'OPERATOR_HOLD' });
-            return result('OPERATOR_HOLD', c);
-          }
-          if (c.status === 'activated') {
-            const hold = c.state.hold;
-            const receipt = hold?.version === 'm5-availability-hold-v3' ? hold.restorationReceipt : undefined;
-            const claim = hold?.version === 'm5-availability-hold-v3' ? hold.restorationClaim : undefined;
-            if (
-              c.state.kind === 'RESTORATION_CLAIMED' &&
-              hold?.version === 'm5-availability-hold-v3' &&
-              hold.operationId === c.operationId &&
-              hold.held &&
-              claim &&
-              receipt?.version === 'm5-availability-restoration-receipt-v3' &&
-              receipt.kind === 'NOT_DISPATCHED' &&
-              receipt.acknowledgement === null &&
-              receipt.compensation === undefined &&
-              // A failed pre-write read observed nothing (current null); restore() rereads and
-              // requires the owned held snapshot before any write, so it may rearm too (#466).
-              (receipt.current === null ||
-                (sameAvailabilityV3(receipt.current, hold.held) &&
-                  receipt.current.state === 'unavailable' &&
-                  receipt.current.productId === c.productId &&
-                  activationDigest(receipt.current.scope) === activationDigest(c.availabilityScope))) &&
-              claim.version === 'm5-availability-restoration-claim-v3' &&
-              claim.operationId === c.operationId &&
-              claim.productId === c.productId &&
-              activationDigest(claim.scope) === activationDigest(c.availabilityScope) &&
-              claim.restoreReserved === true &&
-              claim.compensationReserved === true
-            ) {
-              const digest = activationDigest(receipt);
-              if (claim.settledNoDispatchReceiptDigest !== digest) {
-                const reads = await releaseAndProjection(c);
-                if (reads[0].status === 'rejected') return result('ACTIVATED_RESTORATION_PENDING', c);
-                restorationReads = reads;
-                writeAuthorized();
-                await session.save({
-                  ...c.state,
-                  hold: { ...hold, restorationClaim: { ...claim, settledNoDispatchReceiptDigest: digest } },
-                });
-                dispatchRestoration = true;
-              }
-            }
-            if (c.state.kind === 'RESTORATION_PENDING') {
-              const reads = await releaseAndProjection(c);
-              if (reads[0].status === 'rejected') return result('ACTIVATED_RESTORATION_PENDING', c);
-              restorationReads = reads;
-              writeAuthorized();
-              // Commit a one-use claim before any restore can be dispatched.
-              // No later invocation can reconstruct this local capability from
-              // unchanged readback or a timeout: the earlier write may be in flight.
-              if (c.state.hold?.version !== 'm5-availability-hold-v3') throw new Error('V3 restoration hold required');
-              await session.save({
-                ...c.state,
-                kind: 'RESTORATION_CLAIMED',
-                hold: {
-                  ...c.state.hold,
-                  restorationClaim: {
-                    version: 'm5-availability-restoration-claim-v3',
-                    scope: c.availabilityScope,
-                    productId: c.productId,
-                    operationId: c.operationId,
-                    restoreReserved: true,
-                    compensationReserved: true,
-                  },
-                },
-              });
-              dispatchRestoration = true;
-            }
-            return null;
-          }
-          const admission = classifyPublicationAdmission({
-            prior: c.prior,
-            proposed: { mode: c.mode, installationGeneration: c.scope.installationGeneration },
-            phase: c.phase,
-            skipHold: c.skipHold,
-          });
-          if (admission === 'SAME_MODE') return null;
-          if (c.state.kind === 'HOLD_INTENT') {
-            writeAuthorized();
-            await session.save({ ...c.state, kind: 'ACQUISITION_PENDING' });
-            dispatchAcquisition = true;
-            return null;
-          }
-          if (c.state.hold) return null;
-          // #656: the release check and the pre-hold snapshot are independent reads, so they run
-          // together. A release failure still waits without a hold intent.
-          const [released, snapshot] = await Promise.allSettled([
-            release(c),
-            input.availability.snapshot(c.availabilityScope, c.productId),
+          if (c.status === 'activated') return { kind: 'ACTIVE' };
+          if (c.phase !== 'activation-pending' || c.status !== 'observed') return { kind: 'PENDING' };
+          const [released, projected] = await Promise.allSettled([
+            release(functionScope(c)),
+            input.readiness.observeProjection(c),
           ]);
-          if (released.status === 'rejected') {
-            await session.save({ ...c.state, kind: 'WAITING_RELEASE' });
-            return result('WAITING_RELEASE', c);
-          }
-          if (snapshot.status === 'rejected') throw snapshot.reason;
-          const before = structuredClone(snapshot.value);
-          if (!availabilityV3Qualified(before)) throw new Error('Hold snapshot malformed or future intent unqualified');
-          if (
-            before.productId !== c.productId ||
-            activationDigest(before.scope) !== activationDigest(c.availabilityScope)
-          )
-            throw new Error('Hold scope mismatch');
-          fresh(before.observedAt, now(), input.maxObservationAgeMs);
-          writeAuthorized();
-          await session.save({
-            ...c.state,
-            kind: 'HOLD_INTENT',
-            hold: { version: 'm5-availability-hold-v3', operationId: c.operationId, before, held: null },
-          });
-          holdIntentCommitted = true;
-          return result('WAITING_HOLD', c);
-        });
-        // #656 O4: the hold intent is committed; the acquisition starts again from it, as the next advance would.
-        if (prepared)
-          return holdIntentCommitted && options.acquireAfterHoldIntent ? coordinator.advance(identity) : prepared;
-        const outcome = await input.store.locked(identity, async (session): Promise<ActivationResult> => {
-          let c = session.candidate;
-          if (c.state.kind === 'OPERATOR_HOLD') return result('OPERATOR_HOLD', c);
-          if (c.status === 'activated') {
-            if (!c.state.evidenceDigest) throw new Error('Activated publication lacks immutable evidence');
-            if (c.state.kind === 'RESTORED') return result('ACTIVE', c);
-            // Another invocation may have committed activation between our two
-            // transactions. We did not acquire its restoration claim.
-            if (c.state.kind === 'RESTORATION_PENDING') {
-              resumeAfterConcurrentActivation = true;
-              return result('ACTIVATED_RESTORATION_PENDING', c);
-            }
-            const hold = c.state.hold;
-            if (hold?.version !== 'm5-availability-hold-v3' || !hold.held || c.state.kind !== 'RESTORATION_CLAIMED')
-              throw new Error('Missing restoration intent');
-            if (!dispatchRestoration) {
-              const observed = await input.availability.observe(c.availabilityScope, hold);
-              if (observed.kind === 'HELD' && sameAvailabilityV3(observed.current, hold.held)) {
-                fresh(observed.current.observedAt, now(), input.maxObservationAgeMs);
-                return result('ACTIVATED_RESTORATION_PENDING', c);
-              }
-              await session.save({ ...c.state, kind: 'OPERATOR_HOLD' });
-              return result('OPERATOR_HOLD', c);
-            }
-            // Read together in this advance, just before the claim committed (#656).
-            if (restorationReads?.[0].status !== 'fulfilled') throw new Error('Missing restoration readiness');
-            const restorationArtifact = restorationReads[0].value;
-            const projected = restorationReads[1];
-            let restorationProjection: { projection: unknown; observedAt: string };
-            try {
-              if (projected.status === 'rejected') throw projected.reason;
-              const remote = projected.value;
-              restorationProjection = remote;
-              fresh(remote.observedAt, now(), input.maxObservationAgeMs);
-              if (activationDigest(remote.projection) !== c.desiredProjectionDigest)
-                throw new Error('Restoration policy drift');
-              requireIssuanceReady({
-                config: c.publicConfig,
-                keyId: c.selectedKeyId,
-                acceptedDay: input.readiness.currentDay(c, now()),
-              });
-            } catch {
-              await session.save({ ...c.state, kind: 'OPERATOR_HOLD' });
-              return result('OPERATOR_HOLD', c);
-            }
-            // A restore response may have been lost. Never overwrite a changed remote snapshot.
-            let observation: Awaited<ReturnType<typeof input.availability.observe>>;
-            try {
-              observation = await input.availability.observe(c.availabilityScope, hold);
-            } catch (error) {
-              // The one-use claim is already committed; without this observation it cannot
-              // dispatch, so make the stop visible exactly as an unobservable hold was before.
-              if (!(error instanceof AvailabilityProviderUnavailableError)) throw error;
-              await session.save({ ...c.state, kind: 'OPERATOR_HOLD' });
-              return result('OPERATOR_HOLD', c);
-            }
-            if (observation.kind !== 'HELD' || !sameAvailabilityV3(observation.current, hold.held)) {
-              await session.save({ ...c.state, kind: 'OPERATOR_HOLD' });
-              return result('OPERATOR_HOLD', c);
-            }
-            fresh(observation.current.observedAt, now(), input.maxObservationAgeMs);
-            let lastDecision = decisionReady(
-              c,
-              restorationArtifact,
-              restorationProjection,
-              observation.current,
-            ).getTime();
-            const beforeSend = () => {
-              try {
-                const at = decisionReady(c, restorationArtifact, restorationProjection, observation.current).getTime();
-                if (at < lastDecision) return false;
-                lastDecision = at;
-                return true;
-              } catch {
-                return false;
-              }
-            };
-            // The restore's exact-held pre-write check reuses this observation: nothing wrote since (#656).
-            const response = await input.availability.restore(
-              c.availabilityScope,
-              hold,
-              observation.current,
-              beforeSend,
-              observation.current,
-            );
-            const acknowledgementQualified = restorationAcknowledgementQualified(
-              hold,
-              response.acknowledgement,
-              c.productId,
-              c.availabilityScope,
-            );
-            // A clean no-write DRAFT readback cannot erase scheduling in a supplied ACK.
-            const restored =
-              response.kind === 'RESTORED' && !acknowledgementQualified
-                ? { ...response, kind: 'CONFLICT' as const }
-                : response;
-            await session.save({
-              ...session.candidate.state,
-              hold: {
-                ...hold,
-                restorationReceipt: {
-                  version: 'm5-availability-restoration-receipt-v3',
-                  kind: restored.kind,
-                  acknowledgement: restored.acknowledgement ?? null,
-                  current: restored.current,
-                  ...(restored.compensation ? { compensation: restored.compensation } : {}),
-                },
-              },
-            });
-            if (restored.kind === 'RESTORATION_PENDING' || restored.kind === 'NOT_DISPATCHED')
-              return result('ACTIVATED_RESTORATION_PENDING', c);
-            const valid = restorationSettled(hold, restored, c.productId, c.availabilityScope);
-            if (valid && restored.current) fresh(restored.current.observedAt, now(), input.maxObservationAgeMs);
-            await session.save({ ...session.candidate.state, kind: valid ? 'RESTORED' : 'OPERATOR_HOLD' });
-            return result(valid ? 'ACTIVE' : 'OPERATOR_HOLD', c);
-          }
-          const admission = classifyPublicationAdmission({
-            prior: c.prior,
-            proposed: { mode: c.mode, installationGeneration: c.scope.installationGeneration },
-            phase: c.phase,
-            skipHold: c.skipHold,
-          });
-          let holdObservation: ProductAvailabilitySnapshotV3 | null = null;
-          const deciding = c.phase === 'activation-pending' && c.status === 'observed';
-          if (admission !== 'SAME_MODE') {
-            const hold = c.state.hold;
-            if (!hold) return result('WAITING_HOLD', c);
-            let acquired: ProductAvailabilitySnapshotV3 | undefined;
-            if (
-              dispatchAcquisition &&
-              c.state.kind === 'ACQUISITION_PENDING' &&
-              hold.version === 'm5-availability-hold-v3'
-            ) {
-              writeAuthorized();
-              const observed = await input.availability.acquire(c.availabilityScope, hold);
-              if (
-                observed.kind === 'HELD' &&
-                observed.hold.operationId === c.operationId &&
-                activationDigest(observed.hold.before) === activationDigest(hold.before)
-              ) {
-                await session.save({ ...c.state, kind: 'HELD', hold: observed.hold });
-                acquired = observed.current;
-              } else {
-                const acknowledgement = observed.kind === 'CONFLICT' ? observed.acknowledgement : undefined;
-                await session.save({
-                  ...c.state,
-                  kind: 'OPERATOR_HOLD',
-                  hold: acknowledgement ? { ...hold, acquisitionAcknowledgement: acknowledgement } : hold,
-                });
-                return result('OPERATOR_HOLD', c);
-              }
-            }
-            // An activation decision observes the hold once, after its projection read (below); every
-            // other step observes it here (#656). After an acquisition in this step, that observation
-            // reuses the acquisition's own held readback: nothing wrote since.
-            if (acquired || !deciding) {
-              try {
-                holdObservation = await held(session, acquired);
-              } catch (error) {
-                // The owned acquisition receipt is evidence on its own. A follow-up read that
-                // observed nothing (e.g. Shopify throttling) must not roll it back; commit HELD
-                // and let the next invocation observe again.
-                if (acquired && error instanceof AvailabilityProviderUnavailableError)
-                  return result('HELD', session.candidate);
-                throw error;
-              }
-              if (!holdObservation) return result('OPERATOR_HOLD', c);
-              c = session.candidate;
-            }
-          }
-          if (!deciding) return result(admission === 'SAME_MODE' ? 'PUBLICATION_PENDING' : 'HELD', c);
-          const [released, projected] = await releaseAndProjection(c);
-          if (released.status === 'rejected') {
-            // A decision that has not observed its hold in this step still checks it before waiting for a
-            // release, so a hold broken outside Insignia becomes OPERATOR_HOLD during a Function-release
-            // outage (#656 review). Only this failure path adds the read; a successful decision observes
-            // the hold once, after its projection read.
-            if (admission !== 'SAME_MODE' && !holdObservation) {
-              holdObservation = await held(session);
-              if (!holdObservation) return result('OPERATOR_HOLD', c);
-              c = session.candidate;
-            }
-            await session.save({ ...c.state, kind: 'WAITING_RELEASE' });
-            return result('WAITING_RELEASE', c);
-          }
-          const at = now();
-          requireIssuanceReady({
-            config: c.publicConfig,
-            keyId: c.selectedKeyId,
-            acceptedDay: input.readiness.currentDay(c, at),
-          });
-          if (projected.status === 'rejected') {
-            await session.save({ ...c.state, kind: 'OPERATOR_HOLD' });
-            return result('OPERATOR_HOLD', c);
-          }
+          if (released.status === 'rejected') return { kind: 'WAITING_RELEASE' };
+          if (projected.status === 'rejected') return { kind: 'PENDING' };
+          const artifact = released.value;
           const remote = projected.value;
-          fresh(remote.observedAt, now(), input.maxObservationAgeMs);
           const digest = activationDigest(remote.projection);
           if (
             digest !== c.desiredProjectionDigest ||
             digest !== c.observedProjectionDigest ||
             activationDigest(c.desiredProjection) !== digest
-          ) {
-            await session.save({ ...c.state, kind: 'OPERATOR_HOLD' });
-            return result('OPERATOR_HOLD', c);
-          }
-          // Hold and Functions are reobserved after the potentially slow projection read, immediately
-          // before commit. The two reads are independent, so they run together (#656).
-          const [observedHold, rereleased] = await Promise.allSettled([
-            admission === 'SAME_MODE' ? null : held(session),
-            release(c),
-          ]);
-          if (observedHold.status === 'rejected') throw observedHold.reason;
-          if (admission !== 'SAME_MODE') {
-            holdObservation = observedHold.value;
-            if (!holdObservation) return result('OPERATOR_HOLD', c);
-          }
-          if (rereleased.status === 'rejected') {
-            await session.save({
-              ...session.candidate.state,
-              kind: 'WAITING_RELEASE',
-            });
-            return result('WAITING_RELEASE', session.candidate);
-          }
-          const artifact = rereleased.value;
-          fresh(remote.observedAt, now(), input.maxObservationAgeMs);
-          if (holdObservation) fresh(holdObservation.observedAt, now(), input.maxObservationAgeMs);
-          requireIssuanceReady({
-            config: c.publicConfig,
-            keyId: c.selectedKeyId,
-            acceptedDay: input.readiness.currentDay(c, now()),
-          });
-          const decisionAt = decisionReady(c, artifact, remote, holdObservation);
-          if (
-            admission !== 'SAME_MODE' &&
-            (session.candidate.state.hold?.version !== 'm5-availability-hold-v3' || !holdObservation)
           )
-            throw new Error('V3 activation hold binding missing');
-          const evidence: ActivationEvidence = {
+            return { kind: 'PENDING' };
+          const decisionAt = decisionReady(c, artifact, remote);
+          await session.commit({
             ...identity,
             version: 'm5-activation-evidence-v3',
             decisionVersion: 3,
@@ -784,24 +255,15 @@ export function createPublicationActivation(input: {
             functionObservationDigest: activationDigest(artifact.observation),
             functionObservation: artifact.observation,
             functionPresence: { transform: 'present', validation: 'present' },
-            admissionClass: admission,
-            hold: admission === 'SAME_MODE' ? null : (session.candidate.state.hold as AvailabilityHoldV3),
-            holdObservation,
             createdAt: decisionAt.toISOString(),
             projectionObservedAt: remote.observedAt,
-          };
-          const evidenceDigest = await session.commit(evidence);
-          return { kind: evidence.hold ? 'ACTIVATED_RESTORATION_PENDING' : 'ACTIVE', evidenceDigest };
+          });
+          return { kind: 'ACTIVE' };
         });
-        // Only restart preparation for an undispatched intent committed by a
-        // concurrent activation. Claimed/ambiguous writes never enter this path.
-        return resumeAfterConcurrentActivation ? coordinator.advance(identity) : outcome;
       } catch (error) {
-        if (error instanceof PublicationAbandoned) return { kind: 'ABANDONED', evidenceDigest: null };
-        if (error instanceof ActivationFenceError) return { kind: 'OPERATOR_HOLD', evidenceDigest: null };
+        if (error instanceof ActivationFenceError) return { kind: 'PENDING' };
         throw error;
       }
     },
   };
-  return coordinator;
 }

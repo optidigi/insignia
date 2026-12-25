@@ -569,7 +569,7 @@ test('durable editor CAS, exact-key replay, independent products, immutable geom
     });
     assert.equal(published.kind, 'accepted');
     assert.equal(published.revisionId, intent.revisionId);
-    assert.equal(published.state, 'REMOTE_READY_ACTIVATION_PENDING');
+    assert.equal(published.state, 'ACTIVATION_WAITING_RELEASE');
     const geometry = await core.configs.getRevisionGeometry(shopId, published.revisionId);
     const presentation = await core.configs.getRevisionPresentation(shopId, published.revisionId);
     assert.equal(required(presentation).version, 'm5-presentation-v1');
@@ -865,10 +865,10 @@ test('a committed publish that never prepared is abandoned after its bound and n
       'a fresh unprepared request may still be running: no second request',
     );
     await age(a.configId);
-    const abandoned = await state(productA);
-    assert.equal(abandoned.state, 'ABANDONED_RESTORED');
-    assert.equal(abandoned.revisionId, stale);
-    assert.equal(abandoned.requestKey, 'publish-closed-tab-original');
+    const lapsed = await state(productA);
+    assert.equal(lapsed.state, 'FAILED');
+    assert.equal(lapsed.revisionId, stale);
+    assert.equal(lapsed.requestKey, 'publish-closed-tab-original');
     const fresh = await publishA('publish-closed-tab-fresh');
     assert.equal(fresh.kind, 'accepted');
     assert.notEqual(fresh.revisionId, stale);
@@ -909,7 +909,7 @@ test('a committed publish that never prepared is abandoned after its bound and n
     }
     assert.deepEqual(await blocked, { kind: 'conflict', message: 'A publication request is already in progress' });
 
-    // Draft changed since the abandoned request: its own key reports the abandonment and never
+    // Draft changed since the lapsed request: its own key says that it ended and never
     // prepares; the next publish of the current draft supersedes it.
     const b = await configured(productB, 'product_222');
     const old = await failedPublish(productB, b.configId, b.draftVersion, 'publish-changed-original');
@@ -929,7 +929,7 @@ test('a committed publish that never prepared is abandoned after its bound and n
         draftVersion: b.draftVersion,
         idempotencyKey: 'publish-changed-original',
       }),
-      { kind: 'accepted', revisionId: old, state: 'ABANDONED_RESTORED' },
+      { kind: 'accepted', revisionId: old, state: 'FAILED' },
     );
     assert.equal(prepared.includes(old), false);
     const current = await service.publish(staff, productB, {

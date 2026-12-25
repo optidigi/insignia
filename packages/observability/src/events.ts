@@ -8,12 +8,7 @@ import type {
 } from './admin.js';
 import type { BuyerFailureDiagnostic, BuyerTimingDiagnostic, EligibilityFailureDiagnostic } from './buyer.js';
 import type { DatabasePoolErrorDiagnostic } from './database-pool.js';
-import type {
-  FunctionBlockingStage,
-  PublicationAbandonmentOutcome,
-  PublicationAbandonmentReason,
-  PublicationDrainDiagnostic,
-} from './publication.js';
+import type { FunctionBlockingStage, PublicationDrainDiagnostic } from './publication.js';
 import type { ArtworkTimingDiagnostic, ConfigTimingDiagnostic, PublicationTimingDiagnostic } from './request-timing.js';
 import type {
   CredentialStateDiagnostic,
@@ -86,8 +81,6 @@ export const RUNTIME_EVENTS = [
   /** #1161: web got its stop signal while publishes ran and waited for them: info when all finished, warn when the limit
    * or a second signal cut one off. Names how many ran and how long web waited only. A stop without one logs nothing. */
   'web_publications_drained',
-  /** #466 abandoned publication hold: restored/finalized at info; flagged/ambiguous/conflict at warn. */
-  'publication_abandonment',
   /** Info (#945): the presence sweep marked setups whose Shopify product was deleted; names the internal shop id,
    * installation generation and how many were marked only. */
   'product_presence',
@@ -170,11 +163,6 @@ export interface RuntimeLogDetails {
   credentialAccessExpired?: boolean;
   /** offline_credential_refresh_unpersisted only. */
   unpersistedStage?: CredentialUnpersistedStage;
-  /** publication_abandonment only: internal identifiers and bounded codes. */
-  configId?: string;
-  operationId?: string;
-  outcome?: PublicationAbandonmentOutcome;
-  reasons?: readonly PublicationAbandonmentReason[];
   /** publication_preparation_stopped only: a bounded upper-snake-case step name. */
   preparationStage?: string;
   /** web_publications_drained only. */

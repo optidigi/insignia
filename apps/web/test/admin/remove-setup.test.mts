@@ -112,13 +112,9 @@ async function shop(t: { after(callback: () => Promise<void>): void }) {
           activated ? { mode } : null,
           activated ? digest : null,
           state === 'closed' ? new Date() : null,
-          state === 'closed' ? 'availability-resolved' : null,
+          state === 'closed' ? 'publication-premise-changed' : null,
         ],
       );
-      // The database takes this mark only with support's full resolution record, which plays no part here.
-      if (state === 'closed')
-        await pool.query(`BEGIN; SET LOCAL session_replication_role='replica';
-          UPDATE publication_operations SET availability_resolved_at=now() WHERE operation_id='${id}'; COMMIT`);
       await pool.query(
         `INSERT INTO m4_publication_progress (shop_id,config_id,operation_id,phase,mode,activation_evidence)
          VALUES ($1,$2,$3,$4,$5,$6)`,
@@ -126,7 +122,7 @@ async function shop(t: { after(callback: () => Promise<void>): void }) {
           shopId,
           configId,
           id,
-          { open: 'prepared', live: 'active', closed: 'operator-hold' }[state],
+          { open: 'prepared', live: 'active', closed: 'pending-written' }[state],
           mode,
           activated ? 'test' : null,
         ],

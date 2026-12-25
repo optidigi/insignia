@@ -76,7 +76,6 @@ export function response(
         requestKey: null,
         activeRevisionId: null,
         reason: null,
-        requiresAllChannelHold: null,
         functionReadiness: null,
       },
       publishEligibility: {

@@ -113,15 +113,13 @@ test('more than 64 spans are dropped and flagged as truncated', async () => {
   assert.equal(reports[0]?.truncated, true);
 });
 
-test('#656 O4: Shopify calls are summed by kind in a fixed-size summary; a status write is also a span', async () => {
+test('#656 O4: Shopify calls are summed by kind in a fixed-size summary', async () => {
   const time = clock();
   const reports: PublicationTimingDiagnostic[] = [];
   await timePublication(
     async () => {
       await publicationStage('activation-advance', async () => {
-        await publicationCall('availability-read', async () => time.advance(120));
-        await publicationCall('status-write', async () => time.advance(700));
-        await publicationCall('availability-readback', async () => time.advance(200));
+        await publicationCall('field-read', async () => time.advance(120));
       });
       await publicationStage('publication-advance', async () => {
         // Overlapping calls each count their own time (started 50 ms apart on this clock, all ending together):
@@ -142,16 +140,12 @@ test('#656 O4: Shopify calls are summed by kind in a fixed-size summary; a statu
   assert.deepEqual(
     timing?.spans.map((span) => [span.id, span.parentId, span.stage, span.durationMs]),
     [
-      [1, null, 'activation-advance', 1020],
-      [2, 1, 'status-write', 700],
-      [3, null, 'publication-advance', 240],
+      [1, null, 'activation-advance', 120],
+      [2, null, 'publication-advance', 240],
     ],
   );
   assert.deepEqual(timing?.calls, [
-    { kind: 'availability-read', count: 1, totalMs: 120, maxMs: 120, failures: 0 },
-    { kind: 'availability-readback', count: 1, totalMs: 200, maxMs: 200, failures: 0 },
-    { kind: 'status-write', count: 1, totalMs: 700, maxMs: 700, failures: 0 },
-    { kind: 'field-read', count: 103, totalMs: 300, maxMs: 150, failures: 0 },
+    { kind: 'field-read', count: 104, totalMs: 420, maxMs: 150, failures: 0 },
     { kind: 'field-write', count: 1, totalMs: 90, maxMs: 90, failures: 1 },
   ]);
   // A request with no counted call has no summary; outside a request a call only runs.
