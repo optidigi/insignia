@@ -115,7 +115,7 @@ function validManifest(m: ArtworkManifest, row: Row) {
     m.height > 0 &&
     m.width <= 12000 &&
     m.height <= 12000 &&
-    m.width * m.height <= 40000000
+    m.width * m.height <= 50000000
   );
 }
 function sameManifest(a: ArtworkManifest, b: ArtworkManifest) {
@@ -203,7 +203,7 @@ export function createArtworkRepository(pool: Pool, database: Kysely<Database> =
         if (options?.boundLockWait) await c.query("SET LOCAL lock_timeout = '2s'");
         if (!(await lockTenant(c, input.shopId, input.installationGeneration))) fail('NOT_FOUND');
         // An abandoned upload stops counting when its upload link expires; completion is refused after it.
-        // Every unfinished upload was collected in the last 24 hours (an upload link lasts at most 5 minutes,
+        // Every unfinished upload was collected in the last 24 hours (an upload link lasts at most 10 minutes,
         // a table check), so the window below holds all counted rows except retained bytes. Those are summed
         // apart from DELETED tombstones, which are never purged. Both reads stay bounded under the shop lock.
         const unfinished = `((state='UPLOADING' AND upload_until>$2) OR (state IN ('QUEUED','INSPECTING','PROMOTING') AND expires_at>$2))`;

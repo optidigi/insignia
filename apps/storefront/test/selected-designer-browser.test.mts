@@ -11,7 +11,7 @@ for (const engine of [chromium, firefox]) {
         : { '/host.js': await bundleDesignerModule('frame-host.ts') };
     const config = {
       ...designerProduct,
-      methods: [{ id: 'print', label: 'Print', surcharge: 500 }],
+      positions: [{ ...designerProduct.positions[0], methodSizePrices: { print: [500] } }],
       productionOptions: [
         {
           id: 'packing',

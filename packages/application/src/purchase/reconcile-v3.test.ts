@@ -1,13 +1,10 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import {
   type AuthorizationSigner,
-  encodeHeader,
-  encodeMember,
   issueLineSetV3,
   LINE_ATTRIBUTE,
   lineRefV3,
   REF_ATTRIBUTE,
-  wholeQuoteSignBytes,
 } from '@insignia/cart-authorization';
 import { describe, expect, it, vi } from 'vitest';
 import type { AcceptedQuote, QuoteContext } from '../quote/accept-quote.js';
@@ -38,12 +35,12 @@ function must<T>(value: T | undefined): T {
   return value;
 }
 
-async function fixture(signedFor: QuoteContext = { country: 'DE', marketId: '42' }, signsBasePrices = false) {
+async function fixture(signedFor: QuoteContext = { country: 'DE', marketId: '42' }) {
   // Synthetic labelled test key; never a merchant key.
   const pair = generateKeyPairSync('ed25519');
   const publicKey = pair.publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
   const signer: AuthorizationSigner = {
-    signWholeQuote: async (input) => ({
+    signLineSet: async (input) => ({
       keyId: 1,
       publicKeyFingerprint: 'synthetic',
       firstValidDay: day - 1,
@@ -55,7 +52,7 @@ async function fixture(signedFor: QuoteContext = { country: 'DE', marketId: '42'
     index,
     variantId: line.variantId,
     unitMinor: line.unitMinor,
-    ...(signsBasePrices && { baseMinor: '900' }),
+    baseMinor: '900',
   }));
   const issued = await issueLineSetV3(
     {
@@ -203,7 +200,7 @@ async function fixture(signedFor: QuoteContext = { country: 'DE', marketId: '42'
     offers: { get: vi.fn(async () => offer) },
     store: { reconcile: vi.fn(async (observation: PurchaseObservation) => observation) },
   };
-  return { order, offer, ports, issued, orderLine, pair };
+  return { order, offer, ports, issued, orderLine };
 }
 /** The order line Shopify adds when a discount splits a signed cart line. */
 const split = 'gid://shopify/LineItem/11';
@@ -241,7 +238,7 @@ describe('cart-line v3 purchase reconciliation', () => {
     expect(ports.offers.get).toHaveBeenCalledWith(expect.objectContaining({ quoteId, authorizationSetId: setId }));
   });
 
-  it('binds a set renewed for another country and Market to an order placed there, and to no other', async () => {
+  it('binds a set renewed for another country and Market to an order placed there', async () => {
     const context = { country: 'NL', marketId: '7' };
     const { ports, order, offer } = await fixture(context);
     order.country = 'NL';
@@ -252,13 +249,10 @@ describe('cart-line v3 purchase reconciliation', () => {
     const observation = await run(ports);
     expect(observation.exception).toBeNull();
     expect(observation.bindings[0]).toMatchObject({ context, quote: { country: 'DE', marketId: '42' } });
-    order.country = 'DE';
-    order.marketId = '42';
-    expect((await run(ports)).exception).toBe('ORDER_CONTEXT_MISMATCH');
   });
 
-  it('binds a set with signed base prices to an order from another country at its signed prices only', async () => {
-    const { ports, order } = await fixture(undefined, true);
+  it('binds a set to an order from another country at its signed prices only', async () => {
+    const { ports, order } = await fixture();
     expect((await run(ports)).exception).toBeNull();
     for (const [country, marketId] of [
       ['NL', '7'],
@@ -282,7 +276,7 @@ describe('cart-line v3 purchase reconciliation', () => {
 
   it('binds a company set at its signed prices, and only as the set of the location its quote names', async () => {
     const context = { country: 'DE', marketId: '42', companyLocationId: '5210341642' };
-    const { ports, order, offer } = await fixture(context, true);
+    const { ports, order, offer } = await fixture(context);
     expect((await run(ports)).exception).toBe('AUTHORIZATION_HISTORY_MISMATCH');
     offer.quote = { ...offer.quote, companyLocationId: '5210341642' };
     expect((await run(ports)).exception).toBeNull();
@@ -420,42 +414,6 @@ describe('cart-line v3 purchase reconciliation', () => {
       },
     ],
     [
-      'mixed v2 and v3',
-      'MIXED_AUTHORIZATION_SETS',
-      ({ order, orderLine, pair }) => {
-        const header = {
-          keyId: 1,
-          generationHex: generation.replaceAll('-', ''),
-          epoch: 1,
-          quoteHex: quoteId.replaceAll('-', ''),
-          setHex: setId.replaceAll('-', ''),
-          count: 1,
-          currency: 'EUR',
-          exponent: 2,
-          country: 'DE',
-          marketId: '42',
-          validThroughDay: day + 2,
-          totalQuantity: 1,
-          totalMinor: '3033',
-        };
-        const members = [{ index: 0, variantId: '9', quantity: 1, unitMinor: '3033' }];
-        const envelope = Buffer.concat([
-          encodeHeader(header),
-          sign(null, wholeQuoteSignBytes(header, members), pair.privateKey),
-        ]).toString('base64url');
-        order.lines = [
-          orderLine(0, 1),
-          {
-            ...orderLine(1, 1),
-            attributes: [
-              { key: '_insignia_quote_v2', value: envelope },
-              { key: '_insignia_member_v2', value: encodeMember(must(members[0])).toString('base64url') },
-            ],
-          },
-        ];
-      },
-    ],
-    [
       'carrier from another set',
       'MIXED_AUTHORIZATION_SETS',
       ({ order, orderLine, issued }) => {
@@ -516,13 +474,6 @@ describe('cart-line v3 purchase reconciliation', () => {
         order.updatedAt = order.createdAt;
         order.observedAt = '2026-10-24T00:00:00.000Z';
         order.transactions = [];
-      },
-    ],
-    [
-      'order context differs',
-      'ORDER_CONTEXT_MISMATCH',
-      ({ order }) => {
-        order.country = 'NL';
       },
     ],
     [
@@ -610,7 +561,7 @@ describe('cart-line v3 purchase reconciliation', () => {
 describe('orders made from a draft by the merchant’s staff', () => {
   /** As Shopify reports an approved draft (staging, 22 December 2026): no context, and the approval as creation time. */
   async function draft(change: Partial<NonNullable<VerifiedOrder['checkoutOrigin']>> = {}) {
-    const f = await fixture(undefined, true);
+    const f = await fixture();
     const checkoutOrigin = {
       creatorAppId: 'gid://shopify/App/1354745',
       sourceName: 'shopify_draft_order',

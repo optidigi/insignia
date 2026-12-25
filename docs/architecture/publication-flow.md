@@ -29,6 +29,8 @@ Two records follow one publish. Both belong to the same operation, and each has 
 
 Every step locks the shop row first, so web, worker and operator never work on one shop at the same time. Only the same request (the same idempotency key) can continue a publish. The server names it to every tab, so any tab with edit rights can send it again once the publish has been quiet for a minute (the **Continue publication** button). Two tabs at once take turns per activation step, so each status write is sent once.
 
+The full lock order is `shops`, installation, `product_configs`, `publication_operations`, `m4_publication_progress`, `m5_activation_state`. The triggers read across these rows without locking them, so new code that writes one must lock the shop first.
+
 ## Progress
 
 ```mermaid
@@ -51,7 +53,7 @@ stateDiagram-v2
   prepared --> operator: web, or operator resolve
 ```
 
-`conflict` and `operator-hold` can follow every phase before `active`; the diagram draws them once. With a hold, a field is written only while the activation is `HELD` and a fresh read confirms it.
+`conflict` and `operator-hold` can follow every phase before `active`; the diagram draws them once. With a hold, a field is written only while the activation is `HELD` and a fresh read confirms it. A committed phase `prepared` proves that no product field was written, because each write needs a later committed phase; only the shop-wide `public_config` can have been sent, and the restore leaves it alone.
 
 | Step | Crash or unclear answer |
 | --- | --- |
@@ -114,6 +116,8 @@ The result of a restore is stored as a receipt in the hold:
 With either receipt on a `RESTORATION_CLAIMED` hold, an operator can also put the product back by hand and run `resolve`, which accepts this state before the worker flags it too.
 
 The worker acts only when `INSIGNIA_PUBLICATION_ABANDONMENT` is `flag` (flags) or `restore` (flags and restores); see the [runbook](../../deployment/m5-runtime/README.md#worker-switches-and-triage).
+
+The product's state before the hold is read only when the hold starts, not ahead alongside the login. Reading it ahead ([#932](https://github.com/optidigi/insignia/pull/932), not merged) saved about 0.15 to 0.35 seconds, but made the moment in which someone's own change to the product causes a false `OPERATOR_HOLD` 5 to 10 times longer.
 
 ## How a product leaves OPERATOR_HOLD
 

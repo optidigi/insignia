@@ -782,3 +782,35 @@ it('post-order authority bounds upload/original/preview expiry without extending
     service.begin({ ...scope, authorityExpiresAt: now }, { contentType: 'image/png', byteLength: 3 }),
   ).rejects.toMatchObject({ code: 'EXPIRED' });
 });
+it('gives 10 minutes to send a file of up to 20 MiB, and 5 minutes to a link that reads one', async () => {
+  const now = new Date('2026-12-25T12:00:00Z');
+  const expiries: Date[] = [];
+  const service = createArtworkService({
+    clock: () => now,
+    inspect: async () => {
+      throw new Error('unused');
+    },
+    store: artworkStore({
+      create: async (row) => row,
+      get: async () => artworkRow({ state: 'USABLE', manifest: artworkManifest, expiresAt: new Date(+now + 86400000) }),
+    }),
+    storage: artworkStorage({
+      presignUpload: async ({ expiresAt }) => {
+        expiries.push(expiresAt);
+        return { url: 'https://objects.example.test/upload', headers: {} };
+      },
+      presignRead: async ({ expiresAt }) => {
+        expiries.push(expiresAt);
+        return 'https://objects.example.test/file';
+      },
+    }),
+  });
+  const scope = { kind: 'merchant' as const, shopId: 'shop', installationGeneration: '1' };
+  await service.begin(scope, { contentType: 'image/jpeg', byteLength: 20 * 1024 * 1024 });
+  await service.preview(scope, 'asset');
+  await service.download(scope, 'asset');
+  expect(expiries.map((expiresAt) => (+expiresAt - +now) / 60_000)).toEqual([10, 5, 5]);
+  await expect(
+    service.begin(scope, { contentType: 'image/jpeg', byteLength: 20 * 1024 * 1024 + 1 }),
+  ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+});

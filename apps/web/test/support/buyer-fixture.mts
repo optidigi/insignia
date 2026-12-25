@@ -53,7 +53,7 @@ export async function fixture(
     /** The shop's IANA time zone as the provider reports it; UTC by default. */
     timezone?: string;
     /** What the active Functions read; 0 by default. */
-    maxLineFlags?: 0 | 1 | 3;
+    maxLineFlags?: 1 | 3;
   } = {},
 ) {
   const isolated = options.isolated ? await isolatedDatabase('buyer_cleanup') : undefined;
@@ -208,7 +208,7 @@ export async function fixture(
   function ports(scope: ArtworkScope): QuoteAuthorityPorts {
     const value = createQuoteAuthorityPorts({
       core,
-      maxLineFlags: options.maxLineFlags ?? 0,
+      maxLineFlags: options.maxLineFlags ?? 1,
       appId: 'synthetic',
       entitlementPolicy: { policyVersion: 'synthetic-unused', maxAgeMs: 60000, plans: [] },
       readSubscription: async () => {
@@ -229,7 +229,7 @@ export async function fixture(
       signing: {
         keyId: 7,
         signer: {
-          async signWholeQuote(input) {
+          async signLineSet(input) {
             signAttempts++;
             if (signerFault) throw signerFault;
             signings++;

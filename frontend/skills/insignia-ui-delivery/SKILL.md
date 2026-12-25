@@ -5,31 +5,46 @@ description: Build or substantially refine Insignia merchant screens and flows w
 
 # Insignia UI delivery
 
-Use the process that produced Home V1's clean first owner review. Preserve the user's chosen scope and design direction. This is a delivery workflow, not a fixed Home layout or an approval gate.
+For new screens and larger changes. Keep the scope and design direction the user chose. A small fix needs only the steps it touches.
 
-## Establish the design before coding
+## 1. Decide before coding
 
-1. Read the current [admin UI guidance](https://github.com/Optidigi/insignia/blob/25329819c6f5c280b55da927c9a681db89e022db/frontend/docs/notes/admin-ui-guidance-2026-10-20.md), affected product contracts, and closest owner-reviewed screens. Use the installed Shopify skill and the runtime/type pins actually selected by the project. Shopify governs native components and merchant copy; Checklist Design and the named supplementary sources supply review lenses.
-2. Inspect the actual reference composition before choosing an implementation. Open its screenshot at a readable scale and inspect the rendered DOM or public example where available. Record its hierarchy, density, label treatment, value/chart layout, progress controls and expanded state, then name which of those details the proposed screen follows. A source URL or general pattern description alone does not establish visual similarity. Record what each example changes in the design decision. Distinguish a live observation, a documented behavior, a published example, and an inference. A catalog of app names or marketing images is not evidence of their current layouts.
-3. Define the screen's facts and states: source, actor, time scope, next action, owning destination, loading, absence, restricted access, failure and recovery. Separate facts that can coexist. Product publication, theme status, customer acknowledgment and work completion are different facts. For a frontend-only assignment, model intended states explicitly without expanding backend scope.
+1. **Read** the affected part of the [specification](../../../docs/architecture/implementation-plan.md), the [UI state rules](../../../docs/delivery/operating-model.md#ui-state-and-effects), the [UI reference](../../../.agents/skills/PROJECT-UI.md) and the closest existing screen. Shopify's documentation decides how native components work, in the version this repository pins.
+2. **Look at the reference itself**, rendered and at a readable size, not only its name or description. Write down which details you follow: hierarchy, density, labels, how a value and its chart relate, progress, and what opens where.
+3. **List the facts and states**: loading, empty, first use, no access, failure, recovery, very long text. For each fact: where it comes from, over which period, and what the merchant does next. Keep facts apart that can differ: a published product, a theme that is switched on and a finished task are three things.
 
-Start implementation when the main hierarchy, action destinations and state distinctions are concrete enough to test. Keep necessary task guidance visible; disclose secondary detail according to context. Use real assets when they teach the task, rather than adding imagery to fill space.
+Start when the hierarchy, the destination of each action and the states are concrete.
 
-## Build and inspect the actual result
+## 2. Build
 
-4. Reuse production presentation in explicit local scenarios. Keep fixture controls and implementation explanations outside merchant copy. Preserve the owning resource for editing, bulk work, consent and detailed recovery. Give each prominent action a truthful label and destination.
-5. Render representative desktop and phone states before asking a reviewer to judge them. The current gallery baseline is 1440, 390 and 320 px; choose additional widths only for a real layout concern. Inspect normal, first-use, long-content, loading, restricted and failure states that the change affects. Check actual text insets, glyphs, line boxes, action alignment and visible destinations. Type validation cannot establish these.
-6. For substantial UI work, use independent source/state review and an actual pixel review once captures exist. Give the reviewer the reference images as well as the implementation images and require a direct composition comparison at comparable scales. A review that confirms controls exist, counts are truthful and padding is intact has not yet checked whether the requested design pattern was implemented. Give reviewers the relevant source and real image paths. Ask for concrete findings against the sources and the user's prior feedback, rather than a predicted approval. One reviewer can cover both lenses; source-only review cannot approve appearance.
-7. Correct material findings, render again and recheck affected states. Exercise changed links, keyboard interaction, dismissal/persistence and asynchronous recovery, including where focus lands after content disappears. Run relevant types/build/style and the pinned Shopify validator. Passing checks need repeating only after a relevant change or unresolved failure.
+- Use the real components with sample data in the [examples](../../README.md#run-the-examples). Keep notes about the example out of the text that merchants see.
+- Each prominent action says truthfully what it does and where it goes. Don't give the same destination several buttons on one screen. An overview summarizes; the owning page holds the details.
+- **Show no number without a complete source.** A page of records is not a total, and a sorted first page can miss items. Name the period. Put a definition in contextual help and leave out sentences about how the data is limited.
+- Work that is waiting stays findable on its own. Dismissing a guide does not finish its tasks and must not hide a failure.
+- Before adding a section, image or statistic, name the question it answers for the merchant. An emptier page is better than filler.
+- After an action, status text replaces the instruction.
 
-## Keep summaries and handoff truthful
+## 3. Look at the result
 
-Metrics need a definition, period and complete source. Keep data rules in the model and put secondary metric definitions in contextual help, as the reference does. A truthful data rule does not automatically belong as visible explanatory copy. A page of records is not a global total. Recent work needs a familiar recency label and an obvious route to all records; express limits through the reference’s established controls or count treatment rather than adding implementation-limit prose. Pending work must remain independently discoverable. Dismissing guidance is not completing its tasks, and ordinary guidance dismissal must not hide current work or failures.
+Render it at 1440, 390 and 320 pixels in every state it affects, and look at the images. Types and tests do not see these:
 
-Refresh the review gallery from corrected captures, lead with the changed screens, and retain other current states for comparison. Report local implementation, simulated behavior, native observation, owner feedback and deployment separately. Owner praise for a clean V1 records that local quality; it does not establish release approval or make that layout mandatory elsewhere.
+| Look for | Because |
+| --- | --- |
+| Actions and icons that are missing | A slot or glyph can be valid and still render nothing |
+| Gaps, alignment, text inside its box | Native controls ignore some outer styles |
+| What moved on a phone | Polaris can move an action into an overflow menu |
+| Focus after something disappears | The element that had it is gone; move it to a visible one |
+| Old facts after returning to the page | A plan or theme can have changed; an older answer must not replace a newer one |
+| Long names and translated text | Use realistic content, not notes about the test |
 
-When diagnosing native composition quirks or preparing the pixel pass, use [observed failure examples](references/observed-failures.md). They explain the mechanisms that escaped initial checks and link to the evidence.
+Use only supported ways to style a native component, never its private shadow parts.
 
-## Apply owner corrections to the process
+## 4. Have it reviewed
 
-The owner accepted the cleanliness of Home V1, then rejected the first refinement's plain metrics, bullet-list guide and explanatory captions. Preserve the first result's care without treating its sparse composition as a permanent style. For statistics, inspect the native value/chart relationship, shared-band framing and contextual definitions. Choose the few metrics that answer a merchant question; a chart on every available fact is not a design goal. Review proven no-order stages separately from established shops with a zero period, and let the next setup action lead before there is activity. For getting started, inspect the task-completion controls, progress and expanded step. Use those mechanisms when that is the requested pattern. Record backend data limitations in delivery notes while designing the intended UI states explicitly within the frontend assignment.
+For larger work, ask an independent reviewer for two things: do the facts and states match the source, and does the picture match the reference? Give them the images of both. Checking that all parts are present does not show that the requested design was followed.
+
+Fix what matters, render again, and try the changed links, keyboard, dismissing and recovery. Repeat a check only when something relevant changed.
+
+## 5. Report
+
+Show the changed screens first. Say separately what is built, what is simulated, what was seen in a real Shopify admin, what the owner said and what is deployed. The owner liking one screen does not make its layout a rule for others.

@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID, sign } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import type { VerifiedOrder } from '@insignia/application';
 import { createAdminReadCredentialSource } from '@insignia/application';
-import { decodeEnvelope, decodeMember, encodeHeader, wholeQuoteSignBytes } from '@insignia/cart-authorization';
+import { LINE_ATTRIBUTE } from '@insignia/cart-authorization';
 import { createDurableCore, type DurableCore } from '@insignia/database';
 import { Pool } from 'pg';
 import { createDatabase } from '../../../packages/database/dist/client/database.js';
+import { signQuote } from '../../../packages/database/test/support/purchase-setup.ts';
 import { installQueue } from '../../../scripts/database/install-queue.mts';
 import { qualifyArtworkRuntimeRole } from '../dist/artwork-role.js';
 import { credentialLifecycle } from '../dist/handlers.js';
@@ -224,10 +225,7 @@ test('actual queue-member login reconciles signed initial and renewed offers, pa
         currentQuantity: 1,
         originalUnitPriceMinor: line.unitPriceMinor,
         sellingPlanId: null,
-        attributes: [
-          { key: '_insignia_quote_v2', value: fixture.authorization.envelopeCarrier },
-          { key: '_insignia_member_v2', value: required(fixture.authorization.members[line.lineIndex]).carrier },
-        ],
+        attributes: [{ key: LINE_ATTRIBUTE, value: required(fixture.authorization.members[line.lineIndex]).carrier }],
       })),
       transactions: [
         {
@@ -561,18 +559,7 @@ test('actual queue-member login reconciles signed initial and renewed offers, pa
     // A renewed signature is verified against its own issuance day, preserving original quote/retention.
     const renewedSet = randomUUID(),
       issuedDay = fixture.quote.acceptedDay + 1;
-    const header = {
-      ...decodeEnvelope(fixture.authorization.envelopeCarrier).header,
-      setHex: renewedSet.replaceAll('-', ''),
-      validThroughDay: issuedDay + 2,
-    };
-    const members = fixture.authorization.members.map((member) =>
-      decodeMember(Buffer.from(member.carrier, 'base64url')),
-    );
-    const renewedEnvelope = Buffer.concat([
-      encodeHeader(header),
-      sign(null, wholeQuoteSignBytes(header, members), fixture.keys.privateKey),
-    ]).toString('base64url');
+    const renewal = signQuote(fixture, fixture.quote, renewedSet, issuedDay + 2);
     await owner.query("INSERT INTO buyer_quote_ownership VALUES($1,1,$2,$3,$4,$4,'2026-09-29T12:00:00Z')", [
       fixture.shopId,
       fixture.quote.quoteId,
@@ -587,8 +574,14 @@ test('actual queue-member login reconciles signed initial and renewed offers, pa
         [renewedSet, fixture.quote.quoteId, fixture.shopId, 'a'.repeat(64), issuedDay, issuedDay + 2],
       );
       await renewalClient.query(
-        'INSERT INTO quote_authorization_sets(set_id,quote_id,shop_id,installation_generation,authorization_generation,authorization_epoch,key_id,public_key_fingerprint,first_valid_day,last_valid_day,valid_through_day,envelope_carrier,member_carriers) SELECT $1,quote_id,shop_id,installation_generation,authorization_generation,authorization_epoch,key_id,public_key_fingerprint,first_valid_day,last_valid_day,$2,$3,member_carriers FROM quote_authorization_sets WHERE set_id=$4',
-        [renewedSet, issuedDay + 2, renewedEnvelope, fixture.authorization.setId],
+        'INSERT INTO quote_authorization_sets(set_id,quote_id,shop_id,installation_generation,authorization_generation,authorization_epoch,key_id,public_key_fingerprint,first_valid_day,last_valid_day,valid_through_day,envelope_carrier,member_carriers) SELECT $1,quote_id,shop_id,installation_generation,authorization_generation,authorization_epoch,key_id,public_key_fingerprint,first_valid_day,last_valid_day,$2,$3,$4::jsonb FROM quote_authorization_sets WHERE set_id=$5',
+        [
+          renewedSet,
+          issuedDay + 2,
+          renewal.envelopeCarrier,
+          JSON.stringify(renewal.members),
+          fixture.authorization.setId,
+        ],
       );
       await renewalClient.query('COMMIT');
     } finally {
@@ -599,9 +592,11 @@ test('actual queue-member login reconciles signed initial and renewed offers, pa
     order.createdAt = '2026-09-30T13:00:00.000Z';
     order.updatedAt = order.createdAt;
     required(order.transactions[0]).occurredAt = '2026-09-30T13:01:00.000Z';
-    order.lines.forEach((line) => {
-      required(line.attributes[0]).value = renewedEnvelope;
-    });
+    for (const line of order.lines) {
+      const attribute = required(line.attributes[0]);
+      const signed = fixture.authorization.members.findIndex(({ carrier }) => carrier === attribute.value);
+      attribute.value = required(renewal.members[signed]).carrier;
+    }
     await runner.processInbox(await deliver('903'));
     const renewed = required((await required(runtime).purchases.list(scope)).find((p) => p?.orderId.endsWith('/903')));
     assert.equal(renewed.isTest, false);

@@ -17,7 +17,7 @@ This replaces the live database with an older copy and then brings that copy up 
 Two limits decide whether to continue:
 
 - **Four hours.** Shopify [retries a failed webhook 8 times over 4 hours](https://shopify.dev/docs/apps/build/webhooks/troubleshoot) and then gives up; it can also delete a subscription that was created through the Admin API, as each shop's uninstall webhook is. Be back well before that, or go back to the present database.
-- **The erasures since the copy.** Step 6 must repeat them all, or the copy may not go live. A copy from before migration 88 needs [that migration](../privacy-uninstall-window/README.md#2-backups-and-dumps) first (step 4). **A copy from before migration `20261123000100` cannot be used**: that migration makes a random key for the erasure records, so the copy gets another key than the present database has, and step 6 refuses it.
+- **The erasures since the copy.** Step 6 must repeat them all, or the copy may not go live. A copy from before migration 88 needs [that migration](../privacy-uninstall-window/README.md) first (step 4). **A copy from before migration `20261123000100` cannot be used**: that migration makes a random key for the erasure records, so the copy gets another key than the present database has, and step 6 refuses it.
 
 ### What is lost for good
 

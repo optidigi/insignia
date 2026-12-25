@@ -152,7 +152,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
             currentQuantity: line.quantity,
             originalUnitPriceMinor: line.unitPriceMinor,
             sellingPlanId: null,
-            attributes: [{ key: '_insignia_quote_v2', value: 'verified-by-the-application' }],
+            attributes: [{ key: '_insignia_line_v3', value: 'verified-by-the-application' }],
           })),
           transactions: [],
           refunds: [],
