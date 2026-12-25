@@ -157,8 +157,6 @@ export function buildPublishedDesigner(
         dimensions: measured ? printAreasMm.map((area) => area.width / 10) : widths,
         ...(measured ? { printAreasMm } : {}),
         sizeLabels: placement.sizes.map((size) => size.name),
-        price: 0,
-        sizePrices: widths.map(() => 0),
         methodSizePrices,
         methodIds: eligible.map(designerAlias),
         artworkLater: placement.logoLaterAllowed,
@@ -379,7 +377,7 @@ export function buildPublishedDesigner(
       if (
         !entry ||
         !method ||
-        typeof position?.methodSizePrices?.[method[0]]?.[size] !== 'number' ||
+        typeof position?.methodSizePrices[method[0]]?.[size] !== 'number' ||
         (selection.artwork.kind === 'deferred' && !position.artworkLater)
       )
         return [];
@@ -439,6 +437,5 @@ export function designerMethod(method: SelectedProductSetup['product']['methods'
           ),
         }
       : {}),
-    surcharge: 0,
   };
 }

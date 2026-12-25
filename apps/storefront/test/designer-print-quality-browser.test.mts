@@ -16,7 +16,7 @@ const product = {
       ...designerProduct.positions[0],
       movementArea: { x: 50, y: 50, width: 60, height: 60 },
       dimensions: [10, 20],
-      sizePrices: [0, 0],
+      methodSizePrices: { print: [0, 0] },
       printAreasMm: [
         { width: 100, height: 100 },
         { width: 200, height: 200 },

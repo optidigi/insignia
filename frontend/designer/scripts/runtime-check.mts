@@ -54,8 +54,7 @@ function ready() {
           {
             id: 'front',
             name: 'Front',
-            price: 0,
-            sizePrices: [0],
+            methodSizePrices: { print: [0] },
             view: 'front',
             dimensions: [10],
             methodIds: ['print'],
