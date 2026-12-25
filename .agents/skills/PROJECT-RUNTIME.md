@@ -24,7 +24,7 @@ Read the [publication flow](../../docs/architecture/publication-flow.md). A publ
 
 ## Errors for buyers
 
-Throw `BuyerRejectedError` and map it in the one table `REJECTIONS` in `apps/web/src/server/buyer/http.ts` ([§8.3](../../docs/architecture/implementation-plan.md#83-http-contracts)).
+Throw `BuyerRejectedError` and map it in the one table `REJECTIONS` in `apps/web/src/server/buyer/http.ts` ([§8.3](../../docs/specification.md#83-http-contracts)).
 
 - **Anything a buyer can act on, or that passes, must be 4xx.** Shopify's app proxy replaces a 5xx with a bare 500 and drops the code, message and `Retry-After`.
 - Temporary is 409 `BUSY` with `Retry-After`; 503 is for the unexpected.
