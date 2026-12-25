@@ -3294,7 +3294,6 @@ test('the order says once when its files are deleted, with the first day', { tim
   await page.goto(`${base}/admin/orders/${id}`);
   const notice = page.locator('s-banner').filter({ hasText: 'before deletion on' });
   await notice.first().waitFor();
-  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
   assert.equal(await notice.count(), 1);
   const day = new Intl.DateTimeFormat('en', { day: 'numeric', timeZone: 'UTC' }).format(new Date(days(12)));
   assert.match(await notice.innerText(), new RegExp(`\\b${day}\\b`));

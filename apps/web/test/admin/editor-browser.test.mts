@@ -929,7 +929,6 @@ test('Settings lists App permissions only while one is missing that the merchant
       await page.waitForTimeout(100);
       assert.equal(await row.count(), 0);
     }
-    if (process.env.SHOT && !missing) await page.screenshot({ path: process.env.SHOT });
     await page.close();
   }
 });

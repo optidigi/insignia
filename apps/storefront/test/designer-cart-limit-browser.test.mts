@@ -100,7 +100,6 @@ test('Quantities says how much of the cart limit is used once it is near, with w
   await ui
     .getByText('Cart limit exceeded: 33 of 32 customized lines. Each option is one line.', { exact: true })
     .waitFor();
-  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
   await ui.locator('#quantity-white-s6').fill('0');
   await ui.getByText(/^32 of 32 /).waitFor();
 });

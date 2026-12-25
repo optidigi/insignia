@@ -20,7 +20,6 @@ test('the first position a shopper picks can be removed before it has artwork', 
   const close = ui.getByRole('dialog').getByRole('button', { name: 'Close', exact: true });
   if (await close.isVisible()) await close.click();
   await ui.locator('#print-heading-chest').waitFor();
-  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
   await ui.getByRole('button', { name: 'Remove', exact: true }).click();
   await ui.locator('#add-first-artwork').waitFor();
   assert.equal(await ui.locator('.print-card').count(), 0);
